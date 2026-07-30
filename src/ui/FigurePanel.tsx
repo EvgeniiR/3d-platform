@@ -4,12 +4,12 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { tryParseExact } from '../math/parse';
 import { describeDefinition } from '../model/scene';
 import { TEMPLATES, getTemplate } from '../model/templates';
-import type { PointDef, ResolvedScene, Scene } from '../model/types';
+import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
 import type { Action, AppState } from '../app/store';
 import { cssColor, PALETTE } from '../scene/palette';
 import { Button, Callout, Field, IconButton, Section, Select, TextInput } from './atoms';
 
-type DerivedKind = 'midpoint' | 'ratio' | 'centroid';
+type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'centroid';
 
 export interface FigurePanelProps {
   state: AppState;
@@ -22,8 +22,10 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
   const { scene } = state;
   const template = getTemplate(state.templateId);
 
-  const vertices = scene.points.filter((p) => p.def.kind === 'coords');
-  const derived = scene.points.filter((p) => p.def.kind !== 'coords');
+  // Делим по роли, а не по способу задания: свободная точка тоже задана координатами,
+  // но вершиной многогранника не является и в таблице вершин ей не место.
+  const vertices = scene.points.filter((p) => p.role === 'vertex' && p.def.kind === 'coords');
+  const derived = scene.points.filter((p) => p.role === 'aux');
 
   return (
     <div className="panel">
@@ -144,7 +146,12 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
         {facesNote ? <Callout kind="warning">{facesNote}</Callout> : null}
       </Section>
 
-      <Section title="Дополнительные точки" collapsible defaultOpen={derived.length > 0}>
+      <Section
+        title="Дополнительные точки"
+        collapsible
+        defaultOpen={derived.length > 0}
+        hint="Точку можно задать координатами или поставить щелчком по грани — включите над сценой режим «Ставить точки»."
+      >
         {derived.length > 0 ? (
           <ul className="point-list">
             {derived.map((point) => (
@@ -160,6 +167,7 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
                   title={`Удалить точку ${point.name}`}
                   onClick={() => dispatch({ type: 'remove-point', id: point.id })}
                 />
+                <PointEditor point={point} dispatch={dispatch} />
               </li>
             ))}
           </ul>
@@ -171,7 +179,7 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
         title="Отрезки"
         collapsible
         defaultOpen
-        hint="Чтобы соединить вершины, включите режим «Строить отрезки» над сценой и щёлкните по двум вершинам."
+        hint="Включите над сценой режим «Строить отрезки»: щёлкайте по точкам или по грани, а второй конец можно задать координатами."
         actions={
           scene.segments.some((s) => s.kind === 'drawn') ? (
             <Button
@@ -192,6 +200,54 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
       </Section>
     </div>
   );
+}
+
+/**
+ * Правка тех дополнительных точек, у которых есть числовые параметры:
+ * свободной точки (x, y, z) и точки на грани (u, v).
+ */
+function PointEditor({ point, dispatch }: { point: ScenePoint; dispatch: (action: Action) => void }): ReactNode {
+  if (point.def.kind === 'coords') {
+    const def = point.def;
+    return (
+      <div className="point-list__edit">
+        {(['x', 'y', 'z'] as const).map((axis) => (
+          <TextInput
+            key={axis}
+            mono
+            width="4.6em"
+            value={def[axis]}
+            invalid={!tryParseExact(def[axis]).ok}
+            onChange={(value) => dispatch({ type: 'set-point-coord', id: point.id, axis, value })}
+            ariaLabel={`${axis} точки ${point.name}`}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (point.def.kind === 'on-face') {
+    const def = point.def;
+    return (
+      <div className="point-list__edit">
+        {(['u', 'v'] as const).map((key) => (
+          <label key={key} className="point-list__param">
+            <span aria-hidden="true">{key}</span>
+            <TextInput
+              mono
+              width="4.6em"
+              value={def[key]}
+              invalid={!tryParseExact(def[key]).ok}
+              onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key, value })}
+              ariaLabel={`Параметр ${key} точки ${point.name}`}
+            />
+          </label>
+        ))}
+      </div>
+    );
+  }
+
+  return null;
 }
 
 function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Action) => void }): ReactNode {
@@ -252,20 +308,25 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
   const [fourth, setFourth] = useState('');
   const [m, setM] = useState('1');
   const [n, setN] = useState('1');
+  const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
 
   const options = useMemo(
     () => [{ value: '', label: '— точка —' }, ...scene.points.map((p) => ({ value: p.id, label: p.name }))],
     [scene.points],
   );
 
+  const coordsValid = (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
   const canAdd =
-    kind === 'centroid'
-      ? first !== '' && second !== '' && third !== ''
-      : first !== '' && second !== '' && first !== second;
+    kind === 'coords'
+      ? coordsValid
+      : kind === 'centroid'
+        ? first !== '' && second !== '' && third !== ''
+        : first !== '' && second !== '' && first !== second;
 
   const add = () => {
     let def: PointDef;
-    if (kind === 'midpoint') def = { kind: 'midpoint', a: first, b: second };
+    if (kind === 'coords') def = { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
+    else if (kind === 'midpoint') def = { kind: 'midpoint', a: first, b: second };
     else if (kind === 'ratio') def = { kind: 'ratio', a: first, b: second, m, n };
     else {
       const refs = [first, second, third, fourth].filter((id) => id !== '');
@@ -276,6 +337,7 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
     setSecond('');
     setThird('');
     setFourth('');
+    setCoords({ x: '0', y: '0', z: '0' });
   };
 
   return (
@@ -285,6 +347,7 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
           value={kind}
           onChange={setKind}
           options={[
+            { value: 'coords', label: 'по координатам' },
             { value: 'midpoint', label: 'середина отрезка' },
             { value: 'ratio', label: 'делит отрезок в отношении' },
             { value: 'centroid', label: 'центр грани' },
@@ -293,16 +356,33 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
         />
       </Field>
 
-      <div className="derived-form__row">
-        <Select value={first} onChange={setFirst} options={options} ariaLabel="Первая точка" />
-        <Select value={second} onChange={setSecond} options={options} ariaLabel="Вторая точка" />
-        {kind === 'centroid' ? (
-          <>
-            <Select value={third} onChange={setThird} options={options} ariaLabel="Третья точка" />
-            <Select value={fourth} onChange={setFourth} options={options} ariaLabel="Четвёртая точка" />
-          </>
-        ) : null}
-      </div>
+      {kind === 'coords' ? (
+        <div className="derived-form__row">
+          {(['x', 'y', 'z'] as const).map((axis) => (
+            <TextInput
+              key={axis}
+              mono
+              width="5.4em"
+              value={coords[axis]}
+              invalid={!tryParseExact(coords[axis]).ok}
+              onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
+              onEnter={() => canAdd && add()}
+              ariaLabel={`Координата ${axis} новой точки`}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="derived-form__row">
+          <Select value={first} onChange={setFirst} options={options} ariaLabel="Первая точка" />
+          <Select value={second} onChange={setSecond} options={options} ariaLabel="Вторая точка" />
+          {kind === 'centroid' ? (
+            <>
+              <Select value={third} onChange={setThird} options={options} ariaLabel="Третья точка" />
+              <Select value={fourth} onChange={setFourth} options={options} ariaLabel="Четвёртая точка" />
+            </>
+          ) : null}
+        </div>
+      )}
 
       {kind === 'ratio' ? (
         <div className="derived-form__row derived-form__row--ratio">

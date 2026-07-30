@@ -122,13 +122,20 @@ export function App(): ReactNode {
         </span>
       );
     }
+    if (state.mode === 'points') {
+      return (
+        <span className="status">
+          Щёлкните по грани, чтобы поставить на ней точку{state.faceSnap ? '' : ' (привязка выключена)'}
+        </span>
+      );
+    }
     if (state.mode === 'draw') {
       return state.pendingSegmentStart ? (
         <span className="status status--action">
-          Выбрана вершина {nameOf(state.pendingSegmentStart)} — укажите вторую, чтобы провести отрезок
+          Начало отрезка — точка {nameOf(state.pendingSegmentStart)}: укажите второй конец щелчком или координатами
         </span>
       ) : (
-        <span className="status">Режим построения отрезков: щёлкните по двум вершинам</span>
+        <span className="status">Режим построения отрезков: щёлкните по двум точкам или по грани</span>
       );
     }
     if (activeSlotSpec) {
@@ -237,11 +244,15 @@ export function App(): ReactNode {
             flags={state.flags}
             refitToken={state.refitToken}
             mode={state.mode}
+            faceSnap={state.faceSnap}
+            awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
             status={status}
             onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
             onPickSegment={(ids) => dispatch({ type: 'pick-segment', ids })}
-            onPickFace={(ids) => dispatch({ type: 'pick-face', ids })}
+            onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
             onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
+            onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
+            onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
             onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
           />
         </section>

@@ -3,7 +3,7 @@
 import { radToPlain } from '../math/format';
 import { ExprError, parseExact } from '../math/parse';
 import { rat, ratSign } from '../math/rational';
-import { type V3, vDivide, vMid, vCentroid } from '../math/vec3';
+import { type V3, vAdd, vCentroid, vCross, vDivide, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { type BuildContext, getTemplate } from './templates';
 import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
 
@@ -179,6 +179,26 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (positions.length === 0) return { position: null, error: 'Не выбраны точки' };
           return { position: vCentroid(positions), error: null };
         }
+        case 'on-face': {
+          if (def.refs.length < 3) return { position: null, error: 'Для точки на грани нужны три вершины' };
+          // Базис — два ребра, выходящие из первой вершины грани; ровно так же
+          // раскладывает щелчок мышью faceParameters в model/onFace.ts.
+          const base: V3[] = [];
+          for (const refId of [def.refs[0], def.refs[1], def.refs[def.refs.length - 1]]) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            base.push(r.position);
+          }
+          const [p0, p1, p2] = base;
+          const legA = vSub(p1, p0);
+          const legB = vSub(p2, p0);
+          if (vIsZero(vCross(legA, legB))) {
+            return { position: null, error: 'Грань вырождена: рёбра базиса лежат на одной прямой' };
+          }
+          const u = parseExact(def.u);
+          const v = parseExact(def.v);
+          return { position: vAdd(p0, vAdd(vScale(legA, u), vScale(legB, v))), error: null };
+        }
         default:
           return { position: null, error: 'Неизвестный способ задания точки' };
       }
@@ -260,9 +280,33 @@ export function definitionRefs(def: PointDef): string[] {
       return [def.a, def.b];
     case 'centroid':
       return def.refs;
+    case 'on-face':
+      return def.refs;
     default:
       return [];
   }
+}
+
+/** Совпадают ли два определения точки — чтобы не плодить дубли при щелчках по грани. */
+export function sameDefinition(a: PointDef, b: PointDef): boolean {
+  switch (a.kind) {
+    case 'coords':
+      return b.kind === 'coords' && a.x === b.x && a.y === b.y && a.z === b.z;
+    case 'midpoint':
+      return b.kind === 'midpoint' && ((a.a === b.a && a.b === b.b) || (a.a === b.b && a.b === b.a));
+    case 'ratio':
+      return b.kind === 'ratio' && a.a === b.a && a.b === b.b && a.m === b.m && a.n === b.n;
+    case 'centroid':
+      return b.kind === 'centroid' && sameRefs(a.refs, b.refs);
+    case 'on-face':
+      return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
+    default:
+      return false;
+  }
+}
+
+function sameRefs(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((ref, index) => ref === b[index]);
 }
 
 /** Читаемое описание способа задания точки — показывается в таблице. */
@@ -276,6 +320,8 @@ export function describeDefinition(scene: Scene, def: PointDef): string {
       return `на ${pointName(scene, def.a)}${pointName(scene, def.b)}, ${def.m} : ${def.n}`;
     case 'centroid':
       return `центр ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    case 'on-face':
+      return `на грани ${def.refs.map((r) => pointName(scene, r)).join('')}, u = ${def.u}, v = ${def.v}`;
     default:
       return '';
   }

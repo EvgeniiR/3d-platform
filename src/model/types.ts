@@ -8,7 +8,13 @@ export type PointDef =
   /** Точка, делящая AB в отношении m : n, считая от A. */
   | { kind: 'ratio'; a: string; b: string; m: string; n: string }
   /** Центр (среднее арифметическое) набора точек — центр грани, основания. */
-  | { kind: 'centroid'; refs: string[] };
+  | { kind: 'centroid'; refs: string[] }
+  /**
+   * Точка на грани: P = A + u·(B−A) + v·(D−A), где A, B и D — первая, вторая
+   * и последняя вершины грани, то есть два ребра, выходящие из одного угла.
+   * `refs` — все вершины грани по кругу, как в Scene.faces.
+   */
+  | { kind: 'on-face'; refs: string[]; u: string; v: string };
 
 export interface ScenePoint {
   id: string;

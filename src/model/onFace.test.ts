@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import {
+  decimalString,
+  faceClickToSpot,
+  faceParameters,
+  insideFace,
+  quarterString,
+  type FaceHit,
+  type Vec,
+} from './onFace';
+
+/** Единичный квадрат в плоскости z = 0, вершины по кругу. */
+function square(): FaceHit {
+  return {
+    ids: ['a', 'b', 'c', 'd'],
+    corners: [
+      [0, 0, 0],
+      [4, 0, 0],
+      [4, 4, 0],
+      [0, 4, 0],
+    ],
+    at: [0, 0, 0],
+  };
+}
+
+function triangle(): FaceHit {
+  return {
+    ids: ['a', 'b', 'c'],
+    corners: [
+      [0, 0, 0],
+      [4, 0, 0],
+      [0, 4, 0],
+    ],
+    at: [0, 0, 0],
+  };
+}
+
+function clickAt(face: FaceHit, at: Vec, snap = true) {
+  return faceClickToSpot({ ...face, at }, { snap });
+}
+
+describe('дроби и приближения', () => {
+  it('пишет кратные четверти обыкновенной дробью', () => {
+    expect(quarterString(0)).toBe('0');
+    expect(quarterString(0.25)).toBe('1/4');
+    expect(quarterString(0.5)).toBe('1/2');
+    expect(quarterString(0.75)).toBe('3/4');
+    expect(quarterString(1)).toBe('1');
+    expect(quarterString(-0.75)).toBe('-3/4');
+    expect(quarterString(1.25)).toBe('5/4');
+  });
+
+  it('без привязки округляет до четырёх знаков и не оставляет минус нуля', () => {
+    expect(decimalString(0.371289)).toBe('0.3713');
+    expect(decimalString(-0.00001)).toBe('0');
+    expect(decimalString(2)).toBe('2');
+  });
+});
+
+describe('разложение по базису грани', () => {
+  it('базис — два ребра из первого угла, поэтому квадрат даёт единичный квадрат в (u, v)', () => {
+    const { corners } = square();
+    expect(faceParameters(corners, corners[0])).toEqual({ u: 0, v: 0 });
+    expect(faceParameters(corners, corners[1])).toEqual({ u: 1, v: 0 });
+    expect(faceParameters(corners, corners[2])).toEqual({ u: 1, v: 1 });
+    expect(faceParameters(corners, corners[3])).toEqual({ u: 0, v: 1 });
+  });
+
+  it('отказывается работать с вырожденной гранью', () => {
+    const collinear: Vec[] = [
+      [0, 0, 0],
+      [1, 0, 0],
+      [2, 0, 0],
+    ];
+    expect(faceParameters(collinear, [1, 0, 0])).toBeNull();
+    expect(faceClickToSpot({ ids: ['a', 'b', 'c'], corners: collinear, at: [1, 0, 0] }, { snap: true })).toBeNull();
+  });
+});
+
+describe('попадание внутрь грани', () => {
+  const triangleUV = [
+    { u: 0, v: 0 },
+    { u: 1, v: 0 },
+    { u: 0, v: 1 },
+  ];
+
+  it('различает внутренние и внешние точки', () => {
+    expect(insideFace(triangleUV, 0.25, 0.25)).toBe(true);
+    expect(insideFace(triangleUV, 0.75, 0.75)).toBe(false);
+    expect(insideFace(triangleUV, -0.25, 0.5)).toBe(false);
+  });
+
+  it('границу считает своей', () => {
+    expect(insideFace(triangleUV, 0.5, 0.5)).toBe(true);
+    expect(insideFace(triangleUV, 0, 0.5)).toBe(true);
+    expect(insideFace(triangleUV, 0, 0)).toBe(true);
+  });
+
+  it('не зависит от направления обхода', () => {
+    const reversed = [...triangleUV].reverse();
+    expect(insideFace(reversed, 0.25, 0.25)).toBe(true);
+    expect(insideFace(reversed, 0.75, 0.75)).toBe(false);
+  });
+});
+
+describe('щелчок по грани', () => {
+  it('рядом с вершиной отдаёт саму вершину, а не новую точку', () => {
+    expect(clickAt(square(), [0.2, 0.2, 0])).toEqual({ kind: 'existing', id: 'a' });
+    expect(clickAt(square(), [3.8, 0.1, 0])).toEqual({ kind: 'existing', id: 'b' });
+  });
+
+  it('рядом с серединой ребра отдаёт середину', () => {
+    expect(clickAt(square(), [2.1, 0.2, 0])).toEqual({
+      kind: 'new',
+      def: { kind: 'midpoint', a: 'a', b: 'b' },
+    });
+  });
+
+  it('замыкающее ребро тоже даёт середину', () => {
+    expect(clickAt(square(), [0.1, 2, 0])).toEqual({
+      kind: 'new',
+      def: { kind: 'midpoint', a: 'd', b: 'a' },
+    });
+  });
+
+  it('в середине грани отдаёт её центр', () => {
+    expect(clickAt(square(), [2, 2, 0])).toEqual({
+      kind: 'new',
+      def: { kind: 'centroid', refs: ['a', 'b', 'c', 'd'] },
+    });
+  });
+
+  it('в произвольном месте округляет до четвертей', () => {
+    expect(clickAt(square(), [1.1, 2.9, 0])).toEqual({
+      kind: 'new',
+      def: { kind: 'on-face', refs: ['a', 'b', 'c', 'd'], u: '1/4', v: '3/4' },
+    });
+  });
+
+  it('без привязки оставляет точное место щелчка', () => {
+    const spot = clickAt(square(), [1.1, 2.9, 0], false);
+    expect(spot).toEqual({
+      kind: 'new',
+      def: { kind: 'on-face', refs: ['a', 'b', 'c', 'd'], u: '0.275', v: '0.725' },
+    });
+  });
+
+  it('внутри треугольника привязка работает', () => {
+    expect(clickAt(triangle(), [1.1, 0.7, 0])).toEqual({
+      kind: 'new',
+      def: { kind: 'on-face', refs: ['a', 'b', 'c'], u: '1/4', v: '1/4' },
+    });
+  });
+
+  it('грань меньше трёх вершин не годится', () => {
+    const spot = faceClickToSpot(
+      { ids: ['a', 'b'], corners: [[0, 0, 0], [1, 0, 0]], at: [0.5, 0, 0] },
+      { snap: true },
+    );
+    expect(spot).toBeNull();
+  });
+});

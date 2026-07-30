@@ -1,10 +1,18 @@
 /** Центральная колонка: 3D-сцена с панелью управления видом и режимом работы. */
 
-import { type ReactNode, useEffect, useRef } from 'react';
-import { Viewport, type RenderFigure, type StandardView, type ViewportFlags } from '../scene/viewport';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  Viewport,
+  type FacePickHit,
+  type PickKind,
+  type RenderFigure,
+  type StandardView,
+  type ViewportFlags,
+} from '../scene/viewport';
+import { tryParseExact } from '../math/parse';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
-import { Segmented, Switch } from './atoms';
+import { Button, Segmented, Switch, TextInput } from './atoms';
 
 export interface ScenePanelProps {
   figure: RenderFigure;
@@ -13,13 +21,25 @@ export interface ScenePanelProps {
   flags: ViewportFlags;
   refitToken: number;
   mode: InteractionMode;
+  faceSnap: boolean;
+  /** Отрезок начат — можно задать второй конец координатами. */
+  awaitingSegmentEnd: boolean;
   status: ReactNode;
   onPickPoint: (id: string) => void;
   onPickSegment: (ids: [string, string]) => void;
-  onPickFace: (ids: string[]) => void;
+  onPickFace: (ids: string[], hit: FacePickHit) => void;
   onModeChange: (mode: InteractionMode) => void;
+  onFaceSnapChange: (value: boolean) => void;
+  onFinishSegmentAt: (x: string, y: string, z: string) => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
 }
+
+/** В режимах постановки точек грань должна выигрывать у невидимых цилиндров рёбер. */
+const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
+  select: ['point', 'segment', 'face'],
+  points: ['point', 'face', 'segment'],
+  draw: ['point', 'face', 'segment'],
+};
 
 export function ScenePanel(props: ScenePanelProps): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -34,7 +54,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     const viewport = new Viewport(host, {
       onPickPoint: (id) => latest.current.onPickPoint(id),
       onPickSegment: (ids) => latest.current.onPickSegment(ids),
-      onPickFace: (ids) => latest.current.onPickFace(ids),
+      onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
       onHoverPoint: () => undefined,
     });
     viewportRef.current = viewport;
@@ -63,6 +83,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setFlags(props.flags);
   }, [props.flags]);
 
+  useEffect(() => {
+    viewportRef.current?.setPickOrder(PICK_ORDER[props.mode]);
+  }, [props.mode]);
+
   const setView = (view: StandardView) => viewportRef.current?.setStandardView(view);
 
   return (
@@ -73,7 +97,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
           onChange={props.onModeChange}
           options={[
             { value: 'select', label: 'Выбор объектов', title: 'Щелчок по вершине, ребру или грани заполняет условие задачи' },
-            { value: 'draw', label: 'Строить отрезки', title: 'Щелчок по двум вершинам проводит между ними отрезок' },
+            { value: 'points', label: 'Ставить точки', title: 'Щелчок по грани ставит на ней точку' },
+            { value: 'draw', label: 'Строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
           ]}
         />
         <div className="scene-toolbar__views">
@@ -94,15 +119,58 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 
       <div className="viewport" ref={hostRef} />
 
+      {props.awaitingSegmentEnd ? <SegmentEndForm onSubmit={props.onFinishSegmentAt} /> : null}
+
       <div className="scene-footer">
         <div className="scene-status">{props.status}</div>
         <div className="scene-flags">
+          {props.mode === 'select' ? null : (
+            <Switch
+              checked={props.faceSnap}
+              onChange={props.onFaceSnapChange}
+              label="привязка"
+              title="Притягивать щелчок по грани к её вершинам, серединам рёбер, центру и сетке четвертей"
+            />
+          )}
           <Switch checked={props.flags.labels} onChange={(v) => props.onFlagChange('labels', v)} label="подписи" />
           <Switch checked={props.flags.faces} onChange={(v) => props.onFlagChange('faces', v)} label="грани" />
           <Switch checked={props.flags.axes} onChange={(v) => props.onFlagChange('axes', v)} label="оси" />
           <Switch checked={props.flags.grid} onChange={(v) => props.onFlagChange('grid', v)} label="сетка" />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Второй конец отрезка — точка в пространстве, которой ещё нет в сцене. */
+function SegmentEndForm({ onSubmit }: { onSubmit: (x: string, y: string, z: string) => void }): ReactNode {
+  const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
+  const invalid = (['x', 'y', 'z'] as const).filter((axis) => !tryParseExact(coords[axis]).ok);
+
+  const submit = () => {
+    if (invalid.length > 0) return;
+    onSubmit(coords.x, coords.y, coords.z);
+    setCoords({ x: '0', y: '0', z: '0' });
+  };
+
+  return (
+    <div className="segment-end">
+      <span className="segment-end__label">…в точку с координатами</span>
+      {(['x', 'y', 'z'] as const).map((axis) => (
+        <TextInput
+          key={axis}
+          value={coords[axis]}
+          onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
+          onEnter={submit}
+          ariaLabel={`Координата ${axis}`}
+          mono
+          width="70px"
+          invalid={!tryParseExact(coords[axis]).ok}
+        />
+      ))}
+      <Button size="sm" variant="primary" onClick={submit} disabled={invalid.length > 0}>
+        провести
+      </Button>
     </div>
   );
 }
