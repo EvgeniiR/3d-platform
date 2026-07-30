@@ -10,8 +10,12 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig({
   base: './',
   plugins: [react(), viteSingleFile({ removeViteModuleLoader: true })],
+  // Лицензионные комментарии three.js и KaTeX в готовой странице не нужны:
+  // это лишние байты и лишние подсказки о начинке.
+  esbuild: { legalComments: 'none' },
   build: {
     target: 'es2022',
+    minify: 'esbuild',
     cssCodeSplit: false,
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     chunkSizeWarningLimit: 8000,

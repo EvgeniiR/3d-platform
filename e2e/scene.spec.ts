@@ -1,0 +1,96 @@
+import { expect, test } from '@playwright/test';
+import {
+  ON_FACE_FREE,
+  ON_FACE_SNAPPED,
+  SPOT,
+  addPointByCoords,
+  clickScene,
+  openExtraPoints,
+  pointDefs,
+  sceneSwitch,
+  waitForScene,
+} from './helpers';
+
+/**
+ * Проверяется только то, чего не видно модульным тестам: попадание луча по грани,
+ * живая сцена three.js и круг «построил — сохранил — открыл заново».
+ * Вся арифметика и редьюсер закрыты тестами в src/.
+ */
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  await openExtraPoints(page);
+});
+
+test('точка по координатам не становится вершиной и не ломает грани', async ({ page }) => {
+  await addPointByCoords(page, '2', '-1', '3/2');
+
+  await expect(pointDefs(page)).toHaveText(['координаты']);
+  // Вершин по-прежнему восемь: свободная точка в выпуклую оболочку не попадает.
+  await expect(page.locator('.coords tbody tr')).toHaveCount(8);
+  await expect(page.locator('.coords__error')).toHaveCount(0);
+});
+
+test('щелчок по грани ставит точку с параметрами по четвертям', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await clickScene(page, SPOT.faceFree);
+
+  await expect(pointDefs(page)).toHaveText([ON_FACE_SNAPPED]);
+});
+
+test('без привязки точка встаёт ровно туда, куда щёлкнули', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await sceneSwitch(page, 'привязка').click();
+  await clickScene(page, SPOT.faceFree);
+
+  // Приближённые значения вместо дробей — признак того, что округления не было.
+  await expect(pointDefs(page).first()).toHaveText(ON_FACE_FREE);
+});
+
+test('повторный щелчок по тому же месту не плодит точки', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await clickScene(page, SPOT.faceFree);
+  await clickScene(page, SPOT.faceFree);
+
+  await expect(pointDefs(page)).toHaveCount(1);
+});
+
+test('отрезок от точки на грани до точки, заданной координатами', async ({ page }) => {
+  await page.getByRole('button', { name: 'Строить отрезки' }).click();
+  await clickScene(page, SPOT.rightFace);
+
+  // Пока второй конец не указан, под сценой предлагают задать его координатами.
+  const form = page.locator('.segment-end');
+  await expect(form).toBeVisible();
+  await expect(page.locator('.scene-status')).toContainText('Начало отрезка');
+
+  await page.getByLabel('Координата z второго конца отрезка').fill('8');
+  await page.getByRole('button', { name: 'провести' }).click();
+
+  await expect(form).toBeHidden();
+  const drawn = page.locator('.segment-group').filter({ hasText: 'Построенные' }).locator('.chip__main');
+  await expect(drawn).toHaveCount(1);
+  // Концы: точка на грани и свободная точка — обе дополнительные.
+  await expect(pointDefs(page)).toHaveCount(2);
+});
+
+test('ссылка восстанавливает точки на гранях и построенный отрезок', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await clickScene(page, SPOT.faceFree);
+  await clickScene(page, SPOT.faceFreeOther);
+  const before = await pointDefs(page).allTextContents();
+  expect(before).toHaveLength(2);
+
+  await page.getByRole('button', { name: 'Ссылка' }).click();
+  await expect(page.locator('.toast')).toContainText('Ссылка');
+  const url = page.url();
+  expect(url).toContain('#s=');
+
+  await page.goto(url);
+  await waitForScene(page);
+  await openExtraPoints(page);
+
+  await expect(pointDefs(page)).toHaveText(before);
+  await expect(page.locator('.coords__error')).toHaveCount(0);
+});

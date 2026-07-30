@@ -155,11 +155,13 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
         {derived.length > 0 ? (
           <ul className="point-list">
             {derived.map((point) => (
-              <li key={point.id}>
+              <li key={point.id} data-testid="point-row">
                 <span className="point-list__name" style={{ color: cssColor(PALETTE.aux) }}>
                   {point.name}
                 </span>
-                <span className="point-list__def">{describeDefinition(scene, point.def)}</span>
+                <span className="point-list__def" data-testid="point-def">
+                  {describeDefinition(scene, point.def)}
+                </span>
                 <span className="point-list__error">{resolved.byId.get(point.id)?.error ?? ''}</span>
                 <IconButton
                   label="×"

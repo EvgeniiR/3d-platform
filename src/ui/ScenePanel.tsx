@@ -162,7 +162,7 @@ function SegmentEndForm({ onSubmit }: { onSubmit: (x: string, y: string, z: stri
           value={coords[axis]}
           onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
           onEnter={submit}
-          ariaLabel={`Координата ${axis}`}
+          ariaLabel={`Координата ${axis} второго конца отрезка`}
           mono
           width="70px"
           invalid={!tryParseExact(coords[axis]).ok}
