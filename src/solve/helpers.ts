@@ -1,0 +1,187 @@
+/** Оформление выкладок: подстановки чисел в формулы так, как их пишут в решении. */
+
+import {
+  type Rad,
+  RAD_ZERO,
+  radAbs,
+  radDiv,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radNeg,
+  radSign,
+  radToNumber,
+} from '../math/rad';
+import type { Rat } from '../math/rational';
+import {
+  type AngleFunction,
+  type RootValue,
+  angleAnswer,
+  degMin,
+  escapeName,
+  formatNumber,
+  needsApprox,
+  radToTex,
+  rootValue,
+  vecToTex,
+} from '../math/format';
+import { type V3, vLenSq } from '../math/vec3';
+import type { Pt } from './types';
+
+/** Величина, известная точно, либо только символьно (когда корень не извлекается). */
+export interface ExactOrApprox {
+  exact: Rad | null;
+  /** Как показать в выкладках. */
+  tex: string;
+  approx: number;
+}
+
+/** В скобки берём отрицательные числа и суммы — как при подстановке в формулу. */
+export function factorTex(x: Rad): string {
+  const needsBrackets = radSign(x) < 0 || x.terms.length > 1 || (x.terms.length === 1 && x.terms[0].c.d !== 1n);
+  const body = radToTex(x);
+  return needsBrackets ? `\\left(${body}\\right)` : body;
+}
+
+export function coordsTex(p: Pt): string {
+  return `${escapeName(p.name)}${vecToTex(p.position)}`;
+}
+
+export function vectorTex(from: Pt, to: Pt): string {
+  return `\\overrightarrow{${escapeName(from.name)}${escapeName(to.name)}}`;
+}
+
+/** Подстановка в скалярное произведение: 4·(−4)+4·4+6·0 */
+export function dotSubstitutionTex(u: V3, v: V3): string {
+  const parts = [
+    `${factorTex(u.x)}\\cdot${factorTex(v.x)}`,
+    `${factorTex(u.y)}\\cdot${factorTex(v.y)}`,
+    `${factorTex(u.z)}\\cdot${factorTex(v.z)}`,
+  ];
+  return parts.join('+');
+}
+
+/** Подстановка в квадрат длины: 4²+4²+6² */
+export function squaresSubstitutionTex(v: V3): string {
+  return [v.x, v.y, v.z].map((c) => `${factorTex(c)}^2`).join('+');
+}
+
+/** Векторное произведение в виде определителя. */
+export function crossDeterminantTex(u: V3, v: V3): string {
+  return [
+    '\\begin{vmatrix}',
+    '\\vec{i} & \\vec{j} & \\vec{k}\\\\',
+    `${radToTex(u.x)} & ${radToTex(u.y)} & ${radToTex(u.z)}\\\\`,
+    `${radToTex(v.x)} & ${radToTex(v.y)} & ${radToTex(v.z)}`,
+    '\\end{vmatrix}',
+  ].join('');
+}
+
+/** Смешанное произведение в виде определителя третьего порядка. */
+export function tripleDeterminantTex(a: V3, b: V3, c: V3): string {
+  return [
+    '\\begin{vmatrix}',
+    `${radToTex(a.x)} & ${radToTex(a.y)} & ${radToTex(a.z)}\\\\`,
+    `${radToTex(b.x)} & ${radToTex(b.y)} & ${radToTex(b.z)}\\\\`,
+    `${radToTex(c.x)} & ${radToTex(c.y)} & ${radToTex(c.z)}`,
+    '\\end{vmatrix}',
+  ].join('');
+}
+
+/** Длина вектора: √(4²+4²+6²) = √68 = 2√17 — со всеми промежуточными равенствами. */
+export interface LengthDerivation {
+  /** Готовая строка «|AB| = √(…) = √68 = 2√17». */
+  tex: string;
+  value: RootValue;
+  lengthSquared: Rad;
+}
+
+export function lengthDerivation(nameTex: string, v: V3): LengthDerivation {
+  const lengthSquared = vLenSq(v);
+  const value = rootValue(lengthSquared);
+  const pieces = [`\\left|${nameTex}\\right|`, `\\sqrt{${squaresSubstitutionTex(v)}}`];
+  const underRootTex = `\\sqrt{${radToTex(lengthSquared)}}`;
+  if (pieces[1] !== underRootTex) pieces.push(underRootTex);
+  if (value.exact) pieces.push(radToTex(value.exact));
+  return { tex: pieces.join(' = '), value, lengthSquared };
+}
+
+/** Произведение двух длин: |a|·|b| = √(|a|²·|b|²). */
+export function productOfLengths(lengthSquaredA: Rad, lengthSquaredB: Rad): RootValue {
+  return rootValue(radMul(lengthSquaredA, lengthSquaredB));
+}
+
+/**
+ * Деление точного числа на длину: даёт точное значение, если корень извлекается.
+ *
+ * Если сама длина иррациональна (например, √(4+2√3)), пробуем второй путь:
+ * x/√U = ±√(x²/U) — так, например, косинус выходит ровно √2⁄3, а не десятичной дробью.
+ */
+export function divideByRoot(numerator: Rad, denominator: RootValue): ExactOrApprox {
+  if (radIsZero(numerator)) return { exact: RAD_ZERO, tex: '0', approx: 0 };
+  if (denominator.exact) {
+    const exact = radDiv(numerator, denominator.exact);
+    if (exact) return { exact, tex: radToTex(exact), approx: radToNumber(exact) };
+  }
+  const squaredRatio = radDiv(radMul(numerator, numerator), denominator.underRoot);
+  if (squaredRatio) {
+    const root = rootValue(squaredRatio);
+    if (root.exact) {
+      const signed = radSign(numerator) < 0 ? radNeg(root.exact) : root.exact;
+      return { exact: signed, tex: radToTex(signed), approx: radToNumber(signed) };
+    }
+  }
+  return {
+    exact: null,
+    tex: `\\dfrac{${radToTex(numerator)}}{${denominator.tex}}`,
+    approx: radToNumber(numerator) / denominator.approx,
+  };
+}
+
+/** Деление длины на длину: √U/√V = √(U/V) — сразу в простейшем виде. */
+export function divideRoots(numerator: RootValue, denominator: RootValue): ExactOrApprox {
+  const ratio = radDiv(numerator.underRoot, denominator.underRoot);
+  if (ratio) {
+    const root = rootValue(ratio);
+    return { exact: root.exact, tex: root.tex, approx: root.approx };
+  }
+  return {
+    exact: null,
+    tex: `\\dfrac{${numerator.tex}}{${denominator.tex}}`,
+    approx: numerator.approx / denominator.approx,
+  };
+}
+
+/** Умножение точной величины на рациональный множитель (например, ½ или ⅙). */
+export function scaleExact(value: Rad, factor: Rat): ExactOrApprox {
+  const exact = radMulRat(value, factor);
+  return { exact, tex: radToTex(exact), approx: radToNumber(exact) };
+}
+
+/** Итоговая запись величины: точно и, если нужно, с приближением. */
+export function valueAnswerTex(value: ExactOrApprox, digits = 4): string {
+  if (value.exact && !needsApprox(value.exact)) return value.tex;
+  return `${value.tex} \\approx ${formatNumber(value.approx, digits)}`;
+}
+
+/** Ответ-угол по значению функции: точные градусы либо arccos(…) ≈ …°…′. */
+export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: string; degrees: number } {
+  if (value.exact) {
+    const answer = angleAnswer(fn, value.exact);
+    return { tex: answer.tex, degrees: answer.degrees };
+  }
+  const clamp = (t: number) => Math.min(1, Math.max(-1, t));
+  const radians =
+    fn === 'arccos'
+      ? Math.acos(clamp(value.approx))
+      : fn === 'arcsin'
+        ? Math.asin(clamp(value.approx))
+        : Math.atan(value.approx);
+  const degrees = (radians * 180) / Math.PI;
+  return { tex: `\\operatorname{${fn}}\\left(${value.tex}\\right) \\approx ${degMin(degrees)}`, degrees };
+}
+
+/** Модуль числа с оформлением: |x| = значение. */
+export function absTex(x: Rad): string {
+  return radToTex(radAbs(x));
+}

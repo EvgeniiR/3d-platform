@@ -1,0 +1,785 @@
+/**
+ * 3D-сцена на Three.js.
+ *
+ * Отвечает за три вещи: показать многогранник (грани, рёбра, подписанные вершины),
+ * дать выбирать вершины, рёбра и грани мышью и подсветить то, о чём идёт речь
+ * в текущем шаге решения — векторы, нормали, дуги углов, перпендикуляры, сечения.
+ */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+
+import { type V3, vApprox } from '../math/vec3';
+import type { Cue } from '../solve/types';
+import { PALETTE } from './palette';
+
+export interface RenderPoint {
+  id: string;
+  name: string;
+  xyz: [number, number, number];
+  role: 'vertex' | 'aux';
+}
+
+export interface RenderSegment {
+  id: string;
+  /** Идентификаторы концов — по ним щелчок по ребру заполняет условие задачи. */
+  aId: string;
+  bId: string;
+  a: [number, number, number];
+  b: [number, number, number];
+  kind: 'edge' | 'drawn';
+}
+
+export interface RenderFace {
+  ids: string[];
+  corners: [number, number, number][];
+}
+
+export interface RenderFigure {
+  points: RenderPoint[];
+  segments: RenderSegment[];
+  faces: RenderFace[];
+}
+
+export interface ViewportCallbacks {
+  onPickPoint(id: string): void;
+  onPickSegment(pointIds: [string, string]): void;
+  onPickFace(pointIds: string[]): void;
+  onHoverPoint(id: string | null): void;
+}
+
+export interface ViewportFlags {
+  labels: boolean;
+  axes: boolean;
+  grid: boolean;
+  faces: boolean;
+}
+
+export type StandardView = 'iso' | 'top' | 'front' | 'side';
+
+const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
+
+export class Viewport {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly labelRenderer: CSS2DRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly controls: OrbitControls;
+
+  private readonly gridGroup = new THREE.Group();
+  private readonly axesGroup = new THREE.Group();
+  private readonly facesGroup = new THREE.Group();
+  private readonly edgesGroup = new THREE.Group();
+  private readonly verticesGroup = new THREE.Group();
+  private readonly labelsGroup = new THREE.Group();
+  private readonly cuesGroup = new THREE.Group();
+  private readonly markersGroup = new THREE.Group();
+  private readonly pickGroup = new THREE.Group();
+
+  private readonly lineMaterials = new Set<LineMaterial>();
+
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointer = new THREE.Vector2();
+  private pointerDown: { x: number; y: number; time: number } | null = null;
+
+  private figure: RenderFigure = EMPTY_FIGURE;
+  private flags: ViewportFlags = { labels: true, axes: true, grid: true, faces: true };
+  private selectedIds: string[] = [];
+  private hoveredId: string | null = null;
+  private sceneRadius = 5;
+  private sceneCentre = new THREE.Vector3();
+  /** Размер сцены на момент последней подгонки камеры. */
+  private fittedRadius = 0;
+
+  private frameHandle = 0;
+  private readonly resizeObserver: ResizeObserver;
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly callbacks: ViewportCallbacks,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(PALETTE.background, 1);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.touchAction = 'none';
+    container.appendChild(this.renderer.domElement);
+
+    this.labelRenderer = new CSS2DRenderer();
+    this.labelRenderer.domElement.className = 'viewport-labels';
+    container.appendChild(this.labelRenderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 2000);
+    this.camera.up.set(0, 0, 1); // в школьной системе координат вверх смотрит Oz
+    this.camera.position.set(12, -16, 11);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.rotateSpeed = 0.75;
+
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c4d4, 1.2));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.5);
+    keyLight.position.set(1, -1.4, 2.2);
+    this.scene.add(keyLight);
+    this.scene.add(
+      this.gridGroup,
+      this.axesGroup,
+      this.facesGroup,
+      this.edgesGroup,
+      this.verticesGroup,
+      this.labelsGroup,
+      this.cuesGroup,
+      this.markersGroup,
+      this.pickGroup,
+    );
+
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.addEventListener('pointerleave', this.handlePointerLeave);
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.animate();
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.frameHandle);
+    this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
+    this.controls.dispose();
+    for (const group of [
+      this.gridGroup,
+      this.axesGroup,
+      this.facesGroup,
+      this.edgesGroup,
+      this.verticesGroup,
+      this.labelsGroup,
+      this.cuesGroup,
+      this.markersGroup,
+      this.pickGroup,
+    ]) {
+      this.clear(group);
+    }
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.labelRenderer.domElement.remove();
+  }
+
+  // ───────────────────────────── публичный API ─────────────────────────────
+
+  setFigure(figure: RenderFigure, options: { refit: boolean }): void {
+    this.figure = figure;
+    this.updateBounds();
+    this.rebuildGridAndAxes();
+    this.rebuildFigure();
+    // Сравниваем с размером, под который камера подбиралась в прошлый раз: пока
+    // правки координат мелкие, кадр не дёргается, а если фигура выросла или
+    // сжалась заметно — подбираем заново.
+    const ratio = this.fittedRadius > 0 ? this.sceneRadius / this.fittedRadius : Infinity;
+    if (options.refit || ratio > 1.35 || ratio < 0.7) this.resetView();
+  }
+
+  setCues(cues: readonly Cue[]): void {
+    this.clear(this.cuesGroup);
+    for (const cue of cues) this.addCue(cue);
+  }
+
+  setSelection(pointIds: readonly string[]): void {
+    this.selectedIds = [...pointIds];
+    this.rebuildMarkers();
+  }
+
+  setFlags(flags: Partial<ViewportFlags>): void {
+    this.flags = { ...this.flags, ...flags };
+    this.gridGroup.visible = this.flags.grid;
+    this.axesGroup.visible = this.flags.axes;
+    this.facesGroup.visible = this.flags.faces;
+    this.labelsGroup.visible = this.flags.labels;
+  }
+
+  resetView(): void {
+    const radius = Math.max(this.sceneRadius, 1);
+    this.camera.near = Math.max(0.02, radius / 200);
+    this.camera.far = radius * 60;
+    this.camera.updateProjectionMatrix();
+    this.fittedRadius = this.sceneRadius;
+    this.setStandardView('iso');
+  }
+
+  /** Расстояние, при котором фигура целиком помещается в кадр с небольшим полем. */
+  private fitDistance(): number {
+    const radius = Math.max(this.sceneRadius, 1) * 1.25;
+    const vertical = THREE.MathUtils.degToRad(this.camera.fov) / 2;
+    const horizontal = Math.atan(Math.tan(vertical) * Math.max(this.camera.aspect, 0.2));
+    return Math.max(radius / Math.sin(vertical), radius / Math.sin(horizontal));
+  }
+
+  /** Стандартные виды: изометрия, сверху, спереди, сбоку. */
+  setStandardView(view: StandardView): void {
+    const distance = this.fitDistance();
+    const directions: Record<StandardView, THREE.Vector3> = {
+      iso: new THREE.Vector3(0.95, -1.35, 0.85).normalize(),
+      top: new THREE.Vector3(0.0001, -0.0001, 1),
+      front: new THREE.Vector3(0, -1, 0.0001),
+      side: new THREE.Vector3(1, 0.0001, 0.0001),
+    };
+    this.camera.position.copy(this.sceneCentre).addScaledVector(directions[view], distance);
+    this.controls.target.copy(this.sceneCentre);
+    this.controls.update();
+  }
+
+  // ────────────────────────────── построение ──────────────────────────────
+
+  private updateBounds(): void {
+    const box = new THREE.Box3();
+    for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
+    if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(4, 4, 4));
+    box.expandByPoint(new THREE.Vector3(0, 0, 0));
+    this.sceneCentre = box.getCenter(new THREE.Vector3());
+    this.sceneRadius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+  }
+
+  /** Характерный размер сцены — от него зависят толщина, размер стрелок и подписей. */
+  private get unit(): number {
+    return this.sceneRadius;
+  }
+
+  private rebuildGridAndAxes(): void {
+    this.clear(this.gridGroup);
+    this.clear(this.axesGroup);
+
+    const box = new THREE.Box3();
+    for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
+    box.expandByPoint(new THREE.Vector3(0, 0, 0));
+    const size = box.getSize(new THREE.Vector3());
+    const span = Math.max(4, Math.ceil(Math.max(size.x, size.y)) + 2);
+
+    const grid = new THREE.GridHelper(span * 2, span * 2, PALETTE.grid, PALETTE.grid);
+    grid.rotation.x = Math.PI / 2;
+    const gridMaterial = grid.material as THREE.LineBasicMaterial;
+    gridMaterial.transparent = true;
+    gridMaterial.opacity = 0.55;
+    this.gridGroup.add(grid);
+
+    const axisLength = span + 1;
+    const axes: { dir: THREE.Vector3; color: number; label: string; tick: THREE.Vector3 }[] = [
+      { dir: new THREE.Vector3(1, 0, 0), color: PALETTE.axisX, label: 'x', tick: new THREE.Vector3(0, 0, 1) },
+      { dir: new THREE.Vector3(0, 1, 0), color: PALETTE.axisY, label: 'y', tick: new THREE.Vector3(0, 0, 1) },
+      { dir: new THREE.Vector3(0, 0, 1), color: PALETTE.axisZ, label: 'z', tick: new THREE.Vector3(1, 0, 0) },
+    ];
+
+    for (const axis of axes) {
+      const end = axis.dir.clone().multiplyScalar(axisLength);
+      const start = axis.dir.clone().multiplyScalar(-axisLength * 0.22);
+      this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
+      this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07));
+      this.axesGroup.add(this.label(axis.label, end.clone().addScaledVector(axis.dir, this.unit * 0.1), 'axis'));
+
+      // Единичные штрихи одной геометрией — чтобы масштаб был виден, но сцена осталась лёгкой.
+      const ticks: number[] = [];
+      const half = this.unit * 0.02;
+      for (let k = 1; k <= axisLength; k += 1) {
+        const at = axis.dir.clone().multiplyScalar(k);
+        const from = at.clone().addScaledVector(axis.tick, -half);
+        const to = at.clone().addScaledVector(axis.tick, half);
+        ticks.push(from.x, from.y, from.z, to.x, to.y, to.z);
+      }
+      const tickGeometry = new THREE.BufferGeometry();
+      tickGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
+      this.axesGroup.add(new THREE.LineSegments(tickGeometry, new THREE.LineBasicMaterial({ color: axis.color })));
+    }
+
+    this.axesGroup.add(
+      this.label('O', new THREE.Vector3(-this.unit * 0.075, -this.unit * 0.075, -this.unit * 0.04), 'axis'),
+    );
+    this.axesGroup.visible = this.flags.axes;
+    this.gridGroup.visible = this.flags.grid;
+  }
+
+  private rebuildFigure(): void {
+    this.clear(this.facesGroup);
+    this.clear(this.edgesGroup);
+    this.clear(this.verticesGroup);
+    this.clear(this.labelsGroup);
+    this.clear(this.pickGroup);
+
+    for (const face of this.figure.faces) {
+      if (face.corners.length < 3) continue;
+      const geometry = fanGeometry(face.corners);
+      const material = new THREE.MeshStandardMaterial({
+        color: PALETTE.face,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+        metalness: 0,
+        depthWrite: false,
+      });
+      this.facesGroup.add(new THREE.Mesh(geometry, material));
+
+      const pickMesh = new THREE.Mesh(geometry.clone(), new THREE.MeshBasicMaterial({ visible: false }));
+      pickMesh.userData = { kind: 'face', ids: face.ids };
+      this.pickGroup.add(pickMesh);
+    }
+
+    for (const segment of this.figure.segments) {
+      const from = new THREE.Vector3(...segment.a);
+      const to = new THREE.Vector3(...segment.b);
+      const isDrawn = segment.kind === 'drawn';
+      this.edgesGroup.add(this.fatLine([from, to], isDrawn ? PALETTE.drawn : PALETTE.edge, isDrawn ? 4.4 : 2.4));
+      this.pickGroup.add(this.segmentPicker(from, to, segment));
+    }
+
+    const vertexRadius = Math.max(this.unit * 0.017, 0.02);
+    for (const point of this.figure.points) {
+      const position = new THREE.Vector3(...point.xyz);
+      const isVertex = point.role === 'vertex';
+      const geometry = new THREE.SphereGeometry(isVertex ? vertexRadius : vertexRadius * 0.9, 18, 12);
+      const material = new THREE.MeshStandardMaterial({
+        color: isVertex ? PALETTE.vertex : PALETTE.aux,
+        roughness: 0.5,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(position);
+      this.verticesGroup.add(mesh);
+
+      const picker = new THREE.Mesh(
+        new THREE.SphereGeometry(vertexRadius * 2.8, 10, 8),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      picker.position.copy(position);
+      picker.userData = { kind: 'point', id: point.id };
+      this.pickGroup.add(picker);
+
+      const offset = position.clone().sub(this.sceneCentre);
+      if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1);
+      offset.normalize().multiplyScalar(this.unit * 0.06);
+      this.labelsGroup.add(this.label(point.name, position.clone().add(offset), isVertex ? 'vertex' : 'aux'));
+    }
+
+    this.labelsGroup.visible = this.flags.labels;
+    this.facesGroup.visible = this.flags.faces;
+    this.rebuildMarkers();
+  }
+
+  private rebuildMarkers(): void {
+    this.clear(this.markersGroup);
+    const radius = Math.max(this.unit * 0.032, 0.035);
+    const add = (id: string, color: number, opacity: number) => {
+      const point = this.figure.points.find((p) => p.id === id);
+      if (!point) return;
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 20, 14),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
+      );
+      mesh.position.set(...point.xyz);
+      this.markersGroup.add(mesh);
+    };
+    for (const id of this.selectedIds) add(id, PALETTE.selection, 0.4);
+    if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45);
+  }
+
+  // ──────────────────────────────── подсказки ────────────────────────────────
+
+  private addCue(cue: Cue): void {
+    const color = PALETTE.cue[cue.color];
+    switch (cue.kind) {
+      case 'point': {
+        const at = toVector(cue.at);
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(Math.max(this.unit * 0.024, 0.028), 20, 14),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.4, depthTest: false }),
+        );
+        mesh.position.copy(at);
+        mesh.renderOrder = 11;
+        this.cuesGroup.add(mesh);
+        if (cue.label) this.cuesGroup.add(this.label(cue.label, at, 'cue', cue.color));
+        break;
+      }
+      case 'segment': {
+        const from = toVector(cue.from);
+        const to = toVector(cue.to);
+        this.cuesGroup.add(this.fatLine([from, to], color, 3.6, cue.dashed, true));
+        if (cue.label) {
+          this.cuesGroup.add(this.label(cue.label, from.clone().add(to).multiplyScalar(0.5), 'cue', cue.color));
+        }
+        break;
+      }
+      case 'vector': {
+        const from = toVector(cue.from);
+        const to = toVector(cue.to);
+        const direction = to.clone().sub(from);
+        if (direction.lengthSq() < 1e-12) break;
+        const head = Math.min(this.unit * 0.08, direction.length() * 0.3);
+        const unit = direction.clone().normalize();
+        this.cuesGroup.add(this.fatLine([from, to.clone().addScaledVector(unit, -head * 0.9)], color, 3.6, false, true));
+        this.cuesGroup.add(this.arrowHead(to, unit, color, head, true));
+        if (cue.label) {
+          this.cuesGroup.add(this.label(cue.label, from.clone().addScaledVector(direction, 0.55), 'cue', cue.color));
+        }
+        break;
+      }
+      case 'line': {
+        const through = toVector(cue.through);
+        const direction = toVector(cue.direction);
+        if (direction.lengthSq() < 1e-12) break;
+        direction.normalize().multiplyScalar(this.sceneRadius * 2.2);
+        this.cuesGroup.add(
+          this.fatLine([through.clone().sub(direction), through.clone().add(direction)], color, 3, true, true),
+        );
+        if (cue.label) {
+          this.cuesGroup.add(
+            this.label(cue.label, through.clone().addScaledVector(direction, 0.5), 'cue', cue.color),
+          );
+        }
+        break;
+      }
+      case 'plane': {
+        const normal = toVector(cue.plane.normal).normalize();
+        const origin = toVector(cue.plane.point);
+        const centre = projectOnPlane(this.sceneCentre, origin, normal);
+        const { u, w } = basisFor(normal);
+        const size = this.sceneRadius * 1.3;
+        const corners = [
+          centre.clone().addScaledVector(u, size).addScaledVector(w, size),
+          centre.clone().addScaledVector(u, -size).addScaledVector(w, size),
+          centre.clone().addScaledVector(u, -size).addScaledVector(w, -size),
+          centre.clone().addScaledVector(u, size).addScaledVector(w, -size),
+        ];
+        this.cuesGroup.add(
+          new THREE.Mesh(
+            fanGeometry(corners.map(toTriple)),
+            new THREE.MeshBasicMaterial({
+              color,
+              transparent: true,
+              opacity: 0.12,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          ),
+        );
+        this.cuesGroup.add(this.fatLine([...corners, corners[0]], color, 1.6, true));
+        if (cue.outline && cue.outline.length >= 3) {
+          const outline = cue.outline.map(toVector);
+          this.cuesGroup.add(this.fatLine([...outline, outline[0]], color, 3, false, true));
+        }
+        if (cue.label) this.cuesGroup.add(this.label(cue.label, corners[0], 'cue', cue.color));
+        break;
+      }
+      case 'polygon': {
+        const points = cue.points.map(toVector);
+        if (points.length < 2) break;
+        this.cuesGroup.add(this.fatLine([...points, points[0]], color, 3.4, false, true));
+        if (cue.filled && points.length >= 3) {
+          this.cuesGroup.add(
+            new THREE.Mesh(
+              fanGeometry(points.map(toTriple)),
+              new THREE.MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity: 0.22,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+              }),
+            ),
+          );
+        }
+        if (cue.label) {
+          const centre = points
+            .reduce((acc, p) => acc.add(p), new THREE.Vector3())
+            .multiplyScalar(1 / points.length);
+          this.cuesGroup.add(this.label(cue.label, centre, 'cue', cue.color));
+        }
+        break;
+      }
+      case 'angle':
+        this.addAngleCue(cue, color);
+        break;
+      default:
+        break;
+    }
+  }
+
+  private addAngleCue(cue: Extract<Cue, { kind: 'angle' }>, color: number): void {
+    const at = toVector(cue.at);
+    const first = toVector(cue.toward1).sub(at);
+    const second = toVector(cue.toward2).sub(at);
+    if (first.lengthSq() < 1e-12 || second.lengthSq() < 1e-12) return;
+
+    const radius = Math.min(first.length(), second.length(), this.sceneRadius) * 0.32;
+    const d1 = first.clone().normalize();
+    const d2 = second.clone().normalize();
+    const cos = THREE.MathUtils.clamp(d1.dot(d2), -1, 1);
+    const axis = new THREE.Vector3().crossVectors(d1, d2);
+    if (axis.lengthSq() < 1e-14) return;
+    axis.normalize();
+
+    if (Math.abs(cos) < 1e-9) {
+      // Прямой угол принято отмечать уголком, а не дугой.
+      const size = radius * 0.75;
+      const corner1 = at.clone().addScaledVector(d1, size);
+      const corner2 = at.clone().addScaledVector(d2, size);
+      const opposite = at.clone().addScaledVector(d1, size).addScaledVector(d2, size);
+      this.cuesGroup.add(this.fatLine([corner1, opposite, corner2], color, 2.6, false, true));
+      if (cue.label) this.cuesGroup.add(this.label(cue.label, opposite, 'cue', cue.color));
+      return;
+    }
+
+    const angle = Math.acos(cos);
+    const steps = 40;
+    const arc: THREE.Vector3[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const rotated = d1.clone().applyAxisAngle(axis, (angle * i) / steps);
+      arc.push(at.clone().addScaledVector(rotated, radius));
+    }
+    this.cuesGroup.add(this.fatLine(arc, color, 2.8, false, true));
+
+    const positions: number[] = [];
+    for (let i = 0; i + 1 < arc.length; i += 1) {
+      positions.push(at.x, at.y, at.z, arc[i].x, arc[i].y, arc[i].z, arc[i + 1].x, arc[i + 1].y, arc[i + 1].z);
+    }
+    const sector = new THREE.BufferGeometry();
+    sector.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    sector.computeVertexNormals();
+    this.cuesGroup.add(
+      new THREE.Mesh(
+        sector,
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.2,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+
+    if (cue.label) {
+      const middle = arc[Math.floor(arc.length / 2)];
+      const outward = middle.clone().sub(at).normalize().multiplyScalar(radius * 0.5);
+      this.cuesGroup.add(this.label(cue.label, middle.clone().add(outward), 'cue', cue.color));
+    }
+  }
+
+  // ──────────────────────────── строительные блоки ────────────────────────────
+
+  /**
+   * Толстая линия. Подсказки решения рисуются поверх фигуры (onTop):
+   * иначе вектор, совпадающий с уже построенным отрезком, тонет под ним.
+   */
+  private fatLine(points: THREE.Vector3[], color: number, width: number, dashed = false, onTop = false): Line2 {
+    const geometry = new LineGeometry();
+    geometry.setPositions(points.flatMap((p) => [p.x, p.y, p.z]));
+    const material = new LineMaterial({
+      color,
+      linewidth: width,
+      dashed,
+      dashSize: this.unit * 0.055,
+      gapSize: this.unit * 0.035,
+      depthTest: !onTop,
+    });
+    material.resolution.set(this.width, this.height);
+    const line = new Line2(geometry, material);
+    if (dashed) line.computeLineDistances();
+    if (onTop) line.renderOrder = 10;
+    this.lineMaterials.add(material);
+    return line;
+  }
+
+  private arrowHead(
+    tip: THREE.Vector3,
+    direction: THREE.Vector3,
+    color: number,
+    height: number,
+    onTop = false,
+  ): THREE.Mesh {
+    const mesh = new THREE.Mesh(
+      new THREE.ConeGeometry(height * 0.38, height, 20),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.45, depthTest: !onTop }),
+    );
+    if (onTop) mesh.renderOrder = 11;
+    const unit = direction.clone().normalize();
+    mesh.position.copy(tip).addScaledVector(unit, -height / 2);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), unit);
+    return mesh;
+  }
+
+  private label(text: string, position: THREE.Vector3, variant: string, colorKey?: string): CSS2DObject {
+    const element = document.createElement('div');
+    element.className = `scene-label scene-label--${variant}${colorKey ? ` scene-label--cue-${colorKey}` : ''}`;
+    element.textContent = text;
+    const object = new CSS2DObject(element);
+    object.position.copy(position);
+    object.center.set(0.5, 0.5);
+    return object;
+  }
+
+  /** Невидимый цилиндр вокруг отрезка — чтобы по ребру можно было щёлкнуть мышью. */
+  private segmentPicker(from: THREE.Vector3, to: THREE.Vector3, segment: RenderSegment): THREE.Mesh {
+    const direction = to.clone().sub(from);
+    const length = Math.max(direction.length(), 1e-4);
+    const radius = Math.max(this.unit * 0.018, 0.018);
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius, length, 8, 1, true),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    mesh.position.copy(from).addScaledVector(direction, 0.5);
+    if (direction.lengthSq() > 1e-12) {
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+    }
+    mesh.userData = { kind: 'segment', ids: [segment.aId, segment.bId], segmentId: segment.id };
+    return mesh;
+  }
+
+  // ───────────────────────────── взаимодействие ─────────────────────────────
+
+  private handlePointerDown = (event: PointerEvent): void => {
+    this.pointerDown = { x: event.clientX, y: event.clientY, time: performance.now() };
+  };
+
+  private handlePointerUp = (event: PointerEvent): void => {
+    const start = this.pointerDown;
+    this.pointerDown = null;
+    if (!start) return;
+    const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (moved > 5) return;
+
+    const hit = this.pick(event, ['point', 'segment', 'face']);
+    if (!hit) return;
+    if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
+    else if (hit.kind === 'segment') this.callbacks.onPickSegment(hit.pointIds as [string, string]);
+    else this.callbacks.onPickFace(hit.pointIds);
+  };
+
+  private handlePointerMove = (event: PointerEvent): void => {
+    if (this.pointerDown) return;
+    const hit = this.pick(event, ['point']);
+    const id = hit && hit.kind === 'point' ? hit.id : null;
+    if (id !== this.hoveredId) {
+      this.hoveredId = id;
+      this.renderer.domElement.style.cursor = id ? 'pointer' : 'default';
+      this.rebuildMarkers();
+      this.callbacks.onHoverPoint(id);
+    }
+  };
+
+  private handlePointerLeave = (): void => {
+    if (this.hoveredId !== null) {
+      this.hoveredId = null;
+      this.rebuildMarkers();
+      this.callbacks.onHoverPoint(null);
+    }
+  };
+
+  private pick(
+    event: PointerEvent,
+    kinds: ('point' | 'segment' | 'face')[],
+  ): { kind: 'point'; id: string } | { kind: 'segment' | 'face'; pointIds: string[] } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.pickGroup.children, false);
+    for (const kind of kinds) {
+      const hit = hits.find((h) => h.object.userData.kind === kind);
+      if (!hit) continue;
+      if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
+      return { kind, pointIds: hit.object.userData.ids as string[] };
+    }
+    return null;
+  }
+
+  // ─────────────────────────────── служебное ───────────────────────────────
+
+  private get width(): number {
+    return Math.max(this.container.clientWidth, 1);
+  }
+
+  private get height(): number {
+    return Math.max(this.container.clientHeight, 1);
+  }
+
+  private resize(): void {
+    const width = this.width;
+    const height = this.height;
+    // updateStyle оставляем включённым: иначе canvas растягивается до размера
+    // в физических пикселях и ломает раскладку колонок.
+    this.renderer.setSize(width, height);
+    this.labelRenderer.setSize(width, height);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    for (const material of this.lineMaterials) material.resolution.set(width, height);
+  }
+
+  /** Очистка группы с освобождением геометрий, материалов и DOM-подписей. */
+  private clear(group: THREE.Group): void {
+    for (const child of [...group.children]) {
+      group.remove(child);
+      child.traverse((node) => {
+        if (node instanceof CSS2DObject) node.element.remove();
+        const withGeometry = node as Partial<THREE.Mesh>;
+        withGeometry.geometry?.dispose();
+        const material = withGeometry.material;
+        if (!material) return;
+        for (const single of Array.isArray(material) ? material : [material]) {
+          if (single instanceof LineMaterial) this.lineMaterials.delete(single);
+          single.dispose();
+        }
+      });
+    }
+  }
+
+  private animate = (): void => {
+    this.frameHandle = requestAnimationFrame(this.animate);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    this.labelRenderer.render(this.scene, this.camera);
+  };
+}
+
+// ───────────────────────────── вспомогательные ─────────────────────────────
+
+function toVector(value: V3): THREE.Vector3 {
+  const [x, y, z] = vApprox(value);
+  return new THREE.Vector3(x, y, z);
+}
+
+function toTriple(v: THREE.Vector3): [number, number, number] {
+  return [v.x, v.y, v.z];
+}
+
+/** Треугольный веер по контуру выпуклого многоугольника. */
+function fanGeometry(corners: readonly [number, number, number][]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  for (let i = 1; i + 1 < corners.length; i += 1) {
+    positions.push(...corners[0], ...corners[i], ...corners[i + 1]);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function projectOnPlane(point: THREE.Vector3, origin: THREE.Vector3, normal: THREE.Vector3): THREE.Vector3 {
+  const offset = point.clone().sub(origin);
+  return point.clone().addScaledVector(normal, -offset.dot(normal));
+}
+
+function basisFor(normal: THREE.Vector3): { u: THREE.Vector3; w: THREE.Vector3 } {
+  const helper = Math.abs(normal.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+  const u = new THREE.Vector3().crossVectors(normal, helper).normalize();
+  const w = new THREE.Vector3().crossVectors(normal, u).normalize();
+  return { u, w };
+}

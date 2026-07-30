@@ -1,0 +1,241 @@
+/**
+ * Вывод точных чисел в том виде, в каком их пишут в решении:
+ * дробь с общим знаменателем, корень в числителе, ответ вида arccos(√2/3) ≈ 61°53′.
+ */
+
+import { type Rad, radDiv, radEq, radFromInt, radIsZero, radNeg, radSign, radSqrt, radToNumber } from './rad';
+import { bigAbs, bigGcd, bigLcm, type Rat, rat, ratIsZero, ratToNumber } from './rational';
+import { cosDeg, sinDeg } from './parse';
+import type { V3 } from './vec3';
+
+/** Десятичное приближение по-русски: запятая, без хвостовых нулей. */
+export function formatNumber(x: number, digits = 4): string {
+  if (!Number.isFinite(x)) return '—';
+  let s = x.toFixed(digits);
+  if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
+  if (s === '-0') s = '0';
+  return s.replace('.', ',').replace('-', '−');
+}
+
+/** Приведение суммы радикалов к единому знаменателю. */
+function toCommonForm(x: Rad): { denominator: bigint; numerators: { n: bigint; r: bigint }[] } {
+  let denominator = 1n;
+  for (const t of x.terms) denominator = bigLcm(denominator, t.c.d);
+  const numerators = x.terms.map((t) => ({ n: t.c.n * (denominator / t.c.d), r: t.r }));
+  return { denominator, numerators };
+}
+
+function termToTex(n: bigint, r: bigint, isFirst: boolean): string {
+  const sign = n < 0n ? '-' : isFirst ? '' : '+';
+  const abs = bigAbs(n);
+  const body = r === 1n ? abs.toString() : abs === 1n ? `\\sqrt{${r}}` : `${abs}\\sqrt{${r}}`;
+  return `${sign}${body}`;
+}
+
+function termToPlain(n: bigint, r: bigint, isFirst: boolean): string {
+  const sign = n < 0n ? '−' : isFirst ? '' : '+';
+  const abs = bigAbs(n);
+  const body = r === 1n ? abs.toString() : abs === 1n ? `√${r}` : `${abs}√${r}`;
+  return `${sign}${body}`;
+}
+
+/** Точное число в LaTeX: 3/2·√5 выводится как дробь с корнем в числителе. */
+export function radToTex(x: Rad): string {
+  if (radIsZero(x)) return '0';
+  const { denominator, numerators } = toCommonForm(x);
+  const body = numerators.map((t, i) => termToTex(t.n, t.r, i === 0)).join('');
+  return denominator === 1n ? body : `\\dfrac{${body}}{${denominator}}`;
+}
+
+/** Точное число обычным текстом — для таблиц и подписей в сцене. */
+export function radToPlain(x: Rad): string {
+  if (radIsZero(x)) return '0';
+  const { denominator, numerators } = toCommonForm(x);
+  const body = numerators.map((t, i) => termToPlain(t.n, t.r, i === 0)).join('');
+  if (denominator === 1n) return body;
+  return numerators.length > 1 ? `(${body})/${denominator}` : `${body}/${denominator}`;
+}
+
+export function radIsSimpleRational(x: Rad): boolean {
+  return x.terms.length === 0 || (x.terms.length === 1 && x.terms[0].r === 1n);
+}
+
+/** Нужно ли дописывать «≈ …» к точной записи. */
+export function needsApprox(x: Rad): boolean {
+  if (radIsZero(x)) return false;
+  if (radIsSimpleRational(x)) return x.terms[0].c.d !== 1n;
+  return true;
+}
+
+export function radWithApprox(x: Rad, digits = 4): string {
+  return needsApprox(x) ? `${radToTex(x)} \\approx ${formatNumber(radToNumber(x), digits)}` : radToTex(x);
+}
+
+export function vecToTex(v: V3): string {
+  return `\\left(${radToTex(v.x)};\\ ${radToTex(v.y)};\\ ${radToTex(v.z)}\\right)`;
+}
+
+export function vecToPlain(v: V3): string {
+  return `(${radToPlain(v.x)}; ${radToPlain(v.y)}; ${radToPlain(v.z)})`;
+}
+
+/** A1 → A_{1}, чтобы индексы выглядели как в учебнике. */
+export function escapeName(name: string): string {
+  const m = /^([A-Za-zА-Яа-я]+)(\d+)$/.exec(name);
+  return m ? `${m[1]}_{${m[2]}}` : name;
+}
+
+export function vectorNameTex(from: string, to: string): string {
+  return `\\overrightarrow{${escapeName(from)}${escapeName(to)}}`;
+}
+
+export function segmentNameTex(from: string, to: string): string {
+  return `${escapeName(from)}${escapeName(to)}`;
+}
+
+/** Значение квадратного корня: точное, если извлекается, иначе символьное √(…). */
+export interface RootValue {
+  exact: Rad | null;
+  tex: string;
+  approx: number;
+  /** Подкоренное выражение — нужно, когда точный корень не извлекается. */
+  underRoot: Rad;
+}
+
+export function rootValue(underRoot: Rad): RootValue {
+  const exact = radSqrt(underRoot);
+  if (exact) return { exact, tex: radToTex(exact), approx: radToNumber(exact), underRoot };
+  return {
+    exact: null,
+    tex: `\\sqrt{${radToTex(underRoot)}}`,
+    approx: Math.sqrt(Math.max(0, radToNumber(underRoot))),
+    underRoot,
+  };
+}
+
+/** Градусы и минуты: 61,8788° → 61°53′. */
+export function degMin(deg: number): string {
+  let d = Math.floor(deg);
+  let m = Math.round((deg - d) * 60);
+  if (m === 60) {
+    d += 1;
+    m = 0;
+  }
+  return m === 0 ? `${d}°` : `${d}°${m.toString().padStart(2, '0')}′`;
+}
+
+export type AngleFunction = 'arccos' | 'arcsin' | 'arctg';
+
+export interface AngleAnswer {
+  /** Точное значение в градусах, если угол «табличный». */
+  exactDegrees: Rat | null;
+  /** Готовая строка ответа в LaTeX. */
+  tex: string;
+  /** Числовое значение угла в градусах. */
+  degrees: number;
+}
+
+function recognizeDegrees(fn: AngleFunction, value: Rad): Rat | null {
+  const limit = fn === 'arccos' ? 12 : 6;
+  for (let k = 0; k <= limit; k += 1) {
+    const deg = rat(BigInt(15 * k));
+    let candidate: Rad | null;
+    if (fn === 'arccos') candidate = cosDeg(deg);
+    else if (fn === 'arcsin') candidate = sinDeg(deg);
+    else {
+      const c = cosDeg(deg);
+      if (radIsZero(c)) continue;
+      candidate = radDiv(sinDeg(deg), c);
+    }
+    if (candidate && radEq(candidate, value)) return deg;
+  }
+  return null;
+}
+
+/** Ответ-угол: точные градусы, если угол табличный, иначе arccos(…) ≈ …°…′. */
+export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
+  const exactDegrees = recognizeDegrees(fn, value);
+  const v = radToNumber(value);
+  const clamp = (t: number) => Math.min(1, Math.max(-1, t));
+  const radians = fn === 'arccos' ? Math.acos(clamp(v)) : fn === 'arcsin' ? Math.asin(clamp(v)) : Math.atan(v);
+  const degrees = (radians * 180) / Math.PI;
+
+  if (exactDegrees) {
+    const exact = ratToNumber(exactDegrees);
+    return { exactDegrees, tex: `${exact}^\\circ`, degrees: exact };
+  }
+  return {
+    exactDegrees: null,
+    tex: `\\operatorname{${fn}}\\left(${radToTex(value)}\\right) \\approx ${degMin(degrees)}`,
+    degrees,
+  };
+}
+
+/** Ответ-длина: точная запись плюс приближение, если ответ иррационален. */
+export function lengthAnswer(value: RootValue): string {
+  if (value.exact && !needsApprox(value.exact)) return value.tex;
+  return `${value.tex} \\approx ${formatNumber(value.approx)}`;
+}
+
+/**
+ * Сокращение набора рациональных величин до наименьших целых —
+ * так уравнение плоскости записывают в ответе: 2x − y + 2z − 4 = 0.
+ * Возвращает null, если среди величин есть иррациональные.
+ */
+export function toSmallestIntegers(values: readonly Rad[]): bigint[] | null {
+  const rats: Rat[] = [];
+  for (const v of values) {
+    if (v.terms.length === 0) {
+      rats.push(rat(0n));
+      continue;
+    }
+    if (v.terms.length > 1 || v.terms[0].r !== 1n) return null;
+    rats.push(v.terms[0].c);
+  }
+  if (rats.every((q) => ratIsZero(q))) return null;
+  let denominatorLcm = 1n;
+  for (const q of rats) denominatorLcm = bigLcm(denominatorLcm, q.d);
+  const ints = rats.map((q) => q.n * (denominatorLcm / q.d));
+  let g = 0n;
+  for (const n of ints) g = g === 0n ? bigAbs(n) : bigGcd(g, bigAbs(n));
+  if (g === 0n) return null;
+  const reduced = ints.map((n) => n / g);
+  const firstNonZero = reduced.find((n) => n !== 0n) ?? 1n;
+  const sign = firstNonZero < 0n ? -1n : 1n;
+  return reduced.map((n) => n * sign);
+}
+
+/**
+ * Нормаль/направляющий вектор в наименьших целых числах.
+ * Если сократить нельзя (есть корни), возвращает исходный вектор.
+ */
+export function simplifyDirection(v: V3): { vector: V3; changed: boolean } {
+  const ints = toSmallestIntegers([v.x, v.y, v.z]);
+  if (!ints) return { vector: v, changed: false };
+  const simplified: V3 = { x: radFromInt(ints[0]), y: radFromInt(ints[1]), z: radFromInt(ints[2]) };
+  const changed = !(
+    radEq(simplified.x, v.x) && radEq(simplified.y, v.y) && radEq(simplified.z, v.z)
+  );
+  return { vector: simplified, changed };
+}
+
+export function radAbsTex(x: Rad): string {
+  return radToTex(radSign(x) < 0 ? radNeg(x) : x);
+}
+
+/** Уравнение плоскости Ax + By + Cz + D = 0 в аккуратной записи. */
+export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint): string {
+  const parts: string[] = [];
+  const push = (coefficient: bigint, variable: string) => {
+    if (coefficient === 0n) return;
+    const sign = coefficient < 0n ? '-' : parts.length === 0 ? '' : '+';
+    const abs = bigAbs(coefficient);
+    const shown = abs === 1n && variable !== '' ? '' : abs.toString();
+    parts.push(`${sign}${shown}${variable}`);
+  };
+  push(a, 'x');
+  push(b, 'y');
+  push(c, 'z');
+  push(d, '');
+  return `${parts.join('') || '0'} = 0`;
+}

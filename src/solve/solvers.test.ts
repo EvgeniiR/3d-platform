@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest';
+import { parseExact } from '../math/parse';
+import { radToPlain } from '../math/format';
+import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { solve } from './solvers';
+import type { Pt } from './types';
+
+function P(name: string, x: string, y: string, z: string): Pt {
+  return { id: name, name, position: { x: parseExact(x), y: parseExact(y), z: parseExact(z) } };
+}
+
+/** Куб с ребром 4, вершина A в начале координат. */
+const A = P('A', '0', '0', '0');
+const B = P('B', '4', '0', '0');
+const C = P('C', '4', '4', '0');
+const D = P('D', '0', '4', '0');
+const A1 = P('A1', '0', '0', '4');
+const B1 = P('B1', '4', '0', '4');
+const C1 = P('C1', '4', '4', '4');
+const D1 = P('D1', '0', '4', '4');
+
+function answer(kind: Parameters<typeof solve>[0], slots: Record<string, Pt[]>): string {
+  const result = solve(kind, { slots });
+  if (!result.ok) throw new Error(result.error);
+  return result.solution.answerTex;
+}
+
+describe('углы', () => {
+  it('диагонали куба AC₁ и BD перпендикулярны', () => {
+    expect(answer('angle-lines', { l1: [A, C1], l2: [B, D] })).toBe('\\varphi = 90^\\circ');
+  });
+
+  it('угол между AB и AC₁ в кубе', () => {
+    // cos φ = 4·4/(4·4√3) = 1/√3 = √3/3
+    const tex = answer('angle-lines', { l1: [A, B], l2: [A, C1] });
+    expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
+  });
+
+  it('угол между рёбрами куба равен 60° для AB₁ и BC₁', () => {
+    // AB₁ = (4;0;4), BC₁ = (0;4;4) → cos φ = 16/(4√2·4√2) = 1/2
+    expect(answer('angle-lines', { l1: [A, B1], l2: [B, C1] })).toBe('\\varphi = 60^\\circ');
+  });
+
+  it('угол между прямой AA₁ и плоскостью BDC₁', () => {
+    // n = (1;1;−1), sin φ = 4/(4√3) = √3/3
+    const tex = answer('angle-line-plane', { line: [A, A1], plane: [B, D, C1] });
+    expect(tex).toContain('\\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
+  });
+
+  it('угол между основанием и плоскостью BDC₁', () => {
+    const tex = answer('angle-planes', { plane1: [A, B, C], plane2: [B, D, C1] });
+    expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
+  });
+
+  it('двугранный угол при ребре AB между основанием и боковой гранью равен 90°', () => {
+    expect(answer('dihedral-edge', { edge: [A, B], p1: [D], p2: [A1] })).toBe('\\varphi = 90^\\circ');
+  });
+
+  it('двугранный угол может быть тупым', () => {
+    const M = P('M', '0', '0', '0');
+    const N = P('N', '1', '0', '0');
+    const first = P('P', '0', '1', '0');
+    const second = P('Q', '0', '-1', '1');
+    // u = (0;1;0), v = (0;−1;1) → cos φ = −√2/2 → 135°
+    expect(answer('dihedral-edge', { edge: [M, N], p1: [first], p2: [second] })).toBe('\\varphi = 135^\\circ');
+  });
+
+  it('двугранный угол в правильной четырёхугольной пирамиде', () => {
+    // Основание со стороной 2, высота 1: угол при ребре основания равен 45°
+    const base1 = P('A', '-1', '-1', '0');
+    const base2 = P('B', '1', '-1', '0');
+    const opposite = P('D', '-1', '1', '0');
+    const apex = P('S', '0', '0', '1');
+    expect(answer('dihedral-edge', { edge: [base1, base2], p1: [opposite], p2: [apex] })).toBe('\\varphi = 45^\\circ');
+  });
+});
+
+describe('расстояния', () => {
+  it('от вершины A до плоскости BDC₁ в кубе с ребром 4', () => {
+    // x + y − z − 4 = 0, d = 4/√3 = 4√3/3
+    expect(answer('distance-point-plane', { point: [A], plane: [B, D, C1] })).toBe(
+      'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
+    );
+  });
+
+  it('от вершины A до плоскости A₁BD', () => {
+    // n = (1;1;1), плоскость x + y + z − 4 = 0, d = 4/√3
+    expect(answer('distance-point-plane', { point: [A], plane: [A1, B, D] })).toBe(
+      'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
+    );
+  });
+
+  it('от точки до прямой', () => {
+    // Расстояние от A до прямой BD в основании: половина диагонали = 2√2
+    expect(answer('distance-point-line', { point: [A], line: [B, D] })).toBe('d = 2\\sqrt{2} \\approx 2,8284');
+  });
+
+  it('между скрещивающимися прямыми AA₁ и BD', () => {
+    expect(answer('distance-skew-lines', { l1: [A, A1], l2: [B, D] })).toBe('d = 2\\sqrt{2} \\approx 2,8284');
+  });
+
+  it('между скрещивающимися диагоналями A₁B и D₁C₁', () => {
+    // Обе лежат в разных гранях; проверяем, что решение получается точным
+    const result = solve('distance-skew-lines', { slots: { l1: [A1, B], l2: [D1, C1] } });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.solution.answerTex).toContain('d = ');
+  });
+
+  it('сообщает, что для параллельных прямых нужна другая задача', () => {
+    const result = solve('distance-skew-lines', { slots: { l1: [A, B], l2: [D, C] } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('параллельны');
+  });
+});
+
+describe('плоскости, площади, объёмы', () => {
+  it('уравнение плоскости BDC₁', () => {
+    expect(answer('plane-equation', { plane: [B, D, C1] })).toBe('x+y-z-4 = 0');
+  });
+
+  it('уравнение плоскости основания', () => {
+    expect(answer('plane-equation', { plane: [A, B, C] })).toBe('z = 0');
+  });
+
+  it('площадь треугольника BDC₁', () => {
+    expect(answer('triangle-area', { tri: [B, D, C1] })).toBe('S = 8\\sqrt{3} \\approx 13,8564');
+  });
+
+  it('площадь треугольника со стороной 4 и прямым углом', () => {
+    expect(answer('triangle-area', { tri: [A, B, D] })).toBe('S = 8');
+  });
+
+  it('объём тетраэдра ABDA₁', () => {
+    expect(answer('tetrahedron-volume', { tetra: [A, B, D, A1] })).toBe('V = \\dfrac{32}{3} \\approx 10,6667');
+  });
+
+  it('распознаёт компланарные точки', () => {
+    const result = solve('tetrahedron-volume', { slots: { tetra: [A, B, C, D] } });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.solution.answerTex).toBe('V = 0');
+      expect(result.solution.warnings.join(' ')).toContain('одной плоскости');
+    }
+  });
+});
+
+describe('шаблоны фигур', () => {
+  function figureOf(templateId: string, params: Record<string, string>) {
+    const built = sceneFromTemplate(templateId, params);
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    expect(resolved.errors).toEqual([]);
+    return { scene: built.scene, resolved };
+  }
+
+  it('куб получает восемь вершин и двенадцать рёбер', () => {
+    const { scene } = figureOf('cube', { a: '4' });
+    expect(scene.points.map((p) => p.name)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
+    expect(scene.segments).toHaveLength(12);
+    expect(scene.faces).toHaveLength(6);
+  });
+
+  it('правильная шестиугольная призма получает точные координаты с √3', () => {
+    const { scene, resolved } = figureOf('prism', { n: '6', a: '2', h: '5', origin: 'vertex' });
+    expect(scene.points).toHaveLength(12);
+    const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
+    expect(radToPlain(byName.get('C')!.x)).toBe('3');
+    expect(radToPlain(byName.get('C')!.y)).toBe('√3');
+    expect(radToPlain(byName.get('D')!.y)).toBe('2√3');
+    // Сторона основания действительно равна 2
+    const bc = solve('distance-point-line', {
+      slots: {
+        point: [{ id: 'C', name: 'C', position: byName.get('C')! }],
+        line: [
+          { id: 'A', name: 'A', position: byName.get('A')! },
+          { id: 'B', name: 'B', position: byName.get('B')! },
+        ],
+      },
+    });
+    expect(bc.ok).toBe(true);
+  });
+
+  it('правильный тетраэдр имеет все рёбра одной длины', () => {
+    const { resolved } = figureOf('tetrahedron', { a: '4' });
+    const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
+    const pointOf = (name: string): Pt => ({ id: name, name, position: byName.get(name)! });
+    // Все шесть рёбер: длина 4 ⇒ площадь каждой грани 4√3
+    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('C')] })).toBe(
+      'S = 4\\sqrt{3} \\approx 6,9282',
+    );
+    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('D')] })).toBe(
+      'S = 4\\sqrt{3} \\approx 6,9282',
+    );
+    expect(answer('triangle-area', { tri: [pointOf('B'), pointOf('C'), pointOf('D')] })).toBe(
+      'S = 4\\sqrt{3} \\approx 6,9282',
+    );
+  });
+
+  it('правильный октаэдр имеет рёбра заданной длины', () => {
+    const { resolved } = figureOf('octahedron', { a: '2' });
+    const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
+    const pointOf = (name: string): Pt => ({ id: name, name, position: byName.get(name)! });
+    // Грань правильного октаэдра — равносторонний треугольник со стороной 2: S = √3
+    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('S')] })).toBe(
+      'S = \\sqrt{3} \\approx 1,7321',
+    );
+  });
+
+  it('отклоняет неположительные параметры', () => {
+    const built = sceneFromTemplate('cube', { a: '0' });
+    expect(built.ok).toBe(false);
+    if (!built.ok) expect(built.error).toContain('положительным');
+  });
+});
+
+describe('сечения', () => {
+  function cubeFaces(edge: string) {
+    const built = sceneFromTemplate('cube', { a: edge });
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    const byId = new Map(resolved.valid.map((p) => [p.id, p.position]));
+    const faces = (built.scene.faces ?? []).map((face) => face.map((id) => byId.get(id)!));
+    const named = resolved.valid.map((p) => ({ id: p.id, name: p.name, position: p.position }));
+    return { faces, points: named, byName: new Map(named.map((p) => [p.name, p])) };
+  }
+
+  it('сечение куба плоскостью BDA₁ — треугольник', () => {
+    const { faces, points, byName } = cubeFaces('4');
+    const result = solve('section', {
+      slots: { plane: [byName.get('B')!, byName.get('D')!, byName.get('A1')!] },
+      faces,
+      allPoints: points,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.answerTex).toBe('S = 8\\sqrt{3} \\approx 13,8564');
+    expect(result.solution.warnings[0]).toContain('треугольник');
+  });
+
+  it('сечение куба через середины рёбер — правильный шестиугольник', () => {
+    const { faces, points, byName } = cubeFaces('4');
+    // Середины AB, BC, CC₁ задают правильный шестиугольник со стороной 2√2,
+    // его площадь равна 12√3.
+    const m = P('M', '2', '0', '0');
+    const n = P('N', '4', '2', '0');
+    const k = P('K', '4', '4', '2');
+    void byName;
+    const result = solve('section', { slots: { plane: [m, n, k] }, faces, allPoints: points });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.warnings[0]).toContain('шестиугольник');
+    expect(result.solution.answerTex).toBe('S = 12\\sqrt{3} \\approx 20,7846');
+  });
+
+  it('сечение плоскостью, параллельной основанию', () => {
+    const { faces, points } = cubeFaces('4');
+    const m = P('M', '0', '0', '2');
+    const n = P('N', '4', '0', '2');
+    const k = P('K', '4', '4', '2');
+    const result = solve('section', { slots: { plane: [m, n, k] }, faces, allPoints: points });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.answerTex).toBe('S = 16');
+    expect(result.solution.warnings[0]).toContain('четырёхугольник');
+  });
+
+  it('сообщает, если плоскость не пересекает фигуру', () => {
+    const { faces, points } = cubeFaces('4');
+    const m = P('M', '0', '0', '10');
+    const n = P('N', '4', '0', '10');
+    const k = P('K', '4', '4', '10');
+    const result = solve('section', { slots: { plane: [m, n, k] }, faces, allPoints: points });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('не пересекает');
+  });
+});
+
+describe('проверка заполнения условия', () => {
+  it('требует нужное число точек', () => {
+    const result = solve('angle-lines', { slots: { l1: [A], l2: [B, D] } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('нужно точек: 2');
+  });
+
+  it('не допускает повторяющихся точек в одном объекте', () => {
+    const result = solve('angle-lines', { slots: { l1: [A, A], l2: [B, D] } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('не должны повторяться');
+  });
+});

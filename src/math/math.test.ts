@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import { rat, ratToNumber, simplifySqrtInt } from './rational';
+import {
+  RAD_ONE,
+  radAdd,
+  radDiv,
+  radEq,
+  radFromInt,
+  radIsZero,
+  radMul,
+  radSign,
+  radSqrt,
+  radSqrtRat,
+  radSub,
+  radToNumber,
+} from './rad';
+import { ExprError, cosDeg, parseExact, sinDeg } from './parse';
+import { angleAnswer, degMin, formatNumber, planeEquationTex, radToPlain, radToTex, rootValue } from './format';
+import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
+
+const int = radFromInt;
+const sqrt = (n: number) => radSqrtRat(rat(BigInt(n)));
+
+describe('рациональные числа', () => {
+  it('сокращает дроби и хранит знак в числителе', () => {
+    expect(rat(4n, -6n)).toEqual({ n: -2n, d: 3n });
+    expect(ratToNumber(rat(7n, 2n))).toBe(3.5);
+  });
+
+  it('выделяет полный квадрат из подкоренного', () => {
+    expect(simplifySqrtInt(8n)).toEqual({ out: 2n, in: 2n });
+    expect(simplifySqrtInt(72n)).toEqual({ out: 6n, in: 2n });
+    expect(simplifySqrtInt(1n)).toEqual({ out: 1n, in: 1n });
+    expect(simplifySqrtInt(1018081n)).toEqual({ out: 1009n, in: 1n });
+  });
+});
+
+describe('точные числа с корнями', () => {
+  it('упрощает √8 до 2√2', () => {
+    expect(radToPlain(sqrt(8))).toBe('2√2');
+  });
+
+  it('умножает суммы радикалов', () => {
+    const x = radAdd(RAD_ONE, sqrt(2)); // 1 + √2
+    expect(radToPlain(radMul(x, x))).toBe('3+2√2');
+  });
+
+  it('избавляется от иррациональности в знаменателе', () => {
+    expect(radToPlain(radDiv(RAD_ONE, sqrt(2))!)).toBe('√2/2');
+    expect(radToPlain(radDiv(int(6), sqrt(3))!)).toBe('2√3');
+  });
+
+  it('делит на двучлен через сопряжённое', () => {
+    const value = radDiv(RAD_ONE, radAdd(RAD_ONE, sqrt(2)));
+    expect(radToPlain(value!)).toBe('−1+√2');
+  });
+
+  it('точно определяет равенство нулю', () => {
+    const zero = radSub(radMul(sqrt(2), sqrt(3)), sqrt(6));
+    expect(radIsZero(zero)).toBe(true);
+    expect(radSign(zero)).toBe(0);
+  });
+
+  it('сравнивает близкие иррациональные числа', () => {
+    const a = sqrt(2); // 1,41421356…
+    const b = radDiv(int(14142), int(10000))!;
+    expect(radSign(radSub(a, b))).toBe(1);
+  });
+
+  it('распутывает вложенный корень √(4+2√3) = 1+√3', () => {
+    const inner = radAdd(int(4), radMul(int(2), sqrt(3)));
+    const root = radSqrt(inner);
+    expect(root).not.toBeNull();
+    expect(radToPlain(root!)).toBe('1+√3');
+    expect(radEq(radMul(root!, root!), inner)).toBe(true);
+  });
+
+  it('возвращает null, если корень не выражается точно', () => {
+    expect(radSqrt(radAdd(int(1), sqrt(2)))).toBeNull();
+  });
+});
+
+describe('точные значения тригонометрии', () => {
+  it('знает табличные косинусы', () => {
+    expect(radToPlain(cosDeg(rat(0n)))).toBe('1');
+    expect(radToPlain(cosDeg(rat(30n)))).toBe('√3/2');
+    expect(radToPlain(cosDeg(rat(45n)))).toBe('√2/2');
+    expect(radToPlain(cosDeg(rat(60n)))).toBe('1/2');
+    expect(radIsZero(cosDeg(rat(90n)))).toBe(true);
+    expect(radToPlain(cosDeg(rat(120n)))).toBe('−1/2');
+    expect(radToPlain(cosDeg(rat(150n)))).toBe('−√3/2');
+    expect(radToPlain(cosDeg(rat(15n)))).toBe('(√2+√6)/4');
+  });
+
+  it('связывает синус и косинус', () => {
+    expect(radEq(sinDeg(rat(30n)), cosDeg(rat(60n)))).toBe(true);
+    expect(radToPlain(sinDeg(rat(60n)))).toBe('√3/2');
+  });
+
+  it('отказывается от нетабличных углов', () => {
+    expect(() => cosDeg(rat(37n))).toThrow(ExprError);
+  });
+});
+
+describe('разбор пользовательского ввода', () => {
+  const p = (s: string) => radToPlain(parseExact(s));
+
+  it('читает целые, дроби и десятичные с запятой', () => {
+    expect(p('4')).toBe('4');
+    expect(p('-2,5')).toBe('−5/2');
+    expect(p('7/2')).toBe('7/2');
+    expect(p('0')).toBe('0');
+  });
+
+  it('читает корни в разных записях', () => {
+    expect(p('√3')).toBe('√3');
+    expect(p('sqrt(3)')).toBe('√3');
+    expect(p('2√3')).toBe('2√3');
+    expect(p('√3/2')).toBe('√3/2');
+    expect(p('√(12)')).toBe('2√3');
+    expect(p('-√2/2')).toBe('−√2/2');
+  });
+
+  it('понимает скобки, степени и неявное умножение', () => {
+    expect(p('(1+√5)/2')).toBe('(1+√5)/2');
+    expect(p('2^3')).toBe('8');
+    expect(p('(√3)²')).toBe('3');
+    expect(p('3(2+1)')).toBe('9');
+    expect(p('2·3')).toBe('6');
+  });
+
+  it('вычисляет тригонометрию в градусах', () => {
+    expect(p('4cos(30)')).toBe('2√3');
+    expect(p('6sin(45)')).toBe('3√2');
+    expect(p('tg(60)')).toBe('√3');
+  });
+
+  it('сообщает об ошибках по-русски', () => {
+    expect(() => parseExact('')).toThrow('Пустое поле');
+    expect(() => parseExact('2+')).toThrow(ExprError);
+    expect(() => parseExact('abc')).toThrow(ExprError);
+    expect(() => parseExact('1/0')).toThrow('Деление на нуль');
+    expect(() => parseExact('(1+2')).toThrow('Не хватает закрывающей скобки');
+  });
+});
+
+describe('оформление результата', () => {
+  it('пишет дроби с корнем в числителе', () => {
+    expect(radToTex(radDiv(sqrt(2), int(2))!)).toBe('\\dfrac{\\sqrt{2}}{2}');
+    expect(radToTex(int(-3))).toBe('-3');
+  });
+
+  it('переводит десятичное приближение в русскую запись', () => {
+    expect(formatNumber(0.894427)).toBe('0,8944');
+    expect(formatNumber(-1.5)).toBe('−1,5');
+    expect(formatNumber(3)).toBe('3');
+  });
+
+  it('распознаёт табличные углы', () => {
+    expect(angleAnswer('arccos', radFromInt(0)).tex).toBe('90^\\circ');
+    expect(angleAnswer('arccos', radDiv(sqrt(2), int(2))!).tex).toBe('45^\\circ');
+    expect(angleAnswer('arcsin', radDiv(RAD_ONE, int(2))!).tex).toBe('30^\\circ');
+  });
+
+  it('иначе даёт arccos с приближением в градусах и минутах', () => {
+    const answer = angleAnswer('arccos', radDiv(sqrt(2), int(3))!);
+    expect(answer.exactDegrees).toBeNull();
+    expect(answer.tex).toContain('\\operatorname{arccos}');
+    expect(answer.degrees).toBeCloseTo(61.8746, 3);
+    expect(degMin(61.8746)).toBe('61°52′');
+  });
+
+  it('оформляет уравнение плоскости', () => {
+    expect(planeEquationTex(2n, -1n, 2n, -4n)).toBe('2x-y+2z-4 = 0');
+    expect(planeEquationTex(1n, 0n, 0n, 0n)).toBe('x = 0');
+  });
+});
+
+describe('точные векторы', () => {
+  it('считает скалярное произведение диагоналей куба', () => {
+    // Куб с ребром 4: AC₁ = (4;4;4), BD = (−4;4;0)
+    const ac1 = v3int(4, 4, 4);
+    const bd = v3int(-4, 4, 0);
+    expect(radIsZero(vDot(ac1, bd))).toBe(true);
+  });
+
+  it('считает векторное произведение и длину', () => {
+    const n = vCross(v3int(1, 0, 0), v3int(0, 1, 0));
+    expect(radToPlain(n.z)).toBe('1');
+    expect(radToPlain(vLen(v3int(2, 3, 6))!)).toBe('7');
+    expect(radToPlain(vLenSq(v3int(1, 1, 1)))).toBe('3');
+    expect(rootValue(vLenSq(v3int(1, 1, 1))).tex).toBe('\\sqrt{3}');
+  });
+
+  it('считает смешанное произведение как объём параллелепипеда', () => {
+    const volume = vTriple(v3int(2, 0, 0), v3int(0, 3, 0), v3int(0, 0, 5));
+    expect(radToNumber(volume)).toBe(30);
+  });
+
+  it('работает с иррациональными координатами шестиугольной призмы', () => {
+    // Правильная шестиугольная призма со стороной 2: A(2;0;0), B(1;√3;0)
+    const a = { x: int(2), y: int(0), z: int(0) };
+    const b = { x: int(1), y: sqrt(3), z: int(0) };
+    const ab = { x: radSub(b.x, a.x), y: radSub(b.y, a.y), z: radSub(b.z, a.z) };
+    expect(radToPlain(vLenSq(ab))).toBe('4');
+    expect(radToPlain(vLen(ab)!)).toBe('2');
+  });
+});

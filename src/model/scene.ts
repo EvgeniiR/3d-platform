@@ -1,0 +1,295 @@
+/** Сцена: точки, отрезки, грани. Здесь же — вычисление координат производных точек. */
+
+import { radToPlain } from '../math/format';
+import { ExprError, parseExact } from '../math/parse';
+import { rat, ratSign } from '../math/rational';
+import { type V3, vDivide, vMid, vCentroid } from '../math/vec3';
+import { type BuildContext, getTemplate } from './templates';
+import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
+
+let idCounter = 0;
+
+export function newId(prefix: string): string {
+  idCounter += 1;
+  return `${prefix}${idCounter}`;
+}
+
+/** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
+const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
+
+export function suggestAuxName(scene: Scene): string {
+  const used = new Set(scene.points.map((p) => p.name));
+  for (const name of AUX_NAMES) if (!used.has(name)) return name;
+  for (let i = 1; i < 100; i += 1) {
+    for (const name of AUX_NAMES) {
+      const candidate = `${name}${i}`;
+      if (!used.has(candidate)) return candidate;
+    }
+  }
+  return `X${scene.points.length + 1}`;
+}
+
+export function suggestVertexName(scene: Scene): string {
+  const used = new Set(scene.points.map((p) => p.name));
+  const letters = 'ABCDEFGHKLMNPQRSTUVWXYZ'.split('');
+  for (const letter of letters) if (!used.has(letter)) return letter;
+  for (let i = 1; i < 100; i += 1) {
+    for (const letter of letters) {
+      const candidate = `${letter}${i}`;
+      if (!used.has(candidate)) return candidate;
+    }
+  }
+  return `V${scene.points.length + 1}`;
+}
+
+export function emptyScene(title = 'Своя фигура'): Scene {
+  return { title, template: null, points: [], segments: [], faces: null };
+}
+
+/** Построение сцены по шаблону: координаты сразу приводятся к точной текстовой записи. */
+export function sceneFromTemplate(
+  templateId: string,
+  params: Record<string, string>,
+): { ok: true; scene: Scene } | { ok: false; error: string } {
+  const template = getTemplate(templateId);
+  if (!template) return { ok: false, error: `Неизвестный шаблон «${templateId}»` };
+
+  const context: BuildContext = {
+    value: (key) => {
+      const raw = params[key] ?? '';
+      const label = template.params.find((p) => p.key === key)?.label ?? key;
+      try {
+        return parseExact(raw);
+      } catch (error) {
+        throw new ExprError(`${label}: ${error instanceof Error ? error.message : 'ошибка'}`);
+      }
+    },
+    choice: (key) => params[key] ?? (template.params.find((p) => p.key === key)?.default ?? ''),
+  };
+
+  let built;
+  try {
+    built = template.build(context);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Не удалось построить фигуру' };
+  }
+
+  const points: ScenePoint[] = built.positions.map((position, index) => ({
+    id: newId('p'),
+    name: built.names[index],
+    role: 'vertex' as const,
+    def: {
+      kind: 'coords' as const,
+      x: radToPlain(position.x),
+      y: radToPlain(position.y),
+      z: radToPlain(position.z),
+    },
+  }));
+
+  const segments: Segment[] = built.edges.map(([a, b]) => ({
+    id: newId('s'),
+    a: points[a].id,
+    b: points[b].id,
+    kind: 'edge' as const,
+  }));
+
+  const faces = built.faces.length > 0 ? built.faces.map((face) => face.map((index) => points[index].id)) : null;
+
+  return {
+    ok: true,
+    scene: { title: template.title, template: { id: templateId, params: { ...params } }, points, segments, faces },
+  };
+}
+
+/** Вычисление координат всех точек с учётом зависимостей (середина середины и т. п.). */
+export function resolveScene(scene: Scene): ResolvedScene {
+  const byId = new Map<string, ScenePoint>();
+  for (const p of scene.points) byId.set(p.id, p);
+
+  const cache = new Map<string, { position: V3 | null; error: string | null }>();
+  const visiting = new Set<string>();
+
+  const nameOf = (id: string) => byId.get(id)?.name ?? '?';
+
+  function resolve(id: string): { position: V3 | null; error: string | null } {
+    const cached = cache.get(id);
+    if (cached) return cached;
+    if (visiting.has(id)) {
+      const result = { position: null, error: 'Циклическая зависимость точек' };
+      cache.set(id, result);
+      return result;
+    }
+    const point = byId.get(id);
+    if (!point) return { position: null, error: 'Точка не найдена' };
+
+    visiting.add(id);
+    const result = computePoint(point.def);
+    visiting.delete(id);
+    cache.set(id, result);
+    return result;
+  }
+
+  function dependency(refId: string): { position: V3 } | { error: string } {
+    if (!byId.has(refId)) return { error: 'ссылка на удалённую точку' };
+    const r = resolve(refId);
+    if (!r.position) return { error: `точка ${nameOf(refId)} задана неверно` };
+    return { position: r.position };
+  }
+
+  function computePoint(def: PointDef): { position: V3 | null; error: string | null } {
+    try {
+      switch (def.kind) {
+        case 'coords': {
+          const x = parseExact(def.x);
+          const y = parseExact(def.y);
+          const z = parseExact(def.z);
+          return { position: { x, y, z }, error: null };
+        }
+        case 'midpoint': {
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          return { position: vMid(a.position, b.position), error: null };
+        }
+        case 'ratio': {
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const m = parseExact(def.m);
+          const n = parseExact(def.n);
+          const mRat = m.terms.length === 0 ? rat(0n) : m.terms.length === 1 && m.terms[0].r === 1n ? m.terms[0].c : null;
+          const nRat = n.terms.length === 0 ? rat(0n) : n.terms.length === 1 && n.terms[0].r === 1n ? n.terms[0].c : null;
+          if (!mRat || !nRat) {
+            return { position: null, error: 'Части отношения должны быть рациональными числами' };
+          }
+          if (ratSign(mRat) < 0 || ratSign(nRat) < 0 || (ratSign(mRat) === 0 && ratSign(nRat) === 0)) {
+            return { position: null, error: 'Отношение задано неверно' };
+          }
+          return { position: vDivide(a.position, b.position, mRat, nRat), error: null };
+        }
+        case 'centroid': {
+          const positions: V3[] = [];
+          for (const refId of def.refs) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            positions.push(r.position);
+          }
+          if (positions.length === 0) return { position: null, error: 'Не выбраны точки' };
+          return { position: vCentroid(positions), error: null };
+        }
+        default:
+          return { position: null, error: 'Неизвестный способ задания точки' };
+      }
+    } catch (error) {
+      return { position: null, error: error instanceof Error ? error.message : 'Ошибка вычисления' };
+    }
+  }
+
+  const points: ResolvedPoint[] = scene.points.map((p) => {
+    const r = resolve(p.id);
+    return { id: p.id, name: p.name, role: p.role, position: r.position, error: r.error };
+  });
+
+  const resolvedById = new Map(points.map((p) => [p.id, p]));
+  const valid = points.filter((p): p is ResolvedPoint & { position: V3 } => p.position !== null);
+  const errors = points
+    .filter((p) => p.error !== null)
+    .map((p) => ({ pointId: p.id, name: p.name, message: p.error as string }));
+
+  return { points, byId: resolvedById, valid, errors };
+}
+
+export function findPoint(scene: Scene, id: string): ScenePoint | undefined {
+  return scene.points.find((p) => p.id === id);
+}
+
+export function pointName(scene: Scene, id: string): string {
+  return findPoint(scene, id)?.name ?? '?';
+}
+
+/** Добавление отрезка без дублей (порядок концов не важен). */
+export function withSegment(scene: Scene, a: string, b: string, kind: Segment['kind'] = 'drawn'): Scene {
+  if (a === b) return scene;
+  const exists = scene.segments.find((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
+  if (exists) {
+    if (exists.kind === kind) return scene;
+    return {
+      ...scene,
+      segments: scene.segments.map((s) => (s.id === exists.id ? { ...s, kind } : s)),
+    };
+  }
+  return { ...scene, segments: [...scene.segments, { id: newId('s'), a, b, kind }] };
+}
+
+export function withoutSegment(scene: Scene, id: string): Scene {
+  return { ...scene, segments: scene.segments.filter((s) => s.id !== id) };
+}
+
+/** Удаление точки вместе с отрезками, гранями и производными точками, которые на неё ссылались. */
+export function withoutPoint(scene: Scene, id: string): Scene {
+  const dependants = new Set<string>([id]);
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const p of scene.points) {
+      if (dependants.has(p.id)) continue;
+      const refs = definitionRefs(p.def);
+      if (refs.some((ref) => dependants.has(ref))) {
+        dependants.add(p.id);
+        grown = true;
+      }
+    }
+  }
+  return {
+    ...scene,
+    points: scene.points.filter((p) => !dependants.has(p.id)),
+    segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
+    faces: scene.faces ? scene.faces.filter((face) => face.every((ref) => !dependants.has(ref))) : null,
+  };
+}
+
+export function definitionRefs(def: PointDef): string[] {
+  switch (def.kind) {
+    case 'coords':
+      return [];
+    case 'midpoint':
+      return [def.a, def.b];
+    case 'ratio':
+      return [def.a, def.b];
+    case 'centroid':
+      return def.refs;
+    default:
+      return [];
+  }
+}
+
+/** Читаемое описание способа задания точки — показывается в таблице. */
+export function describeDefinition(scene: Scene, def: PointDef): string {
+  switch (def.kind) {
+    case 'coords':
+      return 'координаты';
+    case 'midpoint':
+      return `середина ${pointName(scene, def.a)}${pointName(scene, def.b)}`;
+    case 'ratio':
+      return `на ${pointName(scene, def.a)}${pointName(scene, def.b)}, ${def.m} : ${def.n}`;
+    case 'centroid':
+      return `центр ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    default:
+      return '';
+  }
+}
+
+export function addPoint(scene: Scene, point: Omit<ScenePoint, 'id'>): { scene: Scene; id: string } {
+  const id = newId('p');
+  return { scene: { ...scene, points: [...scene.points, { ...point, id }] }, id };
+}
+
+export function updatePoint(scene: Scene, id: string, patch: Partial<ScenePoint>): Scene {
+  return { ...scene, points: scene.points.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
+}
+
+export function vertexIds(scene: Scene): string[] {
+  return scene.points.filter((p) => p.role === 'vertex').map((p) => p.id);
+}

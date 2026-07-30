@@ -1,0 +1,365 @@
+/**
+ * Разбор того, что учитель или ученик пишет в поле координаты.
+ *
+ * Поддерживается всё, что встречается в условиях задач:
+ *   3        -2,5      7/2       √3      sqrt(3)      2√3      √3/2
+ *   (1+√5)/2          2^3       -√(6)/4              4cos(30)
+ *
+ * Результат — точное число, а не приближение: √3 остаётся √3 до самого ответа.
+ * Тригонометрия принимает аргумент в градусах и допускает только те углы,
+ * значение которых записывается точно (кратные 15°).
+ */
+
+import {
+  RAD_ONE,
+  RAD_ZERO,
+  type Rad,
+  radAdd,
+  radDiv,
+  radFromInt,
+  radFromRat,
+  radIsZero,
+  radMul,
+  radNeg,
+  radPow,
+  radSqrt,
+  radSub,
+} from './rad';
+import { type Rat, rat, ratDiv, ratFromDecimalString, ratIsInt } from './rational';
+
+export class ExprError extends Error {}
+
+type TokenKind = 'number' | 'ident' | 'op' | 'lparen' | 'rparen';
+
+interface Token {
+  kind: TokenKind;
+  text: string;
+  at: number;
+}
+
+const MINUS_CHARS = '-−–—';
+const TIMES_CHARS = '*·∙×';
+const DIVIDE_CHARS = '/∕⁄:';
+
+function tokenize(input: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (/[0-9]/.test(ch) || ((ch === '.' || ch === ',') && /[0-9]/.test(input[i + 1] ?? ''))) {
+      let j = i;
+      while (j < input.length && /[0-9]/.test(input[j])) j += 1;
+      if (input[j] === '.' || input[j] === ',') {
+        j += 1;
+        while (j < input.length && /[0-9]/.test(input[j])) j += 1;
+      }
+      tokens.push({ kind: 'number', text: input.slice(i, j), at: i });
+      i = j;
+      continue;
+    }
+    if (/[a-zA-Zа-яА-Я]/.test(ch)) {
+      let j = i;
+      while (j < input.length && /[a-zA-Zа-яА-Я]/.test(input[j])) j += 1;
+      tokens.push({ kind: 'ident', text: input.slice(i, j).toLowerCase(), at: i });
+      i = j;
+      continue;
+    }
+    if (ch === '(' || ch === '[') {
+      tokens.push({ kind: 'lparen', text: '(', at: i });
+      i += 1;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      tokens.push({ kind: 'rparen', text: ')', at: i });
+      i += 1;
+      continue;
+    }
+    if (ch === '+') {
+      tokens.push({ kind: 'op', text: '+', at: i });
+      i += 1;
+      continue;
+    }
+    if (MINUS_CHARS.includes(ch)) {
+      tokens.push({ kind: 'op', text: '-', at: i });
+      i += 1;
+      continue;
+    }
+    if (TIMES_CHARS.includes(ch)) {
+      tokens.push({ kind: 'op', text: '*', at: i });
+      i += 1;
+      continue;
+    }
+    if (DIVIDE_CHARS.includes(ch)) {
+      tokens.push({ kind: 'op', text: '/', at: i });
+      i += 1;
+      continue;
+    }
+    if (ch === '^') {
+      tokens.push({ kind: 'op', text: '^', at: i });
+      i += 1;
+      continue;
+    }
+    if (ch === '²' || ch === '³') {
+      tokens.push({ kind: 'op', text: ch === '²' ? '^2' : '^3', at: i });
+      i += 1;
+      continue;
+    }
+    if (ch === '√') {
+      tokens.push({ kind: 'op', text: '√', at: i });
+      i += 1;
+      continue;
+    }
+    throw new ExprError(`Непонятный символ «${ch}»`);
+  }
+  return tokens;
+}
+
+const FUNCTIONS = new Set(['sqrt', 'корень', 'cos', 'sin', 'tg', 'tan', 'ctg', 'cot', 'abs']);
+
+/** Точный cos для углов, кратных 15°. */
+export function cosDeg(deg: Rat): Rad {
+  const fifteenths = ratDiv(deg, rat(15n));
+  if (!ratIsInt(fifteenths)) {
+    throw new ExprError('Точное значение известно только для углов, кратных 15°');
+  }
+  let k = fifteenths.n % 24n;
+  if (k < 0n) k += 24n;
+  const table: Rad[] = [
+    RAD_ONE, // 0°
+    radMul(radAdd(radSqrt(radFromInt(6))!, radSqrt(radFromInt(2))!), radFromRat(rat(1n, 4n))), // 15°
+    radMul(radSqrt(radFromInt(3))!, radFromRat(rat(1n, 2n))), // 30°
+    radMul(radSqrt(radFromInt(2))!, radFromRat(rat(1n, 2n))), // 45°
+    radFromRat(rat(1n, 2n)), // 60°
+    radMul(radSub(radSqrt(radFromInt(6))!, radSqrt(radFromInt(2))!), radFromRat(rat(1n, 4n))), // 75°
+    RAD_ZERO, // 90°
+  ];
+  let base: bigint;
+  let negative = false;
+  if (k <= 6n) base = k;
+  else if (k <= 12n) {
+    base = 12n - k;
+    negative = true;
+  } else if (k <= 18n) {
+    base = k - 12n;
+    negative = true;
+  } else base = 24n - k;
+  const value = table[Number(base)];
+  return negative ? radNeg(value) : value;
+}
+
+export function sinDeg(deg: Rat): Rad {
+  return cosDeg(rat(90n * deg.d - deg.n * 1n, deg.d));
+}
+
+function applyFunction(name: string, arg: Rad): Rad {
+  switch (name) {
+    case 'sqrt':
+    case 'корень': {
+      const root = radSqrt(arg);
+      if (root === null) {
+        throw new ExprError('Такой корень нельзя записать точно — упростите выражение');
+      }
+      return root;
+    }
+    case 'abs':
+      return radIsZero(arg) ? RAD_ZERO : arg;
+    case 'cos':
+    case 'sin':
+    case 'tg':
+    case 'tan':
+    case 'ctg':
+    case 'cot': {
+      const deg = radAsRatStrict(arg, 'Аргумент тригонометрической функции должен быть числом в градусах');
+      const cos = cosDeg(deg);
+      const sin = sinDeg(deg);
+      if (name === 'cos') return cos;
+      if (name === 'sin') return sin;
+      if (name === 'tg' || name === 'tan') {
+        if (radIsZero(cos)) throw new ExprError('Тангенс не определён для этого угла');
+        const q = radDiv(sin, cos);
+        if (q === null) throw new ExprError('Значение тангенса нельзя записать точно');
+        return q;
+      }
+      if (radIsZero(sin)) throw new ExprError('Котангенс не определён для этого угла');
+      const q = radDiv(cos, sin);
+      if (q === null) throw new ExprError('Значение котангенса нельзя записать точно');
+      return q;
+    }
+    default:
+      throw new ExprError(`Неизвестная функция «${name}»`);
+  }
+}
+
+function radAsRatStrict(x: Rad, message: string): Rat {
+  if (x.terms.length === 0) return rat(0n);
+  if (x.terms.length === 1 && x.terms[0].r === 1n) return x.terms[0].c;
+  throw new ExprError(message);
+}
+
+class Parser {
+  private pos = 0;
+
+  constructor(private readonly tokens: Token[]) {}
+
+  parse(): Rad {
+    const value = this.parseExpr();
+    if (this.pos < this.tokens.length) {
+      throw new ExprError(`Лишний символ «${this.tokens[this.pos].text}»`);
+    }
+    return value;
+  }
+
+  private peek(): Token | undefined {
+    return this.tokens[this.pos];
+  }
+
+  private parseExpr(): Rad {
+    let left = this.parseTerm();
+    for (;;) {
+      const t = this.peek();
+      if (t?.kind === 'op' && (t.text === '+' || t.text === '-')) {
+        this.pos += 1;
+        const right = this.parseTerm();
+        left = t.text === '+' ? radAdd(left, right) : radSub(left, right);
+      } else break;
+    }
+    return left;
+  }
+
+  private parseTerm(): Rad {
+    let left = this.parseUnary();
+    for (;;) {
+      const t = this.peek();
+      if (t?.kind === 'op' && (t.text === '*' || t.text === '/')) {
+        this.pos += 1;
+        const right = this.parseUnary();
+        if (t.text === '*') left = radMul(left, right);
+        else {
+          if (radIsZero(right)) throw new ExprError('Деление на нуль');
+          const q = radDiv(left, right);
+          if (q === null) throw new ExprError('Такое деление нельзя записать точно');
+          left = q;
+        }
+      } else if (this.startsAtom(t)) {
+        // Неявное умножение: 2√3, 3(1+2), 2cos(60)
+        const right = this.parseUnary();
+        left = radMul(left, right);
+      } else break;
+    }
+    return left;
+  }
+
+  private startsAtom(t: Token | undefined): boolean {
+    if (!t) return false;
+    if (t.kind === 'number' || t.kind === 'lparen') return true;
+    if (t.kind === 'ident') return true;
+    if (t.kind === 'op' && t.text === '√') return true;
+    return false;
+  }
+
+  private parseUnary(): Rad {
+    const t = this.peek();
+    if (t?.kind === 'op' && (t.text === '+' || t.text === '-')) {
+      this.pos += 1;
+      const value = this.parseUnary();
+      return t.text === '-' ? radNeg(value) : value;
+    }
+    return this.parsePower();
+  }
+
+  private parsePower(): Rad {
+    const base = this.parseAtom();
+    const t = this.peek();
+    if (t?.kind === 'op' && t.text === '^') {
+      this.pos += 1;
+      const exponent = this.parseUnary();
+      const asRat = radAsRatStrict(exponent, 'Показатель степени должен быть целым числом');
+      if (!ratIsInt(asRat)) throw new ExprError('Показатель степени должен быть целым числом');
+      const k = Number(asRat.n);
+      if (k < 0) {
+        const q = radDiv(RAD_ONE, radPow(base, -k));
+        if (q === null) throw new ExprError('Такую отрицательную степень нельзя записать точно');
+        return q;
+      }
+      return radPow(base, k);
+    }
+    if (t?.kind === 'op' && (t.text === '^2' || t.text === '^3')) {
+      this.pos += 1;
+      return radPow(base, t.text === '^2' ? 2 : 3);
+    }
+    return base;
+  }
+
+  private parseAtom(): Rad {
+    const t = this.peek();
+    if (!t) throw new ExprError('Выражение оборвано');
+
+    if (t.kind === 'number') {
+      this.pos += 1;
+      return radFromRat(ratFromDecimalString(t.text));
+    }
+
+    if (t.kind === 'lparen') {
+      this.pos += 1;
+      const inner = this.parseExpr();
+      const closing = this.peek();
+      if (closing?.kind !== 'rparen') throw new ExprError('Не хватает закрывающей скобки');
+      this.pos += 1;
+      return inner;
+    }
+
+    if (t.kind === 'op' && t.text === '√') {
+      this.pos += 1;
+      const arg = this.parsePower();
+      return applyFunction('sqrt', arg);
+    }
+
+    if (t.kind === 'ident') {
+      const name = t.text;
+      if (!FUNCTIONS.has(name)) {
+        throw new ExprError(
+          `Неизвестное обозначение «${t.text}». Доступны числа, дроби, √, sqrt(), cos(), sin(), tg()`,
+        );
+      }
+      this.pos += 1;
+      const open = this.peek();
+      if (open?.kind === 'lparen') {
+        this.pos += 1;
+        const arg = this.parseExpr();
+        const closing = this.peek();
+        if (closing?.kind !== 'rparen') throw new ExprError('Не хватает закрывающей скобки');
+        this.pos += 1;
+        return applyFunction(name, arg);
+      }
+      // Допускаем запись без скобок: √3 уже разобран выше, здесь — sqrt 3, cos 30
+      const arg = this.parsePower();
+      return applyFunction(name, arg);
+    }
+
+    throw new ExprError(`Неожиданный символ «${t.text}»`);
+  }
+}
+
+/** Разбор строки в точное число. Бросает ExprError с понятным текстом. */
+export function parseExact(text: string): Rad {
+  const trimmed = text.trim();
+  if (trimmed === '') throw new ExprError('Пустое поле');
+  const tokens = tokenize(trimmed);
+  if (tokens.length === 0) throw new ExprError('Пустое поле');
+  return new Parser(tokens).parse();
+}
+
+export type ParseResult = { ok: true; value: Rad } | { ok: false; error: string };
+
+export function tryParseExact(text: string): ParseResult {
+  try {
+    return { ok: true, value: parseExact(text) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Ошибка разбора' };
+  }
+}
+

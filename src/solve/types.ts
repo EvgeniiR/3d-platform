@@ -1,0 +1,205 @@
+/** Типы задач, шаги решения и подсказки для 3D-сцены. */
+
+import type { Plane } from '../geometry/section';
+import type { V3 } from '../math/vec3';
+
+export interface Pt {
+  id: string;
+  name: string;
+  position: V3;
+}
+
+/** Цветовые роли подсветки: первый объект, второй объект, результат, вспомогательное. */
+export type CueColor = 'a' | 'b' | 'result' | 'aux';
+
+/** Что показать в сцене на данном шаге решения. */
+export type Cue =
+  | { kind: 'point'; at: V3; label?: string; color: CueColor }
+  | { kind: 'segment'; from: V3; to: V3; color: CueColor; dashed?: boolean; label?: string }
+  | { kind: 'vector'; from: V3; to: V3; color: CueColor; label?: string }
+  | { kind: 'line'; through: V3; direction: V3; color: CueColor; label?: string }
+  | { kind: 'plane'; plane: Plane; outline?: V3[]; color: CueColor; label?: string }
+  | { kind: 'polygon'; points: V3[]; color: CueColor; label?: string; filled?: boolean }
+  | { kind: 'angle'; at: V3; toward1: V3; toward2: V3; color: CueColor; label?: string };
+
+export interface SolutionStep {
+  title: string;
+  /** Формулы шага в LaTeX — каждая строка выводится отдельно. */
+  lines: string[];
+  /** Пояснение обычным текстом: зачем этот шаг. */
+  note?: string;
+  cues: Cue[];
+}
+
+export interface Solution {
+  /** Что именно найдено — заголовок над решением. */
+  question: string;
+  steps: SolutionStep[];
+  /** Итоговый ответ в LaTeX (без слова «Ответ»). */
+  answerTex: string;
+  /** Подсветка итогового кадра. */
+  cues: Cue[];
+  warnings: string[];
+}
+
+export type SolveOutcome = { ok: true; solution: Solution } | { ok: false; error: string };
+
+export type TaskKind =
+  | 'angle-lines'
+  | 'angle-line-plane'
+  | 'angle-planes'
+  | 'dihedral-edge'
+  | 'distance-point-plane'
+  | 'distance-point-line'
+  | 'distance-skew-lines'
+  | 'plane-equation'
+  | 'triangle-area'
+  | 'tetrahedron-volume'
+  | 'section';
+
+export type TaskGroup = 'angles' | 'distances' | 'planes' | 'sections';
+
+export interface SlotSpec {
+  key: string;
+  label: string;
+  /** Сколько точек нужно выбрать. */
+  count: number;
+  /** Подсказка под слотом. */
+  hint?: string;
+}
+
+export interface TaskSpec {
+  kind: TaskKind;
+  title: string;
+  group: TaskGroup;
+  /** Ключевая формула — показывается в панели задачи до решения. */
+  formulaTex: string;
+  slots: SlotSpec[];
+  /** Короткое описание метода. */
+  method: string;
+}
+
+export const TASK_GROUPS: { id: TaskGroup; title: string }[] = [
+  { id: 'angles', title: 'Углы' },
+  { id: 'distances', title: 'Расстояния' },
+  { id: 'planes', title: 'Плоскости, площади, объёмы' },
+  { id: 'sections', title: 'Сечения' },
+];
+
+const twoPointLine = (key: string, label: string): SlotSpec => ({
+  key,
+  label,
+  count: 2,
+  hint: 'две точки прямой',
+});
+
+const threePointPlane = (key: string, label: string): SlotSpec => ({
+  key,
+  label,
+  count: 3,
+  hint: 'три точки плоскости',
+});
+
+export const TASK_SPECS: TaskSpec[] = [
+  {
+    kind: 'angle-lines',
+    title: 'Угол между прямыми',
+    group: 'angles',
+    method: 'Через направляющие векторы прямых.',
+    formulaTex: '\\cos\\varphi=\\dfrac{\\left|\\vec{a}\\cdot\\vec{b}\\right|}{\\left|\\vec{a}\\right|\\cdot\\left|\\vec{b}\\right|}',
+    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+  },
+  {
+    kind: 'angle-line-plane',
+    title: 'Угол между прямой и плоскостью',
+    group: 'angles',
+    method: 'Через направляющий вектор прямой и нормаль плоскости.',
+    formulaTex: '\\sin\\varphi=\\dfrac{\\left|\\vec{a}\\cdot\\vec{n}\\right|}{\\left|\\vec{a}\\right|\\cdot\\left|\\vec{n}\\right|}',
+    slots: [twoPointLine('line', 'Прямая'), threePointPlane('plane', 'Плоскость')],
+  },
+  {
+    kind: 'angle-planes',
+    title: 'Угол между плоскостями',
+    group: 'angles',
+    method: 'Через нормали двух плоскостей; получается острый угол.',
+    formulaTex:
+      '\\cos\\varphi=\\dfrac{\\left|\\vec{n_1}\\cdot\\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right|\\cdot\\left|\\vec{n_2}\\right|}',
+    slots: [threePointPlane('plane1', 'Первая плоскость'), threePointPlane('plane2', 'Вторая плоскость')],
+  },
+  {
+    kind: 'dihedral-edge',
+    title: 'Двугранный угол при ребре',
+    group: 'angles',
+    method: 'Через перпендикуляры к ребру в каждой грани — даёт и тупой угол тоже.',
+    formulaTex: '\\cos\\varphi=\\dfrac{\\vec{u}\\cdot\\vec{v}}{\\left|\\vec{u}\\right|\\cdot\\left|\\vec{v}\\right|}',
+    slots: [
+      twoPointLine('edge', 'Ребро угла'),
+      { key: 'p1', label: 'Точка в первой грани', count: 1 },
+      { key: 'p2', label: 'Точка во второй грани', count: 1 },
+    ],
+  },
+  {
+    kind: 'distance-point-plane',
+    title: 'Расстояние от точки до плоскости',
+    group: 'distances',
+    method: 'По уравнению плоскости.',
+    formulaTex: 'd=\\dfrac{\\left|Ax_0+By_0+Cz_0+D\\right|}{\\sqrt{A^2+B^2+C^2}}',
+    slots: [{ key: 'point', label: 'Точка', count: 1 }, threePointPlane('plane', 'Плоскость')],
+  },
+  {
+    kind: 'distance-point-line',
+    title: 'Расстояние от точки до прямой',
+    group: 'distances',
+    method: 'Через векторное произведение.',
+    formulaTex: 'd=\\dfrac{\\left|\\overrightarrow{AM}\\times\\vec{a}\\right|}{\\left|\\vec{a}\\right|}',
+    slots: [{ key: 'point', label: 'Точка', count: 1 }, twoPointLine('line', 'Прямая')],
+  },
+  {
+    kind: 'distance-skew-lines',
+    title: 'Расстояние между скрещивающимися прямыми',
+    group: 'distances',
+    method: 'Через общий перпендикуляр и смешанное произведение.',
+    formulaTex:
+      'd=\\dfrac{\\left|\\overrightarrow{AC}\\cdot\\left(\\vec{a}\\times\\vec{b}\\right)\\right|}{\\left|\\vec{a}\\times\\vec{b}\\right|}',
+    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+  },
+  {
+    kind: 'plane-equation',
+    title: 'Уравнение плоскости',
+    group: 'planes',
+    method: 'По трём точкам через нормаль.',
+    formulaTex: 'Ax+By+Cz+D=0',
+    slots: [threePointPlane('plane', 'Плоскость')],
+  },
+  {
+    kind: 'triangle-area',
+    title: 'Площадь треугольника',
+    group: 'planes',
+    method: 'Через векторное произведение.',
+    formulaTex: 'S=\\dfrac{1}{2}\\left|\\overrightarrow{AB}\\times\\overrightarrow{AC}\\right|',
+    slots: [{ key: 'tri', label: 'Вершины треугольника', count: 3 }],
+  },
+  {
+    kind: 'tetrahedron-volume',
+    title: 'Объём тетраэдра',
+    group: 'planes',
+    method: 'Через смешанное произведение.',
+    formulaTex:
+      'V=\\dfrac{1}{6}\\left|\\left(\\overrightarrow{AB},\\overrightarrow{AC},\\overrightarrow{AD}\\right)\\right|',
+    slots: [{ key: 'tetra', label: 'Вершины тетраэдра', count: 4 }],
+  },
+  {
+    kind: 'section',
+    title: 'Сечение плоскостью',
+    group: 'sections',
+    method: 'Плоскость задаётся тремя точками; строится многоугольник сечения и его площадь.',
+    formulaTex: 'S=\\dfrac{1}{2}\\left|\\sum\\overrightarrow{P_0P_i}\\times\\overrightarrow{P_0P_{i+1}}\\right|',
+    slots: [threePointPlane('plane', 'Секущая плоскость')],
+  },
+];
+
+export function getTaskSpec(kind: TaskKind): TaskSpec {
+  const spec = TASK_SPECS.find((s) => s.kind === kind);
+  if (!spec) throw new Error(`Неизвестный тип задачи: ${kind}`);
+  return spec;
+}

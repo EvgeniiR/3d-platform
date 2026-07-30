@@ -1,0 +1,117 @@
+/** Точные трёхмерные векторы и точки: координаты — числа вида Σ cᵢ√rᵢ. */
+
+import {
+  RAD_ZERO,
+  type Rad,
+  radAdd,
+  radFromInt,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radNeg,
+  radSqrt,
+  radSub,
+  radSum,
+  radToNumber,
+} from './rad';
+import { type Rat, rat } from './rational';
+
+export interface V3 {
+  readonly x: Rad;
+  readonly y: Rad;
+  readonly z: Rad;
+}
+
+export const V3_ZERO: V3 = { x: RAD_ZERO, y: RAD_ZERO, z: RAD_ZERO };
+
+export function v3(x: Rad, y: Rad, z: Rad): V3 {
+  return { x, y, z };
+}
+
+export function v3int(x: number, y: number, z: number): V3 {
+  return { x: radFromInt(x), y: radFromInt(y), z: radFromInt(z) };
+}
+
+export function vAdd(a: V3, b: V3): V3 {
+  return { x: radAdd(a.x, b.x), y: radAdd(a.y, b.y), z: radAdd(a.z, b.z) };
+}
+
+export function vSub(a: V3, b: V3): V3 {
+  return { x: radSub(a.x, b.x), y: radSub(a.y, b.y), z: radSub(a.z, b.z) };
+}
+
+export function vNeg(a: V3): V3 {
+  return { x: radNeg(a.x), y: radNeg(a.y), z: radNeg(a.z) };
+}
+
+export function vScale(a: V3, k: Rad): V3 {
+  return { x: radMul(a.x, k), y: radMul(a.y, k), z: radMul(a.z, k) };
+}
+
+export function vScaleRat(a: V3, k: Rat): V3 {
+  return { x: radMulRat(a.x, k), y: radMulRat(a.y, k), z: radMulRat(a.z, k) };
+}
+
+/** Скалярное произведение. */
+export function vDot(a: V3, b: V3): Rad {
+  return radSum(radMul(a.x, b.x), radMul(a.y, b.y), radMul(a.z, b.z));
+}
+
+/** Векторное произведение. */
+export function vCross(a: V3, b: V3): V3 {
+  return {
+    x: radSub(radMul(a.y, b.z), radMul(a.z, b.y)),
+    y: radSub(radMul(a.z, b.x), radMul(a.x, b.z)),
+    z: radSub(radMul(a.x, b.y), radMul(a.y, b.x)),
+  };
+}
+
+/** Смешанное произведение (a, b, c) = a·(b×c). */
+export function vTriple(a: V3, b: V3, c: V3): Rad {
+  return vDot(a, vCross(b, c));
+}
+
+export function vLenSq(a: V3): Rad {
+  return vDot(a, a);
+}
+
+/** Точная длина, либо null, если она не выражается через наши радикалы. */
+export function vLen(a: V3): Rad | null {
+  return radSqrt(vLenSq(a));
+}
+
+export function vIsZero(a: V3): boolean {
+  return radIsZero(a.x) && radIsZero(a.y) && radIsZero(a.z);
+}
+
+export function vEq(a: V3, b: V3): boolean {
+  return vIsZero(vSub(a, b));
+}
+
+/** Коллинеарность (в том числе если один из векторов нулевой). */
+export function vParallel(a: V3, b: V3): boolean {
+  return vIsZero(vCross(a, b));
+}
+
+export function vMid(a: V3, b: V3): V3 {
+  return vScaleRat(vAdd(a, b), rat(1n, 2n));
+}
+
+/** Точка, делящая AB в отношении m : n от A. */
+export function vDivide(a: V3, b: V3, m: Rat, n: Rat): V3 {
+  const total = { n: m.n * n.d + n.n * m.d, d: m.d * n.d };
+  if (total.n === 0n) throw new Error('Сумма частей отношения не может быть нулём');
+  const t = rat(m.n * n.d, total.n * m.d);
+  return vAdd(a, vScaleRat(vSub(b, a), t));
+}
+
+export function vCentroid(points: readonly V3[]): V3 {
+  if (points.length === 0) throw new Error('Нужна хотя бы одна точка');
+  let sum = V3_ZERO;
+  for (const p of points) sum = vAdd(sum, p);
+  return vScaleRat(sum, rat(1n, BigInt(points.length)));
+}
+
+export function vApprox(a: V3): [number, number, number] {
+  return [radToNumber(a.x), radToNumber(a.y), radToNumber(a.z)];
+}

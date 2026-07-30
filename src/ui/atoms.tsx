@@ -1,0 +1,291 @@
+/** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
+
+import katex from 'katex';
+import { type ReactNode, useMemo, useState } from 'react';
+
+export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
+  const html = useMemo(() => {
+    try {
+      return katex.renderToString(tex, { throwOnError: false, displayMode: block, strict: false });
+    } catch {
+      return tex;
+    }
+  }, [tex, block]);
+  return (
+    <span
+      className={block ? 'formula formula--block' : 'formula'}
+      // KaTeX возвращает готовую разметку формулы.
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+interface ButtonProps {
+  children: ReactNode;
+  onClick?: () => void;
+  variant?: 'primary' | 'default' | 'ghost' | 'danger';
+  size?: 'md' | 'sm';
+  disabled?: boolean;
+  title?: string;
+  active?: boolean;
+}
+
+export function Button({
+  children,
+  onClick,
+  variant = 'default',
+  size = 'md',
+  disabled,
+  title,
+  active,
+}: ButtonProps): ReactNode {
+  return (
+    <button
+      type="button"
+      className={`btn btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({
+  label,
+  onClick,
+  title,
+  variant = 'ghost',
+}: {
+  label: string;
+  onClick: () => void;
+  title: string;
+  variant?: 'ghost' | 'danger';
+}): ReactNode {
+  return (
+    <button type="button" className={`icon-btn icon-btn--${variant}`} onClick={onClick} title={title} aria-label={title}>
+      {label}
+    </button>
+  );
+}
+
+export function Section({
+  title,
+  children,
+  hint,
+  actions,
+  collapsible = false,
+  defaultOpen = true,
+}: {
+  title: string;
+  children: ReactNode;
+  hint?: string;
+  actions?: ReactNode;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+}): ReactNode {
+  const [open, setOpen] = useState(defaultOpen);
+  const isOpen = collapsible ? open : true;
+  return (
+    <section className="section">
+      <header className="section__header">
+        {collapsible ? (
+          <button type="button" className="section__toggle" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
+            <span className={`chevron${isOpen ? ' chevron--open' : ''}`} aria-hidden="true" />
+            {title}
+          </button>
+        ) : (
+          <span className="section__title">{title}</span>
+        )}
+        {actions ? <span className="section__actions">{actions}</span> : null}
+      </header>
+      {isOpen ? (
+        <div className="section__body">
+          {hint ? <p className="hint">{hint}</p> : null}
+          {children}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function Field({
+  label,
+  children,
+  error,
+}: {
+  label: string;
+  children: ReactNode;
+  error?: string | null;
+}): ReactNode {
+  return (
+    <label className="field">
+      <span className="field__label">{label}</span>
+      {children}
+      {error ? <span className="field__error">{error}</span> : null}
+    </label>
+  );
+}
+
+export function TextInput({
+  value,
+  onChange,
+  placeholder,
+  invalid,
+  mono = false,
+  width,
+  title,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  invalid?: boolean;
+  mono?: boolean;
+  width?: string;
+  title?: string;
+  ariaLabel?: string;
+}): ReactNode {
+  return (
+    <input
+      type="text"
+      className={`text-input${mono ? ' text-input--mono' : ''}${invalid ? ' is-invalid' : ''}`}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      style={width ? { width } : undefined}
+      title={title}
+      aria-label={ariaLabel}
+      spellCheck={false}
+      autoComplete="off"
+    />
+  );
+}
+
+export function Select<T extends string>({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  disabled,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string; group?: string }[];
+  ariaLabel?: string;
+  disabled?: boolean;
+}): ReactNode {
+  const groups = options.reduce<Map<string, typeof options>>((acc, option) => {
+    const key = option.group ?? '';
+    acc.set(key, [...(acc.get(key) ?? []), option]);
+    return acc;
+  }, new Map());
+
+  return (
+    <select
+      className="select"
+      value={value}
+      onChange={(event) => onChange(event.target.value as T)}
+      aria-label={ariaLabel}
+      disabled={disabled}
+    >
+      {[...groups.entries()].map(([group, items]) =>
+        group === '' ? (
+          items.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))
+        ) : (
+          <optgroup key={group} label={group}>
+            {items.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </optgroup>
+        ),
+      )}
+    </select>
+  );
+}
+
+export function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  label: string;
+}): ReactNode {
+  return (
+    <label className="switch">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span className="switch__track" aria-hidden="true">
+        <span className="switch__knob" />
+      </span>
+      <span className="switch__label">{label}</span>
+    </label>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string; title?: string }[];
+}): ReactNode {
+  return (
+    <div className="segmented" role="group">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={`segmented__item${option.value === value ? ' is-active' : ''}`}
+          onClick={() => onChange(option.value)}
+          title={option.title}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Callout({
+  kind = 'info',
+  children,
+}: {
+  kind?: 'info' | 'warning' | 'error' | 'success';
+  children: ReactNode;
+}): ReactNode {
+  return <div className={`callout callout--${kind}`}>{children}</div>;
+}
+
+export function Chip({
+  children,
+  onRemove,
+  color,
+  title,
+}: {
+  children: ReactNode;
+  onRemove?: () => void;
+  color?: string;
+  title?: string;
+}): ReactNode {
+  return (
+    <span className="chip" style={color ? { borderColor: color, color } : undefined} title={title}>
+      {children}
+      {onRemove ? (
+        <button type="button" className="chip__remove" onClick={onRemove} aria-label="Убрать">
+          ×
+        </button>
+      ) : null}
+    </span>
+  );
+}
