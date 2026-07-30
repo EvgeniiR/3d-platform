@@ -6,11 +6,13 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/gen-katex-css.mjs && vite",
-    "build": "node scripts/gen-katex-css.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/gen-katex-css.mjs && tsc --noEmit && vite build && node scripts/pack.mjs",
     "prepare": "node scripts/gen-katex-css.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check": "npm run typecheck && npm run test && npm run test:e2e",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -20,6 +22,8 @@
     "three": "^0.185.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/node": "^22.20.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@types/three": "^0.185.0",

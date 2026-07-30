@@ -3,3 +3,7 @@ dist/
 .DS_Store
 *.local
 src/vendor/katex-inlined.css
+
+# Отчёты браузерных тестов: пишутся только при падении
+playwright-report/
+test-results/
