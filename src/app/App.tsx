@@ -159,12 +159,23 @@ export function App(): ReactNode {
 
   const copyLink = async () => {
     const url = encodeStateToUrl(toSavedState(state));
-    history.replaceState(null, '', url);
+    // На встроенной странице адрес менять нельзя — тогда остаётся только буфер обмена.
+    let addressUpdated = true;
+    try {
+      history.replaceState(null, '', url);
+    } catch {
+      addressUpdated = false;
+    }
     try {
       await navigator.clipboard.writeText(url);
       dispatch({ type: 'set-message', message: 'Ссылка на задачу скопирована' });
     } catch {
-      dispatch({ type: 'set-message', message: 'Ссылка в адресной строке — скопируйте её вручную' });
+      dispatch({
+        type: 'set-message',
+        message: addressUpdated
+          ? 'Ссылка в адресной строке — скопируйте её вручную'
+          : 'Не удалось скопировать ссылку. Сохраните задачу в файл',
+      });
     }
   };
 
