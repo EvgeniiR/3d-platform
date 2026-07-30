@@ -45,12 +45,20 @@ export interface RenderFigure {
   faces: RenderFace[];
 }
 
+/** Куда именно попал луч по грани — этого хватает, чтобы поставить там точку. */
+export interface FacePickHit {
+  corners: [number, number, number][];
+  at: [number, number, number];
+}
+
 export interface ViewportCallbacks {
   onPickPoint(id: string): void;
   onPickSegment(pointIds: [string, string]): void;
-  onPickFace(pointIds: string[]): void;
+  onPickFace(pointIds: string[], hit: FacePickHit): void;
   onHoverPoint(id: string | null): void;
 }
+
+export type PickKind = 'point' | 'segment' | 'face';
 
 export interface ViewportFlags {
   labels: boolean;
@@ -90,6 +98,8 @@ export class Viewport {
   private flags: ViewportFlags = { labels: true, axes: true, grid: true, faces: true };
   private selectedIds: string[] = [];
   private hoveredId: string | null = null;
+  /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
+  private pickOrder: readonly PickKind[] = ['point', 'segment', 'face'];
   private sceneRadius = 5;
   private sceneCentre = new THREE.Vector3();
   /** Размер сцены на момент последней подгонки камеры. */
@@ -197,6 +207,14 @@ export class Viewport {
   setSelection(pointIds: readonly string[]): void {
     this.selectedIds = [...pointIds];
     this.rebuildMarkers();
+  }
+
+  /**
+   * Какие объекты перехватывают щелчок раньше остальных.
+   * Когда точку ставят по грани, невидимый цилиндр ребра не должен съедать клик у края грани.
+   */
+  setPickOrder(order: readonly PickKind[]): void {
+    this.pickOrder = [...order];
   }
 
   setFlags(flags: Partial<ViewportFlags>): void {
@@ -328,7 +346,7 @@ export class Viewport {
       this.facesGroup.add(new THREE.Mesh(geometry, material));
 
       const pickMesh = new THREE.Mesh(geometry.clone(), new THREE.MeshBasicMaterial({ visible: false }));
-      pickMesh.userData = { kind: 'face', ids: face.ids };
+      pickMesh.userData = { kind: 'face', ids: face.ids, corners: face.corners };
       this.pickGroup.add(pickMesh);
     }
 
@@ -654,11 +672,11 @@ export class Viewport {
     const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
     if (moved > 5) return;
 
-    const hit = this.pick(event, ['point', 'segment', 'face']);
+    const hit = this.pick(event, this.pickOrder);
     if (!hit) return;
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
     else if (hit.kind === 'segment') this.callbacks.onPickSegment(hit.pointIds as [string, string]);
-    else this.callbacks.onPickFace(hit.pointIds);
+    else this.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at });
   };
 
   private handlePointerMove = (event: PointerEvent): void => {
@@ -683,8 +701,12 @@ export class Viewport {
 
   private pick(
     event: PointerEvent,
-    kinds: ('point' | 'segment' | 'face')[],
-  ): { kind: 'point'; id: string } | { kind: 'segment' | 'face'; pointIds: string[] } | null {
+    kinds: readonly PickKind[],
+  ):
+    | { kind: 'point'; id: string }
+    | { kind: 'segment'; pointIds: string[] }
+    | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
+    | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -696,7 +718,13 @@ export class Viewport {
       const hit = hits.find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
-      return { kind, pointIds: hit.object.userData.ids as string[] };
+      if (kind === 'segment') return { kind: 'segment', pointIds: hit.object.userData.ids as string[] };
+      return {
+        kind: 'face',
+        pointIds: hit.object.userData.ids as string[],
+        corners: hit.object.userData.corners as [number, number, number][],
+        at: [hit.point.x, hit.point.y, hit.point.z],
+      };
     }
     return null;
   }

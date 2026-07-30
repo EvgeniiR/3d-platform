@@ -131,6 +131,7 @@ export function Field({
 export function TextInput({
   value,
   onChange,
+  onEnter,
   placeholder,
   invalid,
   mono = false,
@@ -140,6 +141,8 @@ export function TextInput({
 }: {
   value: string;
   onChange: (value: string) => void;
+  /** Ввод с клавиатуры завершается по Enter — удобно для коротких форм. */
+  onEnter?: () => void;
   placeholder?: string;
   invalid?: boolean;
   mono?: boolean;
@@ -153,6 +156,7 @@ export function TextInput({
       className={`text-input${mono ? ' text-input--mono' : ''}${invalid ? ' is-invalid' : ''}`}
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      onKeyDown={onEnter ? (event) => event.key === 'Enter' && onEnter() : undefined}
       placeholder={placeholder}
       style={width ? { width } : undefined}
       title={title}
@@ -215,13 +219,15 @@ export function Switch({
   checked,
   onChange,
   label,
+  title,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
+  title?: string;
 }): ReactNode {
   return (
-    <label className="switch">
+    <label className="switch" title={title}>
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span className="switch__track" aria-hidden="true">
         <span className="switch__knob" />

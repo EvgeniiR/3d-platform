@@ -657,12 +657,30 @@ code {
 .point-list li {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-size: 12.5px;
   padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-soft);
+}
+
+/* Поля правки переносятся на отдельную строку под описанием точки. */
+.point-list__edit {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+
+.point-list__param {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-faint);
+  font-style: italic;
 }
 
 .point-list__name {
@@ -672,6 +690,9 @@ code {
 
 .point-list__def {
   color: var(--text-dim);
+  /* Длинное описание сжимается, а не выталкивает крестик на новую строку. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .point-list__error {
@@ -769,6 +790,22 @@ code {
 
 .viewport-labels > div {
   pointer-events: none;
+}
+
+/* Второй конец отрезка координатами — появляется под сценой, пока отрезок не замкнут. */
+.segment-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-soft);
+  flex-wrap: wrap;
+}
+
+.segment-end__label {
+  font-size: 12.5px;
+  color: var(--text-dim);
 }
 
 .scene-footer {

@@ -115,6 +115,10 @@ function validatePointDef(value: unknown): PointDef | null {
     case 'centroid':
       if (!Array.isArray(value.refs) || value.refs.some((r) => typeof r !== 'string')) return null;
       return { kind: 'centroid', refs: value.refs as string[] };
+    case 'on-face':
+      if (!Array.isArray(value.refs) || value.refs.some((r) => typeof r !== 'string')) return null;
+      if (typeof value.u !== 'string' || typeof value.v !== 'string') return null;
+      return { kind: 'on-face', refs: value.refs as string[], u: value.u, v: value.v };
     default:
       return null;
   }

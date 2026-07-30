@@ -1,9 +1,11 @@
 /** Состояние площадки и все действия над ним. */
 
+import { faceClickToSpot, type FaceSpot } from '../model/onFace';
 import {
   addPoint,
   emptyScene,
   newId,
+  sameDefinition,
   sceneFromTemplate,
   suggestAuxName,
   suggestVertexName,
@@ -15,10 +17,15 @@ import {
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, Scene } from '../model/types';
 import { getTaskSpec, type TaskKind } from '../solve/types';
-import type { ViewportFlags } from '../scene/viewport';
+import type { FacePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 
-export type InteractionMode = 'select' | 'draw';
+/**
+ * 'select' — выбор объектов для условия задачи,
+ * 'points' — постановка точек щелчком по грани,
+ * 'draw'   — построение отрезков.
+ */
+export type InteractionMode = 'select' | 'points' | 'draw';
 
 export interface AppState {
   scene: Scene;
@@ -40,6 +47,8 @@ export interface AppState {
   /** Какой шаг подсвечен в сцене; null — итоговый кадр. */
   activeStep: number | null;
   hideAnswer: boolean;
+  /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
+  faceSnap: boolean;
   flags: ViewportFlags;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
@@ -55,10 +64,13 @@ export type Action =
   | { type: 'add-vertex' }
   | { type: 'remove-point'; id: string }
   | { type: 'add-derived-point'; def: PointDef; name?: string }
+  | { type: 'set-point-param'; id: string; key: 'u' | 'v'; value: string }
   | { type: 'set-mode'; mode: InteractionMode }
+  | { type: 'set-face-snap'; value: boolean }
   | { type: 'pick-point'; id: string }
   | { type: 'pick-segment'; ids: [string, string] }
-  | { type: 'pick-face'; ids: string[] }
+  | { type: 'pick-face'; ids: string[]; hit: FacePickHit }
+  | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'add-segment'; a: string; b: string }
   | { type: 'remove-segment'; id: string }
   | { type: 'set-segment-kind'; id: string; kind: 'edge' | 'drawn' }
@@ -114,6 +126,7 @@ export function createInitialState(): AppState {
     revealed: 0,
     activeStep: null,
     hideAnswer: false,
+    faceSnap: true,
     flags: { labels: true, axes: true, grid: true, faces: true },
     refitToken: 0,
     message: null,
@@ -141,6 +154,30 @@ function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
     activeSlot = next?.key ?? key;
   }
   return { ...state, slots, activeSlot };
+}
+
+/**
+ * Точка, соответствующая щелчку по грани: вершина берётся как есть, остальное
+ * добавляется в сцену. Повторный щелчок по тому же месту не плодит дубли.
+ */
+function pointForSpot(scene: Scene, spot: FaceSpot): { scene: Scene; id: string; created: boolean } {
+  if (spot.kind === 'existing') return { scene, id: spot.id, created: false };
+  const twin = scene.points.find((p) => sameDefinition(p.def, spot.def));
+  if (twin) return { scene, id: twin.id, created: false };
+  const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def: spot.def });
+  return { scene: added.scene, id: added.id, created: true };
+}
+
+/** Общая для точек и граней логика построения отрезка по двум щелчкам. */
+function continueSegment(state: AppState, scene: Scene, id: string): AppState {
+  if (state.pendingSegmentStart === null) return { ...state, scene, pendingSegmentStart: id, message: null };
+  if (state.pendingSegmentStart === id) return { ...state, scene, pendingSegmentStart: null, message: null };
+  return {
+    ...state,
+    scene: withSegment(scene, state.pendingSegmentStart, id, 'drawn'),
+    pendingSegmentStart: null,
+    message: null,
+  };
 }
 
 function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, string[]> {
@@ -227,29 +264,28 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, scene: added.scene, message: null };
     }
 
+    case 'set-point-param': {
+      const point = state.scene.points.find((p) => p.id === action.id);
+      if (!point || point.def.kind !== 'on-face') return state;
+      const def: PointDef = { ...point.def, [action.key]: action.value };
+      return { ...state, scene: updatePoint(state.scene, action.id, { def }) };
+    }
+
     case 'set-mode':
       return { ...state, mode: action.mode, pendingSegmentStart: null };
 
+    case 'set-face-snap':
+      return { ...state, faceSnap: action.value };
+
     case 'pick-point': {
-      if (state.mode === 'draw') {
-        if (state.pendingSegmentStart === null) {
-          return { ...state, pendingSegmentStart: action.id };
-        }
-        if (state.pendingSegmentStart === action.id) {
-          return { ...state, pendingSegmentStart: null };
-        }
-        return {
-          ...state,
-          scene: withSegment(state.scene, state.pendingSegmentStart, action.id, 'drawn'),
-          pendingSegmentStart: null,
-        };
-      }
+      if (state.mode === 'draw') return continueSegment(state, state.scene, action.id);
+      if (state.mode === 'points') return state;
       if (!state.activeSlot) return state;
       return pushIntoSlot(state, state.activeSlot, [action.id]);
     }
 
     case 'pick-segment': {
-      if (state.mode === 'draw') return state;
+      if (state.mode !== 'select') return state;
       const key = state.activeSlot;
       if (!key) return state;
       const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
@@ -263,14 +299,45 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     case 'pick-face': {
-      if (state.mode === 'draw') return state;
-      const key = state.activeSlot;
-      if (!key) return state;
-      const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
-      if (!spec || spec.count !== 3 || action.ids.length < 3) return state;
-      const slots = { ...state.slots, [key]: action.ids.slice(0, 3) };
-      const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
-      return { ...state, slots, activeSlot: next?.key ?? key };
+      if (state.mode === 'select') {
+        const key = state.activeSlot;
+        if (!key) return state;
+        const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
+        if (!spec || spec.count !== 3 || action.ids.length < 3) return state;
+        const slots = { ...state.slots, [key]: action.ids.slice(0, 3) };
+        const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
+        return { ...state, slots, activeSlot: next?.key ?? key };
+      }
+
+      const spot = faceClickToSpot(
+        { ids: action.ids, corners: action.hit.corners, at: action.hit.at },
+        { snap: state.faceSnap },
+      );
+      if (!spot) return state;
+      const placed = pointForSpot(state.scene, spot);
+      if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id);
+
+      const name = placed.scene.points.find((p) => p.id === placed.id)?.name ?? '';
+      return {
+        ...state,
+        scene: placed.scene,
+        message: placed.created ? null : `Здесь уже есть точка ${name}`,
+      };
+    }
+
+    case 'finish-segment-at': {
+      if (state.pendingSegmentStart === null) return state;
+      const added = addPoint(state.scene, {
+        name: suggestAuxName(state.scene),
+        role: 'aux',
+        def: { kind: 'coords', x: action.x, y: action.y, z: action.z },
+      });
+      return {
+        ...state,
+        scene: withSegment(added.scene, state.pendingSegmentStart, added.id, 'drawn'),
+        pendingSegmentStart: null,
+        message: null,
+      };
     }
 
     case 'add-segment':

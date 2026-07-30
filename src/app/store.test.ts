@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { vApprox } from '../math/vec3';
 import { resolveScene } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
 import { validateSavedState } from './persist';
@@ -6,6 +7,45 @@ import { createInitialState, reducer, toSavedState, type Action, type AppState }
 
 function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
+}
+
+/** Грань куба и координаты её вершин — то, что сцена отдаёт при щелчке. */
+function firstFace(state: AppState): { ids: string[]; corners: [number, number, number][] } {
+  const face = state.scene.faces?.[0];
+  if (!face) throw new Error('у куба должны быть грани');
+  const resolved = resolveScene(state.scene);
+  const corners = face.map((id) => {
+    const position = resolved.byId.get(id)?.position;
+    if (!position) throw new Error('вершина грани не вычислилась');
+    return vApprox(position);
+  });
+  return { ids: face, corners };
+}
+
+/** Щелчок по грани в указанной точке (в мировых координатах). */
+function clickFace(state: AppState, at: [number, number, number]): Action {
+  const { ids, corners } = firstFace(state);
+  return { type: 'pick-face', ids, hit: { corners, at } };
+}
+
+/** Середина грани — по ней удобно щёлкать в тестах. */
+function faceCentre(state: AppState): [number, number, number] {
+  const { corners } = firstFace(state);
+  const sum = corners.reduce((acc, c) => [acc[0] + c[0], acc[1] + c[1], acc[2] + c[2]] as [number, number, number]);
+  return [sum[0] / corners.length, sum[1] / corners.length, sum[2] / corners.length];
+}
+
+/** Точка на грани, заведомо далёкая от вершин, середин рёбер и центра. */
+function faceQuarterSpot(state: AppState): [number, number, number] {
+  const { corners } = firstFace(state);
+  const origin = corners[0];
+  const legA = corners[1];
+  const legB = corners[corners.length - 1];
+  const u = 0.27;
+  const v = 0.72;
+  return [0, 1, 2].map(
+    (axis) => origin[axis] + u * (legA[axis] - origin[axis]) + v * (legB[axis] - origin[axis]),
+  ) as [number, number, number];
 }
 
 describe('состояние площадки', () => {
@@ -82,9 +122,8 @@ describe('состояние площадки', () => {
 
   it('щелчок по грани заполняет плоскость тремя точками', () => {
     const initial = run(createInitialState(), { type: 'set-task-kind', kind: 'plane-equation' });
-    const ids = initial.scene.points.slice(0, 4).map((p) => p.id);
-    const state = reducer(initial, { type: 'pick-face', ids });
-    expect(state.slots.plane).toEqual(ids.slice(0, 3));
+    const state = reducer(initial, clickFace(initial, faceCentre(initial)));
+    expect(state.slots.plane).toEqual(firstFace(initial).ids.slice(0, 3));
   });
 
   it('в режиме построения соединяет две вершины отрезком', () => {
@@ -144,6 +183,19 @@ describe('состояние площадки', () => {
     expect(state.scene.points.filter((p) => p.role === 'aux')).toHaveLength(3);
   });
 
+  it('точка по координатам не трогает грани и не становится вершиной', () => {
+    const initial = createInitialState();
+    const state = reducer(initial, {
+      type: 'add-derived-point',
+      def: { kind: 'coords', x: '2', y: '-1', z: '3/2' },
+    });
+    expect(state.scene.faces).toEqual(initial.scene.faces);
+    expect(state.scene.points.filter((p) => p.role === 'vertex')).toHaveLength(8);
+    const added = state.scene.points.at(-1)!;
+    expect(added.role).toBe('aux');
+    expect(resolveScene(state.scene).errors).toEqual([]);
+  });
+
   it('смена типа задачи очищает условие и решение', () => {
     const initial = createInitialState();
     const [a, b] = initial.scene.points;
@@ -159,6 +211,91 @@ describe('состояние площадки', () => {
   });
 });
 
+describe('точки щелчком по грани', () => {
+  it('в середине грани ставит её центр', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const state = reducer(initial, clickFace(initial, faceCentre(initial)));
+    const added = state.scene.points.filter((p) => p.role === 'aux');
+    expect(added).toHaveLength(1);
+    expect(added[0].def.kind).toBe('centroid');
+    expect(resolveScene(state.scene).errors).toEqual([]);
+  });
+
+  it('в стороне от узлов ставит точку на грани с параметрами по четвертям', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const state = reducer(initial, clickFace(initial, faceQuarterSpot(initial)));
+    const added = state.scene.points.filter((p) => p.role === 'aux');
+    expect(added).toHaveLength(1);
+    expect(added[0].def).toMatchObject({ kind: 'on-face', u: '1/4', v: '3/4' });
+    expect(resolveScene(state.scene).errors).toEqual([]);
+  });
+
+  it('без привязки сохраняет место щелчка как есть', () => {
+    const initial = run(
+      createInitialState(),
+      { type: 'set-mode', mode: 'points' },
+      { type: 'set-face-snap', value: false },
+    );
+    const state = reducer(initial, clickFace(initial, faceQuarterSpot(initial)));
+    expect(state.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '0.27', v: '0.72' });
+  });
+
+  it('повторный щелчок по тому же месту не плодит дубли', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const at = faceCentre(initial);
+    const state = run(initial, clickFace(initial, at), clickFace(initial, at));
+    expect(state.scene.points.filter((p) => p.role === 'aux')).toHaveLength(1);
+    expect(state.message).toContain('уже есть точка');
+  });
+
+  it('щелчок у вершины отдаёт саму вершину, а не новую точку', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const { corners } = firstFace(initial);
+    const state = reducer(initial, clickFace(initial, corners[0]));
+    expect(state.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
+    expect(state.message).toContain('уже есть точка');
+  });
+
+  it('в режиме отрезков щелчок по грани начинает отрезок', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const started = reducer(initial, clickFace(initial, faceQuarterSpot(initial)));
+    expect(started.pendingSegmentStart).not.toBeNull();
+    expect(started.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
+
+    const finished = reducer(started, { type: 'finish-segment-at', x: '0', y: '0', z: '6' });
+    const drawn = finished.scene.segments.filter((s) => s.kind === 'drawn');
+    expect(drawn).toHaveLength(1);
+    expect(finished.pendingSegmentStart).toBeNull();
+
+    const ends = [drawn[0].a, drawn[0].b];
+    expect(ends).toContain(started.pendingSegmentStart);
+    const other = finished.scene.points.find((p) => p.id === ends.find((id) => id !== started.pendingSegmentStart));
+    expect(other?.def).toEqual({ kind: 'coords', x: '0', y: '0', z: '6' });
+    expect(resolveScene(finished.scene).errors).toEqual([]);
+  });
+
+  it('конец по координатам без начатого отрезка ничего не делает', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const state = reducer(initial, { type: 'finish-segment-at', x: '0', y: '0', z: '6' });
+    expect(state).toBe(initial);
+  });
+
+  it('в режиме постановки точек условие задачи не заполняется', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const state = reducer(initial, { type: 'pick-point', id: initial.scene.points[0].id });
+    expect(state.slots.l1).toEqual([]);
+  });
+
+  it('правка u и v двигает точку по грани', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const placed = reducer(initial, clickFace(initial, faceQuarterSpot(initial)));
+    const point = placed.scene.points.at(-1)!;
+    const moved = reducer(placed, { type: 'set-point-param', id: point.id, key: 'u', value: '1/2' });
+    expect(moved.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '1/2', v: '3/4' });
+    expect(resolveScene(moved.scene).errors).toEqual([]);
+  });
+});
+
 describe('сохранение и восстановление', () => {
   it('переживает круг «сохранить — прочитать»', () => {
     const state = run(createInitialState(), { type: 'load-library-task', task: LIBRARY[0] });
@@ -169,6 +306,17 @@ describe('сохранение и восстановление', () => {
     expect(restored.scene.points).toHaveLength(state.scene.points.length);
     expect(restored.taskKind).toBe(state.taskKind);
     expect(restored.slots.l1).toEqual(state.slots.l1);
+    expect(resolveScene(restored.scene).errors).toEqual([]);
+  });
+
+  it('сохраняет и возвращает точки на гранях', () => {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const state = reducer(placed, clickFace(placed, faceQuarterSpot(placed)));
+    const parsed = validateSavedState(JSON.parse(JSON.stringify(toSavedState(state))));
+    expect(parsed).not.toBeNull();
+
+    const restored = reducer(createInitialState(), { type: 'apply-saved', saved: parsed! });
+    expect(restored.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '1/4', v: '3/4' });
     expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
