@@ -24,13 +24,10 @@ export interface ScenePanelProps {
   flags: ViewportFlags;
   refitToken: number;
   mode: InteractionMode;
-  faceSnap: boolean;
   /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
   draggable: ReadonlyMap<string, DragConstraint>;
   /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
   dragAxis: DragAxis;
-  canUndo: boolean;
-  canRedo: boolean;
   /** Первый конец начатого отрезка: от него тянется подсветка будущего отрезка. */
   segmentStart: string | null;
   /** Отрезок начат — можно задать второй конец координатами. */
@@ -46,11 +43,7 @@ export interface ScenePanelProps {
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
   /** То же для отрезка: где и что появится при щелчке по нему. */
   onPreviewSegment: (ids: string[], at: [number, number, number]) => FacePreview | null;
-  onModeChange: (mode: InteractionMode) => void;
   onDragAxisChange: (axis: DragAxis) => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onFaceSnapChange: (value: boolean) => void;
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
   onCancelSegment: () => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
@@ -145,30 +138,6 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   return (
     <div className="scene-panel">
       <div className="scene-toolbar">
-        <Segmented
-          value={props.mode}
-          onChange={props.onModeChange}
-          options={[
-            { value: 'select', label: 'Выбор объектов', title: 'Щелчок по вершине, ребру или грани заполняет условие задачи' },
-            { value: 'points', label: 'Ставить точки', title: 'Щелчок по грани ставит на ней точку' },
-            { value: 'draw', label: 'Строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
-            {
-              value: 'move',
-              label: 'Двигать точки',
-              title: 'Перетаскивайте точки мышью или пальцем',
-            },
-          ]}
-        />
-
-        <div className="scene-toolbar__history">
-          <Button size="sm" onClick={props.onUndo} disabled={!props.canUndo} title="Отменить последнее изменение (Ctrl+Z)">
-            ↶ Отменить
-          </Button>
-          <Button size="sm" onClick={props.onRedo} disabled={!props.canRedo} title="Вернуть отменённое (Ctrl+Shift+Z)">
-            ↷ Вернуть
-          </Button>
-        </div>
-
         <div className="scene-toolbar__views">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setView('iso')} title="Изометрия">
             изометрия
@@ -218,14 +187,6 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       <div className="scene-footer">
         <div className="scene-status">{props.status}</div>
         <div className="scene-flags">
-          {props.mode === 'select' ? null : (
-            <Switch
-              checked={props.faceSnap}
-              onChange={props.onFaceSnapChange}
-              label="привязка"
-              title="Притягивать щелчок по грани к её вершинам, серединам рёбер, центру и сетке четвертей"
-            />
-          )}
           <Switch checked={props.flags.labels} onChange={(v) => props.onFlagChange('labels', v)} label="подписи" />
           <Switch
             checked={props.flags.coords}

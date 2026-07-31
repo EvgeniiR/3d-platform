@@ -1,9 +1,10 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { radIsSimpleRational, vecToPlain } from '../math/format';
+import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
 import { tryParseExact } from '../math/parse';
-import { vApprox } from '../math/vec3';
+import { vApprox, vLen, vSub } from '../math/vec3';
+import { unfoldFigure } from '../geometry/unfold';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
 import { collectCrossings } from '../model/crossings';
@@ -23,9 +24,10 @@ import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
 import { ConfirmModal, HelpModal, LibraryModal } from '../ui/Modals';
+import { NetPanel } from '../ui/NetPanel';
 import { ScenePanel } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
-import { Button, TextInput } from '../ui/atoms';
+import { Button, Segmented, Switch, TextInput } from '../ui/atoms';
 import {
   decodeStateFromHash,
   downloadJson,
@@ -161,6 +163,49 @@ export function App(): ReactNode {
       })),
     };
   }, [geometry, state.scene.segments]);
+
+  // Развёртка: считается от граней фигуры и только при их изменении. Числа здесь
+  // приближённые намеренно — точной развёртки не существует, длина ребра и двугранный
+  // угол из множества Σcᵢ√rᵢ не выражаются. Точным остаётся то, что на ней ставят.
+  const unfolding = useMemo(
+    () =>
+      unfoldFigure(
+        geometry.faces.map((face) => ({
+          ids: [...face.ids],
+          corners: face.positions.map((position) => vApprox(position) as Vec),
+        })),
+      ),
+    [geometry.faces],
+  );
+
+  /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
+  const cornersOf = useCallback(
+    (ids: readonly string[]): [number, number, number][] | null => {
+      const corners: [number, number, number][] = [];
+      for (const id of ids) {
+        const position = resolved.byId.get(id)?.position;
+        if (!position) return null;
+        corners.push(vApprox(position));
+      }
+      return corners;
+    },
+    [resolved],
+  );
+
+  /** Длина ребра для подписи на развёртке: точная, а где корень не выражается — с «≈». */
+  const lengthOf = useCallback(
+    (a: string, b: string): string | null => {
+      const from = resolved.byId.get(a)?.position;
+      const to = resolved.byId.get(b)?.position;
+      if (!from || !to) return null;
+      const leg = vSub(to, from);
+      const exact = vLen(leg);
+      if (exact) return radToPlain(exact);
+      const [dx, dy, dz] = vApprox(leg);
+      return `≈ ${formatNumber(Math.hypot(dx, dy, dz))}`;
+    },
+    [resolved],
+  );
 
   // Что можно двигать мышью: карта готовых ограничений для сцены.
   const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {
@@ -470,41 +515,111 @@ export function App(): ReactNode {
         )}
 
         <section className="column column--center">
-          <ScenePanel
-            figure={figure}
-            cues={cues}
-            selection={selection}
-            flags={state.flags}
-            refitToken={state.refitToken}
-            mode={state.mode}
-            faceSnap={state.faceSnap}
-            draggable={draggable}
-            dragAxis={state.dragAxis}
-            canUndo={canUndo(state)}
-            canRedo={canRedo(state)}
-            onUndo={() => dispatch({ type: 'undo' })}
-            onRedo={() => dispatch({ type: 'redo' })}
-            onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
-            awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
-            status={status}
-            onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
-            onPickSegment={(ids, at) => {
-              const segment = segmentBetween(ids);
-              dispatch({ type: 'pick-segment', ids, at, crossings: segment ? crossings.get(segment.id) : undefined });
-            }}
-            onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
-            segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
-            onPreviewFace={previewFace}
-            onPreviewSegment={previewSegment}
-            onDragStart={handleDragStart}
-            onDragMove={handleDragMove}
-            onDragEnd={() => dispatch({ type: 'drag-end' })}
-            onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
-            onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
-            onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
-            onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
-            onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
-          />
+          {/* Общая панель: режим работы, отмена и выбор вида. Одна на оба чертежа —
+              на развёртке ставят точки теми же режимами, что и на фигуре. */}
+          <div className="center-toolbar">
+            <Segmented
+              value={state.mode}
+              onChange={(mode) => dispatch({ type: 'set-mode', mode })}
+              options={[
+                { value: 'select', label: 'Выбор объектов', title: 'Щелчок по вершине, ребру или грани заполняет условие задачи' },
+                { value: 'points', label: 'Ставить точки', title: 'Щелчок по грани ставит на ней точку' },
+                { value: 'draw', label: 'Строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
+                { value: 'move', label: 'Двигать точки', title: 'Перетаскивайте точки мышью или пальцем' },
+              ]}
+            />
+
+            <div className="center-toolbar__history">
+              <Button
+                size="sm"
+                onClick={() => dispatch({ type: 'undo' })}
+                disabled={!canUndo(state)}
+                title="Отменить последнее изменение (Ctrl+Z)"
+              >
+                ↶ Отменить
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => dispatch({ type: 'redo' })}
+                disabled={!canRedo(state)}
+                title="Вернуть отменённое (Ctrl+Shift+Z)"
+              >
+                ↷ Вернуть
+              </Button>
+            </div>
+
+            {state.mode === 'select' ? null : (
+              <Switch
+                checked={state.faceSnap}
+                onChange={(value) => dispatch({ type: 'set-face-snap', value })}
+                label="привязка"
+                title="Притягивать щелчок по грани к её вершинам, серединам рёбер, центру и сетке четвертей"
+              />
+            )}
+
+            <Segmented
+              value={state.centerView}
+              onChange={(view) => dispatch({ type: 'set-center-view', view })}
+              options={[
+                { value: 'figure', label: 'Фигура', title: 'Только объёмный чертёж' },
+                { value: 'net', label: 'Развёртка', title: 'Только плоская развёртка' },
+                { value: 'both', label: 'Рядом', title: 'Фигура и развёртка одновременно' },
+              ]}
+            />
+          </div>
+
+          <div className={`center-views center-views--${state.centerView}`}>
+            {state.centerView === 'net' ? null : (
+              <ScenePanel
+                figure={figure}
+                cues={cues}
+                selection={selection}
+                flags={state.flags}
+                refitToken={state.refitToken}
+                mode={state.mode}
+                draggable={draggable}
+                dragAxis={state.dragAxis}
+                onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
+                awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
+                status={status}
+                onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
+                onPickSegment={(ids, at) => {
+                  const segment = segmentBetween(ids);
+                  dispatch({ type: 'pick-segment', ids, at, crossings: segment ? crossings.get(segment.id) : undefined });
+                }}
+                onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
+                segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
+                onPreviewFace={previewFace}
+                onPreviewSegment={previewSegment}
+                onDragStart={handleDragStart}
+                onDragMove={handleDragMove}
+                onDragEnd={() => dispatch({ type: 'drag-end' })}
+                onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
+                onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
+                onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
+              />
+            )}
+
+            {state.centerView === 'figure' ? null : (
+              <NetPanel
+                unfolding={unfolding}
+                figure={figure}
+                mode={state.mode}
+                showLabels={state.flags.labels}
+                showLengths={state.netLengths}
+                lengthOf={lengthOf}
+                onPickFace={(ids, at) => {
+                  const corners = cornersOf(ids);
+                  if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
+                }}
+                onPreviewFace={(ids, at) => {
+                  const corners = cornersOf(ids);
+                  return corners ? previewFace(ids, { corners, at: [...at] }) : null;
+                }}
+                onLengthsChange={(value) => dispatch({ type: 'set-net-lengths', value })}
+              />
+            )}
+          </div>
         </section>
 
         {rightOpen ? (

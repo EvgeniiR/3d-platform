@@ -36,6 +36,9 @@ import { loadLibraryTask, type LibraryTask } from '../tasks/library';
  */
 export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
 
+/** Что показано в центральной колонке: фигура, её развёртка или обе сразу. */
+export type CenterView = 'figure' | 'net' | 'both';
+
 /** Снимок для отмены: сцена вместе со слотами, потому что удаление точки чистит слоты. */
 export interface Snapshot {
   scene: Scene;
@@ -81,6 +84,9 @@ export interface AppState {
   /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
   dragAxis: DragAxis;
   flags: ViewportFlags;
+  centerView: CenterView;
+  /** Подписывать ли на развёртке длины рёбер — по ним считают площадь поверхности. */
+  netLengths: boolean;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
   message: string | null;
@@ -129,6 +135,8 @@ export type Action =
   | { type: 'set-active-step'; index: number | null }
   | { type: 'toggle-hide-answer' }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
+  | { type: 'set-center-view'; view: CenterView }
+  | { type: 'set-net-lengths'; value: boolean }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-saved'; saved: SavedState }
@@ -178,6 +186,8 @@ export function createInitialState(): AppState {
     faceSnap: true,
     dragAxis: 'plane',
     flags: { labels: true, axes: true, grid: true, faces: true, coords: false },
+    centerView: 'figure',
+    netLengths: true,
     refitToken: 0,
     message: null,
     figureEdited: false,
@@ -629,6 +639,12 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-flag':
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
+
+    case 'set-center-view':
+      return { ...state, centerView: action.view };
+
+    case 'set-net-lengths':
+      return { ...state, netLengths: action.value };
 
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);

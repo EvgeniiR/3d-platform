@@ -249,9 +249,9 @@ function overlap(a: readonly Pt2[], b: readonly Pt2[]): boolean {
 /**
  * Раскладка граней на плоскость.
  *
- * `root` — с какой грани начинать; по умолчанию с самой большой: у призмы это боковая,
- * и развёртка получается привычной полосой. Грани, до которых нельзя дойти по общим
- * рёбрам, в развёртку не попадают — об этом говорит `warning`.
+ * `root` — с какой грани начинать. Без него корень подбирается перебором: берётся
+ * развёртка без наложений и самая компактная. Грани, до которых нельзя дойти
+ * по общим рёбрам, в развёртку не попадают — об этом говорит `warning`.
  */
 export function unfoldFigure(
   faces: readonly UnfoldInput[],
@@ -277,20 +277,53 @@ export function unfoldFigure(
   const edges = edgeMap(faces);
   const usable = (index: number) => local[index] !== null;
 
-  let root = options.root;
-  if (root === undefined || !usable(root)) {
-    root = 0;
-    let best = -1;
-    for (let i = 0; i < faces.length; i += 1) {
-      if (!usable(i)) continue;
-      const area = polygonArea(local[i] as Pt2[]);
-      if (area > best) {
-        best = area;
-        root = i;
+  if (options.root !== undefined && usable(options.root)) {
+    return layout(faces, frames, local, edges, options.root, 'bfs');
+  }
+
+  // Раскладка зависит от того, с какой грани начать и в каком порядке обходить соседей,
+  // а стоит каждая копейки — поэтому перебираем все варианты и берём лучший.
+  // Обход в ширину растит развёртку звездой вокруг корня (у куба — знакомый крест),
+  // в глубину — полосой (у призмы — привычная лента боковых граней с основаниями
+  // по краям). Что окажется удачнее, решает оценка, а не догадка про вид фигуры.
+  let best: Unfolding | null = null;
+  let bestScore = Infinity;
+  for (let candidate = 0; candidate < faces.length; candidate += 1) {
+    if (!usable(candidate)) continue;
+    for (const order of ['bfs', 'dfs'] as const) {
+      const unfolding = layout(faces, frames, local, edges, candidate, order);
+      const score = quality(unfolding, faces.length);
+      if (score < bestScore) {
+        bestScore = score;
+        best = unfolding;
       }
     }
   }
+  return best ?? empty;
+}
 
+/**
+ * Чем развёртка хуже: меньше — лучше. Сначала считаются настоящие беды — потерянные
+ * грани и наложения. Дальше — размер занятого места с поправкой на вытянутость:
+ * развёртку либо печатают на листе, либо показывают на доске, и в обоих случаях
+ * длинная лента на весь экран хуже компактного пятна.
+ */
+function quality(unfolding: Unfolding, total: number): number {
+  const { min, max } = unfolding.bounds;
+  const w = Math.max(max[0] - min[0], EPS);
+  const h = Math.max(max[1] - min[1], EPS);
+  const stretch = 1 + Math.abs(Math.log(w / h));
+  return (total - unfolding.faces.length) * 1e12 + unfolding.overlaps.length * 1e9 + w * h * stretch;
+}
+
+function layout(
+  faces: readonly UnfoldInput[],
+  frames: readonly (Frame | null)[],
+  local: readonly (Pt2[] | null)[],
+  edges: Map<string, number[]>,
+  root: number,
+  order: 'bfs' | 'dfs',
+): Unfolding {
   const placed = new Map<number, { motion: Motion; flat: Pt2[]; parent: number | null; hinge: [string, string] | null }>();
   placed.set(root, {
     motion: IDENTITY,
@@ -299,10 +332,11 @@ export function unfoldFigure(
     hinge: null,
   });
 
-  // Обход в ширину: очередной сосед разворачивается вокруг общего ребра.
+  // Очередной сосед разворачивается вокруг общего ребра. Откуда брать следующую грань —
+  // с начала очереди или с конца — и есть разница между звездой и лентой.
   const queue: number[] = [root];
   while (queue.length > 0) {
-    const parent = queue.shift() as number;
+    const parent = (order === 'bfs' ? queue.shift() : queue.pop()) as number;
     const parentPlace = placed.get(parent) as NonNullable<ReturnType<typeof placed.get>>;
     const parentIds = faces[parent].ids;
 
@@ -312,7 +346,7 @@ export function unfoldFigure(
       const neighbours = edges.get(edgeKey(u, v)) ?? [];
 
       for (const child of neighbours) {
-        if (child === parent || placed.has(child) || !usable(child)) continue;
+        if (child === parent || placed.has(child) || local[child] === null) continue;
 
         const childIds = faces[child].ids;
         const iu = childIds.indexOf(u);
@@ -412,6 +446,31 @@ function netFrame(frame: Frame, motion: Motion): Frame {
 /** Точка развёртки → точка в пространстве. */
 export function flatToSpace(face: UnfoldFace, at: Pt2): Vec {
   return add(face.frame.origin, add(scale(face.frame.ex, at[0]), scale(face.frame.ey, at[1])));
+}
+
+/**
+ * Точка пространства → точка развёртки, если она лежит в плоскости этой грани.
+ * `null` означает «мимо этой грани»: точка вне её плоскости. Орты единичные
+ * и перпендикулярные, поэтому разложение — это два скалярных произведения.
+ */
+export function spaceToFlat(face: UnfoldFace, at: Vec, tolerance = 1e-7): Pt2 | null {
+  const leg = sub(at, face.frame.origin);
+  const normal = cross(face.frame.ex, face.frame.ey);
+  if (Math.abs(dot(leg, normal)) > tolerance) return null;
+  return [dot(leg, face.frame.ex), dot(leg, face.frame.ey)];
+}
+
+/**
+ * Где точка фигуры оказывается на развёртке. Их может быть несколько: вершина куба
+ * попадает на развёртку трижды, и это не ошибка, а суть развёртки.
+ */
+export function placesOf(unfolding: Unfolding, at: Vec): { face: number; flat: Pt2 }[] {
+  const places: { face: number; flat: Pt2 }[] = [];
+  for (const [face, unfolded] of unfolding.faces.entries()) {
+    const flat = spaceToFlat(unfolded, at);
+    if (flat && insideFlat(unfolded.flat, flat)) places.push({ face, flat });
+  }
+  return places;
 }
 
 /** Лежит ли точка внутри выпуклого многоугольника развёртки (граница — своя). */
