@@ -184,6 +184,8 @@ export function rebuildFromTemplate(
     rebuilt: {
       scene: {
         ...fresh,
+        // Название сцены учитель мог поправить под свою задачу — это тоже работа.
+        title: scene.title,
         points: [...vertices, ...extras],
         segments: [...edges, ...drawn],
         faces,
