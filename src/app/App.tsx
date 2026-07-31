@@ -7,7 +7,14 @@ import { vApprox } from '../math/vec3';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
-import { definitionRefs, describeDefinition, pointName, resolveScene } from '../model/scene';
+import {
+  definitionRefs,
+  describeDefinition,
+  edgeName,
+  faceEdges,
+  pointName,
+  resolveScene,
+} from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
 import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
@@ -47,7 +54,12 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
 function previewLabel(scene: Scene, spot: FaceSpot): string {
   if (spot.kind === 'existing') return pointName(scene, spot.id);
   const def = spot.def;
-  return def.kind === 'on-face' ? `u = ${def.u}, v = ${def.v}` : describeDefinition(scene, def);
+  if (def.kind === 'on-face') {
+    const { along, across } = faceEdges(scene, def.refs);
+    return `${def.u} по ${along}, ${def.v} по ${across}`;
+  }
+  if (def.kind === 'ratio') return `${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n}`;
+  return describeDefinition(scene, def);
 }
 
 export function App(): ReactNode {

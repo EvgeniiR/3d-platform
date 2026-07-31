@@ -95,9 +95,20 @@ describe('точка на грани', () => {
     const base = cube();
     const face = faceIds(base);
     const text = describeDefinition(base, { kind: 'on-face', refs: face, u: '1/4', v: '1/2' });
+    // Доли названы рёбрами базиса, а не буквами: от первой вершины ко второй и к последней.
+    const [first, second] = face;
+    const last = face[face.length - 1];
+    const name = (id: string) => base.points.find((p) => p.id === id)?.name ?? '?';
     expect(text).toContain('на грани');
-    expect(text).toContain('u = 1/4');
-    expect(text).toContain('v = 1/2');
+    expect(text).toContain(`1/4 по ${name(first)}${name(second)}`);
+    expect(text).toContain(`1/2 по ${name(first)}${name(last)}`);
+  });
+
+  it('точка на ребре описывается отношением и говорит, от какого конца', () => {
+    const base = cube();
+    const [a, b] = base.points;
+    const text = describeDefinition(base, { kind: 'ratio', a: a.id, b: b.id, m: '1', n: '3' });
+    expect(text).toBe(`на ребре ${a.name}${b.name}, 1 : 3 от ${a.name}`);
   });
 });
 

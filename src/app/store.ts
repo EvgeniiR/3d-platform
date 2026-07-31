@@ -100,7 +100,7 @@ export type Action =
   | { type: 'add-vertex' }
   | { type: 'remove-point'; id: string }
   | { type: 'add-derived-point'; def: PointDef; name?: string }
-  | { type: 'set-point-param'; id: string; key: 'u' | 'v'; value: string }
+  | { type: 'set-point-param'; id: string; key: 'u' | 'v' | 'm' | 'n'; value: string }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
   | { type: 'set-drag-axis'; axis: DragAxis }
@@ -346,7 +346,11 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-point-param': {
       const point = state.scene.points.find((p) => p.id === action.id);
-      if (!point || point.def.kind !== 'on-face') return state;
+      if (!point) return state;
+      // u и v — у точки на грани, m и n — у точки, делящей ребро; чужой параметр не трогаем.
+      const onFace = point.def.kind === 'on-face' && (action.key === 'u' || action.key === 'v');
+      const onEdge = point.def.kind === 'ratio' && (action.key === 'm' || action.key === 'n');
+      if (!onFace && !onEdge) return state;
       const def: PointDef = { ...point.def, [action.key]: action.value };
       return { ...state, scene: updatePoint(state.scene, action.id, { def }) };
     }

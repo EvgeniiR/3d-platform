@@ -193,3 +193,58 @@ describe('место, куда встанет точка', () => {
     expect(faceClickToPlacement(hit, { snap: true })?.spot).toEqual(faceClickToSpot(hit, { snap: true }));
   });
 });
+
+describe('щелчок у ребра даёт точку на ребре', () => {
+  const place = (at: Vec, snap = true) => faceClickToPlacement({ ...square(), at }, { snap });
+
+  it('в четверти ребра — отношение 1 : 3 от первого конца', () => {
+    // Квадрат 4×4: четверть нижнего ребра — это x = 1, чуть в стороне от самого ребра.
+    expect(place([1, 0.15, 0])?.spot).toEqual({
+      kind: 'new',
+      def: { kind: 'ratio', a: 'a', b: 'b', m: '1', n: '3' },
+    });
+  });
+
+  it('треть ребра тоже узнаётся', () => {
+    expect(place([4, 1.3, 0])?.spot).toEqual({
+      kind: 'new',
+      def: { kind: 'ratio', a: 'b', b: 'c', m: '1', n: '2' },
+    });
+  });
+
+  it('замыкающее ребро работает так же', () => {
+    expect(place([0.1, 3, 0])?.spot).toEqual({
+      kind: 'new',
+      def: { kind: 'ratio', a: 'd', b: 'a', m: '1', n: '3' },
+    });
+  });
+
+  it('место точки лежит ровно на ребре', () => {
+    expect(place([1, 0.15, 0])?.at).toEqual([1, 0, 0]);
+  });
+
+  it('вершина и середина остаются собой, а не отношением', () => {
+    expect(place([0.2, 0.2, 0])?.spot).toEqual({ kind: 'existing', id: 'a' });
+    expect(place([2.1, 0.2, 0])?.spot).toEqual({
+      kind: 'new',
+      def: { kind: 'midpoint', a: 'a', b: 'b' },
+    });
+  });
+
+  it('внутри грани по-прежнему точка на грани', () => {
+    expect(place([1.1, 2.9, 0])?.spot).toEqual({
+      kind: 'new',
+      def: { kind: 'on-face', refs: ['a', 'b', 'c', 'd'], u: '1/4', v: '3/4' },
+    });
+  });
+
+  it('без привязки ребро не перехватывает щелчок', () => {
+    const spot = place([1, 0.15, 0], false)?.spot;
+    expect(spot).toMatchObject({ kind: 'new', def: { kind: 'on-face' } });
+  });
+
+  it('у треугольной грани рёбра тоже ловятся', () => {
+    const spot = faceClickToPlacement({ ...triangle(), at: [1, 0.1, 0] }, { snap: true })?.spot;
+    expect(spot).toEqual({ kind: 'new', def: { kind: 'ratio', a: 'a', b: 'b', m: '1', n: '3' } });
+  });
+});

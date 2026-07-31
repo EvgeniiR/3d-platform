@@ -14,7 +14,15 @@
  */
 
 import type { PointDef } from './types';
-import { decimalString, faceParameters, insideFace, quarterString, type Vec } from './onFace';
+import {
+  decimalString,
+  faceParameters,
+  insideFace,
+  niceRatio,
+  quarterString,
+  ratioParts,
+  type Vec,
+} from './onFace';
 
 /** Поверхность, по которой едет точка. Сцена по ней строит луч, модель — определение. */
 export type DragConstraint =
@@ -35,9 +43,6 @@ export interface DragOptions {
 /** Шаг сетки для свободных координат: половинки читаются как школьные, четверти уже мельче нужного. */
 export const COORD_STEP = 1 / 2;
 
-/** Доли отрезка, к которым притягивается точка, делящая его в отношении. */
-const NICE_RATIOS = [0, 1 / 5, 1 / 4, 1 / 3, 2 / 5, 1 / 2, 3 / 5, 2 / 3, 3 / 4, 4 / 5, 1];
-
 function sub(a: Vec, b: Vec): Vec {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
@@ -54,34 +59,6 @@ function cross(a: Vec, b: Vec): Vec {
 function snapTo(value: number, step: number): number {
   const snapped = Math.round(value / step) * step;
   return Object.is(snapped, -0) ? 0 : snapped;
-}
-
-/** Ближайшая красивая доля отрезка. */
-function niceRatio(t: number): number {
-  let best = NICE_RATIOS[0];
-  for (const candidate of NICE_RATIOS) {
-    if (Math.abs(candidate - t) < Math.abs(best - t)) best = candidate;
-  }
-  return best;
-}
-
-/**
- * Отношение m : n по доле t, считая от первого конца: 1/4 → 1 : 3.
- * Шестьдесят долей делятся и на 3, и на 4, и на 5 — все красивые доли ложатся на них точно.
- */
-function ratioParts(t: number): { m: string; n: string } {
-  const parts = Math.round(t * 60);
-  if (parts % 60 === 0) return t < 0.5 ? { m: '0', n: '1' } : { m: '1', n: '0' };
-  const rest = 60 - parts;
-  const divisor = gcd(parts, rest);
-  return { m: String(parts / divisor), n: String(rest / divisor) };
-}
-
-function gcd(a: number, b: number): number {
-  let x = Math.abs(a);
-  let y = Math.abs(b);
-  while (y > 0) [x, y] = [y, x % y];
-  return x || 1;
 }
 
 /**

@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 import {
+  ON_EDGE,
   ON_FACE_FREE,
   ON_FACE_SNAPPED,
   SPOT,
   addPointByCoords,
   clickScene,
+  findPointSpot,
   openExtraPoints,
   pointDefs,
   sceneSwitch,
@@ -49,6 +51,20 @@ test('точку можно поставить на любой грани, а н
 
   await clickScene(page, SPOT.rightFace);
   await expect(pointDefs(page)).toHaveCount(2);
+});
+
+test('щелчок у ребра ставит точку на ребре, а не на грани', async ({ page }) => {
+  // Экранные места вершин ищем по подписям — так же, как в проверках перетаскивания.
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  const a = await findPointSpot(page, 'A');
+  const b = await findPointSpot(page, 'B');
+
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  // Пятая часть ребра AB, сдвинутая на пару процентов внутрь грани, чтобы луч наверняка
+  // попал. Дальше от середины, чем кажется по экрану: перспектива растягивает ближний конец.
+  await clickScene(page, [a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2 - 0.02]);
+
+  await expect(pointDefs(page).first()).toHaveText(ON_EDGE);
 });
 
 test('без привязки точка встаёт ровно туда, куда щёлкнули', async ({ page }) => {

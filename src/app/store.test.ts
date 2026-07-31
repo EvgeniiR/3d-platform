@@ -597,3 +597,42 @@ describe('мелочи, о которых раньше молчали', () => {
     expect(reducer(recomputed, { type: 'undo' }).scene.faces).toHaveLength(6);
   });
 });
+
+describe('точка на ребре', () => {
+  /** Место в четверти первого ребра грани — рядом с ребром, но не у вершины. */
+  function quarterOfEdge(state: AppState): [number, number, number] {
+    const { corners } = firstFace(state);
+    const [from, to] = corners;
+    return [0, 1, 2].map((axis) => from[axis] + 0.25 * (to[axis] - from[axis])) as [number, number, number];
+  }
+
+  it('щелчок у ребра добавляет точку, делящую его', () => {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const state = reducer(placed, clickFace(placed, quarterOfEdge(placed)));
+    const point = state.scene.points.at(-1)!;
+    expect(point.def).toMatchObject({ kind: 'ratio', m: '1', n: '3' });
+
+    const { ids } = firstFace(placed);
+    expect(point.def).toMatchObject({ a: ids[0], b: ids[1] });
+  });
+
+  it('отношение правится в панели и двигает точку', () => {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const withPoint = reducer(placed, clickFace(placed, quarterOfEdge(placed)));
+    const id = withPoint.scene.points.at(-1)!.id;
+    const before = vApprox(resolveScene(withPoint.scene).byId.get(id)!.position!);
+
+    const changed = reducer(withPoint, { type: 'set-point-param', id, key: 'm', value: '3' });
+    expect(changed.scene.points.at(-1)!.def).toMatchObject({ kind: 'ratio', m: '3', n: '3' });
+    const after = vApprox(resolveScene(changed.scene).byId.get(id)!.position!);
+    expect(after).not.toEqual(before);
+  });
+
+  it('чужой параметр точке не меняют', () => {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const withPoint = reducer(placed, clickFace(placed, quarterOfEdge(placed)));
+    const id = withPoint.scene.points.at(-1)!.id;
+    // У точки на ребре нет u — действие должно пройти мимо.
+    expect(reducer(withPoint, { type: 'set-point-param', id, key: 'u', value: '1/2' })).toBe(withPoint);
+  });
+});
