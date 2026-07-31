@@ -5,7 +5,7 @@ import { radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
-import { describeDefinition } from '../model/scene';
+import { describeDefinition, edgeName, faceEdges, pointName } from '../model/scene';
 import { TEMPLATES, getTemplate } from '../model/templates';
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
 import type { Action, AppState } from '../app/store';
@@ -188,7 +188,7 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
                   title={`Удалить точку ${point.name}`}
                   onClick={() => dispatch({ type: 'remove-point', id: point.id })}
                 />
-                <PointEditor point={point} dispatch={dispatch} />
+                <PointEditor point={point} scene={scene} dispatch={dispatch} />
               </li>
             ))}
           </ul>
@@ -251,7 +251,15 @@ function offFace(def: PointDef, resolved: ResolvedScene): boolean {
  * Правка тех дополнительных точек, у которых есть числовые параметры:
  * свободной точки (x, y, z) и точки на грани (u, v).
  */
-function PointEditor({ point, dispatch }: { point: ScenePoint; dispatch: (action: Action) => void }): ReactNode {
+function PointEditor({
+  point,
+  scene,
+  dispatch,
+}: {
+  point: ScenePoint;
+  scene: Scene;
+  dispatch: (action: Action) => void;
+}): ReactNode {
   if (point.def.kind === 'coords') {
     const def = point.def;
     return (
@@ -273,21 +281,56 @@ function PointEditor({ point, dispatch }: { point: ScenePoint; dispatch: (action
 
   if (point.def.kind === 'on-face') {
     const def = point.def;
+    // Подписи полей — имена рёбер, а не буквы u и v: считать доли «по AB» и «по AA1»
+    // понятнее, чем помнить, какая буква к какому ребру относится.
+    const edges = faceEdges(scene, def.refs);
+    const fields = [
+      { key: 'u' as const, edge: edges.along },
+      { key: 'v' as const, edge: edges.across },
+    ];
     return (
       <div className="point-list__edit">
-        {(['u', 'v'] as const).map((key) => (
+        {fields.map(({ key, edge }) => (
           <label key={key} className="point-list__param">
-            <span aria-hidden="true">{key}</span>
+            <span aria-hidden="true">по {edge}</span>
             <TextInput
               mono
               width="4.6em"
               value={def[key]}
               invalid={!tryParseExact(def[key]).ok}
               onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key, value })}
-              ariaLabel={`Параметр ${key} точки ${point.name}`}
+              ariaLabel={`Доля вдоль ${edge} для точки ${point.name}`}
             />
           </label>
         ))}
+      </div>
+    );
+  }
+
+  if (point.def.kind === 'ratio') {
+    const def = point.def;
+    return (
+      <div className="point-list__edit point-list__edit--ratio">
+        <span className="hint hint--tight">
+          {edgeName(scene, def.a, def.b)}, от {pointName(scene, def.a)}
+        </span>
+        <TextInput
+          mono
+          width="3.2em"
+          value={def.m}
+          invalid={!tryParseExact(def.m).ok}
+          onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 'm', value })}
+          ariaLabel={`Первая часть отношения для точки ${point.name}`}
+        />
+        <span aria-hidden="true">:</span>
+        <TextInput
+          mono
+          width="3.2em"
+          value={def.n}
+          invalid={!tryParseExact(def.n).ok}
+          onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 'n', value })}
+          ariaLabel={`Вторая часть отношения для точки ${point.name}`}
+        />
       </div>
     );
   }

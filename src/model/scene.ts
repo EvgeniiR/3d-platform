@@ -338,6 +338,22 @@ function sameRefs(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((ref, index) => ref === b[index]);
 }
 
+export function edgeName(scene: Scene, a: string, b: string): string {
+  return `${pointName(scene, a)}${pointName(scene, b)}`;
+}
+
+/**
+ * Два ребра базиса грани: вдоль каких именно отрезков отсчитываются u и v.
+ * Первое — от первой вершины ко второй, второе — от первой к последней; ровно тот же
+ * базис, что берёт вычисление точки и разбор щелчка мышью.
+ */
+export function faceEdges(scene: Scene, refs: readonly string[]): { along: string; across: string } {
+  return {
+    along: edgeName(scene, refs[0], refs[1]),
+    across: edgeName(scene, refs[0], refs[refs.length - 1]),
+  };
+}
+
 /** Читаемое описание способа задания точки — показывается в таблице. */
 export function describeDefinition(scene: Scene, def: PointDef): string {
   switch (def.kind) {
@@ -346,11 +362,15 @@ export function describeDefinition(scene: Scene, def: PointDef): string {
     case 'midpoint':
       return `середина ${pointName(scene, def.a)}${pointName(scene, def.b)}`;
     case 'ratio':
-      return `на ${pointName(scene, def.a)}${pointName(scene, def.b)}, ${def.m} : ${def.n}`;
+      return `на ребре ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
     case 'centroid':
       return `центр ${def.refs.map((r) => pointName(scene, r)).join('')}`;
-    case 'on-face':
-      return `на грани ${def.refs.map((r) => pointName(scene, r)).join('')}, u = ${def.u}, v = ${def.v}`;
+    case 'on-face': {
+      // Числа те же, что в формуле P = A + u·(B−A) + v·(D−A), но названы рёбра:
+      // «1/4 по AB» понятнее, чем «u = 1/4», а знать порядок вершин грани для этого не нужно.
+      const { along, across } = faceEdges(scene, def.refs);
+      return `на грани ${def.refs.map((r) => pointName(scene, r)).join('')}: ${def.u} по ${along}, ${def.v} по ${across}`;
+    }
     default:
       return '';
   }
