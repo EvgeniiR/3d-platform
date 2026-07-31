@@ -3,6 +3,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { radIsSimpleRational } from '../math/format';
 import { tryParseExact } from '../math/parse';
+import { vecToPlain } from '../math/format';
 import { vApprox } from '../math/vec3';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
@@ -110,7 +111,13 @@ export function App(): ReactNode {
     }
 
     return {
-      points: geometry.points.map((p) => ({ id: p.id, name: p.name, role: p.role, xyz: at(p.id) })),
+      points: geometry.points.map((p) => ({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        xyz: at(p.id),
+        coords: vecToPlain(p.position),
+      })),
       segments,
       faces: geometry.faces.map((face) => ({
         ids: face.ids,
@@ -226,7 +233,8 @@ export function App(): ReactNode {
     if (state.mode === 'move') {
       return (
         <span className="status">
-          Перетаскивайте точки мышью: с Shift свободная точка идёт вверх и вниз
+          Возьмите точку в кружке и перетащите
+          {state.dragAxis === 'vertical' ? ' — она пойдёт вверх и вниз' : ' — она пойдёт по горизонтали'}
           {state.faceSnap ? '' : ' (привязка выключена)'}
         </span>
       );
@@ -305,24 +313,6 @@ export function App(): ReactNode {
         </div>
 
         <div className="topbar__actions">
-          <Button
-            variant="ghost"
-            onClick={() => dispatch({ type: 'undo' })}
-            disabled={!canUndo(state)}
-            title="Отменить (Ctrl+Z)"
-            ariaLabel="Отменить"
-          >
-            ↶
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => dispatch({ type: 'redo' })}
-            disabled={!canRedo(state)}
-            title="Повторить (Ctrl+Shift+Z)"
-            ariaLabel="Повторить"
-          >
-            ↷
-          </Button>
           <Button variant="primary" onClick={() => setLibraryOpen(true)}>
             Задачник
           </Button>
@@ -366,6 +356,12 @@ export function App(): ReactNode {
             mode={state.mode}
             faceSnap={state.faceSnap}
             draggable={draggable}
+            dragAxis={state.dragAxis}
+            canUndo={canUndo(state)}
+            canRedo={canRedo(state)}
+            onUndo={() => dispatch({ type: 'undo' })}
+            onRedo={() => dispatch({ type: 'redo' })}
+            onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
             awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
             status={status}
             onPickPoint={(id) => dispatch({ type: 'pick-point', id })}

@@ -96,7 +96,12 @@ export async function dragScene(
  */
 export async function findPointSpot(page: Page, name: string): Promise<[number, number]> {
   const box = await canvas(page).boundingBox();
-  const label = await page.locator('.viewport-labels .scene-label').getByText(name, { exact: true }).boundingBox();
+  // Берём саму подпись, а не строку имени внутри неё: подпись привязана к точке
+  // серединой, и её середина не уезжает от того, включены ли координаты.
+  const label = await page
+    .locator('.viewport-labels .scene-label')
+    .filter({ has: page.locator('.scene-label__name', { hasText: new RegExp(`^${name}$`) }) })
+    .boundingBox();
   if (!box || !label) throw new Error(`Не найдена подпись точки ${name}`);
 
   const toX = box.x + box.width / 2 - (label.x + label.width / 2);

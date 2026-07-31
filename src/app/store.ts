@@ -22,7 +22,7 @@ import {
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, Scene } from '../model/types';
 import { getTaskSpec, type TaskKind } from '../solve/types';
-import type { FacePickHit, ViewportFlags } from '../scene/viewport';
+import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 
 /**
@@ -75,6 +75,8 @@ export interface AppState {
   hideAnswer: boolean;
   /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
   faceSnap: boolean;
+  /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
+  dragAxis: DragAxis;
   flags: ViewportFlags;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
@@ -100,6 +102,7 @@ export type Action =
   | { type: 'set-point-param'; id: string; key: 'u' | 'v'; value: string }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
+  | { type: 'set-drag-axis'; axis: DragAxis }
   | { type: 'pick-point'; id: string }
   | { type: 'pick-segment'; ids: [string, string] }
   | { type: 'pick-face'; ids: string[]; hit: FacePickHit }
@@ -165,7 +168,8 @@ export function createInitialState(): AppState {
     activeStep: null,
     hideAnswer: false,
     faceSnap: true,
-    flags: { labels: true, axes: true, grid: true, faces: true },
+    dragAxis: 'plane',
+    flags: { labels: true, axes: true, grid: true, faces: true, coords: false },
     refitToken: 0,
     message: null,
     figureEdited: false,
@@ -330,6 +334,9 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-face-snap':
       return { ...state, faceSnap: action.value };
+
+    case 'set-drag-axis':
+      return { ...state, dragAxis: action.axis };
 
     case 'pick-point': {
       if (state.mode === 'draw') return continueSegment(state, state.scene, action.id);

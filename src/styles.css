@@ -769,10 +769,74 @@ kbd {
   flex-wrap: wrap;
 }
 
+.scene-toolbar__history {
+  display: flex;
+  gap: 6px;
+}
+
 .scene-toolbar__views {
   margin-left: auto;
   display: flex;
   gap: 2px;
+}
+
+/*
+ * Площадкой пользуются с интерактивной доски — пальцем и стилусом. Поэтому всё,
+ * по чему нужно попадать во время урока, держим не мельче 40 px по высоте.
+ */
+.scene-toolbar .btn,
+.scene-toolbar .segmented__item,
+.scene-subtoolbar .segmented__item {
+  min-height: 40px;
+  font-size: 13.5px;
+}
+
+.scene-toolbar__views .btn {
+  min-width: 78px;
+}
+
+/* Выбор направления переноса: то же, что Shift, но кнопкой — доске клавиатура не положена. */
+.scene-subtoolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-soft);
+  flex-wrap: wrap;
+}
+
+.scene-subtoolbar__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+/* Координаты точки, о которой сейчас идёт речь: в углу, чтобы не засорять чертёж. */
+.scene-readout {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12);
+  pointer-events: none;
+}
+
+.scene-readout__name {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.scene-readout__coords {
+  font-family: var(--mono);
+  font-size: 14px;
 }
 
 .viewport {
@@ -849,6 +913,16 @@ kbd {
 }
 
 /* Подписи вершин и подсказок поверх сцены */
+/* Подпись точки: имя, а под ним координаты, если включён переключатель. */
+.scene-label__coords {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 .scene-label {
   font: 650 12.5px/1 var(--sans);
   color: #16202e;

@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Viewport,
+  type DragAxis,
   type FacePickHit,
   type PickKind,
   type RenderFigure,
@@ -25,6 +26,10 @@ export interface ScenePanelProps {
   faceSnap: boolean;
   /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
   draggable: ReadonlyMap<string, DragConstraint>;
+  /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
+  dragAxis: DragAxis;
+  canUndo: boolean;
+  canRedo: boolean;
   /** Отрезок начат — можно задать второй конец координатами. */
   awaitingSegmentEnd: boolean;
   status: ReactNode;
@@ -35,6 +40,9 @@ export interface ScenePanelProps {
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
   onModeChange: (mode: InteractionMode) => void;
+  onDragAxisChange: (axis: DragAxis) => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onFaceSnapChange: (value: boolean) => void;
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
@@ -54,6 +62,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   const latest = useRef(props);
   latest.current = props;
   const lastRefit = useRef(-1);
+  // Наведение живёт в самой панели: гонять его через общее состояние незачем,
+  // а перерисовывать всю страницу на каждое движение мыши тем более.
+  const [focused, setFocused] = useState<string | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -62,7 +73,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickPoint: (id) => latest.current.onPickPoint(id),
       onPickSegment: (ids) => latest.current.onPickSegment(ids),
       onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
-      onHoverPoint: () => undefined,
+      onHoverPoint: (id) => setFocused(id),
       onDragStart: (id) => latest.current.onDragStart(id),
       onDragMove: (id, at) => latest.current.onDragMove(id, at),
       onDragEnd: () => latest.current.onDragEnd(),
@@ -102,7 +113,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setDraggable(props.draggable);
   }, [props.draggable]);
 
+  useEffect(() => {
+    viewportRef.current?.setDragAxis(props.dragAxis);
+  }, [props.dragAxis]);
+
   const setView = (view: StandardView) => viewportRef.current?.setStandardView(view);
+  const focusedPoint = focused === null ? null : props.figure.points.find((point) => point.id === focused);
 
   return (
     <div className="scene-panel">
@@ -117,10 +133,20 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             {
               value: 'move',
               label: 'Двигать точки',
-              title: 'Перетаскивайте точки мышью; с зажатым Shift свободная точка идёт вверх и вниз',
+              title: 'Перетаскивайте точки мышью или пальцем',
             },
           ]}
         />
+
+        <div className="scene-toolbar__history">
+          <Button size="sm" onClick={props.onUndo} disabled={!props.canUndo} title="Отменить последнее изменение (Ctrl+Z)">
+            ↶ Отменить
+          </Button>
+          <Button size="sm" onClick={props.onRedo} disabled={!props.canRedo} title="Вернуть отменённое (Ctrl+Shift+Z)">
+            ↷ Вернуть
+          </Button>
+        </div>
+
         <div className="scene-toolbar__views">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setView('iso')} title="Изометрия">
             изометрия
@@ -137,7 +163,31 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         </div>
       </div>
 
-      <div className="viewport" ref={hostRef} />
+      <div className="viewport" ref={hostRef}>
+        {/* Координаты той точки, о которой сейчас идёт речь: под курсором, под пальцем
+            или в переносе. В углу, чтобы не засорять сам чертёж. */}
+        {focusedPoint ? (
+          <div className="scene-readout" data-testid="point-readout">
+            <span className="scene-readout__name">{focusedPoint.name}</span>
+            <span className="scene-readout__coords">{focusedPoint.coords}</span>
+          </div>
+        ) : null}
+      </div>
+
+      {props.mode === 'move' ? (
+        <div className="scene-subtoolbar">
+          <span className="scene-subtoolbar__label">Переносить точку</span>
+          <Segmented
+            value={props.dragAxis}
+            onChange={props.onDragAxisChange}
+            options={[
+              { value: 'plane', label: 'по горизонтали', title: 'Точка ходит по плоскости, высота не меняется' },
+              { value: 'vertical', label: 'вверх и вниз', title: 'Точка меняет только высоту' },
+            ]}
+          />
+          <span className="hint hint--tight">то же делает Shift, пока он зажат</span>
+        </div>
+      ) : null}
 
       {props.awaitingSegmentEnd ? <SegmentEndForm onSubmit={props.onFinishSegmentAt} /> : null}
 
@@ -153,6 +203,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             />
           )}
           <Switch checked={props.flags.labels} onChange={(v) => props.onFlagChange('labels', v)} label="подписи" />
+          <Switch
+            checked={props.flags.coords}
+            onChange={(v) => props.onFlagChange('coords', v)}
+            label="координаты"
+            title="Показывать координаты рядом с каждой точкой"
+          />
           <Switch checked={props.flags.faces} onChange={(v) => props.onFlagChange('faces', v)} label="грани" />
           <Switch checked={props.flags.axes} onChange={(v) => props.onFlagChange('axes', v)} label="оси" />
           <Switch checked={props.flags.grid} onChange={(v) => props.onFlagChange('grid', v)} label="сетка" />
