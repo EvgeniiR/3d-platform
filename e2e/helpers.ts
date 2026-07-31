@@ -66,6 +66,59 @@ export async function waitForScene(page: Page): Promise<void> {
   await expect(page.locator('.coords tbody tr')).toHaveCount(8);
 }
 
+/** Перетаскивание по сцене: доли канваса, как и у щелчка. */
+export async function dragScene(
+  page: Page,
+  [fromX, fromY]: readonly [number, number],
+  [toX, toY]: readonly [number, number],
+): Promise<void> {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  await page.mouse.move(box.x + box.width * fromX, box.y + box.height * fromY);
+  await page.mouse.down();
+  // Несколько шагов: первый уходит на порог, отличающий перетаскивание от щелчка.
+  for (let step = 1; step <= 6; step += 1) {
+    await page.mouse.move(
+      box.x + box.width * (fromX + ((toX - fromX) * step) / 6),
+      box.y + box.height * (fromY + ((toY - fromY) * step) / 6),
+    );
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+}
+
+/**
+ * Где на канвасе лежит точка с такой подписью. Экранное место зависит от кадра камеры
+ * и размера окна, поэтому берём его от самой подписи: она нарисована рядом с точкой,
+ * отступив от центра фигуры. Идём от подписи к центру канваса, пока сцена не покажет
+ * курсор `grab` — то есть пока под указателем не окажется перетаскиваемая точка.
+ * Требует включённого режима «Двигать точки».
+ */
+export async function findPointSpot(page: Page, name: string): Promise<[number, number]> {
+  const box = await canvas(page).boundingBox();
+  const label = await page.locator('.viewport-labels .scene-label').getByText(name, { exact: true }).boundingBox();
+  if (!box || !label) throw new Error(`Не найдена подпись точки ${name}`);
+
+  const toX = box.x + box.width / 2 - (label.x + label.width / 2);
+  const toY = box.y + box.height / 2 - (label.y + label.height / 2);
+  const length = Math.hypot(toX, toY) || 1;
+
+  for (let shift = 0; shift <= 60; shift += 4) {
+    const x = label.x + label.width / 2 + (toX / length) * shift;
+    const y = label.y + label.height / 2 + (toY / length) * shift;
+    await page.mouse.move(x, y);
+    if ((await canvas(page).evaluate((el) => el.style.cursor)) === 'grab') {
+      return [(x - box.x) / box.width, (y - box.y) / box.height];
+    }
+  }
+  throw new Error(`Точку ${name} не удалось поймать под курсором`);
+}
+
+/** Значения полей таблицы вершин — по ним видно, что именно сдвинулось. */
+export function vertexInputs(page: Page): Locator {
+  return page.locator('table.coords input');
+}
+
 export async function addPointByCoords(page: Page, x: string, y: string, z: string): Promise<void> {
   await page.getByLabel('Способ задания точки').selectOption('coords');
   await page.getByLabel('Координата x новой точки').fill(x);

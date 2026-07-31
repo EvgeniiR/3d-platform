@@ -1,10 +1,15 @@
 /** Состояние площадки и все действия над ним. */
 
-import { faceClickToSpot, type FaceSpot } from '../model/onFace';
+import { vApprox } from '../math/vec3';
+import { dragToDef } from '../model/drag';
+import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
 import {
   addPoint,
+  definitionRefs,
   emptyScene,
+  findPoint,
   newId,
+  resolveScene,
   sameDefinition,
   sceneFromTemplate,
   suggestAuxName,
@@ -23,9 +28,30 @@ import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 /**
  * 'select' — выбор объектов для условия задачи,
  * 'points' — постановка точек щелчком по грани,
- * 'draw'   — построение отрезков.
+ * 'draw'   — построение отрезков,
+ * 'move'   — перетаскивание точек мышью.
  */
-export type InteractionMode = 'select' | 'points' | 'draw';
+export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
+
+/** Снимок для отмены: сцена вместе со слотами, потому что удаление точки чистит слоты. */
+export interface Snapshot {
+  scene: Scene;
+  slots: Record<string, string[]>;
+  figureEdited: boolean;
+}
+
+export interface History {
+  past: Snapshot[];
+  future: Snapshot[];
+}
+
+/** Глубина отмены: дальше история стоит памяти больше, чем приносит пользы. */
+const HISTORY_LIMIT = 30;
+
+/** За сколько миллисекунд подряд идущие правки одного поля считаются одной. */
+const COALESCE_MS = 600;
+
+const EMPTY_HISTORY: History = { past: [], future: [] };
 
 export interface AppState {
   scene: Scene;
@@ -53,6 +79,13 @@ export interface AppState {
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
   message: string | null;
+  /** Вершины шаблонной фигуры правились руками — «Построить» вернёт заготовку. */
+  figureEdited: boolean;
+  /** Идёт перетаскивание: пока оно идёт, решение не пересчитывается. */
+  dragging: boolean;
+  history: History;
+  /** Что правили последним — чтобы посимвольный ввод не забивал историю. */
+  lastEdit: { key: string; time: number } | null;
 }
 
 export type Action =
@@ -91,6 +124,11 @@ export type Action =
   | { type: 'apply-saved'; saved: SavedState }
   | { type: 'set-scene-title'; title: string }
   | { type: 'set-message'; message: string | null }
+  | { type: 'drag-start'; id: string }
+  | { type: 'drag-move'; id: string; at: [number, number, number] }
+  | { type: 'drag-end' }
+  | { type: 'undo' }
+  | { type: 'redo' }
   | { type: 'refit' };
 
 const DEFAULT_TEMPLATE = 'cube';
@@ -130,6 +168,10 @@ export function createInitialState(): AppState {
     flags: { labels: true, axes: true, grid: true, faces: true },
     refitToken: 0,
     message: null,
+    figureEdited: false,
+    dragging: false,
+    history: EMPTY_HISTORY,
+    lastEdit: null,
   };
 }
 
@@ -180,6 +222,11 @@ function continueSegment(state: AppState, scene: Scene, id: string): AppState {
   };
 }
 
+/** Правка вершины разводит фигуру с заготовкой — об этом стоит сказать в панели. */
+function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
+  return state.figureEdited || (role === 'vertex' && state.scene.template !== null);
+}
+
 function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, string[]> {
   const existing = new Set(scene.points.map((p) => p.id));
   const slots: Record<string, string[]> = {};
@@ -187,7 +234,7 @@ function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, str
   return slots;
 }
 
-export function reducer(state: AppState, action: Action): AppState {
+function baseReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'set-template': {
       const template = getTemplate(action.id);
@@ -218,6 +265,7 @@ export function reducer(state: AppState, action: Action): AppState {
         libraryTaskId: null,
         pendingSegmentStart: null,
         refitToken: state.refitToken + 1,
+        figureEdited: false,
         message: null,
       };
     }
@@ -226,7 +274,11 @@ export function reducer(state: AppState, action: Action): AppState {
       const point = state.scene.points.find((p) => p.id === action.id);
       if (!point || point.def.kind !== 'coords') return state;
       const def: PointDef = { ...point.def, [action.axis]: action.value };
-      return { ...state, scene: updatePoint(state.scene, action.id, { def }) };
+      return {
+        ...state,
+        scene: updatePoint(state.scene, action.id, { def }),
+        figureEdited: markEdited(state, point.role),
+      };
     }
 
     case 'rename-point': {
@@ -245,14 +297,16 @@ export function reducer(state: AppState, action: Action): AppState {
         def: { kind: 'coords', x: '0', y: '0', z: '0' },
       });
       // Ручное добавление вершины ломает соответствие шаблону — грани пересчитываются по оболочке.
-      return { ...state, scene: { ...added.scene, faces: null } };
+      return { ...state, scene: { ...added.scene, faces: null }, figureEdited: markEdited(state, 'vertex') };
     }
 
     case 'remove-point': {
+      const removed = findPoint(state.scene, action.id);
       const scene = withoutPoint(state.scene, action.id);
       return {
         ...state,
         scene,
+        figureEdited: markEdited(state, removed?.role ?? 'aux'),
         slots: dropMissingFromSlots(state, scene),
         pendingSegmentStart: state.pendingSegmentStart === action.id ? null : state.pendingSegmentStart,
       };
@@ -279,7 +333,7 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'pick-point': {
       if (state.mode === 'draw') return continueSegment(state, state.scene, action.id);
-      if (state.mode === 'points') return state;
+      if (state.mode !== 'select') return state;
       if (!state.activeSlot) return state;
       return pushIntoSlot(state, state.activeSlot, [action.id]);
     }
@@ -308,6 +362,9 @@ export function reducer(state: AppState, action: Action): AppState {
         const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
         return { ...state, slots, activeSlot: next?.key ?? key };
       }
+
+      // В режиме перетаскивания щелчок по грани ничего не ставит: там работает мышь с зажатой кнопкой.
+      if (state.mode === 'move') return state;
 
       const spot = faceClickToSpot(
         { ids: action.ids, corners: action.hit.corners, at: action.hit.at },
@@ -432,6 +489,7 @@ export function reducer(state: AppState, action: Action): AppState {
         mode: 'select',
         pendingSegmentStart: null,
         refitToken: state.refitToken + 1,
+        figureEdited: false,
         message: null,
       };
     }
@@ -451,6 +509,7 @@ export function reducer(state: AppState, action: Action): AppState {
         statement: null,
         libraryTaskId: null,
         refitToken: state.refitToken + 1,
+        figureEdited: false,
         message: action.title ?? null,
       };
     }
@@ -464,12 +523,146 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'set-message':
       return { ...state, message: action.message };
 
+    case 'drag-start':
+      return { ...state, dragging: true, message: null };
+
+    case 'drag-move': {
+      const point = findPoint(state.scene, action.id);
+      if (!point) return state;
+      const resolved = resolveScene(state.scene);
+      const refs: Vec[] = [];
+      for (const refId of definitionRefs(point.def)) {
+        const position = resolved.byId.get(refId)?.position;
+        if (!position) return state;
+        refs.push(vApprox(position));
+      }
+      const def = dragToDef(point.def, action.at, { refs, snap: state.faceSnap });
+      // Привязка делает большинство кадров пустыми — тогда состояние не трогаем вовсе,
+      // и React не перерисовывает сцену зря.
+      if (!def || sameDefinition(def, point.def)) return state;
+      return {
+        ...state,
+        scene: updatePoint(state.scene, action.id, { def }),
+        figureEdited: markEdited(state, point.role),
+      };
+    }
+
+    case 'drag-end':
+      return state.dragging ? { ...state, dragging: false } : state;
+
     case 'refit':
       return { ...state, refitToken: state.refitToken + 1 };
 
     default:
       return state;
   }
+}
+
+// ────────────────────────────── отмена действия ──────────────────────────────
+
+function snapshot(state: AppState): Snapshot {
+  return { scene: state.scene, slots: state.slots, figureEdited: state.figureEdited };
+}
+
+function remember(history: History, entry: Snapshot): History {
+  const past = [...history.past, entry];
+  if (past.length > HISTORY_LIMIT) past.shift();
+  return { past, future: [] };
+}
+
+/** Действия, после которых прошлое теряет смысл: это не правка, а другая задача. */
+const RESET_HISTORY = new Set<Action['type']>(['apply-saved', 'load-library-task', 'load-scene']);
+
+/** Ключ правки: подряд идущие изменения одного поля складываются в один шаг отмены. */
+function editKey(action: Action): string | null {
+  switch (action.type) {
+    case 'set-point-coord':
+      return `coord:${action.id}:${action.axis}`;
+    case 'set-point-param':
+      return `param:${action.id}:${action.key}`;
+    case 'rename-point':
+      return `name:${action.id}`;
+    case 'set-scene-title':
+      return 'title';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Состояние с историей. Снимок кладётся только когда сцена действительно изменилась,
+ * поэтому выбор точек, смена режима и подобное историю не засоряют.
+ */
+export function reducer(state: AppState, action: Action): AppState {
+  if (action.type === 'undo' || action.type === 'redo') return travel(state, action.type);
+
+  // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
+  // промежуточные кадры историю не трогают.
+  if (action.type === 'drag-start') {
+    return { ...baseReducer(state, action), history: remember(state.history, snapshot(state)), lastEdit: null };
+  }
+  if (action.type === 'drag-move') return baseReducer(state, action);
+  if (action.type === 'drag-end') {
+    const next = baseReducer(state, action);
+    const last = next.history.past[next.history.past.length - 1];
+    // Потащили и вернули на место: сцена та же, отменять нечего.
+    if (last && last.scene === next.scene) {
+      return { ...next, history: { ...next.history, past: next.history.past.slice(0, -1) } };
+    }
+    return next;
+  }
+
+  const next = baseReducer(state, action);
+  if (RESET_HISTORY.has(action.type)) return { ...next, history: EMPTY_HISTORY, lastEdit: null };
+  if (next.scene === state.scene) return next;
+
+  const key = editKey(action);
+  const now = Date.now();
+  if (key !== null && state.lastEdit?.key === key && now - state.lastEdit.time < COALESCE_MS) {
+    return { ...next, lastEdit: { key, time: now } };
+  }
+  return {
+    ...next,
+    history: remember(state.history, snapshot(state)),
+    lastEdit: key === null ? null : { key, time: now },
+  };
+}
+
+function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
+  const from = direction === 'undo' ? state.history.past : state.history.future;
+  if (from.length === 0) return state;
+
+  const entry = from[from.length - 1];
+  const rest = from.slice(0, -1);
+  const current = snapshot(state);
+  const history: History =
+    direction === 'undo'
+      ? { past: rest, future: [...state.history.future, current] }
+      : { past: [...state.history.past, current], future: rest };
+
+  return {
+    ...state,
+    scene: entry.scene,
+    slots: entry.slots,
+    figureEdited: entry.figureEdited,
+    history,
+    lastEdit: null,
+    dragging: false,
+    pendingSegmentStart: null,
+    // Решение относилось к прежней фигуре — показывать его дальше нечестно.
+    solved: false,
+    revealed: 0,
+    activeStep: null,
+    message: null,
+  };
+}
+
+export function canUndo(state: AppState): boolean {
+  return state.history.past.length > 0;
+}
+
+export function canRedo(state: AppState): boolean {
+  return state.history.future.length > 0;
 }
 
 /** Полное состояние задачи для сохранения и восстановления. */
@@ -513,6 +706,7 @@ export function applySavedState(state: AppState, saved: SavedState): AppState {
     activeStep: null,
     pendingSegmentStart: null,
     refitToken: state.refitToken + 1,
+    figureEdited: false,
     message: null,
   };
 }

@@ -343,3 +343,167 @@ describe('сохранение и восстановление', () => {
     expect(parsed!.taskKind).toBe('angle-lines');
   });
 });
+
+describe('перетаскивание точек', () => {
+  /** Вершина куба и её текущее положение. */
+  function vertex(state: AppState, name: string) {
+    const point = state.scene.points.find((p) => p.name === name);
+    if (!point) throw new Error(`нет вершины ${name}`);
+    const position = resolveScene(state.scene).byId.get(point.id)?.position;
+    if (!position) throw new Error(`вершина ${name} не вычислилась`);
+    return { id: point.id, at: vApprox(position) };
+  }
+
+  function coordsOf(state: AppState, name: string): Record<string, string> {
+    const def = state.scene.points.find((p) => p.name === name)?.def;
+    if (!def || def.kind !== 'coords') throw new Error(`у ${name} нет координат`);
+    return { x: def.x, y: def.y, z: def.z };
+  }
+
+  it('тащит вершину и записывает координаты узлами сетки', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'move' });
+    const a = vertex(start, 'A');
+    const state = run(
+      start,
+      { type: 'drag-start', id: a.id },
+      { type: 'drag-move', id: a.id, at: [a.at[0] + 1.26, a.at[1] - 0.1, a.at[2]] },
+      { type: 'drag-end' },
+    );
+    expect(coordsOf(state, 'A')).toEqual({ x: '3/2', y: '0', z: '0' });
+    expect(state.dragging).toBe(false);
+  });
+
+  it('точка на грани при перетаскивании остаётся точкой на грани', () => {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const withPoint = reducer(placed, clickFace(placed, faceQuarterSpot(placed)));
+    const point = withPoint.scene.points.at(-1)!;
+
+    const state = run(
+      withPoint,
+      { type: 'set-mode', mode: 'move' },
+      { type: 'drag-start', id: point.id },
+      { type: 'drag-move', id: point.id, at: faceCentre(withPoint) },
+      { type: 'drag-end' },
+    );
+    expect(state.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '1/2', v: '1/2' });
+  });
+
+  it('за край грани точку не выпускает', () => {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const withPoint = reducer(placed, clickFace(placed, faceQuarterSpot(placed)));
+    const point = withPoint.scene.points.at(-1)!;
+    const far = faceCentre(withPoint).map((c) => c + 100) as [number, number, number];
+
+    const state = run(withPoint, { type: 'drag-start', id: point.id }, { type: 'drag-move', id: point.id, at: far });
+    expect(state.scene.points.at(-1)!.def).toEqual(point.def);
+  });
+
+  it('середину отрезка мышью не сдвинуть', () => {
+    const start = createInitialState();
+    const withMid = run(start, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: start.scene.points[0].id, b: start.scene.points[1].id },
+    });
+    const mid = withMid.scene.points.at(-1)!;
+    const moved = run(withMid, { type: 'drag-start', id: mid.id }, { type: 'drag-move', id: mid.id, at: [9, 9, 9] });
+    expect(moved.scene.points.at(-1)!.def).toEqual(mid.def);
+  });
+});
+
+describe('отмена действия', () => {
+  it('возвращает и повторяет правку координаты', () => {
+    const start = createInitialState();
+    const id = start.scene.points[0].id;
+    const before = start.scene;
+
+    const edited = run(start, { type: 'set-point-coord', id, axis: 'x', value: '7' });
+    const undone = reducer(edited, { type: 'undo' });
+    expect(undone.scene).toBe(before);
+
+    const redone = reducer(undone, { type: 'redo' });
+    expect(redone.scene).toBe(edited.scene);
+  });
+
+  it('всё перетаскивание отменяется одним шагом', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'move' });
+    const point = start.scene.points[0];
+    const before = start.scene;
+
+    let state = reducer(start, { type: 'drag-start', id: point.id });
+    for (const dx of [1, 2, 3, 4]) {
+      state = reducer(state, { type: 'drag-move', id: point.id, at: [dx, 0, 0] });
+    }
+    state = reducer(state, { type: 'drag-end' });
+
+    expect(state.history.past).toHaveLength(1);
+    expect(reducer(state, { type: 'undo' }).scene).toBe(before);
+  });
+
+  it('перетаскивание без сдвига не оставляет следа в истории', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'move' });
+    const point = start.scene.points[0];
+    const state = run(start, { type: 'drag-start', id: point.id }, { type: 'drag-end' });
+    expect(state.history.past).toHaveLength(0);
+  });
+
+  it('посимвольный набор в одном поле — один шаг, разные поля — разные', () => {
+    const start = createInitialState();
+    const id = start.scene.points[0].id;
+    const typed = run(
+      start,
+      { type: 'set-point-coord', id, axis: 'x', value: '1' },
+      { type: 'set-point-coord', id, axis: 'x', value: '12' },
+      { type: 'set-point-coord', id, axis: 'x', value: '123' },
+    );
+    expect(typed.history.past).toHaveLength(1);
+
+    const twoFields = run(typed, { type: 'set-point-coord', id, axis: 'y', value: '5' });
+    expect(twoFields.history.past).toHaveLength(2);
+  });
+
+  it('выбор точек в условии историю не засоряет', () => {
+    const start = createInitialState();
+    const state = run(
+      start,
+      { type: 'pick-point', id: start.scene.points[0].id },
+      { type: 'pick-point', id: start.scene.points[1].id },
+      { type: 'set-mode', mode: 'move' },
+    );
+    expect(state.history.past).toHaveLength(0);
+  });
+
+  it('глубина истории ограничена', () => {
+    let state: AppState = createInitialState();
+    const id = state.scene.points[0].id;
+    for (let i = 0; i < 40; i += 1) {
+      state = reducer(state, { type: 'rename-point', id, name: `V${i}` });
+      state = reducer(state, { type: 'add-vertex' });
+    }
+    expect(state.history.past.length).toBeLessThanOrEqual(30);
+  });
+
+  it('открытая задача начинает историю заново', () => {
+    const start = createInitialState();
+    const edited = run(start, { type: 'set-point-coord', id: start.scene.points[0].id, axis: 'x', value: '7' });
+    expect(edited.history.past).toHaveLength(1);
+
+    const loaded = reducer(edited, { type: 'load-library-task', task: LIBRARY[0] });
+    expect(loaded.history.past).toHaveLength(0);
+    expect(reducer(loaded, { type: 'undo' })).toBe(loaded);
+  });
+
+  it('отмена возвращает и слоты, потерянные вместе с точкой', () => {
+    const start = createInitialState();
+    const chosen = run(
+      start,
+      { type: 'pick-point', id: start.scene.points[0].id },
+      { type: 'pick-point', id: start.scene.points[1].id },
+    );
+    const removed = reducer(chosen, { type: 'remove-point', id: start.scene.points[0].id });
+    expect(removed.slots.l1).not.toContain(start.scene.points[0].id);
+
+    const undone = reducer(removed, { type: 'undo' });
+    expect(undone.slots.l1).toEqual(chosen.slots.l1);
+    expect(undone.scene.points).toHaveLength(8);
+  });
+});
