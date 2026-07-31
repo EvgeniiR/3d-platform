@@ -63,6 +63,11 @@ export interface ViewportCallbacks {
   onDragStart(id: string): void;
   onDragMove(id: string, at: [number, number, number]): void;
   onDragEnd(): void;
+  /**
+   * Где окажется точка, если щёлкнуть по этому месту грани. Считается той же функцией,
+   * что и сам щелчок, поэтому подсветка не может разойтись с делом.
+   */
+  previewFace(pointIds: string[], hit: FacePickHit): [number, number, number] | null;
 }
 
 export type PickKind = 'point' | 'segment' | 'face';
@@ -101,6 +106,7 @@ export class Viewport {
   private readonly labelsGroup = new THREE.Group();
   private readonly cuesGroup = new THREE.Group();
   private readonly markersGroup = new THREE.Group();
+  private readonly previewGroup = new THREE.Group();
   private readonly pickGroup = new THREE.Group();
 
   private readonly lineMaterials = new Set<LineMaterial>();
@@ -108,6 +114,11 @@ export class Viewport {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private pointerDown: { x: number; y: number; time: number } | null = null;
+
+  private previewEnabled = false;
+  private previewAnchor: string | null = null;
+  /** Ключ показанного призрака — чтобы не пересобирать его на каждый кадр движения мыши. */
+  private previewKey: string | null = null;
 
   private dragEnabled = false;
   private dragAxis: DragAxis = 'plane';
@@ -181,6 +192,7 @@ export class Viewport {
       this.labelsGroup,
       this.cuesGroup,
       this.markersGroup,
+      this.previewGroup,
       this.pickGroup,
     );
 
@@ -214,6 +226,7 @@ export class Viewport {
       this.labelsGroup,
       this.cuesGroup,
       this.markersGroup,
+      this.previewGroup,
       this.pickGroup,
     ]) {
       this.clear(group);
@@ -278,6 +291,20 @@ export class Viewport {
    */
   setDragAxis(axis: DragAxis): void {
     this.dragAxis = axis;
+  }
+
+  /** Показывать ли под курсором, где появится точка или отрезок. */
+  setPreviewEnabled(enabled: boolean): void {
+    if (this.previewEnabled === enabled) return;
+    this.previewEnabled = enabled;
+    if (!enabled) this.showPreview(null);
+  }
+
+  /** От какой точки тянется будущий отрезок; null — отрезок ещё не начат. */
+  setPreviewAnchor(id: string | null): void {
+    if (this.previewAnchor === id) return;
+    this.previewAnchor = id;
+    this.previewKey = null;
   }
 
   setFlags(flags: Partial<ViewportFlags>): void {
@@ -416,7 +443,13 @@ export class Viewport {
       });
       this.facesGroup.add(new THREE.Mesh(geometry, material));
 
-      const pickMesh = new THREE.Mesh(geometry.clone(), new THREE.MeshBasicMaterial({ visible: false }));
+      // Двусторонний намеренно: обход вершин у граней шаблона не выдержан в одну сторону,
+      // и односторонний материал делал часть граней невидимой для луча — щелчок по ним
+      // не попадал никуда. Какая грань ближе, разбирается ниже, по расстоянию.
+      const pickMesh = new THREE.Mesh(
+        geometry.clone(),
+        new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
+      );
       pickMesh.userData = { kind: 'face', ids: face.ids, corners: face.corners };
       this.pickGroup.add(pickMesh);
     }
@@ -818,12 +851,56 @@ export class Viewport {
       return;
     }
     if (this.pointerDown) return;
-    const hit = this.pick(event, ['point']);
+    const hit = this.pick(event, this.pickOrder);
     const id = hit && hit.kind === 'point' ? hit.id : null;
     const grabbable = id !== null && this.dragEnabled && this.draggable.has(id);
-    this.renderer.domElement.style.cursor = grabbable ? 'grab' : id ? 'pointer' : 'default';
+    this.renderer.domElement.style.cursor = grabbable ? 'grab' : hit ? 'pointer' : 'default';
     this.focusPoint(id);
+    this.updatePreview(hit);
   };
+
+  /**
+   * Призрак того, что появится по щелчку: точка на своём месте — уже с учётом привязки —
+   * и, если отрезок начат, пунктир до неё. Место считает та же функция, что и щелчок.
+   */
+  private updatePreview(hit: ReturnType<Viewport['pick']>): void {
+    if (!this.previewEnabled) return;
+    let at: [number, number, number] | null = null;
+    if (hit?.kind === 'face') {
+      at = this.callbacks.previewFace(hit.pointIds, { corners: hit.corners, at: hit.at });
+    } else if (hit?.kind === 'point') {
+      const position = this.positionOf(hit.id);
+      if (position) at = [position.x, position.y, position.z];
+    }
+    this.showPreview(at);
+  }
+
+  private showPreview(at: [number, number, number] | null): void {
+    const key = at ? `${at[0].toFixed(4)}|${at[1].toFixed(4)}|${at[2].toFixed(4)}|${this.previewAnchor}` : null;
+    if (key === this.previewKey) return;
+    this.previewKey = key;
+    this.clear(this.previewGroup);
+    if (!at) return;
+
+    const target = new THREE.Vector3(...at);
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(Math.max(this.unit * 0.03, 0.035), 18, 12),
+      new THREE.MeshBasicMaterial({
+        color: PALETTE.aux,
+        transparent: true,
+        opacity: 0.55,
+        depthTest: false,
+      }),
+    );
+    mesh.position.copy(target);
+    mesh.renderOrder = 12;
+    this.previewGroup.add(mesh);
+
+    const anchor = this.previewAnchor ? this.positionOf(this.previewAnchor) : null;
+    if (anchor && anchor.distanceToSquared(target) > 1e-8) {
+      this.previewGroup.add(this.fatLine([anchor, target], PALETTE.drawn, 3, true, true));
+    }
+  }
 
   /** Точка, о которой сейчас идёт речь: под курсором, под пальцем или в переносе. */
   private focusPoint(id: string | null): void {
@@ -834,9 +911,11 @@ export class Viewport {
   }
 
   private handlePointerLeave = (event: PointerEvent): void => {
+    if (this.drag) return;
+    this.showPreview(null);
     // Палец «уходит» с экрана сразу после касания, а прочитать координаты нужно уже
-    // после того, как точку отпустили. Поэтому гасим показ только для мыши.
-    if (!this.drag && event.pointerType === 'mouse') this.focusPoint(null);
+    // после того, как точку отпустили. Поэтому гасим показ координат только для мыши.
+    if (event.pointerType === 'mouse') this.focusPoint(null);
   };
 
   private handlePointerCancel = (): void => {
@@ -990,9 +1069,16 @@ export class Viewport {
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | null {
     this.aim(event);
-    const hits = this.raycaster.intersectObjects(this.pickGroup.children, false);
+    const hits = this.raycaster.intersectObjects(this.pickGroup.children, false).filter((h) => kinds.includes(h.object.userData.kind as PickKind));
+    if (hits.length === 0) return null;
+
+    // Порядок видов разбирает только то, что лежит рядом: вершина в паре сантиметров
+    // от грани должна выигрывать у неё, а вершина на другом конце фигуры — нет.
+    // Иначе луч, прошедший сквозь ближнюю грань, цеплялся бы за дальнюю вершину.
+    const reach = hits[0].distance + Math.max(this.unit * 0.12, 0.1);
+    const near = hits.filter((h) => h.distance <= reach);
     for (const kind of kinds) {
-      const hit = hits.find((h) => h.object.userData.kind === kind);
+      const hit = near.find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
       if (kind === 'segment') return { kind: 'segment', pointIds: hit.object.userData.ids as string[] };

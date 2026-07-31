@@ -39,6 +39,18 @@ test('щелчок по грани ставит точку с параметра
   await expect(pointDefs(page)).toHaveText([ON_FACE_SNAPPED]);
 });
 
+test('точку можно поставить на любой грани, а не только на передних', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+
+  // Верхняя грань: у неё обход вершин противоположен передним, и односторонний
+  // материал делал её невидимой для луча — щелчки по ней пропадали молча.
+  await clickScene(page, SPOT.topFace);
+  await expect(pointDefs(page)).toHaveCount(1);
+
+  await clickScene(page, SPOT.rightFace);
+  await expect(pointDefs(page)).toHaveCount(2);
+});
+
 test('без привязки точка встаёт ровно туда, куда щёлкнули', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await sceneSwitch(page, 'привязка').click();

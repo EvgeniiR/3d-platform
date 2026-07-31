@@ -1,16 +1,15 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { radIsSimpleRational } from '../math/format';
+import { radIsSimpleRational, vecToPlain } from '../math/format';
 import { tryParseExact } from '../math/parse';
-import { vecToPlain } from '../math/format';
 import { vApprox } from '../math/vec3';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
-import type { Vec } from '../model/onFace';
+import { faceClickToPlacement, type Vec } from '../model/onFace';
 import { definitionRefs, resolveScene } from '../model/scene';
 import type { PointDef } from '../model/types';
-import type { RenderFigure } from '../scene/viewport';
+import type { FacePickHit, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
@@ -148,6 +147,20 @@ export function App(): ReactNode {
     }
     return map;
   }, [state.mode, state.scene.points, resolved]);
+
+  // Где окажется точка при щелчке по грани. Отвечаем сразу, не через состояние:
+  // подсветка идёт за курсором, и гонять на каждое движение мыши перерисовку страницы
+  // незачем. Место считает та же функция, что и сам щелчок, — разойтись они не могут.
+  const previewFace = useCallback(
+    (ids: string[], hit: FacePickHit): [number, number, number] | null => {
+      const placement = faceClickToPlacement(
+        { ids, corners: hit.corners, at: hit.at },
+        { snap: state.faceSnap },
+      );
+      return placement ? [...placement.at] : null;
+    },
+    [state.faceSnap],
+  );
 
   // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
   // отдаём его один раз за кадр.
@@ -367,6 +380,8 @@ export function App(): ReactNode {
             onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
             onPickSegment={(ids) => dispatch({ type: 'pick-segment', ids })}
             onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
+            segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
+            onPreviewFace={previewFace}
             onDragStart={handleDragStart}
             onDragMove={handleDragMove}
             onDragEnd={() => dispatch({ type: 'drag-end' })}

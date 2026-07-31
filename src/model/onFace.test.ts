@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   decimalString,
+  faceClickToPlacement,
   faceClickToSpot,
   faceParameters,
   insideFace,
@@ -158,5 +159,37 @@ describe('щелчок по грани', () => {
       { snap: true },
     );
     expect(spot).toBeNull();
+  });
+});
+
+describe('место, куда встанет точка', () => {
+  const place = (at: Vec, snap = true) => faceClickToPlacement({ ...square(), at }, { snap });
+
+  it('у вершины — сама вершина', () => {
+    expect(place([0.2, 0.2, 0])?.at).toEqual([0, 0, 0]);
+    expect(place([3.8, 0.1, 0])?.at).toEqual([4, 0, 0]);
+  });
+
+  it('у середины ребра — середина ребра', () => {
+    expect(place([2.1, 0.2, 0])?.at).toEqual([2, 0, 0]);
+  });
+
+  it('в центре грани — центр грани', () => {
+    expect(place([2, 2, 0])?.at).toEqual([2, 2, 0]);
+  });
+
+  it('в произвольном месте — узел сетки четвертей, а не место щелчка', () => {
+    expect(place([1.1, 2.9, 0])?.at).toEqual([1, 3, 0]);
+  });
+
+  it('без привязки — ровно место щелчка', () => {
+    const at = place([1.1, 2.9, 0], false)?.at;
+    expect(at?.[0]).toBeCloseTo(1.1, 9);
+    expect(at?.[1]).toBeCloseTo(2.9, 9);
+  });
+
+  it('подсветка и щелчок говорят об одном и том же', () => {
+    const hit: FaceHit = { ...square(), at: [1.1, 2.9, 0] };
+    expect(faceClickToPlacement(hit, { snap: true })?.spot).toEqual(faceClickToSpot(hit, { snap: true }));
   });
 });
