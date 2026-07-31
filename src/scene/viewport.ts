@@ -48,6 +48,12 @@ export interface RenderFigure {
   faces: RenderFace[];
 }
 
+/** Что появится по щелчку: место и словесное описание — «середина AB», «центр ABCD». */
+export interface FacePreview {
+  at: [number, number, number];
+  label: string;
+}
+
 /** Куда именно попал луч по грани — этого хватает, чтобы поставить там точку. */
 export interface FacePickHit {
   corners: [number, number, number][];
@@ -64,10 +70,10 @@ export interface ViewportCallbacks {
   onDragMove(id: string, at: [number, number, number]): void;
   onDragEnd(): void;
   /**
-   * Где окажется точка, если щёлкнуть по этому месту грани. Считается той же функцией,
+   * Что и где появится, если щёлкнуть по этому месту грани. Считается той же функцией,
    * что и сам щелчок, поэтому подсветка не может разойтись с делом.
    */
-  previewFace(pointIds: string[], hit: FacePickHit): [number, number, number] | null;
+  previewFace(pointIds: string[], hit: FacePickHit): FacePreview | null;
 }
 
 export type PickKind = 'point' | 'segment' | 'face';
@@ -878,18 +884,22 @@ export class Viewport {
    */
   private updatePreview(hit: ReturnType<Viewport['pick']>): void {
     if (!this.previewEnabled) return;
-    let at: [number, number, number] | null = null;
+    let preview: FacePreview | null = null;
     if (hit?.kind === 'face') {
-      at = this.callbacks.previewFace(hit.pointIds, { corners: hit.corners, at: hit.at });
+      preview = this.callbacks.previewFace(hit.pointIds, { corners: hit.corners, at: hit.at });
     } else if (hit?.kind === 'point') {
       const position = this.positionOf(hit.id);
-      if (position) at = [position.x, position.y, position.z];
+      const point = this.figure.points.find((p) => p.id === hit.id);
+      if (position && point) preview = { at: [position.x, position.y, position.z], label: point.name };
     }
-    this.showPreview(at);
+    this.showPreview(preview);
   }
 
-  private showPreview(at: [number, number, number] | null): void {
-    const key = at ? `${at[0].toFixed(4)}|${at[1].toFixed(4)}|${at[2].toFixed(4)}|${this.previewAnchor}` : null;
+  private showPreview(preview: FacePreview | null): void {
+    const at = preview?.at ?? null;
+    const key = at
+      ? `${at[0].toFixed(4)}|${at[1].toFixed(4)}|${at[2].toFixed(4)}|${preview?.label}|${this.previewAnchor}`
+      : null;
     if (key === this.previewKey) return;
     this.previewKey = key;
     this.clear(this.previewGroup);
@@ -908,6 +918,14 @@ export class Viewport {
     mesh.position.copy(target);
     mesh.renderOrder = 12;
     this.previewGroup.add(mesh);
+
+    // Подпись говорит не только где, но и что получится: «середина AB», «центр ABCD».
+    if (preview?.label) {
+      const offset = target.clone().sub(this.sceneCentre);
+      if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1);
+      offset.normalize().multiplyScalar(this.unit * 0.09);
+      this.previewGroup.add(this.label(preview.label, target.clone().add(offset), 'preview'));
+    }
 
     const anchor = this.previewAnchor ? this.positionOf(this.previewAnchor) : null;
     if (anchor && anchor.distanceToSquared(target) > 1e-8) {

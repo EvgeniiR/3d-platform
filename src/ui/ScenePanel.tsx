@@ -5,6 +5,7 @@ import {
   Viewport,
   type DragAxis,
   type FacePickHit,
+  type FacePreview,
   type PickKind,
   type RenderFigure,
   type StandardView,
@@ -42,13 +43,14 @@ export interface ScenePanelProps {
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
   /** Где окажется точка при щелчке по грани — для подсветки под курсором. */
-  onPreviewFace: (ids: string[], hit: FacePickHit) => [number, number, number] | null;
+  onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
   onModeChange: (mode: InteractionMode) => void;
   onDragAxisChange: (axis: DragAxis) => void;
   onUndo: () => void;
   onRedo: () => void;
   onFaceSnapChange: (value: boolean) => void;
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
+  onCancelSegment: () => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
 }
 
@@ -204,7 +206,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         </div>
       ) : null}
 
-      {props.awaitingSegmentEnd ? <SegmentEndForm onSubmit={props.onFinishSegmentAt} /> : null}
+      {props.awaitingSegmentEnd ? (
+        <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} />
+      ) : null}
 
       <div className="scene-footer">
         <div className="scene-status">{props.status}</div>
@@ -234,7 +238,13 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 }
 
 /** Второй конец отрезка — точка в пространстве, которой ещё нет в сцене. */
-function SegmentEndForm({ onSubmit }: { onSubmit: (x: string, y: string, z: string) => void }): ReactNode {
+function SegmentEndForm({
+  onSubmit,
+  onCancel,
+}: {
+  onSubmit: (x: string, y: string, z: string) => void;
+  onCancel: () => void;
+}): ReactNode {
   const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
   const invalid = (['x', 'y', 'z'] as const).filter((axis) => !tryParseExact(coords[axis]).ok);
 
@@ -261,6 +271,10 @@ function SegmentEndForm({ onSubmit }: { onSubmit: (x: string, y: string, z: stri
       ))}
       <Button size="sm" variant="primary" onClick={submit} disabled={invalid.length > 0}>
         провести
+      </Button>
+      {/* Отменить начатый отрезок можно и клавишей Esc, но на доске клавиатуры нет. */}
+      <Button size="sm" variant="ghost" onClick={onCancel} title="Отменить начатый отрезок (Esc)">
+        отменить
       </Button>
     </div>
   );

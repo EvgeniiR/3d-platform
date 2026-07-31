@@ -1,7 +1,7 @@
 /** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
 
 import katex from 'katex';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
   const html = useMemo(() => {
@@ -90,6 +90,12 @@ export function Section({
   defaultOpen?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(defaultOpen);
+  // Раздел, в котором появилось содержимое, раскрывается сам: иначе точка, поставленная
+  // щелчком в сцене, не оставляла в панели никакого следа. Сворачивать за пользователем
+  // не будем — закрыл, значит закрыл.
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
   const isOpen = collapsible ? open : true;
   return (
     <section className="section">

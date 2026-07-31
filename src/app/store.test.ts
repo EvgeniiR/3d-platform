@@ -507,3 +507,93 @@ describe('отмена действия', () => {
     expect(undone.scene.points).toHaveLength(8);
   });
 });
+
+describe('точки не двоятся в одном месте', () => {
+  /** Точка, поставленная в центр грани щелчком с привязкой, — это «центр ABCD». */
+  function withCentre(): AppState {
+    const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    return reducer(placed, clickFace(placed, faceCentre(placed)));
+  }
+
+  it('щелчок в то же место с выключенной привязкой не плодит вторую точку', () => {
+    const state = withCentre();
+    expect(state.scene.points).toHaveLength(9);
+
+    // Без привязки получится другая запись — «на грани, u = 1/2, v = 1/2», — но то же место.
+    const again = run(
+      state,
+      { type: 'set-face-snap', value: false },
+      clickFace(state, faceCentre(state)),
+    );
+    expect(again.scene.points).toHaveLength(9);
+    expect(again.message).toContain('уже есть');
+  });
+
+  it('точка по координатам поверх существующей не добавляется', () => {
+    const state = withCentre();
+    const centre = faceCentre(state);
+    const again = reducer(state, {
+      type: 'add-derived-point',
+      def: { kind: 'coords', x: String(centre[0]), y: String(centre[1]), z: String(centre[2]) },
+    });
+    expect(again.scene.points).toHaveLength(9);
+    expect(again.message).toContain('уже есть');
+  });
+
+  it('отрезок в занятое место ведёт к существующей точке', () => {
+    const state = withCentre();
+    const centre = faceCentre(state);
+    const drawn = run(
+      state,
+      { type: 'set-mode', mode: 'draw' },
+      { type: 'pick-point', id: state.scene.points[0].id },
+      { type: 'finish-segment-at', x: String(centre[0]), y: String(centre[1]), z: String(centre[2]) },
+    );
+    expect(drawn.scene.points).toHaveLength(9);
+    expect(drawn.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(1);
+  });
+});
+
+describe('щелчок по грани в условии задачи', () => {
+  it('заполняет слот плоскости', () => {
+    const start = run(createInitialState(), { type: 'set-task-kind', kind: 'angle-planes' });
+    const state = reducer(start, clickFace(start, faceCentre(start)));
+    expect(state.slots.plane1).toHaveLength(3);
+  });
+
+  it('не заполняет слот вершин треугольника и говорит об этом', () => {
+    const start = run(createInitialState(), { type: 'set-task-kind', kind: 'triangle-area' });
+    const state = reducer(start, clickFace(start, faceCentre(start)));
+    expect(state.slots.tri).toHaveLength(0);
+    expect(state.message).toContain('точки');
+  });
+});
+
+describe('мелочи, о которых раньше молчали', () => {
+  it('удаление вершины сообщает, сколько точек ушло следом', () => {
+    const start = createInitialState();
+    const face = start.scene.faces![0];
+    const withMid = run(start, { type: 'add-derived-point', def: { kind: 'midpoint', a: face[0], b: face[1] } });
+    const removed = reducer(withMid, { type: 'remove-point', id: face[0] });
+    expect(removed.message).toContain('1 зависимая');
+  });
+
+  it('начатый отрезок можно отменить', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const started = reducer(start, { type: 'pick-point', id: start.scene.points[0].id });
+    expect(started.pendingSegmentStart).not.toBeNull();
+
+    const cancelled = reducer(started, { type: 'cancel-segment' });
+    expect(cancelled.pendingSegmentStart).toBeNull();
+    expect(cancelled.scene.segments).toEqual(start.scene.segments);
+  });
+
+  it('пересчёт граней отдаёт их оболочке и отменяется', () => {
+    const start = createInitialState();
+    expect(start.scene.faces).toHaveLength(6);
+
+    const recomputed = reducer(start, { type: 'recompute-faces' });
+    expect(recomputed.scene.faces).toBeNull();
+    expect(reducer(recomputed, { type: 'undo' }).scene.faces).toHaveLength(6);
+  });
+});

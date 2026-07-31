@@ -64,6 +64,12 @@ export interface SlotSpec {
   label: string;
   /** Сколько точек нужно выбрать. */
   count: number;
+  /**
+   * Слот задаёт плоскость: такой можно заполнить одним щелчком по грани.
+   * Признак нужен явный — по количеству точек плоскость не отличить от,
+   * например, вершин треугольника, у которых тоже count = 3.
+   */
+  plane?: boolean;
   /** Подсказка под слотом. */
   hint?: string;
 }
@@ -97,6 +103,7 @@ const threePointPlane = (key: string, label: string): SlotSpec => ({
   key,
   label,
   count: 3,
+  plane: true,
   hint: 'три точки плоскости',
 });
 

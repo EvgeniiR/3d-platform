@@ -6,10 +6,10 @@ import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
-import { faceClickToPlacement, type Vec } from '../model/onFace';
-import { definitionRefs, resolveScene } from '../model/scene';
-import type { PointDef } from '../model/types';
-import type { FacePickHit, RenderFigure } from '../scene/viewport';
+import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
+import { definitionRefs, describeDefinition, pointName, resolveScene } from '../model/scene';
+import type { PointDef, Scene } from '../model/types';
+import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
@@ -40,6 +40,16 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
     .map((axis) => def[axis]);
 }
 
+/**
+ * Короткая подпись призрака: что появится по щелчку. Название грани не пишем —
+ * она и так под курсором, а длинная подпись перекрывала бы чертёж.
+ */
+function previewLabel(scene: Scene, spot: FaceSpot): string {
+  if (spot.kind === 'existing') return pointName(scene, spot.id);
+  const def = spot.def;
+  return def.kind === 'on-face' ? `u = ${def.u}, v = ${def.v}` : describeDefinition(scene, def);
+}
+
 export function App(): ReactNode {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -63,6 +73,10 @@ export function App(): ReactNode {
   // Отмена с клавиатуры. В полях ввода не перехватываем: там нужен родной откат браузера.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        dispatch({ type: 'cancel-segment' });
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
@@ -152,14 +166,15 @@ export function App(): ReactNode {
   // подсветка идёт за курсором, и гонять на каждое движение мыши перерисовку страницы
   // незачем. Место считает та же функция, что и сам щелчок, — разойтись они не могут.
   const previewFace = useCallback(
-    (ids: string[], hit: FacePickHit): [number, number, number] | null => {
+    (ids: string[], hit: FacePickHit): FacePreview | null => {
       const placement = faceClickToPlacement(
         { ids, corners: hit.corners, at: hit.at },
         { snap: state.faceSnap },
       );
-      return placement ? [...placement.at] : null;
+      if (!placement) return null;
+      return { at: [...placement.at], label: previewLabel(state.scene, placement.spot) };
     },
-    [state.faceSnap],
+    [state.faceSnap, state.scene],
   );
 
   // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
@@ -388,6 +403,7 @@ export function App(): ReactNode {
             onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
             onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
             onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
+            onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
             onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
           />
         </section>
