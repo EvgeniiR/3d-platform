@@ -6,11 +6,12 @@ import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import { describeDefinition, edgeName, faceEdges, pointName } from '../model/scene';
-import { TEMPLATES, getTemplate } from '../model/templates';
+import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
-import type { Action, AppState } from '../app/store';
+import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
 import { cssColor, PALETTE } from '../scene/palette';
 import { Button, Callout, Field, IconButton, Section, Select, TextInput } from './atoms';
+import { ConfirmModal } from './Modals';
 
 type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'centroid';
 
@@ -24,6 +25,29 @@ export interface FigurePanelProps {
 export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
+  const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
+
+  /**
+   * Смена заготовки или числа сторон основания — это уже другая фигура: построенное
+   * поверх неё держаться не на чем. Пока терять нечего, вопрос не задаётся вовсе.
+   */
+  const ask = (action: Action, templateId: string, params: Record<string, string>): void => {
+    const loss = rebuildLoss(state, templateId, params);
+    if (isLossless(loss)) dispatch(action);
+    else if (loss) setConfirm({ action, lost: describeLoss(loss) });
+    // Значения не читаются — собирать нечего, но выбор запомнить нужно: ошибку покажет панель.
+    else dispatch(action);
+  };
+
+  const paramsWith = (key: string, value: string): Record<string, string> => ({
+    ...state.templateParams,
+    [key]: value,
+  });
+
+  const defaultParamsOf = (id: string): Record<string, string> => {
+    const next = getTemplate(id);
+    return next ? defaultParams(next) : {};
+  };
 
   // Делим по роли, а не по способу задания: свободная точка тоже задана координатами,
   // но вершиной многогранника не является и в таблице вершин ей не место.
@@ -32,34 +56,24 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
 
   return (
     <div className="panel">
+      {confirm ? (
+        <ConfirmModal
+          title="Это другая фигура"
+          lost={confirm.lost}
+          confirmLabel="Собрать заново"
+          onConfirm={() => dispatch(confirm.action)}
+          onClose={() => setConfirm(null)}
+        />
+      ) : null}
+
       <Section
         title="Многогранник"
-        actions={
-          <>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => dispatch({ type: 'apply-template' })}
-              title="Пересобрать фигуру по заготовке. Дополнительные точки и отрезки сохранятся"
-            >
-              Построить
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => dispatch({ type: 'reset-figure' })}
-              title="Собрать голую заготовку: дополнительные точки, отрезки и условие задачи будут удалены"
-            >
-              Начать заново
-            </Button>
-          </>
-        }
-        hint="Выберите заготовку и задайте размеры. Значения можно писать выражениями: 2, 5/2, √3, 2√3, 4cos(30)."
+        hint="Выберите заготовку и задайте размеры — фигура перестроится сразу. Значения можно писать выражениями: 2, 5/2, √3, 2√3, 4cos(30)."
       >
         <Field label="Заготовка">
           <Select
             value={state.templateId}
-            onChange={(id) => dispatch({ type: 'set-template', id })}
+            onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
             options={TEMPLATES.map((t) => ({ value: t.id, label: t.title }))}
             ariaLabel="Шаблон многогранника"
           />
@@ -73,7 +87,13 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
                 <Field key={param.key} label={param.label}>
                   <Select
                     value={state.templateParams[param.key] ?? param.default}
-                    onChange={(value) => dispatch({ type: 'set-template-param', key: param.key, value })}
+                    onChange={(value) =>
+                      ask(
+                        { type: 'set-template-param', key: param.key, value },
+                        state.templateId,
+                        paramsWith(param.key, value),
+                      )
+                    }
                     options={param.options.map((option) => ({ value: option.value, label: option.label }))}
                     ariaLabel={param.label}
                   />
@@ -94,7 +114,18 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
 
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {state.figureEdited && scene.template ? (
-          <Callout kind="warning">Фигура изменена вручную — «Построить» вернёт заготовку.</Callout>
+          <Callout kind="warning">
+            Вершины двигали вручную — фигура больше не совпадает с заготовкой.
+            <div className="callout__action">
+              <Button
+                size="sm"
+                onClick={() => dispatch({ type: 'restore-template' })}
+                title="Вернуть вершинам координаты заготовки. Дополнительные точки и отрезки останутся"
+              >
+                Вернуть заготовку
+              </Button>
+            </div>
+          </Callout>
         ) : null}
       </Section>
 

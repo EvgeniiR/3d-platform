@@ -3,7 +3,16 @@ import { vApprox } from '../math/vec3';
 import { resolveScene } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
 import { validateSavedState } from './persist';
-import { createInitialState, reducer, toSavedState, type Action, type AppState } from './store';
+import {
+  createInitialState,
+  describeLoss,
+  isLossless,
+  rebuildLoss,
+  reducer,
+  toSavedState,
+  type Action,
+  type AppState,
+} from './store';
 
 function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
@@ -57,13 +66,12 @@ describe('состояние площадки', () => {
     expect(state.templateError).toBeNull();
   });
 
-  it('перестраивает фигуру по параметрам шаблона', () => {
+  it('перестраивает фигуру по параметрам шаблона без отдельной кнопки', () => {
     const state = run(
       createInitialState(),
       { type: 'set-template', id: 'prism' },
       { type: 'set-template-param', key: 'n', value: '6' },
       { type: 'set-template-param', key: 'a', value: '2' },
-      { type: 'apply-template' },
     );
     expect(state.templateError).toBeNull();
     expect(state.scene.points).toHaveLength(12);
@@ -71,10 +79,11 @@ describe('состояние площадки', () => {
   });
 
   it('сообщает об ошибке в параметрах и не ломает сцену', () => {
-    const before = createInitialState();
-    const state = run(before, { type: 'set-template-param', key: 'a', value: 'abc' }, { type: 'apply-template' });
+    const state = run(createInitialState(), { type: 'set-template-param', key: 'a', value: 'abc' });
     expect(state.templateError).not.toBeNull();
     expect(state.scene.points).toHaveLength(8);
+    // Значение остаётся в поле: его дописывают, а не теряют на первой же опечатке.
+    expect(state.templateParams.a).toBe('abc');
   });
 
   it('заполняет слоты щелчками и сам переходит к следующему объекту', () => {
@@ -660,11 +669,7 @@ describe('пересборка фигуры', () => {
     const pointDef = before.scene.points.at(-1)!.def;
     expect(before.slots.l1).toHaveLength(2);
 
-    const after = run(
-      before,
-      { type: 'set-template-param', key: 'a', value: '6' },
-      { type: 'apply-template' },
-    );
+    const after = reducer(before, { type: 'set-template-param', key: 'a', value: '6' });
 
     // Дополнительная точка та же и по определению, и по имени.
     expect(after.scene.points.at(-1)!.def).toEqual(pointDef);
@@ -681,30 +686,34 @@ describe('пересборка фигуры', () => {
   it('имя, данное вершине вручную, переживает пересборку', () => {
     const start = createInitialState();
     const renamed = run(start, { type: 'rename-point', id: start.scene.points[0].id, name: 'A0' });
-    const after = run(
-      renamed,
-      { type: 'set-template-param', key: 'a', value: '5' },
-      { type: 'apply-template' },
-    );
+    const after = reducer(renamed, { type: 'set-template-param', key: 'a', value: '5' });
     expect(after.scene.points[0].name).toBe('A0');
   });
 
-  it('смена числа вершин начинает с чистого листа и говорит, сколько удалено', () => {
-    const before = withWork();
-    const after = run(
-      before,
-      { type: 'set-template', id: 'prism' },
-      { type: 'set-template-param', key: 'n', value: '6' },
-      { type: 'apply-template' },
-    );
+  it('смена заготовки начинает с чистого листа и говорит, сколько удалено', () => {
+    const after = reducer(withWork(), { type: 'set-template', id: 'prism' });
 
     expect(after.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
     expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
+    expect(after.slots.l1).toEqual([]);
     expect(after.message).toContain('удалено');
     expect(after.message).toContain('Ctrl+Z');
   });
 
-  it('«Начать заново» чистит всё даже при том же числе вершин', () => {
+  it('о потере предупреждают заранее — по числу сторон основания видно, что пропадёт', () => {
+    const prism = run(withWork(), { type: 'set-template', id: 'prism' }, { type: 'set-mode', mode: 'points' });
+    const withPoint = reducer(prism, clickFace(prism, faceQuarterSpot(prism)));
+
+    // Размер ничего не рушит — вопрос не задаётся.
+    expect(isLossless(rebuildLoss(withPoint, 'prism', { ...withPoint.templateParams, a: '3' }))).toBe(true);
+
+    // А число сторон основания меняет саму фигуру.
+    const loss = rebuildLoss(withPoint, 'prism', { ...withPoint.templateParams, n: '6' });
+    expect(loss).toEqual({ points: 1, segments: 0, slots: 0 });
+    expect(describeLoss(loss!)).toBe('1 точка');
+  });
+
+  it('«Новая задача» чистит всё даже при том же числе вершин', () => {
     const before = withWork();
     const after = reducer(before, { type: 'reset-figure' });
 
@@ -716,16 +725,30 @@ describe('пересборка фигуры', () => {
 
   it('пересборка отменяется одним шагом', () => {
     const before = withWork();
-    const after = run(before, { type: 'set-template-param', key: 'a', value: '6' }, { type: 'apply-template' });
+    const after = reducer(before, { type: 'set-template-param', key: 'a', value: '6' });
     expect(reducer(after, { type: 'undo' }).scene).toBe(before.scene);
   });
 
-  it('правка координат вручную откатывается пересборкой', () => {
+  it('набор размера по символу отменяется одним шагом', () => {
+    const before = createInitialState();
+    const typed = run(
+      before,
+      { type: 'set-template-param', key: 'a', value: '1' },
+      { type: 'set-template-param', key: 'a', value: '12' },
+      { type: 'set-template-param', key: 'a', value: '12/' },
+      { type: 'set-template-param', key: 'a', value: '12/5' },
+    );
+    // Промежуточное «12/» не читается, и фигура его переждала.
+    expect(typed.scene.points).toHaveLength(8);
+    expect(reducer(typed, { type: 'undo' }).scene).toBe(before.scene);
+  });
+
+  it('правка координат вручную откатывается возвратом к заготовке', () => {
     const start = createInitialState();
     const moved = run(start, { type: 'set-point-coord', id: start.scene.points[1].id, axis: 'x', value: '9' });
     expect(moved.figureEdited).toBe(true);
 
-    const after = reducer(moved, { type: 'apply-template' });
+    const after = reducer(moved, { type: 'restore-template' });
     const b = after.scene.points.find((p) => p.name === 'B')!;
     expect(vApprox(resolveScene(after.scene).byId.get(b.id)!.position!)).toEqual([4, 0, 0]);
     expect(after.figureEdited).toBe(false);

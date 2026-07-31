@@ -96,7 +96,8 @@ export interface AppState {
 export type Action =
   | { type: 'set-template'; id: string }
   | { type: 'set-template-param'; key: string; value: string }
-  | { type: 'apply-template' }
+  /** Вернуть вершинам координаты заготовки после ручных правок. */
+  | { type: 'restore-template' }
   | { type: 'reset-figure' }
   | { type: 'set-point-coord'; id: string; axis: 'x' | 'y' | 'z'; value: string }
   | { type: 'rename-point'; id: string; name: string }
@@ -255,57 +256,109 @@ function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, str
   return slots;
 }
 
+/**
+ * Пересборка фигуры по текущей заготовке — общий ход для смены размеров, возврата
+ * к заготовке и «Новой задачи». Разбирать значения полей не нужно: `rebuildFromTemplate`
+ * сама скажет, что не читается.
+ */
+function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean }): AppState {
+  const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, options);
+  if (!built.ok) return { ...state, templateError: built.error };
+
+  const { scene, dropped } = built.rebuilt;
+  const parts: string[] = [];
+  if (dropped.points > 0) {
+    parts.push(`${dropped.points} ${plural(dropped.points, 'точка', 'точки', 'точек')}`);
+  }
+  if (dropped.segments > 0) {
+    parts.push(`${dropped.segments} ${plural(dropped.segments, 'отрезок', 'отрезка', 'отрезков')}`);
+  }
+
+  // Условие задачи держится на тех же точках: пережившие остаются на местах.
+  const slots = options.keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
+  return {
+    ...state,
+    scene,
+    templateError: null,
+    slots,
+    activeSlot: firstSlotKey(state.taskKind),
+    // Фигура изменилась — прежнее решение относилось к другой.
+    solved: false,
+    revealed: 0,
+    activeStep: null,
+    statement: options.keepWork ? state.statement : null,
+    libraryTaskId: options.keepWork ? state.libraryTaskId : null,
+    pendingSegmentStart: null,
+    // Кадр подбирается заново только для другой фигуры: правка размера не должна
+    // отбирать у учителя поворот, который он выставил. Заметный рост или сжатие
+    // сцена подхватит сама — по отношению радиусов в `setFigure`.
+    refitToken: options.refit ? state.refitToken + 1 : state.refitToken,
+    figureEdited: false,
+    message: parts.length > 0 ? `Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт` : null,
+  };
+}
+
+/** Что пропадёт, если собрать фигуру по этим параметрам. `null` — значения не читаются. */
+export interface RebuildLoss {
+  points: number;
+  segments: number;
+  /** Сколько мест в условии задачи опустеет. */
+  slots: number;
+}
+
+export function rebuildLoss(
+  state: AppState,
+  templateId: string,
+  params: Record<string, string>,
+): RebuildLoss | null {
+  const built = rebuildFromTemplate(state.scene, templateId, params, { keepWork: true });
+  if (!built.ok) return null;
+  const kept = new Set(built.rebuilt.scene.points.map((p) => p.id));
+  let slots = 0;
+  for (const ids of Object.values(state.slots)) slots += ids.filter((id) => !kept.has(id)).length;
+  return { ...built.rebuilt.dropped, slots };
+}
+
+/** Пересборка без потерь проходит молча; всё остальное сначала спрашивают у пользователя. */
+export function isLossless(loss: RebuildLoss | null): boolean {
+  return loss !== null && loss.points === 0 && loss.segments === 0 && loss.slots === 0;
+}
+
+/** Что именно пропадёт — строкой для диалога подтверждения. */
+export function describeLoss(loss: RebuildLoss): string {
+  const parts: string[] = [];
+  if (loss.points > 0) parts.push(`${loss.points} ${plural(loss.points, 'точка', 'точки', 'точек')}`);
+  if (loss.segments > 0) {
+    parts.push(`${loss.segments} ${plural(loss.segments, 'отрезок', 'отрезка', 'отрезков')}`);
+  }
+  if (loss.slots > 0) parts.push('условие задачи');
+  return parts.join(', ');
+}
+
 function baseReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
+    // Заготовка и размеры применяются сразу — как координаты в таблице рядом. Спросить,
+    // если пересборка что-то стирает, — забота панели: сюда действие доходит уже решённым.
     case 'set-template': {
       const template = getTemplate(action.id);
       if (!template) return state;
-      return { ...state, templateId: action.id, templateParams: defaultParams(template), templateError: null };
+      return rebuild(
+        { ...state, templateId: action.id, templateParams: defaultParams(template) },
+        { keepWork: true, refit: true },
+      );
     }
 
     case 'set-template-param':
-      return {
-        ...state,
-        templateParams: { ...state.templateParams, [action.key]: action.value },
-        templateError: null,
-      };
+      return rebuild(
+        { ...state, templateParams: { ...state.templateParams, [action.key]: action.value } },
+        { keepWork: true },
+      );
 
-    case 'apply-template':
-    case 'reset-figure': {
-      const keepWork = action.type === 'apply-template';
-      const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, { keepWork });
-      if (!built.ok) return { ...state, templateError: built.error };
+    case 'restore-template':
+      return rebuild(state, { keepWork: true });
 
-      const { scene, dropped } = built.rebuilt;
-      const lost = dropped.points + dropped.segments;
-      const parts: string[] = [];
-      if (dropped.points > 0) {
-        parts.push(`${dropped.points} ${plural(dropped.points, 'точка', 'точки', 'точек')}`);
-      }
-      if (dropped.segments > 0) {
-        parts.push(`${dropped.segments} ${plural(dropped.segments, 'отрезок', 'отрезка', 'отрезков')}`);
-      }
-
-      // Условие задачи держится на тех же точках: пережившие остаются на местах.
-      const slots = keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
-      return {
-        ...state,
-        scene,
-        templateError: null,
-        slots,
-        activeSlot: firstSlotKey(state.taskKind),
-        // Фигура изменилась — прежнее решение относилось к другой.
-        solved: false,
-        revealed: 0,
-        activeStep: null,
-        statement: keepWork ? state.statement : null,
-        libraryTaskId: keepWork ? state.libraryTaskId : null,
-        pendingSegmentStart: null,
-        refitToken: state.refitToken + 1,
-        figureEdited: false,
-        message: lost > 0 ? `Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт` : null,
-      };
-    }
+    case 'reset-figure':
+      return rebuild(state, { keepWork: false, refit: true });
 
     case 'set-point-coord': {
       const point = state.scene.points.find((p) => p.id === action.id);
@@ -701,6 +754,10 @@ function editKey(action: Action): string | null {
       return `coord:${action.id}:${action.axis}`;
     case 'set-point-param':
       return `param:${action.id}:${action.key}`;
+    // Размер набирают по символу, а фигура пересобирается на каждый — отменяться
+    // это должно одним нажатием, как и правка координаты.
+    case 'set-template-param':
+      return `template:${action.key}`;
     case 'rename-point':
       return `name:${action.id}`;
     case 'set-scene-title':

@@ -104,14 +104,14 @@ test('отрезок от точки на грани до точки, задан
   await expect(pointDefs(page)).toHaveCount(2);
 });
 
-test('«Построить» после смены размера ребра сохраняет точку на грани', async ({ page }) => {
+test('новый размер ребра применяется сразу и сохраняет точку на грани', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
   expect(before).toMatch(ON_FACE_SNAPPED);
 
+  // Кнопки «Построить» больше нет — фигура перестраивается на ввод, без подтверждения.
   await page.getByLabel('Ребро a').fill('6');
-  await page.getByRole('button', { name: 'Построить' }).click();
 
   // Точка описана относительно вершин, поэтому переезжает вместе с гранью.
   await expect(pointDefs(page)).toHaveText([before ?? '']);
@@ -123,12 +123,33 @@ test('«Построить» после смены размера ребра с�
   expect(values).not.toContain('4');
 });
 
-test('«Начать заново» убирает построенное, а Ctrl+Z возвращает', async ({ page }) => {
+test('смена заготовки спрашивает, прежде чем стереть построенное', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Начать заново' }).click();
+  await page.getByLabel('Шаблон многогранника').selectOption('pyramid');
+  const dialog = page.getByRole('dialog', { name: 'Это другая фигура' });
+  await expect(dialog).toBeVisible();
+
+  // Передумали — фигура и точка на месте.
+  await dialog.getByRole('button', { name: 'Оставить как есть' }).click();
+  await expect(pointDefs(page)).toHaveCount(1);
+  await expect(page.locator('.coords tbody tr')).toHaveCount(8);
+
+  await page.getByLabel('Шаблон многогранника').selectOption('pyramid');
+  await page.getByRole('button', { name: 'Собрать заново' }).click();
+  await expect(pointDefs(page)).toHaveCount(0);
+  await expect(page.locator('.coords tbody tr')).toHaveCount(5);
+});
+
+test('«Новая задача» убирает построенное, а Ctrl+Z возвращает', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await clickScene(page, SPOT.faceFree);
+  await expect(pointDefs(page)).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Новая задача' }).click();
+  await page.getByRole('button', { name: 'Начать новую' }).click();
   await expect(pointDefs(page)).toHaveCount(0);
 
   await page.keyboard.press('Control+z');

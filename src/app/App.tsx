@@ -22,7 +22,7 @@ import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
-import { HelpModal, LibraryModal } from '../ui/Modals';
+import { ConfirmModal, HelpModal, LibraryModal } from '../ui/Modals';
 import { ScenePanel } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
 import { Button, TextInput } from '../ui/atoms';
@@ -34,7 +34,7 @@ import {
   readSavedStateFile,
   saveLocal,
 } from './persist';
-import { canRedo, canUndo, createInitialState, reducer, toSavedState } from './store';
+import { canRedo, canUndo, createInitialState, describeLoss, reducer, toSavedState } from './store';
 
 /**
  * Координаты, записанные не рациональным числом: √3, (1+√5)/2 и подобные.
@@ -68,6 +68,7 @@ export function App(): ReactNode {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [resetAsk, setResetAsk] = useState<string | null>(null);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -385,8 +386,38 @@ export function App(): ReactNode {
     }
   };
 
+  /**
+   * «Новая задача» — заготовка остаётся, всё построенное на ней уходит. Спрашиваем,
+   * только если есть что терять: на чистой сцене нажатие проходит молча.
+   */
+  const startNewTask = (): void => {
+    const lost = [
+      describeLoss({
+        points: state.scene.points.filter((p) => p.role === 'aux').length,
+        segments: state.scene.segments.filter((s) => s.kind === 'drawn').length,
+        slots: Object.values(state.slots).reduce((sum, ids) => sum + ids.length, 0),
+      }),
+      state.statement ? 'текст задания' : '',
+      state.figureEdited ? 'правки вершин' : '',
+    ]
+      .filter((part) => part !== '')
+      .join(', ');
+    if (lost === '') dispatch({ type: 'reset-figure' });
+    else setResetAsk(lost);
+  };
+
   return (
     <div className="app">
+      {resetAsk ? (
+        <ConfirmModal
+          title="Начать новую задачу?"
+          lost={resetAsk}
+          confirmLabel="Начать новую"
+          onConfirm={() => dispatch({ type: 'reset-figure' })}
+          onClose={() => setResetAsk(null)}
+        />
+      ) : null}
+
       <header className="topbar">
         <div className="topbar__brand">
           <span className="topbar__title">Координатно-векторный метод</span>
@@ -404,6 +435,9 @@ export function App(): ReactNode {
         <div className="topbar__actions">
           <Button variant="primary" onClick={() => setLibraryOpen(true)}>
             Задачник
+          </Button>
+          <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
+            Новая задача
           </Button>
           <Button onClick={() => downloadJson(toSavedState(state), state.scene.title || 'задача')}>Сохранить</Button>
           <Button onClick={() => fileInputRef.current?.click()}>Открыть</Button>
