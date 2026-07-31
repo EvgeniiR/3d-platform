@@ -79,6 +79,21 @@ test('вершина едет по узлам сетки, и отмена воз
   expect(await coordValues(page)).toEqual(before);
 });
 
+test('перенос по высоте включается кнопкой, без клавиатуры', async ({ page }) => {
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.getByRole('button', { name: 'вверх и вниз' }).click();
+  const before = await coordValues(page);
+
+  const spot = await findPointSpot(page, 'A');
+  await dragScene(page, spot, [spot[0], spot[1] - 0.12]);
+
+  const after = await coordValues(page);
+  const changed = after.map((value, index) => (value === before[index] ? -1 : index)).filter((index) => index >= 0);
+  expect(changed.length).toBeGreaterThan(0);
+  // В строке таблицы четыре поля: имя, x, y, z. Меняться должно только последнее.
+  for (const index of changed) expect(index % 4).toBe(3);
+});
+
 test('вращение сцены с пустого места не двигает точки', async ({ page }) => {
   await page.getByRole('button', { name: 'Двигать точки' }).click();
   const before = await coordValues(page);

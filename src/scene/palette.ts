@@ -19,6 +19,8 @@ export const PALETTE = {
   },
   selection: 0xdc2626,
   hover: 0xf59e0b,
+  /** Ореол вокруг точки, которую можно взять и перенести. */
+  draggable: 0x0ea5e9,
 } as const;
 
 export type CueColorKey = keyof typeof PALETTE.cue;
