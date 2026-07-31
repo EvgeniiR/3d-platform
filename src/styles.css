@@ -776,6 +776,60 @@ kbd {
 
 /* ─────────────────────────────── сцена ─────────────────────────────── */
 
+/* Центральная колонка: общая панель работы сверху, под ней один или два чертежа. */
+.center-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+  flex-wrap: wrap;
+}
+
+.center-toolbar__history {
+  display: flex;
+  gap: 6px;
+}
+
+/* Выбор вида — в правый край, подальше от режимов работы. */
+.center-toolbar > .segmented:last-child {
+  margin-left: auto;
+}
+
+.center-toolbar .btn,
+.center-toolbar .segmented__item {
+  min-height: 40px;
+  font-size: 13.5px;
+}
+
+.center-views {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.center-views > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.center-views--both > .net-panel {
+  border-left: 1px solid var(--border);
+}
+
+/* Вдвоём по горизонтали тесно — на узком экране раскладываем сверху вниз. */
+@media (max-width: 1180px) {
+  .center-views--both {
+    flex-direction: column;
+  }
+
+  .center-views--both > .net-panel {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+}
+
 .scene-panel {
   display: flex;
   flex-direction: column;
@@ -919,6 +973,116 @@ kbd {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+/* ─────────────────────────── развёртка ─────────────────────────── */
+
+.net-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.net-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+  flex-wrap: wrap;
+}
+
+.net-toolbar__title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.net-toolbar__zoom {
+  display: flex;
+  gap: 4px;
+}
+
+.net-toolbar .btn {
+  min-height: 40px;
+  min-width: 44px;
+}
+
+.net-toolbar .switch {
+  margin-left: auto;
+}
+
+.net-svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+  background: var(--panel);
+}
+
+/* В режимах постановки курсор — крестик: щелчок здесь что-то создаёт. */
+.net-svg--placing {
+  cursor: crosshair;
+}
+
+.net-face {
+  fill-opacity: 0.32;
+}
+
+.net-cut {
+  stroke-width: 2;
+}
+
+/* Сгиб — внутреннее ребро развёртки: две грани легли по разные стороны от него. */
+.net-fold {
+  stroke-width: 1.25;
+  stroke-dasharray: 7 5;
+  stroke-opacity: 0.75;
+}
+
+.net-drawn {
+  stroke-width: 2.5;
+}
+
+/*
+ * Подпись читается поверх грани благодаря ореолу цвета фона. Толщина ореола задаётся
+ * в разметке, а не здесь: внутри viewBox «3px» означает три единицы чертежа, то есть
+ * десятки экранных пикселей, и подписи закрасили бы собой весь чертёж.
+ */
+.net-name,
+.net-length,
+.net-preview text {
+  font-family: var(--sans);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+}
+
+.net-length {
+  font-family: var(--mono);
+  font-weight: 500;
+  fill: var(--text-dim);
+}
+
+.net-empty,
+.net-warning {
+  margin: 0;
+  padding: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.net-warning {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .status {

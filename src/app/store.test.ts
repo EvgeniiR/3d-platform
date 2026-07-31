@@ -754,3 +754,22 @@ describe('пересборка фигуры', () => {
     expect(after.figureEdited).toBe(false);
   });
 });
+
+describe('вид центральной колонки', () => {
+  it('по умолчанию показана фигура, а развёртка включается действием', () => {
+    const start = createInitialState();
+    expect(start.centerView).toBe('figure');
+
+    const net = reducer(start, { type: 'set-center-view', view: 'net' });
+    expect(net.centerView).toBe('net');
+    // Вид — это не работа: сцена та же, и в историю отмены он не попадает.
+    expect(net.scene).toBe(start.scene);
+    expect(net.history).toBe(start.history);
+  });
+
+  it('подписи длин на развёртке включены и выключаются', () => {
+    const start = createInitialState();
+    expect(start.netLengths).toBe(true);
+    expect(reducer(start, { type: 'set-net-lengths', value: false }).netLengths).toBe(false);
+  });
+});
