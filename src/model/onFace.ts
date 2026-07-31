@@ -25,6 +25,15 @@ export interface FaceHit {
 /** Результат: либо уже существующая вершина грани, либо описание новой точки. */
 export type FaceSpot = { kind: 'existing'; id: string } | { kind: 'new'; def: PointDef };
 
+/**
+ * То же плюс место, куда точка встанет. Координаты приближённые — они нужны только
+ * подсветке под курсором; в сцену идёт определение, и оно остаётся точным.
+ */
+export interface FacePlacement {
+  spot: FaceSpot;
+  at: Vec;
+}
+
 export interface FaceSnapOptions {
   /** Привязывать ли к узлам грани и к сетке четвертей. */
   snap: boolean;
@@ -143,27 +152,23 @@ function averageEdge(corners: readonly Vec[]): number {
  * Возвращает готовое определение точки, а не координаты, — так в решении вместо
  * дробей в базисе появляется привычное «середина AB» или «центр ABCD».
  */
-function snapToNode(hit: FaceHit, tolerance: number): FaceSpot | null {
+function snapToNode(hit: FaceHit, tolerance: number): FacePlacement | null {
   const { ids, corners, at } = hit;
-  const candidates: { distance: number; spot: FaceSpot }[] = [];
+  const candidates: { distance: number; placement: FacePlacement }[] = [];
+  const consider = (node: Vec, spot: FaceSpot) =>
+    candidates.push({ distance: dist(at, node), placement: { spot, at: node } });
 
   for (let i = 0; i < corners.length; i += 1) {
     const j = (i + 1) % corners.length;
-    candidates.push({ distance: dist(at, corners[i]), spot: { kind: 'existing', id: ids[i] } });
-    candidates.push({
-      distance: dist(at, mid(corners[i], corners[j])),
-      spot: { kind: 'new', def: { kind: 'midpoint', a: ids[i], b: ids[j] } },
-    });
+    consider(corners[i], { kind: 'existing', id: ids[i] });
+    consider(mid(corners[i], corners[j]), { kind: 'new', def: { kind: 'midpoint', a: ids[i], b: ids[j] } });
   }
-  candidates.push({
-    distance: dist(at, centroid(corners)),
-    spot: { kind: 'new', def: { kind: 'centroid', refs: [...ids] } },
-  });
+  consider(centroid(corners), { kind: 'new', def: { kind: 'centroid', refs: [...ids] } });
 
   const best = candidates
     .filter((candidate) => candidate.distance <= tolerance)
     .sort((a, b) => a.distance - b.distance)[0];
-  return best ? best.spot : null;
+  return best ? best.placement : null;
 }
 
 /**
@@ -171,6 +176,14 @@ function snapToNode(hit: FaceHit, tolerance: number): FaceSpot | null {
  * null означает, что грань непригодна (меньше трёх вершин или вырождена).
  */
 export function faceClickToSpot(hit: FaceHit, options: FaceSnapOptions): FaceSpot | null {
+  return faceClickToPlacement(hit, options)?.spot ?? null;
+}
+
+/**
+ * То же самое, но с местом, куда точка встанет: одна и та же функция отвечает и за
+ * подсветку под курсором, и за то, что произойдёт по щелчку, — иначе они разошлись бы.
+ */
+export function faceClickToPlacement(hit: FaceHit, options: FaceSnapOptions): FacePlacement | null {
   const { ids, corners, at } = hit;
   if (ids.length < 3 || corners.length !== ids.length) return null;
 
@@ -199,13 +212,19 @@ export function faceClickToSpot(hit: FaceHit, options: FaceSnapOptions): FaceSpo
     }
   }
 
+  const origin = corners[0];
+  const legA = sub(corners[1], origin);
+  const legB = sub(corners[corners.length - 1], origin);
   return {
-    kind: 'new',
-    def: {
-      kind: 'on-face',
-      refs: [...ids],
-      u: snapped ? quarterString(u) : decimalString(u),
-      v: snapped ? quarterString(v) : decimalString(v),
+    spot: {
+      kind: 'new',
+      def: {
+        kind: 'on-face',
+        refs: [...ids],
+        u: snapped ? quarterString(u) : decimalString(u),
+        v: snapped ? quarterString(v) : decimalString(v),
+      },
     },
+    at: [0, 1, 2].map((axis) => origin[axis] + u * legA[axis] + v * legB[axis]) as unknown as Vec,
   };
 }

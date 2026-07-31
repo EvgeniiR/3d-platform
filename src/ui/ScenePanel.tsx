@@ -30,6 +30,8 @@ export interface ScenePanelProps {
   dragAxis: DragAxis;
   canUndo: boolean;
   canRedo: boolean;
+  /** Первый конец начатого отрезка: от него тянется подсветка будущего отрезка. */
+  segmentStart: string | null;
   /** Отрезок начат — можно задать второй конец координатами. */
   awaitingSegmentEnd: boolean;
   status: ReactNode;
@@ -39,6 +41,8 @@ export interface ScenePanelProps {
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
+  /** Где окажется точка при щелчке по грани — для подсветки под курсором. */
+  onPreviewFace: (ids: string[], hit: FacePickHit) => [number, number, number] | null;
   onModeChange: (mode: InteractionMode) => void;
   onDragAxisChange: (axis: DragAxis) => void;
   onUndo: () => void;
@@ -48,12 +52,17 @@ export interface ScenePanelProps {
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
 }
 
-/** В режимах постановки точек грань должна выигрывать у невидимых цилиндров рёбер. */
+/**
+ * Что вообще ловит щелчок в каждом режиме. Перечислено ровно то, на что режим
+ * отвечает делом: иначе невидимый цилиндр ребра или вершина перехватывали щелчок,
+ * предназначенный грани, и он молча пропадал.
+ */
 const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   select: ['point', 'segment', 'face'],
-  points: ['point', 'face', 'segment'],
-  draw: ['point', 'face', 'segment'],
-  move: ['point', 'face', 'segment'],
+  // Щелчок по вершине здесь и так разбирается привязкой грани — «уже есть точка A».
+  points: ['face'],
+  draw: ['point', 'face'],
+  move: ['point'],
 };
 
 export function ScenePanel(props: ScenePanelProps): ReactNode {
@@ -77,6 +86,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onDragStart: (id) => latest.current.onDragStart(id),
       onDragMove: (id, at) => latest.current.onDragMove(id, at),
       onDragEnd: () => latest.current.onDragEnd(),
+      previewFace: (ids, hit) => latest.current.onPreviewFace(ids, hit),
     });
     viewportRef.current = viewport;
     return () => {
@@ -107,7 +117,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   useEffect(() => {
     viewportRef.current?.setPickOrder(PICK_ORDER[props.mode]);
     viewportRef.current?.setDragEnabled(props.mode === 'move');
+    viewportRef.current?.setPreviewEnabled(props.mode === 'points' || props.mode === 'draw');
   }, [props.mode]);
+
+  useEffect(() => {
+    viewportRef.current?.setPreviewAnchor(props.segmentStart);
+  }, [props.segmentStart]);
 
   useEffect(() => {
     viewportRef.current?.setDraggable(props.draggable);
