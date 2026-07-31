@@ -547,6 +547,10 @@ kbd {
   background: var(--panel-soft);
 }
 
+.callout__action {
+  margin-top: 8px;
+}
+
 .callout--error {
   background: var(--danger-soft);
   border-color: #f3c9c9;

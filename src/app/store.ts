@@ -126,6 +126,7 @@ export type Action =
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-saved'; saved: SavedState }
   | { type: 'set-scene-title'; title: string }
+  | { type: 'recompute-faces' }
   | { type: 'set-message'; message: string | null }
   | { type: 'drag-start'; id: string }
   | { type: 'drag-move'; id: string; at: [number, number, number] }
@@ -526,6 +527,16 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-scene-title':
       return { ...state, scene: { ...state.scene, title: action.title } };
+
+    case 'recompute-faces': {
+      if (!state.scene.faces) return state;
+      // Грани шаблона больше не описывают фигуру — отдаём их выпуклой оболочке.
+      return {
+        ...state,
+        scene: { ...state.scene, faces: null },
+        message: 'Грани пересчитаны по вершинам',
+      };
+    }
 
     case 'set-message':
       return { ...state, message: action.message };

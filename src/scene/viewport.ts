@@ -88,8 +88,21 @@ export type DragAxis = 'plane' | 'vertical';
 
 const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
 
-/** Сколько пикселей нужно пройти, чтобы нажатие на точку стало перетаскиванием, а не щелчком. */
-const DRAG_THRESHOLD = 4;
+/**
+ * Пороги, отделяющие щелчок от протяжки. Палец на интерактивной доске гуляет на
+ * 8–12 пикселей даже при аккуратном касании, и с мышиным порогом такой тап уходил
+ * в поворот камеры, то есть не делал ничего.
+ */
+const SLOP = {
+  /** Дальше этого нажатие перестаёт быть щелчком и считается поворотом сцены. */
+  click: { mouse: 5, touch: 12 },
+  /** Дальше этого нажатие на точку становится переносом. */
+  drag: { mouse: 4, touch: 10 },
+};
+
+function slop(event: PointerEvent, kind: 'click' | 'drag'): number {
+  return event.pointerType === 'mouse' ? SLOP[kind].mouse : SLOP[kind].touch;
+}
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -834,7 +847,7 @@ export class Viewport {
     this.pointerDown = null;
     if (!start) return;
     const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
-    if (moved > 5) return;
+    if (moved > slop(event, 'click')) return;
 
     const hit = this.pick(event, this.pickOrder);
     if (!hit) return;
@@ -979,7 +992,7 @@ export class Viewport {
     }
 
     if (!drag.moved) {
-      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) return;
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < slop(event, 'drag')) return;
       drag.moved = true;
       this.callbacks.onDragStart(drag.id);
     }

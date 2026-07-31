@@ -1,7 +1,8 @@
 /** Геометрия фигуры для отрисовки и решения: точки, грани, готовый вход для решателей. */
 
 import { convexHullFaces } from '../geometry/hull';
-import type { V3 } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { type V3, vCross, vIsZero, vSub, vTriple } from '../math/vec3';
 import type { Pt } from '../solve/types';
 import type { ResolvedPoint, ResolvedScene, Scene } from './types';
 
@@ -38,7 +39,12 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
       if (complete && positions.length >= 3) faces.push({ ids: [...face], positions });
     }
     if (faces.length > 0) {
-      return { points: resolved.valid, faces, facesSource: 'template', facesWarning: null };
+      return {
+        points: resolved.valid,
+        faces,
+        facesSource: 'template',
+        facesWarning: nonPlanarWarning(faces, resolved),
+      };
     }
   }
 
@@ -63,6 +69,46 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
     facesSource: faces.length > 0 ? 'hull' : 'none',
     facesWarning: hull.warning,
   };
+}
+
+/**
+ * Плоская ли грань. Проверка точная: смешанное произведение равно нулю тогда и только
+ * тогда, когда точка лежит в плоскости первых трёх, — никаких epsilon не нужно.
+ * Вырожденную грань (все вершины на одной прямой) здесь не разбираем: это другая беда,
+ * и о ней говорит вычисление точки на грани.
+ */
+export function isPlanarFace(positions: readonly V3[]): boolean {
+  if (positions.length <= 3) return true;
+  for (let base = 2; base < positions.length; base += 1) {
+    const legA = vSub(positions[1], positions[0]);
+    const legB = vSub(positions[base], positions[0]);
+    if (vIsZero(vCross(legA, legB))) continue;
+    for (let i = 2; i < positions.length; i += 1) {
+      if (i === base) continue;
+      if (!radIsZero(vTriple(legA, legB, vSub(positions[i], positions[0])))) return false;
+    }
+    return true;
+  }
+  return true;
+}
+
+/**
+ * Грани шаблона — это просто списки вершин, и правка координат легко уводит вершину
+ * из плоскости своей грани. Дальше по такой грани неверно считаются и сечения,
+ * и плоскости, и точки на ней, поэтому о ней нужно сказать вслух.
+ */
+function nonPlanarWarning(faces: readonly FigureFace[], resolved: ResolvedScene): string | null {
+  const broken = faces.filter((face) => !isPlanarFace(face.positions));
+  if (broken.length === 0) return null;
+
+  const name = (face: FigureFace) => face.ids.map((id) => resolved.byId.get(id)?.name ?? '?').join('');
+  const shown = broken.slice(0, 2).map(name).join(', ');
+  const rest = broken.length > 2 ? ` и ещё ${broken.length - 2}` : '';
+  const which =
+    broken.length === 1
+      ? `Грань ${shown} перестала быть плоской`
+      : `Грани ${shown}${rest} перестали быть плоскими`;
+  return `${which}: сечения и плоскости по ним посчитаются неверно. Пересчитайте грани или верните вершины на место.`;
 }
 
 /**
