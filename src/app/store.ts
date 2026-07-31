@@ -13,6 +13,7 @@ import {
   newId,
   resolveScene,
   sameDefinition,
+  rebuildFromTemplate,
   sceneFromTemplate,
   suggestAuxName,
   suggestVertexName,
@@ -96,6 +97,7 @@ export type Action =
   | { type: 'set-template'; id: string }
   | { type: 'set-template-param'; key: string; value: string }
   | { type: 'apply-template' }
+  | { type: 'reset-figure' }
   | { type: 'set-point-coord'; id: string; axis: 'x' | 'y' | 'z'; value: string }
   | { type: 'rename-point'; id: string; name: string }
   | { type: 'add-vertex' }
@@ -268,24 +270,40 @@ function baseReducer(state: AppState, action: Action): AppState {
         templateError: null,
       };
 
-    case 'apply-template': {
-      const built = sceneFromTemplate(state.templateId, state.templateParams);
+    case 'apply-template':
+    case 'reset-figure': {
+      const keepWork = action.type === 'apply-template';
+      const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, { keepWork });
       if (!built.ok) return { ...state, templateError: built.error };
+
+      const { scene, dropped } = built.rebuilt;
+      const lost = dropped.points + dropped.segments;
+      const parts: string[] = [];
+      if (dropped.points > 0) {
+        parts.push(`${dropped.points} ${plural(dropped.points, 'точка', 'точки', 'точек')}`);
+      }
+      if (dropped.segments > 0) {
+        parts.push(`${dropped.segments} ${plural(dropped.segments, 'отрезок', 'отрезка', 'отрезков')}`);
+      }
+
+      // Условие задачи держится на тех же точках: пережившие остаются на местах.
+      const slots = keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
       return {
         ...state,
-        scene: built.scene,
+        scene,
         templateError: null,
-        slots: emptySlots(state.taskKind),
+        slots,
         activeSlot: firstSlotKey(state.taskKind),
+        // Фигура изменилась — прежнее решение относилось к другой.
         solved: false,
         revealed: 0,
         activeStep: null,
-        statement: null,
-        libraryTaskId: null,
+        statement: keepWork ? state.statement : null,
+        libraryTaskId: keepWork ? state.libraryTaskId : null,
         pendingSegmentStart: null,
         refitToken: state.refitToken + 1,
         figureEdited: false,
-        message: null,
+        message: lost > 0 ? `Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт` : null,
       };
     }
 

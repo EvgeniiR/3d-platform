@@ -10,6 +10,7 @@ import {
   openExtraPoints,
   pointDefs,
   sceneSwitch,
+  vertexInputs,
   waitForScene,
 } from './helpers';
 
@@ -101,6 +102,37 @@ test('отрезок от точки на грани до точки, задан
   await expect(drawn).toHaveCount(1);
   // Концы: точка на грани и свободная точка — обе дополнительные.
   await expect(pointDefs(page)).toHaveCount(2);
+});
+
+test('«Построить» после смены размера ребра сохраняет точку на грани', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await clickScene(page, SPOT.faceFree);
+  const before = await pointDefs(page).first().textContent();
+  expect(before).toMatch(ON_FACE_SNAPPED);
+
+  await page.getByLabel('Ребро a').fill('6');
+  await page.getByRole('button', { name: 'Построить' }).click();
+
+  // Точка описана относительно вершин, поэтому переезжает вместе с гранью.
+  await expect(pointDefs(page)).toHaveText([before ?? '']);
+  // Фигура стала больше: у вершины напротив A теперь координата 6, а не 4.
+  const values = await vertexInputs(page).evaluateAll((els) =>
+    els.map((el) => (el as HTMLInputElement).value),
+  );
+  expect(values).toContain('6');
+  expect(values).not.toContain('4');
+});
+
+test('«Начать заново» убирает построенное, а Ctrl+Z возвращает', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await clickScene(page, SPOT.faceFree);
+  await expect(pointDefs(page)).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Начать заново' }).click();
+  await expect(pointDefs(page)).toHaveCount(0);
+
+  await page.keyboard.press('Control+z');
+  await expect(pointDefs(page)).toHaveCount(1);
 });
 
 test('ссылка восстанавливает точки на гранях и построенный отрезок', async ({ page }) => {

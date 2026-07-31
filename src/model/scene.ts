@@ -103,6 +103,99 @@ export function sceneFromTemplate(
   };
 }
 
+export interface Rebuilt {
+  scene: Scene;
+  /** Сколько пришлось выбросить — об этом говорится в сообщении. */
+  dropped: { points: number; segments: number };
+}
+
+/**
+ * Пересборка фигуры по заготовке с сохранением работы.
+ *
+ * Дополнительная точка задана не координатами, а относительно вершин: «середина AB»,
+ * «на грани ABCD», «пересечение AB и CD». Поэтому достаточно сохранить вершинам их
+ * идентификаторы — и всё, что на них держится, переедет само, а новые координаты
+ * посчитает resolveScene. Раньше пересборка раздавала вершинам новые идентификаторы,
+ * и вместе со связью пропадала вся работа поверх фигуры.
+ *
+ * Вершины сопоставляются по порядку и только если заготовка та же и число вершин
+ * совпало. Другая заготовка или другое число сторон основания — это уже другая фигура,
+ * и работа начинается с чистого листа.
+ */
+export function rebuildFromTemplate(
+  scene: Scene,
+  templateId: string,
+  params: Record<string, string>,
+  options: { keepWork: boolean },
+): { ok: true; rebuilt: Rebuilt } | { ok: false; error: string } {
+  const built = sceneFromTemplate(templateId, params);
+  if (!built.ok) return built;
+
+  const oldVertices = scene.points.filter((p) => p.role === 'vertex');
+  const oldExtras = scene.points.filter((p) => p.role !== 'vertex');
+  const oldDrawn = scene.segments.filter((s) => s.kind === 'drawn');
+
+  const fresh = built.scene;
+  const freshVertices = fresh.points.filter((p) => p.role === 'vertex');
+  const sameFigure =
+    options.keepWork && scene.template?.id === templateId && freshVertices.length === oldVertices.length;
+
+  if (!sameFigure || oldVertices.length === 0) {
+    return {
+      ok: true,
+      rebuilt: { scene: fresh, dropped: { points: oldExtras.length, segments: oldDrawn.length } },
+    };
+  }
+
+  // Свежая вершина получает имя и идентификатор старой: имя берём старое намеренно —
+  // если вершину переименовали, возвращать ей шаблонное имя было бы той же потерей работы.
+  const idMap = new Map<string, string>();
+  for (const [index, vertex] of freshVertices.entries()) idMap.set(vertex.id, oldVertices[index].id);
+  const mapId = (id: string) => idMap.get(id) ?? id;
+
+  const vertices: ScenePoint[] = freshVertices.map((vertex, index) => ({
+    ...vertex,
+    id: oldVertices[index].id,
+    name: oldVertices[index].name,
+  }));
+  const edges: Segment[] = fresh.segments.map((s) => ({ ...s, a: mapId(s.a), b: mapId(s.b) }));
+  const faces = fresh.faces ? fresh.faces.map((face) => face.map(mapId)) : null;
+
+  // Что не пережило пересборку — то роняет и зависящее от себя, и так до конца цепочки.
+  const alive = new Set(vertices.map((p) => p.id));
+  const extras: ScenePoint[] = [];
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const point of oldExtras) {
+      if (alive.has(point.id)) continue;
+      if (definitionRefs(point.def).every((ref) => alive.has(ref))) {
+        alive.add(point.id);
+        extras.push(point);
+        grown = true;
+      }
+    }
+  }
+
+  const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
+
+  return {
+    ok: true,
+    rebuilt: {
+      scene: {
+        ...fresh,
+        points: [...vertices, ...extras],
+        segments: [...edges, ...drawn],
+        faces,
+      },
+      dropped: {
+        points: oldExtras.length - extras.length,
+        segments: oldDrawn.length - drawn.length,
+      },
+    },
+  };
+}
+
 /** Вычисление координат всех точек с учётом зависимостей (середина середины и т. п.). */
 export function resolveScene(scene: Scene): ResolvedScene {
   const byId = new Map<string, ScenePoint>();

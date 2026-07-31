@@ -35,9 +35,24 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
       <Section
         title="Многогранник"
         actions={
-          <Button size="sm" variant="primary" onClick={() => dispatch({ type: 'apply-template' })}>
-            Построить
-          </Button>
+          <>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => dispatch({ type: 'apply-template' })}
+              title="Пересобрать фигуру по заготовке. Дополнительные точки и отрезки сохранятся"
+            >
+              Построить
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => dispatch({ type: 'reset-figure' })}
+              title="Собрать голую заготовку: дополнительные точки, отрезки и условие задачи будут удалены"
+            >
+              Начать заново
+            </Button>
+          </>
         }
         hint="Выберите заготовку и задайте размеры. Значения можно писать выражениями: 2, 5/2, √3, 2√3, 4cos(30)."
       >
