@@ -75,6 +75,9 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
         ) : null}
 
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
+        {state.figureEdited && scene.template ? (
+          <Callout kind="warning">Фигура изменена вручную — «Построить» вернёт заготовку.</Callout>
+        ) : null}
       </Section>
 
       <Section

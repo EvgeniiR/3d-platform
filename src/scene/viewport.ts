@@ -14,6 +14,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import { type V3, vApprox } from '../math/vec3';
+import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import { PALETTE } from './palette';
 
@@ -56,6 +57,10 @@ export interface ViewportCallbacks {
   onPickSegment(pointIds: [string, string]): void;
   onPickFace(pointIds: string[], hit: FacePickHit): void;
   onHoverPoint(id: string | null): void;
+  /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
+  onDragStart(id: string): void;
+  onDragMove(id: string, at: [number, number, number]): void;
+  onDragEnd(): void;
 }
 
 export type PickKind = 'point' | 'segment' | 'face';
@@ -70,6 +75,9 @@ export interface ViewportFlags {
 export type StandardView = 'iso' | 'top' | 'front' | 'side';
 
 const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
+
+/** Сколько пикселей нужно пройти, чтобы нажатие на точку стало перетаскиванием, а не щелчком. */
+const DRAG_THRESHOLD = 4;
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -94,6 +102,21 @@ export class Viewport {
   private readonly pointer = new THREE.Vector2();
   private pointerDown: { x: number; y: number; time: number } | null = null;
 
+  private dragEnabled = false;
+  private draggable = new Map<string, DragConstraint>();
+  private drag: {
+    id: string;
+    constraint: DragConstraint;
+    /** Зажат ли Shift — от этого зависит, по какой поверхности едет свободная точка. */
+    shift: boolean;
+    /** Смещение от точки попадания луча до самой точки: чтобы она не прыгала под курсор. */
+    offset: THREE.Vector3;
+    startX: number;
+    startY: number;
+    pointerId: number;
+    moved: boolean;
+  } | null = null;
+
   private figure: RenderFigure = EMPTY_FIGURE;
   private flags: ViewportFlags = { labels: true, axes: true, grid: true, faces: true };
   private selectedIds: string[] = [];
@@ -102,6 +125,11 @@ export class Viewport {
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face'];
   private sceneRadius = 5;
   private sceneCentre = new THREE.Vector3();
+  /** Клетка и масштаб, под которые построены сетка с осями. */
+  private gridSpan = 0;
+  private gridUnit = 1;
+  /** Подписи точек живут между перестройками: пересоздавать DOM каждый кадр незачем. */
+  private readonly pointLabels = new Map<string, CSS2DObject>();
   /** Размер сцены на момент последней подгонки камеры. */
   private fittedRadius = 0;
 
@@ -152,6 +180,7 @@ export class Viewport {
     this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.addEventListener('pointerleave', this.handlePointerLeave);
+    this.renderer.domElement.addEventListener('pointercancel', this.handlePointerCancel);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -166,6 +195,7 @@ export class Viewport {
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
+    this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerCancel);
     this.controls.dispose();
     for (const group of [
       this.gridGroup,
@@ -180,6 +210,7 @@ export class Viewport {
     ]) {
       this.clear(group);
     }
+    this.pointLabels.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelRenderer.domElement.remove();
@@ -215,6 +246,18 @@ export class Viewport {
    */
   setPickOrder(order: readonly PickKind[]): void {
     this.pickOrder = [...order];
+  }
+
+  /** Включено ли перетаскивание точек. В остальных режимах зажатие на точке вращает камеру. */
+  setDragEnabled(enabled: boolean): void {
+    this.dragEnabled = enabled;
+    if (!enabled) this.cancelDrag();
+  }
+
+  /** Какие точки можно двигать и по какой поверхности каждая едет. */
+  setDraggable(constraints: ReadonlyMap<string, DragConstraint>): void {
+    this.draggable = new Map(constraints);
+    if (this.drag && !this.draggable.has(this.drag.id)) this.cancelDrag();
   }
 
   setFlags(flags: Partial<ViewportFlags>): void {
@@ -273,14 +316,21 @@ export class Viewport {
   }
 
   private rebuildGridAndAxes(): void {
-    this.clear(this.gridGroup);
-    this.clear(this.axesGroup);
-
     const box = new THREE.Box3();
     for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
     box.expandByPoint(new THREE.Vector3(0, 0, 0));
     const size = box.getSize(new THREE.Vector3());
     const span = Math.max(4, Math.ceil(Math.max(size.x, size.y)) + 2);
+
+    // При перетаскивании точки границы сцены дышат каждый кадр, а сетка со штрихами
+    // и стрелками стоит дороже всего остального вместе взятого. Перестраиваем её,
+    // только когда клетка сменилась или масштаб уехал заметно.
+    if (this.gridSpan === span && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
+    this.gridSpan = span;
+    this.gridUnit = this.unit;
+
+    this.clear(this.gridGroup);
+    this.clear(this.axesGroup);
 
     const grid = new THREE.GridHelper(span * 2, span * 2, PALETTE.grid, PALETTE.grid);
     grid.rotation.x = Math.PI / 2;
@@ -328,7 +378,6 @@ export class Viewport {
     this.clear(this.facesGroup);
     this.clear(this.edgesGroup);
     this.clear(this.verticesGroup);
-    this.clear(this.labelsGroup);
     this.clear(this.pickGroup);
 
     for (const face of this.figure.faces) {
@@ -378,16 +427,47 @@ export class Viewport {
       picker.position.copy(position);
       picker.userData = { kind: 'point', id: point.id };
       this.pickGroup.add(picker);
-
-      const offset = position.clone().sub(this.sceneCentre);
-      if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1);
-      offset.normalize().multiplyScalar(this.unit * 0.06);
-      this.labelsGroup.add(this.label(point.name, position.clone().add(offset), isVertex ? 'vertex' : 'aux'));
     }
 
+    this.syncPointLabels();
     this.labelsGroup.visible = this.flags.labels;
     this.facesGroup.visible = this.flags.faces;
     this.rebuildMarkers();
+  }
+
+  /**
+   * Подписи точек обновляются на месте: элемент подписи — это DOM, и пересоздавать
+   * его на каждый кадр перетаскивания дороже, чем подвинуть.
+   */
+  private syncPointLabels(): void {
+    const alive = new Set<string>();
+    for (const point of this.figure.points) {
+      alive.add(point.id);
+      const at = new THREE.Vector3(...point.xyz);
+      const offset = at.clone().sub(this.sceneCentre);
+      if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1);
+      at.addScaledVector(offset.normalize(), this.unit * 0.06);
+
+      const variant = point.role === 'vertex' ? 'vertex' : 'aux';
+      const existing = this.pointLabels.get(point.id);
+      if (!existing) {
+        const created = this.label(point.name, at, variant);
+        this.pointLabels.set(point.id, created);
+        this.labelsGroup.add(created);
+        continue;
+      }
+      existing.position.copy(at);
+      if (existing.element.textContent !== point.name) existing.element.textContent = point.name;
+      const className = `scene-label scene-label--${variant}`;
+      if (existing.element.className !== className) existing.element.className = className;
+    }
+
+    for (const [id, label] of this.pointLabels) {
+      if (alive.has(id)) continue;
+      this.labelsGroup.remove(label);
+      label.element.remove();
+      this.pointLabels.delete(id);
+    }
   }
 
   private rebuildMarkers(): void {
@@ -662,10 +742,18 @@ export class Viewport {
   // ───────────────────────────── взаимодействие ─────────────────────────────
 
   private handlePointerDown = (event: PointerEvent): void => {
+    // Перетаскивание перехватывает нажатие раньше орбиты, но только на самой точке:
+    // с любого другого места сцена по-прежнему вращается.
+    if (this.dragEnabled && event.button === 0 && this.startDrag(event)) return;
     this.pointerDown = { x: event.clientX, y: event.clientY, time: performance.now() };
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
+    if (this.drag) {
+      this.endDrag();
+      return;
+    }
+
     const start = this.pointerDown;
     this.pointerDown = null;
     if (!start) return;
@@ -680,12 +768,17 @@ export class Viewport {
   };
 
   private handlePointerMove = (event: PointerEvent): void => {
+    if (this.drag) {
+      this.moveDrag(event);
+      return;
+    }
     if (this.pointerDown) return;
     const hit = this.pick(event, ['point']);
     const id = hit && hit.kind === 'point' ? hit.id : null;
     if (id !== this.hoveredId) {
       this.hoveredId = id;
-      this.renderer.domElement.style.cursor = id ? 'pointer' : 'default';
+      const grabbable = id !== null && this.dragEnabled && this.draggable.has(id);
+      this.renderer.domElement.style.cursor = grabbable ? 'grab' : id ? 'pointer' : 'default';
       this.rebuildMarkers();
       this.callbacks.onHoverPoint(id);
     }
@@ -699,6 +792,140 @@ export class Viewport {
     }
   };
 
+  private handlePointerCancel = (): void => {
+    this.endDrag();
+  };
+
+  // ────────────────────────────── перетаскивание ──────────────────────────────
+
+  /** Нажатие пришлось на перетаскиваемую точку? Тогда захватываем указатель и глушим орбиту. */
+  private startDrag(event: PointerEvent): boolean {
+    const hit = this.pick(event, ['point']);
+    if (!hit || hit.kind !== 'point') return false;
+    const constraint = this.draggable.get(hit.id);
+    if (!constraint) return false;
+    const position = this.positionOf(hit.id);
+    if (!position) return false;
+
+    const at = this.rayOnPlane(this.dragPlane(constraint, position, event.shiftKey));
+    this.drag = {
+      id: hit.id,
+      constraint,
+      shift: event.shiftKey,
+      offset: at ? position.clone().sub(at) : new THREE.Vector3(),
+      startX: event.clientX,
+      startY: event.clientY,
+      pointerId: event.pointerId,
+      moved: false,
+    };
+    this.controls.enabled = false;
+    this.renderer.domElement.setPointerCapture(event.pointerId);
+    this.renderer.domElement.style.cursor = 'grabbing';
+    return true;
+  }
+
+  private moveDrag(event: PointerEvent): void {
+    const drag = this.drag;
+    if (!drag) return;
+    const position = this.positionOf(drag.id);
+    if (!position) return;
+
+    this.aim(event);
+    const shift = event.shiftKey;
+    const plane = this.dragPlane(drag.constraint, position, shift);
+    if (shift !== drag.shift) {
+      // Поверхность сноса сменилась на ходу — заново берём захват, иначе точка прыгнет.
+      const grabbed = this.rayOnPlane(plane);
+      drag.offset = grabbed ? position.clone().sub(grabbed) : new THREE.Vector3();
+      drag.shift = shift;
+    }
+
+    const at = this.rayOnPlane(plane);
+    if (!at) return;
+    const target = at.add(drag.offset);
+    // Свободная точка с Shift ходит строго вверх и вниз: x и y остаются прежними.
+    if (drag.constraint.kind === 'space' && shift) {
+      target.x = position.x;
+      target.y = position.y;
+    }
+
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) return;
+      drag.moved = true;
+      this.callbacks.onDragStart(drag.id);
+    }
+    this.callbacks.onDragMove(drag.id, [target.x, target.y, target.z]);
+  }
+
+  private endDrag(): void {
+    const drag = this.drag;
+    if (!drag) return;
+    this.drag = null;
+    this.controls.enabled = true;
+    this.renderer.domElement.style.cursor = 'default';
+    if (this.renderer.domElement.hasPointerCapture(drag.pointerId)) {
+      this.renderer.domElement.releasePointerCapture(drag.pointerId);
+    }
+    if (drag.moved) this.callbacks.onDragEnd();
+  }
+
+  private cancelDrag(): void {
+    this.endDrag();
+  }
+
+  /** Поверхность сноса в виде плоскости: по ней и ведём луч мыши. */
+  private dragPlane(constraint: DragConstraint, position: THREE.Vector3, shift: boolean): THREE.Plane {
+    if (constraint.kind === 'plane') {
+      const normal = new THREE.Vector3(...constraint.normal).normalize();
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(...constraint.origin));
+    }
+
+    if (constraint.kind === 'line') {
+      const from = new THREE.Vector3(...constraint.from);
+      const direction = new THREE.Vector3(...constraint.to).sub(from).normalize();
+      // Плоскость, содержащая прямую и развёрнутая к камере: ведём по ней, а на саму
+      // прямую точку спроецирует уже модель.
+      const toCamera = this.camera.position.clone().sub(from);
+      const normal = toCamera.addScaledVector(direction, -toCamera.dot(direction));
+      if (normal.lengthSq() < 1e-12) normal.set(0, 0, 1);
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(normal.normalize(), from);
+    }
+
+    if (shift) {
+      // Вертикаль: плоскость через точку, повёрнутая к камере, но стоящая отвесно.
+      const toCamera = this.camera.position.clone().sub(position);
+      toCamera.z = 0;
+      if (toCamera.lengthSq() < 1e-12) toCamera.set(0, -1, 0);
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(toCamera.normalize(), position);
+    }
+    return new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1), position);
+  }
+
+  /**
+   * Точка пересечения луча мыши с плоскостью.
+   * Скользящий луч (вид сверху при сносе по вертикали) отбрасываем: он уводит точку
+   * на километры от одного пикселя дрожания.
+   */
+  private rayOnPlane(plane: THREE.Plane): THREE.Vector3 | null {
+    if (Math.abs(this.raycaster.ray.direction.dot(plane.normal)) < 0.12) return null;
+    return this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+
+  private positionOf(id: string): THREE.Vector3 | null {
+    const point = this.figure.points.find((p) => p.id === id);
+    return point ? new THREE.Vector3(...point.xyz) : null;
+  }
+
+  /** Наводим луч по положению указателя. */
+  private aim(event: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
   private pick(
     event: PointerEvent,
     kinds: readonly PickKind[],
@@ -707,12 +934,7 @@ export class Viewport {
     | { kind: 'segment'; pointIds: string[] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.aim(event);
     const hits = this.raycaster.intersectObjects(this.pickGroup.children, false);
     for (const kind of kinds) {
       const hit = hits.find((h) => h.object.userData.kind === kind);

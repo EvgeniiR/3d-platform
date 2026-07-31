@@ -1,9 +1,14 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
-import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { radIsSimpleRational } from '../math/format';
+import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
+import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import type { Vec } from '../model/onFace';
+import { definitionRefs, resolveScene } from '../model/scene';
+import type { PointDef } from '../model/types';
 import type { RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
@@ -20,7 +25,20 @@ import {
   readSavedStateFile,
   saveLocal,
 } from './persist';
-import { createInitialState, reducer, toSavedState } from './store';
+import { canRedo, canUndo, createInitialState, reducer, toSavedState } from './store';
+
+/**
+ * Координаты, записанные не рациональным числом: √3, (1+√5)/2 и подобные.
+ * Их перетаскивание затирает, поэтому о них предупреждаем отдельно.
+ */
+function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
+  return (['x', 'y', 'z'] as const)
+    .filter((axis) => {
+      const parsed = tryParseExact(def[axis]);
+      return parsed.ok && !radIsSimpleRational(parsed.value);
+    })
+    .map((axis) => def[axis]);
+}
 
 export function App(): ReactNode {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
@@ -42,12 +60,28 @@ export function App(): ReactNode {
     if (local) dispatch({ type: 'apply-saved', saved: local });
   }, []);
 
+  // Отмена с клавиатуры. В полях ввода не перехватываем: там нужен родной откат браузера.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      event.preventDefault();
+      dispatch({ type: event.shiftKey ? 'redo' : 'undo' });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const resolved = useMemo(() => resolveScene(state.scene), [state.scene]);
   const geometry = useMemo(() => computeFigure(state.scene, resolved), [state.scene, resolved]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
 
+  // Отложенно: во время перетаскивания состояние меняется каждый кадр, и сериализовать
+  // всю задачу на каждый из них незачем.
   useEffect(() => {
-    saveLocal(toSavedState(state));
+    const timer = setTimeout(() => saveLocal(toSavedState(state)), 300);
+    return () => clearTimeout(timer);
   }, [state]);
 
   useEffect(() => {
@@ -85,15 +119,75 @@ export function App(): ReactNode {
     };
   }, [geometry, state.scene.segments]);
 
+  // Что можно двигать мышью: карта готовых ограничений для сцены.
+  const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {
+    const map = new Map<string, DragConstraint>();
+    if (state.mode !== 'move') return map;
+    const positionOf = (id: string): Vec | null => {
+      const position = resolved.byId.get(id)?.position;
+      return position ? vApprox(position) : null;
+    };
+    for (const point of state.scene.points) {
+      const self = positionOf(point.id);
+      if (!self) continue;
+      const refs: Vec[] = [];
+      for (const refId of definitionRefs(point.def)) {
+        const at = positionOf(refId);
+        if (!at) break;
+        refs.push(at);
+      }
+      const constraint = dragConstraintFor(point.def, self, refs);
+      if (constraint) map.set(point.id, constraint);
+    }
+    return map;
+  }, [state.mode, state.scene.points, resolved]);
+
+  // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
+  // отдаём его один раз за кадр.
+  const pendingDrag = useRef<{ id: string; at: [number, number, number] } | null>(null);
+  const dragFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(dragFrame.current), []);
+
+  const handleDragMove = useCallback((id: string, at: [number, number, number]) => {
+    pendingDrag.current = { id, at };
+    if (dragFrame.current) return;
+    dragFrame.current = requestAnimationFrame(() => {
+      dragFrame.current = 0;
+      const pending = pendingDrag.current;
+      pendingDrag.current = null;
+      if (pending) dispatch({ type: 'drag-move', id: pending.id, at: pending.at });
+    });
+  }, []);
+
+  // Про затирание точных координат предупреждаем один раз за сеанс: дальше человек знает.
+  const warnedAboutExact = useRef(false);
+  const handleDragStart = (id: string) => {
+    dispatch({ type: 'drag-start', id });
+    const point = state.scene.points.find((p) => p.id === id);
+    if (warnedAboutExact.current || !point || point.def.kind !== 'coords') return;
+    const exact = exactAxes(point.def);
+    if (exact.length === 0) return;
+    warnedAboutExact.current = true;
+    dispatch({
+      type: 'set-message',
+      message: `Координаты точки ${point.name} были точными (${exact.join(', ')}) — перетаскивание заменит их числами сетки`,
+    });
+  };
+
+  // Пока точку тащат, решение не пересчитываем: решатели тяжёлые, а подсказки
+  // всё равно относятся к прежнему положению.
+  const lastOutcome = useRef<SolveOutcome | null>(null);
   const outcome = useMemo<SolveOutcome | null>(() => {
     if (!state.solved) return null;
+    if (state.dragging) return lastOutcome.current;
     const { slots } = slotsToPoints(state.slots, points);
     return solve(state.taskKind, {
       slots,
       faces: geometry.faces.map((face) => face.positions),
       allPoints: points,
     });
-  }, [state.solved, state.slots, state.taskKind, points, geometry]);
+  }, [state.solved, state.dragging, state.slots, state.taskKind, points, geometry]);
+  lastOutcome.current = outcome;
 
   const solution = outcome?.ok ? outcome.solution : null;
 
@@ -126,6 +220,14 @@ export function App(): ReactNode {
       return (
         <span className="status">
           Щёлкните по грани, чтобы поставить на ней точку{state.faceSnap ? '' : ' (привязка выключена)'}
+        </span>
+      );
+    }
+    if (state.mode === 'move') {
+      return (
+        <span className="status">
+          Перетаскивайте точки мышью: с Shift свободная точка идёт вверх и вниз
+          {state.faceSnap ? '' : ' (привязка выключена)'}
         </span>
       );
     }
@@ -203,6 +305,24 @@ export function App(): ReactNode {
         </div>
 
         <div className="topbar__actions">
+          <Button
+            variant="ghost"
+            onClick={() => dispatch({ type: 'undo' })}
+            disabled={!canUndo(state)}
+            title="Отменить (Ctrl+Z)"
+            ariaLabel="Отменить"
+          >
+            ↶
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => dispatch({ type: 'redo' })}
+            disabled={!canRedo(state)}
+            title="Повторить (Ctrl+Shift+Z)"
+            ariaLabel="Повторить"
+          >
+            ↷
+          </Button>
           <Button variant="primary" onClick={() => setLibraryOpen(true)}>
             Задачник
           </Button>
@@ -245,11 +365,15 @@ export function App(): ReactNode {
             refitToken={state.refitToken}
             mode={state.mode}
             faceSnap={state.faceSnap}
+            draggable={draggable}
             awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
             status={status}
             onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
             onPickSegment={(ids) => dispatch({ type: 'pick-segment', ids })}
             onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
+            onDragStart={handleDragStart}
+            onDragMove={handleDragMove}
+            onDragEnd={() => dispatch({ type: 'drag-end' })}
             onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
             onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
             onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}

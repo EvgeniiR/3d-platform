@@ -28,6 +28,8 @@ interface ButtonProps {
   disabled?: boolean;
   title?: string;
   active?: boolean;
+  /** Для кнопок, подписанных значком: словами — для скринридера и тестов. */
+  ariaLabel?: string;
 }
 
 export function Button({
@@ -38,6 +40,7 @@ export function Button({
   disabled,
   title,
   active,
+  ariaLabel,
 }: ButtonProps): ReactNode {
   return (
     <button
@@ -46,6 +49,7 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
     >
       {children}
     </button>

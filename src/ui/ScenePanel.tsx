@@ -10,6 +10,7 @@ import {
   type ViewportFlags,
 } from '../scene/viewport';
 import { tryParseExact } from '../math/parse';
+import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { Button, Segmented, Switch, TextInput } from './atoms';
@@ -22,12 +23,17 @@ export interface ScenePanelProps {
   refitToken: number;
   mode: InteractionMode;
   faceSnap: boolean;
+  /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
+  draggable: ReadonlyMap<string, DragConstraint>;
   /** Отрезок начат — можно задать второй конец координатами. */
   awaitingSegmentEnd: boolean;
   status: ReactNode;
   onPickPoint: (id: string) => void;
   onPickSegment: (ids: [string, string]) => void;
   onPickFace: (ids: string[], hit: FacePickHit) => void;
+  onDragStart: (id: string) => void;
+  onDragMove: (id: string, at: [number, number, number]) => void;
+  onDragEnd: () => void;
   onModeChange: (mode: InteractionMode) => void;
   onFaceSnapChange: (value: boolean) => void;
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
@@ -39,6 +45,7 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   select: ['point', 'segment', 'face'],
   points: ['point', 'face', 'segment'],
   draw: ['point', 'face', 'segment'],
+  move: ['point', 'face', 'segment'],
 };
 
 export function ScenePanel(props: ScenePanelProps): ReactNode {
@@ -56,6 +63,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickSegment: (ids) => latest.current.onPickSegment(ids),
       onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
       onHoverPoint: () => undefined,
+      onDragStart: (id) => latest.current.onDragStart(id),
+      onDragMove: (id, at) => latest.current.onDragMove(id, at),
+      onDragEnd: () => latest.current.onDragEnd(),
     });
     viewportRef.current = viewport;
     return () => {
@@ -85,7 +95,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 
   useEffect(() => {
     viewportRef.current?.setPickOrder(PICK_ORDER[props.mode]);
+    viewportRef.current?.setDragEnabled(props.mode === 'move');
   }, [props.mode]);
+
+  useEffect(() => {
+    viewportRef.current?.setDraggable(props.draggable);
+  }, [props.draggable]);
 
   const setView = (view: StandardView) => viewportRef.current?.setStandardView(view);
 
@@ -99,6 +114,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             { value: 'select', label: 'Выбор объектов', title: 'Щелчок по вершине, ребру или грани заполняет условие задачи' },
             { value: 'points', label: 'Ставить точки', title: 'Щелчок по грани ставит на ней точку' },
             { value: 'draw', label: 'Строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
+            {
+              value: 'move',
+              label: 'Двигать точки',
+              title: 'Перетаскивайте точки мышью; с зажатым Shift свободная точка идёт вверх и вниз',
+            },
           ]}
         />
         <div className="scene-toolbar__views">
