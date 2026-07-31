@@ -35,6 +35,8 @@ export interface RenderSegment {
   a: [number, number, number];
   b: [number, number, number];
   kind: 'edge' | 'drawn';
+  /** Рисовать ли пунктирное продолжение за концами и пускать ли по нему щелчок. */
+  extend?: boolean;
 }
 
 export interface RenderFace {
@@ -62,7 +64,7 @@ export interface FacePickHit {
 
 export interface ViewportCallbacks {
   onPickPoint(id: string): void;
-  onPickSegment(pointIds: [string, string]): void;
+  onPickSegment(pointIds: [string, string], at: [number, number, number]): void;
   onPickFace(pointIds: string[], hit: FacePickHit): void;
   onHoverPoint(id: string | null): void;
   /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
@@ -74,6 +76,8 @@ export interface ViewportCallbacks {
    * что и сам щелчок, поэтому подсветка не может разойтись с делом.
    */
   previewFace(pointIds: string[], hit: FacePickHit): FacePreview | null;
+  /** То же для отрезка: что и где появится при щелчке по этому месту. */
+  previewSegment(pointIds: string[], at: [number, number, number]): FacePreview | null;
 }
 
 export type PickKind = 'point' | 'segment' | 'face';
@@ -478,7 +482,21 @@ export class Viewport {
       const to = new THREE.Vector3(...segment.b);
       const isDrawn = segment.kind === 'drawn';
       this.edgesGroup.add(this.fatLine([from, to], isDrawn ? PALETTE.drawn : PALETTE.edge, isDrawn ? 4.4 : 2.4));
-      this.pickGroup.add(this.segmentPicker(from, to, segment));
+
+      // Продолжение рисуется пунктиром за обоими концами — так его и проводят на доске,
+      // чтобы найти пересечение за пределами фигуры. По пунктиру можно щёлкать: пикер
+      // растягивается на ту же длину.
+      const span = segment.extend ? this.extensionSpan(from, to) : 0;
+      if (span > 0) {
+        const step = to.clone().sub(from).normalize().multiplyScalar(span);
+        const tail = from.clone().sub(step);
+        const head = to.clone().add(step);
+        this.edgesGroup.add(this.fatLine([tail, from], PALETTE.drawn, 2, true));
+        this.edgesGroup.add(this.fatLine([to, head], PALETTE.drawn, 2, true));
+        this.pickGroup.add(this.segmentPicker(tail, head, segment));
+      } else {
+        this.pickGroup.add(this.segmentPicker(from, to, segment));
+      }
     }
 
     const vertexRadius = Math.max(this.unit * 0.017, 0.02);
@@ -817,11 +835,23 @@ export class Viewport {
     return object;
   }
 
+  /**
+   * Насколько продлевать отрезок за концы: до края сцены, но не бесконечно —
+   * иначе пунктир уводит камеру и мешает смотреть на саму фигуру.
+   */
+  private extensionSpan(from: THREE.Vector3, to: THREE.Vector3): number {
+    const length = to.distanceTo(from);
+    if (length < 1e-6) return 0;
+    return Math.max(this.sceneRadius * 1.2 - length / 2, length * 0.5);
+  }
+
   /** Невидимый цилиндр вокруг отрезка — чтобы по ребру можно было щёлкнуть мышью. */
   private segmentPicker(from: THREE.Vector3, to: THREE.Vector3, segment: RenderSegment): THREE.Mesh {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
-    const radius = Math.max(this.unit * 0.018, 0.018);
+    // Отрезок теперь полноценная мишень для щелчка, а не только способ выбрать ребро
+    // в условии задачи: тонкий цилиндр в 3 пикселя мышью не поймать, а пальцем тем более.
+    const radius = Math.max(this.unit * 0.035, 0.035);
     const mesh = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, length, 8, 1, true),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -860,7 +890,9 @@ export class Viewport {
     // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
-    else if (hit.kind === 'segment') this.callbacks.onPickSegment(hit.pointIds as [string, string]);
+    else if (hit.kind === 'segment') {
+      this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at);
+    }
     else this.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at });
   };
 
@@ -887,6 +919,8 @@ export class Viewport {
     let preview: FacePreview | null = null;
     if (hit?.kind === 'face') {
       preview = this.callbacks.previewFace(hit.pointIds, { corners: hit.corners, at: hit.at });
+    } else if (hit?.kind === 'segment') {
+      preview = this.callbacks.previewSegment(hit.pointIds, hit.at);
     } else if (hit?.kind === 'point') {
       const position = this.positionOf(hit.id);
       const point = this.figure.points.find((p) => p.id === hit.id);
@@ -1096,7 +1130,7 @@ export class Viewport {
     kinds: readonly PickKind[],
   ):
     | { kind: 'point'; id: string }
-    | { kind: 'segment'; pointIds: string[] }
+    | { kind: 'segment'; pointIds: string[]; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | null {
     this.aim(event);
@@ -1112,7 +1146,13 @@ export class Viewport {
       const hit = near.find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
-      if (kind === 'segment') return { kind: 'segment', pointIds: hit.object.userData.ids as string[] };
+      if (kind === 'segment') {
+        return {
+          kind: 'segment',
+          pointIds: hit.object.userData.ids as string[],
+          at: [hit.point.x, hit.point.y, hit.point.z],
+        };
+      }
       return {
         kind: 'face',
         pointIds: hit.object.userData.ids as string[],

@@ -4,6 +4,8 @@ import { radToPlain } from '../math/format';
 import { ExprError, parseExact } from '../math/parse';
 import { rat, ratSign } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
+import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
+import { planeFromPoints } from '../geometry/section';
 import { type BuildContext, getTemplate } from './templates';
 import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
 
@@ -199,6 +201,47 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const v = parseExact(def.v);
           return { position: vAdd(p0, vAdd(vScale(legA, u), vScale(legB, v))), error: null };
         }
+        case 'on-line': {
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const direction = vSub(b.position, a.position);
+          if (vIsZero(direction)) return { position: null, error: 'Концы прямой совпадают' };
+          const t = parseExact(def.t);
+          return { position: vAdd(a.position, vScale(direction, t)), error: null };
+        }
+        case 'cross-lines': {
+          const ends = [def.a, def.b, def.c, def.d].map(dependency);
+          for (const end of ends) if ('error' in end) return { position: null, error: end.error };
+          const [p1, p2, p3, p4] = ends.map((end) => (end as { position: V3 }).position);
+          const result = crossLines(p1, vSub(p2, p1), p3, vSub(p4, p3));
+          if (!result.ok) {
+            return { position: null, error: `Пересечения нет: ${crossFailureText(result.why)}` };
+          }
+          return { position: result.at, error: null };
+        }
+        case 'cross-plane': {
+          if (def.refs.length < 3) return { position: null, error: 'Для плоскости нужны три точки' };
+          const line = [def.a, def.b].map(dependency);
+          for (const end of line) if ('error' in end) return { position: null, error: end.error };
+          const [p1, p2] = line.map((end) => (end as { position: V3 }).position);
+
+          const corners: V3[] = [];
+          for (const refId of def.refs.slice(0, 3)) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            corners.push(r.position);
+          }
+          const plane = planeFromPoints(corners[0], corners[1], corners[2]);
+          if (!plane) return { position: null, error: 'Три точки плоскости лежат на одной прямой' };
+
+          const result = crossPlane(p1, vSub(p2, p1), plane);
+          if (!result.ok) {
+            return { position: null, error: `Пересечения нет: ${crossFailureText(result.why)}` };
+          }
+          return { position: result.at, error: null };
+        }
         default:
           return { position: null, error: 'Неизвестный способ задания точки' };
       }
@@ -311,6 +354,12 @@ export function definitionRefs(def: PointDef): string[] {
       return def.refs;
     case 'on-face':
       return def.refs;
+    case 'on-line':
+      return [def.a, def.b];
+    case 'cross-lines':
+      return [def.a, def.b, def.c, def.d];
+    case 'cross-plane':
+      return [def.a, def.b, ...def.refs];
     default:
       return [];
   }
@@ -329,6 +378,15 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'centroid' && sameRefs(a.refs, b.refs);
     case 'on-face':
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
+    case 'on-line':
+      return b.kind === 'on-line' && a.a === b.a && a.b === b.b && a.t === b.t;
+    case 'cross-lines':
+      return (
+        b.kind === 'cross-lines' &&
+        sameRefs([a.a, a.b, a.c, a.d], [b.a, b.b, b.c, b.d])
+      );
+    case 'cross-plane':
+      return b.kind === 'cross-plane' && a.a === b.a && a.b === b.b && sameRefs(a.refs, b.refs);
     default:
       return false;
   }
@@ -340,6 +398,17 @@ function sameRefs(a: readonly string[], b: readonly string[]): boolean {
 
 export function edgeName(scene: Scene, a: string, b: string): string {
   return `${pointName(scene, a)}${pointName(scene, b)}`;
+}
+
+/**
+ * «ребре» или «отрезке» — ребром называем только то, что и правда ребро многогранника.
+ * Диагональ грани, диагональ куба и любой проведённый отрезок ребром звать нельзя.
+ */
+export function lineWord(scene: Scene, a: string, b: string): string {
+  const segment = scene.segments.find(
+    (s) => (s.a === a && s.b === b) || (s.a === b && s.b === a),
+  );
+  return segment?.kind === 'edge' ? 'ребре' : 'отрезке';
 }
 
 /**
@@ -362,7 +431,7 @@ export function describeDefinition(scene: Scene, def: PointDef): string {
     case 'midpoint':
       return `середина ${pointName(scene, def.a)}${pointName(scene, def.b)}`;
     case 'ratio':
-      return `на ребре ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
+      return `на ${lineWord(scene, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
     case 'centroid':
       return `центр ${def.refs.map((r) => pointName(scene, r)).join('')}`;
     case 'on-face': {
@@ -371,6 +440,16 @@ export function describeDefinition(scene: Scene, def: PointDef): string {
       const { along, across } = faceEdges(scene, def.refs);
       return `на грани ${def.refs.map((r) => pointName(scene, r)).join('')}: ${def.u} по ${along}, ${def.v} по ${across}`;
     }
+    case 'on-line': {
+      const line = edgeName(scene, def.a, def.b);
+      return `на прямой ${line}, ${pointName(scene, def.a)}P = ${def.t}·${line}`;
+    }
+    case 'cross-lines':
+      return `пересечение ${edgeName(scene, def.a, def.b)} и ${edgeName(scene, def.c, def.d)}`;
+    case 'cross-plane':
+      return `пересечение ${edgeName(scene, def.a, def.b)} с плоскостью ${def.refs
+        .map((r) => pointName(scene, r))
+        .join('')}`;
     default:
       return '';
   }

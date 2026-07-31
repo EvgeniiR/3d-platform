@@ -76,6 +76,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
       return { kind: 'plane', origin: refs[0], normal };
     }
     case 'ratio':
+    case 'on-line':
       return refs.length === 2 ? { kind: 'line', from: refs[0], to: refs[1] } : null;
     default:
       return null;
@@ -83,7 +84,9 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
 }
 
 export function isDraggable(def: PointDef): boolean {
-  return def.kind === 'coords' || def.kind === 'on-face' || def.kind === 'ratio';
+  return (
+    def.kind === 'coords' || def.kind === 'on-face' || def.kind === 'ratio' || def.kind === 'on-line'
+  );
 }
 
 /**
@@ -121,6 +124,17 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
       u: useSnapped ? quarterString(snappedU) : decimalString(params.u),
       v: useSnapped ? quarterString(snappedV) : decimalString(params.v),
     };
+  }
+
+  if (def.kind === 'on-line') {
+    if (refs.length !== 2) return null;
+    const leg = sub(refs[1], refs[0]);
+    const lengthSq = dot(leg, leg);
+    if (lengthSq < 1e-18) return null;
+    // Не ограничиваем отрезком — в этом и смысл точки на прямой, — но и улететь
+    // на сто длин не даём: случайный рывок мышью иначе раздувает всю сцену.
+    const raw = Math.min(5, Math.max(-4, dot(sub(target, refs[0]), leg) / lengthSq));
+    return { ...def, t: snap ? quarterString(snapTo(raw, 1 / 4)) : decimalString(raw) };
   }
 
   if (def.kind === 'ratio') {

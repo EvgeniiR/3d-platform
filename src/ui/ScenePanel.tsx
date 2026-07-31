@@ -37,13 +37,15 @@ export interface ScenePanelProps {
   awaitingSegmentEnd: boolean;
   status: ReactNode;
   onPickPoint: (id: string) => void;
-  onPickSegment: (ids: [string, string]) => void;
+  onPickSegment: (ids: [string, string], at: [number, number, number]) => void;
   onPickFace: (ids: string[], hit: FacePickHit) => void;
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
   /** Где окажется точка при щелчке по грани — для подсветки под курсором. */
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
+  /** То же для отрезка: где и что появится при щелчке по нему. */
+  onPreviewSegment: (ids: string[], at: [number, number, number]) => FacePreview | null;
   onModeChange: (mode: InteractionMode) => void;
   onDragAxisChange: (axis: DragAxis) => void;
   onUndo: () => void;
@@ -62,8 +64,10 @@ export interface ScenePanelProps {
 const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   select: ['point', 'segment', 'face'],
   // Щелчок по вершине здесь и так разбирается привязкой грани — «уже есть точка A».
-  points: ['face'],
-  draw: ['point', 'face'],
+  // Отрезок идёт раньше грани: диагональ, лежащая на грани, важнее самой грани,
+  // а отрезок внутри фигуры иначе не поймать вовсе.
+  points: ['segment', 'face'],
+  draw: ['point', 'segment', 'face'],
   move: ['point'],
 };
 
@@ -82,13 +86,14 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     if (!host) return undefined;
     const viewport = new Viewport(host, {
       onPickPoint: (id) => latest.current.onPickPoint(id),
-      onPickSegment: (ids) => latest.current.onPickSegment(ids),
+      onPickSegment: (ids, at) => latest.current.onPickSegment(ids, at),
       onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
       onHoverPoint: (id) => setFocused(id),
       onDragStart: (id) => latest.current.onDragStart(id),
       onDragMove: (id, at) => latest.current.onDragMove(id, at),
       onDragEnd: () => latest.current.onDragEnd(),
       previewFace: (ids, hit) => latest.current.onPreviewFace(ids, hit),
+      previewSegment: (ids, at) => latest.current.onPreviewSegment(ids, at),
     });
     viewportRef.current = viewport;
     return () => {

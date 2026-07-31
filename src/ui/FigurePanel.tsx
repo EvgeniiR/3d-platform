@@ -368,6 +368,20 @@ function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Act
             </button>
             <button
               type="button"
+              className={`chip__extend${segment.extend ? ' is-active' : ''}`}
+              onClick={() => dispatch({ type: 'toggle-segment-extend', id: segment.id })}
+              title={
+                segment.extend
+                  ? 'Убрать продолжение прямой'
+                  : 'Продолжить прямую за концы: по пунктиру можно ставить точки'
+              }
+              aria-label={`Продолжение прямой ${nameOf(segment.a)}${nameOf(segment.b)}`}
+              aria-pressed={segment.extend === true}
+            >
+              ⇢
+            </button>
+            <button
+              type="button"
               className="chip__remove"
               onClick={() => dispatch({ type: 'remove-segment', id: segment.id })}
               aria-label="Удалить отрезок"
