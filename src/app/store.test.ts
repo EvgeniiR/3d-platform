@@ -636,3 +636,98 @@ describe('точка на ребре', () => {
     expect(reducer(withPoint, { type: 'set-point-param', id, key: 'u', value: '1/2' })).toBe(withPoint);
   });
 });
+
+describe('пересборка фигуры', () => {
+  /** Куб с точкой на грани, построенным отрезком и заполненным условием. */
+  function withWork(): AppState {
+    const start = createInitialState();
+    const placed = run(start, { type: 'set-mode', mode: 'points' });
+    const withPoint = reducer(placed, clickFace(placed, faceQuarterSpot(placed)));
+    const [a, , c] = withPoint.scene.points;
+    return run(
+      withPoint,
+      { type: 'set-mode', mode: 'draw' },
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: c.id },
+      { type: 'set-mode', mode: 'select' },
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: c.id },
+    );
+  }
+
+  it('смена размера сохраняет точки, отрезки и условие', () => {
+    const before = withWork();
+    const pointDef = before.scene.points.at(-1)!.def;
+    expect(before.slots.l1).toHaveLength(2);
+
+    const after = run(
+      before,
+      { type: 'set-template-param', key: 'a', value: '6' },
+      { type: 'apply-template' },
+    );
+
+    // Дополнительная точка та же и по определению, и по имени.
+    expect(after.scene.points.at(-1)!.def).toEqual(pointDef);
+    expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(1);
+    expect(after.slots.l1).toEqual(before.slots.l1);
+    expect(after.message).toBeNull();
+
+    // А вершины переехали: ребро стало шесть.
+    const resolved = resolveScene(after.scene);
+    const b = after.scene.points.find((p) => p.name === 'B')!;
+    expect(vApprox(resolved.byId.get(b.id)!.position!)).toEqual([6, 0, 0]);
+  });
+
+  it('имя, данное вершине вручную, переживает пересборку', () => {
+    const start = createInitialState();
+    const renamed = run(start, { type: 'rename-point', id: start.scene.points[0].id, name: 'A0' });
+    const after = run(
+      renamed,
+      { type: 'set-template-param', key: 'a', value: '5' },
+      { type: 'apply-template' },
+    );
+    expect(after.scene.points[0].name).toBe('A0');
+  });
+
+  it('смена числа вершин начинает с чистого листа и говорит, сколько удалено', () => {
+    const before = withWork();
+    const after = run(
+      before,
+      { type: 'set-template', id: 'prism' },
+      { type: 'set-template-param', key: 'n', value: '6' },
+      { type: 'apply-template' },
+    );
+
+    expect(after.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
+    expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
+    expect(after.message).toContain('удалено');
+    expect(after.message).toContain('Ctrl+Z');
+  });
+
+  it('«Начать заново» чистит всё даже при том же числе вершин', () => {
+    const before = withWork();
+    const after = reducer(before, { type: 'reset-figure' });
+
+    expect(after.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
+    expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
+    expect(after.slots.l1).toEqual([]);
+    expect(after.statement).toBeNull();
+  });
+
+  it('пересборка отменяется одним шагом', () => {
+    const before = withWork();
+    const after = run(before, { type: 'set-template-param', key: 'a', value: '6' }, { type: 'apply-template' });
+    expect(reducer(after, { type: 'undo' }).scene).toBe(before.scene);
+  });
+
+  it('правка координат вручную откатывается пересборкой', () => {
+    const start = createInitialState();
+    const moved = run(start, { type: 'set-point-coord', id: start.scene.points[1].id, axis: 'x', value: '9' });
+    expect(moved.figureEdited).toBe(true);
+
+    const after = reducer(moved, { type: 'apply-template' });
+    const b = after.scene.points.find((p) => p.name === 'B')!;
+    expect(vApprox(resolveScene(after.scene).byId.get(b.id)!.position!)).toEqual([4, 0, 0]);
+    expect(after.figureEdited).toBe(false);
+  });
+});
