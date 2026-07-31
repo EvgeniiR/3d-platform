@@ -307,6 +307,27 @@ function PointEditor({
     );
   }
 
+  if (point.def.kind === 'on-line') {
+    const def = point.def;
+    const line = edgeName(scene, def.a, def.b);
+    return (
+      <div className="point-list__edit point-list__edit--ratio">
+        <span className="hint hint--tight">
+          {pointName(scene, def.a)}P = 
+        </span>
+        <TextInput
+          mono
+          width="4.2em"
+          value={def.t}
+          invalid={!tryParseExact(def.t).ok}
+          onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 't', value })}
+          ariaLabel={`Коэффициент вдоль ${line} для точки ${point.name}`}
+        />
+        <span className="hint hint--tight">·{line}</span>
+      </div>
+    );
+  }
+
   if (point.def.kind === 'ratio') {
     const def = point.def;
     return (
