@@ -547,6 +547,26 @@ kbd {
   background: var(--panel-soft);
 }
 
+/* Продолжение прямой: значок на фишке отрезка, зажатый — когда пунктир включён. */
+.chip__extend {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--text-faint);
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.chip__extend:hover {
+  color: var(--drawn);
+}
+
+.chip__extend.is-active {
+  color: var(--drawn);
+  font-weight: 700;
+}
+
 .callout__action {
   margin-top: 8px;
 }

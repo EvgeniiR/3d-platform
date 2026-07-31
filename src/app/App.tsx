@@ -6,7 +6,9 @@ import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
+import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
+import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
 import {
   definitionRefs,
   describeDefinition,
@@ -123,7 +125,7 @@ export function App(): ReactNode {
 
     const segments = state.scene.segments
       .filter((s) => validIds.has(s.a) && validIds.has(s.b))
-      .map((s) => ({ id: s.id, kind: s.kind, aId: s.a, bId: s.b, a: at(s.a), b: at(s.b) }));
+      .map((s) => ({ id: s.id, kind: s.kind, aId: s.a, bId: s.b, a: at(s.a), b: at(s.b), extend: s.extend }));
 
     // У фигуры, набранной вручную, рёбер в модели нет — рисуем каркас по граням.
     if (geometry.facesSource === 'hull') {
@@ -131,7 +133,15 @@ export function App(): ReactNode {
       for (const [a, b] of faceBoundaryEdges(geometry.faces)) {
         const key = a < b ? `${a}|${b}` : `${b}|${a}`;
         if (known.has(key)) continue;
-        segments.push({ id: `hull-${key}`, kind: 'edge' as const, aId: a, bId: b, a: at(a), b: at(b) });
+        segments.push({
+          id: `hull-${key}`,
+          kind: 'edge' as const,
+          aId: a,
+          bId: b,
+          a: at(a),
+          b: at(b),
+          extend: undefined,
+        });
       }
     }
 
@@ -174,6 +184,22 @@ export function App(): ReactNode {
     return map;
   }, [state.mode, state.scene.points, resolved]);
 
+  // Точки пересечения, к которым притягивается щелчок. Считаются точно и потому только
+  // там, где по фигуре щёлкают: в режиме переноса и в выборе объектов они не нужны.
+  const crossings = useMemo<ReadonlyMap<string, SegmentCrossing[]>>(() => {
+    if (state.mode !== 'points' && state.mode !== 'draw') return new Map();
+    return collectCrossings(state.scene, resolved, geometry.faces);
+  }, [state.mode, state.scene, resolved, geometry.faces]);
+
+  /** Отрезок сцены по паре концов — нужен и щелчку, и подсветке. */
+  const segmentBetween = useCallback(
+    (ids: readonly string[]) =>
+      state.scene.segments.find(
+        (s) => (s.a === ids[0] && s.b === ids[1]) || (s.a === ids[1] && s.b === ids[0]),
+      ),
+    [state.scene.segments],
+  );
+
   // Где окажется точка при щелчке по грани. Отвечаем сразу, не через состояние:
   // подсветка идёт за курсором, и гонять на каждое движение мыши перерисовку страницы
   // незачем. Место считает та же функция, что и сам щелчок, — разойтись они не могут.
@@ -187,6 +213,29 @@ export function App(): ReactNode {
       return { at: [...placement.at], label: previewLabel(state.scene, placement.spot) };
     },
     [state.faceSnap, state.scene],
+  );
+
+  const previewSegment = useCallback(
+    (ids: string[], at: [number, number, number]): FacePreview | null => {
+      const from = resolved.byId.get(ids[0])?.position;
+      const to = resolved.byId.get(ids[1])?.position;
+      if (!from || !to) return null;
+      const segment = segmentBetween(ids);
+      const placement = segmentClickToPlacement(
+        {
+          a: ids[0],
+          b: ids[1],
+          from: vApprox(from),
+          to: vApprox(to),
+          at,
+          crossings: segment ? crossings.get(segment.id) : undefined,
+        },
+        { snap: state.faceSnap },
+      );
+      if (!placement) return null;
+      return { at: [...placement.at], label: previewLabel(state.scene, placement.spot) };
+    },
+    [crossings, resolved, segmentBetween, state.faceSnap, state.scene],
   );
 
   // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
@@ -405,10 +454,14 @@ export function App(): ReactNode {
             awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
             status={status}
             onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
-            onPickSegment={(ids) => dispatch({ type: 'pick-segment', ids })}
+            onPickSegment={(ids, at) => {
+              const segment = segmentBetween(ids);
+              dispatch({ type: 'pick-segment', ids, at, crossings: segment ? crossings.get(segment.id) : undefined });
+            }}
             onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
             segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
             onPreviewFace={previewFace}
+            onPreviewSegment={previewSegment}
             onDragStart={handleDragStart}
             onDragMove={handleDragMove}
             onDragEnd={() => dispatch({ type: 'drag-end' })}

@@ -93,6 +93,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
 function validatePointDef(value: unknown): PointDef | null {
   if (!isRecord(value)) return null;
   switch (value.kind) {
@@ -119,6 +123,16 @@ function validatePointDef(value: unknown): PointDef | null {
       if (!Array.isArray(value.refs) || value.refs.some((r) => typeof r !== 'string')) return null;
       if (typeof value.u !== 'string' || typeof value.v !== 'string') return null;
       return { kind: 'on-face', refs: value.refs as string[], u: value.u, v: value.v };
+    case 'on-line':
+      if (!isString(value.a) || !isString(value.b) || !isString(value.t)) return null;
+      return { kind: 'on-line', a: value.a, b: value.b, t: value.t };
+    case 'cross-lines':
+      if (!isString(value.a) || !isString(value.b) || !isString(value.c) || !isString(value.d)) return null;
+      return { kind: 'cross-lines', a: value.a, b: value.b, c: value.c, d: value.d };
+    case 'cross-plane':
+      if (!isString(value.a) || !isString(value.b)) return null;
+      if (!Array.isArray(value.refs) || !value.refs.every(isString) || value.refs.length < 3) return null;
+      return { kind: 'cross-plane', a: value.a, b: value.b, refs: value.refs as string[] };
     default:
       return null;
   }
@@ -143,7 +157,13 @@ function validateScene(value: unknown): Scene | null {
     if (!isRecord(raw)) return null;
     if (typeof raw.id !== 'string' || typeof raw.a !== 'string' || typeof raw.b !== 'string') return null;
     if (!ids.has(raw.a) || !ids.has(raw.b)) continue;
-    segments.push({ id: raw.id, a: raw.a, b: raw.b, kind: raw.kind === 'edge' ? 'edge' : 'drawn' });
+    segments.push({
+      id: raw.id,
+      a: raw.a,
+      b: raw.b,
+      kind: raw.kind === 'edge' ? 'edge' : 'drawn',
+      ...(raw.extend === true ? { extend: true } : {}),
+    });
   }
 
   let faces: string[][] | null = null;

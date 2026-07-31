@@ -3,6 +3,7 @@
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
 import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
+import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
 import {
   addPoint,
   definitionRefs,
@@ -105,13 +106,14 @@ export type Action =
   | { type: 'set-face-snap'; value: boolean }
   | { type: 'set-drag-axis'; axis: DragAxis }
   | { type: 'pick-point'; id: string }
-  | { type: 'pick-segment'; ids: [string, string] }
+  | { type: 'pick-segment'; ids: [string, string]; at?: [number, number, number]; crossings?: readonly SegmentCrossing[] }
   | { type: 'pick-face'; ids: string[]; hit: FacePickHit }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'cancel-segment' }
   | { type: 'add-segment'; a: string; b: string }
   | { type: 'remove-segment'; id: string }
   | { type: 'set-segment-kind'; id: string; kind: 'edge' | 'drawn' }
+  | { type: 'toggle-segment-extend'; id: string }
   | { type: 'set-task-kind'; kind: TaskKind }
   | { type: 'set-active-slot'; key: string }
   | { type: 'slot-add-point'; key: string; id: string }
@@ -372,6 +374,42 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'pick-segment': {
+      // Вне режима выбора щелчок по отрезку ставит на нём точку: по ребру, по диагонали,
+      // по отрезку внутри фигуры и по пунктирному продолжению — одинаково.
+      if (state.mode === 'points' || state.mode === 'draw') {
+        if (!action.at) return state;
+        const [aId, bId] = action.ids;
+        const resolved = resolveScene(state.scene);
+        const from = resolved.byId.get(aId)?.position;
+        const to = resolved.byId.get(bId)?.position;
+        if (!from || !to) return state;
+
+        const placement = segmentClickToPlacement(
+          {
+            a: aId,
+            b: bId,
+            from: vApprox(from),
+            to: vApprox(to),
+            at: action.at,
+            crossings: action.crossings,
+          },
+          { snap: state.faceSnap },
+        );
+        if (!placement) return state;
+
+        const placed =
+          placement.spot.kind === 'existing'
+            ? { scene: state.scene, id: placement.spot.id, created: false }
+            : pointForSpot(state.scene, placement.spot);
+        if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id);
+
+        const name = placed.scene.points.find((p) => p.id === placed.id)?.name ?? '';
+        return {
+          ...state,
+          scene: placed.scene,
+          message: placed.created ? null : `Здесь уже есть точка ${name}`,
+        };
+      }
       if (state.mode !== 'select') return state;
       const key = state.activeSlot;
       if (!key) return state;
@@ -452,6 +490,17 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: {
           ...state.scene,
           segments: state.scene.segments.map((s) => (s.id === action.id ? { ...s, kind: action.kind } : s)),
+        },
+      };
+
+    case 'toggle-segment-extend':
+      return {
+        ...state,
+        scene: {
+          ...state.scene,
+          segments: state.scene.segments.map((s) =>
+            s.id === action.id ? { ...s, extend: !s.extend } : s,
+          ),
         },
       };
 

@@ -14,7 +14,16 @@ export type PointDef =
    * и последняя вершины грани, то есть два ребра, выходящие из одного угла.
    * `refs` — все вершины грани по кругу, как в Scene.faces.
    */
-  | { kind: 'on-face'; refs: string[]; u: string; v: string };
+  | { kind: 'on-face'; refs: string[]; u: string; v: string }
+  /**
+   * Точка на прямой AB: P = A + t·(B−A). В отличие от 'ratio' коэффициент любой,
+   * в том числе больше единицы и отрицательный, — так задаётся точка на продолжении.
+   */
+  | { kind: 'on-line'; a: string; b: string; t: string }
+  /** Точка пересечения прямых AB и CD. */
+  | { kind: 'cross-lines'; a: string; b: string; c: string; d: string }
+  /** Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость). */
+  | { kind: 'cross-plane'; a: string; b: string; refs: string[] };
 
 export interface ScenePoint {
   id: string;
@@ -30,6 +39,8 @@ export interface Segment {
   a: string;
   b: string;
   kind: 'edge' | 'drawn';
+  /** Продолжать ли прямую за концы: пунктиром, и по нему можно ставить точки. */
+  extend?: boolean;
 }
 
 export interface TemplateState {
