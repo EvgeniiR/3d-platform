@@ -3,7 +3,7 @@
 import { radToPlain } from '../math/format';
 import { ExprError, parseExact } from '../math/parse';
 import { rat, ratSign } from '../math/rational';
-import { type V3, vAdd, vCentroid, vCross, vDivide, vIsZero, vMid, vScale, vSub } from '../math/vec3';
+import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { type BuildContext, getTemplate } from './templates';
 import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
 
@@ -223,6 +223,31 @@ export function resolveScene(scene: Scene): ResolvedScene {
 
 export function findPoint(scene: Scene, id: string): ScenePoint | undefined {
   return scene.points.find((p) => p.id === id);
+}
+
+/**
+ * Точка сцены, стоящая ровно там же, куда встало бы это определение.
+ *
+ * Сравниваются положения, а не записи: «центр ABCD», «на грани ABCD, u = v = 1/2»
+ * и «координаты (2; 2; 0)» — три разные записи одного места, и без такой проверки
+ * они сосуществовали бы тремя точками в одной точке. Сравнение точное (vEq),
+ * приближение здесь ни при чём.
+ *
+ * Определение вычисляется как временная точка сцены, то есть тем же кодом, что и
+ * всё остальное, — иначе появился бы второй способ считать координаты.
+ */
+export function findPointAt(scene: Scene, def: PointDef): ScenePoint | null {
+  const probeId = `probe-${newId('at')}`;
+  const probe: ScenePoint = { id: probeId, name: '?', role: 'aux', def };
+  const resolved = resolveScene({ ...scene, points: [...scene.points, probe] });
+
+  const target = resolved.byId.get(probeId)?.position;
+  if (!target) return null;
+  for (const point of scene.points) {
+    const at = resolved.byId.get(point.id)?.position;
+    if (at && vEq(at, target)) return point;
+  }
+  return null;
 }
 
 export function pointName(scene: Scene, id: string): string {

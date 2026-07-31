@@ -938,6 +938,14 @@ kbd {
   user-select: none;
 }
 
+/* Подпись призрака: что появится по щелчку. Приглушённее обычных, чтобы не спорить с ними. */
+.scene-label--preview {
+  background: rgba(15, 118, 110, 0.92);
+  border-color: #0f766e;
+  color: #fff;
+  font-weight: 600;
+}
+
 .scene-label--axis {
   background: none;
   border: none;

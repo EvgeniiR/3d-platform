@@ -8,6 +8,7 @@ import {
   definitionRefs,
   emptyScene,
   findPoint,
+  findPointAt,
   newId,
   resolveScene,
   sameDefinition,
@@ -107,6 +108,7 @@ export type Action =
   | { type: 'pick-segment'; ids: [string, string] }
   | { type: 'pick-face'; ids: string[]; hit: FacePickHit }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
+  | { type: 'cancel-segment' }
   | { type: 'add-segment'; a: string; b: string }
   | { type: 'remove-segment'; id: string }
   | { type: 'set-segment-kind'; id: string; kind: 'edge' | 'drawn' }
@@ -209,7 +211,7 @@ function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
  */
 function pointForSpot(scene: Scene, spot: FaceSpot): { scene: Scene; id: string; created: boolean } {
   if (spot.kind === 'existing') return { scene, id: spot.id, created: false };
-  const twin = scene.points.find((p) => sameDefinition(p.def, spot.def));
+  const twin = scene.points.find((p) => sameDefinition(p.def, spot.def)) ?? findPointAt(scene, spot.def);
   if (twin) return { scene, id: twin.id, created: false };
   const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def: spot.def });
   return { scene: added.scene, id: added.id, created: true };
@@ -225,6 +227,16 @@ function continueSegment(state: AppState, scene: Scene, id: string): AppState {
     pendingSegmentStart: null,
     message: null,
   };
+}
+
+/** Русское склонение после числа: 1 зависимая, 2 зависимые, 5 зависимых. */
+function plural(count: number, one: string, few: string, many: string): string {
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
 }
 
 /** Правка вершины разводит фигуру с заготовкой — об этом стоит сказать в панели. */
@@ -308,16 +320,25 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'remove-point': {
       const removed = findPoint(state.scene, action.id);
       const scene = withoutPoint(state.scene, action.id);
+      // Вместе с точкой уходят те, что на неё опирались: середины, центры, точки на грани.
+      // Молчать об этом нельзя — пропажу легко не заметить.
+      const alsoGone = state.scene.points.length - scene.points.length - 1;
       return {
         ...state,
         scene,
         figureEdited: markEdited(state, removed?.role ?? 'aux'),
         slots: dropMissingFromSlots(state, scene),
         pendingSegmentStart: state.pendingSegmentStart === action.id ? null : state.pendingSegmentStart,
+        message:
+          alsoGone > 0
+            ? `Удалена точка ${removed?.name ?? ''} и ${alsoGone} ${plural(alsoGone, 'зависимая', 'зависимые', 'зависимых')}`
+            : null,
       };
     }
 
     case 'add-derived-point': {
+      const twin = findPointAt(state.scene, action.def);
+      if (twin) return { ...state, message: `Здесь уже есть точка ${twin.name}` };
       const name = action.name ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
       return { ...state, scene: added.scene, message: null };
@@ -365,7 +386,13 @@ function baseReducer(state: AppState, action: Action): AppState {
         const key = state.activeSlot;
         if (!key) return state;
         const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
-        if (!spec || spec.count !== 3 || action.ids.length < 3) return state;
+        if (!spec) return state;
+        // Гранью задаётся плоскость — и только она. Слот «вершины треугольника»
+        // тоже ждёт три точки, но щёлкнувший по четырёхугольной грани имел в виду не это.
+        if (!spec.plane) {
+          return { ...state, message: `Здесь нужно указывать точки: ${spec.label.toLowerCase()}` };
+        }
+        if (action.ids.length < 3) return state;
         const slots = { ...state.slots, [key]: action.ids.slice(0, 3) };
         const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
         return { ...state, slots, activeSlot: next?.key ?? key };
@@ -392,18 +419,22 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'finish-segment-at': {
       if (state.pendingSegmentStart === null) return state;
-      const added = addPoint(state.scene, {
-        name: suggestAuxName(state.scene),
-        role: 'aux',
-        def: { kind: 'coords', x: action.x, y: action.y, z: action.z },
-      });
+      const def: PointDef = { kind: 'coords', x: action.x, y: action.y, z: action.z };
+      // Если в этом месте точка уже есть, отрезок ведём к ней, а не к её двойнику.
+      const existing = findPointAt(state.scene, def);
+      const target = existing
+        ? { scene: state.scene, id: existing.id }
+        : addPoint(state.scene, { name: suggestAuxName(state.scene), role: 'aux', def });
       return {
         ...state,
-        scene: withSegment(added.scene, state.pendingSegmentStart, added.id, 'drawn'),
+        scene: withSegment(target.scene, state.pendingSegmentStart, target.id, 'drawn'),
         pendingSegmentStart: null,
-        message: null,
+        message: existing ? `Отрезок проведён к точке ${existing.name}` : null,
       };
     }
+
+    case 'cancel-segment':
+      return state.pendingSegmentStart === null ? state : { ...state, pendingSegmentStart: null, message: null };
 
     case 'add-segment':
       return { ...state, scene: withSegment(state.scene, action.a, action.b, 'drawn') };

@@ -1,7 +1,10 @@
 /** Левая колонка: шаблон многогранника, таблица координат, дополнительные точки, отрезки. */
 
 import { type ReactNode, useMemo, useState } from 'react';
+import { radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
+import { vApprox } from '../math/vec3';
+import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import { describeDefinition } from '../model/scene';
 import { TEMPLATES, getTemplate } from '../model/templates';
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
@@ -176,7 +179,9 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
                 <span className="point-list__def" data-testid="point-def">
                   {describeDefinition(scene, point.def)}
                 </span>
-                <span className="point-list__error">{resolved.byId.get(point.id)?.error ?? ''}</span>
+                <span className="point-list__error">
+                  {resolved.byId.get(point.id)?.error ?? (offFace(point.def, resolved) ? 'вне грани' : '')}
+                </span>
                 <IconButton
                   label="×"
                   variant="danger"
@@ -216,6 +221,30 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
       </Section>
     </div>
   );
+}
+
+/**
+ * Ушла ли точка за край своей грани. Перетаскивание за край не пускает, а поле ввода
+ * принимает любое число, и точка молча улетала от грани с подписью «на грани ABCD».
+ * Запрещать не будем — учитель может делать это намеренно, — но сказать обязаны.
+ */
+function offFace(def: PointDef, resolved: ResolvedScene): boolean {
+  if (def.kind !== 'on-face') return false;
+  const u = tryParseExact(def.u);
+  const v = tryParseExact(def.v);
+  if (!u.ok || !v.ok) return false;
+
+  const corners: Vec[] = [];
+  for (const id of def.refs) {
+    const position = resolved.byId.get(id)?.position;
+    if (!position) return false;
+    corners.push(vApprox(position));
+  }
+  const polygon = corners
+    .map((corner) => faceParameters(corners, corner))
+    .filter((p): p is { u: number; v: number } => p !== null);
+  if (polygon.length !== corners.length) return false;
+  return !insideFace(polygon, radToNumber(u.value), radToNumber(v.value));
 }
 
 /**
@@ -332,11 +361,14 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
   );
 
   const coordsValid = (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
+  // Центр считается средним, поэтому повторённая точка перетянула бы его на себя.
+  const centroidRefs = [first, second, third, fourth].filter((id) => id !== '');
+  const centroidDistinct = new Set(centroidRefs).size === centroidRefs.length;
   const canAdd =
     kind === 'coords'
       ? coordsValid
       : kind === 'centroid'
-        ? first !== '' && second !== '' && third !== ''
+        ? first !== '' && second !== '' && third !== '' && centroidDistinct
         : first !== '' && second !== '' && first !== second;
 
   const add = () => {
@@ -344,10 +376,7 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
     if (kind === 'coords') def = { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
     else if (kind === 'midpoint') def = { kind: 'midpoint', a: first, b: second };
     else if (kind === 'ratio') def = { kind: 'ratio', a: first, b: second, m, n };
-    else {
-      const refs = [first, second, third, fourth].filter((id) => id !== '');
-      def = { kind: 'centroid', refs };
-    }
+    else def = { kind: 'centroid', refs: centroidRefs };
     dispatch({ type: 'add-derived-point', def });
     setFirst('');
     setSecond('');
@@ -407,6 +436,10 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
           <span aria-hidden="true">:</span>
           <TextInput mono value={n} onChange={setN} width="3.2em" ariaLabel="Вторая часть отношения" />
         </div>
+      ) : null}
+
+      {kind === 'centroid' && !centroidDistinct ? (
+        <p className="hint hint--tight">Точки центра должны быть разными.</p>
       ) : null}
 
       <Button size="sm" onClick={add} disabled={!canAdd}>
