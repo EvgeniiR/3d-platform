@@ -146,7 +146,18 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
             </tbody>
           </table>
         )}
-        {facesNote ? <Callout kind="warning">{facesNote}</Callout> : null}
+        {facesNote ? (
+          <Callout kind="warning">
+            {facesNote}
+            {scene.faces ? (
+              <div className="callout__action">
+                <Button size="sm" onClick={() => dispatch({ type: 'recompute-faces' })}>
+                  Пересчитать грани
+                </Button>
+              </div>
+            ) : null}
+          </Callout>
+        ) : null}
       </Section>
 
       <Section

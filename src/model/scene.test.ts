@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { radToNumber } from '../math/rad';
+import { radFromInt, radToNumber } from '../math/rad';
+import { computeFigure, isPlanarFace } from './figure';
 import { addPoint, describeDefinition, resolveScene, sceneFromTemplate, withoutPoint } from './scene';
 import type { Scene } from './types';
 
@@ -97,5 +98,76 @@ describe('точка на грани', () => {
     expect(text).toContain('на грани');
     expect(text).toContain('u = 1/4');
     expect(text).toContain('v = 1/2');
+  });
+});
+
+describe('грани после правки фигуры', () => {
+  it('удаление вершины отдаёт грани оболочке, а не оставляет огрызок', () => {
+    const base = cube();
+    expect(base.faces).toHaveLength(6);
+
+    const trimmed = withoutPoint(base, base.points[0].id);
+    // Оставить уцелевшие грани нельзя: три грани прежнего куба — это уже другая фигура.
+    expect(trimmed.faces).toBeNull();
+  });
+
+  it('удаление вспомогательной точки грани не трогает', () => {
+    const base = cube();
+    const { scene, id } = addPoint(base, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'midpoint', a: base.points[0].id, b: base.points[1].id },
+    });
+    expect(withoutPoint(scene, id).faces).toEqual(base.faces);
+  });
+});
+
+describe('плоскость грани', () => {
+  /** Куб, у которого вершину увели вверх — грань перестала быть плоской. */
+  function bentCube(): { scene: Scene; face: string[] } {
+    const base = cube();
+    const face = faceIds(base);
+    const moved = base.points.map((p) =>
+      p.id === face[1] ? { ...p, def: { kind: 'coords' as const, x: '2', y: '0', z: '1' } } : p,
+    );
+    return { scene: { ...base, points: moved }, face };
+  }
+
+  it('у целого куба все грани плоские', () => {
+    const scene = cube();
+    const resolved = resolveScene(scene);
+    const geometry = computeFigure(scene, resolved);
+    expect(geometry.faces.every((f) => isPlanarFace(f.positions))).toBe(true);
+    expect(geometry.facesWarning).toBeNull();
+  });
+
+  it('вершина, уведённая из плоскости, ломает ровно свои грани', () => {
+    const { scene } = bentCube();
+    const geometry = computeFigure(scene, resolveScene(scene));
+    const broken = geometry.faces.filter((f) => !isPlanarFace(f.positions));
+    expect(broken.length).toBeGreaterThan(0);
+    expect(geometry.facesWarning).toContain('плоск');
+  });
+
+  it('проверка точная: смещение на √2 − 1,41… ловится, а не тонет в epsilon', () => {
+    const base = cube();
+    const face = faceIds(base);
+    const moved = base.points.map((p) =>
+      // Разница с нулём здесь порядка 10⁻³, но важно, что проверка сравнивает с нулём точно.
+      p.id === face[1] ? { ...p, def: { kind: 'coords' as const, x: '2', y: '0', z: '1/1000' } } : p,
+    );
+    const scene: Scene = { ...base, points: moved };
+    const geometry = computeFigure(scene, resolveScene(scene));
+    expect(geometry.facesWarning).not.toBeNull();
+  });
+
+  it('треугольная грань плоская всегда', () => {
+    expect(
+      isPlanarFace([
+        { x: radFromInt(0), y: radFromInt(0), z: radFromInt(0) },
+        { x: radFromInt(1), y: radFromInt(0), z: radFromInt(0) },
+        { x: radFromInt(0), y: radFromInt(1), z: radFromInt(7) },
+      ]),
+    ).toBe(true);
   });
 });

@@ -262,11 +262,15 @@ export function withoutPoint(scene: Scene, id: string): Scene {
       }
     }
   }
+  // Убрали вершину — прежний список граней описывает уже другую фигуру. Оставить от него
+  // уцелевшие грани нельзя: получился бы огрызок куба, по которому дальше считались бы
+  // сечения и плоскости. Поэтому грани отдаём оболочке, как и при добавлении вершины.
+  const removedVertex = scene.points.some((p) => dependants.has(p.id) && p.role === 'vertex');
   return {
     ...scene,
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
-    faces: scene.faces ? scene.faces.filter((face) => face.every((ref) => !dependants.has(ref))) : null,
+    faces: removedVertex || !scene.faces ? null : scene.faces,
   };
 }
 

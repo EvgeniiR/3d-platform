@@ -76,6 +76,22 @@ test('точку можно взять пальцем, а координаты �
   await expect(page.getByTestId('point-readout')).toContainText('A');
 });
 
+test('тап пальцем по грани ставит точку, хотя палец и дрожит', async ({ page }) => {
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  const toggle = page.getByRole('button', { name: 'Дополнительные точки' });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  const from = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 };
+
+  // Восемь пикселей — обычное дрожание пальца на доске. С мышиным порогом такой тап
+  // уходил в поворот камеры и не делал ничего.
+  await dragByFinger(page, from, 6, 5);
+
+  await expect(page.getByTestId('point-def')).toHaveCount(1);
+});
+
 test('отменить и вернуть можно кнопками на экране', async ({ page }) => {
   await page.getByRole('button', { name: 'Двигать точки' }).click();
   const undo = page.getByRole('button', { name: 'Отменить' });

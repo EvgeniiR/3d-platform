@@ -73,10 +73,18 @@ test('вершина едет по узлам сетки, и отмена воз
   for (const value of changed) expect(value).toMatch(/^-?\d+(\/2)?$/);
 
   // Правка вершины разводит фигуру с заготовкой, и панель об этом предупреждает.
-  await expect(page.locator('.callout--warning')).toContainText('изменена вручную');
+  // Рядом может стоять предупреждение о неплоской грани — оно про другое.
+  await expect(page.locator('.callout--warning').filter({ hasText: 'изменена вручную' })).toBeVisible();
+
+  // Диагональный перенос вершины куба уводит её из плоскостей боковых граней —
+  // площадка обязана об этом сказать и предложить пересчёт.
+  await expect(page.locator('.callout--warning').filter({ hasText: 'плоск' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Пересчитать грани' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Отменить' }).click();
   expect(await coordValues(page)).toEqual(before);
+  // Вершина вернулась — предупреждение о плоскости снялось само.
+  await expect(page.locator('.callout--warning').filter({ hasText: 'плоск' })).toBeHidden();
 });
 
 test('перенос по высоте включается кнопкой, без клавиатуры', async ({ page }) => {
