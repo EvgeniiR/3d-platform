@@ -572,6 +572,7 @@ export function App(): ReactNode {
             {state.centerView === 'net' ? null : (
               <ScenePanel
                 figure={figure}
+                unfolding={unfolding}
                 cues={cues}
                 selection={selection}
                 flags={state.flags}

@@ -118,7 +118,11 @@ export async function findPointSpot(page: Page, name: string): Promise<[number, 
     const x = label.x + label.width / 2 + (toX / length) * shift;
     const y = label.y + label.height / 2 + (toY / length) * shift;
     await page.mouse.move(x, y);
-    if ((await canvas(page).evaluate((el) => el.style.cursor)) === 'grab') {
+    if ((await canvas(page).evaluate((el) => el.style.cursor)) !== 'grab') continue;
+    // Курсора мало: рядом может оказаться соседняя вершина, и тогда щелчок уйдёт не туда.
+    // Кто именно под указателем, сцена говорит сама — именем в углу.
+    const readout = page.locator('.scene-readout__name');
+    if ((await readout.count()) > 0 && (await readout.first().textContent()) === name) {
       return [(x - box.x) / box.width, (y - box.y) / box.height];
     }
   }
