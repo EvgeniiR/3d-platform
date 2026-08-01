@@ -1,0 +1,546 @@
+/**
+ * Выносной чертёж — плоская проекция фигуры рядом со сценой.
+ *
+ * Рисуется в SVG по тем же соображениям, что и развёртка (`NetPanel.tsx`): линии
+ * и подписи остаются чёткими при любом увеличении, второй контекст WebGL не отъедает
+ * памяти на школьном ноутбуке, а проверять такой чертёж можно по элементам.
+ *
+ * Своей математики панель не заводит. Раскладку считает `geometry/project.ts`,
+ * что можно подписать — `model/projection.ts`, а щелчок уходит в то же действие
+ * `pick-face`, что и щелчок по сцене и по развёртке: точка чертежа переводится
+ * в пространство лучом вдоль взгляда, и дальше её разбирает общий код.
+ */
+
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  hitAt,
+  spaceToFlat,
+  type Projection,
+  type ProjectedPoint,
+} from '../geometry/project';
+import type { Pt2, Vec } from '../geometry/vec';
+import type { ProjectionLabels } from '../model/projection';
+import type { InteractionMode } from '../app/store';
+import { cssColor, PALETTE } from '../scene/palette';
+import { Button, Select, Switch } from './atoms';
+
+/** Подсказка решения, уже переведённая на чертёж. */
+export interface ProjectionOverlay {
+  id: string;
+  kind: 'point' | 'segment' | 'polygon';
+  at: Pt2[];
+  color: string;
+  label?: string;
+  dashed?: boolean;
+}
+
+export interface ProjectionPanelProps {
+  projection: Projection;
+  /** Ключ выбранной базы и все варианты — гранями и вершинами. */
+  baseKey: string;
+  baseOptions: { value: string; label: string; group?: string }[];
+  onBaseChange: (value: string) => void;
+  labels: ProjectionLabels | null;
+  overlay: readonly ProjectionOverlay[];
+  mode: InteractionMode;
+  showLabels: boolean;
+  showLengths: boolean;
+  showHeights: boolean;
+  /** Точная длина отрезка — «4», «4√2»; null, если через наши радикалы не выражается. */
+  lengthOf: (a: string, b: string) => string | null;
+  onLengthsChange: (value: boolean) => void;
+  onHeightsChange: (value: boolean) => void;
+  onPickFace: (ids: string[], at: Vec) => void;
+  onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
+}
+
+interface ViewBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Порог, отличающий щелчок от перетаскивания холста, в пикселях экрана. */
+const SLOP = 6;
+
+/** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
+function toSvg(at: Pt2): Pt2 {
+  return [at[0], -at[1]];
+}
+
+function key(at: Pt2): string {
+  return `${Math.round(at[0] * 1e6)}|${Math.round(at[1] * 1e6)}`;
+}
+
+function norm2(at: Pt2): Pt2 {
+  const size = Math.hypot(at[0], at[1]);
+  return size < 1e-12 ? [0, 0] : [at[0] / size, at[1] / size];
+}
+
+/** Уголок прямого угла и подпись табличного — только там, где чертёж их не соврал. */
+interface Corner {
+  id: string;
+  at: Pt2;
+  /** Единичные направления к соседям по грани. */
+  arms: [Pt2, Pt2];
+  right: boolean;
+  text: string | null;
+}
+
+export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
+  const { projection, labels } = props;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [view, setView] = useState<ViewBox | null>(null);
+  const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
+  const drag = useRef<{ x: number; y: number; view: ViewBox; moved: boolean } | null>(null);
+
+  /** Кадр, в который вписывается весь чертёж. */
+  const fitted = useMemo<ViewBox | null>(() => {
+    if (projection.faces.length === 0) return null;
+    const { min, max } = projection.bounds;
+    const w = Math.max(max[0] - min[0], 1e-6);
+    const h = Math.max(max[1] - min[1], 1e-6);
+    const pad = Math.max(w, h) * 0.14;
+    // Верх кадра — это максимальный y чертежа, потому что ось перевёрнута.
+    return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
+  }, [projection]);
+
+  // Сменили базу или фигуру — показываем чертёж целиком: кадр от прежнего к нему
+  // не относится.
+  useEffect(() => setView(fitted), [fitted]);
+
+  /**
+   * Единица оформления — размер всего чертежа. У развёртки подписи меряются гранью,
+   * потому что граней там много и они лежат по всему листу; здесь же чертёж один,
+   * и подписи, привязанные к ребру, у мелкой фигуры вырастали бы на весь экран.
+   */
+  const unit = useMemo(() => {
+    const { min, max } = projection.bounds;
+    return Math.max(max[0] - min[0], max[1] - min[1], 1e-6);
+  }, [projection]);
+
+  /**
+   * Точки, попавшие на чертеже в одно место. Проекция склеивает их неизбежно —
+   * у вида на грань куба верхняя вершина ложится ровно на нижнюю. Чертёжник в таком
+   * случае пишет «A(A₁)»: сперва ближняя к зрителю, за ней в скобках закрытая ею.
+   */
+  const marks = useMemo(() => {
+    const groups = new Map<string, ProjectedPoint[]>();
+    for (const point of projection.points) {
+      const at = key(point.at);
+      const known = groups.get(at);
+      if (known) known.push(point);
+      else groups.set(at, [point]);
+    }
+
+    return [...groups.values()].map((group) => {
+      const ordered = [...group].sort((a, b) => a.depth - b.depth);
+      const behind = ordered.slice(1).map((point) => point.name);
+      const heights = [
+        ...new Set(
+          ordered
+            .map((point) => labels?.heightOf(point.id) ?? null)
+            .filter((height): height is string => height !== null),
+        ),
+      ];
+      return {
+        id: ordered.map((point) => point.id).join(),
+        at: ordered[0].at,
+        role: ordered[0].role,
+        name: behind.length > 0 ? `${ordered[0].name}(${behind.join(', ')})` : ordered[0].name,
+        /** Ближняя точка лежит в плоскости чертежа — значит кружок закрашен. */
+        inPlane: (labels?.heightOf(ordered[0].id) ?? null) === null,
+        height: heights.length > 0 ? heights.join(' / ') : null,
+      };
+    });
+  }, [labels, projection]);
+
+  /**
+   * Углы, которые чертёж показывает честно: у граней, лежащих к нам лицом и
+   * параллельных плоскости чертежа. Отвёрнутая параллельная грань дала бы те же
+   * отметки вторым слоем, поэтому берём только обращённые к зрителю.
+   */
+  const corners = useMemo<Corner[]>(() => {
+    if (!labels) return [];
+    const marks: Corner[] = [];
+    for (const face of projection.faces) {
+      if (!face.front || !face.trueShape) continue;
+      for (let i = 0; i < face.ids.length; i += 1) {
+        const id = face.ids[i];
+        const before = face.ids[(i + face.ids.length - 1) % face.ids.length];
+        const after = face.ids[(i + 1) % face.ids.length];
+        const right = labels.rightAngle(id, before, after);
+        const text = right ? null : labels.angleText(id, before, after);
+        if (!right && !text) continue;
+
+        const at = face.at[i];
+        const to = (other: Pt2): Pt2 => norm2([other[0] - at[0], other[1] - at[1]]);
+        marks.push({
+          id: `${face.ids.join()}-${id}`,
+          at,
+          arms: [to(face.at[(i + face.ids.length - 1) % face.at.length]), to(face.at[(i + 1) % face.at.length])],
+          right,
+          text,
+        });
+      }
+    }
+    return marks;
+  }, [labels, projection]);
+
+  const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
+    const svg = svgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix) return null;
+    const user = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return [user.x, -user.y];
+  };
+
+  const placing = props.mode === 'points' || props.mode === 'draw';
+
+  const handleMove = (event: React.PointerEvent<SVGSVGElement>): void => {
+    const held = drag.current;
+    if (held) {
+      const dx = event.clientX - held.x;
+      const dy = event.clientY - held.y;
+      if (!held.moved && Math.hypot(dx, dy) < SLOP) return;
+      held.moved = true;
+      const box = svgRef.current?.getBoundingClientRect();
+      if (!box) return;
+      setView({
+        ...held.view,
+        x: held.view.x - (dx * held.view.w) / box.width,
+        y: held.view.y - (dy * held.view.h) / box.height,
+      });
+      setPreview(null);
+      return;
+    }
+
+    if (!placing) return;
+    const spot = at(event);
+    const target = spot ? hitAt(projection, spot) : null;
+    if (!target) {
+      setPreview(null);
+      return;
+    }
+    const shown = props.onPreviewFace(target.ids, target.at);
+    // Подсветку возвращает та же функция, что и щелчок, но в координатах пространства.
+    // Переводим обратно на чертёж, иначе кружок уехал бы от курсора.
+    setPreview(shown ? { at: spaceToFlat(projection, shown.at), label: shown.label } : null);
+  };
+
+  const handleUp = (event: React.PointerEvent<SVGSVGElement>): void => {
+    const held = drag.current;
+    drag.current = null;
+    if (!held || held.moved || props.mode === 'move') return;
+    const spot = at(event);
+    const target = spot ? hitAt(projection, spot) : null;
+    if (target) props.onPickFace(target.ids, target.at);
+  };
+
+  const zoom = (factor: number, around?: Pt2): void => {
+    setView((current) => {
+      if (!current) return current;
+      const center = around ?? [current.x + current.w / 2, current.y + current.h / 2];
+      const w = current.w * factor;
+      const h = current.h * factor;
+      return {
+        x: center[0] - ((center[0] - current.x) * w) / current.w,
+        y: center[1] - ((center[1] - current.y) * h) / current.h,
+        w,
+        h,
+      };
+    });
+  };
+
+  const toolbar = (
+    <div className="proj-toolbar">
+      <span className="proj-toolbar__title">Выносной чертёж</span>
+      <div className="proj-toolbar__base">
+        <Select
+          value={props.baseKey}
+          onChange={props.onBaseChange}
+          options={props.baseOptions}
+          ariaLabel="Относительно чего строить чертёж"
+        />
+      </div>
+      <div className="proj-toolbar__zoom">
+        <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить чертёж" title="Приблизить">
+          +
+        </Button>
+        <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить чертёж" title="Отдалить">
+          −
+        </Button>
+        <Button size="sm" onClick={() => setView(fitted)} title="Показать чертёж целиком">
+          вписать
+        </Button>
+      </div>
+      <div className="proj-toolbar__switches">
+        <Switch
+          checked={props.showLengths}
+          onChange={props.onLengthsChange}
+          label="длины"
+          title="Подписывать длины тех линий, которые чертёж не сократил"
+        />
+        <Switch
+          checked={props.showHeights}
+          onChange={props.onHeightsChange}
+          label="высоты"
+          title="Подписывать расстояния от точек до плоскости чертежа"
+        />
+      </div>
+    </div>
+  );
+
+  if (projection.faces.length === 0) {
+    return (
+      <div className="proj-panel">
+        {toolbar}
+        <p className="proj-empty">
+          {projection.warning ?? 'Чертёж появится, когда у фигуры будут грани'}
+        </p>
+      </div>
+    );
+  }
+
+  const box = view ?? fitted;
+  const font = unit * 0.042;
+  /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
+  const halo = font * 0.22;
+  const mark = unit * 0.03;
+
+  return (
+    <div className="proj-panel">
+      {toolbar}
+
+      {projection.warning ? <p className="proj-warning">{projection.warning}</p> : null}
+
+      <svg
+        ref={svgRef}
+        className={`proj-svg${placing ? ' proj-svg--placing' : ''}`}
+        viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label="Выносной чертёж фигуры"
+        data-testid="projection"
+        onPointerDown={(event) => {
+          if (!box) return;
+          (event.target as Element).setPointerCapture?.(event.pointerId);
+          drag.current = { x: event.clientX, y: event.clientY, view: box, moved: false };
+        }}
+        onPointerMove={handleMove}
+        onPointerUp={handleUp}
+        onPointerLeave={() => {
+          drag.current = null;
+          setPreview(null);
+        }}
+        onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
+      >
+        {/* Обращённые к нам грани дают тело: без заливки чертёж читался бы как каркас. */}
+        <g>
+          {projection.faces.map((face, index) =>
+            face.front ? (
+              <polygon
+                key={face.ids.join()}
+                className={index === projection.baseFace ? 'proj-face proj-face--base' : 'proj-face'}
+                data-testid="projection-face"
+                points={face.at.map((p) => toSvg(p).join(',')).join(' ')}
+                fill={cssColor(PALETTE.face)}
+              />
+            ) : null,
+          )}
+        </g>
+
+        <g>
+          {projection.edges.map((edge) => (
+            <line
+              key={edge.id}
+              className={
+                edge.kind === 'drawn' ? 'proj-drawn' : edge.hidden ? 'proj-hidden' : 'proj-edge'
+              }
+              data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}
+              x1={toSvg(edge.a)[0]}
+              y1={toSvg(edge.a)[1]}
+              x2={toSvg(edge.b)[0]}
+              y2={toSvg(edge.b)[1]}
+              stroke={cssColor(edge.kind === 'drawn' ? PALETTE.drawn : PALETTE.edge)}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </g>
+
+        <g>
+          {corners.map((corner) => {
+            const [u, v] = corner.arms;
+            const spot = toSvg(corner.at);
+            if (corner.right) {
+              const one = toSvg([corner.at[0] + u[0] * mark, corner.at[1] + u[1] * mark]);
+              const two = toSvg([
+                corner.at[0] + (u[0] + v[0]) * mark,
+                corner.at[1] + (u[1] + v[1]) * mark,
+              ]);
+              const three = toSvg([corner.at[0] + v[0] * mark, corner.at[1] + v[1] * mark]);
+              return (
+                <polyline
+                  key={corner.id}
+                  className="proj-right-angle"
+                  data-testid="projection-right-angle"
+                  points={[one, two, three].map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  stroke={cssColor(PALETTE.edge)}
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            }
+            const away = norm2([u[0] + v[0], u[1] + v[1]]);
+            return (
+              <text
+                key={corner.id}
+                className="proj-angle"
+                data-testid="projection-angle"
+                x={spot[0] + away[0] * mark * 2.2}
+                y={spot[1] - away[1] * mark * 2.2}
+                fontSize={font * 0.66}
+                strokeWidth={halo}
+                textAnchor="middle"
+                dominantBaseline="middle"
+              >
+                {corner.text}
+              </text>
+            );
+          })}
+        </g>
+
+        {props.showLengths && labels ? (
+          <g>
+            {projection.edges.map((edge) => {
+              // Подписываем только то, что чертёж не сократил: у наклонной линии
+              // настоящая длина здесь была бы враньём.
+              if (!labels.undistorted(edge.aId, edge.bId)) return null;
+              const text = props.lengthOf(edge.aId, edge.bId);
+              if (!text) return null;
+              const middle = toSvg([(edge.a[0] + edge.b[0]) / 2, (edge.a[1] + edge.b[1]) / 2]);
+              return (
+                <text
+                  key={`len-${edge.id}`}
+                  className="proj-length"
+                  data-testid="projection-length"
+                  x={middle[0]}
+                  y={middle[1]}
+                  fontSize={font * 0.72}
+                  strokeWidth={halo}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {text}
+                </text>
+              );
+            })}
+          </g>
+        ) : null}
+
+        <g>
+          {props.overlay.map((shape) =>
+            shape.kind === 'polygon' ? (
+              <polygon
+                key={shape.id}
+                className="proj-cue"
+                points={shape.at.map((p) => toSvg(p).join(',')).join(' ')}
+                fill={shape.color}
+                stroke={shape.color}
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : shape.kind === 'segment' ? (
+              <line
+                key={shape.id}
+                className={shape.dashed ? 'proj-cue-line proj-cue-line--dashed' : 'proj-cue-line'}
+                x1={toSvg(shape.at[0])[0]}
+                y1={toSvg(shape.at[0])[1]}
+                x2={toSvg(shape.at[1])[0]}
+                y2={toSvg(shape.at[1])[1]}
+                stroke={shape.color}
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : (
+              <circle
+                key={shape.id}
+                cx={toSvg(shape.at[0])[0]}
+                cy={toSvg(shape.at[0])[1]}
+                r={font * 0.24}
+                fill={shape.color}
+              />
+            ),
+          )}
+        </g>
+
+        <g>
+          {marks.map((mark) => {
+            const spot = toSvg(mark.at);
+            const colour = cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux);
+            return (
+              <g key={mark.id}>
+                {/* Лежит в плоскости чертежа — кружок закрашен; спроецирована — обведён. */}
+                <circle
+                  cx={spot[0]}
+                  cy={spot[1]}
+                  r={font * (mark.role === 'vertex' ? 0.26 : 0.3)}
+                  fill={mark.inPlane ? colour : cssColor(PALETTE.background)}
+                  stroke={colour}
+                  strokeWidth={halo * 0.6}
+                  data-testid={mark.inPlane ? 'projection-point' : 'projection-shadow'}
+                />
+                {props.showLabels ? (
+                  <text
+                    className="proj-name"
+                    data-testid="projection-name"
+                    x={spot[0] + font * 0.34}
+                    y={spot[1] - font * 0.34}
+                    fontSize={font}
+                    strokeWidth={halo}
+                    fill={colour}
+                  >
+                    {mark.name}
+                  </text>
+                ) : null}
+                {props.showHeights && mark.height !== null ? (
+                  <text
+                    className="proj-height"
+                    data-testid="projection-height"
+                    x={spot[0] + font * 0.34}
+                    y={spot[1] + font * 0.95}
+                    fontSize={font * 0.66}
+                    strokeWidth={halo}
+                  >
+                    {mark.height}
+                  </text>
+                ) : null}
+              </g>
+            );
+          })}
+        </g>
+
+        {preview ? (
+          <g className="proj-preview" data-testid="projection-preview">
+            <circle
+              cx={toSvg(preview.at)[0]}
+              cy={toSvg(preview.at)[1]}
+              r={font * 0.4}
+              fill="none"
+              stroke={cssColor(PALETTE.hover)}
+              vectorEffect="non-scaling-stroke"
+            />
+            <text
+              x={toSvg(preview.at)[0] + font * 0.5}
+              y={toSvg(preview.at)[1] + font}
+              fontSize={font * 0.8}
+              strokeWidth={halo}
+              fill={cssColor(PALETTE.hover)}
+            >
+              {preview.label}
+            </text>
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+}

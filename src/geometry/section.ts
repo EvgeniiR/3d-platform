@@ -34,6 +34,15 @@ export function planeFromPoints(a: V3, b: V3, c: V3): Plane | null {
   return { point: a, normal };
 }
 
+/**
+ * Основание перпендикуляра, опущенного из точки на плоскость, — её проекция.
+ * null, если частное не выражается через наши радикалы.
+ */
+export function footOnPlane(point: V3, plane: Plane): V3 | null {
+  const t = radDiv(vDot(plane.normal, vSub(point, plane.point)), vDot(plane.normal, plane.normal));
+  return t === null ? null : vSub(point, vScale(plane.normal, t));
+}
+
 function pointKey(p: V3): string {
   return `${radToPlain(p.x)}|${radToPlain(p.y)}|${radToPlain(p.z)}`;
 }
