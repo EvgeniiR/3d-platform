@@ -213,41 +213,23 @@ describe('складывание', () => {
     }
   });
 
-  it('при t = 1 развёртка лежит горизонтально', () => {
-    // Сетка сцены лежит в плоскости x–y, и развёртке место там же. Плоскость корневой
-    // грани для этого не годится: у куба корень выбирается по компактности и оказывается
-    // боковым — знакомый крест встал бы стеной.
+  it('при t = 1 развёртка лежит в плоскости корневой грани', () => {
+    // Фигура раскрывается на своём основании и никуда не переезжает: доворачивать её
+    // к мировой горизонтали пробовали — движение вышло менее понятным, чем без него.
     for (const id of CASES) {
       const unfolding = unfoldFigure(templateFaces(id));
+      const root = unfolding.faces.findIndex((face) => face.parent === null);
       const placements = foldTransforms(unfolding, 1);
-      const heights: number[] = [];
-      for (const [index, face] of unfolding.faces.entries()) {
-        for (const at of face.flat) heights.push(placeAt(placements[index], at)[2]);
-      }
-      const lowest = Math.min(...heights);
-      for (const height of heights) expect(height - lowest, id).toBeLessThan(1e-9);
-    }
-  });
+      const normal = placements[root].ez;
+      const origin = placeAt(placements[root], unfolding.faces[root].flat[0]);
 
-  it('при t = 1 развёртка остаётся на месте фигуры', () => {
-    // Из-за этого свойства камеру и не нужно никуда вести: раскрытая фигура не уезжает.
-    const middle = (unfolding: ReturnType<typeof unfoldFigure>, t: number): Vec => {
-      const placements = foldTransforms(unfolding, t);
-      let sum: Vec = [0, 0, 0];
-      let count = 0;
       for (const [index, face] of unfolding.faces.entries()) {
         for (const at of face.flat) {
-          const p = placeAt(placements[index], at);
-          sum = [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]];
-          count += 1;
+          const leg = placeAt(placements[index], at).map((v, axis) => v - origin[axis]);
+          const off = leg[0] * normal[0] + leg[1] * normal[1] + leg[2] * normal[2];
+          expect(Math.abs(off), `${id}, грань ${index}`).toBeLessThan(1e-9);
         }
       }
-      return [sum[0] / count, sum[1] / count, sum[2] / count];
-    };
-
-    for (const id of CASES) {
-      const unfolding = unfoldFigure(templateFaces(id));
-      expect(distance(middle(unfolding, 1), middle(unfolding, 0)), id).toBeLessThan(1e-9);
     }
   });
 
