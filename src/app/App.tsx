@@ -3,13 +3,23 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
 import { tryParseExact } from '../math/parse';
-import { vApprox, vLen, vSub } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
+import { footOnPlane } from '../geometry/section';
 import { unfoldFigure } from '../geometry/unfold';
+import {
+  baseExists,
+  defaultBase,
+  project,
+  spaceToFlat,
+  type ProjectionBase,
+} from '../geometry/project';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
+import { projectionLabels, projectionPlaneOf } from '../model/projection';
 import {
   definitionRefs,
   describeDefinition,
@@ -19,12 +29,14 @@ import {
   resolveScene,
 } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
+import { cssColor, PALETTE } from '../scene/palette';
 import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
 import { ConfirmModal, HelpModal, LibraryModal } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
+import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
 import { ScenePanel } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
 import { Button, Segmented, Switch, TextInput } from '../ui/atoms';
@@ -49,6 +61,13 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
       return parsed.ok && !radIsSimpleRational(parsed.value);
     })
     .map((axis) => def[axis]);
+}
+
+/** База выносного чертежа в строке для списка выбора и обратно. */
+function parseBaseKey(value: string): ProjectionBase | null {
+  if (value.startsWith('v:')) return { kind: 'vertex', id: value.slice(2) };
+  if (value.startsWith('f:')) return { kind: 'face', ids: value.slice(2).split(',') };
+  return null;
 }
 
 /**
@@ -207,6 +226,48 @@ export function App(): ReactNode {
     [resolved],
   );
 
+  /**
+   * Выносной чертёж. База переживает правку фигуры, пока в ней есть то, относительно
+   * чего чертёж построен; исчезла — берём первую грань, чтобы панель не опустела.
+   */
+  const projectionBase = useMemo<ProjectionBase | null>(() => {
+    const chosen = state.projectionBase;
+    if (chosen && baseExists(figure, chosen)) return chosen;
+    return defaultBase(figure);
+  }, [figure, state.projectionBase]);
+
+  const projection = useMemo(
+    () => project(figure, projectionBase ?? { kind: 'face', ids: [] }),
+    [figure, projectionBase],
+  );
+
+  // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
+  // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
+  const projectionText = useMemo(
+    () => (projectionBase ? projectionLabels(geometry, projectionBase) : null),
+    [geometry, projectionBase],
+  );
+
+  const baseOptions = useMemo(() => {
+    const nameOf = (id: string) => resolved.byId.get(id)?.name ?? '?';
+    return [
+      ...figure.faces.map((face) => ({
+        value: `f:${face.ids.join(',')}`,
+        label: face.ids.map(nameOf).join(''),
+        group: 'Грани',
+      })),
+      ...figure.points
+        .filter((point) => point.role === 'vertex')
+        .map((point) => ({ value: `v:${point.id}`, label: point.name, group: 'Вершины' })),
+    ];
+  }, [figure, resolved]);
+
+  const baseKey = projectionBase
+    ? projectionBase.kind === 'vertex'
+      ? `v:${projectionBase.id}`
+      : `f:${projectionBase.ids.join(',')}`
+    : '';
+
   // Что можно двигать мышью: карта готовых ограничений для сцены.
   const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {
     const map = new Map<string, DragConstraint>();
@@ -339,6 +400,65 @@ export function App(): ReactNode {
     if (state.activeStep === null) return solution.cues;
     return solution.steps[state.activeStep]?.cues ?? solution.cues;
   }, [solution, state.activeStep, state.revealed]);
+
+  /** Решение видно и на чертеже: сечение, векторы и отмеченные точки падают на него. */
+  const projectionOverlay = useMemo<ProjectionOverlay[]>(() => {
+    const flat = (points: readonly V3[]) => points.map((at) => spaceToFlat(projection, vApprox(at)));
+    const shapes: ProjectionOverlay[] = [];
+
+    for (const [index, cue] of cues.entries()) {
+      const id = `cue-${index}`;
+      const color = cssColor(PALETTE.cue[cue.color]);
+      if (cue.kind === 'point') {
+        shapes.push({ id, kind: 'point', at: flat([cue.at]), color });
+      } else if (cue.kind === 'vector') {
+        shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color });
+      } else if (cue.kind === 'segment') {
+        shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color, dashed: cue.dashed });
+      } else if (cue.kind === 'polygon') {
+        shapes.push({ id, kind: 'polygon', at: flat(cue.points), color });
+      }
+    }
+    return shapes;
+  }, [cues, projection]);
+
+  /**
+   * Лучи проецирования показываются в сцене, а не на чертеже: при ортогональной
+   * проекции луч идёт вдоль взгляда и на плоском чертеже сходится в точку. Зато
+   * в сцене видно главное — где стоит плоскость чертежа и куда падает фигура.
+   */
+  const projectionCues = useMemo<Cue[]>(() => {
+    const shown = state.centerView === 'projection' || (state.centerView === 'both' && state.flatView === 'projection');
+    const plane = shown && projectionBase ? projectionPlaneOf(geometry, projectionBase) : null;
+    if (!plane) return [];
+
+    const outline =
+      projection.baseFace === null ? undefined : geometry.faces[projection.baseFace]?.positions;
+    const marks: Cue[] = [{ kind: 'plane', plane, outline, color: 'aux' }];
+
+    for (const point of geometry.points) {
+      if (radIsZero(vDot(plane.normal, vSub(point.position, plane.point)))) continue;
+      const foot = footOnPlane(point.position, plane);
+      if (!foot) continue;
+      marks.push({ kind: 'segment', from: point.position, to: foot, color: 'aux', dashed: true });
+      marks.push({ kind: 'point', at: foot, color: 'aux' });
+    }
+    return marks;
+  }, [geometry, projection, projectionBase, state.centerView, state.flatView]);
+
+  /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
+  const sceneCues = useMemo<readonly Cue[]>(
+    () => (projectionCues.length > 0 ? [...cues, ...projectionCues] : cues),
+    [cues, projectionCues],
+  );
+
+  /** Место рядом с фигурой одно: какой из плоских чертежей его занимает. */
+  const flatPanel: 'net' | 'projection' | null =
+    state.centerView === 'figure'
+      ? null
+      : state.centerView === 'both'
+        ? state.flatView
+        : state.centerView;
 
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flat();
@@ -563,17 +683,22 @@ export function App(): ReactNode {
               options={[
                 { value: 'figure', label: 'Фигура', title: 'Только объёмный чертёж' },
                 { value: 'net', label: 'Развёртка', title: 'Только плоская развёртка' },
-                { value: 'both', label: 'Рядом', title: 'Фигура и развёртка одновременно' },
+                {
+                  value: 'projection',
+                  label: 'Проекция',
+                  title: 'Выносной чертёж: вид на выбранную грань или из выбранной вершины',
+                },
+                { value: 'both', label: 'Рядом', title: 'Фигура и плоский чертёж одновременно' },
               ]}
             />
           </div>
 
           <div className={`center-views center-views--${state.centerView}`}>
-            {state.centerView === 'net' ? null : (
+            {state.centerView === 'net' || state.centerView === 'projection' ? null : (
               <ScenePanel
                 figure={figure}
                 unfolding={unfolding}
-                cues={cues}
+                cues={sceneCues}
                 selection={selection}
                 flags={state.flags}
                 refitToken={state.refitToken}
@@ -601,7 +726,7 @@ export function App(): ReactNode {
               />
             )}
 
-            {state.centerView === 'figure' ? null : (
+            {flatPanel === 'net' ? (
               <NetPanel
                 unfolding={unfolding}
                 figure={figure}
@@ -619,7 +744,35 @@ export function App(): ReactNode {
                 }}
                 onLengthsChange={(value) => dispatch({ type: 'set-net-lengths', value })}
               />
-            )}
+            ) : null}
+
+            {flatPanel === 'projection' ? (
+              <ProjectionPanel
+                projection={projection}
+                baseKey={baseKey}
+                baseOptions={baseOptions}
+                onBaseChange={(value) =>
+                  dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
+                }
+                labels={projectionText}
+                overlay={projectionOverlay}
+                mode={state.mode}
+                showLabels={state.flags.labels}
+                showLengths={state.projectionLengths}
+                showHeights={state.projectionHeights}
+                lengthOf={lengthOf}
+                onLengthsChange={(value) => dispatch({ type: 'set-projection-lengths', value })}
+                onHeightsChange={(value) => dispatch({ type: 'set-projection-heights', value })}
+                onPickFace={(ids, at) => {
+                  const corners = cornersOf(ids);
+                  if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
+                }}
+                onPreviewFace={(ids, at) => {
+                  const corners = cornersOf(ids);
+                  return corners ? previewFace(ids, { corners, at: [...at] }) : null;
+                }}
+              />
+            ) : null}
           </div>
         </section>
 

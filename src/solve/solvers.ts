@@ -6,7 +6,7 @@
  * подсвечиваются в 3D-сцене на соответствующем шаге.
  */
 
-import { crossSection, planeFromPoints, type Plane } from '../geometry/section';
+import { crossSection, footOnPlane, planeFromPoints, type Plane } from '../geometry/section';
 import { type Rad, radAbs, radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
 import {
   planeEquationTex,
@@ -128,15 +128,6 @@ function normalOfPlane(
     };
   }
   return { normal: vector, lines, note: null };
-}
-
-/** Проекция точки на плоскость (для чертежа перпендикуляра). */
-function footOnPlane(point: V3, plane: Plane): V3 | null {
-  const numerator = vDot(plane.normal, vSub(point, plane.point));
-  const denominator = vDot(plane.normal, plane.normal);
-  const t = radDiv(numerator, denominator);
-  if (t === null) return null;
-  return vSub(point, vScale(plane.normal, t));
 }
 
 /** Проекция точки на прямую, заданную точкой и направлением. */

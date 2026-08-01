@@ -1,5 +1,6 @@
 /** Состояние площадки и все действия над ним. */
 
+import type { ProjectionBase } from '../geometry/project';
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
 import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
@@ -36,8 +37,11 @@ import { loadLibraryTask, type LibraryTask } from '../tasks/library';
  */
 export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
 
-/** Что показано в центральной колонке: фигура, её развёртка или обе сразу. */
-export type CenterView = 'figure' | 'net' | 'both';
+/** Что показано в центральной колонке: фигура, плоский чертёж или оба сразу. */
+export type CenterView = 'figure' | 'net' | 'projection' | 'both';
+
+/** Плоских чертежа два, а места рядом с фигурой одно — этот и показывается. */
+export type FlatView = 'net' | 'projection';
 
 /** Снимок для отмены: сцена вместе со слотами, потому что удаление точки чистит слоты. */
 export interface Snapshot {
@@ -85,8 +89,16 @@ export interface AppState {
   dragAxis: DragAxis;
   flags: ViewportFlags;
   centerView: CenterView;
+  /** Какой из двух плоских чертежей показывать рядом с фигурой. */
+  flatView: FlatView;
   /** Подписывать ли на развёртке длины рёбер — по ним считают площадь поверхности. */
   netLengths: boolean;
+  /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
+  projectionBase: ProjectionBase | null;
+  /** Подписывать ли на выносном чертеже длины неискажённых линий. */
+  projectionLengths: boolean;
+  /** Подписывать ли расстояния от точек до плоскости чертежа. */
+  projectionHeights: boolean;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
   message: string | null;
@@ -137,6 +149,9 @@ export type Action =
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-center-view'; view: CenterView }
   | { type: 'set-net-lengths'; value: boolean }
+  | { type: 'set-projection-base'; base: ProjectionBase | null }
+  | { type: 'set-projection-lengths'; value: boolean }
+  | { type: 'set-projection-heights'; value: boolean }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-saved'; saved: SavedState }
@@ -187,7 +202,11 @@ export function createInitialState(): AppState {
     dragAxis: 'plane',
     flags: { labels: true, axes: true, grid: true, faces: true, coords: false },
     centerView: 'figure',
+    flatView: 'net',
     netLengths: true,
+    projectionBase: null,
+    projectionLengths: true,
+    projectionHeights: true,
     refitToken: 0,
     message: null,
     figureEdited: false,
@@ -641,10 +660,25 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
 
     case 'set-center-view':
-      return { ...state, centerView: action.view };
+      // «Рядом» показывает тот чертёж, который выбрали последним: место одно,
+      // и подразумевается тот, с которым только что работали.
+      return {
+        ...state,
+        centerView: action.view,
+        flatView: action.view === 'net' || action.view === 'projection' ? action.view : state.flatView,
+      };
 
     case 'set-net-lengths':
       return { ...state, netLengths: action.value };
+
+    case 'set-projection-base':
+      return { ...state, projectionBase: action.base };
+
+    case 'set-projection-lengths':
+      return { ...state, projectionLengths: action.value };
+
+    case 'set-projection-heights':
+      return { ...state, projectionHeights: action.value };
 
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);

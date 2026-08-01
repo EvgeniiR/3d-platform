@@ -16,20 +16,14 @@
  * Модуль намеренно не знает ни про three.js, ни про React — только числа.
  */
 
-export type Vec = readonly [number, number, number];
-export type Pt2 = readonly [number, number];
+import { add, cross, dot, EPS, scale, sub, unit, type Frame, type Pt2, type Vec } from './vec';
+
+export type { Frame, Pt2, Vec };
 
 /** Грань как её видит развёртка: вершины по кругу и их координаты. */
 export interface UnfoldInput {
   ids: string[];
   corners: Vec[];
-}
-
-/** Начало и два орта — ими точка плоскости переводится в пространство и обратно. */
-export interface Frame {
-  origin: Vec;
-  ex: Vec;
-  ey: Vec;
 }
 
 export interface UnfoldFace {
@@ -49,35 +43,6 @@ export interface Unfolding {
   /** Пары наложившихся друг на друга граней. */
   overlaps: [number, number][];
   warning: string | null;
-}
-
-const EPS = 1e-9;
-
-// ───────────────────────────── векторы ─────────────────────────────
-
-function sub(a: Vec, b: Vec): Vec {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-function add(a: Vec, b: Vec): Vec {
-  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-}
-
-function scale(a: Vec, k: number): Vec {
-  return [a[0] * k, a[1] * k, a[2] * k];
-}
-
-function dot(a: Vec, b: Vec): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function cross(a: Vec, b: Vec): Vec {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-
-function unit(a: Vec): Vec | null {
-  const length = Math.sqrt(dot(a, a));
-  return length < EPS ? null : [a[0] / length, a[1] / length, a[2] / length];
 }
 
 /**
