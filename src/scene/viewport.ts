@@ -13,6 +13,13 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
+import {
+  foldTransforms,
+  placeAt,
+  type SurfaceMark,
+  type SurfaceSegment,
+  type Unfolding,
+} from '../geometry/unfold';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
@@ -82,6 +89,44 @@ export interface ViewportCallbacks {
 
 export type PickKind = 'point' | 'segment' | 'face';
 
+/** Что рисуется при складывании: точки и отрезки поверхности в координатах развёртки. */
+export interface FoldSurface {
+  marks: readonly SurfaceMark[];
+  segments: readonly SurfaceSegment[];
+}
+
+export interface FoldState {
+  unfolding: Unfolding;
+  surface: FoldSurface;
+  /** Степень раскрытия: 0 — фигура, 1 — плоская развёртка. */
+  t: number;
+}
+
+/** Отрезок общего буфера, принадлежащий одной грани. */
+interface FoldSpan {
+  face: number;
+  start: number;
+  count: number;
+}
+
+interface FoldBuffers {
+  unfolding: Unfolding;
+  surface: FoldSurface;
+  /** Куда и насколько разрастается фигура в раскрытом виде — за этим ведём камеру. */
+  centre: THREE.Vector3;
+  radius: number;
+  startDistance: number;
+  startTarget: THREE.Vector3;
+  spans: FoldSpan[];
+  positions: Float32Array;
+  edgePairs: { face: number; a: number; b: number }[];
+  edgePositions: Float32Array;
+  drawnPositions: Float32Array;
+  mesh: THREE.Mesh;
+  edges: THREE.LineSegments;
+  drawn: THREE.LineSegments;
+}
+
 export interface ViewportFlags {
   labels: boolean;
   axes: boolean;
@@ -131,6 +176,7 @@ export class Viewport {
   private readonly markersGroup = new THREE.Group();
   private readonly previewGroup = new THREE.Group();
   private readonly pickGroup = new THREE.Group();
+  private readonly foldGroup = new THREE.Group();
 
   private readonly lineMaterials = new Set<LineMaterial>();
 
@@ -174,6 +220,9 @@ export class Viewport {
   private readonly pointLabels = new Map<string, CSS2DObject>();
   /** Размер сцены на момент последней подгонки камеры. */
   private fittedRadius = 0;
+  /** Буферы складывания: живут, пока фигура и её развёртка не сменились. */
+  private fold: FoldBuffers | null = null;
+  private foldLabels: CSS2DObject[] = [];
 
   private frameHandle = 0;
   private readonly resizeObserver: ResizeObserver;
@@ -217,6 +266,7 @@ export class Viewport {
       this.markersGroup,
       this.previewGroup,
       this.pickGroup,
+      this.foldGroup,
     );
 
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
@@ -576,6 +626,226 @@ export class Viewport {
     this.pointLabels.set(id, object);
     this.labelsGroup.add(object);
     return object;
+  }
+
+  /**
+   * Показать фигуру в промежуточном состоянии между собой и своей развёрткой.
+   * `null` — вернуться к обычному виду.
+   *
+   * Путь намеренно отдельный и тощий. Обычная сборка фигуры на каждый вызов создаёт
+   * заново меш и материал на грань, невидимый пикер на грань, по два толстых отрезка
+   * на ребро и сферу на точку — шестьдесят раз в секунду этого не выдержит ни один
+   * школьный ноутбук. Складыванию столько и не нужно: две геометрии на всю фигуру,
+   * координаты которых переписываются на месте, и подписи, которые только двигаются.
+   */
+  setFold(state: FoldState | null): void {
+    if (!state || state.t <= 0) {
+      // Кадр возвращается ровно туда, где его оставили: множитель отвода — единица.
+      if (this.fold) {
+        this.followFold(0);
+        this.clearFold();
+      }
+      return;
+    }
+
+    if (this.fold?.unfolding !== state.unfolding || this.fold?.surface !== state.surface) {
+      this.buildFold(state);
+    }
+    this.updateFold(state.t);
+    this.followFold(state.t);
+
+    // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
+    // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
+    for (const group of [this.facesGroup, this.edgesGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+      group.visible = false;
+    }
+    this.pickGroup.visible = false;
+  }
+
+  private clearFold(): void {
+    this.clear(this.foldGroup);
+    for (const label of this.foldLabels) this.foldGroup.remove(label);
+    this.foldLabels = [];
+    this.fold = null;
+    this.foldGroup.visible = false;
+
+    this.facesGroup.visible = this.flags.faces;
+    this.labelsGroup.visible = this.flags.labels;
+    for (const group of [this.edgesGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+      group.visible = true;
+    }
+    this.pickGroup.visible = true;
+  }
+
+  /** Геометрия под складывание: буферы выделяются один раз на фигуру. */
+  private buildFold(state: FoldState): void {
+    this.clearFold();
+    const { unfolding, surface } = state;
+
+    // Грани веером: у каждой n вершин дают n − 2 треугольника, и все они лежат подряд,
+    // поэтому одну грань можно двигать, зная только её отрезок в общем буфере.
+    const spans: FoldSpan[] = [];
+    let vertices = 0;
+    const indices: number[] = [];
+    for (const [index, face] of unfolding.faces.entries()) {
+      const count = face.flat.length;
+      spans.push({ face: index, start: vertices, count });
+      for (let i = 1; i + 1 < count; i += 1) {
+        indices.push(vertices, vertices + i, vertices + i + 1);
+      }
+      vertices += count;
+    }
+
+    const positions = new Float32Array(vertices * 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        color: PALETTE.face,
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+        metalness: 0,
+      }),
+    );
+    mesh.frustumCulled = false;
+
+    // Рёбра каждой грани — своими парами. Общее ребро двух граней рисуется дважды,
+    // но они совпадают при любом раскрытии, так что видно одну линию.
+    const edgePairs: { face: number; a: number; b: number }[] = [];
+    for (const [index, face] of unfolding.faces.entries()) {
+      for (let i = 0; i < face.flat.length; i += 1) {
+        edgePairs.push({ face: index, a: i, b: (i + 1) % face.flat.length });
+      }
+    }
+    const edgePositions = new Float32Array(edgePairs.length * 6);
+    const edgeGeometry = new THREE.BufferGeometry();
+    edgeGeometry.setAttribute('position', new THREE.BufferAttribute(edgePositions, 3));
+    const edges = new THREE.LineSegments(
+      edgeGeometry,
+      new THREE.LineBasicMaterial({ color: PALETTE.edge }),
+    );
+    edges.frustumCulled = false;
+
+    const drawnPositions = new Float32Array(surface.segments.length * 6);
+    const drawnGeometry = new THREE.BufferGeometry();
+    drawnGeometry.setAttribute('position', new THREE.BufferAttribute(drawnPositions, 3));
+    const drawn = new THREE.LineSegments(
+      drawnGeometry,
+      new THREE.LineBasicMaterial({ color: PALETTE.drawn }),
+    );
+    drawn.frustumCulled = false;
+
+    this.foldGroup.add(mesh, edges, drawn);
+
+    // Подпись на каждую пару «грань + точка»: при раскрытии вершина A видна трижды,
+    // при складывании три буквы съезжаются в одну — этим движение и объясняет,
+    // какая грань куда уходит.
+    for (const mark of surface.marks) {
+      const element = document.createElement('div');
+      element.className = `scene-label scene-label--${mark.role}`;
+      const name = document.createElement('span');
+      name.className = 'scene-label__name';
+      name.textContent = mark.name;
+      element.append(name);
+      const label = new CSS2DObject(element);
+      label.center.set(0.5, 0.5);
+      this.foldGroup.add(label);
+      this.foldLabels.push(label);
+    }
+
+    // Раскрытая фигура заметно больше сложенной — если камеру не отвести, развёртка
+    // уедет из кадра. Считаем её размах один раз, по полному раскрытию.
+    const box = new THREE.Box3();
+    const placements = foldTransforms(unfolding, 1);
+    for (const [index, face] of unfolding.faces.entries()) {
+      for (const at of face.flat) box.expandByPoint(new THREE.Vector3(...placeAt(placements[index], at)));
+    }
+    const centre = box.getCenter(new THREE.Vector3());
+    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+
+    this.fold = {
+      unfolding,
+      surface,
+      centre,
+      radius,
+      startDistance: this.camera.position.distanceTo(this.controls.target),
+      startTarget: this.controls.target.clone(),
+      spans,
+      positions,
+      edgePairs,
+      edgePositions,
+      drawnPositions,
+      mesh,
+      edges,
+      drawn,
+    };
+    this.foldGroup.visible = true;
+  }
+
+  /**
+   * Камера отходит и ведёт цель вместе с раскрытием — пропорционально, от того места,
+   * где её оставил учитель. Поэтому поворот и приближение, выставленные руками, никуда
+   * не деваются: при складывании обратно множитель возвращается к единице, и кадр
+   * оказывается ровно тем же.
+   */
+  private followFold(t: number): void {
+    const fold = this.fold;
+    if (!fold) return;
+    const grown = 1 + t * (fold.radius / Math.max(this.sceneRadius, 1) - 1);
+    const target = fold.startTarget.clone().lerp(fold.centre, t);
+    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).addScaledVector(direction, fold.startDistance * Math.max(grown, 1));
+    this.camera.far = Math.max(this.camera.far, fold.startDistance * grown * 4);
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  /** Пересчёт координат под новую степень раскрытия — без единого выделения памяти. */
+  private updateFold(t: number): void {
+    const fold = this.fold;
+    if (!fold) return;
+    const placements = foldTransforms(fold.unfolding, t);
+
+    for (const span of fold.spans) {
+      const face = fold.unfolding.faces[span.face];
+      for (let i = 0; i < span.count; i += 1) {
+        const [x, y, z] = placeAt(placements[span.face], face.flat[i]);
+        const at = (span.start + i) * 3;
+        fold.positions[at] = x;
+        fold.positions[at + 1] = y;
+        fold.positions[at + 2] = z;
+      }
+    }
+    fold.mesh.geometry.attributes.position.needsUpdate = true;
+    fold.mesh.geometry.computeVertexNormals();
+
+    for (const [index, pair] of fold.edgePairs.entries()) {
+      const face = fold.unfolding.faces[pair.face];
+      const from = placeAt(placements[pair.face], face.flat[pair.a]);
+      const to = placeAt(placements[pair.face], face.flat[pair.b]);
+      fold.edgePositions.set(from, index * 6);
+      fold.edgePositions.set(to, index * 6 + 3);
+    }
+    fold.edges.geometry.attributes.position.needsUpdate = true;
+
+    for (const [index, segment] of fold.surface.segments.entries()) {
+      fold.drawnPositions.set(placeAt(placements[segment.face], segment.a), index * 6);
+      fold.drawnPositions.set(placeAt(placements[segment.face], segment.b), index * 6 + 3);
+    }
+    fold.drawn.geometry.attributes.position.needsUpdate = true;
+
+    for (const [index, mark] of fold.surface.marks.entries()) {
+      const label = this.foldLabels[index];
+      if (!label) continue;
+      const [x, y, z] = placeAt(placements[mark.face], mark.at);
+      label.position.set(x, y, z);
+      label.visible = this.flags.labels;
+    }
   }
 
   private rebuildMarkers(): void {
@@ -1133,6 +1403,10 @@ export class Viewport {
     | { kind: 'segment'; pointIds: string[]; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | null {
+    // Пока фигура раскрыта, на экране её преобразованная копия, а пикеры остались
+    // от сложенной. Щёлкать по ним нельзя: попадёшь не туда, куда целился.
+    if (this.fold) return null;
+
     this.aim(event);
     const hits = this.raycaster.intersectObjects(this.pickGroup.children, false).filter((h) => kinds.includes(h.object.userData.kind as PickKind));
     if (hits.length === 0) return null;

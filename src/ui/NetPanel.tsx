@@ -16,8 +16,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   faceAt,
   flatToSpace,
-  placesOf,
   spaceToFlat,
+  surfaceMarks,
+  surfaceSegments,
   type Pt2,
   type Unfolding,
   type Vec,
@@ -126,36 +127,27 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return [...map.values()];
   }, [unfolding]);
 
-  /** Точки модели: каждая показывается на всех гранях, которым принадлежит. */
-  const marks = useMemo(() => {
-    const result: { id: string; name: string; role: 'vertex' | 'aux'; at: Pt2 }[] = [];
-    for (const point of figure.points) {
-      for (const place of placesOf(unfolding, point.xyz as Vec)) {
-        result.push({ id: point.id, name: point.name, role: point.role, at: place.flat });
-      }
-    }
-    return result;
-  }, [figure.points, unfolding]);
+  /** Точки модели и отрезки на поверхности — то же самое считает и складывание в сцене. */
+  const marks = useMemo(
+    () =>
+      surfaceMarks(
+        unfolding,
+        figure.points.map((point) => ({
+          id: point.id,
+          name: point.name,
+          role: point.role,
+          at: point.xyz as Vec,
+        })),
+      ),
+    [figure.points, unfolding],
+  );
 
-  /**
-   * Построенные отрезки — но только те их части, что лежат на поверхности.
-   * Диагональ внутри куба на развёртке не появляется вовсе, и это правильно;
-   * а стороны сечения появляются целиком, потому что каждая лежит в своей грани.
-   */
   const drawn = useMemo(() => {
-    const result: { id: string; a: Pt2; b: Pt2 }[] = [];
-    for (const segment of figure.segments) {
-      if (segment.kind !== 'drawn') continue;
-      const from = positions.get(segment.aId);
-      const to = positions.get(segment.bId);
-      if (!from || !to) continue;
-      for (const [index, face] of unfolding.faces.entries()) {
-        const a = placesOf(unfolding, from).find((place) => place.face === index);
-        const b = placesOf(unfolding, to).find((place) => place.face === index);
-        if (a && b) result.push({ id: `${segment.id}-${face.ids.join()}`, a: a.flat, b: b.flat });
-      }
-    }
-    return result;
+    const segments = figure.segments
+      .filter((segment) => segment.kind === 'drawn')
+      .map((segment) => ({ id: segment.id, a: positions.get(segment.aId), b: positions.get(segment.bId) }))
+      .filter((segment): segment is { id: string; a: Vec; b: Vec } => Boolean(segment.a && segment.b));
+    return surfaceSegments(unfolding, segments);
   }, [figure.segments, positions, unfolding]);
 
   const at = (event: { clientX: number; clientY: number }): Pt2 | null => {

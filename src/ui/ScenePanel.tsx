@@ -1,6 +1,7 @@
 /** Центральная колонка: 3D-сцена с панелью управления видом и режимом работы. */
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
 import {
   Viewport,
   type DragAxis,
@@ -19,6 +20,8 @@ import { Button, Segmented, Switch, TextInput } from './atoms';
 
 export interface ScenePanelProps {
   figure: RenderFigure;
+  /** Развёртка этой же фигуры — по ней считается складывание. */
+  unfolding: Unfolding;
   cues: readonly Cue[];
   selection: readonly string[];
   flags: ViewportFlags;
@@ -132,6 +135,66 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setDragAxis(props.dragAxis);
   }, [props.dragAxis]);
 
+  /**
+   * Степень раскрытия живёт здесь, а не в общем состоянии: это вид, а не работа,
+   * и гонять шестьдесят кадров в секунду через редьюсер незачем.
+   */
+  const [foldT, setFoldT] = useState(0);
+  const foldPlay = useRef(0);
+
+  /** Что рисовать при складывании — то же самое, что показывает и плоская развёртка. */
+  const foldSurface = useMemo(
+    () => ({
+      marks: surfaceMarks(
+        props.unfolding,
+        props.figure.points.map((point) => ({
+          id: point.id,
+          name: point.name,
+          role: point.role,
+          at: point.xyz as Vec,
+        })),
+      ),
+      segments: surfaceSegments(
+        props.unfolding,
+        props.figure.segments
+          .filter((segment) => segment.kind === 'drawn')
+          .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec })),
+      ),
+    }),
+    [props.unfolding, props.figure],
+  );
+
+  useEffect(() => {
+    viewportRef.current?.setFold(
+      foldT > 0 ? { unfolding: props.unfolding, surface: foldSurface, t: foldT } : null,
+    );
+  }, [foldT, props.unfolding, foldSurface]);
+
+  // Взялись за работу — фигура складывается сама. Иначе учитель у доски остаётся
+  // с раскрытой фигурой, по которой ничего не ставится, и не знает почему.
+  useEffect(() => {
+    cancelAnimationFrame(foldPlay.current);
+    setFoldT(0);
+  }, [props.mode]);
+
+  useEffect(() => () => cancelAnimationFrame(foldPlay.current), []);
+
+  /** Плавный проигрыш до цели: за него и любят такие показы у доски. */
+  const playFold = (to: number): void => {
+    cancelAnimationFrame(foldPlay.current);
+    const from = foldT;
+    const started = performance.now();
+    const duration = 1200 * Math.max(0.25, Math.abs(to - from));
+    const step = (now: number) => {
+      const share = Math.min(1, (now - started) / duration);
+      // Сглаживание на обоих концах: движение начинается и заканчивается мягко.
+      const eased = share < 0.5 ? 2 * share * share : 1 - (-2 * share + 2) ** 2 / 2;
+      setFoldT(from + (to - from) * eased);
+      if (share < 1) foldPlay.current = requestAnimationFrame(step);
+    };
+    foldPlay.current = requestAnimationFrame(step);
+  };
+
   const setView = (view: StandardView) => viewportRef.current?.setStandardView(view);
   const focusedPoint = focused === null ? null : props.figure.points.find((point) => point.id === focused);
 
@@ -165,27 +228,70 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         ) : null}
       </div>
 
-      {props.mode === 'move' ? (
-        <div className="scene-subtoolbar">
-          <span className="scene-subtoolbar__label">Переносить точку</span>
-          <Segmented
-            value={props.dragAxis}
-            onChange={props.onDragAxisChange}
-            options={[
-              { value: 'plane', label: 'по горизонтали', title: 'Точка ходит по плоскости, высота не меняется' },
-              { value: 'vertical', label: 'вверх и вниз', title: 'Точка меняет только высоту' },
-            ]}
-          />
-          <span className="hint hint--tight">то же делает Shift, пока он зажат</span>
-        </div>
-      ) : null}
+      {/*
+        Полоса под сценой одна и та же во всех режимах: раньше она появлялась только
+        в переносе, и при смене режима сцена меняла высоту, а фигура заметно прыгала.
+        Складывание живёт здесь же — отдельной строки оно не заслуживает.
+      */}
+      <div className="scene-subtoolbar">
+        {props.awaitingSegmentEnd ? (
+          <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} />
+        ) : (
+          <>
+            {props.unfolding.faces.length > 0 ? (
+              <>
+                <Button
+                  size="sm"
+                  variant={foldT > 0 ? 'primary' : 'default'}
+                  onClick={() => playFold(foldT > 0.5 ? 0 : 1)}
+                  title="Разложить фигуру на плоскость и собрать обратно"
+                >
+                  {foldT > 0.5 ? 'Сложить' : 'Разложить'}
+                </Button>
+                <input
+                  type="range"
+                  className="fold-range"
+                  min={0}
+                  max={100}
+                  value={Math.round(foldT * 100)}
+                  onChange={(event) => {
+                    cancelAnimationFrame(foldPlay.current);
+                    setFoldT(Number(event.target.value) / 100);
+                  }}
+                  aria-label="Степень раскрытия фигуры"
+                />
+              </>
+            ) : null}
 
-      {props.awaitingSegmentEnd ? (
-        <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} />
-      ) : null}
+            {props.mode === 'move' ? (
+              <>
+                <span className="scene-subtoolbar__label">Переносить</span>
+                <Segmented
+                  value={props.dragAxis}
+                  onChange={props.onDragAxisChange}
+                  options={[
+                    { value: 'plane', label: 'по горизонтали', title: 'Точка ходит по плоскости, высота не меняется' },
+                    { value: 'vertical', label: 'вверх и вниз', title: 'Точка меняет только высоту' },
+                  ]}
+                />
+              </>
+            ) : null}
+          </>
+        )}
+      </div>
 
       <div className="scene-footer">
-        <div className="scene-status">{props.status}</div>
+        {/* Пока фигура раскрыта, строка состояния объясняет, почему щелчки не работают:
+            иначе учитель у доски решит, что площадка сломалась. */}
+        <div className="scene-status">
+          {foldT > 0 ? (
+            <span className="status status--action">
+              Фигура разложена — точки не ставятся; любой режим работы сложит её обратно
+            </span>
+          ) : (
+            props.status
+          )}
+        </div>
         <div className="scene-flags">
           <Switch checked={props.flags.labels} onChange={(v) => props.onFlagChange('labels', v)} label="подписи" />
           <Switch

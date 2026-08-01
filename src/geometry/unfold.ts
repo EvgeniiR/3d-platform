@@ -385,6 +385,13 @@ function layout(
   let maxX = -Infinity;
   let maxY = -Infinity;
 
+  // Грань, до которой не дошли, в результат не попадает, поэтому номера сдвигаются:
+  // `parent` должен указывать в результат, иначе складывание пойдёт не по тому дереву.
+  const renumbered = new Map<number, number>();
+  for (let index = 0; index < faces.length; index += 1) {
+    if (placed.has(index) && frames[index]) renumbered.set(index, renumbered.size);
+  }
+
   for (let index = 0; index < faces.length; index += 1) {
     const place = placed.get(index);
     const frame = frames[index];
@@ -393,7 +400,7 @@ function layout(
     result.push({
       ids: [...faces[index].ids],
       flat: place.flat,
-      parent: place.parent,
+      parent: place.parent === null ? null : (renumbered.get(place.parent) ?? null),
       hinge: place.hinge,
       frame: netFrame(frame, place.motion),
     });
@@ -448,6 +455,132 @@ export function flatToSpace(face: UnfoldFace, at: Pt2): Vec {
   return add(face.frame.origin, add(scale(face.frame.ex, at[0]), scale(face.frame.ey, at[1])));
 }
 
+// ─────────────────────────── складывание ───────────────────────────
+
+/**
+ * Положение грани в пространстве: куда уходят начало координат развёртки и три орта.
+ * От `Frame` отличается третьим ортом — он нужен, потому что поворот вокруг ребра
+ * сгиба выводит точки из плоскости развёртки.
+ */
+export interface Placement extends Frame {
+  ez: Vec;
+}
+
+/** Точка плоскости развёртки в пространстве при данном положении грани. */
+export function placeAt(placement: Placement, at: Pt2): Vec {
+  return add(placement.origin, add(scale(placement.ex, at[0]), scale(placement.ey, at[1])));
+}
+
+function placementOf(frame: Frame): Placement {
+  return { ...frame, ez: cross(frame.ex, frame.ey) };
+}
+
+function applyPlacement(p: Placement, v: Vec): Vec {
+  return add(p.origin, add(scale(p.ex, v[0]), add(scale(p.ey, v[1]), scale(p.ez, v[2]))));
+}
+
+/** Обратное движение: орты единичны и попарно перпендикулярны, поэтому это три произведения. */
+function unapplyPlacement(p: Placement, v: Vec): Vec {
+  const leg = sub(v, p.origin);
+  return [dot(leg, p.ex), dot(leg, p.ey), dot(leg, p.ez)];
+}
+
+/** Поворот вокруг оси, проходящей через точку, — формула Родрига. */
+function rotateAround(at: Vec, axis: Vec, angle: number, v: Vec): Vec {
+  const leg = sub(v, at);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return add(
+    at,
+    add(add(scale(leg, c), scale(cross(axis, leg), s)), scale(axis, dot(axis, leg) * (1 - c))),
+  );
+}
+
+/**
+ * Композиция движений через образы четырёх точек. Выводить формулу произведения матриц
+ * не нужно: движение однозначно задано тем, куда уходят начало и три орта.
+ */
+function compose(outer: Placement, inner: (v: Vec) => Vec): Placement {
+  const origin = applyPlacement(outer, inner([0, 0, 0]));
+  return {
+    origin,
+    ex: sub(applyPlacement(outer, inner([1, 0, 0])), origin),
+    ey: sub(applyPlacement(outer, inner([0, 1, 0])), origin),
+    ez: sub(applyPlacement(outer, inner([0, 0, 1])), origin),
+  };
+}
+
+/**
+ * Угол сгиба между гранью и её родителем.
+ *
+ * Двугранный угол и разбор его знака писать не приходится. Движение
+ * `Q = положение_родителя⁻¹ ∘ положение_ребёнка` оставляет ребро сгиба неподвижным
+ * поточечно — обе грани отправляют его в одни и те же точки фигуры, — а движение
+ * пространства, оставляющее прямую поточечно неподвижной, есть поворот вокруг неё.
+ * Значит угол достаётся из одной точки вне сгиба.
+ */
+function hingeAngle(parent: Placement, child: Placement, at: Vec, axis: Vec, probe: Vec): number {
+  const moved = unapplyPlacement(parent, applyPlacement(child, probe));
+  const foot = add(at, scale(axis, dot(sub(probe, at), axis)));
+  const arm = sub(probe, foot);
+  const turned = sub(moved, foot);
+  const lengthSq = dot(arm, arm);
+  if (lengthSq < EPS) return 0;
+  return Math.atan2(dot(cross(axis, arm), turned) / lengthSq, dot(arm, turned) / lengthSq);
+}
+
+/**
+ * Положение каждой грани при степени раскрытия `t`: 0 — исходная фигура, 1 — плоская
+ * развёртка. Корневая грань стоит на месте, каждая следующая повёрнута вокруг своего
+ * ребра сгиба на `(1 − t)` от полного угла, а движения перемножаются вниз по дереву.
+ *
+ * При `t = 0` цепочка сворачивается обратно в `frame` каждой грани, то есть в саму фигуру;
+ * при `t = 1` все повороты обнуляются, и развёртка ложится в плоскость корневой грани —
+ * фигура раскрывается на своём основании, а не улетает в мировую плоскость.
+ * Скреплённость по сгибам получается по построению: соседи делят ось поворота.
+ */
+export function foldTransforms(unfolding: Unfolding, t: number): Placement[] {
+  const base = unfolding.faces.map((face) => placementOf(face.frame));
+  const result: (Placement | null)[] = base.map(() => null);
+
+  for (const [index, face] of unfolding.faces.entries()) {
+    if (face.parent === null) result[index] = base[index];
+  }
+
+  // Родитель должен быть посчитан раньше ребёнка, а в массиве грани лежат в порядке
+  // исходной фигуры — поэтому идём до неподвижной точки, а не одним проходом.
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const [index, face] of unfolding.faces.entries()) {
+      if (result[index] || face.parent === null || face.hinge === null) continue;
+      const parent = result[face.parent];
+      if (!parent) continue;
+
+      const corner = (id: string): Vec | null => {
+        const at = face.ids.indexOf(id);
+        return at < 0 ? null : [face.flat[at][0], face.flat[at][1], 0];
+      };
+      const from = corner(face.hinge[0]);
+      const to = corner(face.hinge[1]);
+      const axis = from && to ? unit(sub(to, from)) : null;
+      if (!from || !axis) {
+        result[index] = base[index];
+        grown = true;
+        continue;
+      }
+
+      const middle = centroid2(face.flat);
+      const angle = hingeAngle(base[face.parent], base[index], from, axis, [middle[0], middle[1], 0]);
+      const turn = (1 - t) * angle;
+      result[index] = compose(parent, (v) => rotateAround(from, axis, turn, v));
+      grown = true;
+    }
+  }
+
+  return result.map((placement, index) => placement ?? base[index]);
+}
+
 /**
  * Точка пространства → точка развёртки, если она лежит в плоскости этой грани.
  * `null` означает «мимо этой грани»: точка вне её плоскости. Орты единичные
@@ -471,6 +604,63 @@ export function placesOf(unfolding: Unfolding, at: Vec): { face: number; flat: P
     if (flat && insideFlat(unfolded.flat, flat)) places.push({ face, flat });
   }
   return places;
+}
+
+// ──────────────── что видно на поверхности: общее для чертежа и сцены ────────────────
+
+/** Точка модели на конкретной грани развёртки. Одна точка попадает на несколько граней. */
+export interface SurfaceMark {
+  id: string;
+  name: string;
+  role: 'vertex' | 'aux';
+  face: number;
+  at: Pt2;
+}
+
+/** Часть отрезка, лежащая на грани. Диагонали внутри тела сюда не попадают. */
+export interface SurfaceSegment {
+  id: string;
+  face: number;
+  a: Pt2;
+  b: Pt2;
+}
+
+/**
+ * Куда попадают точки модели на развёртке. Вершина куба показывается трижды — по разу
+ * на каждой грани, которой принадлежит; так развёртка и устроена.
+ */
+export function surfaceMarks(
+  unfolding: Unfolding,
+  points: readonly { id: string; name: string; role: 'vertex' | 'aux'; at: Vec }[],
+): SurfaceMark[] {
+  const marks: SurfaceMark[] = [];
+  for (const point of points) {
+    for (const place of placesOf(unfolding, point.at)) {
+      marks.push({ id: point.id, name: point.name, role: point.role, face: place.face, at: place.flat });
+    }
+  }
+  return marks;
+}
+
+/**
+ * Отрезки на поверхности: рисуется та часть, что лежит в грани. Диагональ внутри куба
+ * не показывается вовсе — её на поверхности нет; стороны сечения показываются целиком,
+ * потому что каждая лежит в своей грани.
+ */
+export function surfaceSegments(
+  unfolding: Unfolding,
+  segments: readonly { id: string; a: Vec; b: Vec }[],
+): SurfaceSegment[] {
+  const result: SurfaceSegment[] = [];
+  for (const segment of segments) {
+    const from = placesOf(unfolding, segment.a);
+    const to = placesOf(unfolding, segment.b);
+    for (const start of from) {
+      const end = to.find((place) => place.face === start.face);
+      if (end) result.push({ id: `${segment.id}@${start.face}`, face: start.face, a: start.flat, b: end.flat });
+    }
+  }
+  return result;
 }
 
 /** Лежит ли точка внутри выпуклого многоугольника развёртки (граница — своя). */
