@@ -27,6 +27,7 @@ import type { InteractionMode } from '../app/store';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { RenderFigure } from '../scene/viewport';
 import { Button, Switch } from './atoms';
+import { baseSegmentId, FlatSegment, flatStyles } from './flat';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
@@ -141,6 +142,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       ),
     [figure.points, unfolding],
   );
+
+  /** Оформление отрезков — то же, что в сцене: цвет и жирность задаются один раз. */
+  const styles = useMemo(() => flatStyles(figure.segments), [figure.segments]);
 
   const drawn = useMemo(() => {
     const segments = figure.segments
@@ -319,15 +323,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
         <g>
           {drawn.map((segment) => (
-            <line
+            <FlatSegment
               key={segment.id}
               className="net-drawn"
-              x1={toSvg(segment.a)[0]}
-              y1={toSvg(segment.a)[1]}
-              x2={toSvg(segment.b)[0]}
-              y2={toSvg(segment.b)[1]}
-              stroke={cssColor(PALETTE.drawn)}
-              vectorEffect="non-scaling-stroke"
+              a={toSvg(segment.a)}
+              b={toSvg(segment.b)}
+              style={styles.get(baseSegmentId(segment.id))}
+              head={font * 0.42}
             />
           ))}
         </g>

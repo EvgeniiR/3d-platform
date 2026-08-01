@@ -23,6 +23,7 @@ import type { ProjectionLabels } from '../model/projection';
 import type { InteractionMode } from '../app/store';
 import { cssColor, PALETTE } from '../scene/palette';
 import { Button, Select, Switch } from './atoms';
+import { FlatSegment, type FlatStyle } from './flat';
 
 /** Подсказка решения, уже переведённая на чертёж. */
 export interface ProjectionOverlay {
@@ -41,6 +42,8 @@ export interface ProjectionPanelProps {
   baseOptions: { value: string; label: string; group?: string }[];
   onBaseChange: (value: string) => void;
   labels: ProjectionLabels | null;
+  /** Оформление отрезков — то же, что в сцене и на развёртке. */
+  styles: ReadonlyMap<string, FlatStyle>;
   overlay: readonly ProjectionOverlay[];
   mode: InteractionMode;
   showLabels: boolean;
@@ -353,19 +356,17 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
         <g>
           {projection.edges.map((edge) => (
-            <line
-              key={edge.id}
-              className={
-                edge.kind === 'drawn' ? 'proj-drawn' : edge.hidden ? 'proj-hidden' : 'proj-edge'
-              }
-              data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}
-              x1={toSvg(edge.a)[0]}
-              y1={toSvg(edge.a)[1]}
-              x2={toSvg(edge.b)[0]}
-              y2={toSvg(edge.b)[1]}
-              stroke={cssColor(edge.kind === 'drawn' ? PALETTE.drawn : PALETTE.edge)}
-              vectorEffect="non-scaling-stroke"
-            />
+            <g key={edge.id} data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}>
+              <FlatSegment
+                className={
+                  edge.kind === 'drawn' ? 'proj-drawn' : edge.hidden ? 'proj-hidden' : 'proj-edge'
+                }
+                a={toSvg(edge.a)}
+                b={toSvg(edge.b)}
+                style={props.styles.get(edge.id)}
+                head={font * 0.42}
+              />
+            </g>
           ))}
         </g>
 

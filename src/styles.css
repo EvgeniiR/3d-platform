@@ -567,6 +567,74 @@ kbd {
   font-weight: 700;
 }
 
+.chip__style {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--text-faint);
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.chip__style:hover,
+.chip__style.is-active {
+  color: var(--accent);
+}
+
+/*
+ * Оформление отрезка. Строка занимает всю ширину списка фишек, поэтому переносится
+ * на собственный ряд сразу за своей фишкой — настройки видно рядом с тем, к чему
+ * они относятся, а список остаётся компактным.
+ */
+.chip-style {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.chip-style__colors {
+  display: flex;
+  gap: 5px;
+}
+
+.chip-style__color {
+  width: 24px;
+  height: 24px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
+}
+
+.chip-style__color.is-active {
+  border-color: var(--text);
+}
+
+.chip-style__toggle {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  cursor: pointer;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.chip-style__toggle.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .callout__action {
   margin-top: 8px;
 }

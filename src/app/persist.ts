@@ -2,6 +2,7 @@
 
 import { TASK_SPECS, type TaskKind } from '../solve/types';
 import type { PointDef, Scene, ScenePoint, Segment } from '../model/types';
+import { isSegmentColor } from '../scene/palette';
 import type { SavedState } from './store';
 
 const STORAGE_KEY = 'coordinate-vector-platform:last';
@@ -163,6 +164,10 @@ function validateScene(value: unknown): Scene | null {
       b: raw.b,
       kind: raw.kind === 'edge' ? 'edge' : 'drawn',
       ...(raw.extend === true ? { extend: true } : {}),
+      ...(raw.arrow === true ? { arrow: true } : {}),
+      ...(raw.bold === true ? { bold: true } : {}),
+      // Незнакомое имя цвета отбрасываем: линия будет обычной, а задача откроется.
+      ...(isSegmentColor(raw.color) ? { color: raw.color } : {}),
     });
   }
 

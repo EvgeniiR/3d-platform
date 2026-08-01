@@ -1,15 +1,15 @@
 /** Левая колонка: шаблон многогранника, таблица координат, дополнительные точки, отрезки. */
 
-import { type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import { describeDefinition, edgeName, faceEdges, pointName } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
+import type { PointDef, ResolvedScene, Scene, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
-import { cssColor, PALETTE } from '../scene/palette';
+import { cssColor, PALETTE, SEGMENT_COLORS, segmentColor } from '../scene/palette';
 import { Button, Callout, Field, IconButton, Section, Select, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 
@@ -407,6 +407,9 @@ function PointEditor({
 
 function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Action) => void }): ReactNode {
   const nameOf = (id: string) => scene.points.find((p) => p.id === id)?.name ?? '?';
+  // Оформление правится у одного отрезка за раз: иначе список из двенадцати рёбер куба
+  // развернётся во весь экран.
+  const [openId, setOpenId] = useState<string | null>(null);
   if (scene.segments.length === 0) return <p className="empty">Отрезков нет.</p>;
 
   const drawn = scene.segments.filter((s) => s.kind === 'drawn');
@@ -417,7 +420,8 @@ function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Act
       <span className="segment-group__title">{title}</span>
       <div className="chips">
         {items.map((segment) => (
-          <span key={segment.id} className="chip chip--segment" style={{ borderColor: color }}>
+          <Fragment key={segment.id}>
+          <span className="chip chip--segment" style={{ borderColor: color }}>
             <button
               type="button"
               className="chip__main"
@@ -449,6 +453,16 @@ function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Act
             </button>
             <button
               type="button"
+              className={`chip__style${openId === segment.id ? ' is-active' : ''}`}
+              onClick={() => setOpenId(openId === segment.id ? null : segment.id)}
+              title="Оформление: цвет, толщина, стрелка"
+              aria-label={`Оформление отрезка ${nameOf(segment.a)}${nameOf(segment.b)}`}
+              aria-expanded={openId === segment.id}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
               className="chip__remove"
               onClick={() => dispatch({ type: 'remove-segment', id: segment.id })}
               aria-label="Удалить отрезок"
@@ -456,6 +470,10 @@ function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Act
               ×
             </button>
           </span>
+          {openId === segment.id ? (
+            <SegmentStyle segment={segment} name={`${nameOf(segment.a)}${nameOf(segment.b)}`} dispatch={dispatch} />
+          ) : null}
+          </Fragment>
         ))}
       </div>
     </div>
@@ -466,6 +484,58 @@ function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Act
       {drawn.length > 0 ? renderGroup('Построенные', drawn, cssColor(PALETTE.drawn)) : null}
       {edges.length > 0 ? renderGroup('Рёбра фигуры', edges, cssColor(PALETTE.edge)) : null}
     </>
+  );
+}
+
+/**
+ * Оформление отрезка: цвет, толщина, стрелка. Строка занимает всю ширину списка,
+ * поэтому встаёт ровно под своей фишкой, а не сбоку от неё.
+ */
+function SegmentStyle({
+  segment,
+  name,
+  dispatch,
+}: {
+  segment: Segment;
+  name: string;
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const current = segment.color ?? 'default';
+  return (
+    <div className="chip-style" data-testid="segment-style">
+      <div className="chip-style__colors">
+        {SEGMENT_COLORS.map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            className={`chip-style__color${current === option.key ? ' is-active' : ''}`}
+            style={{ background: cssColor(segmentColor(segment.kind, option.key)) }}
+            onClick={() => dispatch({ type: 'set-segment-color', id: segment.id, color: option.key })}
+            title={option.label}
+            aria-label={`Цвет ${option.label} для ${name}`}
+            aria-pressed={current === option.key}
+          />
+        ))}
+      </div>
+      <button
+        type="button"
+        className={`chip-style__toggle${segment.bold ? ' is-active' : ''}`}
+        onClick={() => dispatch({ type: 'toggle-segment-bold', id: segment.id })}
+        aria-pressed={segment.bold === true}
+        title="Жирная линия"
+      >
+        жирный
+      </button>
+      <button
+        type="button"
+        className={`chip-style__toggle${segment.arrow ? ' is-active' : ''}`}
+        onClick={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
+        aria-pressed={segment.arrow === true}
+        title={`Стрелка на конце: отрезок ${name} становится вектором`}
+      >
+        вектор
+      </button>
+    </div>
   );
 }
 

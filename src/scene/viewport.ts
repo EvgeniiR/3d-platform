@@ -20,6 +20,14 @@ import {
   type SurfaceSegment,
   type Unfolding,
 } from '../geometry/unfold';
+import { centroid, type Vec } from '../geometry/vec';
+import {
+  edgeKey,
+  frontFaces,
+  pointVisible,
+  visibleEdgeKeys,
+  type Eye,
+} from '../geometry/visible';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
@@ -44,6 +52,11 @@ export interface RenderSegment {
   kind: 'edge' | 'drawn';
   /** Рисовать ли пунктирное продолжение за концами и пускать ли по нему щелчок. */
   extend?: boolean;
+  /** Оформление, уже разобранное: имя цвета превращено в число там же, где собрана фигура. */
+  color: number;
+  bold?: boolean;
+  /** Стрелка у конца b — отрезок нарисован вектором. */
+  arrow?: boolean;
 }
 
 export interface RenderFace {
@@ -129,6 +142,8 @@ export interface ViewportFlags {
   faces: boolean;
   /** Показывать ли координаты прямо в подписи точки. */
   coords: boolean;
+  /** Рисовать ли закрытые телом линии штриховыми, как на чертеже. */
+  dashed: boolean;
 }
 
 export type StandardView = 'iso' | 'top' | 'front' | 'side';
@@ -201,7 +216,18 @@ export class Viewport {
   } | null = null;
 
   private figure: RenderFigure = EMPTY_FIGURE;
-  private flags: ViewportFlags = { labels: true, axes: true, grid: true, faces: true, coords: false };
+  private flags: ViewportFlags = {
+    labels: true,
+    axes: true,
+    grid: true,
+    faces: true,
+    coords: false,
+    dashed: false,
+  };
+  /** Сплошная и штриховая копии каждой линии: переключается видимость, а не материал. */
+  private readonly lines: { segment: RenderSegment; solid: Line2; dashed: Line2 }[] = [];
+  /** Откуда смотрели, когда последний раз считали видимость рёбер. */
+  private dashedFrom: THREE.Vector3 | null = null;
   private selectedIds: string[] = [];
   private hoveredId: string | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
@@ -383,6 +409,7 @@ export class Viewport {
     this.facesGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
     if (showedCoords !== this.flags.coords) this.syncPointLabels();
+    this.applyDashed();
   }
 
   resetView(): void {
@@ -522,11 +549,31 @@ export class Viewport {
       this.pickGroup.add(pickMesh);
     }
 
+    this.lines.length = 0;
     for (const segment of this.figure.segments) {
       const from = new THREE.Vector3(...segment.a);
       const to = new THREE.Vector3(...segment.b);
       const isDrawn = segment.kind === 'drawn';
-      this.edgesGroup.add(this.fatLine([from, to], isDrawn ? PALETTE.drawn : PALETTE.edge, isDrawn ? 4.4 : 2.4));
+      const width = (isDrawn ? 4.4 : 2.4) * (segment.bold ? 1.85 : 1);
+
+      // Вектор упирается в стрелку, поэтому линия не доходит до конца.
+      const direction = to.clone().sub(from);
+      const head = segment.arrow && direction.lengthSq() > 1e-12
+        ? Math.min(this.unit * 0.075, direction.length() * 0.28)
+        : 0;
+      const tip = head > 0 ? to.clone().addScaledVector(direction.clone().normalize(), -head * 0.9) : to;
+      if (head > 0) {
+        this.edgesGroup.add(this.arrowHead(to, direction.clone().normalize(), segment.color, head));
+      }
+
+      // Сплошная и штриховая копии строятся сразу, а переключается видимость:
+      // `dashed` у материала — это define в шейдере, и менять его на каждом повороте
+      // камеры значило бы пересобирать программу по нескольку раз за оборот.
+      const solid = this.fatLine([from, tip], segment.color, width);
+      const dashed = this.fatLine([from, tip], segment.color, width, true);
+      this.edgesGroup.add(solid);
+      this.edgesGroup.add(dashed);
+      this.lines.push({ segment, solid, dashed });
 
       // Продолжение рисуется пунктиром за обоими концами — так его и проводят на доске,
       // чтобы найти пересечение за пределами фигуры. По пунктиру можно щёлкать: пикер
@@ -535,10 +582,10 @@ export class Viewport {
       if (span > 0) {
         const step = to.clone().sub(from).normalize().multiplyScalar(span);
         const tail = from.clone().sub(step);
-        const head = to.clone().add(step);
-        this.edgesGroup.add(this.fatLine([tail, from], PALETTE.drawn, 2, true));
-        this.edgesGroup.add(this.fatLine([to, head], PALETTE.drawn, 2, true));
-        this.pickGroup.add(this.segmentPicker(tail, head, segment));
+        const beyond = to.clone().add(step);
+        this.edgesGroup.add(this.fatLine([tail, from], segment.color, 2, true));
+        this.edgesGroup.add(this.fatLine([to, beyond], segment.color, 2, true));
+        this.pickGroup.add(this.segmentPicker(tail, beyond, segment));
       } else {
         this.pickGroup.add(this.segmentPicker(from, to, segment));
       }
@@ -569,7 +616,58 @@ export class Viewport {
     this.syncPointLabels();
     this.labelsGroup.visible = this.flags.labels;
     this.facesGroup.visible = this.flags.faces;
+    this.dashedFrom = null;
+    this.applyDashed();
     this.rebuildMarkers();
+  }
+
+  /**
+   * Что закрыто телом, а что видно. Правило общее с выносным чертежом
+   * (`geometry/visible.ts`), поэтому ребро, штриховое на чертеже, не окажется
+   * сплошным в сцене рядом с ним.
+   *
+   * Пересчитывается только когда камера действительно сдвинулась: стоимость — по
+   * скалярному произведению на грань, но и её незачем платить каждый кадр.
+   */
+  private applyDashed(): void {
+    if (this.lines.length === 0) return;
+
+    if (!this.flags.dashed) {
+      for (const line of this.lines) {
+        line.solid.visible = true;
+        line.dashed.visible = false;
+      }
+      this.dashedFrom = null;
+      return;
+    }
+
+    const eyeAt = this.camera.position;
+    if (this.dashedFrom && this.dashedFrom.distanceToSquared(eyeAt) < (this.unit * 1e-3) ** 2) return;
+    this.dashedFrom = eyeAt.clone();
+
+    const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
+    const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
+    const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
+    const front = frontFaces(faces, centre, eye);
+    const visible = visibleEdgeKeys(faces, front);
+
+    for (const line of this.lines) {
+      const { segment } = line;
+      // Ребро судится по своим граням, а проведённый отрезок — по своей середине:
+      // хорда внутри выпуклого тела закрыта целиком, а легшая в грань видна вместе с ней.
+      const shown =
+        segment.kind === 'edge' && visible.has(edgeKey(segment.aId, segment.bId))
+          ? true
+          : segment.kind === 'edge' && faces.length > 0
+            ? false
+            : pointVisible(faces, centre, front, [
+                (segment.a[0] + segment.b[0]) / 2,
+                (segment.a[1] + segment.b[1]) / 2,
+                (segment.a[2] + segment.b[2]) / 2,
+              ]);
+      line.solid.visible = shown;
+      line.dashed.visible = !shown;
+    }
   }
 
   /**
@@ -1439,6 +1537,9 @@ export class Viewport {
   private animate = (): void => {
     this.frameHandle = requestAnimationFrame(this.animate);
     this.controls.update();
+    // Штриховка зависит от того, откуда смотрят, поэтому проверяется каждый кадр —
+    // но сам пересчёт идёт, только если камера сдвинулась.
+    if (this.flags.dashed) this.applyDashed();
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
   };
