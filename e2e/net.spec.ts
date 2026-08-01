@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { clickScene, pointDefs, SPOT, waitForScene } from './helpers';
+import { clickScene, pointDefs, sceneSwitch, SPOT, waitForScene } from './helpers';
 
 /**
  * Развёртка. Проверяется то, чего не видит модуль: что чертёж дошёл до экрана,
@@ -52,7 +52,8 @@ test('щелчок по развёртке ставит точку на гран
 
 test('точка с развёртки видна на фигуре, и наоборот', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
-  await page.getByRole('button', { name: 'Рядом' }).click();
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await sceneSwitch(page, 'фигура рядом').click();
 
   // Ставим на развёртке. Подписей в сцене больше, чем точек: там ещё оси и начало
   // координат, поэтому считаем прирост, а не итог.

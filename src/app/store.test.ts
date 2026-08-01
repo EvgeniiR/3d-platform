@@ -767,6 +767,33 @@ describe('вид центральной колонки', () => {
     expect(net.history).toBe(start.history);
   });
 
+  it('«фигура рядом» переживает смену чертежа', () => {
+    const start = createInitialState();
+    expect(start.withFigure).toBe(false);
+
+    const net = reducer(start, { type: 'set-center-view', view: 'net' });
+    const beside = reducer(net, { type: 'set-with-figure', value: true });
+    expect(beside.withFigure).toBe(true);
+
+    // Главное, ради чего разведены две оси: смена развёртки на проекцию не гасит сцену.
+    const projection = reducer(beside, { type: 'set-center-view', view: 'projection' });
+    expect(projection.centerView).toBe('projection');
+    expect(projection.withFigure).toBe(true);
+  });
+
+  it('выбор чертежа не несёт скрытой памяти', () => {
+    // Один и тот же переход даёт одно и то же состояние, каким бы путём в него ни пришли:
+    // раньше «Рядом» показывала то развёртку, то проекцию, и предсказать это было нельзя.
+    const start = createInitialState();
+    const viaNet = reducer(reducer(start, { type: 'set-center-view', view: 'net' }), {
+      type: 'set-center-view',
+      view: 'projection',
+    });
+    const direct = reducer(start, { type: 'set-center-view', view: 'projection' });
+    expect(viaNet.centerView).toBe(direct.centerView);
+    expect(viaNet.withFigure).toBe(direct.withFigure);
+  });
+
   it('подписи длин на развёртке включены и выключаются', () => {
     const start = createInitialState();
     expect(start.netLengths).toBe(true);
