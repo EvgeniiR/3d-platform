@@ -540,6 +540,63 @@ function hingeAngle(parent: Placement, child: Placement, at: Vec, axis: Vec, pro
  * Скреплённость по сгибам получается по построению: соседи делят ось поворота.
  */
 export function foldTransforms(unfolding: Unfolding, t: number): Placement[] {
+  const placements = placementsAt(unfolding, t);
+  const level = levelling(unfolding, t);
+  if (!level) return placements;
+  return placements.map((placement) => compose(level, (v) => applyPlacement(placement, v)));
+}
+
+/**
+ * Развёртка ложится в плоскость корневой грани, а корень выбран по компактности — у куба
+ * это боковая грань, и знакомый крест встал бы стеной. Поэтому поверх раскрытия идёт одно
+ * движение, общее для всех граней: доворот в горизонталь плюс сдвиг на место фигуры.
+ * Общее — значит скреплённость по сгибам не страдает: соседи остаются соседями при любом
+ * движении пространства.
+ *
+ * Считается по двум опорным положениям — самой фигуре и полностью раскрытой развёртке,
+ * — и берётся с долей `t`, поэтому при `t = 0` движение вырождается в тождественное,
+ * а фигура остаётся ровно собой.
+ */
+function levelling(unfolding: Unfolding, t: number): Placement | null {
+  if (t <= 0) return null;
+  const root = unfolding.faces.findIndex((face) => face.parent === null);
+  if (root < 0) return null;
+
+  const centreOf = (placements: readonly Placement[]): Vec => {
+    let sum: Vec = [0, 0, 0];
+    let count = 0;
+    for (const [index, face] of unfolding.faces.entries()) {
+      for (const at of face.flat) {
+        sum = add(sum, placeAt(placements[index], at));
+        count += 1;
+      }
+    }
+    return count > 0 ? scale(sum, 1 / count) : [0, 0, 0];
+  };
+
+  const opened = placementsAt(unfolding, 1);
+  const normal = opened[root].ez;
+  // Ближайшая горизонталь, а не всегда «вверх»: иначе развёртка зря переворачивалась бы.
+  const up: Vec = normal[2] >= 0 ? [0, 0, 1] : [0, 0, -1];
+  const turn = cross(normal, up);
+  const axis = unit(turn);
+  const angle = axis ? Math.atan2(Math.sqrt(dot(turn, turn)), dot(normal, up)) : 0;
+
+  const netCentre = centreOf(opened);
+  const shift = scale(sub(centreOf(placementsAt(unfolding, 0)), netCentre), t);
+  const move = (v: Vec): Vec =>
+    add(axis ? rotateAround(netCentre, axis, t * angle, v) : v, shift);
+
+  const origin = move([0, 0, 0]);
+  return {
+    origin,
+    ex: sub(move([1, 0, 0]), origin),
+    ey: sub(move([0, 1, 0]), origin),
+    ez: sub(move([0, 0, 1]), origin),
+  };
+}
+
+function placementsAt(unfolding: Unfolding, t: number): Placement[] {
   const base = unfolding.faces.map((face) => placementOf(face.frame));
   const result: (Placement | null)[] = base.map(() => null);
 
