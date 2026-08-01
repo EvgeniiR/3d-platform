@@ -213,6 +213,44 @@ describe('складывание', () => {
     }
   });
 
+  it('при t = 1 развёртка лежит горизонтально', () => {
+    // Сетка сцены лежит в плоскости x–y, и развёртке место там же. Плоскость корневой
+    // грани для этого не годится: у куба корень выбирается по компактности и оказывается
+    // боковым — знакомый крест встал бы стеной.
+    for (const id of CASES) {
+      const unfolding = unfoldFigure(templateFaces(id));
+      const placements = foldTransforms(unfolding, 1);
+      const heights: number[] = [];
+      for (const [index, face] of unfolding.faces.entries()) {
+        for (const at of face.flat) heights.push(placeAt(placements[index], at)[2]);
+      }
+      const lowest = Math.min(...heights);
+      for (const height of heights) expect(height - lowest, id).toBeLessThan(1e-9);
+    }
+  });
+
+  it('при t = 1 развёртка остаётся на месте фигуры', () => {
+    // Из-за этого свойства камеру и не нужно никуда вести: раскрытая фигура не уезжает.
+    const middle = (unfolding: ReturnType<typeof unfoldFigure>, t: number): Vec => {
+      const placements = foldTransforms(unfolding, t);
+      let sum: Vec = [0, 0, 0];
+      let count = 0;
+      for (const [index, face] of unfolding.faces.entries()) {
+        for (const at of face.flat) {
+          const p = placeAt(placements[index], at);
+          sum = [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]];
+          count += 1;
+        }
+      }
+      return [sum[0] / count, sum[1] / count, sum[2] / count];
+    };
+
+    for (const id of CASES) {
+      const unfolding = unfoldFigure(templateFaces(id));
+      expect(distance(middle(unfolding, 1), middle(unfolding, 0)), id).toBeLessThan(1e-9);
+    }
+  });
+
   it('на полпути длины целы, а грани не расходятся по сгибам', () => {
     for (const id of CASES) {
       const unfolding = unfoldFigure(templateFaces(id));

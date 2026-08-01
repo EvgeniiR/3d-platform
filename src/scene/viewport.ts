@@ -112,11 +112,6 @@ interface FoldSpan {
 interface FoldBuffers {
   unfolding: Unfolding;
   surface: FoldSurface;
-  /** Куда и насколько разрастается фигура в раскрытом виде — за этим ведём камеру. */
-  centre: THREE.Vector3;
-  radius: number;
-  startDistance: number;
-  startTarget: THREE.Vector3;
   spans: FoldSpan[];
   positions: Float32Array;
   edgePairs: { face: number; a: number; b: number }[];
@@ -640,11 +635,7 @@ export class Viewport {
    */
   setFold(state: FoldState | null): void {
     if (!state || state.t <= 0) {
-      // Кадр возвращается ровно туда, где его оставили: множитель отвода — единица.
-      if (this.fold) {
-        this.followFold(0);
-        this.clearFold();
-      }
+      if (this.fold) this.clearFold();
       return;
     }
 
@@ -652,7 +643,6 @@ export class Viewport {
       this.buildFold(state);
     }
     this.updateFold(state.t);
-    this.followFold(state.t);
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
@@ -757,23 +747,11 @@ export class Viewport {
       this.foldLabels.push(label);
     }
 
-    // Раскрытая фигура заметно больше сложенной — если камеру не отвести, развёртка
-    // уедет из кадра. Считаем её размах один раз, по полному раскрытию.
-    const box = new THREE.Box3();
-    const placements = foldTransforms(unfolding, 1);
-    for (const [index, face] of unfolding.faces.entries()) {
-      for (const at of face.flat) box.expandByPoint(new THREE.Vector3(...placeAt(placements[index], at)));
-    }
-    const centre = box.getCenter(new THREE.Vector3());
-    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
-
+    // Камеру складывание не трогает: кадр остаётся таким, каким его выставили. Развёртка
+    // ложится на место фигуры и потому из кадра не уезжает — за этим следит `unfold.ts`.
     this.fold = {
       unfolding,
       surface,
-      centre,
-      radius,
-      startDistance: this.camera.position.distanceTo(this.controls.target),
-      startTarget: this.controls.target.clone(),
       spans,
       positions,
       edgePairs,
@@ -784,25 +762,6 @@ export class Viewport {
       drawn,
     };
     this.foldGroup.visible = true;
-  }
-
-  /**
-   * Камера отходит и ведёт цель вместе с раскрытием — пропорционально, от того места,
-   * где её оставил учитель. Поэтому поворот и приближение, выставленные руками, никуда
-   * не деваются: при складывании обратно множитель возвращается к единице, и кадр
-   * оказывается ровно тем же.
-   */
-  private followFold(t: number): void {
-    const fold = this.fold;
-    if (!fold) return;
-    const grown = 1 + t * (fold.radius / Math.max(this.sceneRadius, 1) - 1);
-    const target = fold.startTarget.clone().lerp(fold.centre, t);
-    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(target);
-    this.camera.position.copy(target).addScaledVector(direction, fold.startDistance * Math.max(grown, 1));
-    this.camera.far = Math.max(this.camera.far, fold.startDistance * grown * 4);
-    this.camera.updateProjectionMatrix();
-    this.controls.update();
   }
 
   /** Пересчёт координат под новую степень раскрытия — без единого выделения памяти. */
