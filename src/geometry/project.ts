@@ -26,6 +26,7 @@
  */
 
 import { insideFlat } from './unfold';
+import { edgeKey, frontFaces, outwardNormal, visibleEdgeKeys } from './visible';
 import {
   add,
   centroid,
@@ -120,10 +121,6 @@ const WORLD_Z: Vec = [0, 0, 1];
 const WORLD_X: Vec = [1, 0, 0];
 const WORLD_Y: Vec = [0, 1, 0];
 
-function edgeKey(a: string, b: string): string {
-  return a < b ? `${a}|${b}` : `${b}|${a}`;
-}
-
 /** Ключ отрезка по месту на чертеже — им ловятся рёбра, легшие одно на другое. */
 function placeKey(a: Pt2, b: Pt2): string {
   const one = `${Math.round(a[0] * 1e6)}|${Math.round(a[1] * 1e6)}`;
@@ -131,30 +128,8 @@ function placeKey(a: Pt2, b: Pt2): string {
   return one < two ? `${one}#${two}` : `${two}#${one}`;
 }
 
-/** Нормаль грани по первым трём невырожденным вершинам. */
-function faceNormal(corners: readonly Vec[]): Vec | null {
-  if (corners.length < 3) return null;
-  const base = sub(corners[1], corners[0]);
-  for (let i = 2; i < corners.length; i += 1) {
-    const normal = unit(cross(base, sub(corners[i], corners[0])));
-    if (normal) return normal;
-  }
-  return null;
-}
-
-/**
- * Нормаль наружу. Порядку вершин доверять нельзя: выпуклая оболочка разворачивает
- * грани наружу (`hull.ts`), а грани заготовок записаны как записаны. Сторону
- * определяет сама фигура — наружу та, что уводит от её центра.
- */
-function outwardNormal(corners: readonly Vec[], center: Vec): Vec | null {
-  const normal = faceNormal(corners);
-  if (!normal) return null;
-  return dot(normal, sub(centroid(corners), center)) < 0 ? scale(normal, -1) : normal;
-}
-
 /** Центр фигуры: по вершинам, а если их нет — по всем точкам либо по граням. */
-function figureCenter(input: ProjectionInput): Vec {
+export function figureCenter(input: ProjectionInput): Vec {
   const vertices = input.points.filter((point) => point.role === 'vertex');
   if (vertices.length > 0) return centroid(vertices.map((point) => point.xyz));
   if (input.points.length > 0) return centroid(input.points.map((point) => point.xyz));
@@ -261,16 +236,18 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     depth: dot(sub(point.xyz, frame.origin), view),
   }));
 
-  const faces: ProjectedFace[] = input.faces.map((face) => {
+  // Обращённость к зрителю считает общее правило: по нему же штрихуются рёбра
+  // в 3D-сцене, и разойтись два чертежа не могут.
+  const front = frontFaces(input.faces, center, { kind: 'parallel', direction: view });
+  const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
-    const facing = normal ? dot(normal, view) : 0;
     return {
       ids: face.ids,
       at: face.corners.map(flat),
       corners: face.corners,
       normal,
-      front: facing < -EPS,
-      trueShape: Math.abs(facing) > 1 - 1e-9,
+      front: front[index],
+      trueShape: normal ? Math.abs(dot(normal, view)) > 1 - 1e-9 : false,
     };
   });
 
@@ -312,13 +289,10 @@ function projectEdges(
   flat: (at: Vec) => Pt2,
   span: number,
 ): ProjectedEdge[] {
-  const visible = new Set<string>();
-  for (const face of faces) {
-    if (!face.front) continue;
-    for (let i = 0; i < face.ids.length; i += 1) {
-      visible.add(edgeKey(face.ids[i], face.ids[(i + 1) % face.ids.length]));
-    }
-  }
+  const visible = visibleEdgeKeys(
+    faces,
+    faces.map((face) => face.front),
+  );
 
   // Ребро вдоль взгляда сходится в точку: у вида на грань куба это четыре боковых.
   const tiny = span * 1e-9;

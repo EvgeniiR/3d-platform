@@ -755,6 +755,95 @@ describe('пересборка фигуры', () => {
   });
 });
 
+describe('оформление отрезков', () => {
+  /** Куб плюс проведённая диагональ AC₁ — на ней и правим оформление. */
+  function withDiagonal() {
+    const start = createInitialState();
+    const nameToId = new Map(start.scene.points.map((p) => [p.name, p.id]));
+    const state = reducer(start, {
+      type: 'add-segment',
+      a: nameToId.get('A') as string,
+      b: nameToId.get('C1') as string,
+    });
+    const segment = state.scene.segments[state.scene.segments.length - 1];
+    return { state, id: segment.id };
+  }
+
+  const find = (state: AppState, id: string) =>
+    state.scene.segments.find((s) => s.id === id) as NonNullable<
+      ReturnType<typeof state.scene.segments.find>
+    >;
+
+  it('цвет, жирность и стрелка ставятся по отдельности', () => {
+    const { state, id } = withDiagonal();
+    expect(find(state, id).color).toBeUndefined();
+
+    const red = reducer(state, { type: 'set-segment-color', id, color: 'red' });
+    expect(find(red, id).color).toBe('red');
+
+    const bold = reducer(red, { type: 'toggle-segment-bold', id });
+    expect(find(bold, id).bold).toBe(true);
+    // Оформление складывается, а не заменяет друг друга.
+    expect(find(bold, id).color).toBe('red');
+
+    const vector = reducer(bold, { type: 'toggle-segment-arrow', id });
+    expect(find(vector, id).arrow).toBe(true);
+    expect(find(vector, id).bold).toBe(true);
+    expect(find(vector, id).color).toBe('red');
+  });
+
+  it('вектор снимает продолжение прямой: у него конец — стрелка', () => {
+    const { state, id } = withDiagonal();
+    const extended = reducer(state, { type: 'toggle-segment-extend', id });
+    expect(find(extended, id).extend).toBe(true);
+
+    const vector = reducer(extended, { type: 'toggle-segment-arrow', id });
+    expect(find(vector, id).arrow).toBe(true);
+    expect(find(vector, id).extend).toBe(false);
+  });
+
+  it('оформление отменяется по шагам', () => {
+    const { state, id } = withDiagonal();
+    const red = reducer(state, { type: 'set-segment-color', id, color: 'red' });
+    const bold = reducer(red, { type: 'toggle-segment-bold', id });
+
+    const back = reducer(bold, { type: 'undo' });
+    expect(find(back, id).bold).toBeFalsy();
+    expect(find(back, id).color).toBe('red');
+
+    const further = reducer(back, { type: 'undo' });
+    expect(find(further, id).color).toBeUndefined();
+  });
+
+  it('оформление переживает сохранение и чтение', () => {
+    const { state, id } = withDiagonal();
+    const styled = reducer(reducer(state, { type: 'set-segment-color', id, color: 'green' }), {
+      type: 'toggle-segment-arrow',
+      id,
+    });
+
+    const saved = validateSavedState(JSON.parse(JSON.stringify(toSavedState(styled))));
+    const segment = saved?.scene.segments.find((s) => s.id === id);
+    expect(segment?.color).toBe('green');
+    expect(segment?.arrow).toBe(true);
+    expect(segment?.bold).toBeUndefined();
+  });
+
+  it('незнакомое имя цвета отбрасывается, а задача открывается', () => {
+    const { state, id } = withDiagonal();
+    const raw = JSON.parse(JSON.stringify(toSavedState(state)));
+    const broken = raw.scene.segments.find((s: { id: string }) => s.id === id);
+    broken.color = 'ультрамарин';
+    broken.bold = true;
+
+    const saved = validateSavedState(raw);
+    expect(saved).not.toBeNull();
+    const segment = saved?.scene.segments.find((s) => s.id === id);
+    expect(segment?.color).toBeUndefined();
+    expect(segment?.bold).toBe(true);
+  });
+});
+
 describe('вид центральной колонки', () => {
   it('по умолчанию показана фигура, а развёртка включается действием', () => {
     const start = createInitialState();

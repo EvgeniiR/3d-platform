@@ -24,7 +24,8 @@ import {
   withoutSegment,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { PointDef, Scene } from '../model/types';
+import type { PointDef, Scene, Segment } from '../model/types';
+import type { SegmentColor } from '../scene/palette';
 import { getTaskSpec, type TaskKind } from '../solve/types';
 import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
@@ -132,6 +133,9 @@ export type Action =
   | { type: 'remove-segment'; id: string }
   | { type: 'set-segment-kind'; id: string; kind: 'edge' | 'drawn' }
   | { type: 'toggle-segment-extend'; id: string }
+  | { type: 'set-segment-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-segment-arrow'; id: string }
+  | { type: 'toggle-segment-bold'; id: string }
   | { type: 'set-task-kind'; kind: TaskKind }
   | { type: 'set-active-slot'; key: string }
   | { type: 'slot-add-point'; key: string; id: string }
@@ -164,6 +168,21 @@ export type Action =
   | { type: 'refit' };
 
 const DEFAULT_TEMPLATE = 'cube';
+
+/** Оформление одного отрезка. Снимок для отмены кладётся сам: сцена изменилась. */
+function styleSegment(
+  state: AppState,
+  id: string,
+  change: (segment: Segment) => Segment,
+): AppState {
+  return {
+    ...state,
+    scene: {
+      ...state.scene,
+      segments: state.scene.segments.map((s) => (s.id === id ? change(s) : s)),
+    },
+  };
+}
 
 function emptySlots(kind: TaskKind): Record<string, string[]> {
   const slots: Record<string, string[]> = {};
@@ -198,7 +217,7 @@ export function createInitialState(): AppState {
     hideAnswer: false,
     faceSnap: true,
     dragAxis: 'plane',
-    flags: { labels: true, axes: true, grid: true, faces: true, coords: false },
+    flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: false },
     centerView: 'figure',
     withFigure: false,
     netLengths: true,
@@ -602,6 +621,19 @@ function baseReducer(state: AppState, action: Action): AppState {
           ),
         },
       };
+
+    case 'set-segment-color':
+      return styleSegment(state, action.id, (s) => ({ ...s, color: action.color }));
+
+    case 'toggle-segment-arrow':
+      // Вектор и продолжение прямой друг другу противоречат: у вектора конец —
+      // это стрелка, дальше он не идёт.
+      return styleSegment(state, action.id, (s) =>
+        s.arrow ? { ...s, arrow: false } : { ...s, arrow: true, extend: false },
+      );
+
+    case 'toggle-segment-bold':
+      return styleSegment(state, action.id, (s) => ({ ...s, bold: !s.bold }));
 
     case 'set-task-kind':
       return {

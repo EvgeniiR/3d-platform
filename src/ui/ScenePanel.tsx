@@ -300,6 +300,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             label="координаты"
             title="Показывать координаты рядом с каждой точкой"
           />
+          <Switch
+            checked={props.flags.dashed}
+            onChange={(v) => props.onFlagChange('dashed', v)}
+            label="пунктир"
+            title="Невидимые рёбра и отрезки — штриховой линией, как на чертеже"
+          />
           <Switch checked={props.flags.faces} onChange={(v) => props.onFlagChange('faces', v)} label="грани" />
           <Switch checked={props.flags.axes} onChange={(v) => props.onFlagChange('axes', v)} label="оси" />
           <Switch checked={props.flags.grid} onChange={(v) => props.onFlagChange('grid', v)} label="сетка" />

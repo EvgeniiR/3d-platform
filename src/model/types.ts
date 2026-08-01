@@ -1,4 +1,5 @@
 import type { V3 } from '../math/vec3';
+import type { SegmentColor } from '../scene/palette';
 
 /** Способ задания точки. Всё, кроме 'coords', вычисляется из других точек. */
 export type PointDef =
@@ -33,7 +34,12 @@ export interface ScenePoint {
   def: PointDef;
 }
 
-/** Отрезок: ребро самого многогранника либо построенный отрезок между вершинами. */
+/**
+ * Отрезок: ребро самого многогранника либо построенный отрезок между вершинами.
+ *
+ * Оформление — стрелка, цвет, жирность — необязательное: без него отрезок выглядит
+ * ровно как раньше, поэтому прежние сохранённые задачи и ссылки читаются без изменений.
+ */
 export interface Segment {
   id: string;
   a: string;
@@ -41,6 +47,12 @@ export interface Segment {
   kind: 'edge' | 'drawn';
   /** Продолжать ли прямую за концы: пунктиром, и по нему можно ставить точки. */
   extend?: boolean;
+  /** Стрелка у конца b — отрезок становится вектором. */
+  arrow?: boolean;
+  /** Имя цвета из `SEGMENT_COLORS`; без него — цвет своего вида. */
+  color?: SegmentColor;
+  /** Жирная линия. */
+  bold?: boolean;
 }
 
 export interface TemplateState {

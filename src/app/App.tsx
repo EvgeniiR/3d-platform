@@ -29,7 +29,7 @@ import {
   resolveScene,
 } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
-import { cssColor, PALETTE } from '../scene/palette';
+import { cssColor, PALETTE, segmentColor } from '../scene/palette';
 import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
@@ -37,6 +37,7 @@ import { FigurePanel } from '../ui/FigurePanel';
 import { ConfirmModal, HelpModal, LibraryModal } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
 import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
+import { flatStyles } from '../ui/flat';
 import { ScenePanel } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
 import { Button, Segmented, Switch, TextInput } from '../ui/atoms';
@@ -145,9 +146,22 @@ export function App(): ReactNode {
     const positionById = new Map(geometry.points.map((p) => [p.id, vApprox(p.position)]));
     const at = (id: string) => positionById.get(id) as [number, number, number];
 
+    // Единственное место, где имя цвета превращается в число: и сцена, и оба плоских
+    // чертежа получают готовое оформление и о палитре не знают.
     const segments = state.scene.segments
       .filter((s) => validIds.has(s.a) && validIds.has(s.b))
-      .map((s) => ({ id: s.id, kind: s.kind, aId: s.a, bId: s.b, a: at(s.a), b: at(s.b), extend: s.extend }));
+      .map((s) => ({
+        id: s.id,
+        kind: s.kind,
+        aId: s.a,
+        bId: s.b,
+        a: at(s.a),
+        b: at(s.b),
+        extend: s.extend,
+        color: segmentColor(s.kind, s.color),
+        bold: s.bold,
+        arrow: s.arrow,
+      }));
 
     // У фигуры, набранной вручную, рёбер в модели нет — рисуем каркас по граням.
     if (geometry.facesSource === 'hull') {
@@ -163,6 +177,9 @@ export function App(): ReactNode {
           a: at(a),
           b: at(b),
           extend: undefined,
+          color: segmentColor('edge'),
+          bold: undefined,
+          arrow: undefined,
         });
       }
     }
@@ -769,6 +786,7 @@ export function App(): ReactNode {
                   dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
                 }
                 labels={projectionText}
+                styles={flatStyles(figure.segments)}
                 overlay={projectionOverlay}
                 mode={state.mode}
                 showLabels={state.flags.labels}
