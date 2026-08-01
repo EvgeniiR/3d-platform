@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { clickScene, pointDefs, SPOT, waitForScene } from './helpers';
+import { canvas, clickScene, pointDefs, sceneSwitch, SPOT, waitForScene } from './helpers';
 
 /**
  * Выносной чертёж. Проверяется то, чего не видит модуль: что чертёж дошёл до экрана,
@@ -64,8 +64,8 @@ test('щелчок по чертежу ставит точку на грани, 
 
 test('точка с чертежа видна на фигуре, и наоборот', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
-  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  await page.getByRole('button', { name: 'Рядом' }).click();
+  await openProjection(page);
+  await sceneSwitch(page, 'фигура рядом').click();
   await expect(page.getByTestId('projection')).toBeVisible();
 
   const labels = page.locator('.viewport-labels .scene-label');
@@ -83,6 +83,33 @@ test('точка с чертежа видна на фигуре, и наобор
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(2);
   expect(await page.getByTestId('projection-name').count()).toBeGreaterThan(before);
+});
+
+test('рядом с фигурой чертёж меняется, а сцена остаётся на месте', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await sceneSwitch(page, 'фигура рядом').click();
+  await expect(canvas(page)).toBeVisible();
+  await expect(page.getByTestId('net')).toBeVisible();
+
+  // Один щелчок по ленте меняет только чертёж: сцена не мигает и не пропадает,
+  // а подсветка ленты говорит правду о том, что сейчас на экране.
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  await expect(canvas(page)).toBeVisible();
+  await expect(page.getByTestId('projection')).toBeVisible();
+  await expect(page.getByTestId('net')).toHaveCount(0);
+
+  // Переключатель не сбросился сменой чертежа — скрытой памяти в ленте больше нет.
+  await sceneSwitch(page, 'фигура рядом').click();
+  await expect(canvas(page)).toHaveCount(0);
+  await expect(page.getByTestId('projection')).toBeVisible();
+});
+
+test('при выбранной фигуре переключателя «фигура рядом» нет', async ({ page }) => {
+  await expect(sceneSwitch(page, 'фигура рядом')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  await expect(sceneSwitch(page, 'фигура рядом')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await expect(sceneSwitch(page, 'фигура рядом')).toHaveCount(0);
 });
 
 test('под курсором показано, что появится по щелчку', async ({ page }) => {

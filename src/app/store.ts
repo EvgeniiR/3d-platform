@@ -37,11 +37,8 @@ import { loadLibraryTask, type LibraryTask } from '../tasks/library';
  */
 export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
 
-/** Что показано в центральной колонке: фигура, плоский чертёж или оба сразу. */
-export type CenterView = 'figure' | 'net' | 'projection' | 'both';
-
-/** Плоских чертежа два, а места рядом с фигурой одно — этот и показывается. */
-export type FlatView = 'net' | 'projection';
+/** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
+export type CenterView = 'figure' | 'net' | 'projection';
 
 /** Снимок для отмены: сцена вместе со слотами, потому что удаление точки чистит слоты. */
 export interface Snapshot {
@@ -89,8 +86,8 @@ export interface AppState {
   dragAxis: DragAxis;
   flags: ViewportFlags;
   centerView: CenterView;
-  /** Какой из двух плоских чертежей показывать рядом с фигурой. */
-  flatView: FlatView;
+  /** Стоит ли объёмная фигура рядом с плоским чертежом. При `centerView: 'figure'` не значит ничего. */
+  withFigure: boolean;
   /** Подписывать ли на развёртке длины рёбер — по ним считают площадь поверхности. */
   netLengths: boolean;
   /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
@@ -148,6 +145,7 @@ export type Action =
   | { type: 'toggle-hide-answer' }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-center-view'; view: CenterView }
+  | { type: 'set-with-figure'; value: boolean }
   | { type: 'set-net-lengths'; value: boolean }
   | { type: 'set-projection-base'; base: ProjectionBase | null }
   | { type: 'set-projection-lengths'; value: boolean }
@@ -202,7 +200,7 @@ export function createInitialState(): AppState {
     dragAxis: 'plane',
     flags: { labels: true, axes: true, grid: true, faces: true, coords: false },
     centerView: 'figure',
-    flatView: 'net',
+    withFigure: false,
     netLengths: true,
     projectionBase: null,
     projectionLengths: true,
@@ -660,13 +658,12 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
 
     case 'set-center-view':
-      // «Рядом» показывает тот чертёж, который выбрали последним: место одно,
-      // и подразумевается тот, с которым только что работали.
-      return {
-        ...state,
-        centerView: action.view,
-        flatView: action.view === 'net' || action.view === 'projection' ? action.view : state.flatView,
-      };
+      // Смена чертежа не трогает `withFigure`: на что смотрим и сколько панелей —
+      // разные вопросы, и переключение развёртки на проекцию не должно гасить сцену.
+      return { ...state, centerView: action.view };
+
+    case 'set-with-figure':
+      return { ...state, withFigure: action.value };
 
     case 'set-net-lengths':
       return { ...state, netLengths: action.value };

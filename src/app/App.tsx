@@ -428,7 +428,8 @@ export function App(): ReactNode {
    * в сцене видно главное — где стоит плоскость чертежа и куда падает фигура.
    */
   const projectionCues = useMemo<Cue[]>(() => {
-    const shown = state.centerView === 'projection' || (state.centerView === 'both' && state.flatView === 'projection');
+    // Подсказки идут в сцену — считать их, когда сцены рядом с чертежом нет, незачем.
+    const shown = state.centerView === 'projection' && state.withFigure;
     const plane = shown && projectionBase ? projectionPlaneOf(geometry, projectionBase) : null;
     if (!plane) return [];
 
@@ -444,7 +445,7 @@ export function App(): ReactNode {
       marks.push({ kind: 'point', at: foot, color: 'aux' });
     }
     return marks;
-  }, [geometry, projection, projectionBase, state.centerView, state.flatView]);
+  }, [geometry, projection, projectionBase, state.centerView, state.withFigure]);
 
   /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
   const sceneCues = useMemo<readonly Cue[]>(
@@ -452,13 +453,10 @@ export function App(): ReactNode {
     [cues, projectionCues],
   );
 
-  /** Место рядом с фигурой одно: какой из плоских чертежей его занимает. */
-  const flatPanel: 'net' | 'projection' | null =
-    state.centerView === 'figure'
-      ? null
-      : state.centerView === 'both'
-        ? state.flatView
-        : state.centerView;
+  /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */
+  const flatPanel = state.centerView === 'figure' ? null : state.centerView;
+  const withFigure = state.centerView === 'figure' || state.withFigure;
+  const layout = flatPanel && withFigure ? 'both' : state.centerView;
 
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flat();
@@ -677,24 +675,40 @@ export function App(): ReactNode {
               />
             )}
 
-            <Segmented
-              value={state.centerView}
-              onChange={(view) => dispatch({ type: 'set-center-view', view })}
-              options={[
-                { value: 'figure', label: 'Фигура', title: 'Только объёмный чертёж' },
-                { value: 'net', label: 'Развёртка', title: 'Только плоская развёртка' },
-                {
-                  value: 'projection',
-                  label: 'Проекция',
-                  title: 'Выносной чертёж: вид на выбранную грань или из выбранной вершины',
-                },
-                { value: 'both', label: 'Рядом', title: 'Фигура и плоский чертёж одновременно' },
-              ]}
-            />
+            {/*
+              Лента отвечает на один вопрос — на что смотрим, — и её подсветка всегда
+              говорит правду. Сколько панелей на экране, решает соседний переключатель:
+              это другая ось, и смешивать их в одной ленте нельзя.
+            */}
+            <div className="center-toolbar__view">
+              <Segmented
+                value={state.centerView}
+                onChange={(view) => dispatch({ type: 'set-center-view', view })}
+                options={[
+                  { value: 'figure', label: 'Фигура', title: 'Только объёмный чертёж' },
+                  { value: 'net', label: 'Развёртка', title: 'Плоская развёртка многогранника' },
+                  {
+                    value: 'projection',
+                    label: 'Проекция',
+                    title: 'Выносной чертёж: вид на выбранную грань или из выбранной вершины',
+                  },
+                ]}
+              />
+
+              {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. */}
+              {state.centerView === 'figure' ? null : (
+                <Switch
+                  checked={state.withFigure}
+                  onChange={(value) => dispatch({ type: 'set-with-figure', value })}
+                  label="фигура рядом"
+                  title="Показывать объёмную фигуру рядом с плоским чертежом"
+                />
+              )}
+            </div>
           </div>
 
-          <div className={`center-views center-views--${state.centerView}`}>
-            {state.centerView === 'net' || state.centerView === 'projection' ? null : (
+          <div className={`center-views center-views--${layout}`}>
+            {withFigure ? (
               <ScenePanel
                 figure={figure}
                 unfolding={unfolding}
@@ -724,7 +738,7 @@ export function App(): ReactNode {
                 onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
                 onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
               />
-            )}
+            ) : null}
 
             {flatPanel === 'net' ? (
               <NetPanel
