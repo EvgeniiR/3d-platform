@@ -11,6 +11,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import {
@@ -24,7 +26,8 @@ import { centroid, type Vec } from '../geometry/vec';
 import {
   edgeKey,
   frontFaces,
-  pointVisible,
+  occluded,
+  splitByVisibility,
   visibleEdgeKeys,
   type Eye,
 } from '../geometry/visible';
@@ -180,6 +183,7 @@ export class Viewport {
   private readonly axesGroup = new THREE.Group();
   private readonly facesGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
+  private readonly segmentSelectionGroup = new THREE.Group();
   private readonly verticesGroup = new THREE.Group();
   private readonly labelsGroup = new THREE.Group();
   private readonly cuesGroup = new THREE.Group();
@@ -222,13 +226,23 @@ export class Viewport {
     grid: true,
     faces: true,
     coords: false,
-    dashed: false,
+    dashed: true,
   };
   /** Сплошная и штриховая копии каждой линии: переключается видимость, а не материал. */
-  private readonly lines: { segment: RenderSegment; solid: Line2; dashed: Line2 }[] = [];
+  private readonly lines: {
+    segment: RenderSegment;
+    from: Vec;
+    to: Vec;
+    solid: LineSegments2;
+    dashed: LineSegments2;
+    arrow: THREE.Mesh<THREE.ConeGeometry, THREE.MeshStandardMaterial> | null;
+  }[] = [];
+  /** Стороны многоугольников решения разделяются на видимые и закрытые части. */
+  private readonly cueLines: { from: Vec; to: Vec; solid: LineSegments2; dashed: LineSegments2 }[] = [];
   /** Откуда смотрели, когда последний раз считали видимость рёбер. */
   private dashedFrom: THREE.Vector3 | null = null;
   private selectedIds: string[] = [];
+  private selectedSegmentId: string | null = null;
   private hoveredId: string | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face'];
@@ -281,6 +295,7 @@ export class Viewport {
       this.axesGroup,
       this.facesGroup,
       this.edgesGroup,
+      this.segmentSelectionGroup,
       this.verticesGroup,
       this.labelsGroup,
       this.cuesGroup,
@@ -316,6 +331,7 @@ export class Viewport {
       this.axesGroup,
       this.facesGroup,
       this.edgesGroup,
+      this.segmentSelectionGroup,
       this.verticesGroup,
       this.labelsGroup,
       this.cuesGroup,
@@ -347,12 +363,22 @@ export class Viewport {
 
   setCues(cues: readonly Cue[]): void {
     this.clear(this.cuesGroup);
+    this.cueLines.length = 0;
     for (const cue of cues) this.addCue(cue);
+    this.dashedFrom = null;
+    this.applyDashed();
   }
 
   setSelection(pointIds: readonly string[]): void {
     this.selectedIds = [...pointIds];
     this.rebuildMarkers();
+  }
+
+  /** Выбранный в инспекторе отрезок получает заметный ореол поверх фигуры. */
+  setSelectedSegment(id: string | null): void {
+    if (this.selectedSegmentId === id) return;
+    this.selectedSegmentId = id;
+    this.rebuildSegmentSelection();
   }
 
   /**
@@ -403,12 +429,16 @@ export class Viewport {
 
   setFlags(flags: Partial<ViewportFlags>): void {
     const showedCoords = this.flags.coords;
+    const showedFaces = this.flags.faces;
     this.flags = { ...this.flags, ...flags };
     this.gridGroup.visible = this.flags.grid;
     this.axesGroup.visible = this.flags.axes;
     this.facesGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
     if (showedCoords !== this.flags.coords) this.syncPointLabels();
+    // Скрытая поверхность не должна оставаться активной областью щелчка. Заодно
+    // убираем призрак точки, рассчитанный по грани до выключения её показа.
+    if (showedFaces && !this.flags.faces) this.showPreview(null);
     this.applyDashed();
   }
 
@@ -562,18 +592,19 @@ export class Viewport {
         ? Math.min(this.unit * 0.075, direction.length() * 0.28)
         : 0;
       const tip = head > 0 ? to.clone().addScaledVector(direction.clone().normalize(), -head * 0.9) : to;
-      if (head > 0) {
-        this.edgesGroup.add(this.arrowHead(to, direction.clone().normalize(), segment.color, head));
-      }
+      const arrow = head > 0
+        ? this.arrowHead(to, direction.clone().normalize(), segment.color, head)
+        : null;
+      if (arrow) this.edgesGroup.add(arrow);
 
       // Сплошная и штриховая копии строятся сразу, а переключается видимость:
       // `dashed` у материала — это define в шейдере, и менять его на каждом повороте
       // камеры значило бы пересобирать программу по нескольку раз за оборот.
-      const solid = this.fatLine([from, tip], segment.color, width);
-      const dashed = this.fatLine([from, tip], segment.color, width, true);
+      const solid = this.fatSegments([[from, tip]], segment.color, width);
+      const dashed = this.fatSegments([[from, tip]], segment.color, width, true, false, 1.65);
       this.edgesGroup.add(solid);
       this.edgesGroup.add(dashed);
-      this.lines.push({ segment, solid, dashed });
+      this.lines.push({ segment, from: toTriple(from), to: toTriple(tip), solid, dashed, arrow });
 
       // Продолжение рисуется пунктиром за обоими концами — так его и проводят на доске,
       // чтобы найти пересечение за пределами фигуры. По пунктиру можно щёлкать: пикер
@@ -619,6 +650,21 @@ export class Viewport {
     this.dashedFrom = null;
     this.applyDashed();
     this.rebuildMarkers();
+    this.rebuildSegmentSelection();
+  }
+
+  private rebuildSegmentSelection(): void {
+    this.clear(this.segmentSelectionGroup);
+    if (!this.selectedSegmentId) return;
+    const segment = this.figure.segments.find((candidate) => candidate.id === this.selectedSegmentId);
+    if (!segment) return;
+    const from = new THREE.Vector3(...segment.a);
+    const to = new THREE.Vector3(...segment.b);
+    if (from.distanceToSquared(to) < 1e-12) return;
+    const halo = this.fatLine([from, to], PALETTE.selection, segment.bold ? 8 : 6.5, false, true);
+    halo.material.opacity = 0.36;
+    halo.material.transparent = true;
+    this.segmentSelectionGroup.add(halo);
   }
 
   /**
@@ -626,15 +672,20 @@ export class Viewport {
    * (`geometry/visible.ts`), поэтому ребро, штриховое на чертеже, не окажется
    * сплошным в сцене рядом с ним.
    *
-   * Пересчитывается только когда камера действительно сдвинулась: стоимость — по
-   * скалярному произведению на грань, но и её незачем платить каждый кадр.
+   * Пересчитывается только когда камера действительно сдвинулась: рёбрам хватает
+   * обращённости граней, а произвольные линии режутся по границам заслонения.
    */
   private applyDashed(): void {
-    if (this.lines.length === 0) return;
+    if (this.lines.length === 0 && this.cueLines.length === 0) return;
 
     if (!this.flags.dashed) {
       for (const line of this.lines) {
-        line.solid.visible = true;
+        this.setLineSegments(line.solid, [[line.from, line.to]]);
+        line.dashed.visible = false;
+        if (line.arrow) line.arrow.material.opacity = 1;
+      }
+      for (const line of this.cueLines) {
+        this.setLineSegments(line.solid, [[line.from, line.to]]);
         line.dashed.visible = false;
       }
       this.dashedFrom = null;
@@ -653,20 +704,34 @@ export class Viewport {
 
     for (const line of this.lines) {
       const { segment } = line;
-      // Ребро судится по своим граням, а проведённый отрезок — по своей середине:
-      // хорда внутри выпуклого тела закрыта целиком, а легшая в грань видна вместе с ней.
-      const shown =
-        segment.kind === 'edge' && visible.has(edgeKey(segment.aId, segment.bId))
-          ? true
-          : segment.kind === 'edge' && faces.length > 0
-            ? false
-            : pointVisible(faces, centre, front, [
-                (segment.a[0] + segment.b[0]) / 2,
-                (segment.a[1] + segment.b[1]) / 2,
-                (segment.a[2] + segment.b[2]) / 2,
-              ]);
-      line.solid.visible = shown;
-      line.dashed.visible = !shown;
+      if (segment.kind === 'edge') {
+        const shown = faces.length === 0 || visible.has(edgeKey(segment.aId, segment.bId));
+        this.setLineSegments(line.solid, shown ? [[line.from, line.to]] : []);
+        this.setLineSegments(line.dashed, shown ? [] : [[line.from, line.to]]);
+      } else {
+        const spans = splitByVisibility(faces, centre, eye, line.from, line.to);
+        this.setLineSegments(
+          line.solid,
+          spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]),
+        );
+        this.setLineSegments(
+          line.dashed,
+          spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
+        );
+      }
+      if (line.arrow) line.arrow.material.opacity = occluded(faces, centre, eye, segment.b) ? 0.45 : 1;
+    }
+
+    for (const line of this.cueLines) {
+      const spans = splitByVisibility(faces, centre, eye, line.from, line.to);
+      this.setLineSegments(
+        line.solid,
+        spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]),
+      );
+      this.setLineSegments(
+        line.dashed,
+        spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
+      );
     }
   }
 
@@ -744,7 +809,7 @@ export class Viewport {
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
-    for (const group of [this.facesGroup, this.edgesGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    for (const group of [this.facesGroup, this.edgesGroup, this.segmentSelectionGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
     this.pickGroup.visible = false;
@@ -759,7 +824,7 @@ export class Viewport {
 
     this.facesGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
-    for (const group of [this.edgesGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    for (const group of [this.edgesGroup, this.segmentSelectionGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = true;
     }
     this.pickGroup.visible = true;
@@ -1017,7 +1082,19 @@ export class Viewport {
       case 'polygon': {
         const points = cue.points.map(toVector);
         if (points.length < 2) break;
-        this.cuesGroup.add(this.fatLine([...points, points[0]], color, 3.4, false, true));
+        for (let index = 0; index < points.length; index += 1) {
+          const from = points[index];
+          const to = points[(index + 1) % points.length];
+          const solid = this.fatSegments([[from, to]], color, 3.4, false, true);
+          const dashed = this.fatSegments([[from, to]], color, 3.4, true, true, 1.65);
+          this.cuesGroup.add(solid, dashed);
+          this.cueLines.push({
+            from: toTriple(from),
+            to: toTriple(to),
+            solid,
+            dashed,
+          });
+        }
         if (cue.filled && points.length >= 3) {
           this.cuesGroup.add(
             new THREE.Mesh(
@@ -1115,15 +1192,22 @@ export class Viewport {
    * Толстая линия. Подсказки решения рисуются поверх фигуры (onTop):
    * иначе вектор, совпадающий с уже построенным отрезком, тонет под ним.
    */
-  private fatLine(points: THREE.Vector3[], color: number, width: number, dashed = false, onTop = false): Line2 {
+  private fatLine(
+    points: THREE.Vector3[],
+    color: number,
+    width: number,
+    dashed = false,
+    onTop = false,
+    dashScale = 1,
+  ): Line2 {
     const geometry = new LineGeometry();
     geometry.setPositions(points.flatMap((p) => [p.x, p.y, p.z]));
     const material = new LineMaterial({
       color,
       linewidth: width,
       dashed,
-      dashSize: this.unit * 0.055,
-      gapSize: this.unit * 0.035,
+      dashSize: this.unit * 0.055 * dashScale,
+      gapSize: this.unit * 0.035 * dashScale,
       depthTest: !onTop,
     });
     material.resolution.set(this.width, this.height);
@@ -1134,16 +1218,62 @@ export class Viewport {
     return line;
   }
 
+  /** Набор независимых толстых отрезков с одним материалом. */
+  private fatSegments(
+    spans: readonly (readonly [THREE.Vector3, THREE.Vector3])[],
+    color: number,
+    width: number,
+    dashed = false,
+    onTop = false,
+    dashScale = 1,
+  ): LineSegments2 {
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(spans.flatMap(([from, to]) => [from.x, from.y, from.z, to.x, to.y, to.z]));
+    const material = new LineMaterial({
+      color,
+      linewidth: width,
+      dashed,
+      dashSize: this.unit * 0.055 * dashScale,
+      gapSize: this.unit * 0.035 * dashScale,
+      depthTest: !onTop,
+    });
+    material.resolution.set(this.width, this.height);
+    const line = new LineSegments2(geometry, material);
+    if (dashed) line.computeLineDistances();
+    if (onTop) line.renderOrder = 10;
+    this.lineMaterials.add(material);
+    return line;
+  }
+
+  /** Обновляет видимые куски линии после поворота камеры. */
+  private setLineSegments(
+    line: LineSegments2,
+    spans: readonly (readonly [Vec, Vec])[],
+  ): void {
+    if (spans.length === 0) {
+      line.visible = false;
+      return;
+    }
+    line.geometry.setPositions(spans.flatMap(([from, to]) => [...from, ...to]));
+    line.visible = true;
+    if (line.material.dashed) line.computeLineDistances();
+  }
+
   private arrowHead(
     tip: THREE.Vector3,
     direction: THREE.Vector3,
     color: number,
     height: number,
     onTop = false,
-  ): THREE.Mesh {
+  ): THREE.Mesh<THREE.ConeGeometry, THREE.MeshStandardMaterial> {
     const mesh = new THREE.Mesh(
       new THREE.ConeGeometry(height * 0.38, height, 20),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.45, depthTest: !onTop }),
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.45,
+        depthTest: !onTop,
+        transparent: true,
+      }),
     );
     if (onTop) mesh.renderOrder = 11;
     const unit = direction.clone().normalize();
@@ -1465,7 +1595,13 @@ export class Viewport {
     if (this.fold) return null;
 
     this.aim(event);
-    const hits = this.raycaster.intersectObjects(this.pickGroup.children, false).filter((h) => kinds.includes(h.object.userData.kind as PickKind));
+    // «Грани» — не только заливка, но и режим взаимодействия. В каркасном виде
+    // поверхность не перехватывает луч: поэтому нельзя случайно поставить точку
+    // в её внутренность, зато становятся доступны рёбра и вершины за ней.
+    const enabledKinds = this.flags.faces ? kinds : kinds.filter((kind) => kind !== 'face');
+    const hits = this.raycaster
+      .intersectObjects(this.pickGroup.children, false)
+      .filter((hit) => enabledKinds.includes(hit.object.userData.kind as PickKind));
     if (hits.length === 0) return null;
 
     // Порядок видов разбирает только то, что лежит рядом: вершина в паре сантиметров

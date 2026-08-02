@@ -6,14 +6,14 @@
  * сплошным в сцене рядом с ним.
  *
  * Перебора заслонений не нужно. У выпуклого тела грань видна, если обращена к зрителю,
- * а ребро — если к зрителю обращена хотя бы одна из его граней. Точка внутри тела
- * закрыта всегда, точка на поверхности видна вместе со своей гранью.
+ * а ребро — если к зрителю обращена хотя бы одна из его граней. Для произвольной точки
+ * луч от зрителя отсекается по полупространствам граней.
  *
- * Невыпуклые фигуры площадка и так не берёт: грани фигуры, набранной вручную, считаются
- * выпуклой оболочкой, и сечения для невыпуклого тела тоже неверны.
+ * Модуль получает только поверхность, которую модель заранее проверила как замкнутую
+ * и выпуклую; неподдерживаемая топология до вычисления видимости не доходит.
  */
 
-import { centroid, cross, dot, EPS, scale, sub, unit, type Vec } from './vec';
+import { centroid, cross, dot, EPS, length, scale, sub, unit, type Vec } from './vec';
 
 /** Откуда смотрим: параллельно (выносной чертёж) или из точки (камера сцены). */
 export type Eye = { kind: 'parallel'; direction: Vec } | { kind: 'point'; at: Vec };
@@ -22,6 +22,13 @@ export type Eye = { kind: 'parallel'; direction: Vec } | { kind: 'point'; at: Ve
 export interface VisibleFace {
   ids: readonly string[];
   corners: readonly Vec[];
+}
+
+/** Кусок линии с постоянной видимостью. */
+export interface VisibilitySpan {
+  from: Vec;
+  to: Vec;
+  hidden: boolean;
 }
 
 export function edgeKey(a: string, b: string): string {
@@ -88,33 +95,145 @@ export function visibleEdgeKeys(
 }
 
 /**
- * Видна ли точка тела. Внутри выпуклой фигуры не видно ничего: любой луч от зрителя
- * входит через поверхность. Точка на поверхности видна вместе с гранью, на которой лежит,
- * — так проведённый отрезок, легший в переднюю грань, остаётся сплошным, а диагональ
- * внутри куба уходит в пунктир целиком.
+ * Закрыт ли телом путь от зрителя к точке.
+ *
+ * Выпуклое тело — пересечение полупространств его граней. Отрезок от камеры к точке
+ * (или луч при параллельном взгляде) отсекается по каждому полупространству; если от
+ * него остался непустой кусок до самой точки, тело стоит перед ней. Сам конец пути
+ * исключён: точка на обращённой к нам грани касается тела только в себе и видна.
  */
-export function pointVisible(
+export function occluded(
   faces: readonly VisibleFace[],
   centre: Vec,
-  front: readonly boolean[],
+  eye: Eye,
   at: Vec,
 ): boolean {
-  let outermost = -Infinity;
+  const planes: { normal: Vec; corner: Vec }[] = [];
   for (const face of faces) {
     const normal = outwardNormal(face.corners, centre);
     if (!normal) continue;
-    outermost = Math.max(outermost, dot(normal, sub(at, face.corners[0])));
+    planes.push({ normal, corner: face.corners[0] });
   }
-  // Ни одной грани — судить не о чем, считаем видимой.
-  if (outermost === -Infinity) return true;
+  // Ни одной невырожденной грани — заслонять нечем.
+  if (planes.length === 0) return false;
 
-  const surface = Math.max(Math.abs(outermost), 1) * 1e-7;
-  if (outermost < -surface) return false;
+  if (eye.kind === 'point') {
+    const direction = sub(at, eye.at);
+    if (length(direction) < EPS) return false;
 
-  for (const [index, face] of faces.entries()) {
-    if (!front[index]) continue;
-    const normal = outwardNormal(face.corners, centre);
-    if (normal && Math.abs(dot(normal, sub(at, face.corners[0]))) <= surface) return true;
+    // t идёт от камеры (0) к точке (1). Небольшой зазор у единицы не даёт
+    // передней поверхности заслонить саму себя при погрешности обычных чисел.
+    let enter = 0;
+    let leave = 1 - 1e-7;
+    for (const plane of planes) {
+      const start = dot(plane.normal, sub(eye.at, plane.corner));
+      const slope = dot(plane.normal, direction);
+      if (Math.abs(slope) < EPS) {
+        if (start > EPS) return false;
+        continue;
+      }
+      const boundary = -start / slope;
+      if (slope < 0) enter = Math.max(enter, boundary);
+      else leave = Math.min(leave, boundary);
+      if (enter > leave + EPS) return false;
+    }
+    return enter <= leave + EPS;
   }
-  return false;
+
+  // Для параллельного взгляда зритель находится в бесконечности против направления
+  // взгляда. Параметр t идёт по прямой at + t·direction, а путь к точке — t < 0.
+  const direction = unit(eye.direction);
+  if (!direction) return false;
+  let enter = -Infinity;
+  let leave = -1e-7;
+  for (const plane of planes) {
+    const end = dot(plane.normal, sub(at, plane.corner));
+    const slope = dot(plane.normal, direction);
+    if (Math.abs(slope) < EPS) {
+      if (end > EPS) return false;
+      continue;
+    }
+    const boundary = -end / slope;
+    if (slope < 0) enter = Math.max(enter, boundary);
+    else leave = Math.min(leave, boundary);
+    if (enter > leave + EPS) return false;
+  }
+  return enter <= leave + EPS;
+}
+
+/** Точка отрезка с параметром t от 0 до 1. */
+function along(from: Vec, direction: Vec, t: number): Vec {
+  return [
+    from[0] + direction[0] * t,
+    from[1] + direction[1] * t,
+    from[2] + direction[2] * t,
+  ];
+}
+
+/**
+ * Делит линию там, где она меняет видимость относительно выпуклого тела.
+ *
+ * Граница тени выпуклого многогранника состоит из его граней и плоскостей,
+ * проведённых от зрителя через рёбра силуэта. Можно взять плоскости всех рёбер:
+ * лишние разрезы затем склеятся, зато не приходится отдельно восстанавливать силуэт.
+ */
+export function splitByVisibility(
+  faces: readonly VisibleFace[],
+  centre: Vec,
+  eye: Eye,
+  from: Vec,
+  to: Vec,
+): VisibilitySpan[] {
+  const direction = sub(to, from);
+  if (length(direction) < EPS) return [];
+  if (faces.length === 0) return [{ from, to, hidden: false }];
+
+  const cuts = [0, 1];
+  const addPlaneCut = (normal: Vec | null, point: Vec) => {
+    if (!normal) return;
+    const slope = dot(normal, direction);
+    if (Math.abs(slope) < EPS) return;
+    const t = dot(normal, sub(point, from)) / slope;
+    if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);
+  };
+
+  // Переход с «перед телом» на «внутри/за телом» проходит через плоскость грани.
+  for (const face of faces) addPlaneCut(outwardNormal(face.corners, centre), face.corners[0]);
+
+  // Переход через край проекции тела проходит в плоскости «зритель — ребро».
+  const usedEdges = new Set<string>();
+  for (const face of faces) {
+    for (let index = 0; index < face.corners.length; index += 1) {
+      const next = (index + 1) % face.corners.length;
+      const key = edgeKey(face.ids[index], face.ids[next]);
+      if (usedEdges.has(key)) continue;
+      usedEdges.add(key);
+      const a = face.corners[index];
+      const b = face.corners[next];
+      const edge = sub(b, a);
+      const towardEye = eye.kind === 'point' ? sub(eye.at, a) : eye.direction;
+      addPlaneCut(unit(cross(edge, towardEye)), a);
+    }
+  }
+
+  cuts.sort((a, b) => a - b);
+  const unique = cuts.filter((value, index) => index === 0 || value - cuts[index - 1] > 1e-8);
+  const spans: VisibilitySpan[] = [];
+  for (let index = 0; index + 1 < unique.length; index += 1) {
+    const start = unique[index];
+    const end = unique[index + 1];
+    if (end - start < 1e-8) continue;
+    const hidden = occluded(faces, centre, eye, along(from, direction, (start + end) / 2));
+    const previous = spans[spans.length - 1];
+    if (previous?.hidden === hidden) {
+      previous.to = along(from, direction, end);
+    } else {
+      spans.push({
+        from: along(from, direction, start),
+        to: along(from, direction, end),
+        hidden,
+      });
+    }
+  }
+  return spans;
 }

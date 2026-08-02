@@ -135,6 +135,30 @@ describe('выносной чертёж относительно грани', ()
     expect(projection.edges.every((edge) => !edge.hidden)).toBe(true);
   });
 
+  it('проведённый отрезок режется по силуэту тем же правилом, что в 3D-сцене', () => {
+    const drawn: ProjectionInput = {
+      ...cube,
+      segments: [
+        ...cube.segments,
+        {
+          id: 'crossing',
+          aId: 'outside-a',
+          bId: 'outside-b',
+          kind: 'drawn',
+          a: [-1, 2, 5],
+          b: [5, 2, 5],
+        },
+      ],
+    };
+    const projection = project(drawn, { kind: 'face', ids: bottom });
+    const pieces = projection.edges.filter((edge) => edge.sourceId === 'crossing');
+
+    expect(pieces).toHaveLength(3);
+    expect(pieces.map((edge) => edge.hidden)).toEqual([false, true, false]);
+    expect(pieces.filter((edge) => edge.labelAt !== null)).toHaveLength(1);
+    expect(pieces.filter((edge) => edge.terminal)).toHaveLength(1);
+  });
+
   it('вид сбоку ставит вертикальное ребро вертикально', () => {
     const prism = templateFigure('prism', { n: '6', a: '2', h: '5' });
     const side = faceOf(prism, ['A', 'B', 'B1', 'A1']);

@@ -46,6 +46,32 @@ test('взгляд из вершины даёт шестиугольник с т
   // Смотрим вдоль диагонали AC₁: двенадцать рёбер, три из них закрыты телом.
   await expect(page.getByTestId('projection-hidden')).toHaveCount(3);
   await expect(page.getByTestId('projection-edge')).toHaveCount(9);
+
+  // Глобальный режим относится и к выносному чертежу: геометрическая скрытость
+  // остаётся известна, но по просьбе пользователя линии становятся сплошными.
+  await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(3);
+  await sceneSwitch(page, 'пунктир').click();
+  await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(0);
+});
+
+test('положительный масштаб a применяется к координатам и размерным подписям', async ({ page }) => {
+  const scale = page.locator('label.switch').filter({ hasText: 'Единица длины a' });
+  await expect(scale.locator('input')).not.toBeChecked();
+  await scale.click();
+  await expect(scale.locator('input')).toBeChecked();
+  await expect(page.locator('.coords thead')).toContainText('x/ay/az/a');
+
+  await openProjection(page);
+  const lengths = await page.getByTestId('projection-length').allTextContents();
+  expect(new Set(lengths)).toEqual(new Set(['4a']));
+  await expect(page.getByTestId('projection-height').first()).toHaveText('4a');
+
+  // Масштаб — часть задачи, а не локальное состояние панели.
+  await page.getByRole('button', { name: 'Ссылка' }).click();
+  const url = page.url();
+  await page.goto(url);
+  await waitForScene(page);
+  await expect(page.locator('label.switch').filter({ hasText: 'Единица длины a' }).locator('input')).toBeChecked();
 });
 
 test('щелчок по чертежу ставит точку на грани, как и щелчок по фигуре', async ({ page }) => {
@@ -65,7 +91,6 @@ test('щелчок по чертежу ставит точку на грани, 
 test('точка с чертежа видна на фигуре, и наоборот', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await openProjection(page);
-  await sceneSwitch(page, 'фигура рядом').click();
   await expect(page.getByTestId('projection')).toBeVisible();
 
   const labels = page.locator('.viewport-labels .scene-label');
@@ -87,7 +112,7 @@ test('точка с чертежа видна на фигуре, и наобор
 
 test('рядом с фигурой чертёж меняется, а сцена остаётся на месте', async ({ page }) => {
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await sceneSwitch(page, 'фигура рядом').click();
+  await expect(sceneSwitch(page, 'фигура рядом').locator('input')).toBeChecked();
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByTestId('net')).toBeVisible();
 

@@ -22,8 +22,8 @@ async function drawSegment(page: Page, from: [number, number], to: [number, numb
   await clickScene(page, to);
 }
 
-function drawnChips(page: Page) {
-  return page.locator('.segment-group').filter({ hasText: 'Построенные' }).locator('.chip__main');
+function drawnRows(page: Page) {
+  return page.locator('.segment-group').filter({ hasText: 'Построенные' }).getByTestId('segment-row');
 }
 
 test.beforeEach(async ({ page }) => {
@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
 test('точка ставится на проведённой диагонали, а не на грани под ней', async ({ page }) => {
   const [a, b1] = await vertexSpots(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
-  await expect(drawnChips(page)).toHaveCount(1);
+  await expect(drawnRows(page)).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   // Середина диагонали по экрану: из-за перспективы доля может выйти не ровно 1/2,
@@ -51,7 +51,7 @@ test('щелчок в пересечении диагоналей даёт то�
   const [a, b1, b, a1] = await vertexSpots(page, ['A', 'B1', 'B', 'A1']);
   await drawSegment(page, a, b1);
   await drawSegment(page, b, a1);
-  await expect(drawnChips(page)).toHaveCount(2);
+  await expect(drawnRows(page)).toHaveCount(2);
 
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
@@ -60,15 +60,12 @@ test('щелчок в пересечении диагоналей даёт то�
   await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
 });
 
-test('продолжение включается на фишке отрезка и по нему ставится точка', async ({ page }) => {
+test('продолжение включается в инспекторе отрезка и по нему ставится точка', async ({ page }) => {
   const [a, b1] = await vertexSpots(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
 
-  // Значок продолжения есть у каждой фишки — берём тот, что у нужного отрезка.
-  const extend = page
-    .locator('.chip--segment')
-    .filter({ has: page.locator('.chip__main', { hasText: /^AB1$/ }) })
-    .getByRole('button', { name: /Продолжение прямой/ });
+  await drawnRows(page).filter({ hasText: 'AB1' }).click();
+  const extend = page.getByRole('button', { name: /Продолжить как прямую/ });
   await expect(extend).toHaveAttribute('aria-pressed', 'false');
   await extend.click();
   await expect(extend).toHaveAttribute('aria-pressed', 'true');

@@ -21,7 +21,6 @@ import {
   updatePoint,
   withSegment,
   withoutPoint,
-  withoutSegment,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, Scene, Segment } from '../model/types';
@@ -69,6 +68,8 @@ export interface AppState {
   mode: InteractionMode;
   /** Первая точка при построении отрезка. */
   pendingSegmentStart: string | null;
+  /** Новые точки незавершённого отрезка; после завершения владение перейдёт к нему. */
+  pendingSegmentPointIds: string[];
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   activeSlot: string | null;
@@ -97,6 +98,10 @@ export interface AppState {
   projectionLengths: boolean;
   /** Подписывать ли расстояния от точек до плоскости чертежа. */
   projectionHeights: boolean;
+  /** Все введённые координаты и размеры — коэффициенты одного положительного масштаба a. */
+  symbolicScale: boolean;
+  /** Выбранный в редакторе отрезок; это состояние интерфейса, оно не сохраняется. */
+  selectedSegmentId: string | null;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
   message: string | null;
@@ -131,7 +136,9 @@ export type Action =
   | { type: 'cancel-segment' }
   | { type: 'add-segment'; a: string; b: string }
   | { type: 'remove-segment'; id: string }
-  | { type: 'set-segment-kind'; id: string; kind: 'edge' | 'drawn' }
+  | { type: 'remove-drawn-segments' }
+  | { type: 'select-segment'; id: string | null }
+  | { type: 'reverse-segment'; id: string }
   | { type: 'toggle-segment-extend'; id: string }
   | { type: 'set-segment-color'; id: string; color: SegmentColor }
   | { type: 'toggle-segment-arrow'; id: string }
@@ -154,6 +161,7 @@ export type Action =
   | { type: 'set-projection-base'; base: ProjectionBase | null }
   | { type: 'set-projection-lengths'; value: boolean }
   | { type: 'set-projection-heights'; value: boolean }
+  | { type: 'set-symbolic-scale'; value: boolean }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-saved'; saved: SavedState }
@@ -206,6 +214,7 @@ export function createInitialState(): AppState {
     templateError: built.ok ? null : built.error,
     mode: 'select',
     pendingSegmentStart: null,
+    pendingSegmentPointIds: [],
     taskKind: kind,
     slots: emptySlots(kind),
     activeSlot: firstSlotKey(kind),
@@ -217,13 +226,15 @@ export function createInitialState(): AppState {
     hideAnswer: false,
     faceSnap: true,
     dragAxis: 'plane',
-    flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: false },
+    flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true },
     centerView: 'figure',
-    withFigure: false,
+    withFigure: true,
     netLengths: true,
     projectionBase: null,
     projectionLengths: true,
     projectionHeights: true,
+    symbolicScale: false,
+    selectedSegmentId: null,
     refitToken: 0,
     message: null,
     figureEdited: false,
@@ -260,22 +271,61 @@ function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
  * Точка, соответствующая щелчку по грани: вершина берётся как есть, остальное
  * добавляется в сцену. Повторный щелчок по тому же месту не плодит дубли.
  */
-function pointForSpot(scene: Scene, spot: FaceSpot): { scene: Scene; id: string; created: boolean } {
+function pointForSpot(
+  scene: Scene,
+  spot: FaceSpot,
+  origin?: 'segment',
+): { scene: Scene; id: string; created: boolean } {
   if (spot.kind === 'existing') return { scene, id: spot.id, created: false };
   const twin = scene.points.find((p) => sameDefinition(p.def, spot.def)) ?? findPointAt(scene, spot.def);
   if (twin) return { scene, id: twin.id, created: false };
-  const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def: spot.def });
+  const added = addPoint(scene, {
+    name: suggestAuxName(scene),
+    role: 'aux',
+    def: spot.def,
+    ...(origin ? { origin } : {}),
+  });
   return { scene: added.scene, id: added.id, created: true };
 }
 
-/** Общая для точек и граней логика построения отрезка по двум щелчкам. */
-function continueSegment(state: AppState, scene: Scene, id: string): AppState {
-  if (state.pendingSegmentStart === null) return { ...state, scene, pendingSegmentStart: id, message: null };
-  if (state.pendingSegmentStart === id) return { ...state, scene, pendingSegmentStart: null, message: null };
+function withoutPoints(scene: Scene, ids: readonly string[]): Scene {
+  let next = scene;
+  for (const id of ids) {
+    if (next.points.some((point) => point.id === id)) next = withoutPoint(next, id);
+  }
+  return next;
+}
+
+/** Отмена незавершённого построения убирает созданный им, но ещё ничему не нужный конец. */
+function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
+  if (state.pendingSegmentStart === null) return state;
+  return {
+    ...state,
+    scene: withoutPoints(scene, state.pendingSegmentPointIds),
+    pendingSegmentStart: null,
+    pendingSegmentPointIds: [],
+    message: null,
+  };
+}
+
+/** Общая для точек, отрезков и граней логика построения по двум щелчкам. */
+function continueSegment(state: AppState, scene: Scene, id: string, created = false): AppState {
+  const createdNow = created ? [id] : [];
+  if (state.pendingSegmentStart === null) {
+    return {
+      ...state,
+      scene,
+      pendingSegmentStart: id,
+      pendingSegmentPointIds: createdNow,
+      message: null,
+    };
+  }
+  if (state.pendingSegmentStart === id) return cancelPendingSegment(state, scene);
   return {
     ...state,
     scene: withSegment(scene, state.pendingSegmentStart, id, 'drawn'),
     pendingSegmentStart: null,
+    pendingSegmentPointIds: [],
     message: null,
   };
 }
@@ -303,6 +353,54 @@ function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, str
 }
 
 /**
+ * Удаляет отрезки и созданные именно вместе с ними концы, если эти точки больше
+ * ничему не нужны. Заранее поставленные точки, условие и другие построения защищены.
+ */
+function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>): AppState {
+  const removed = state.scene.segments.filter((segment) => ids.has(segment.id));
+  if (removed.length === 0) return state;
+
+  const remaining = state.scene.segments.filter((segment) => !ids.has(segment.id));
+  const candidates = new Set(
+    state.scene.points
+      .filter((point) => point.role === 'aux' && point.origin === 'segment')
+      .map((point) => point.id),
+  );
+  const used = new Set<string>();
+  for (const segment of remaining) {
+    used.add(segment.a);
+    used.add(segment.b);
+  }
+  for (const point of state.scene.points) {
+    if (!candidates.has(point.id)) {
+      for (const ref of definitionRefs(point.def)) used.add(ref);
+    }
+  }
+  for (const face of state.scene.faces ?? []) for (const id of face) used.add(id);
+  for (const slot of Object.values(state.slots)) for (const id of slot) used.add(id);
+  if (state.pendingSegmentStart) used.add(state.pendingSegmentStart);
+
+  const deletable = [...candidates].filter((id) => {
+    const point = state.scene.points.find((candidate) => candidate.id === id);
+    return point?.role === 'aux' && !used.has(id);
+  });
+  const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
+  const selectedSegmentId = scene.segments.some((segment) => segment.id === state.selectedSegmentId)
+    ? state.selectedSegmentId
+    : null;
+  return {
+    ...state,
+    scene,
+    slots: dropMissingFromSlots(state, scene),
+    selectedSegmentId,
+    message:
+      deletable.length > 0
+        ? `Удалено отрезков: ${removed.length}; созданных с ними точек: ${deletable.length}`
+        : null,
+  };
+}
+
+/**
  * Пересборка фигуры по текущей заготовке — общий ход для смены размеров, возврата
  * к заготовке и «Новой задачи». Разбирать значения полей не нужно: `rebuildFromTemplate`
  * сама скажет, что не читается.
@@ -325,6 +423,9 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   return {
     ...state,
     scene,
+    selectedSegmentId: scene.segments.some((segment) => segment.id === state.selectedSegmentId)
+      ? state.selectedSegmentId
+      : null,
     templateError: null,
     slots,
     activeSlot: firstSlotKey(state.taskKind),
@@ -335,6 +436,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     statement: options.keepWork ? state.statement : null,
     libraryTaskId: options.keepWork ? state.libraryTaskId : null,
     pendingSegmentStart: null,
+    pendingSegmentPointIds: [],
     // Кадр подбирается заново только для другой фигуры: правка размера не должна
     // отбирать у учителя поворот, который он выставил. Заметный рост или сжатие
     // сцена подхватит сама — по отношению радиусов в `setFigure`.
@@ -447,7 +549,16 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene,
         figureEdited: markEdited(state, removed?.role ?? 'aux'),
         slots: dropMissingFromSlots(state, scene),
-        pendingSegmentStart: state.pendingSegmentStart === action.id ? null : state.pendingSegmentStart,
+        pendingSegmentStart:
+          state.pendingSegmentStart && scene.points.some((point) => point.id === state.pendingSegmentStart)
+            ? state.pendingSegmentStart
+            : null,
+        pendingSegmentPointIds: state.pendingSegmentPointIds.filter((id) =>
+          scene.points.some((point) => point.id === id),
+        ),
+        selectedSegmentId: scene.segments.some((segment) => segment.id === state.selectedSegmentId)
+          ? state.selectedSegmentId
+          : null,
         message:
           alsoGone > 0
             ? `Удалена точка ${removed?.name ?? ''} и ${alsoGone} ${plural(alsoGone, 'зависимая', 'зависимые', 'зависимых')}`
@@ -475,8 +586,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: updatePoint(state.scene, action.id, { def }) };
     }
 
-    case 'set-mode':
-      return { ...state, mode: action.mode, pendingSegmentStart: null };
+    case 'set-mode': {
+      const cancelled = cancelPendingSegment(state);
+      return { ...cancelled, mode: action.mode };
+    }
 
     case 'set-face-snap':
       return { ...state, faceSnap: action.value };
@@ -518,8 +631,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         const placed =
           placement.spot.kind === 'existing'
             ? { scene: state.scene, id: placement.spot.id, created: false }
-            : pointForSpot(state.scene, placement.spot);
-        if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id);
+            : pointForSpot(state.scene, placement.spot, state.mode === 'draw' ? 'segment' : undefined);
+        if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
 
         const name = placed.scene.points.find((p) => p.id === placed.id)?.name ?? '';
         return {
@@ -566,8 +679,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         { snap: state.faceSnap },
       );
       if (!spot) return state;
-      const placed = pointForSpot(state.scene, spot);
-      if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id);
+      const placed = pointForSpot(state.scene, spot, state.mode === 'draw' ? 'segment' : undefined);
+      if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
 
       const name = placed.scene.points.find((p) => p.id === placed.id)?.name ?? '';
       return {
@@ -583,33 +696,49 @@ function baseReducer(state: AppState, action: Action): AppState {
       // Если в этом месте точка уже есть, отрезок ведём к ней, а не к её двойнику.
       const existing = findPointAt(state.scene, def);
       const target = existing
-        ? { scene: state.scene, id: existing.id }
-        : addPoint(state.scene, { name: suggestAuxName(state.scene), role: 'aux', def });
+        ? { scene: state.scene, id: existing.id, created: false }
+        : {
+            ...addPoint(state.scene, {
+              name: suggestAuxName(state.scene),
+              role: 'aux',
+              def,
+              origin: 'segment',
+            }),
+            created: true,
+          };
       return {
         ...state,
         scene: withSegment(target.scene, state.pendingSegmentStart, target.id, 'drawn'),
         pendingSegmentStart: null,
+        pendingSegmentPointIds: [],
         message: existing ? `Отрезок проведён к точке ${existing.name}` : null,
       };
     }
 
     case 'cancel-segment':
-      return state.pendingSegmentStart === null ? state : { ...state, pendingSegmentStart: null, message: null };
+      return cancelPendingSegment(state);
 
     case 'add-segment':
       return { ...state, scene: withSegment(state.scene, action.a, action.b, 'drawn') };
 
     case 'remove-segment':
-      return { ...state, scene: withoutSegment(state.scene, action.id) };
+      return removeSegmentsWithOwnedPoints(state, new Set([action.id]));
 
-    case 'set-segment-kind':
-      return {
-        ...state,
-        scene: {
-          ...state.scene,
-          segments: state.scene.segments.map((s) => (s.id === action.id ? { ...s, kind: action.kind } : s)),
-        },
-      };
+    case 'remove-drawn-segments':
+      return removeSegmentsWithOwnedPoints(
+        state,
+        new Set(state.scene.segments.filter((segment) => segment.kind === 'drawn').map((segment) => segment.id)),
+      );
+
+    case 'select-segment':
+      return { ...state, selectedSegmentId: action.id };
+
+    case 'reverse-segment':
+      return styleSegment(state, action.id, (segment) => ({
+        ...segment,
+        a: segment.b,
+        b: segment.a,
+      }));
 
     case 'toggle-segment-extend':
       return {
@@ -617,7 +746,11 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: {
           ...state.scene,
           segments: state.scene.segments.map((s) =>
-            s.id === action.id ? { ...s, extend: !s.extend } : s,
+            s.id === action.id
+              ? s.extend
+                ? { ...s, extend: false }
+                : { ...s, extend: true, arrow: false }
+              : s,
           ),
         },
       };
@@ -709,6 +842,15 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-projection-heights':
       return { ...state, projectionHeights: action.value };
 
+    case 'set-symbolic-scale':
+      return {
+        ...state,
+        symbolicScale: action.value,
+        solved: false,
+        revealed: 0,
+        activeStep: null,
+      };
+
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);
       if (!loaded.ok) return { ...state, message: loaded.error };
@@ -731,8 +873,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStep: null,
         mode: 'select',
         pendingSegmentStart: null,
+        pendingSegmentPointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
+        selectedSegmentId: null,
         message: null,
       };
     }
@@ -751,8 +895,11 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStep: null,
         statement: null,
         libraryTaskId: null,
+        pendingSegmentStart: null,
+        pendingSegmentPointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
+        selectedSegmentId: null,
         message: action.title ?? null,
       };
     }
@@ -906,6 +1053,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     lastEdit: null,
     dragging: false,
     pendingSegmentStart: null,
+    pendingSegmentPointIds: [],
     // Решение относилось к прежней фигуре — показывать его дальше нечестно.
     solved: false,
     revealed: 0,
@@ -929,6 +1077,7 @@ export interface SavedState {
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   statement: string | null;
+  symbolicScale?: boolean;
 }
 
 export function toSavedState(state: AppState): SavedState {
@@ -938,6 +1087,7 @@ export function toSavedState(state: AppState): SavedState {
     taskKind: state.taskKind,
     slots: state.slots,
     statement: state.statement,
+    symbolicScale: state.symbolicScale,
   };
 }
 
@@ -957,13 +1107,16 @@ export function applySavedState(state: AppState, saved: SavedState): AppState {
     slots,
     activeSlot: firstSlotKey(kind),
     statement: saved.statement ?? null,
+    symbolicScale: saved.symbolicScale ?? false,
     libraryTaskId: null,
     solved: false,
     revealed: 0,
     activeStep: null,
     pendingSegmentStart: null,
+    pendingSegmentPointIds: [],
     refitToken: state.refitToken + 1,
     figureEdited: false,
+    selectedSegmentId: null,
     message: null,
   };
 }

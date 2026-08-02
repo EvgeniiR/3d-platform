@@ -26,7 +26,7 @@
  */
 
 import { insideFlat } from './unfold';
-import { edgeKey, frontFaces, outwardNormal, visibleEdgeKeys } from './visible';
+import { edgeKey, frontFaces, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
 import {
   add,
   centroid,
@@ -71,7 +71,10 @@ export interface ProjectedPoint {
 }
 
 export interface ProjectedEdge {
+  /** Уникальный идентификатор именно этого видимого или скрытого куска. */
   id: string;
+  /** Исходный отрезок модели: по нему берутся цвет, толщина и стрелка. */
+  sourceId: string;
   aId: string;
   bId: string;
   kind: 'edge' | 'drawn';
@@ -79,6 +82,10 @@ export interface ProjectedEdge {
   b: Pt2;
   /** Ребро закрыто телом — рисуется пунктиром, как на техническом чертеже. */
   hidden: boolean;
+  /** Этот кусок заканчивается в конце исходного отрезка и несёт голову стрелки. */
+  terminal: boolean;
+  /** Единственная позиция размерной подписи для всех кусков исходного отрезка. */
+  labelAt: Pt2 | null;
 }
 
 export interface ProjectedFace {
@@ -97,6 +104,8 @@ export interface ProjectedFace {
 
 export interface Projection {
   base: ProjectionBase;
+  /** Внутренняя точка выпуклого тела, общая для нормалей и заслонения. */
+  centre: Vec;
   /** Начало и орты плоскости чертежа. */
   frame: Frame;
   /** Единичное направление взгляда — «от зрителя в фигуру». */
@@ -204,6 +213,7 @@ function setupOf(input: ProjectionInput, base: ProjectionBase, center: Vec): Set
 export function project(input: ProjectionInput, base: ProjectionBase): Projection {
   const blank: Projection = {
     base,
+    centre: [0, 0, 0],
     frame: { origin: [0, 0, 0], ex: WORLD_X, ey: WORLD_Y },
     view: [0, 0, -1],
     points: [],
@@ -265,10 +275,11 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
 
   return {
     base,
+    centre: center,
     frame,
     view,
     points,
-    edges: projectEdges(input, faces, flat, span),
+    edges: projectEdges(input, faces, center, view, flat, span),
     faces,
     baseFace: setup.baseFace,
     bounds: { min: [minX, minY], max: [maxX, maxY] },
@@ -276,16 +287,48 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
   };
 }
 
+/** Спроецированный кусок произвольной пространственной линии. */
+export interface ProjectedVisibilitySpan {
+  a: Pt2;
+  b: Pt2;
+  hidden: boolean;
+}
+
+/**
+ * Общее преобразование для построений, которые не входят в список отрезков фигуры:
+ * например, сторон найденного сечения. Оно использует ровно ту же камеру и те же
+ * полупространства, что уже использовала сама выносная проекция.
+ */
+export function projectVisibilitySpans(
+  projection: Projection,
+  from: Vec,
+  to: Vec,
+): ProjectedVisibilitySpan[] {
+  return splitByVisibility(
+    projection.faces,
+    projection.centre,
+    { kind: 'parallel', direction: projection.view },
+    from,
+    to,
+  ).map((span) => ({
+    a: spaceToFlat(projection, span.from),
+    b: spaceToFlat(projection, span.to),
+    hidden: span.hidden,
+  }));
+}
+
 /**
  * Рёбра на чертеже.
  *
- * Что видно, а что закрыто телом, у выпуклой фигуры решается без всякого перебора
- * заслонений: ребро видно, если хотя бы одна из его граней обращена к зрителю.
- * Невыпуклые фигуры площадка и так не берёт (грани считаются выпуклой оболочкой).
+ * Для рёбер тела достаточно обращённости соседних граней. Произвольный проведённый
+ * отрезок, как и в 3D-сцене, режется в точных местах смены видимости и каждый его
+ * кусок проверяется общим правилом из `visible.ts`.
  */
 function projectEdges(
   input: ProjectionInput,
   faces: readonly ProjectedFace[],
+  centre: Vec,
+  view: Vec,
   flat: (at: Vec) => Pt2,
   span: number,
 ): ProjectedEdge[] {
@@ -298,19 +341,43 @@ function projectEdges(
   const tiny = span * 1e-9;
   const drawn: ProjectedEdge[] = [];
   for (const segment of input.segments) {
-    const a = flat(segment.a);
-    const b = flat(segment.b);
-    if (Math.hypot(a[0] - b[0], a[1] - b[1]) <= tiny) continue;
-    drawn.push({
-      id: segment.id,
-      aId: segment.aId,
-      bId: segment.bId,
-      kind: segment.kind,
-      a,
-      b,
-      // Проведённый отрезок — работа ученика, а не грань тела: его не прячем.
-      hidden: segment.kind === 'edge' && !visible.has(edgeKey(segment.aId, segment.bId)),
-    });
+    const spans =
+      segment.kind === 'edge'
+        ? [{
+            from: segment.a,
+            to: segment.b,
+            hidden: !visible.has(edgeKey(segment.aId, segment.bId)),
+          }]
+        : splitByVisibility(
+            input.faces,
+            centre,
+            { kind: 'parallel', direction: view },
+            segment.a,
+            segment.b,
+          );
+    const labelAt = flat([
+      (segment.a[0] + segment.b[0]) / 2,
+      (segment.a[1] + segment.b[1]) / 2,
+      (segment.a[2] + segment.b[2]) / 2,
+    ]);
+
+    for (const [index, piece] of spans.entries()) {
+      const a = flat(piece.from);
+      const b = flat(piece.to);
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) <= tiny) continue;
+      drawn.push({
+        id: spans.length === 1 ? segment.id : `${segment.id}@visibility-${index}`,
+        sourceId: segment.id,
+        aId: segment.aId,
+        bId: segment.bId,
+        kind: segment.kind,
+        a,
+        b,
+        hidden: piece.hidden,
+        terminal: index === spans.length - 1,
+        labelAt: index === 0 ? labelAt : null,
+      });
+    }
   }
 
   // Заднее ребро куба ложится ровно на переднее. Побеждает видимое: пунктир из-под

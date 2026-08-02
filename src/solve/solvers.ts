@@ -37,13 +37,19 @@ import {
   vectorTex,
 } from './helpers';
 import { getTaskSpec, type Cue, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import type { PositiveScale } from '../math/dimension';
+import { applyPositiveScale } from './dimensions';
 
 export interface SolveInput {
   slots: Record<string, Pt[]>;
   /** Грани фигуры в порядке обхода — нужны для сечения. */
   faces?: V3[][];
+  /** Почему геометрические операции над поверхностью фигуры заблокированы. */
+  surfaceError?: string | null;
   /** Все точки сцены — по ним подписываются вершины сечения. */
   allPoints?: Pt[];
+  /** Единственный положительный глобальный масштаб; координаты — его коэффициенты. */
+  scale?: PositiveScale | null;
 }
 
 export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
@@ -59,32 +65,46 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     }
   }
 
+  let outcome: SolveOutcome;
   switch (kind) {
     case 'angle-lines':
-      return solveAngleLines(input);
+      outcome = solveAngleLines(input);
+      break;
     case 'angle-line-plane':
-      return solveAngleLinePlane(input);
+      outcome = solveAngleLinePlane(input);
+      break;
     case 'angle-planes':
-      return solveAnglePlanes(input);
+      outcome = solveAnglePlanes(input);
+      break;
     case 'dihedral-edge':
-      return solveDihedralEdge(input);
+      outcome = solveDihedralEdge(input);
+      break;
     case 'distance-point-plane':
-      return solveDistancePointPlane(input);
+      outcome = solveDistancePointPlane(input);
+      break;
     case 'distance-point-line':
-      return solveDistancePointLine(input);
+      outcome = solveDistancePointLine(input);
+      break;
     case 'distance-skew-lines':
-      return solveDistanceSkewLines(input);
+      outcome = solveDistanceSkewLines(input);
+      break;
     case 'plane-equation':
-      return solvePlaneEquation(input);
+      outcome = solvePlaneEquation(input);
+      break;
     case 'triangle-area':
-      return solveTriangleArea(input);
+      outcome = solveTriangleArea(input);
+      break;
     case 'tetrahedron-volume':
-      return solveTetrahedronVolume(input);
+      outcome = solveTetrahedronVolume(input);
+      break;
     case 'section':
-      return solveSection(input);
+      outcome = solveSection(input);
+      break;
     default:
       return { ok: false, error: 'Этот тип задачи пока не поддерживается' };
   }
+  if (!outcome.ok || !input.scale) return outcome;
+  return { ok: true, solution: applyPositiveScale(outcome.solution, kind, input.scale) };
 }
 
 // ─────────────────────────── общие части решения ───────────────────────────
@@ -1044,7 +1064,10 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
 function solveSection(input: SolveInput): SolveOutcome {
   const [p, q, r] = input.slots.plane;
   if (!input.faces || input.faces.length === 0) {
-    return { ok: false, error: 'Для сечения нужны грани фигуры — постройте многогранник по шаблону или добавьте вершины' };
+    return {
+      ok: false,
+      error: input.surfaceError ?? 'Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин',
+    };
   }
   const plane = planeFromPoints(p.position, q.position, r.position);
   if (!plane) return { ok: false, error: 'Три точки лежат на одной прямой — плоскость не определена' };

@@ -230,15 +230,17 @@ export function Switch({
   onChange,
   label,
   title,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
   title?: string;
+  disabled?: boolean;
 }): ReactNode {
   return (
     <label className="switch" title={title}>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span className="switch__track" aria-hidden="true">
         <span className="switch__knob" />
       </span>

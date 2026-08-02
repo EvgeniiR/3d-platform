@@ -11,10 +11,11 @@ export interface TaskPanelProps {
   state: AppState;
   points: readonly Pt[];
   outcome: SolveOutcome | null;
+  solveBlocked: string | null;
   dispatch: (action: Action) => void;
 }
 
-export function TaskPanel({ state, points, outcome, dispatch }: TaskPanelProps): ReactNode {
+export function TaskPanel({ state, points, outcome, solveBlocked, dispatch }: TaskPanelProps): ReactNode {
   const spec = getTaskSpec(state.taskKind);
   const nameOf = (id: string) => points.find((p) => p.id === id)?.name ?? '?';
   const ready = spec.slots.every((slot) => (state.slots[slot.key]?.length ?? 0) === slot.count);
@@ -119,10 +120,11 @@ export function TaskPanel({ state, points, outcome, dispatch }: TaskPanelProps):
         </div>
 
         <div className="solve-row">
-          <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready}>
+          <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null}>
             Решить
           </Button>
           {!ready ? <span className="hint hint--tight">заполните все объекты условия</span> : null}
+          {ready && solveBlocked ? <span className="hint hint--tight">{solveBlocked}</span> : null}
         </div>
       </Section>
 

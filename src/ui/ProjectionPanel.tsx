@@ -33,6 +33,9 @@ export interface ProjectionOverlay {
   color: string;
   label?: string;
   dashed?: boolean;
+  /** Линия закрыта телом и зависит от глобального режима «Пунктир». */
+  hidden?: boolean;
+  filled?: boolean;
 }
 
 export interface ProjectionPanelProps {
@@ -49,6 +52,8 @@ export interface ProjectionPanelProps {
   showLabels: boolean;
   showLengths: boolean;
   showHeights: boolean;
+  /** Показывать закрытые телом линии пунктиром. */
+  dashed: boolean;
   /** Точная длина отрезка — «4», «4√2»; null, если через наши радикалы не выражается. */
   lengthOf: (a: string, b: string) => string | null;
   onLengthsChange: (value: boolean) => void;
@@ -355,19 +360,24 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         </g>
 
         <g>
-          {projection.edges.map((edge) => (
-            <g key={edge.id} data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}>
-              <FlatSegment
-                className={
-                  edge.kind === 'drawn' ? 'proj-drawn' : edge.hidden ? 'proj-hidden' : 'proj-edge'
-                }
-                a={toSvg(edge.a)}
-                b={toSvg(edge.b)}
-                style={props.styles.get(edge.id)}
-                head={font * 0.42}
-              />
-            </g>
-          ))}
+          {projection.edges.map((edge) => {
+            const sourceStyle = props.styles.get(edge.sourceId);
+            const style =
+              sourceStyle?.arrow && !edge.terminal ? { ...sourceStyle, arrow: false } : sourceStyle;
+            return (
+              <g key={edge.id} data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}>
+                <FlatSegment
+                  className={`${edge.kind === 'drawn' ? 'proj-drawn' : 'proj-edge'}${
+                    props.dashed && edge.hidden ? ' proj-hidden' : ''
+                  }`}
+                  a={toSvg(edge.a)}
+                  b={toSvg(edge.b)}
+                  style={style}
+                  head={font * 0.42}
+                />
+              </g>
+            );
+          })}
         </g>
 
         <g>
@@ -419,8 +429,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
               // настоящая длина здесь была бы враньём.
               if (!labels.undistorted(edge.aId, edge.bId)) return null;
               const text = props.lengthOf(edge.aId, edge.bId);
-              if (!text) return null;
-              const middle = toSvg([(edge.a[0] + edge.b[0]) / 2, (edge.a[1] + edge.b[1]) / 2]);
+              if (!text || !edge.labelAt) return null;
+              const middle = toSvg(edge.labelAt);
               return (
                 <text
                   key={`len-${edge.id}`}
@@ -447,14 +457,19 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 key={shape.id}
                 className="proj-cue"
                 points={shape.at.map((p) => toSvg(p).join(',')).join(' ')}
-                fill={shape.color}
-                stroke={shape.color}
+                fill={shape.filled ? shape.color : 'none'}
+                stroke="none"
                 vectorEffect="non-scaling-stroke"
               />
             ) : shape.kind === 'segment' ? (
               <line
                 key={shape.id}
-                className={shape.dashed ? 'proj-cue-line proj-cue-line--dashed' : 'proj-cue-line'}
+                className={
+                  shape.dashed || (props.dashed && shape.hidden)
+                    ? 'proj-cue-line proj-cue-line--dashed'
+                    : 'proj-cue-line'
+                }
+                data-testid={shape.hidden ? 'projection-cue-hidden' : undefined}
                 x1={toSvg(shape.at[0])[0]}
                 y1={toSvg(shape.at[0])[1]}
                 x2={toSvg(shape.at[1])[0]}

@@ -150,6 +150,16 @@ describe('состояние площадки', () => {
     expect(state.pendingSegmentStart).toBeNull();
   });
 
+  it('повторное проведение ребра не превращает его в построение', () => {
+    const initial = createInitialState();
+    const edge = initial.scene.segments.find((segment) => segment.kind === 'edge');
+    expect(edge).toBeDefined();
+
+    const state = reducer(initial, { type: 'add-segment', a: edge!.a, b: edge!.b });
+    expect(state.scene).toBe(initial.scene);
+    expect(state.scene.segments.find((segment) => segment.id === edge!.id)?.kind).toBe('edge');
+  });
+
   it('удаление вершины убирает зависимые точки, отрезки и ссылки в условии', () => {
     const initial = createInitialState();
     const [a, b] = initial.scene.points;
@@ -278,9 +288,44 @@ describe('точки щелчком по грани', () => {
 
     const ends = [drawn[0].a, drawn[0].b];
     expect(ends).toContain(started.pendingSegmentStart);
+    expect(
+      finished.scene.points.filter((point) => ends.includes(point.id)).map((point) => point.origin),
+    ).toEqual(['segment', 'segment']);
     const other = finished.scene.points.find((p) => p.id === ends.find((id) => id !== started.pendingSegmentStart));
     expect(other?.def).toEqual({ kind: 'coords', x: '0', y: '0', z: '6' });
     expect(resolveScene(finished.scene).errors).toEqual([]);
+
+    const saved = validateSavedState(JSON.parse(JSON.stringify(toSavedState(finished))));
+    expect(saved?.scene.points.filter((point) => ends.includes(point.id)).map((point) => point.origin))
+      .toEqual(['segment', 'segment']);
+
+    const cleared = reducer(finished, { type: 'remove-drawn-segments' });
+    expect(cleared.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
+    expect(cleared.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
+    expect(cleared.message).toContain('созданных с ними точек: 2');
+
+    // Массовая очистка — одно предметное действие и отменяется целиком.
+    const restored = reducer(cleared, { type: 'undo' });
+    expect(restored.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(1);
+    expect(restored.scene.points.filter((point) => point.role === 'aux')).toHaveLength(2);
+  });
+
+  it('очистка отрезков сохраняет заранее поставленные и используемые точки', () => {
+    const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const placed = reducer(initial, clickFace(initial, faceQuarterSpot(initial)));
+    const auxiliary = placed.scene.points.find((point) => point.role === 'aux');
+    expect(auxiliary).toBeDefined();
+
+    const drawn = run(
+      placed,
+      { type: 'set-mode', mode: 'draw' },
+      { type: 'pick-point', id: auxiliary!.id },
+      { type: 'pick-point', id: placed.scene.points[0].id },
+    );
+    expect(drawn.scene.points.find((point) => point.id === auxiliary!.id)?.origin).toBeUndefined();
+
+    const cleared = reducer(drawn, { type: 'remove-drawn-segments' });
+    expect(cleared.scene.points.some((point) => point.id === auxiliary!.id)).toBe(true);
   });
 
   it('конец по координатам без начатого отрезка ничего не делает', () => {
@@ -307,7 +352,8 @@ describe('точки щелчком по грани', () => {
 
 describe('сохранение и восстановление', () => {
   it('переживает круг «сохранить — прочитать»', () => {
-    const state = run(createInitialState(), { type: 'load-library-task', task: LIBRARY[0] });
+    const loaded = run(createInitialState(), { type: 'load-library-task', task: LIBRARY[0] });
+    const state = reducer(loaded, { type: 'set-symbolic-scale', value: true });
     const saved = toSavedState(state);
     const parsed = validateSavedState(JSON.parse(JSON.stringify(saved)));
     expect(parsed).not.toBeNull();
@@ -315,6 +361,7 @@ describe('сохранение и восстановление', () => {
     expect(restored.scene.points).toHaveLength(state.scene.points.length);
     expect(restored.taskKind).toBe(state.taskKind);
     expect(restored.slots.l1).toEqual(state.slots.l1);
+    expect(restored.symbolicScale).toBe(true);
     expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
@@ -597,6 +644,16 @@ describe('мелочи, о которых раньше молчали', () => {
     expect(cancelled.scene.segments).toEqual(start.scene.segments);
   });
 
+  it('отмена начатого отрезка убирает созданную им точку', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const started = reducer(start, clickFace(start, faceQuarterSpot(start)));
+    expect(started.scene.points.filter((point) => point.role === 'aux')).toHaveLength(1);
+
+    const cancelled = reducer(started, { type: 'cancel-segment' });
+    expect(cancelled.pendingSegmentStart).toBeNull();
+    expect(cancelled.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
+  });
+
   it('пересчёт граней отдаёт их оболочке и отменяется', () => {
     const start = createInitialState();
     expect(start.scene.faces).toHaveLength(6);
@@ -802,6 +859,29 @@ describe('оформление отрезков', () => {
     expect(find(vector, id).extend).toBe(false);
   });
 
+  it('продолжение прямой снимает стрелку, а направление можно развернуть', () => {
+    const { state, id } = withDiagonal();
+    const vector = reducer(state, { type: 'toggle-segment-arrow', id });
+    const extended = reducer(vector, { type: 'toggle-segment-extend', id });
+    expect(find(extended, id).extend).toBe(true);
+    expect(find(extended, id).arrow).toBe(false);
+
+    const before = find(extended, id);
+    const reversed = reducer(extended, { type: 'reverse-segment', id });
+    expect(find(reversed, id).a).toBe(before.b);
+    expect(find(reversed, id).b).toBe(before.a);
+  });
+
+  it('выбор отрезка не меняет сцену, а удаление снимает выбор', () => {
+    const { state, id } = withDiagonal();
+    const selected = reducer(state, { type: 'select-segment', id });
+    expect(selected.scene).toBe(state.scene);
+    expect(selected.selectedSegmentId).toBe(id);
+
+    const removed = reducer(selected, { type: 'remove-segment', id });
+    expect(removed.selectedSegmentId).toBeNull();
+  });
+
   it('оформление отменяется по шагам', () => {
     const { state, id } = withDiagonal();
     const red = reducer(state, { type: 'set-segment-color', id, color: 'red' });
@@ -845,9 +925,11 @@ describe('оформление отрезков', () => {
 });
 
 describe('вид центральной колонки', () => {
-  it('по умолчанию показана фигура, а развёртка включается действием', () => {
+  it('по умолчанию показана фигура, а оба режима чертежа включены', () => {
     const start = createInitialState();
     expect(start.centerView).toBe('figure');
+    expect(start.withFigure).toBe(true);
+    expect(start.flags.dashed).toBe(true);
 
     const net = reducer(start, { type: 'set-center-view', view: 'net' });
     expect(net.centerView).toBe('net');
@@ -858,10 +940,12 @@ describe('вид центральной колонки', () => {
 
   it('«фигура рядом» переживает смену чертежа', () => {
     const start = createInitialState();
-    expect(start.withFigure).toBe(false);
+    expect(start.withFigure).toBe(true);
 
     const net = reducer(start, { type: 'set-center-view', view: 'net' });
-    const beside = reducer(net, { type: 'set-with-figure', value: true });
+    const hidden = reducer(net, { type: 'set-with-figure', value: false });
+    expect(hidden.withFigure).toBe(false);
+    const beside = reducer(hidden, { type: 'set-with-figure', value: true });
     expect(beside.withFigure).toBe(true);
 
     // Главное, ради чего разведены две оси: смена развёртки на проекцию не гасит сцену.

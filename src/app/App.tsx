@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
+import { dimensionalPlain, GLOBAL_SCALE } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
 import { radIsZero } from '../math/rad';
 import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
@@ -11,11 +12,12 @@ import {
   baseExists,
   defaultBase,
   project,
+  projectVisibilitySpans,
   spaceToFlat,
   type ProjectionBase,
 } from '../geometry/project';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
-import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
+import { capabilityError, computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
@@ -127,6 +129,7 @@ export function App(): ReactNode {
   const resolved = useMemo(() => resolveScene(state.scene), [state.scene]);
   const geometry = useMemo(() => computeFigure(state.scene, resolved), [state.scene, resolved]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
+  const sectionBlocked = capabilityError(geometry.analysis, 'sections');
 
   // Отложенно: во время перетаскивания состояние меняется каждый кадр, и сериализовать
   // всю задачу на каждый из них незачем.
@@ -190,7 +193,11 @@ export function App(): ReactNode {
         name: p.name,
         role: p.role,
         xyz: at(p.id),
-        coords: vecToPlain(p.position),
+        coords: state.symbolicScale
+          ? `(${[p.position.x, p.position.y, p.position.z]
+              .map((coordinate) => dimensionalPlain(radToPlain(coordinate), 1, GLOBAL_SCALE))
+              .join('; ')})`
+          : vecToPlain(p.position),
       })),
       segments,
       faces: geometry.faces.map((face) => ({
@@ -198,21 +205,21 @@ export function App(): ReactNode {
         corners: face.positions.map((position) => vApprox(position)),
       })),
     };
-  }, [geometry, state.scene.segments]);
+  }, [geometry, state.scene.segments, state.symbolicScale]);
 
-  // Развёртка: считается от граней фигуры и только при их изменении. Числа здесь
-  // приближённые намеренно — точной развёртки не существует, длина ребра и двугранный
-  // угол из множества Σcᵢ√rᵢ не выражаются. Точным остаётся то, что на ней ставят.
-  const unfolding = useMemo(
-    () =>
-      unfoldFigure(
+  // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
+  // математически точна, но экранная раскладка численная: нормали и двугранные углы
+  // не всегда выражаются в Σcᵢ√rᵢ. Определение поставленной точки остаётся точным.
+  const unfolding = useMemo(() => {
+    const built = unfoldFigure(
         geometry.faces.map((face) => ({
           ids: [...face.ids],
           corners: face.positions.map((position) => vApprox(position) as Vec),
         })),
-      ),
-    [geometry.faces],
-  );
+      );
+    const blocked = capabilityError(geometry.analysis, 'unfolding');
+    return blocked ? { ...built, warning: blocked } : built;
+  }, [geometry.faces, geometry.analysis]);
 
   /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
   const cornersOf = useCallback(
@@ -236,11 +243,15 @@ export function App(): ReactNode {
       if (!from || !to) return null;
       const leg = vSub(to, from);
       const exact = vLen(leg);
-      if (exact) return radToPlain(exact);
+      if (exact) {
+        const text = radToPlain(exact);
+        return state.symbolicScale ? dimensionalPlain(text, 1, GLOBAL_SCALE) : text;
+      }
       const [dx, dy, dz] = vApprox(leg);
-      return `≈ ${formatNumber(Math.hypot(dx, dy, dz))}`;
+      const text = `≈ ${formatNumber(Math.hypot(dx, dy, dz))}`;
+      return state.symbolicScale ? dimensionalPlain(text, 1, GLOBAL_SCALE) : text;
     },
-    [resolved],
+    [resolved, state.symbolicScale],
   );
 
   /**
@@ -253,17 +264,25 @@ export function App(): ReactNode {
     return defaultBase(figure);
   }, [figure, state.projectionBase]);
 
-  const projection = useMemo(
-    () => project(figure, projectionBase ?? { kind: 'face', ids: [] }),
-    [figure, projectionBase],
-  );
+  const projection = useMemo(() => {
+    const built = project(figure, projectionBase ?? { kind: 'face', ids: [] });
+    const blocked = capabilityError(geometry.analysis, 'projection');
+    return blocked ? { ...built, warning: blocked } : built;
+  }, [figure, projectionBase, geometry.analysis]);
 
   // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
   // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
-  const projectionText = useMemo(
-    () => (projectionBase ? projectionLabels(geometry, projectionBase) : null),
-    [geometry, projectionBase],
-  );
+  const projectionText = useMemo(() => {
+    const labels = projectionBase ? projectionLabels(geometry, projectionBase) : null;
+    if (!labels || !state.symbolicScale) return labels;
+    return {
+      ...labels,
+      heightOf(id: string) {
+        const value = labels.heightOf(id);
+        return value === null ? null : dimensionalPlain(value, 1, GLOBAL_SCALE);
+      },
+    };
+  }, [geometry, projectionBase, state.symbolicScale]);
 
   const baseOptions = useMemo(() => {
     const nameOf = (id: string) => resolved.byId.get(id)?.name ?? '?';
@@ -404,9 +423,11 @@ export function App(): ReactNode {
     return solve(state.taskKind, {
       slots,
       faces: geometry.faces.map((face) => face.positions),
+      surfaceError: sectionBlocked,
       allPoints: points,
+      scale: state.symbolicScale ? GLOBAL_SCALE : null,
     });
-  }, [state.solved, state.dragging, state.slots, state.taskKind, points, geometry]);
+  }, [state.solved, state.dragging, state.slots, state.taskKind, state.symbolicScale, points, geometry, sectionBlocked]);
   lastOutcome.current = outcome;
 
   const solution = outcome?.ok ? outcome.solution : null;
@@ -433,7 +454,20 @@ export function App(): ReactNode {
       } else if (cue.kind === 'segment') {
         shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color, dashed: cue.dashed });
       } else if (cue.kind === 'polygon') {
-        shapes.push({ id, kind: 'polygon', at: flat(cue.points), color });
+        shapes.push({ id, kind: 'polygon', at: flat(cue.points), color, filled: cue.filled });
+        for (let side = 0; side < cue.points.length; side += 1) {
+          const from = vApprox(cue.points[side]);
+          const to = vApprox(cue.points[(side + 1) % cue.points.length]);
+          for (const [piece, span] of projectVisibilitySpans(projection, from, to).entries()) {
+            shapes.push({
+              id: `${id}-side-${side}-${piece}`,
+              kind: 'segment',
+              at: [span.a, span.b],
+              color,
+              hidden: span.hidden,
+            });
+          }
+        }
       }
     }
     return shapes;
@@ -493,10 +527,16 @@ export function App(): ReactNode {
         </span>
       );
     }
+    if (geometry.analysis.status === 'invalid') {
+      return <span className="status status--error">{geometry.analysis.issues[0]?.message}</span>;
+    }
     if (state.mode === 'points') {
       return (
         <span className="status">
-          Щёлкните по грани, чтобы поставить на ней точку{state.faceSnap ? '' : ' (привязка выключена)'}
+          {state.flags.faces
+            ? 'Щёлкните по грани или линии, чтобы поставить точку'
+            : 'Каркасный режим: ставьте точки на рёбра и отрезки; грани не выбираются'}
+          {state.faceSnap ? '' : ' (привязка выключена)'}
         </span>
       );
     }
@@ -515,7 +555,11 @@ export function App(): ReactNode {
           Начало отрезка — точка {nameOf(state.pendingSegmentStart)}: укажите второй конец щелчком или координатами
         </span>
       ) : (
-        <span className="status">Режим построения отрезков: щёлкните по двум точкам или по грани</span>
+        <span className="status">
+          {state.flags.faces
+            ? 'Режим построения отрезков: щёлкните по двум точкам, линиям или грани'
+            : 'Каркасный режим: выбирайте точки, рёбра и отрезки; грани не выбираются'}
+        </span>
       );
     }
     if (activeSlotSpec) {
@@ -640,7 +684,7 @@ export function App(): ReactNode {
               </button>
             </div>
             <div className="column__scroll">
-              <FigurePanel state={state} resolved={resolved} facesNote={geometry.facesWarning} dispatch={dispatch} />
+              <FigurePanel state={state} resolved={resolved} figureAnalysis={geometry.analysis} dispatch={dispatch} />
             </div>
           </aside>
         ) : (
@@ -731,6 +775,7 @@ export function App(): ReactNode {
                 unfolding={unfolding}
                 cues={sceneCues}
                 selection={selection}
+                selectedSegmentId={state.selectedSegmentId}
                 flags={state.flags}
                 refitToken={state.refitToken}
                 mode={state.mode}
@@ -739,6 +784,7 @@ export function App(): ReactNode {
                 onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
                 awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
                 status={status}
+                dashedAvailable={geometry.analysis.capabilities.visibility}
                 onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
                 onPickSegment={(ids, at) => {
                   const segment = segmentBetween(ids);
@@ -792,6 +838,7 @@ export function App(): ReactNode {
                 showLabels={state.flags.labels}
                 showLengths={state.projectionLengths}
                 showHeights={state.projectionHeights}
+                dashed={state.flags.dashed}
                 lengthOf={lengthOf}
                 onLengthsChange={(value) => dispatch({ type: 'set-projection-lengths', value })}
                 onHeightsChange={(value) => dispatch({ type: 'set-projection-heights', value })}
@@ -817,7 +864,13 @@ export function App(): ReactNode {
               </button>
             </div>
             <div className="column__scroll">
-              <TaskPanel state={state} points={points} outcome={outcome} dispatch={dispatch} />
+              <TaskPanel
+                state={state}
+                points={points}
+                outcome={outcome}
+                solveBlocked={state.taskKind === 'section' ? sectionBlocked : null}
+                dispatch={dispatch}
+              />
             </div>
           </aside>
         ) : (

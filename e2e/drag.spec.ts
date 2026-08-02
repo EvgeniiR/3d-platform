@@ -77,15 +77,15 @@ test('вершина едет по узлам сетки, и отмена воз
   await expect(page.locator('.callout--warning').filter({ hasText: 'вручную' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Вернуть заготовку' })).toBeVisible();
 
-  // Диагональный перенос вершины куба уводит её из плоскостей боковых граней —
-  // площадка обязана об этом сказать и предложить пересчёт.
-  await expect(page.locator('.callout--warning').filter({ hasText: 'плоск' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Пересчитать грани' })).toBeVisible();
+  // Диагональный перенос вершины куба уводит её из плоскостей боковых граней.
+  // Валидатор блокирует такую поверхность и предлагает поддерживаемую выпуклую модель.
+  await expect(page.locator('.callout--error').filter({ hasText: 'не является плоской' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Построить выпуклую оболочку' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Отменить' }).click();
   expect(await coordValues(page)).toEqual(before);
-  // Вершина вернулась — предупреждение о плоскости снялось само.
-  await expect(page.locator('.callout--warning').filter({ hasText: 'плоск' })).toBeHidden();
+  // Вершина вернулась — ошибка поверхности снялась сама.
+  await expect(page.locator('.callout--error').filter({ hasText: 'не является плоской' })).toBeHidden();
 });
 
 test('перенос по высоте включается кнопкой, без клавиатуры', async ({ page }) => {

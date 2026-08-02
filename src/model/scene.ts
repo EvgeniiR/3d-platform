@@ -393,21 +393,19 @@ export function pointName(scene: Scene, id: string): string {
 }
 
 /** Добавление отрезка без дублей (порядок концов не важен). */
-export function withSegment(scene: Scene, a: string, b: string, kind: Segment['kind'] = 'drawn'): Scene {
+export function withSegment(
+  scene: Scene,
+  a: string,
+  b: string,
+  kind: Segment['kind'] = 'drawn',
+): Scene {
   if (a === b) return scene;
   const exists = scene.segments.find((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
-  if (exists) {
-    if (exists.kind === kind) return scene;
-    return {
-      ...scene,
-      segments: scene.segments.map((s) => (s.id === exists.id ? { ...s, kind } : s)),
-    };
-  }
-  return { ...scene, segments: [...scene.segments, { id: newId('s'), a, b, kind }] };
-}
-
-export function withoutSegment(scene: Scene, id: string): Scene {
-  return { ...scene, segments: scene.segments.filter((s) => s.id !== id) };
+  // Происхождение существующей линии неизменно: повторное проведение ребра не
+  // превращает его в пользовательское построение и наоборот.
+  if (exists) return scene;
+  const segment: Segment = { id: newId('s'), a, b, kind };
+  return { ...scene, segments: [...scene.segments, segment] };
 }
 
 /** Удаление точки вместе с отрезками, гранями и производными точками, которые на неё ссылались. */

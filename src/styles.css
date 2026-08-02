@@ -511,6 +511,11 @@ kbd {
   outline-offset: 2px;
 }
 
+.switch:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .segmented {
   display: inline-flex;
   border: 1px solid var(--border-strong);
@@ -547,67 +552,150 @@ kbd {
   background: var(--panel-soft);
 }
 
-/* Продолжение прямой: значок на фишке отрезка, зажатый — когда пунктир включён. */
-.chip__extend {
-  border: none;
-  background: none;
-  cursor: pointer;
+.segment-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.segment-inspector-empty {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
   color: var(--text-faint);
-  padding: 0 4px;
-  font-size: 13px;
-  line-height: 1;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 
-.chip__extend:hover {
-  color: var(--drawn);
+.segment-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 11px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  box-shadow: 0 4px 14px rgb(35 72 140 / 0.08);
 }
 
-.chip__extend.is-active {
-  color: var(--drawn);
+.segment-inspector__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.segment-inspector__head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.segment-inspector__head strong {
+  font-size: 18px;
+}
+
+.segment-inspector__eyebrow,
+.segment-inspector__label {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.segment-inspector__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.segment-inspector .segmented {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.segment-inspector .segmented__item,
+.segment-inspector .btn {
+  min-height: 42px;
+}
+
+.segment-inspector__fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.segment-inspector__fieldset legend {
+  padding: 0 5px;
+  color: var(--text-dim);
+  font-size: 12px;
   font-weight: 700;
 }
 
-.chip__style {
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--text-faint);
-  padding: 0 4px;
-  font-size: 12px;
-  line-height: 1;
-}
-
-.chip__style:hover,
-.chip__style.is-active {
-  color: var(--accent);
-}
-
-/*
- * Оформление отрезка. Строка занимает всю ширину списка фишек, поэтому переносится
- * на собственный ряд сразу за своей фишкой — настройки видно рядом с тем, к чему
- * они относятся, а список остаётся компактным.
- */
-.chip-style {
-  flex-basis: 100%;
+.segment-choice {
+  width: 100%;
+  min-height: 54px;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 2px 0 6px;
+  gap: 10px;
   padding: 7px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--panel-soft);
+  background: var(--panel);
+  color: var(--text-dim);
+  cursor: pointer;
+  text-align: left;
 }
 
-.chip-style__colors {
+.segment-choice:hover {
+  border-color: var(--accent-border);
+}
+
+.segment-choice.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.segment-choice__symbol {
+  min-width: 60px;
+  color: var(--drawn);
+  font-family: var(--mono);
+  font-size: 16px;
+  text-align: center;
+}
+
+.segment-choice > span:last-child {
   display: flex;
-  gap: 5px;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.chip-style__color {
-  width: 24px;
-  height: 24px;
+.segment-choice small {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+.segment-colors {
+  display: grid;
+  grid-template-columns: repeat(6, 40px);
+  gap: 6px;
+}
+
+.segment-color {
+  width: 40px;
+  height: 40px;
   border: 2px solid transparent;
   border-radius: 999px;
   cursor: pointer;
@@ -615,24 +703,26 @@ kbd {
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
 }
 
-.chip-style__color.is-active {
+.segment-color:hover {
+  transform: scale(1.06);
+}
+
+.segment-color.is-active {
   border-color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 2px var(--text);
 }
 
-.chip-style__toggle {
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--panel);
-  cursor: pointer;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--text-dim);
+.segment-inspector__actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 
-.chip-style__toggle.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+@media (max-width: 390px) {
+  .segment-colors {
+    grid-template-columns: repeat(3, 40px);
+  }
+
 }
 
 .callout__action {
@@ -698,10 +788,6 @@ kbd {
 
 .chip__remove:hover {
   color: var(--danger);
-}
-
-.chip--segment {
-  padding-left: 9px;
 }
 
 .hidden-input {
@@ -834,12 +920,105 @@ kbd {
   gap: 5px;
 }
 
-.segment-group__title {
-  font-size: 11px;
+.segment-group__toggle {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  text-align: left;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+.segment-group__toggle:hover {
+  background: var(--panel-soft);
+}
+
+.segment-group__count {
+  min-width: 24px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--panel-soft);
   color: var(--text-faint);
+  text-align: center;
+}
+
+.segment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.segment-row {
+  width: 100%;
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: 68px minmax(46px, auto) minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.segment-row:hover {
+  border-color: var(--accent-border);
+  background: var(--panel-soft);
+}
+
+.segment-row.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.segment-preview {
+  width: 64px;
+  height: 24px;
+  overflow: visible;
+}
+
+.segment-row__name {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.segment-row__states {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.segment-row__states span {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--text-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.segment-row__disclosure {
+  color: var(--text-faint);
+  font-size: 22px;
+  text-align: right;
 }
 
 /* ─────────────────────────────── сцена ─────────────────────────────── */

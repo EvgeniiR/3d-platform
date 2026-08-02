@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { clickScene, pointDefs, sceneSwitch, SPOT, waitForScene } from './helpers';
+import { clickScene, pointDefs, SPOT, waitForScene } from './helpers';
 
 /**
  * Развёртка. Проверяется то, чего не видит модуль: что чертёж дошёл до экрана,
@@ -53,7 +53,6 @@ test('щелчок по развёртке ставит точку на гран
 test('точка с развёртки видна на фигуре, и наоборот', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await sceneSwitch(page, 'фигура рядом').click();
 
   // Ставим на развёртке. Подписей в сцене больше, чем точек: там ещё оси и начало
   // координат, поэтому считаем прирост, а не итог.
@@ -88,6 +87,6 @@ test('переключатель длин убирает подписи', async 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-length').first()).toBeVisible();
 
-  await page.locator('label.switch').filter({ hasText: 'длины' }).click();
+  await page.getByTitle('Подписывать длины рёбер — по ним считают площадь поверхности').click();
   await expect(page.getByTestId('net-length')).toHaveCount(0);
 });

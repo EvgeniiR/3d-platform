@@ -1,16 +1,17 @@
-/** Левая колонка: шаблон многогранника, таблица координат, дополнительные точки, отрезки. */
+/** Левая колонка: шаблон многогранника, таблица координат, отрезки, дополнительные точки. */
 
-import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import { describeDefinition, edgeName, faceEdges, pointName } from '../model/scene';
+import type { FigureAnalysis } from '../model/figure';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, ResolvedScene, Scene, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
 import { cssColor, PALETTE, SEGMENT_COLORS, segmentColor } from '../scene/palette';
-import { Button, Callout, Field, IconButton, Section, Select, TextInput } from './atoms';
+import { Button, Callout, Field, IconButton, Section, Segmented, Select, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 
 type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'centroid';
@@ -18,11 +19,11 @@ type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'centroid';
 export interface FigurePanelProps {
   state: AppState;
   resolved: ResolvedScene;
-  facesNote: string | null;
+  figureAnalysis: FigureAnalysis;
   dispatch: (action: Action) => void;
 }
 
-export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePanelProps): ReactNode {
+export function FigurePanel({ state, resolved, figureAnalysis, dispatch }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
@@ -112,6 +113,21 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
           </div>
         ) : null}
 
+        <div className="scale-mode">
+          <Switch
+            checked={state.symbolicScale}
+            onChange={(value) => dispatch({ type: 'set-symbolic-scale', value })}
+            label="Единица длины a"
+            title="Считать все размеры коэффициентами одного положительного масштаба a"
+          />
+          {state.symbolicScale ? (
+            <p className="hint hint--tight">
+              a &gt; 0. Все числа в размерах и координатах — коэффициенты при a: например,
+              координата 2 означает 2a.
+            </p>
+          ) : null}
+        </div>
+
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {state.figureEdited && scene.template ? (
           <Callout kind="warning">
@@ -145,9 +161,9 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
             <thead>
               <tr>
                 <th scope="col">имя</th>
-                <th scope="col">x</th>
-                <th scope="col">y</th>
-                <th scope="col">z</th>
+                <th scope="col">{state.symbolicScale ? 'x/a' : 'x'}</th>
+                <th scope="col">{state.symbolicScale ? 'y/a' : 'y'}</th>
+                <th scope="col">{state.symbolicScale ? 'z/a' : 'z'}</th>
                 <th aria-label="удалить" />
               </tr>
             </thead>
@@ -195,18 +211,40 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
             </tbody>
           </table>
         )}
-        {facesNote ? (
-          <Callout kind="warning">
-            {facesNote}
-            {scene.faces ? (
+        {figureAnalysis.notice ? <Callout kind="info">{figureAnalysis.notice}</Callout> : null}
+        {figureAnalysis.issues.length > 0 ? (
+          <Callout kind={figureAnalysis.status === 'invalid' ? 'error' : 'warning'}>
+            {figureAnalysis.issues.map((issue) => <div key={`${issue.code}:${issue.message}`}>{issue.message}</div>)}
+            {scene.faces && figureAnalysis.status === 'invalid' ? (
               <div className="callout__action">
                 <Button size="sm" onClick={() => dispatch({ type: 'recompute-faces' })}>
-                  Пересчитать грани
+                  Построить выпуклую оболочку
                 </Button>
               </div>
             ) : null}
           </Callout>
         ) : null}
+      </Section>
+
+      <Section
+        title="Отрезки"
+        collapsible
+        defaultOpen
+        hint="Включите над сценой режим «Строить отрезки»: щёлкайте по точкам или по грани, а второй конец можно задать координатами."
+        actions={
+          scene.segments.some((s) => s.kind === 'drawn') ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => dispatch({ type: 'remove-drawn-segments' })}
+              title="Удалить построенные отрезки и созданные вместе с ними точки"
+            >
+              убрать построенные
+            </Button>
+          ) : null
+        }
+      >
+        <SegmentList state={state} dispatch={dispatch} />
       </Section>
 
       <Section
@@ -240,30 +278,6 @@ export function FigurePanel({ state, resolved, facesNote, dispatch }: FigurePane
           </ul>
         ) : null}
         <DerivedPointForm scene={scene} dispatch={dispatch} />
-      </Section>
-
-      <Section
-        title="Отрезки"
-        collapsible
-        defaultOpen
-        hint="Включите над сценой режим «Строить отрезки»: щёлкайте по точкам или по грани, а второй конец можно задать координатами."
-        actions={
-          scene.segments.some((s) => s.kind === 'drawn') ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                for (const segment of scene.segments.filter((s) => s.kind === 'drawn')) {
-                  dispatch({ type: 'remove-segment', id: segment.id });
-                }
-              }}
-            >
-              убрать построенные
-            </Button>
-          ) : null
-        }
-      >
-        <SegmentList scene={scene} dispatch={dispatch} />
       </Section>
     </div>
   );
@@ -405,136 +419,209 @@ function PointEditor({
   return null;
 }
 
-function SegmentList({ scene, dispatch }: { scene: Scene; dispatch: (action: Action) => void }): ReactNode {
+function SegmentList({ state, dispatch }: { state: AppState; dispatch: (action: Action) => void }): ReactNode {
+  const { scene } = state;
   const nameOf = (id: string) => scene.points.find((p) => p.id === id)?.name ?? '?';
-  // Оформление правится у одного отрезка за раз: иначе список из двенадцати рёбер куба
-  // развернётся во весь экран.
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [groups, setGroups] = useState({ drawn: true, edge: false });
+  const selected = scene.segments.find((segment) => segment.id === state.selectedSegmentId) ?? null;
+
+  useEffect(() => {
+    if (state.selectedSegmentId && !selected) dispatch({ type: 'select-segment', id: null });
+  }, [dispatch, selected, state.selectedSegmentId]);
+
   if (scene.segments.length === 0) return <p className="empty">Отрезков нет.</p>;
 
   const drawn = scene.segments.filter((s) => s.kind === 'drawn');
   const edges = scene.segments.filter((s) => s.kind === 'edge');
 
-  const renderGroup = (title: string, items: typeof scene.segments, color: string) => (
+  const renderGroup = (kind: 'drawn' | 'edge', title: string, items: typeof scene.segments) => (
     <div className="segment-group">
-      <span className="segment-group__title">{title}</span>
-      <div className="chips">
-        {items.map((segment) => (
-          <Fragment key={segment.id}>
-          <span className="chip chip--segment" style={{ borderColor: color }}>
-            <button
-              type="button"
-              className="chip__main"
-              title={segment.kind === 'edge' ? 'Сделать построенным отрезком' : 'Сделать ребром многогранника'}
-              onClick={() =>
-                dispatch({
-                  type: 'set-segment-kind',
-                  id: segment.id,
-                  kind: segment.kind === 'edge' ? 'drawn' : 'edge',
-                })
-              }
-            >
-              {nameOf(segment.a)}
-              {nameOf(segment.b)}
-            </button>
-            <button
-              type="button"
-              className={`chip__extend${segment.extend ? ' is-active' : ''}`}
-              onClick={() => dispatch({ type: 'toggle-segment-extend', id: segment.id })}
-              title={
-                segment.extend
-                  ? 'Убрать продолжение прямой'
-                  : 'Продолжить прямую за концы: по пунктиру можно ставить точки'
-              }
-              aria-label={`Продолжение прямой ${nameOf(segment.a)}${nameOf(segment.b)}`}
-              aria-pressed={segment.extend === true}
-            >
-              ⇢
-            </button>
-            <button
-              type="button"
-              className={`chip__style${openId === segment.id ? ' is-active' : ''}`}
-              onClick={() => setOpenId(openId === segment.id ? null : segment.id)}
-              title="Оформление: цвет, толщина, стрелка"
-              aria-label={`Оформление отрезка ${nameOf(segment.a)}${nameOf(segment.b)}`}
-              aria-expanded={openId === segment.id}
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              className="chip__remove"
-              onClick={() => dispatch({ type: 'remove-segment', id: segment.id })}
-              aria-label="Удалить отрезок"
-            >
-              ×
-            </button>
-          </span>
-          {openId === segment.id ? (
-            <SegmentStyle segment={segment} name={`${nameOf(segment.a)}${nameOf(segment.b)}`} dispatch={dispatch} />
-          ) : null}
-          </Fragment>
-        ))}
-      </div>
+      <button
+        type="button"
+        className="segment-group__toggle"
+        onClick={() => setGroups((current) => ({ ...current, [kind]: !current[kind] }))}
+        aria-expanded={groups[kind]}
+      >
+        <span className={`chevron${groups[kind] ? ' chevron--open' : ''}`} aria-hidden="true" />
+        <span>{title}</span>
+        <span className="segment-group__count">{items.length}</span>
+      </button>
+      {groups[kind] ? (
+        <div className="segment-list">
+          {items.map((segment) => {
+            const name = `${nameOf(segment.a)}${nameOf(segment.b)}`;
+            const color = cssColor(segmentColor(segment.kind, segment.color));
+            return (
+              <button
+                key={segment.id}
+                type="button"
+                className={`segment-row${selected?.id === segment.id ? ' is-selected' : ''}`}
+                onClick={() => dispatch({ type: 'select-segment', id: segment.id })}
+                aria-pressed={selected?.id === segment.id}
+                data-testid="segment-row"
+              >
+                <SegmentPreview segment={segment} color={color} />
+                <span className="segment-row__name">{name}</span>
+                <span className="segment-row__states">
+                  {segment.extend ? <span>прямая</span> : null}
+                  {segment.bold ? <span>жирный</span> : null}
+                  {segment.arrow ? <span>вектор {nameOf(segment.a)} → {nameOf(segment.b)}</span> : null}
+                </span>
+                <span className="segment-row__disclosure" aria-hidden="true">›</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 
+  if (selected) {
+    return (
+      <div className="segment-editor">
+        <SegmentInspector segment={selected} nameOf={nameOf} dispatch={dispatch} />
+      </div>
+    );
+  }
+
   return (
-    <>
-      {drawn.length > 0 ? renderGroup('Построенные', drawn, cssColor(PALETTE.drawn)) : null}
-      {edges.length > 0 ? renderGroup('Рёбра фигуры', edges, cssColor(PALETTE.edge)) : null}
-    </>
+    <div className="segment-editor">
+      <div className="segment-inspector-empty">
+        Выберите отрезок ниже, чтобы изменить его геометрию и оформление.
+      </div>
+      {drawn.length > 0 ? renderGroup('drawn', 'Построенные', drawn) : null}
+      {edges.length > 0 ? renderGroup('edge', 'Рёбра фигуры', edges) : null}
+    </div>
   );
 }
 
-/**
- * Оформление отрезка: цвет, толщина, стрелка. Строка занимает всю ширину списка,
- * поэтому встаёт ровно под своей фишкой, а не сбоку от неё.
- */
-function SegmentStyle({
+function SegmentPreview({ segment, color }: { segment: Segment; color: string }): ReactNode {
+  return (
+    <svg className="segment-preview" viewBox="0 0 64 24" aria-hidden="true">
+      {segment.extend ? (
+        <>
+          <line x1="1" y1="12" x2="12" y2="12" stroke={color} strokeDasharray="3 3" />
+          <line x1="52" y1="12" x2="63" y2="12" stroke={color} strokeDasharray="3 3" />
+        </>
+      ) : null}
+      <line x1="12" y1="12" x2={segment.arrow ? 48 : 52} y2="12" stroke={color} strokeWidth={segment.bold ? 5 : 3} />
+      <circle cx="12" cy="12" r="3.2" fill={color} />
+      {segment.arrow ? (
+        <path d="M 63 12 L 48 4 L 48 20 Z" fill={color} />
+      ) : (
+        <circle cx="52" cy="12" r="3.2" fill={color} />
+      )}
+    </svg>
+  );
+}
+
+/** Все свойства выбранного отрезка находятся в одном стабильном полноразмерном блоке. */
+function SegmentInspector({
   segment,
-  name,
+  nameOf,
   dispatch,
 }: {
   segment: Segment;
-  name: string;
+  nameOf: (id: string) => string;
   dispatch: (action: Action) => void;
 }): ReactNode {
   const current = segment.color ?? 'default';
+  const name = `${nameOf(segment.a)}${nameOf(segment.b)}`;
   return (
-    <div className="chip-style" data-testid="segment-style">
-      <div className="chip-style__colors">
-        {SEGMENT_COLORS.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            className={`chip-style__color${current === option.key ? ' is-active' : ''}`}
-            style={{ background: cssColor(segmentColor(segment.kind, option.key)) }}
-            onClick={() => dispatch({ type: 'set-segment-color', id: segment.id, color: option.key })}
-            title={option.label}
-            aria-label={`Цвет ${option.label} для ${name}`}
-            aria-pressed={current === option.key}
+    <div className="segment-inspector" data-testid="segment-inspector">
+      <header className="segment-inspector__head">
+        <div>
+          <span className="segment-inspector__eyebrow">Свойства отрезка</span>
+          <strong>{name}</strong>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'select-segment', id: null })}>
+          ← К списку
+        </Button>
+      </header>
+
+      <fieldset className="segment-inspector__fieldset">
+        <legend>Геометрия</legend>
+        <button
+          type="button"
+          className={`segment-choice${!segment.extend ? ' is-active' : ''}`}
+          onClick={() => segment.extend && dispatch({ type: 'toggle-segment-extend', id: segment.id })}
+          aria-pressed={!segment.extend}
+        >
+          <span className="segment-choice__symbol">●━━●</span>
+          <span><strong>Отрезок</strong><small>только между концами</small></span>
+        </button>
+        <button
+          type="button"
+          className={`segment-choice${segment.extend ? ' is-active' : ''}`}
+          onClick={() => !segment.extend && dispatch({ type: 'toggle-segment-extend', id: segment.id })}
+          aria-pressed={segment.extend === true}
+        >
+          <span className="segment-choice__symbol">╌●━━●╌</span>
+          <span><strong>Продолжить как прямую</strong><small>пунктиром за оба конца</small></span>
+        </button>
+      </fieldset>
+
+      <fieldset className="segment-inspector__fieldset">
+        <legend>Оформление</legend>
+        <div className="segment-inspector__field">
+          <span className="segment-inspector__label">Цвет</span>
+          <div className="segment-colors">
+            {SEGMENT_COLORS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                className={`segment-color${current === option.key ? ' is-active' : ''}`}
+                style={{ background: cssColor(segmentColor(segment.kind, option.key)) }}
+                onClick={() => dispatch({ type: 'set-segment-color', id: segment.id, color: option.key })}
+                title={option.label}
+                aria-label={`Цвет ${option.label} для ${name}`}
+                aria-pressed={current === option.key}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="segment-inspector__field">
+          <span className="segment-inspector__label">Толщина</span>
+          <Segmented
+            value={segment.bold ? 'bold' : 'normal'}
+            onChange={(value) => {
+              if ((value === 'bold') !== Boolean(segment.bold)) {
+                dispatch({ type: 'toggle-segment-bold', id: segment.id });
+              }
+            }}
+            options={[
+              { value: 'normal', label: 'Обычная' },
+              { value: 'bold', label: 'Жирная' },
+            ]}
           />
-        ))}
+        </div>
+        <div className="segment-inspector__field">
+          <span className="segment-inspector__label">Вектор</span>
+          <Segmented
+            value={segment.arrow ? 'arrow' : 'none'}
+            onChange={(value) => {
+              if ((value === 'arrow') !== Boolean(segment.arrow)) {
+                dispatch({ type: 'toggle-segment-arrow', id: segment.id });
+              }
+            }}
+            options={[
+              { value: 'none', label: `Отрезок ${name}` },
+              { value: 'arrow', label: `Вектор ${nameOf(segment.a)} → ${nameOf(segment.b)}` },
+            ]}
+          />
+        </div>
+      </fieldset>
+
+      <div className="segment-inspector__actions">
+        {segment.arrow ? (
+          <Button onClick={() => dispatch({ type: 'reverse-segment', id: segment.id })}>
+            Обратить вектор: {nameOf(segment.b)} → {nameOf(segment.a)}
+          </Button>
+        ) : null}
+        <Button variant="danger" onClick={() => dispatch({ type: 'remove-segment', id: segment.id })}>
+          Удалить отрезок
+        </Button>
       </div>
-      <button
-        type="button"
-        className={`chip-style__toggle${segment.bold ? ' is-active' : ''}`}
-        onClick={() => dispatch({ type: 'toggle-segment-bold', id: segment.id })}
-        aria-pressed={segment.bold === true}
-        title="Жирная линия"
-      >
-        жирный
-      </button>
-      <button
-        type="button"
-        className={`chip-style__toggle${segment.arrow ? ' is-active' : ''}`}
-        onClick={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
-        aria-pressed={segment.arrow === true}
-        title={`Стрелка на конце: отрезок ${name} становится вектором`}
-      >
-        вектор
-      </button>
     </div>
   );
 }

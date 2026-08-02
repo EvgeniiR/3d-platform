@@ -149,15 +149,15 @@ describe('плоскость грани', () => {
     const resolved = resolveScene(scene);
     const geometry = computeFigure(scene, resolved);
     expect(geometry.faces.every((f) => isPlanarFace(f.positions))).toBe(true);
-    expect(geometry.facesWarning).toBeNull();
+    expect(geometry.analysis.status).toBe('valid');
   });
 
   it('вершина, уведённая из плоскости, ломает ровно свои грани', () => {
     const { scene } = bentCube();
     const geometry = computeFigure(scene, resolveScene(scene));
-    const broken = geometry.faces.filter((f) => !isPlanarFace(f.positions));
-    expect(broken.length).toBeGreaterThan(0);
-    expect(geometry.facesWarning).toContain('плоск');
+    expect(geometry.faces).toHaveLength(0);
+    expect(geometry.analysis.status).toBe('invalid');
+    expect(geometry.analysis.issues.some((issue) => issue.code === 'non-planar-face')).toBe(true);
   });
 
   it('проверка точная: смещение на √2 − 1,41… ловится, а не тонет в epsilon', () => {
@@ -169,7 +169,7 @@ describe('плоскость грани', () => {
     );
     const scene: Scene = { ...base, points: moved };
     const geometry = computeFigure(scene, resolveScene(scene));
-    expect(geometry.facesWarning).not.toBeNull();
+    expect(geometry.analysis.status).toBe('invalid');
   });
 
   it('треугольная грань плоская всегда', () => {
@@ -180,5 +180,60 @@ describe('плоскость грани', () => {
         { x: radFromInt(0), y: radFromInt(1), z: radFromInt(7) },
       ]),
     ).toBe(true);
+  });
+
+  it('незамкнутая поверхность не попадает в геометрические алгоритмы', () => {
+    const base = cube();
+    const scene: Scene = { ...base, faces: base.faces!.slice(1) };
+    const geometry = computeFigure(scene, resolveScene(scene));
+
+    expect(geometry.analysis.status).toBe('invalid');
+    expect(geometry.analysis.issues.some((issue) => issue.code === 'open-surface')).toBe(true);
+    expect(geometry.analysis.capabilities.sections).toBe(false);
+    expect(geometry.faces).toEqual([]);
+  });
+
+  it('явно заданные грани отделены от граней встроенной заготовки', () => {
+    const base = cube();
+    const scene: Scene = { ...base, template: null };
+    const geometry = computeFigure(scene, resolveScene(scene));
+
+    expect(geometry.analysis.status).toBe('valid');
+    expect(geometry.facesSource).toBe('declared');
+    expect(geometry.analysis.notice).toContain('проверены');
+  });
+
+  it('ручная оболочка сообщает о вершине внутри тела, но остаётся корректной', () => {
+    const base = cube();
+    const scene: Scene = {
+      ...base,
+      template: null,
+      faces: null,
+      points: [
+        ...base.points,
+        { id: 'inside', name: 'O', role: 'vertex', def: { kind: 'coords', x: '1', y: '1', z: '1' } },
+      ],
+    };
+    const geometry = computeFigure(scene, resolveScene(scene));
+
+    expect(geometry.analysis.status).toBe('valid');
+    expect(geometry.facesSource).toBe('hull');
+    expect(geometry.analysis.notice).toContain('выпуклая оболочка');
+    expect(geometry.analysis.issues.some((issue) => issue.code === 'interior-vertex')).toBe(true);
+  });
+
+  it('явные грани не могут молча оставить заявленную вершину внутри тела', () => {
+    const base = cube();
+    const scene: Scene = {
+      ...base,
+      points: [
+        ...base.points,
+        { id: 'inside', name: 'O', role: 'vertex', def: { kind: 'coords', x: '1', y: '1', z: '1' } },
+      ],
+    };
+    const geometry = computeFigure(scene, resolveScene(scene));
+
+    expect(geometry.analysis.status).toBe('invalid');
+    expect(geometry.analysis.issues.some((issue) => issue.code === 'interior-vertex')).toBe(true);
   });
 });

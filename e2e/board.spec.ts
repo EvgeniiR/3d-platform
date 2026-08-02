@@ -31,6 +31,13 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
+test('отрезки расположены перед дополнительными точками', async ({ page }) => {
+  const titles = await page
+    .locator('.column--left .section__title, .column--left .section__toggle')
+    .allTextContents();
+  expect(titles).toEqual(['Многогранник', 'Вершины', 'Отрезки', 'Дополнительные точки']);
+});
+
 test('переключатель показывает координаты у каждой точки', async ({ page }) => {
   const shown = page.locator('.viewport-labels .scene-label__coords:not([hidden])');
   await expect(shown).toHaveCount(0);

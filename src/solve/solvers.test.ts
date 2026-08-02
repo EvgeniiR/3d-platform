@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { radToPlain } from '../math/format';
+import { GLOBAL_SCALE } from '../math/dimension';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { solve } from './solvers';
 import type { Pt } from './types';
@@ -141,6 +142,39 @@ describe('плоскости, площади, объёмы', () => {
       expect(result.solution.answerTex).toBe('V = 0');
       expect(result.solution.warnings.join(' ')).toContain('одной плоскости');
     }
+  });
+});
+
+describe('один положительный масштаб a', () => {
+  it('оставляет углы безразмерными и объясняет нормировку', () => {
+    const result = solve('angle-lines', { slots: { l1: [A, B], l2: [A, D] }, scale: GLOBAL_SCALE });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.answerTex).toBe('\\varphi = 90^\\circ');
+    expect(result.solution.steps[0].title).toBe('Нормировка масштаба');
+  });
+
+  it('возвращает a, a² и a³ только в размерные ответы', () => {
+    const distance = solve('distance-point-line', {
+      slots: { point: [A], line: [B, D] },
+      scale: GLOBAL_SCALE,
+    });
+    const area = solve('triangle-area', { slots: { tri: [A, B, D] }, scale: GLOBAL_SCALE });
+    const volume = solve('tetrahedron-volume', {
+      slots: { tetra: [A, B, D, A1] },
+      scale: GLOBAL_SCALE,
+    });
+    expect(distance.ok && distance.solution.answerTex).toBe('d = 2\\sqrt{2}\\,a \\approx 2,8284\\,a');
+    expect(area.ok && area.solution.answerTex).toBe('S = 8\\,a^{2}');
+    expect(volume.ok && volume.solution.answerTex).toBe('V = \\dfrac{32}{3}\\,a^{3} \\approx 10,6667\\,a^{3}');
+  });
+
+  it('пишет уравнение плоскости в нормированных координатах', () => {
+    const result = solve('plane-equation', { slots: { plane: [B, D, C1] }, scale: GLOBAL_SCALE });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.answerTex).toContain('X+Y-Z-4 = 0');
+    expect(result.solution.answerTex).toContain('X=\\dfrac{x}{a}');
   });
 });
 

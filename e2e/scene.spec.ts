@@ -68,6 +68,39 @@ test('щелчок у ребра ставит точку на ребре, а н�
   await expect(pointDefs(page).first()).toHaveText(ON_EDGE);
 });
 
+test('без граней поверхность не выбирается, а дальнее ребро доступно насквозь', async ({ page }) => {
+  // DD₁ проходит за видимыми гранями куба. Запоминаем его экранное положение до
+  // перехода в режим точек: координаты берутся по настоящим вершинам, не на глаз.
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  const d = await findPointSpot(page, 'D');
+  const d1 = await findPointSpot(page, 'D1');
+  const hiddenEdge = [
+    d[0] + (d1[0] - d[0]) * 0.3,
+    d[1] + (d1[1] - d[1]) * 0.3,
+  ] as const;
+
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await sceneSwitch(page, 'грани').click();
+  await expect(page.locator('.scene-status')).toContainText('Каркасный режим');
+
+  // Пустое место бывшей поверхности больше не создаёт точку на грани.
+  await clickScene(page, SPOT.faceFree);
+  await expect(pointDefs(page)).toHaveCount(0);
+
+  // Та же поверхность больше не заслоняет дальнее ребро.
+  await clickScene(page, hiddenEdge);
+  await expect(pointDefs(page)).toHaveCount(1);
+  await expect(pointDefs(page).first()).toHaveText(ON_EDGE);
+
+  // В режиме построения пустая поверхность также ничего не начинает, а уже
+  // доступная точка на дальнем ребре может стать концом отрезка.
+  await page.getByRole('button', { name: 'Строить отрезки' }).click();
+  await clickScene(page, SPOT.faceFree);
+  await expect(page.locator('.segment-end')).toBeHidden();
+  await clickScene(page, hiddenEdge);
+  await expect(page.locator('.segment-end')).toBeVisible();
+});
+
 test('без привязки точка встаёт ровно туда, куда щёлкнули', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await sceneSwitch(page, 'привязка').click();
@@ -98,7 +131,7 @@ test('отрезок от точки на грани до точки, задан
   await page.getByRole('button', { name: 'провести' }).click();
 
   await expect(form).toBeHidden();
-  const drawn = page.locator('.segment-group').filter({ hasText: 'Построенные' }).locator('.chip__main');
+  const drawn = page.locator('.segment-group').filter({ hasText: 'Построенные' }).getByTestId('segment-row');
   await expect(drawn).toHaveCount(1);
   // Концы: точка на грани и свободная точка — обе дополнительные.
   await expect(pointDefs(page)).toHaveCount(2);

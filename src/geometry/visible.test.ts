@@ -3,7 +3,7 @@ import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { defaultParams, getTemplate } from '../model/templates';
-import { edgeKey, frontFaces, pointVisible, visibleEdgeKeys, type VisibleFace } from './visible';
+import { edgeKey, frontFaces, occluded, splitByVisibility, visibleEdgeKeys, type VisibleFace } from './visible';
 import { centroid, type Vec } from './vec';
 
 /** Грани и вершины заготовки в обычных числах — так их видят и сцена, и чертёж. */
@@ -72,29 +72,77 @@ describe('что закрыто телом', () => {
     expect(above.has(cube.key('A1', 'B1'))).toBe(true);
   });
 
-  it('точка внутри тела закрыта, а на передней грани — видна', () => {
+  it('точка на передней грани видна, а на задней — закрыта', () => {
     const eye = eyeAt(-20, -20, -20);
-    const front = frontFaces(cube.faces, cube.centre, eye);
     const middle = (a: Vec, b: Vec): Vec => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 
-    // Середина диагонали куба — центр тела: снаружи её не видно ниоткуда.
-    expect(pointVisible(cube.faces, cube.centre, front, middle(cube.at('A'), cube.at('C1')))).toBe(false);
     // Середина ребра AB лежит на двух гранях при A, и обе к нам обращены.
-    expect(pointVisible(cube.faces, cube.centre, front, middle(cube.at('A'), cube.at('B')))).toBe(true);
+    expect(occluded(cube.faces, cube.centre, eye, middle(cube.at('A'), cube.at('B')))).toBe(false);
     // Середина дальнего ребра лежит только на отвёрнутых гранях.
-    expect(pointVisible(cube.faces, cube.centre, front, middle(cube.at('C1'), cube.at('B1')))).toBe(false);
+    expect(occluded(cube.faces, cube.centre, eye, middle(cube.at('C1'), cube.at('B1')))).toBe(true);
+  });
+
+  it('точка на продолжении за фигурой закрыта, а перед фигурой — видна', () => {
+    const eye = eyeAt(-20, -20, -20);
+    const a = cube.at('A');
+    const c1 = cube.at('C1');
+    const along = (factor: number): Vec => [
+      a[0] + (c1[0] - a[0]) * factor,
+      a[1] + (c1[1] - a[1]) * factor,
+      a[2] + (c1[2] - a[2]) * factor,
+    ];
+
+    expect(occluded(cube.faces, cube.centre, eye, along(1.5))).toBe(true);
+    expect(occluded(cube.faces, cube.centre, eye, along(-0.5))).toBe(false);
+  });
+
+  it('отрезок, входящий в тело и уходящий за него, делится на видимую и скрытую части', () => {
+    const spans = splitByVisibility(
+      cube.faces,
+      cube.centre,
+      eyeAt(-20, -20, -20),
+      [-2, -2, -2],
+      [6, 6, 6],
+    );
+
+    expect(spans.map((span) => span.hidden)).toEqual([false, true]);
+    expect(spans[0].to).toEqual([0, 0, 0]);
+    expect(spans[1].from).toEqual([0, 0, 0]);
+    expect(spans[1].to).toEqual([6, 6, 6]);
+  });
+
+  it('отрезок поперёк тела делится на две видимые части и скрытую середину', () => {
+    const spans = splitByVisibility(
+      cube.faces,
+      cube.centre,
+      eyeAt(2, -20, 2),
+      [-2, 2, 2],
+      [6, 2, 2],
+    );
+
+    expect(spans.map((span) => span.hidden)).toEqual([false, true, false]);
+    // Граница проходит по силуэту тела для этой камеры, чуть шире его сечения x=0..4.
+    expect(spans[0].to[0]).toBeCloseTo(-0.2);
+    expect(spans[1].from[0]).toBeCloseTo(-0.2);
+    expect(spans[1].to[0]).toBeCloseTo(4.2);
+    expect(spans[2].from[0]).toBeCloseTo(4.2);
   });
 
   it('диагональ внутри куба закрыта при любом положении камеры', () => {
     const inside: Vec = [2, 2, 2];
     for (const eye of [eyeAt(40, 0, 0), eyeAt(-20, -20, -20), eyeAt(2, 2, 40), eyeAt(10, -30, 5)]) {
-      const front = frontFaces(cube.faces, cube.centre, eye);
-      expect(pointVisible(cube.faces, cube.centre, front, inside)).toBe(false);
+      expect(occluded(cube.faces, cube.centre, eye, inside)).toBe(true);
     }
   });
 
-  it('без граней судить не о чем — всё считается видимым', () => {
-    expect(pointVisible([], [0, 0, 0], [], [1, 2, 3])).toBe(true);
+  it('то же правило работает для параллельного взгляда', () => {
+    const eye = { kind: 'parallel' as const, direction: [1, 1, 1] as Vec };
+    expect(occluded(cube.faces, cube.centre, eye, cube.at('A'))).toBe(false);
+    expect(occluded(cube.faces, cube.centre, eye, cube.at('C1'))).toBe(true);
+  });
+
+  it('без граней заслонять нечем', () => {
+    expect(occluded([], [0, 0, 0], eyeAt(10, 10, 10), [1, 2, 3])).toBe(false);
     expect(visibleEdgeKeys([], []).size).toBe(0);
   });
 });

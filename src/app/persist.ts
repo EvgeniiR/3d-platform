@@ -149,7 +149,13 @@ function validateScene(value: unknown): Scene | null {
     const def = validatePointDef(raw.def);
     if (typeof raw.id !== 'string' || typeof raw.name !== 'string' || !def) return null;
     const role = raw.role === 'aux' ? 'aux' : 'vertex';
-    points.push({ id: raw.id, name: raw.name, role, def });
+    points.push({
+      id: raw.id,
+      name: raw.name,
+      role,
+      def,
+      ...(role === 'aux' && raw.origin === 'segment' ? { origin: 'segment' as const } : {}),
+    });
   }
   const ids = new Set(points.map((p) => p.id));
 
@@ -225,5 +231,6 @@ export function validateSavedState(value: unknown): SavedState | null {
     taskKind,
     slots,
     statement: typeof value.statement === 'string' ? value.statement : null,
+    symbolicScale: value.symbolicScale === true,
   };
 }

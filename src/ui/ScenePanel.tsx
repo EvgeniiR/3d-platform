@@ -24,6 +24,7 @@ export interface ScenePanelProps {
   unfolding: Unfolding;
   cues: readonly Cue[];
   selection: readonly string[];
+  selectedSegmentId: string | null;
   flags: ViewportFlags;
   refitToken: number;
   mode: InteractionMode;
@@ -36,6 +37,8 @@ export interface ScenePanelProps {
   /** Отрезок начат — можно задать второй конец координатами. */
   awaitingSegmentEnd: boolean;
   status: ReactNode;
+  /** Доступен ли расчёт невидимых линий для проверенной поверхности. */
+  dashedAvailable: boolean;
   onPickPoint: (id: string) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number]) => void;
   onPickFace: (ids: string[], hit: FacePickHit) => void;
@@ -112,6 +115,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   useEffect(() => {
     viewportRef.current?.setSelection(selectionKey === '' ? [] : selectionKey.split(','));
   }, [selectionKey]);
+
+  useEffect(() => {
+    viewportRef.current?.setSelectedSegment(props.selectedSegmentId);
+  }, [props.selectedSegmentId]);
 
   useEffect(() => {
     viewportRef.current?.setFlags(props.flags);
@@ -304,9 +311,19 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             checked={props.flags.dashed}
             onChange={(v) => props.onFlagChange('dashed', v)}
             label="пунктир"
-            title="Невидимые рёбра и отрезки — штриховой линией, как на чертеже"
+            disabled={!props.dashedAvailable}
+            title={
+              props.dashedAvailable
+                ? 'Невидимые рёбра и отрезки — штриховой линией, как на чертеже'
+                : 'Пунктир доступен только для проверенной выпуклой фигуры'
+            }
           />
-          <Switch checked={props.flags.faces} onChange={(v) => props.onFlagChange('faces', v)} label="грани" />
+          <Switch
+            checked={props.flags.faces}
+            onChange={(v) => props.onFlagChange('faces', v)}
+            label="грани"
+            title="Выключите грани, чтобы выбирать каркас насквозь: точки ставятся только на рёбра и отрезки"
+          />
           <Switch checked={props.flags.axes} onChange={(v) => props.onFlagChange('axes', v)} label="оси" />
           <Switch checked={props.flags.grid} onChange={(v) => props.onFlagChange('grid', v)} label="сетка" />
         </div>
