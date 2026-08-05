@@ -51,7 +51,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`btn btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
+      className={`btn hit-target btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -77,7 +77,13 @@ export function IconButton({
   variant?: 'ghost' | 'danger';
 }): ReactNode {
   return (
-    <button type="button" className={`icon-btn icon-btn--${variant}`} onClick={onClick} title={title} aria-label={title}>
+    <button
+      type="button"
+      className={`icon-btn hit-target icon-btn--${variant}`}
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+    >
       {label}
     </button>
   );
@@ -110,7 +116,7 @@ export function Section({
     <section className="section">
       <header className="section__header">
         {collapsible ? (
-          <button type="button" className="section__toggle" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
+          <button type="button" className="section__toggle hit-target" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
             <span className={`chevron${isOpen ? ' chevron--open' : ''}`} aria-hidden="true" />
             {title}
           </button>
@@ -248,7 +254,7 @@ export function Switch({
   disabled?: boolean;
 }): ReactNode {
   return (
-    <label className="switch" title={title}>
+    <label className="switch hit-target" title={title}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span className="switch__track" aria-hidden="true">
         <span className="switch__knob" />
@@ -273,7 +279,7 @@ export function Segmented<T extends string>({
         <button
           key={option.value}
           type="button"
-          className={`segmented__item${option.value === value ? ' is-active' : ''}`}
+          className={`segmented__item hit-target${option.value === value ? ' is-active' : ''}`}
           onClick={() => onChange(option.value)}
           title={option.title}
         >
@@ -321,7 +327,7 @@ export function Chip({
     <span className="chip" style={color ? { borderColor: color, color } : undefined} title={title}>
       {children}
       {onRemove ? (
-        <button type="button" className="chip__remove" onClick={onRemove} aria-label={removeLabel}>
+        <button type="button" className="chip__remove hit-target" onClick={onRemove} aria-label={removeLabel}>
           ×
         </button>
       ) : null}

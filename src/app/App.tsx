@@ -1036,7 +1036,7 @@ export function App(): ReactNode {
           <aside className="column column--left">
             <div className="column__head">
               <span>Фигура</span>
-              <button type="button" className="column__collapse" onClick={() => setLeftOpen(false)} title="Свернуть колонку">
+              <button type="button" className="column__collapse hit-target" onClick={() => setLeftOpen(false)} title="Свернуть колонку">
                 ‹
               </button>
             </div>
@@ -1045,7 +1045,7 @@ export function App(): ReactNode {
             </div>
           </aside>
         ) : (
-          <button type="button" className="column-stub" onClick={() => setLeftOpen(true)} title="Показать колонку «Фигура»">
+          <button type="button" className="column-stub hit-target" onClick={() => setLeftOpen(true)} title="Показать колонку «Фигура»">
             Фигура ›
           </button>
         )}
@@ -1254,7 +1254,7 @@ export function App(): ReactNode {
           <aside className="column column--right">
             <div className="column__head">
               <span>Задача и решение</span>
-              <button type="button" className="column__collapse" onClick={() => {
+              <button type="button" className="column__collapse hit-target" onClick={() => {
                 setRightOpen(false);
                 setStatementPickActive(false);
                 setPickedStatementReference(null);
@@ -1286,7 +1286,7 @@ export function App(): ReactNode {
             </div>
           </aside>
         ) : (
-          <button type="button" className="column-stub" onClick={() => setRightOpen(true)} title="Показать колонку «Задача»">
+          <button type="button" className="column-stub hit-target" onClick={() => setRightOpen(true)} title="Показать колонку «Задача»">
             ‹ Задача
           </button>
         )}

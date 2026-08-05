@@ -80,7 +80,7 @@ function Modal({
       >
         <header className="modal__header">
           <h2>{title}</h2>
-          <button type="button" className="modal__close" onClick={onClose} aria-label="Закрыть">
+          <button type="button" className="modal__close hit-target" onClick={onClose} aria-label="Закрыть">
             ×
           </button>
         </header>
