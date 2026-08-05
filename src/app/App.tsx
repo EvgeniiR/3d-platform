@@ -24,6 +24,7 @@ import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegmen
 import { projectionLabels, projectionPlaneOf } from '../model/projection';
 import {
   definitionRefs,
+  canonicalEdgeKey,
   describeDefinition,
   edgeName,
   faceEdges,
@@ -36,7 +37,14 @@ import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
-import { ConfirmModal, HelpModal, LibraryModal } from '../ui/Modals';
+import {
+  DeleteSceneModal,
+  ExportModal,
+  HelpModal,
+  ReplaceDocumentModal,
+  SaveSceneModal,
+  ScenesModal,
+} from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
 import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
 import { flatStyles } from '../ui/flat';
@@ -44,14 +52,23 @@ import { ScenePanel } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
 import { Button, Segmented, Switch, TextInput } from '../ui/atoms';
 import {
-  decodeStateFromHash,
+  decodeDocumentFromHash,
   downloadJson,
-  encodeStateToUrl,
-  loadLocal,
-  readSavedStateFile,
-  saveLocal,
+  encodeDocumentToUrl,
+  readDocumentFile,
+  type DocumentArchive,
 } from './persist';
-import { canRedo, canUndo, createInitialState, describeLoss, reducer, toSavedState } from './store';
+import { canRedo, canUndo, createInitialState, reducer, toDocumentState } from './store';
+import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
+import type { StatementReference } from './document';
+import {
+  cleanSceneTitle,
+  createSceneRepository,
+  RevisionConflictError,
+  SceneTitleConflictError,
+  type SceneOverwriteToken,
+} from './repository';
+import { resolveStatementReference } from '../tasks/statement';
 
 /**
  * Координаты, записанные не рациональным числом: √3, (1+√5)/2 и подобные.
@@ -88,31 +105,106 @@ function previewLabel(scene: Scene, spot: FaceSpot): string {
   return describeDefinition(scene, def);
 }
 
+type SaveRequest = {
+  document: DocumentState;
+  sourceDocumentId: string;
+  copy: boolean;
+  initialTitle: string;
+  returnToScenes: boolean;
+};
+
+type PersistenceModal =
+  | { kind: 'scenes' }
+  | { kind: 'save'; request: SaveRequest }
+  | { kind: 'delete'; scene: DocumentEnvelope }
+  | { kind: 'export' }
+  | null;
+
 export function App(): ReactNode {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const repository = useMemo(() => createSceneRepository(), []);
+  const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [resetAsk, setResetAsk] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving');
+  const [quotaWarning, setQuotaWarning] = useState(false);
+  const [namedRevision, setNamedRevision] = useState<number | null>(null);
+  const [scenes, setScenes] = useState<DocumentEnvelope[]>([]);
+  const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
+  const [sceneCursor, setSceneCursor] = useState<string | null>(null);
+  const [pendingDocument, setPendingDocument] = useState<{ document: DocumentState; named: boolean } | null>(null);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [statementReference, setStatementReference] = useState<StatementReference | null>(null);
+  const [statementPickActive, setStatementPickActive] = useState(false);
+  const [pickedStatementReference, setPickedStatementReference] = useState<StatementReference | null>(null);
+  const [sceneHoverPointId, setSceneHoverPointId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
+  // не должно успеть затереть намерение открыть входящую ссылку.
+  const incomingShare = useRef<DocumentState | null>(decodeDocumentFromHash(location.hash));
+  const [incompatibleShare, setIncompatibleShare] = useState(
+    location.hash.includes('#s=') && incomingShare.current === null,
+  );
 
-  // Восстановление работы: сначала ссылка, затем последняя сессия в браузере.
+  const refreshLibrary = useCallback(async () => {
+    const [page, recent] = await Promise.all([repository.listScenes(null, 50), repository.listRecovery(5)]);
+    setScenes(page.items);
+    setSceneCursor(page.cursor);
+    setRecovery(recent);
+  }, [repository]);
+
+  // Локальный черновик имеет приоритет над hash. Hash остаётся immutable import snapshot.
   useEffect(() => {
-    const fromHash = decodeStateFromHash(location.hash);
-    if (fromHash) {
-      dispatch({ type: 'apply-saved', saved: fromHash });
-      dispatch({ type: 'set-message', message: 'Задача открыта по ссылке' });
-      return;
-    }
-    const local = loadLocal();
-    if (local) dispatch({ type: 'apply-saved', saved: local });
+    let active = true;
+    void (async () => {
+      try {
+        const draft = await repository.getDraft();
+        if (!active) return;
+        if (draft) {
+          const named = await repository.getScene(draft.documentId);
+          if (!active) return;
+          dispatch({ type: 'apply-document', document: draft.payload });
+          setNamedRevision(named?.revision ?? null);
+          setSaveStatus('saved');
+          const shared = incomingShare.current;
+          if (shared) setPendingDocument({ document: shared, named: false });
+        } else {
+          const shared = incomingShare.current;
+          if (shared) setPendingDocument({ document: shared, named: false });
+        }
+        await refreshLibrary();
+      } catch {
+        if (active) setSaveStatus('unavailable');
+      } finally {
+        if (active) setHydrated(true);
+      }
+    })();
+    return () => { active = false; };
+  }, [refreshLibrary, repository]);
+
+  // Переход на ссылку в уже открытой вкладке меняет только hash и не перезагружает SPA.
+  // Такой снимок обрабатываем тем же подтверждаемым импортом, что и входящий URL при старте.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!location.hash.includes('#s=')) {
+        setIncompatibleShare(false);
+        return;
+      }
+      const shared = decodeDocumentFromHash(location.hash);
+      setIncompatibleShare(shared === null);
+      if (shared) setPendingDocument({ document: shared, named: false });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   // Отмена с клавиатуры. В полях ввода не перехватываем: там нужен родной откат браузера.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        setStatementPickActive(false);
+        setPickedStatementReference(null);
         dispatch({ type: 'cancel-segment' });
         return;
       }
@@ -131,12 +223,26 @@ export function App(): ReactNode {
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
 
-  // Отложенно: во время перетаскивания состояние меняется каждый кадр, и сериализовать
-  // всю задачу на каждый из них незачем.
+  // Авточерновик не обновляет именованную сцену.
   useEffect(() => {
-    const timer = setTimeout(() => saveLocal(toSavedState(state)), 300);
+    if (!hydrated || saveStatus === 'unavailable') return undefined;
+    setSaveStatus('saving');
+    const timer = setTimeout(() => {
+      void repository.saveDraft(toDocumentState(state)).then(async () => {
+        setSaveStatus('saved');
+        const usage = await repository.storageUsage();
+        setQuotaWarning(usage?.warning ?? false);
+      }).catch(() => setSaveStatus('unavailable'));
+    }, 300);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [hydrated, repository, state.revision]);
+
+  useEffect(() => {
+    if (saveStatus !== 'unavailable') return undefined;
+    const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [saveStatus]);
 
   useEffect(() => {
     if (!state.message) return undefined;
@@ -151,8 +257,10 @@ export function App(): ReactNode {
 
     // Единственное место, где имя цвета превращается в число: и сцена, и оба плоских
     // чертежа получают готовое оформление и о палитре не знают.
+    const topologyEdges = faceBoundaryEdges(geometry.faces);
+    const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
     const segments = state.scene.segments
-      .filter((s) => validIds.has(s.a) && validIds.has(s.b))
+      .filter((s) => validIds.has(s.a) && validIds.has(s.b) && !topologyKeys.has(canonicalEdgeKey(s.a, s.b)))
       .map((s) => ({
         id: s.id,
         kind: s.kind,
@@ -166,22 +274,22 @@ export function App(): ReactNode {
         arrow: s.arrow,
       }));
 
-    // У фигуры, набранной вручную, рёбер в модели нет — рисуем каркас по граням.
-    if (geometry.facesSource === 'hull') {
-      const known = new Set(segments.map((s) => (s.aId < s.bId ? `${s.aId}|${s.bId}` : `${s.bId}|${s.aId}`)));
-      for (const [a, b] of faceBoundaryEdges(geometry.faces)) {
-        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-        if (known.has(key)) continue;
+    // Топологические рёбра всегда производятся из единственного проверенного набора граней.
+    if (geometry.analysis.capabilities.faces) {
+      const styles = new Map(state.scene.edgeStyles.map((style) => [style.key, style]));
+      for (const [a, b] of topologyEdges) {
+        const key = canonicalEdgeKey(a, b);
+        const style = styles.get(key);
         segments.push({
-          id: `hull-${key}`,
+          id: `topology-${key}`,
           kind: 'edge' as const,
           aId: a,
           bId: b,
           a: at(a),
           b: at(b),
           extend: undefined,
-          color: segmentColor('edge'),
-          bold: undefined,
+          color: segmentColor('edge', style?.color),
+          bold: style?.bold,
           arrow: undefined,
         });
       }
@@ -205,7 +313,7 @@ export function App(): ReactNode {
         corners: face.positions.map((position) => vApprox(position)),
       })),
     };
-  }, [geometry, state.scene.segments, state.symbolicScale]);
+  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.symbolicScale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -434,10 +542,33 @@ export function App(): ReactNode {
 
   const cues = useMemo<readonly Cue[]>(() => {
     if (!solution) return [];
-    if (state.revealed === 0) return solution.cues;
+    if (state.revealed === 0) return [];
     if (state.activeStep === null) return solution.cues;
     return solution.steps[state.activeStep]?.cues ?? solution.cues;
   }, [solution, state.activeStep, state.revealed]);
+
+  const statementReferenceResolved = useMemo(
+    () =>
+      statementReference
+        ? resolveStatementReference(state, statementReference, geometry.faces.map((face) => face.ids))
+        : null,
+    [geometry.faces, state, statementReference],
+  );
+
+  /** Тап или наведение на переменную показывают тот же объект непосредственно на фигуре. */
+  const statementCues = useMemo<Cue[]>(() => {
+    if (!statementReferenceResolved?.valid || !statementReference) return [];
+    const positions = statementReferenceResolved.pointIds
+      .map((id) => geometry.points.find((point) => point.id === id)?.position)
+      .filter((position): position is V3 => position !== undefined);
+    if (positions.length === 2 && (statementReference.kind === 'line' || statementReference.kind === 'taskField')) {
+      return [{ kind: 'segment', from: positions[0], to: positions[1], color: 'aux' }];
+    }
+    if (positions.length >= 3 && (statementReference.kind === 'face' || statementReference.kind === 'taskField')) {
+      return [{ kind: 'polygon', points: positions, color: 'aux', filled: true }];
+    }
+    return [];
+  }, [geometry.points, statementReference, statementReferenceResolved]);
 
   /** Решение видно и на чертеже: сечение, векторы и отмеченные точки падают на него. */
   const projectionOverlay = useMemo<ProjectionOverlay[]>(() => {
@@ -500,8 +631,8 @@ export function App(): ReactNode {
 
   /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
   const sceneCues = useMemo<readonly Cue[]>(
-    () => (projectionCues.length > 0 ? [...cues, ...projectionCues] : cues),
-    [cues, projectionCues],
+    () => [...cues, ...projectionCues, ...statementCues],
+    [cues, projectionCues, statementCues],
   );
 
   /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */
@@ -512,8 +643,9 @@ export function App(): ReactNode {
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flat();
     if (state.pendingSegmentStart) ids.push(state.pendingSegmentStart);
+    if (statementReferenceResolved) ids.push(...statementReferenceResolved.pointIds);
     return [...new Set(ids)];
-  }, [state.slots, state.pendingSegmentStart]);
+  }, [state.slots, state.pendingSegmentStart, statementReferenceResolved]);
 
   const spec = getTaskSpec(state.taskKind);
   const activeSlotSpec = spec.slots.find((slot) => slot.key === state.activeSlot);
@@ -529,6 +661,9 @@ export function App(): ReactNode {
     }
     if (geometry.analysis.status === 'invalid') {
       return <span className="status status--error">{geometry.analysis.issues[0]?.message}</span>;
+    }
+    if (statementPickActive) {
+      return <span className="status status--action">Выберите на чертеже точку, ребро, отрезок или грань для вставки в условие</span>;
     }
     if (state.mode === 'points') {
       return (
@@ -575,39 +710,184 @@ export function App(): ReactNode {
     return <span className="status">Условие заполнено — нажмите «Решить» в правой колонке</span>;
   })();
 
-  const openFile = async (file: File) => {
+  const replaceDocument = async (document: DocumentState, named: boolean): Promise<void> => {
     try {
-      const saved = await readSavedStateFile(file);
-      dispatch({ type: 'apply-saved', saved });
-      dispatch({ type: 'set-message', message: `Открыто: ${saved.scene.title}` });
+      // Сначала доводим текущий React snapshot до draft, затем одна IDB-транзакция
+      // переносит его в recovery и ставит новый draft.
+      await repository.saveDraft(toDocumentState(state));
+      await repository.replaceDraft(document);
+      dispatch({ type: 'apply-document', document });
+      setNamedRevision(named ? document.revision : null);
+      setSaveStatus('saved');
+      await refreshLibrary();
     } catch (error) {
+      setSaveStatus('unavailable');
       dispatch({
         type: 'set-message',
-        message: error instanceof Error ? error.message : 'Не удалось открыть файл',
+        message: error instanceof Error ? error.message : 'Не удалось заменить текущую работу',
       });
     }
   };
 
-  const copyLink = async () => {
-    const url = encodeStateToUrl(toSavedState(state));
-    // На встроенной странице адрес менять нельзя — тогда остаётся только буфер обмена.
-    let addressUpdated = true;
+  const requestDocument = (document: DocumentState, named = false): void => {
+    const dirty = namedRevision === null ? state.revision > 1 : state.revision !== namedRevision;
+    if (dirty || location.hash.includes('#s=')) setPendingDocument({ document, named });
+    else void replaceDocument(document, named);
+  };
+
+  const openFile = async (file: File) => {
     try {
-      history.replaceState(null, '', url);
-    } catch {
-      addressUpdated = false;
+      const imported = await readDocumentFile(file);
+      if (imported.kind === 'document') {
+        setPersistenceModal(null);
+        requestDocument(imported.document);
+        return;
+      }
+      let renamed = 0;
+      for (const item of imported.archive.scenes) {
+        const conflict = await repository.getScene(item.documentId);
+        let document = conflict
+          ? copyDocument(item.payload, 'import')
+          : { ...item.payload, provenance: { ...item.payload.provenance, source: 'import' as const } };
+        const desiredTitle = cleanSceneTitle(document.scene.title) || 'Без названия';
+        const uniqueTitle = await repository.suggestUniqueSceneTitle(desiredTitle);
+        if (uniqueTitle !== desiredTitle || desiredTitle !== document.scene.title) {
+          renamed += 1;
+          document = {
+            ...document,
+            revision: document.revision + 1,
+            scene: { ...document.scene, title: uniqueTitle },
+          };
+        }
+        await repository.saveScene(document, null);
+      }
+      await refreshLibrary();
+      if (imported.archive.draft) {
+        setPersistenceModal(null);
+        requestDocument(copyDocument(imported.archive.draft.payload, 'import'));
+      }
+      dispatch({
+        type: 'set-message',
+        message: `Импортировано сцен: ${imported.archive.scenes.length}${renamed > 0 ? `; переименовано: ${renamed}` : ''}`,
+      });
+    } catch (error) {
+      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось импортировать файл' });
     }
+  };
+
+  const copyLink = async () => {
+    const url = encodeDocumentToUrl(toDocumentState(state));
     try {
       await navigator.clipboard.writeText(url);
       dispatch({ type: 'set-message', message: 'Ссылка на задачу скопирована' });
     } catch {
+      dispatch({ type: 'set-message', message: 'Не удалось скопировать ссылку. Экспортируйте текущую сцену' });
+    }
+  };
+
+  const openSaveDialog = async (
+    document: DocumentState,
+    copy: boolean,
+    returnToScenes = false,
+  ): Promise<void> => {
+    try {
+      const savingDocument = copy
+        ? copyDocument(document, 'user')
+        : { ...document, provenance: { ...document.provenance, source: 'user' as const } };
+      const initialTitle = copy
+        ? await repository.suggestUniqueSceneTitle(savingDocument.scene.title, undefined, true)
+        : cleanSceneTitle(savingDocument.scene.title);
+      setPersistenceModal({
+        kind: 'save',
+        request: {
+          document: savingDocument,
+          sourceDocumentId: document.documentId,
+          copy,
+          initialTitle,
+          returnToScenes,
+        },
+      });
+    } catch (error) {
+      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось открыть сохранение' });
+    }
+  };
+
+  const findTitleConflict = useCallback(
+    (title: string) => repository.findSceneByTitle(title),
+    [repository],
+  );
+
+  const saveFromDialog = async (
+    request: SaveRequest,
+    title: string,
+    overwrite?: SceneOverwriteToken,
+  ) => {
+    const cleanedTitle = cleanSceneTitle(title);
+    if (!cleanedTitle) return { kind: 'error' as const, message: 'Введите название сцены' };
+    const titleChanged = cleanedTitle !== request.document.scene.title;
+    const document: DocumentState = {
+      ...request.document,
+      revision: request.document.revision + (titleChanged ? 1 : 0),
+      scene: { ...request.document.scene, title: cleanedTitle },
+    };
+
+    try {
+      let saved: DocumentEnvelope;
+      let revisionConflictCopy = false;
+      try {
+        saved = await repository.saveScene(document, request.copy ? null : namedRevision, overwrite);
+      } catch (error) {
+        if (!(error instanceof RevisionConflictError)) throw error;
+        const conflictTitle = await repository.suggestUniqueSceneTitle(cleanedTitle, undefined, true);
+        const conflictCopy = copyDocument({ ...document, scene: { ...document.scene, title: conflictTitle } }, 'user');
+        saved = await repository.saveScene(conflictCopy, null);
+        revisionConflictCopy = true;
+      }
+      if (navigator.storage?.persist) void navigator.storage.persist();
+      await refreshLibrary();
+      setPersistenceModal(null);
+      if (request.sourceDocumentId === state.documentId) {
+        dispatch({ type: 'apply-document', document: saved.payload });
+        setNamedRevision(saved.revision);
+        setSaveStatus('saved');
+        await repository.saveDraft(saved.payload);
+      } else {
+        requestDocument(saved.payload, true);
+      }
       dispatch({
         type: 'set-message',
-        message: addressUpdated
-          ? 'Ссылка в адресной строке — скопируйте её вручную'
-          : 'Не удалось скопировать ссылку. Сохраните задачу в файл',
+        message: revisionConflictCopy
+          ? 'Обнаружен конфликт изменений — сохранена отдельная копия'
+          : request.copy ? 'Копия сохранена' : 'Сцена сохранена',
       });
+      return { kind: 'saved' as const };
+    } catch (error) {
+      if (error instanceof SceneTitleConflictError) return { kind: 'conflict' as const, scene: error.scene };
+      return {
+        kind: 'error' as const,
+        message: error instanceof Error ? error.message : 'Не удалось сохранить сцену',
+      };
     }
+  };
+
+  const loadMore = async (): Promise<void> => {
+    if (!sceneCursor) return;
+    const page = await repository.listScenes(sceneCursor, 50);
+    setScenes((current) => [...current, ...page.items]);
+    setSceneCursor(page.cursor);
+  };
+
+  const exportArchive = async (): Promise<void> => {
+    const all: DocumentEnvelope[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await repository.listScenes(cursor, 50);
+      all.push(...page.items);
+      cursor = page.cursor;
+    } while (cursor);
+    const draft = await repository.getDraft();
+    const archive: DocumentArchive = { format: 'stereometry-archive', version: 1, exportedAt: new Date().toISOString(), draft, scenes: all };
+    downloadJson(archive, 'сцены');
   };
 
   /**
@@ -615,30 +895,49 @@ export function App(): ReactNode {
    * только если есть что терять: на чистой сцене нажатие проходит молча.
    */
   const startNewTask = (): void => {
-    const lost = [
-      describeLoss({
-        points: state.scene.points.filter((p) => p.role === 'aux').length,
-        segments: state.scene.segments.filter((s) => s.kind === 'drawn').length,
-        slots: Object.values(state.slots).reduce((sum, ids) => sum + ids.length, 0),
-      }),
-      state.statement ? 'текст задания' : '',
-      state.figureEdited ? 'правки вершин' : '',
-    ]
-      .filter((part) => part !== '')
-      .join(', ');
-    if (lost === '') dispatch({ type: 'reset-figure' });
-    else setResetAsk(lost);
+    const fresh = reducer(state, { type: 'reset-figure' });
+    requestDocument(toDocumentState(fresh));
   };
 
   return (
     <div className="app">
-      {resetAsk ? (
-        <ConfirmModal
-          title="Начать новую задачу?"
-          lost={resetAsk}
-          confirmLabel="Начать новую"
-          onConfirm={() => dispatch({ type: 'reset-figure' })}
-          onClose={() => setResetAsk(null)}
+      {pendingDocument ? (
+        <ReplaceDocumentModal
+          onConfirm={() => void replaceDocument(pendingDocument.document, pendingDocument.named)}
+          onClose={() => setPendingDocument(null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'delete' ? (
+        <DeleteSceneModal
+          title={persistenceModal.scene.title}
+          onConfirm={() => {
+            const deleting = persistenceModal.scene;
+            void repository.deleteScene(deleting.documentId).then(async () => {
+              if (deleting.documentId === state.documentId) setNamedRevision(null);
+              await refreshLibrary();
+            }).catch((error: unknown) => {
+              dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось удалить сцену' });
+            });
+          }}
+          onClose={() => setPersistenceModal({ kind: 'scenes' })}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'save' ? (
+        <SaveSceneModal
+          initialTitle={persistenceModal.request.initialTitle}
+          documentId={persistenceModal.request.document.documentId}
+          copy={persistenceModal.request.copy}
+          onFindConflict={findTitleConflict}
+          onSave={(title, overwrite) => saveFromDialog(persistenceModal.request, title, overwrite)}
+          onClose={() => setPersistenceModal(persistenceModal.request.returnToScenes ? { kind: 'scenes' } : null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'export' ? (
+        <ExportModal
+          onCurrent={() => downloadJson(toDocumentState(state), state.scene.title || 'сцена')}
+          onAll={() => void exportArchive()}
+          onShare={() => void copyLink()}
+          onClose={() => setPersistenceModal(null)}
         />
       ) : null}
 
@@ -657,15 +956,25 @@ export function App(): ReactNode {
         </div>
 
         <div className="topbar__actions">
-          <Button variant="primary" onClick={() => setLibraryOpen(true)}>
-            Задачник
+          <Button variant="primary" onClick={() => setPersistenceModal({ kind: 'scenes' })}>
+            Сцены
           </Button>
+          <Button onClick={() => void openSaveDialog(toDocumentState(state), false)}>Сохранить</Button>
           <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
             Новая задача
           </Button>
-          <Button onClick={() => downloadJson(toSavedState(state), state.scene.title || 'задача')}>Сохранить</Button>
-          <Button onClick={() => fileInputRef.current?.click()}>Открыть</Button>
-          <Button onClick={copyLink}>Ссылка</Button>
+          <span className={`save-status save-status--${saveStatus}`} role="status">
+            {saveStatus === 'saving'
+              ? 'Автосохранение…'
+              : saveStatus === 'unavailable'
+                ? 'Автосохранение недоступно'
+                : namedRevision !== null && namedRevision !== state.revision
+                  ? 'Черновик автосохранён · изменения не записаны в сцену'
+                  : namedRevision !== null
+                    ? 'Автосохранено локально · сцена сохранена'
+                    : 'Черновик автосохранён локально'}
+          </span>
+          {saveStatus === 'unavailable' ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
           <Button variant="ghost" onClick={() => setHelpOpen(true)}>
             Справка
           </Button>
@@ -673,6 +982,8 @@ export function App(): ReactNode {
       </header>
 
       {state.message ? <div className="toast">{state.message}</div> : null}
+      {incompatibleShare ? <div className="storage-warning">Ссылка несовместима с форматом документа v3.</div> : null}
+      {quotaWarning ? <div className="storage-warning">Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.</div> : null}
 
       <main className={`workspace${leftOpen ? '' : ' workspace--left-closed'}${rightOpen ? '' : ' workspace--right-closed'}`}>
         {leftOpen ? (
@@ -684,7 +995,7 @@ export function App(): ReactNode {
               </button>
             </div>
             <div className="column__scroll">
-              <FigurePanel state={state} resolved={resolved} figureAnalysis={geometry.analysis} dispatch={dispatch} />
+              <FigurePanel state={state} resolved={resolved} figureAnalysis={geometry.analysis} faces={geometry.faces} dispatch={dispatch} />
             </div>
           </aside>
         ) : (
@@ -779,18 +1090,35 @@ export function App(): ReactNode {
                 flags={state.flags}
                 refitToken={state.refitToken}
                 mode={state.mode}
+                referencePickActive={statementPickActive}
                 draggable={draggable}
                 dragAxis={state.dragAxis}
                 onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
                 awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
                 status={status}
                 dashedAvailable={geometry.analysis.capabilities.visibility}
-                onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
+                onPickPoint={(id) => {
+                  if (statementPickActive) {
+                    setPickedStatementReference({ kind: 'point', pointId: id });
+                    setStatementPickActive(false);
+                  } else dispatch({ type: 'pick-point', id });
+                }}
+                onHoverPoint={setSceneHoverPointId}
                 onPickSegment={(ids, at) => {
+                  if (statementPickActive) {
+                    setPickedStatementReference({ kind: 'line', a: ids[0], b: ids[1] });
+                    setStatementPickActive(false);
+                    return;
+                  }
                   const segment = segmentBetween(ids);
                   dispatch({ type: 'pick-segment', ids, at, crossings: segment ? crossings.get(segment.id) : undefined });
                 }}
-                onPickFace={(ids, hit) => dispatch({ type: 'pick-face', ids, hit })}
+                onPickFace={(ids, hit) => {
+                  if (statementPickActive) {
+                    setPickedStatementReference({ kind: 'face', refs: [...ids] });
+                    setStatementPickActive(false);
+                  } else dispatch({ type: 'pick-face', ids, hit });
+                }}
                 segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
                 onPreviewFace={previewFace}
                 onPreviewSegment={previewSegment}
@@ -808,10 +1136,20 @@ export function App(): ReactNode {
                 unfolding={unfolding}
                 figure={figure}
                 mode={state.mode}
+                referencePickActive={statementPickActive}
+                onPickReference={(reference) => {
+                  setPickedStatementReference(reference);
+                  setStatementPickActive(false);
+                }}
                 showLabels={state.flags.labels}
                 showLengths={state.netLengths}
                 lengthOf={lengthOf}
                 onPickFace={(ids, at) => {
+                  if (statementPickActive) {
+                    setPickedStatementReference({ kind: 'face', refs: [...ids] });
+                    setStatementPickActive(false);
+                    return;
+                  }
                   const corners = cornersOf(ids);
                   if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
                 }}
@@ -835,6 +1173,11 @@ export function App(): ReactNode {
                 styles={flatStyles(figure.segments)}
                 overlay={projectionOverlay}
                 mode={state.mode}
+                referencePickActive={statementPickActive}
+                onPickReference={(reference) => {
+                  setPickedStatementReference(reference);
+                  setStatementPickActive(false);
+                }}
                 showLabels={state.flags.labels}
                 showLengths={state.projectionLengths}
                 showHeights={state.projectionHeights}
@@ -843,6 +1186,11 @@ export function App(): ReactNode {
                 onLengthsChange={(value) => dispatch({ type: 'set-projection-lengths', value })}
                 onHeightsChange={(value) => dispatch({ type: 'set-projection-heights', value })}
                 onPickFace={(ids, at) => {
+                  if (statementPickActive) {
+                    setPickedStatementReference({ kind: 'face', refs: [...ids] });
+                    setStatementPickActive(false);
+                    return;
+                  }
                   const corners = cornersOf(ids);
                   if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
                 }}
@@ -859,7 +1207,11 @@ export function App(): ReactNode {
           <aside className="column column--right">
             <div className="column__head">
               <span>Задача и решение</span>
-              <button type="button" className="column__collapse" onClick={() => setRightOpen(false)} title="Свернуть колонку">
+              <button type="button" className="column__collapse" onClick={() => {
+                setRightOpen(false);
+                setStatementPickActive(false);
+                setPickedStatementReference(null);
+              }} title="Свернуть колонку">
                 ›
               </button>
             </div>
@@ -869,6 +1221,19 @@ export function App(): ReactNode {
                 points={points}
                 outcome={outcome}
                 solveBlocked={state.taskKind === 'section' ? sectionBlocked : null}
+                faces={geometry.faces}
+                sceneHoverPointId={sceneHoverPointId}
+                onStatementReferenceFocus={setStatementReference}
+                statementPickActive={statementPickActive}
+                pickedStatementReference={pickedStatementReference}
+                onStartStatementPick={() => {
+                  setPickedStatementReference(null);
+                  setStatementPickActive(true);
+                }}
+                onCancelStatementPick={() => {
+                  setStatementPickActive(false);
+                  setPickedStatementReference(null);
+                }}
                 dispatch={dispatch}
               />
             </div>
@@ -892,11 +1257,24 @@ export function App(): ReactNode {
         }}
       />
 
-      {libraryOpen ? (
-        <LibraryModal
-          onClose={() => setLibraryOpen(false)}
-          currentId={state.libraryTaskId}
-          onPick={(task) => dispatch({ type: 'load-library-task', task })}
+      {persistenceModal?.kind === 'scenes' ? (
+        <ScenesModal
+          current={toDocumentState(state)}
+          scenes={scenes}
+          recovery={recovery}
+          hasMore={sceneCursor !== null}
+          onLoadMore={() => void loadMore()}
+          onClose={() => setPersistenceModal(null)}
+          onOpen={(document) => { setPersistenceModal(null); requestDocument(document, true); }}
+          onCopy={(document) => void openSaveDialog(document, true, true)}
+          onDelete={(scene) => setPersistenceModal({ kind: 'delete', scene })}
+          onPickTask={(task) => {
+            const next = reducer(state, { type: 'load-library-task', task });
+            requestDocument(toDocumentState(next));
+            setPersistenceModal(null);
+          }}
+          onImport={() => fileInputRef.current?.click()}
+          onExport={() => setPersistenceModal({ kind: 'export' })}
         />
       ) : null}
       {helpOpen ? <HelpModal onClose={() => setHelpOpen(false)} /> : null}

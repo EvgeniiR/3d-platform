@@ -1,0 +1,799 @@
+import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Action, AppState } from '../app/store';
+import {
+  createStatementNodeId,
+  type StatementNode,
+  type StatementReference,
+} from '../app/document';
+import { getTemplate } from '../model/templates';
+import { getTaskSpec } from '../solve/types';
+import { statementParts, type StatementPart } from '../tasks/statement';
+import { Button, Callout, Segmented } from './atoms';
+import { ConfirmModal } from './Modals';
+
+export interface ReferenceOption {
+  key: string;
+  label: string;
+  group: string;
+  reference: StatementReference;
+}
+
+const REFERENCE_TYPE_LABEL: Record<StatementReference['kind'], string> = {
+  figure: 'фигура',
+  point: 'точка',
+  line: 'прямая',
+  face: 'грань',
+  parameter: 'параметр',
+  taskField: 'данные задачи',
+};
+
+export function referenceOptions(state: AppState, faces: readonly { ids: readonly string[] }[]): ReferenceOption[] {
+  const nameOf = (id: string) => state.scene.points.find((point) => point.id === id)?.name ?? '?';
+  const options: ReferenceOption[] = [];
+  for (const field of getTaskSpec(state.taskKind).slots) {
+    const value = (state.slots[field.key] ?? []).map(nameOf).join('');
+    options.push({
+      key: `taskField:${field.key}`,
+      label: `${field.label}${value ? ` (${value})` : ' — не заполнено'}`,
+      group: 'Данные задачи',
+      reference: { kind: 'taskField', key: field.key },
+    });
+  }
+  for (const point of state.scene.points) {
+    options.push({
+      key: `point:${point.id}`,
+      label: `Точка ${point.name}`,
+      group: 'Точки',
+      reference: { kind: 'point', pointId: point.id },
+    });
+  }
+  const lineKeys = new Set<string>();
+  const addLine = (a: string, b: string) => {
+    const key = [a, b].sort().join('|');
+    if (a === b || lineKeys.has(key)) return;
+    lineKeys.add(key);
+    options.push({
+      key: `line:${key}`,
+      label: `Прямая ${nameOf(a)}${nameOf(b)}`,
+      group: 'Прямые',
+      reference: { kind: 'line', a, b },
+    });
+  };
+  for (const face of faces) {
+    for (let index = 0; index < face.ids.length; index += 1) {
+      addLine(face.ids[index], face.ids[(index + 1) % face.ids.length]);
+    }
+  }
+  for (const segment of state.scene.segments) addLine(segment.a, segment.b);
+  for (const face of faces) {
+    options.push({
+      key: `face:${face.ids.join('|')}`,
+      label: `Грань ${face.ids.map(nameOf).join('')}`,
+      group: 'Грани',
+      reference: { kind: 'face', refs: [...face.ids] },
+    });
+  }
+  const template = getTemplate(state.scene.template?.id ?? '');
+  for (const parameter of template?.params ?? []) {
+    if (parameter.kind !== 'expr' || state.scene.template?.params[parameter.key] === undefined) continue;
+    options.push({
+      key: `parameter:${parameter.key}`,
+      label: `${parameter.label} (${state.scene.template.params[parameter.key]})`,
+      group: 'Параметры фигуры',
+      reference: { kind: 'parameter', key: parameter.key },
+    });
+  }
+  options.push({ key: 'figure', label: 'Обозначение фигуры', group: 'Фигура', reference: { kind: 'figure' } });
+  return options;
+}
+
+export function ReferenceToken({
+  part,
+  activePointId,
+  onFocus,
+  onEdit,
+  onRemove,
+}: {
+  part: Extract<StatementPart, { kind: 'reference' }>;
+  activePointId: string | null;
+  onFocus: (reference: StatementReference | null) => void;
+  onEdit?: () => void;
+  onRemove?: () => void;
+}): ReactNode {
+  const active = activePointId !== null && part.pointIds.includes(activePointId);
+  return (
+    <span
+      className={`statement-token statement-token--${part.type}${part.broken ? ' is-invalid' : part.valid ? '' : ' is-pending'}${active ? ' is-active' : ''}`}
+      contentEditable={false}
+      data-reference-id={part.id}
+      onMouseEnter={() => onFocus(part.reference)}
+      onMouseLeave={() => onFocus(null)}
+    >
+      <button
+        type="button"
+        className="statement-token__value"
+        title={part.label}
+        aria-label={`Объект условия, ${REFERENCE_TYPE_LABEL[part.type]}: ${part.text}${part.broken ? ' — недоступен' : ''}`}
+        onFocus={() => onFocus(part.reference)}
+        onBlur={() => onFocus(null)}
+        onClick={() => {
+          onFocus(part.reference);
+          onEdit?.();
+        }}
+      >
+        {part.text}
+      </button>
+      {onRemove ? (
+        <button
+          type="button"
+          className="statement-token__remove"
+          aria-label={`Удалить объект «${part.text}» из условия`}
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+export function StatementView({
+  parts,
+  activePointId,
+  onFocus,
+}: {
+  parts: readonly StatementPart[];
+  activePointId: string | null;
+  onFocus: (reference: StatementReference | null) => void;
+}): ReactNode {
+  return (
+    <p className="statement statement--linked-view">
+      {parts.map((part) => part.kind === 'text' ? <Fragment key={part.id}>{part.text}</Fragment> : (
+        <ReferenceToken key={part.id} part={part} activePointId={activePointId} onFocus={onFocus} />
+      ))}
+    </p>
+  );
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function editorHtml(parts: readonly StatementPart[]): string {
+  return parts.map((part) => {
+    if (part.kind === 'text') {
+      const text = part.text === ''
+        ? '<br data-caret-placeholder="true">'
+        : escapeHtml(part.text).replace(/\n/g, '<br>');
+      return `<span data-text-id="${escapeHtml(part.id)}">${text}</span>`;
+    }
+    const classes = `statement-token statement-token--${part.type}${part.broken ? ' is-invalid' : part.valid ? '' : ' is-pending'}`;
+    const aria = `Объект условия, ${REFERENCE_TYPE_LABEL[part.type]}: ${part.text}${part.broken ? ' — недоступен' : ''}`;
+    return `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
+      `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(part.label)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
+      `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="Удалить объект «${escapeHtml(part.text)}» из условия">×</button>` +
+      '</span>';
+  }).join('');
+}
+
+interface CaretPoint {
+  id: string;
+  offset: number;
+}
+
+const BLOCK_TAGS = new Set(['DIV', 'P', 'LI']);
+
+function textOf(element: Node): string {
+  let result = '';
+  const visit = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      result += node.textContent ?? '';
+      return;
+    }
+    if (!(node instanceof Element) && !(node instanceof DocumentFragment)) return;
+    if (node instanceof HTMLElement && node.tagName === 'BR') {
+      if (node.dataset.caretPlaceholder) return;
+      result += '\n';
+      return;
+    }
+    const block = node instanceof HTMLElement && BLOCK_TAGS.has(node.tagName);
+    if (block && result !== '' && !result.endsWith('\n')) result += '\n';
+    for (const child of node.childNodes) visit(child);
+  };
+  visit(element);
+  return result.replace(/\u00a0/g, ' ');
+}
+
+function normalizeNodes(nodes: StatementNode[]): StatementNode[] {
+  const normalized = [...nodes];
+  if (normalized.length === 0) normalized.push({ id: createStatementNodeId(), kind: 'text', text: '' });
+  if (normalized[0].kind === 'reference') normalized.unshift({ id: createStatementNodeId(), kind: 'text', text: '' });
+  if (normalized.at(-1)?.kind === 'reference') normalized.push({ id: createStatementNodeId(), kind: 'text', text: '' });
+  return normalized;
+}
+
+function nodesFromEditor(root: HTMLElement, previous: readonly StatementNode[]): StatementNode[] {
+  const references = new Map(
+    previous.flatMap((node) => node.kind === 'reference' ? [[node.id, node] as const] : []),
+  );
+  const nodes: StatementNode[] = [];
+  const appendText = (value: string, id?: string) => {
+    if (value === '') return;
+    const previousNode = nodes.at(-1);
+    if (previousNode?.kind === 'text' && (!id || previousNode.id === id)) {
+      nodes[nodes.length - 1] = { ...previousNode, text: previousNode.text + value };
+    } else {
+      nodes.push({ id: id ?? createStatementNodeId(), kind: 'text', text: value });
+    }
+  };
+  const visit = (node: Node, inheritedTextId?: string) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      appendText((node.textContent ?? '').replace(/\u00a0/g, ' '), inheritedTextId);
+      return;
+    }
+    if (!(node instanceof HTMLElement)) return;
+    const referenceId = node.dataset.referenceId;
+    if (referenceId) {
+      const reference = references.get(referenceId);
+      if (reference) nodes.push(reference);
+      return;
+    }
+    if (node.tagName === 'BR') {
+      if (node.dataset.caretPlaceholder) return;
+      appendText('\n', inheritedTextId);
+      return;
+    }
+    if (BLOCK_TAGS.has(node.tagName) && nodes.length > 0) {
+      const last = nodes.at(-1);
+      if (last?.kind !== 'text' || !last.text.endsWith('\n')) appendText('\n', inheritedTextId);
+    }
+    const textId = node.dataset.textId ?? inheritedTextId;
+    for (const child of node.childNodes) visit(child, textId);
+  };
+  const fallbackTextId = [...previous].reverse().find((node) => node.kind === 'text')?.id;
+  for (const child of root.childNodes) visit(child, fallbackTextId);
+  if (nodes.length === 0) nodes.push({ id: createStatementNodeId(), kind: 'text', text: '' });
+  return normalizeNodes(nodes);
+}
+
+function caretIn(root: HTMLElement, fallbackTextId?: string): CaretPoint | null {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.startContainer) && range.startContainer !== root) return null;
+  const element = range.startContainer instanceof Element
+    ? range.startContainer
+    : range.startContainer.parentElement;
+  const textElement = element?.closest<HTMLElement>('[data-text-id]');
+  if (textElement) {
+    const prefix = range.cloneRange();
+    prefix.selectNodeContents(textElement);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    return { id: textElement.dataset.textId ?? '', offset: textOf(prefix.cloneContents()).length };
+  }
+  const prefix = document.createRange();
+  prefix.selectNodeContents(root);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const fragment = prefix.cloneContents();
+  const before = [...fragment.querySelectorAll<HTMLElement>('[data-text-id]')].at(-1);
+  if (before?.dataset.textId) return { id: before.dataset.textId, offset: textOf(before).length };
+  const first = root.querySelector<HTMLElement>('[data-text-id]');
+  if (first?.dataset.textId) return { id: first.dataset.textId, offset: 0 };
+  return fallbackTextId ? { id: fallbackTextId, offset: textOf(fragment).length } : null;
+}
+
+function placeCaret(root: HTMLElement, point: CaretPoint, focus = true): boolean {
+  const target = root.querySelector<HTMLElement>(`[data-text-id="${CSS.escape(point.id)}"]`);
+  if (!target) return false;
+  let remaining = Math.max(0, point.offset);
+  let placed = false;
+  const range = document.createRange();
+  const visit = (node: Node): void => {
+    if (placed) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const length = node.textContent?.length ?? 0;
+      if (remaining <= length) {
+        range.setStart(node, remaining);
+        placed = true;
+      } else remaining -= length;
+      return;
+    }
+    if (node instanceof HTMLBRElement) {
+      const parent = node.parentNode;
+      if (!parent) return;
+      const index = [...parent.childNodes].indexOf(node);
+      if (remaining === 0) {
+        range.setStart(parent, index);
+        placed = true;
+      } else {
+        remaining -= 1;
+        if (remaining === 0) {
+          range.setStart(parent, index + 1);
+          placed = true;
+        }
+      }
+      return;
+    }
+    for (const child of node.childNodes) visit(child);
+  };
+  visit(target);
+  if (!placed) range.setStart(target, target.childNodes.length);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  if (focus) root.focus();
+  return true;
+}
+
+function insertTextAtCaret(
+  nodes: readonly StatementNode[],
+  caret: CaretPoint | null,
+  value: string,
+): { nodes: StatementNode[]; focus: CaretPoint } {
+  const fallback = [...nodes].reverse().find((node) => node.kind === 'text');
+  const targetId = caret?.id || fallback?.id;
+  const index = nodes.findIndex((node) => node.kind === 'text' && node.id === targetId);
+  const target = index >= 0 ? nodes[index] : fallback;
+  const normalized = value.replace(/\r\n?/g, '\n');
+  if (!target || target.kind !== 'text') {
+    const text = { id: createStatementNodeId(), kind: 'text' as const, text: normalized };
+    return { nodes: [...nodes, text], focus: { id: text.id, offset: normalized.length } };
+  }
+  const offset = Math.max(0, Math.min(caret?.offset ?? target.text.length, target.text.length));
+  const next = [...nodes];
+  next[index] = { ...target, text: target.text.slice(0, offset) + normalized + target.text.slice(offset) };
+  return { nodes: next, focus: { id: target.id, offset: offset + normalized.length } };
+}
+
+function insertBreakAtCaret(
+  nodes: readonly StatementNode[],
+  caret: CaretPoint | null,
+): { nodes: StatementNode[]; focus: CaretPoint } {
+  const fallback = [...nodes].reverse().find((node) => node.kind === 'text');
+  const targetId = caret?.id || fallback?.id;
+  const index = nodes.findIndex((node) => node.kind === 'text' && node.id === targetId);
+  const target = index >= 0 ? nodes[index] : fallback;
+  if (!target || target.kind !== 'text') {
+    const after = { id: createStatementNodeId(), kind: 'text' as const, text: '' };
+    return { nodes: [...nodes, after], focus: { id: after.id, offset: 0 } };
+  }
+  const offset = Math.max(0, Math.min(caret?.offset ?? target.text.length, target.text.length));
+  const after = { id: createStatementNodeId(), kind: 'text' as const, text: target.text.slice(offset) };
+  const next = [...nodes];
+  next.splice(index, 1, { ...target, text: `${target.text.slice(0, offset)}\n` }, after);
+  return { nodes: next, focus: { id: after.id, offset: 0 } };
+}
+
+function insertReference(nodes: readonly StatementNode[], caret: CaretPoint | null, reference: StatementReference): { nodes: StatementNode[]; focus: CaretPoint } {
+  const fallback = [...nodes].reverse().find((node) => node.kind === 'text');
+  const targetId = caret?.id || fallback?.id;
+  const index = nodes.findIndex((node) => node.kind === 'text' && node.id === targetId);
+  const target = index >= 0 ? nodes[index] : fallback;
+  if (!target || target.kind !== 'text') {
+    const text = { id: createStatementNodeId(), kind: 'text' as const, text: '' };
+    return { nodes: [{ id: createStatementNodeId(), kind: 'reference', reference }, text], focus: { id: text.id, offset: 0 } };
+  }
+  const offset = Math.max(0, Math.min(caret?.offset ?? target.text.length, target.text.length));
+  const after = { id: createStatementNodeId(), kind: 'text' as const, text: target.text.slice(offset) };
+  const next = [...nodes];
+  next.splice(
+    index,
+    1,
+    { ...target, text: target.text.slice(0, offset) },
+    { id: createStatementNodeId(), kind: 'reference', reference },
+    after,
+  );
+  return { nodes: next, focus: { id: after.id, offset: 0 } };
+}
+
+function removeReference(nodes: readonly StatementNode[], id: string): StatementNode[] {
+  return normalizeNodes(nodes.filter((node) => node.id !== id));
+}
+
+function SceneStatementEditor({
+  state,
+  faces,
+  sceneHoverPointId,
+  onReferenceFocus,
+  dispatch,
+  scenePickActive,
+  pickedReference,
+  onStartScenePick,
+  onCancelScenePick,
+}: StatementEditorProps): ReactNode {
+  const statement = state.statement.mode === 'scene' ? state.statement : null;
+  const nodes = statement?.nodes ?? [];
+  const fallbackTextId = [...nodes].reverse().find((node) => node.kind === 'text')?.id;
+  const parts = statementParts(state, faces.map((face) => face.ids));
+  const editorRef = useRef<HTMLDivElement>(null);
+  const caretRef = useRef<CaretPoint | null>(null);
+  const focusRequest = useRef<CaretPoint | null>(null);
+  const composingRef = useRef(false);
+  const suppressNextInputRef = useRef(false);
+  const cancelScenePickRef = useRef(onCancelScenePick);
+  cancelScenePickRef.current = onCancelScenePick;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [replaceId, setReplaceId] = useState<string | null>(null);
+  const [activeOptionIndex, setActiveOptionIndex] = useState(0);
+  const optionsId = useId();
+  const options = useMemo(() => referenceOptions(state, faces), [faces, state]);
+  const normalizedQuery = query.trim().toLocaleLowerCase('ru');
+  const shownOptions = options.filter((option) =>
+    !normalizedQuery || `${option.group} ${option.label}`.toLocaleLowerCase('ru').includes(normalizedQuery),
+  );
+  const html = useMemo(() => editorHtml(parts), [parts]);
+  const activeOption = shownOptions[activeOptionIndex] ?? null;
+
+  const rememberCaret = () => {
+    if (editorRef.current) caretRef.current = caretIn(editorRef.current, fallbackTextId) ?? caretRef.current;
+  };
+
+  const restoreEditorFocus = () => {
+    requestAnimationFrame(() => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      if (!caretRef.current || !placeCaret(editor, caretRef.current)) editor.focus();
+    });
+  };
+
+  const closePicker = (restoreFocus = true) => {
+    setPickerOpen(false);
+    setQuery('');
+    setReplaceId(null);
+    setActiveOptionIndex(0);
+    onCancelScenePick();
+    if (restoreFocus) restoreEditorFocus();
+  };
+
+  const commitEditor = (root: HTMLElement, requestedCaret?: CaretPoint | null) => {
+    caretRef.current = requestedCaret ?? caretIn(root, fallbackTextId) ?? caretRef.current;
+    if (requestedCaret) focusRequest.current = requestedCaret;
+    dispatch({ type: 'set-scene-statement', nodes: nodesFromEditor(root, statement?.nodes ?? []) });
+  };
+
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || composingRef.current || editor.innerHTML === html) return;
+    const active = editor.contains(document.activeElement);
+    const caret = caretIn(editor, fallbackTextId) ?? caretRef.current;
+    editor.innerHTML = html;
+    if (active && caret) placeCaret(editor, caret);
+  }, [html]);
+
+  useLayoutEffect(() => {
+    const activeIds = new Set(
+      parts.flatMap((part) => part.kind === 'reference' && sceneHoverPointId !== null && part.pointIds.includes(sceneHoverPointId)
+        ? [part.id]
+        : []),
+    );
+    editorRef.current?.querySelectorAll<HTMLElement>('[data-reference-id]').forEach((token) => {
+      token.classList.toggle('is-active', activeIds.has(token.dataset.referenceId ?? ''));
+    });
+  }, [parts, sceneHoverPointId]);
+
+  useLayoutEffect(() => {
+    const request = focusRequest.current;
+    if (!request || !editorRef.current) return;
+    if (placeCaret(editorRef.current, request)) {
+      caretRef.current = request;
+      focusRequest.current = null;
+    }
+  }, [nodes]);
+
+  useEffect(() => {
+    setActiveOptionIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (activeOptionIndex >= shownOptions.length) setActiveOptionIndex(Math.max(0, shownOptions.length - 1));
+  }, [activeOptionIndex, shownOptions.length]);
+
+  useEffect(() => {
+    if (!replaceId || statement?.nodes.some((node) => node.id === replaceId)) return;
+    setReplaceId(null);
+    setPickerOpen(false);
+    setQuery('');
+    onCancelScenePick();
+  }, [onCancelScenePick, replaceId, statement?.nodes]);
+
+  useEffect(() => {
+    setPickerOpen(false);
+    setReplaceId(null);
+    setQuery('');
+    onCancelScenePick();
+    // Смена документа или типа не должна оставлять picker от старого условия.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.documentId, state.taskKind]);
+
+  useEffect(() => () => cancelScenePickRef.current(), []);
+
+  const choose = (reference: StatementReference) => {
+    if (!statement) return;
+    if (replaceId && statement.nodes.some((node) => node.id === replaceId && node.kind === 'reference')) {
+      focusRequest.current = caretRef.current;
+      dispatch({ type: 'replace-statement-reference', id: replaceId, reference });
+    } else {
+      const inserted = insertReference(statement.nodes, caretRef.current, reference);
+      focusRequest.current = inserted.focus;
+      dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
+    }
+    closePicker(false);
+  };
+
+  useEffect(() => {
+    if (!pickedReference) return;
+    choose(pickedReference);
+    // `choose` намеренно использует последнюю позицию курсора и режим замены.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedReference]);
+
+  if (!statement) return null;
+  const broken = parts.some((part) => part.kind === 'reference' && part.broken);
+
+  return (
+    <div className="statement-editor">
+      <div
+        ref={editorRef}
+        className="statement-editor__surface"
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline="true"
+        aria-label="Условие, связанное с фигурой"
+        data-placeholder="Введите условие задачи"
+        onFocus={rememberCaret}
+        onMouseUp={rememberCaret}
+        onMouseOver={(event) => {
+          const id = (event.target as Element).closest<HTMLElement>('[data-reference-id]')?.dataset.referenceId;
+          const part = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === id);
+          if (part?.kind === 'reference') onReferenceFocus(part.reference);
+        }}
+        onMouseOut={(event) => {
+          if ((event.relatedTarget as Element | null)?.closest?.('[data-reference-id]')) return;
+          onReferenceFocus(null);
+        }}
+        onClick={(event) => {
+          const target = event.target as Element;
+          const removeId = target.closest<HTMLElement>('[data-token-remove]')?.dataset.tokenRemove;
+          if (removeId) {
+            dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, removeId) });
+            return;
+          }
+          const editId = target.closest<HTMLElement>('[data-token-edit]')?.dataset.tokenEdit;
+          if (editId) {
+            rememberCaret();
+            setReplaceId(editId);
+            setPickerOpen(true);
+          }
+        }}
+        onKeyUp={rememberCaret}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && pickerOpen) {
+            event.preventDefault();
+            event.stopPropagation();
+            closePicker();
+            return;
+          }
+          if (event.key === '@') {
+            event.preventDefault();
+            rememberCaret();
+            setReplaceId(null);
+            setPickerOpen(true);
+            setActiveOptionIndex(0);
+            return;
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            const caret = caretIn(event.currentTarget, fallbackTextId) ?? caretRef.current;
+            const inserted = insertBreakAtCaret(statement.nodes, caret);
+            caretRef.current = inserted.focus;
+            focusRequest.current = inserted.focus;
+            dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
+          }
+        }}
+        onCompositionStart={() => { composingRef.current = true; }}
+        onCompositionEnd={(event) => {
+          composingRef.current = false;
+          commitEditor(event.currentTarget);
+        }}
+        onBeforeInput={(event) => {
+          const inputType = (event.nativeEvent as InputEvent).inputType;
+          if (inputType !== 'insertParagraph' && inputType !== 'insertLineBreak') return;
+          event.preventDefault();
+          suppressNextInputRef.current = true;
+          queueMicrotask(() => { suppressNextInputRef.current = false; });
+          const caret = caretIn(event.currentTarget, fallbackTextId) ?? caretRef.current;
+          const inserted = insertBreakAtCaret(statement.nodes, caret);
+          caretRef.current = inserted.focus;
+          focusRequest.current = inserted.focus;
+          dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
+        }}
+        onPaste={(event) => {
+          event.preventDefault();
+          suppressNextInputRef.current = true;
+          queueMicrotask(() => { suppressNextInputRef.current = false; });
+          const caret = caretIn(event.currentTarget, fallbackTextId) ?? caretRef.current;
+          const inserted = insertTextAtCaret(statement.nodes, caret, event.clipboardData.getData('text/plain'));
+          caretRef.current = inserted.focus;
+          focusRequest.current = inserted.focus;
+          dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
+        }}
+        onInput={(event) => {
+          if (suppressNextInputRef.current) {
+            suppressNextInputRef.current = false;
+            return;
+          }
+          if (!composingRef.current) commitEditor(event.currentTarget);
+        }}
+      />
+
+      <div className="statement-editor__toolbar">
+        <Button
+          size="sm"
+          ariaExpanded={pickerOpen}
+          ariaControls={optionsId}
+          onClick={() => {
+            if (pickerOpen) {
+              closePicker();
+              return;
+            }
+            rememberCaret();
+            setReplaceId(null);
+            setPickerOpen(true);
+            setActiveOptionIndex(0);
+          }}
+        >
+          {pickerOpen ? 'Закрыть выбор' : 'Вставить объект'}
+        </Button>
+        <span className="hint hint--tight">или нажмите @</span>
+      </div>
+
+      {pickerOpen ? (
+        <div className="statement-picker" id={optionsId}>
+          <input
+            className="text-input statement-picker__search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closePicker();
+                return;
+              }
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                setActiveOptionIndex((current) => {
+                  if (shownOptions.length === 0) return 0;
+                  return (current + direction + shownOptions.length) % shownOptions.length;
+                });
+                return;
+              }
+              if (event.key === 'Enter' && activeOption) {
+                event.preventDefault();
+                choose(activeOption.reference);
+              }
+            }}
+            placeholder="Точка, прямая, грань или поле задачи"
+            aria-label="Поиск объекта для условия"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={`${optionsId}-listbox`}
+            aria-activedescendant={activeOption ? `${optionsId}-${activeOption.key.replace(/[^a-zA-Z0-9_-]/g, '-')}` : undefined}
+            aria-autocomplete="list"
+            autoFocus
+          />
+          <Button size="sm" active={scenePickActive} onClick={() => {
+            rememberCaret();
+            onStartScenePick();
+          }}>
+            Выбрать на фигуре
+          </Button>
+          {scenePickActive ? (
+            <div className="statement-picker__scene">
+              <span>Щёлкните точку, линию или грань в любом видимом чертеже.</span>
+              <Button size="sm" variant="ghost" onClick={closePicker}>Отмена</Button>
+            </div>
+          ) : null}
+          <div className="statement-picker__options" id={`${optionsId}-listbox`} role="listbox" aria-label="Объекты для условия">
+            {[...new Set(shownOptions.map((option) => option.group))].map((group) => (
+              <section key={group} className="statement-picker__group" role="group" aria-label={group}>
+                <h4>{group}</h4>
+                {shownOptions.filter((option) => option.group === group).map((option) => {
+                  const optionIndex = shownOptions.indexOf(option);
+                  const active = optionIndex === activeOptionIndex;
+                  return <button
+                    key={option.key}
+                    id={`${optionsId}-${option.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={active ? 'is-active' : undefined}
+                    onMouseEnter={() => setActiveOptionIndex(optionIndex)}
+                    onClick={() => choose(option.reference)}
+                  >
+                    {option.label}
+                  </button>;
+                })}
+              </section>
+            ))}
+            {shownOptions.length === 0 ? <p className="empty">Ничего не найдено.</p> : null}
+          </div>
+        </div>
+      ) : null}
+
+      {broken ? <Callout kind="error" live="assertive">В условии есть недоступные объекты. Замените или удалите их; решение использует данные задачи и остаётся доступно.</Callout> : null}
+    </div>
+  );
+}
+
+export interface StatementEditorProps {
+  state: AppState;
+  faces: readonly { ids: readonly string[] }[];
+  sceneHoverPointId: string | null;
+  onReferenceFocus: (reference: StatementReference | null) => void;
+  dispatch: (action: Action) => void;
+  scenePickActive: boolean;
+  pickedReference: StatementReference | null;
+  onStartScenePick: () => void;
+  onCancelScenePick: () => void;
+}
+
+export function StatementEditor(props: StatementEditorProps): ReactNode {
+  const { state, dispatch } = props;
+  const [confirmFlatten, setConfirmFlatten] = useState(false);
+  const changeMode = (mode: 'plain' | 'scene') => {
+    if (mode === state.statement.mode) return;
+    if (mode === 'plain' && state.statement.mode === 'scene' && state.statement.nodes.some((node) => node.kind === 'reference')) {
+      setConfirmFlatten(true);
+      return;
+    }
+    dispatch({ type: 'set-statement-mode', mode });
+  };
+
+  return (
+    <div className="statement-mode">
+      {confirmFlatten ? (
+        <ConfirmModal
+          title="Сделать условие обычным текстом?"
+          consequence="Текущие подписи останутся в тексте, но перестанут обновляться вместе с фигурой. Отмена вернёт связанные объекты."
+          confirmLabel="Заменить связанный текст"
+          onConfirm={() => dispatch({ type: 'set-statement-mode', mode: 'plain' })}
+          onClose={() => setConfirmFlatten(false)}
+        />
+      ) : null}
+      <Segmented
+        value={state.statement.mode}
+        onChange={changeMode}
+        options={[
+          { value: 'plain', label: 'Обычный текст' },
+          { value: 'scene', label: 'Связанное с фигурой' },
+        ]}
+      />
+      {state.statement.mode === 'plain' ? (
+        <>
+          <textarea
+            className="statement statement--editor"
+            value={state.statement.text}
+            onChange={(event) => dispatch({ type: 'set-plain-statement', text: event.target.value })}
+            aria-label="Обычный текст условия"
+            placeholder="Введите условие задачи"
+          />
+          <p className="hint hint--tight">Этот текст не меняется вместе с фигурой и не используется для вычисления.</p>
+        </>
+      ) : (
+        <>
+          <p className="hint hint--tight">Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Данные задачи».</p>
+          <SceneStatementEditor {...props} />
+        </>
+      )}
+    </div>
+  );
+}

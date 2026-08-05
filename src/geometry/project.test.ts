@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
-import { computeFigure } from '../model/figure';
+import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { defaultParams, getTemplate } from '../model/templates';
 import {
@@ -31,15 +31,14 @@ function templateFigure(id: string, params: Record<string, string> = {}): Projec
       role: point.role,
       xyz: at.get(point.id) as Vec,
     })),
-    segments: built.scene.segments
-      .filter((segment) => at.has(segment.a) && at.has(segment.b))
-      .map((segment) => ({
-        id: segment.id,
-        aId: segment.a,
-        bId: segment.b,
-        kind: segment.kind,
-        a: at.get(segment.a) as Vec,
-        b: at.get(segment.b) as Vec,
+    segments: faceBoundaryEdges(geometry.faces)
+      .map(([a, b]) => ({
+        id: `topology-${a}|${b}`,
+        aId: a,
+        bId: b,
+        kind: 'edge' as const,
+        a: at.get(a) as Vec,
+        b: at.get(b) as Vec,
       })),
     faces: geometry.faces.map((face) => ({
       ids: [...face.ids],

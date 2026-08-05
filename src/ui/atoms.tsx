@@ -30,6 +30,9 @@ interface ButtonProps {
   active?: boolean;
   /** Для кнопок, подписанных значком: словами — для скринридера и тестов. */
   ariaLabel?: string;
+  ariaExpanded?: boolean;
+  ariaControls?: string;
+  autoFocus?: boolean;
 }
 
 export function Button({
@@ -41,6 +44,9 @@ export function Button({
   title,
   active,
   ariaLabel,
+  ariaExpanded,
+  ariaControls,
+  autoFocus,
 }: ButtonProps): ReactNode {
   return (
     <button
@@ -50,6 +56,9 @@ export function Button({
       disabled={disabled}
       title={title}
       aria-label={ariaLabel}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
+      autoFocus={autoFocus}
     >
       {children}
     </button>
@@ -278,21 +287,33 @@ export function Segmented<T extends string>({
 export function Callout({
   kind = 'info',
   children,
+  live,
 }: {
   kind?: 'info' | 'warning' | 'error' | 'success';
   children: ReactNode;
+  live?: 'polite' | 'assertive';
 }): ReactNode {
-  return <div className={`callout callout--${kind}`}>{children}</div>;
+  return (
+    <div
+      className={`callout callout--${kind}`}
+      role={live ? (live === 'assertive' ? 'alert' : 'status') : undefined}
+      aria-live={live}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function Chip({
   children,
   onRemove,
+  removeLabel = 'Убрать',
   color,
   title,
 }: {
   children: ReactNode;
   onRemove?: () => void;
+  removeLabel?: string;
   color?: string;
   title?: string;
 }): ReactNode {
@@ -300,7 +321,7 @@ export function Chip({
     <span className="chip" style={color ? { borderColor: color, color } : undefined} title={title}>
       {children}
       {onRemove ? (
-        <button type="button" className="chip__remove" onClick={onRemove} aria-label="Убрать">
+        <button type="button" className="chip__remove" onClick={onRemove} aria-label={removeLabel}>
           ×
         </button>
       ) : null}

@@ -22,9 +22,9 @@ describe('какие точки вообще двигаются', () => {
 
   it('середина и центр не двигаются: их место задают другие точки', () => {
     expect(isDraggable({ kind: 'midpoint', a: 'a', b: 'b' })).toBe(false);
-    expect(isDraggable({ kind: 'centroid', refs: ['a', 'b', 'c'] })).toBe(false);
+    expect(isDraggable({ kind: 'face-center', refs: ['a', 'b', 'c'], definition: 'triangle-medians' })).toBe(false);
     expect(dragToDef({ kind: 'midpoint', a: 'a', b: 'b' }, [1, 1, 1], { refs: [], snap: true })).toBeNull();
-    expect(dragToDef({ kind: 'centroid', refs: ['a'] }, [1, 1, 1], { refs: [], snap: true })).toBeNull();
+    expect(dragToDef({ kind: 'face-center', refs: ['a', 'b', 'c'], definition: 'triangle-medians' }, [1, 1, 1], { refs: [], snap: true })).toBeNull();
   });
 });
 

@@ -15,6 +15,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
+import { beginGesture, gestureSlop, isTap, type GestureSession } from '../input/gesture';
 import {
   foldTransforms,
   placeAt,
@@ -156,22 +157,6 @@ export type DragAxis = 'plane' | 'vertical';
 
 const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
 
-/**
- * Пороги, отделяющие щелчок от протяжки. Палец на интерактивной доске гуляет на
- * 8–12 пикселей даже при аккуратном касании, и с мышиным порогом такой тап уходил
- * в поворот камеры, то есть не делал ничего.
- */
-const SLOP = {
-  /** Дальше этого нажатие перестаёт быть щелчком и считается поворотом сцены. */
-  click: { mouse: 5, touch: 12 },
-  /** Дальше этого нажатие на точку становится переносом. */
-  drag: { mouse: 4, touch: 10 },
-};
-
-function slop(event: PointerEvent, kind: 'click' | 'drag'): number {
-  return event.pointerType === 'mouse' ? SLOP[kind].mouse : SLOP[kind].touch;
-}
-
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly labelRenderer: CSS2DRenderer;
@@ -196,7 +181,7 @@ export class Viewport {
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  private pointerDown: { x: number; y: number; time: number } | null = null;
+  private pointerDown: GestureSession<null> | null = null;
 
   private previewEnabled = false;
   private previewAnchor: string | null = null;
@@ -1327,7 +1312,7 @@ export class Viewport {
     // Перетаскивание перехватывает нажатие раньше орбиты, но только на самой точке:
     // с любого другого места сцена по-прежнему вращается.
     if (this.dragEnabled && event.button === 0 && this.startDrag(event)) return;
-    this.pointerDown = { x: event.clientX, y: event.clientY, time: performance.now() };
+    this.pointerDown = beginGesture(event, null);
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
@@ -1338,9 +1323,7 @@ export class Viewport {
 
     const start = this.pointerDown;
     this.pointerDown = null;
-    if (!start) return;
-    const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
-    if (moved > slop(event, 'click')) return;
+    if (!start || !isTap(start, event)) return;
 
     const hit = this.pick(event, this.pickOrder);
     if (!hit) return;
@@ -1501,7 +1484,9 @@ export class Viewport {
     }
 
     if (!drag.moved) {
-      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < slop(event, 'drag')) return;
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < gestureSlop(event.pointerType, 'drag')) {
+        return;
+      }
       drag.moved = true;
       this.callbacks.onDragStart(drag.id);
     }

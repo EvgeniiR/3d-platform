@@ -117,11 +117,17 @@ test('оформление переживает ссылку на задачу',
   await page.getByRole('button', { name: /^Цвет синий/ }).click();
   await page.getByRole('button', { name: 'Жирная', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Ссылка' }).click();
-  const url = page.url();
-  expect(url).toContain('#');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Сцены' }).click();
+  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
+  await expect(page.locator('.toast')).toContainText('Ссылка');
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toContain('#s=');
 
   await page.goto(url);
+  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
+  if (await confirmShare.isVisible()) await confirmShare.click();
   await waitForScene(page);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const line = page.locator('.net-drawn').first();

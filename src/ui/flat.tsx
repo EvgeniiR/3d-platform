@@ -17,6 +17,23 @@ export interface FlatStyle {
   arrow?: boolean;
 }
 
+/** Экранная геометрия для выбора объектов на SVG-чертежах. */
+export function svgScreenPoint(svg: SVGSVGElement, at: Pt2): Pt2 | null {
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return null;
+  const point = new DOMPoint(at[0], at[1]).matrixTransform(matrix);
+  return [point.x, point.y];
+}
+
+export function screenSegmentDistance(point: Pt2, from: Pt2, to: Pt2): number {
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq < 1e-12) return Math.hypot(point[0] - from[0], point[1] - from[1]);
+  const t = Math.max(0, Math.min(1, ((point[0] - from[0]) * dx + (point[1] - from[1]) * dy) / lengthSq));
+  return Math.hypot(point[0] - (from[0] + dx * t), point[1] - (from[1] + dy * t));
+}
+
 /** Оформление по отрезкам фигуры. Ключ — идентификатор отрезка в модели. */
 export function flatStyles(
   segments: readonly { id: string; color: number; bold?: boolean; arrow?: boolean }[],

@@ -28,6 +28,18 @@ import type { SegmentColor } from '../scene/palette';
 import { getTaskSpec, type TaskKind } from '../solve/types';
 import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
+import {
+  DOCUMENT_FORMAT,
+  DOCUMENT_VERSION,
+  createDocumentId,
+  statementTextNode,
+  type DocumentProvenance,
+  type DocumentState,
+  type StatementReference,
+  type StatementState,
+  type StatementNode,
+} from './document';
+import { createSceneStatement, statementReferences, statementText } from '../tasks/statement';
 
 /**
  * 'select' — выбор объектов для условия задачи,
@@ -40,10 +52,13 @@ export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
 /** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
 export type CenterView = 'figure' | 'net' | 'projection';
 
-/** Снимок для отмены: сцена вместе со слотами, потому что удаление точки чистит слоты. */
+/** Снимок всей математической постановки: она отменяется как один согласованный документ. */
 export interface Snapshot {
   scene: Scene;
+  taskKind: TaskKind;
   slots: Record<string, string[]>;
+  statement: StatementState;
+  symbolicScale: boolean;
   figureEdited: boolean;
 }
 
@@ -61,6 +76,8 @@ const COALESCE_MS = 600;
 const EMPTY_HISTORY: History = { past: [], future: [] };
 
 export interface AppState {
+  documentId: string;
+  revision: number;
   scene: Scene;
   templateId: string;
   templateParams: Record<string, string>;
@@ -73,10 +90,12 @@ export interface AppState {
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   activeSlot: string | null;
-  /** Текст условия — заполняется при загрузке задачи из задачника. */
-  statement: string | null;
+  statement: StatementState;
+  provenance: DocumentProvenance;
   libraryTaskId: string | null;
   solved: boolean;
+  /** Было рассчитанное решение, но математическая постановка после этого изменилась. */
+  solutionStale: boolean;
   /** Сколько шагов решения раскрыто. */
   revealed: number;
   /** Какой шаг подсвечен в сцене; null — итоговый кадр. */
@@ -144,9 +163,10 @@ export type Action =
   | { type: 'toggle-segment-arrow'; id: string }
   | { type: 'toggle-segment-bold'; id: string }
   | { type: 'set-task-kind'; kind: TaskKind }
-  | { type: 'set-active-slot'; key: string }
+  | { type: 'set-active-slot'; key: string | null }
   | { type: 'slot-add-point'; key: string; id: string }
   | { type: 'slot-remove-point'; key: string; index: number }
+  | { type: 'restart-slot'; key: string }
   | { type: 'clear-slots' }
   | { type: 'solve' }
   | { type: 'reveal-next'; total: number }
@@ -164,7 +184,11 @@ export type Action =
   | { type: 'set-symbolic-scale'; value: boolean }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
-  | { type: 'apply-saved'; saved: SavedState }
+  | { type: 'apply-document'; document: DocumentState }
+  | { type: 'set-statement-mode'; mode: StatementState['mode'] }
+  | { type: 'set-plain-statement'; text: string }
+  | { type: 'set-scene-statement'; nodes: StatementNode[] }
+  | { type: 'replace-statement-reference'; id: string; reference: StatementReference }
   | { type: 'set-scene-title'; title: string }
   | { type: 'recompute-faces' }
   | { type: 'set-message'; message: string | null }
@@ -202,12 +226,18 @@ function firstSlotKey(kind: TaskKind): string {
   return getTaskSpec(kind).slots[0]?.key ?? '';
 }
 
+function firstIncompleteSlot(kind: TaskKind, slots: Record<string, string[]>): string | null {
+  return getTaskSpec(kind).slots.find((slot) => (slots[slot.key]?.length ?? 0) < slot.count)?.key ?? null;
+}
+
 export function createInitialState(): AppState {
   const template = getTemplate(DEFAULT_TEMPLATE) ?? TEMPLATES[0];
   const params = defaultParams(template);
   const built = sceneFromTemplate(template.id, params);
   const kind: TaskKind = 'angle-lines';
-  return {
+  const initial: AppState = {
+    documentId: createDocumentId(),
+    revision: 1,
     scene: built.ok ? built.scene : emptyScene(),
     templateId: template.id,
     templateParams: params,
@@ -218,12 +248,14 @@ export function createInitialState(): AppState {
     taskKind: kind,
     slots: emptySlots(kind),
     activeSlot: firstSlotKey(kind),
-    statement: null,
+    statement: { mode: 'plain', text: '', edited: false },
+    provenance: { source: 'new', templateId: template.id, libraryTaskId: null },
     libraryTaskId: null,
     solved: false,
+    solutionStale: false,
     revealed: 0,
     activeStep: null,
-    hideAnswer: false,
+    hideAnswer: true,
     faceSnap: true,
     dragAxis: 'plane',
     flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true },
@@ -242,6 +274,7 @@ export function createInitialState(): AppState {
     history: EMPTY_HISTORY,
     lastEdit: null,
   };
+  return { ...initial, statement: createSceneStatement(initial) };
 }
 
 /** Добавление точки в слот: слот работает как очередь заданной длины. */
@@ -261,10 +294,9 @@ function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
   // Когда слот заполнен, переходим к следующему незаполненному.
   let activeSlot = state.activeSlot;
   if (chosen.length === spec.count) {
-    const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
-    activeSlot = next?.key ?? key;
+    activeSlot = firstIncompleteSlot(state.taskKind, slots);
   }
-  return { ...state, slots, activeSlot };
+  return { ...state, slots, activeSlot, solved: false, revealed: 0, activeStep: null };
 }
 
 /**
@@ -378,6 +410,14 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
   }
   for (const face of state.scene.faces ?? []) for (const id of face) used.add(id);
   for (const slot of Object.values(state.slots)) for (const id of slot) used.add(id);
+  for (const reference of statementReferences(state.statement)) {
+      if (reference.kind === 'point') used.add(reference.pointId);
+      if (reference.kind === 'line') {
+        used.add(reference.a);
+        used.add(reference.b);
+      }
+      if (reference.kind === 'face') for (const id of reference.refs) used.add(id);
+  }
   if (state.pendingSegmentStart) used.add(state.pendingSegmentStart);
 
   const deletable = [...candidates].filter((id) => {
@@ -420,7 +460,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
 
   // Условие задачи держится на тех же точках: пережившие остаются на местах.
   const slots = options.keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
-  return {
+  const next: AppState = {
     ...state,
     scene,
     selectedSegmentId: scene.segments.some((segment) => segment.id === state.selectedSegmentId)
@@ -433,8 +473,9 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     solved: false,
     revealed: 0,
     activeStep: null,
-    statement: options.keepWork ? state.statement : null,
+    statement: state.statement,
     libraryTaskId: options.keepWork ? state.libraryTaskId : null,
+    provenance: options.keepWork ? state.provenance : { source: 'new', templateId: state.templateId, libraryTaskId: null },
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     // Кадр подбирается заново только для другой фигуры: правка размера не должна
@@ -444,6 +485,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     figureEdited: false,
     message: parts.length > 0 ? `Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт` : null,
   };
+  return options.keepWork ? next : { ...next, statement: createSceneStatement(next) };
 }
 
 /** Что пропадёт, если собрать фигуру по этим параметрам. `null` — значения не читаются. */
@@ -506,7 +548,12 @@ function baseReducer(state: AppState, action: Action): AppState {
       return rebuild(state, { keepWork: true });
 
     case 'reset-figure':
-      return rebuild(state, { keepWork: false, refit: true });
+      return {
+        ...rebuild(state, { keepWork: false, refit: true }),
+        documentId: createDocumentId(),
+        revision: 1,
+        provenance: { source: 'new', templateId: state.templateId, libraryTaskId: null },
+      };
 
     case 'set-point-coord': {
       const point = state.scene.points.find((p) => p.id === action.id);
@@ -648,8 +695,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!spec) return state;
       if (spec.count === 2) {
         const slots = { ...state.slots, [key]: [...action.ids] };
-        const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
-        return { ...state, slots, activeSlot: next?.key ?? key };
+        return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
       return pushIntoSlot(state, key, action.ids);
     }
@@ -667,8 +713,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         }
         if (action.ids.length < 3) return state;
         const slots = { ...state.slots, [key]: action.ids.slice(0, 3) };
-        const next = getTaskSpec(state.taskKind).slots.find((s) => (slots[s.key]?.length ?? 0) < s.count);
-        return { ...state, slots, activeSlot: next?.key ?? key };
+        return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
 
       // В режиме перетаскивания щелчок по грани ничего не ставит: там работает мышь с зажатой кнопкой.
@@ -722,6 +767,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: withSegment(state.scene, action.a, action.b, 'drawn') };
 
     case 'remove-segment':
+      if (state.scene.segments.find((segment) => segment.id === action.id)?.kind === 'edge') {
+        return { ...state, message: 'Ребро принадлежит многограннику и не может быть удалено' };
+      }
       return removeSegmentsWithOwnedPoints(state, new Set([action.id]));
 
     case 'remove-drawn-segments':
@@ -768,8 +816,8 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'toggle-segment-bold':
       return styleSegment(state, action.id, (s) => ({ ...s, bold: !s.bold }));
 
-    case 'set-task-kind':
-      return {
+    case 'set-task-kind': {
+      const next: AppState = {
         ...state,
         taskKind: action.kind,
         slots: emptySlots(action.kind),
@@ -778,6 +826,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         revealed: 0,
         activeStep: null,
       };
+      return { ...next, statement: createSceneStatement(next, action.kind) };
+    }
 
     case 'set-active-slot':
       return { ...state, activeSlot: action.key };
@@ -788,7 +838,26 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'slot-remove-point': {
       const ids = [...(state.slots[action.key] ?? [])];
       ids.splice(action.index, 1);
-      return { ...state, slots: { ...state.slots, [action.key]: ids }, activeSlot: action.key };
+      return {
+        ...state,
+        slots: { ...state.slots, [action.key]: ids },
+        activeSlot: action.key,
+        solved: false,
+        revealed: 0,
+        activeStep: null,
+      };
+    }
+
+    case 'restart-slot': {
+      if (!getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key)) return state;
+      return {
+        ...state,
+        slots: { ...state.slots, [action.key]: [] },
+        activeSlot: action.key,
+        solved: false,
+        revealed: 0,
+        activeStep: null,
+      };
     }
 
     case 'clear-slots':
@@ -802,7 +871,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
 
     case 'solve':
-      return { ...state, solved: true, revealed: Math.max(state.revealed, 1), activeStep: null };
+      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStep: null, hideAnswer: true };
 
     case 'reveal-next':
       return { ...state, revealed: Math.min(action.total, state.revealed + 1), activeStep: Math.min(action.total - 1, state.revealed) };
@@ -847,6 +916,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         symbolicScale: action.value,
         solved: false,
+        solutionStale: false,
         revealed: 0,
         activeStep: null,
       };
@@ -855,8 +925,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       const loaded = loadLibraryTask(action.task);
       if (!loaded.ok) return { ...state, message: loaded.error };
       const template = getTemplate(action.task.template.id);
+      const slots = { ...emptySlots(action.task.kind), ...loaded.loaded.slots };
       return {
         ...state,
+        documentId: createDocumentId(),
+        revision: 1,
         scene: loaded.loaded.scene,
         templateId: action.task.template.id,
         templateParams: template
@@ -864,11 +937,14 @@ function baseReducer(state: AppState, action: Action): AppState {
           : { ...action.task.template.params },
         templateError: null,
         taskKind: action.task.kind,
-        slots: { ...emptySlots(action.task.kind), ...loaded.loaded.slots },
-        activeSlot: firstSlotKey(action.task.kind),
-        statement: action.task.statement,
+        slots,
+        activeSlot: firstIncompleteSlot(action.task.kind, slots),
+        statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
+        symbolicScale: false,
+        provenance: { source: 'library', templateId: action.task.template.id, libraryTaskId: action.task.id },
         libraryTaskId: action.task.id,
         solved: false,
+        solutionStale: false,
         revealed: 0,
         activeStep: null,
         mode: 'select',
@@ -883,17 +959,21 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'load-scene': {
       const scene = action.scene;
-      return {
+      const next: AppState = {
         ...state,
+        documentId: createDocumentId(),
+        revision: 1,
         scene,
         slots: emptySlots(state.taskKind),
         activeSlot: firstSlotKey(state.taskKind),
         templateId: scene.template?.id ?? state.templateId,
         templateParams: scene.template?.params ?? state.templateParams,
         solved: false,
+        solutionStale: false,
         revealed: 0,
         activeStep: null,
-        statement: null,
+        statement: { mode: 'plain', text: '', edited: false },
+        provenance: { source: 'import', templateId: scene.template?.id ?? null, libraryTaskId: null },
         libraryTaskId: null,
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
@@ -902,10 +982,46 @@ function baseReducer(state: AppState, action: Action): AppState {
         selectedSegmentId: null,
         message: action.title ?? null,
       };
+      return { ...next, statement: createSceneStatement(next) };
     }
 
-    case 'apply-saved':
-      return applySavedState(state, action.saved);
+    case 'apply-document':
+      return applyDocumentState(state, action.document);
+
+    case 'set-statement-mode':
+      if (action.mode === state.statement.mode) return state;
+      if (action.mode === 'plain') {
+        return { ...state, statement: { mode: 'plain', text: statementText(state), edited: true } };
+      }
+      return {
+        ...state,
+        statement: {
+          mode: 'scene',
+          nodes: [statementTextNode(state.statement.mode === 'plain' ? state.statement.text : '')],
+          edited: true,
+        },
+      };
+
+    case 'set-plain-statement':
+      if (state.statement.mode !== 'plain') return state;
+      return { ...state, statement: { ...state.statement, text: action.text, edited: true } };
+
+    case 'set-scene-statement':
+      if (state.statement.mode !== 'scene') return state;
+      return { ...state, statement: { ...state.statement, nodes: action.nodes, edited: true } };
+
+    case 'replace-statement-reference':
+      if (state.statement.mode !== 'scene') return state;
+      return {
+        ...state,
+        statement: {
+          ...state.statement,
+          edited: true,
+          nodes: state.statement.nodes.map((node) =>
+            node.id === action.id && node.kind === 'reference' ? { ...node, reference: action.reference } : node,
+          ),
+        },
+      };
 
     case 'set-scene-title':
       return { ...state, scene: { ...state.scene, title: action.title } };
@@ -961,7 +1077,14 @@ function baseReducer(state: AppState, action: Action): AppState {
 // ────────────────────────────── отмена действия ──────────────────────────────
 
 function snapshot(state: AppState): Snapshot {
-  return { scene: state.scene, slots: state.slots, figureEdited: state.figureEdited };
+  return {
+    scene: state.scene,
+    taskKind: state.taskKind,
+    slots: state.slots,
+    statement: state.statement,
+    symbolicScale: state.symbolicScale,
+    figureEdited: state.figureEdited,
+  };
 }
 
 function remember(history: History, entry: Snapshot): History {
@@ -971,7 +1094,7 @@ function remember(history: History, entry: Snapshot): History {
 }
 
 /** Действия, после которых прошлое теряет смысл: это не правка, а другая задача. */
-const RESET_HISTORY = new Set<Action['type']>(['apply-saved', 'load-library-task', 'load-scene']);
+const RESET_HISTORY = new Set<Action['type']>(['apply-document', 'load-library-task', 'load-scene', 'reset-figure']);
 
 /** Ключ правки: подряд идущие изменения одного поля складываются в один шаг отмены. */
 function editKey(action: Action): string | null {
@@ -988,6 +1111,10 @@ function editKey(action: Action): string | null {
       return `name:${action.id}`;
     case 'set-scene-title':
       return 'title';
+    case 'set-plain-statement':
+      return 'statement:plain';
+    case 'set-scene-statement':
+      return 'statement:scene';
     default:
       return null;
   }
@@ -1013,20 +1140,45 @@ export function reducer(state: AppState, action: Action): AppState {
     if (last && last.scene === next.scene) {
       return { ...next, history: { ...next.history, past: next.history.past.slice(0, -1) } };
     }
-    return next;
+    return last
+      ? { ...next, revision: state.revision + 1, solved: false, revealed: 0, activeStep: null }
+      : next;
   }
 
   const next = baseReducer(state, action);
   if (RESET_HISTORY.has(action.type)) return { ...next, history: EMPTY_HISTORY, lastEdit: null };
-  if (next.scene === state.scene) return next;
+  const documentChanged =
+    next.scene !== state.scene ||
+    next.taskKind !== state.taskKind ||
+    next.slots !== state.slots ||
+    next.statement !== state.statement ||
+    next.symbolicScale !== state.symbolicScale ||
+    next.figureEdited !== state.figureEdited;
+  const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
+  if (!documentChanged) return revised;
+
+  const invalidatesSolution =
+    next.scene !== state.scene ||
+    next.taskKind !== state.taskKind ||
+    next.slots !== state.slots ||
+    next.symbolicScale !== state.symbolicScale;
+  const consistent = invalidatesSolution
+    ? {
+        ...revised,
+        solved: false,
+        solutionStale: state.solved || state.solutionStale,
+        revealed: 0,
+        activeStep: null,
+      }
+    : revised;
 
   const key = editKey(action);
   const now = Date.now();
   if (key !== null && state.lastEdit?.key === key && now - state.lastEdit.time < COALESCE_MS) {
-    return { ...next, lastEdit: { key, time: now } };
+    return { ...consistent, lastEdit: { key, time: now } };
   }
   return {
-    ...next,
+    ...consistent,
     history: remember(state.history, snapshot(state)),
     lastEdit: key === null ? null : { key, time: now },
   };
@@ -1046,8 +1198,13 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
 
   return {
     ...state,
+    revision: state.revision + 1,
     scene: entry.scene,
+    taskKind: entry.taskKind,
     slots: entry.slots,
+    activeSlot: firstIncompleteSlot(entry.taskKind, entry.slots),
+    statement: entry.statement,
+    symbolicScale: entry.symbolicScale,
     figureEdited: entry.figureEdited,
     history,
     lastEdit: null,
@@ -1056,6 +1213,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     pendingSegmentPointIds: [],
     // Решение относилось к прежней фигуре — показывать его дальше нечестно.
     solved: false,
+    solutionStale: state.solved || state.solutionStale,
     revealed: 0,
     activeStep: null,
     message: null,
@@ -1070,52 +1228,51 @@ export function canRedo(state: AppState): boolean {
   return state.history.future.length > 0;
 }
 
-/** Полное состояние задачи для сохранения и восстановления. */
-export interface SavedState {
-  version: 1;
-  scene: Scene;
-  taskKind: TaskKind;
-  slots: Record<string, string[]>;
-  statement: string | null;
-  symbolicScale?: boolean;
-}
-
-export function toSavedState(state: AppState): SavedState {
+export function toDocumentState(state: AppState): DocumentState {
   return {
-    version: 1,
+    format: DOCUMENT_FORMAT,
+    version: DOCUMENT_VERSION,
+    documentId: state.documentId,
+    revision: state.revision,
     scene: state.scene,
     taskKind: state.taskKind,
     slots: state.slots,
     statement: state.statement,
     symbolicScale: state.symbolicScale,
+    provenance: state.provenance,
+    figureEdited: state.figureEdited,
   };
 }
 
-export function applySavedState(state: AppState, saved: SavedState): AppState {
-  const kind = getTaskSpec(saved.taskKind) ? saved.taskKind : state.taskKind;
-  const existing = new Set(saved.scene.points.map((p) => p.id));
+export function applyDocumentState(state: AppState, document: DocumentState): AppState {
+  const kind = getTaskSpec(document.taskKind) ? document.taskKind : state.taskKind;
+  const existing = new Set(document.scene.points.map((p) => p.id));
   const slots = { ...emptySlots(kind) };
-  for (const [key, ids] of Object.entries(saved.slots ?? {})) {
+  for (const [key, ids] of Object.entries(document.slots ?? {})) {
     if (key in slots) slots[key] = ids.filter((id) => existing.has(id));
   }
   return {
     ...state,
-    scene: saved.scene,
-    templateId: saved.scene.template?.id ?? state.templateId,
-    templateParams: saved.scene.template?.params ?? state.templateParams,
+    documentId: document.documentId,
+    revision: document.revision,
+    scene: document.scene,
+    templateId: document.scene.template?.id ?? state.templateId,
+    templateParams: document.scene.template?.params ?? state.templateParams,
     taskKind: kind,
     slots,
-    activeSlot: firstSlotKey(kind),
-    statement: saved.statement ?? null,
-    symbolicScale: saved.symbolicScale ?? false,
-    libraryTaskId: null,
+    activeSlot: firstIncompleteSlot(kind, slots),
+    statement: document.statement,
+    symbolicScale: document.symbolicScale,
+    provenance: document.provenance,
+    libraryTaskId: document.provenance.libraryTaskId,
     solved: false,
+    solutionStale: false,
     revealed: 0,
     activeStep: null,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     refitToken: state.refitToken + 1,
-    figureEdited: false,
+    figureEdited: document.figureEdited,
     selectedSegmentId: null,
     message: null,
   };

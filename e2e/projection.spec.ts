@@ -1,5 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { canvas, clickScene, pointDefs, sceneSwitch, SPOT, waitForScene } from './helpers';
+import {
+  canvas,
+  clickScene,
+  pointDefs,
+  sceneSwitch,
+  SPOT,
+  touchCancel,
+  touchDrag,
+  viewBoxOf,
+  waitForScene,
+} from './helpers';
 
 /**
  * Выносной чертёж. Проверяется то, чего не видит модуль: что чертёж дошёл до экрана,
@@ -67,9 +77,16 @@ test('положительный масштаб a применяется к ко
   await expect(page.getByTestId('projection-height').first()).toHaveText('4a');
 
   // Масштаб — часть задачи, а не локальное состояние панели.
-  await page.getByRole('button', { name: 'Ссылка' }).click();
-  const url = page.url();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Сцены' }).click();
+  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
+  await expect(page.locator('.toast')).toContainText('Ссылка');
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toContain('#s=');
   await page.goto(url);
+  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
+  if (await confirmShare.isVisible()) await confirmShare.click();
   await waitForScene(page);
   await expect(page.locator('label.switch').filter({ hasText: 'Единица длины a' }).locator('input')).toBeChecked();
 });
@@ -85,7 +102,7 @@ test('щелчок по чертежу ставит точку на грани, 
   await expect(pointDefs(page)).toHaveCount(1);
   // Центр грани узнаётся отдельно и называется своим именем — та же привязка,
   // что и в 3D: чертёж не заводит своей математики.
-  await expect(pointDefs(page).first()).toHaveText(/^центр [A-Z0-9]+$/);
+  await expect(pointDefs(page).first()).toHaveText(/^центр грани [A-Z0-9]+$/);
 });
 
 test('точка с чертежа видна на фигуре, и наоборот', async ({ page }) => {
@@ -108,6 +125,69 @@ test('точка с чертежа видна на фигуре, и наобор
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(2);
   expect(await page.getByTestId('projection-name').count()).toBeGreaterThan(before);
+});
+
+test.describe('жест пальцем', () => {
+  test.use({ hasTouch: true });
+
+  /**
+   * Место внутри квадрата проекции куба. Смещение нужно, чтобы два касания подряд
+   * не привязались к одной и той же точке: тогда вторая точка просто не появится,
+   * и жест окажется ни при чём.
+   */
+  async function center(
+    page: import('@playwright/test').Page,
+    shift: readonly [number, number] = [0, 0],
+  ): Promise<{ x: number; y: number }> {
+    const box = await page.getByTestId('projection').boundingBox();
+    if (!box) throw new Error('Чертёж не отрисован');
+    return {
+      x: box.x + box.width / 2 + box.width * shift[0],
+      y: box.y + box.height / 2 + box.height * shift[1],
+    };
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.getByRole('button', { name: 'Ставить точки' }).click();
+    await openProjection(page);
+  });
+
+  test('дрожание пальца не отменяет постановку точки', async ({ page }) => {
+    await touchDrag(page, await center(page), 6, 5);
+    await expect(pointDefs(page)).toHaveCount(1);
+
+    // Верхняя граница обычного дрожания — около 12 px по диагонали.
+    await touchDrag(page, await center(page, [0.12, 0.12]), 9, 8);
+    await expect(pointDefs(page)).toHaveCount(2);
+  });
+
+  test('осознанная протяжка панорамирует и точку не ставит', async ({ page }) => {
+    const projection = page.getByTestId('projection');
+    const before = await viewBoxOf(projection);
+    await touchDrag(page, await center(page), 60, 0);
+
+    await expect(pointDefs(page)).toHaveCount(0);
+    expect((await viewBoxOf(projection))[0]).not.toBeCloseTo(before[0], 6);
+  });
+
+  test('панорама начинается с нуля, а не прыгает на величину порога', async ({ page }) => {
+    const projection = page.getByTestId('projection');
+    const box = await projection.boundingBox();
+    const before = await viewBoxOf(projection);
+    if (!box) throw new Error('Чертёж не отрисован');
+
+    await touchDrag(page, await center(page), 15, 0);
+
+    const after = await viewBoxOf(projection);
+    const shiftPx = (Math.abs(after[0] - before[0]) / before[2]) * box.width;
+    expect(shiftPx).toBeLessThan(2);
+  });
+
+  test('оборванное касание не оставляет жест висеть', async ({ page }) => {
+    await touchCancel(page, await center(page), 40, 0);
+    await touchDrag(page, await center(page), 0, 0, 1);
+    await expect(pointDefs(page)).toHaveCount(1);
+  });
 });
 
 test('рядом с фигурой чертёж меняется, а сцена остаётся на месте', async ({ page }) => {

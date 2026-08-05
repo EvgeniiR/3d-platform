@@ -9,21 +9,22 @@
 import { addPoint, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import type { Scene } from '../model/types';
 import type { TaskKind } from '../solve/types';
+import { statementReferenceNode, statementTextNode, type StatementNode, type StatementReference } from '../app/document';
 
 export interface LibraryExtraPoint {
   name: string;
   def:
     | { kind: 'midpoint'; a: string; b: string }
     | { kind: 'ratio'; a: string; b: string; m: string; n: string }
-    | { kind: 'centroid'; refs: string[] }
     | { kind: 'coords'; x: string; y: string; z: string };
 }
 
 export interface LibraryTask {
   id: string;
   title: string;
-  /** Текст условия — показывается над решением. */
+  /** Авторская формулировка с явными предметными плейсхолдерами `{figure}`, `{field:key}` и т. п. */
   statement: string;
+  symbolicScale: false;
   template: { id: string; params: Record<string, string> };
   /** Вспомогательные точки (середины рёбер и т. п.), задаются по именам вершин. */
   extras?: LibraryExtraPoint[];
@@ -36,12 +37,14 @@ export interface LibraryTask {
   expected?: string;
 }
 
-export const LIBRARY: LibraryTask[] = [
+type RawLibraryTask = Omit<LibraryTask, 'symbolicScale'>;
+
+const RAW_LIBRARY: RawLibraryTask[] = [
   {
     id: 'cube-diagonals-perpendicular',
     title: 'Куб: угол между AC₁ и BD',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите угол между прямыми AC₁ и BD.',
+      'В кубе {figure} с ребром {param:a} найдите угол между прямыми {field:l1} и {field:l2}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'C1'],
@@ -55,7 +58,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-face-diagonals',
     title: 'Куб: угол между AB₁ и BC₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите угол между скрещивающимися диагоналями смежных граней AB₁ и BC₁.',
+      'В кубе {figure} с ребром {param:a} найдите угол между скрещивающимися диагоналями смежных граней {field:l1} и {field:l2}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'B1'],
@@ -69,7 +72,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-midpoint-angle',
     title: 'Куб: M — середина CC₁, угол между AM и BB₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 точка M — середина ребра CC₁. Найдите угол между прямыми AM и BB₁.',
+      'В кубе {figure} с ребром {param:a} точка {point:M} — середина ребра {line:C,C1}. Найдите угол между прямыми {field:l1} и {field:l2}.',
     template: { id: 'cube', params: { a: '4' } },
     extras: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' } }],
     drawn: [['A', 'M']],
@@ -81,7 +84,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-line-plane',
     title: 'Куб: угол между AA₁ и плоскостью BDC₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите угол между прямой AA₁ и плоскостью BDC₁.',
+      'В кубе {figure} с ребром {param:a} найдите угол между прямой {field:line} и плоскостью {field:plane}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -96,7 +99,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-planes-angle',
     title: 'Куб: угол между плоскостями ABC и BDC₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите угол между плоскостью основания ABC и плоскостью BDC₁.',
+      'В кубе {figure} с ребром {param:a} найдите угол между плоскостью основания {field:plane1} и плоскостью {field:plane2}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -111,7 +114,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-dihedral-abc1',
     title: 'Куб: двугранный угол при ребре AB',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите двугранный угол при ребре AB между плоскостью основания и плоскостью ABC₁.',
+      'В кубе {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge} между плоскостью основания и плоскостью ABС₁.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'C1'],
@@ -125,7 +128,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-distance-point-plane',
     title: 'Куб: расстояние от A до плоскости BDC₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите расстояние от вершины A до плоскости BDC₁.',
+      'В кубе {figure} с ребром {param:a} найдите расстояние от вершины {field:point} до плоскости {field:plane}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -139,7 +142,7 @@ export const LIBRARY: LibraryTask[] = [
   {
     id: 'cube-distance-point-line',
     title: 'Куб: расстояние от A₁ до прямой BD',
-    statement: 'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите расстояние от вершины A₁ до прямой BD.',
+    statement: 'В кубе {figure} с ребром {param:a} найдите расстояние от вершины {field:point} до прямой {field:line}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [['B', 'D']],
     kind: 'distance-point-line',
@@ -150,7 +153,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-distance-skew',
     title: 'Куб: расстояние между AB₁ и BC₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите расстояние между скрещивающимися прямыми AB₁ и BC₁.',
+      'В кубе {figure} с ребром {param:a} найдите расстояние между скрещивающимися прямыми {field:l1} и {field:l2}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'B1'],
@@ -164,7 +167,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-plane-equation',
     title: 'Куб: уравнение плоскости BDC₁',
     statement:
-      'Введите систему координат с началом в вершине A куба ABCDA₁B₁C₁D₁ с ребром 4 и составьте уравнение плоскости BDC₁.',
+      'Введите систему координат с началом в вершине {point:A} куба {figure} с ребром {param:a} и составьте уравнение плоскости {field:plane}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -178,7 +181,7 @@ export const LIBRARY: LibraryTask[] = [
   {
     id: 'cube-tetra-volume',
     title: 'Куб: объём тетраэдра ABDA₁',
-    statement: 'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите объём тетраэдра ABDA₁.',
+    statement: 'В кубе {figure} с ребром {param:a} найдите объём тетраэдра {field:tetra}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -193,7 +196,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-section-triangle',
     title: 'Куб: сечение плоскостью BDA₁',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 постройте сечение плоскостью, проходящей через точки B, D и A₁, и найдите его площадь.',
+      'В кубе {figure} с ребром {param:a} постройте сечение плоскостью, проходящей через точки {field:plane}, и найдите его площадь.',
     template: { id: 'cube', params: { a: '4' } },
     kind: 'section',
     slots: { plane: ['B', 'D', 'A1'] },
@@ -203,7 +206,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'cube-section-hexagon',
     title: 'Куб: сечение через середины рёбер',
     statement:
-      'В кубе ABCDA₁B₁C₁D₁ с ребром 4 точки M, N, K — середины рёбер AB, BC и CC₁. Постройте сечение плоскостью MNK и найдите его площадь.',
+      'В кубе {figure} с ребром {param:a} точки {point:M}, {point:N}, {point:K} — середины рёбер {line:A,B}, {line:B,C} и {line:C,C1}. Постройте сечение плоскостью {field:plane} и найдите его площадь.',
     template: { id: 'cube', params: { a: '4' } },
     extras: [
       { name: 'M', def: { kind: 'midpoint', a: 'A', b: 'B' } },
@@ -218,7 +221,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'pyramid-dihedral-base',
     title: 'Пирамида: двугранный угол при основании',
     statement:
-      'В правильной четырёхугольной пирамиде SABCD сторона основания равна 2, высота равна √3. Найдите двугранный угол при ребре основания AB.',
+      'В правильной четырёхугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите двугранный угол при ребре основания {field:edge}.',
     template: { id: 'pyramid', params: { n: '4', a: '2', h: '√3', origin: 'center' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['D'], p2: ['S'] },
@@ -228,7 +231,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'pyramid-lateral-edge-angle',
     title: 'Пирамида: угол бокового ребра с основанием',
     statement:
-      'В правильной треугольной пирамиде SABC сторона основания равна 3, высота равна 3. Найдите угол между боковым ребром SA и плоскостью основания.',
+      'В правильной треугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите угол между боковым ребром {field:line} и плоскостью основания {field:plane}.',
     template: { id: 'pyramid', params: { n: '3', a: '3', h: '3', origin: 'center' } },
     drawn: [['S', 'A']],
     kind: 'angle-line-plane',
@@ -239,7 +242,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'prism6-diagonals',
     title: 'Шестиугольная призма: угол между AD и BE',
     statement:
-      'В правильной шестиугольной призме ABCDEFA₁B₁C₁D₁E₁F₁ со стороной основания 2 найдите угол между прямыми AD и BE.',
+      'В правильной шестиугольной призме {figure} со стороной основания {param:a} найдите угол между прямыми {field:l1} и {field:l2}.',
     template: { id: 'prism', params: { n: '6', a: '2', h: '3', origin: 'vertex' } },
     drawn: [
       ['A', 'D'],
@@ -253,7 +256,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'prism6-distance-plane',
     title: 'Шестиугольная призма: расстояние до плоскости',
     statement:
-      'В правильной шестиугольной призме со стороной основания 2 и боковым ребром 3 найдите расстояние от вершины A до плоскости BCC₁.',
+      'В правильной шестиугольной призме {figure} со стороной основания {param:a} и боковым ребром {param:h} найдите расстояние от вершины {field:point} до плоскости {field:plane}.',
     template: { id: 'prism', params: { n: '6', a: '2', h: '3', origin: 'vertex' } },
     drawn: [['B', 'C1']],
     kind: 'distance-point-plane',
@@ -264,7 +267,7 @@ export const LIBRARY: LibraryTask[] = [
     id: 'tetrahedron-dihedral',
     title: 'Тетраэдр: двугранный угол при ребре',
     statement:
-      'В правильном тетраэдре ABCD с ребром 4 найдите двугранный угол при ребре AB.',
+      'В правильном тетраэдре {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge}.',
     template: { id: 'tetrahedron', params: { a: '4' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['C'], p2: ['D'] },
@@ -273,7 +276,7 @@ export const LIBRARY: LibraryTask[] = [
   {
     id: 'triangle-area-section',
     title: 'Куб: площадь треугольника BDC₁',
-    statement: 'В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите площадь треугольника BDC₁.',
+    statement: 'В кубе {figure} с ребром {param:a} найдите площадь треугольника {field:tri}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -286,13 +289,75 @@ export const LIBRARY: LibraryTask[] = [
   },
 ];
 
+export const LIBRARY: LibraryTask[] = RAW_LIBRARY.map(({ statement, ...task }) => ({
+  ...task,
+  statement,
+  symbolicScale: false,
+}));
+
+function displayName(name: string): string {
+  return name.replace(/1/g, '₁').replace(/2/g, '₂').replace(/3/g, '₃');
+}
+
+/** Плоский текст нужен карточкам задачника; рабочий документ получает структурированные узлы. */
+export function libraryStatementText(task: LibraryTask): string {
+  const loaded = loadLibraryTask(task);
+  const figure = loaded.ok
+    ? loaded.loaded.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
+    : 'фигура';
+  return task.statement.replace(/\{(figure|field|param|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
+    if (kind === 'figure') return figure;
+    if (kind === 'field') return (task.slots[raw] ?? []).map(displayName).join('');
+    if (kind === 'param') return task.template.params[raw] ?? '?';
+    if (kind === 'point') return displayName(raw);
+    if (kind === 'line' || kind === 'face') return raw.split(',').map(displayName).join('');
+    return '?';
+  });
+}
+
 export interface LoadedTask {
   scene: Scene;
   /** Слоты задачи, заполненные идентификаторами точек. */
   slots: Record<string, string[]>;
+  statement: StatementNode[];
 }
 
 export type LoadOutcome = { ok: true; loaded: LoadedTask } | { ok: false; error: string };
+
+function compileLibraryStatement(template: string, idByName: ReadonlyMap<string, string>): StatementNode[] | null {
+  const nodes: StatementNode[] = [];
+  const pattern = /\{(figure|field|param|point|line|face)(?::([^}]+))?\}/g;
+  let offset = 0;
+  for (const match of template.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    if (index > offset) nodes.push(statementTextNode(template.slice(offset, index)));
+    const kind = match[1];
+    const value = match[2] ?? '';
+    let reference: StatementReference | null = null;
+    if (kind === 'figure') reference = { kind: 'figure' };
+    if (kind === 'field' && value) reference = { kind: 'taskField', key: value };
+    if (kind === 'param' && value) reference = { kind: 'parameter', key: value };
+    if (kind === 'point') {
+      const id = idByName.get(value);
+      if (id) reference = { kind: 'point', pointId: id };
+    }
+    if (kind === 'line') {
+      const [aName, bName] = value.split(',');
+      const a = idByName.get(aName);
+      const b = idByName.get(bName);
+      if (a && b && a !== b) reference = { kind: 'line', a, b };
+    }
+    if (kind === 'face') {
+      const refs = value.split(',').map((name) => idByName.get(name));
+      if (refs.length >= 3 && refs.every((id) => id !== undefined)) reference = { kind: 'face', refs: refs as string[] };
+    }
+    if (!reference) return null;
+    nodes.push(statementReferenceNode(reference));
+    offset = index + match[0].length;
+  }
+  if (offset < template.length) nodes.push(statementTextNode(template.slice(offset)));
+  return nodes.length > 0 ? nodes : [statementTextNode('')];
+}
 
 /** Разворачивание записи задачника в готовое состояние площадки. */
 export function loadLibraryTask(task: LibraryTask): LoadOutcome {
@@ -318,10 +383,6 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
       const b = resolveName(def.b);
       if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${extra.name}` };
       converted = { kind: 'ratio' as const, a, b, m: def.m, n: def.n };
-    } else if (def.kind === 'centroid') {
-      const refs = def.refs.map(resolveName);
-      if (refs.some((r) => r === null)) return { ok: false, error: `Не найдена вершина для точки ${extra.name}` };
-      converted = { kind: 'centroid' as const, refs: refs as string[] };
     } else {
       converted = { kind: 'coords' as const, x: def.x, y: def.y, z: def.z };
     }
@@ -353,7 +414,10 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     return { ok: false, error: `Ошибка в координатах: ${resolved.errors[0].message}` };
   }
 
-  return { ok: true, loaded: { scene, slots } };
+  const statement = compileLibraryStatement(task.statement, idByName);
+  if (!statement) return { ok: false, error: 'Не удалось собрать условие задачи из задачника' };
+
+  return { ok: true, loaded: { scene, slots, statement } };
 }
 
 export function findLibraryTask(id: string): LibraryTask | undefined {

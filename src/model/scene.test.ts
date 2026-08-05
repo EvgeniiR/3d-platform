@@ -55,7 +55,7 @@ describe('точка на грани', () => {
     const { scene: withCentre, id: centreId } = addPoint(scene, {
       name: 'N',
       role: 'aux',
-      def: { kind: 'centroid', refs: face },
+      def: { kind: 'face-center', refs: face, definition: 'parallelogram-diagonals' },
     });
 
     const resolved = resolveScene(withCentre);

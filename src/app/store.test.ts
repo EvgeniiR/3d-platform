@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { resolveScene } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
-import { validateSavedState } from './persist';
+import { validateDocumentState } from './persist';
 import {
   createInitialState,
   describeLoss,
   isLossless,
   rebuildLoss,
   reducer,
-  toSavedState,
+  toDocumentState,
   type Action,
   type AppState,
 } from './store';
@@ -152,12 +152,22 @@ describe('состояние площадки', () => {
 
   it('повторное проведение ребра не превращает его в построение', () => {
     const initial = createInitialState();
-    const edge = initial.scene.segments.find((segment) => segment.kind === 'edge');
-    expect(edge).toBeDefined();
-
-    const state = reducer(initial, { type: 'add-segment', a: edge!.a, b: edge!.b });
+    const face = initial.scene.faces![0];
+    const state = reducer(initial, { type: 'add-segment', a: face[0], b: face[1] });
     expect(state.scene).toBe(initial.scene);
-    expect(state.scene.segments.find((segment) => segment.id === edge!.id)?.kind).toBe('edge');
+    expect(state.scene.segments).toHaveLength(0);
+  });
+
+  it('reducer защищает топологическое ребро даже от прямого destructive action', () => {
+    const initial = createInitialState();
+    const [a, b] = initial.scene.faces![0];
+    const withLegacyEdge: AppState = {
+      ...initial,
+      scene: { ...initial.scene, segments: [{ id: 'topology', a, b, kind: 'edge' }] },
+    };
+    const state = reducer(withLegacyEdge, { type: 'remove-segment', id: 'topology' });
+    expect(state.scene.segments).toHaveLength(1);
+    expect(state.message).toContain('не может быть удалено');
   });
 
   it('удаление вершины убирает зависимые точки, отрезки и ссылки в условии', () => {
@@ -196,7 +206,7 @@ describe('состояние площадки', () => {
     const task = LIBRARY.find((t) => t.id === 'cube-section-hexagon');
     expect(task).toBeDefined();
     const state = reducer(createInitialState(), { type: 'load-library-task', task: task! });
-    expect(state.statement).toBe(task!.statement);
+    expect(state.statement).toMatchObject({ mode: 'scene', edited: false });
     expect(state.taskKind).toBe('section');
     expect(state.slots.plane).toHaveLength(3);
     expect(state.scene.points.filter((p) => p.role === 'aux')).toHaveLength(3);
@@ -236,7 +246,7 @@ describe('точки щелчком по грани', () => {
     const state = reducer(initial, clickFace(initial, faceCentre(initial)));
     const added = state.scene.points.filter((p) => p.role === 'aux');
     expect(added).toHaveLength(1);
-    expect(added[0].def.kind).toBe('centroid');
+    expect(added[0].def.kind).toBe('face-center');
     expect(resolveScene(state.scene).errors).toEqual([]);
   });
 
@@ -295,7 +305,7 @@ describe('точки щелчком по грани', () => {
     expect(other?.def).toEqual({ kind: 'coords', x: '0', y: '0', z: '6' });
     expect(resolveScene(finished.scene).errors).toEqual([]);
 
-    const saved = validateSavedState(JSON.parse(JSON.stringify(toSavedState(finished))));
+    const saved = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(finished))));
     expect(saved?.scene.points.filter((point) => ends.includes(point.id)).map((point) => point.origin))
       .toEqual(['segment', 'segment']);
 
@@ -354,10 +364,10 @@ describe('сохранение и восстановление', () => {
   it('переживает круг «сохранить — прочитать»', () => {
     const loaded = run(createInitialState(), { type: 'load-library-task', task: LIBRARY[0] });
     const state = reducer(loaded, { type: 'set-symbolic-scale', value: true });
-    const saved = toSavedState(state);
-    const parsed = validateSavedState(JSON.parse(JSON.stringify(saved)));
+    const saved = toDocumentState(state);
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(saved)));
     expect(parsed).not.toBeNull();
-    const restored = reducer(createInitialState(), { type: 'apply-saved', saved: parsed! });
+    const restored = reducer(createInitialState(), { type: 'apply-document', document: parsed! });
     expect(restored.scene.points).toHaveLength(state.scene.points.length);
     expect(restored.taskKind).toBe(state.taskKind);
     expect(restored.slots.l1).toEqual(state.slots.l1);
@@ -368,35 +378,23 @@ describe('сохранение и восстановление', () => {
   it('сохраняет и возвращает точки на гранях', () => {
     const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
     const state = reducer(placed, clickFace(placed, faceQuarterSpot(placed)));
-    const parsed = validateSavedState(JSON.parse(JSON.stringify(toSavedState(state))));
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(state))));
     expect(parsed).not.toBeNull();
 
-    const restored = reducer(createInitialState(), { type: 'apply-saved', saved: parsed! });
+    const restored = reducer(createInitialState(), { type: 'apply-document', document: parsed! });
     expect(restored.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '1/4', v: '3/4' });
     expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
   it('отбраковывает мусор вместо сохранённой задачи', () => {
-    expect(validateSavedState(null)).toBeNull();
-    expect(validateSavedState({ scene: { points: 'нет' } })).toBeNull();
-    expect(validateSavedState({ scene: { points: [{ id: 1 }], segments: [] } })).toBeNull();
+    expect(validateDocumentState(null)).toBeNull();
+    expect(validateDocumentState({ scene: { points: 'нет' } })).toBeNull();
+    expect(validateDocumentState({ scene: { points: [{ id: 1 }], segments: [] } })).toBeNull();
   });
 
-  it('выбрасывает отрезки и грани со ссылками на несуществующие точки', () => {
-    const parsed = validateSavedState({
-      scene: {
-        title: 'Проверка',
-        points: [{ id: 'p1', name: 'A', role: 'vertex', def: { kind: 'coords', x: '0', y: '0', z: '0' } }],
-        segments: [{ id: 's1', a: 'p1', b: 'нет-такой', kind: 'drawn' }],
-        faces: [['p1', 'нет-такой', 'p3']],
-      },
-      taskKind: 'нет-такой-задачи',
-      slots: { l1: ['p1', 'нет-такой'] },
-    });
-    expect(parsed).not.toBeNull();
-    expect(parsed!.scene.segments).toEqual([]);
-    expect(parsed!.scene.faces).toBeNull();
-    expect(parsed!.taskKind).toBe('angle-lines');
+  it('явно отвергает прежний JSON и документ v2', () => {
+    expect(validateDocumentState({ version: 1, scene: createInitialState().scene })).toBeNull();
+    expect(validateDocumentState({ ...toDocumentState(createInitialState()), version: 2 })).toBeNull();
   });
 });
 
@@ -517,7 +515,7 @@ describe('отмена действия', () => {
     expect(twoFields.history.past).toHaveLength(2);
   });
 
-  it('выбор точек в условии историю не засоряет', () => {
+  it('выбор данных задачи входит в согласованную историю, а временный режим — нет', () => {
     const start = createInitialState();
     const state = run(
       start,
@@ -525,7 +523,9 @@ describe('отмена действия', () => {
       { type: 'pick-point', id: start.scene.points[1].id },
       { type: 'set-mode', mode: 'move' },
     );
-    expect(state.history.past).toHaveLength(0);
+    expect(state.history.past).toHaveLength(2);
+    const undone = reducer(state, { type: 'undo' });
+    expect(undone.slots.l1).toEqual([start.scene.points[0].id]);
   });
 
   it('глубина истории ограничена', () => {
@@ -777,7 +777,7 @@ describe('пересборка фигуры', () => {
     expect(after.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
     expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
     expect(after.slots.l1).toEqual([]);
-    expect(after.statement).toBeNull();
+    expect(after.statement).toMatchObject({ mode: 'scene', edited: false });
   });
 
   it('пересборка отменяется одним шагом', () => {
@@ -902,7 +902,7 @@ describe('оформление отрезков', () => {
       id,
     });
 
-    const saved = validateSavedState(JSON.parse(JSON.stringify(toSavedState(styled))));
+    const saved = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(styled))));
     const segment = saved?.scene.segments.find((s) => s.id === id);
     expect(segment?.color).toBe('green');
     expect(segment?.arrow).toBe(true);
@@ -911,16 +911,56 @@ describe('оформление отрезков', () => {
 
   it('незнакомое имя цвета отбрасывается, а задача открывается', () => {
     const { state, id } = withDiagonal();
-    const raw = JSON.parse(JSON.stringify(toSavedState(state)));
+    const raw = JSON.parse(JSON.stringify(toDocumentState(state)));
     const broken = raw.scene.segments.find((s: { id: string }) => s.id === id);
     broken.color = 'ультрамарин';
     broken.bold = true;
 
-    const saved = validateSavedState(raw);
+    const saved = validateDocumentState(raw);
     expect(saved).not.toBeNull();
     const segment = saved?.scene.segments.find((s) => s.id === id);
     expect(segment?.color).toBeUndefined();
     expect(segment?.bold).toBe(true);
+  });
+});
+
+describe('безопасный выбор данных задачи', () => {
+  it('снимает активное поле после заполнения всей задачи и игнорирует случайный щелчок', () => {
+    const start = createInitialState();
+    const [a, b, c, d] = start.scene.points;
+    const filled = run(
+      start,
+      { type: 'slot-add-point', key: 'l1', id: a.id },
+      { type: 'slot-add-point', key: 'l1', id: b.id },
+      { type: 'slot-add-point', key: 'l2', id: c.id },
+      { type: 'slot-add-point', key: 'l2', id: d.id },
+    );
+    expect(filled.activeSlot).toBeNull();
+
+    const clicked = reducer(filled, { type: 'pick-point', id: a.id });
+    expect(clicked.slots).toBe(filled.slots);
+  });
+
+  it('перезапускает одно поле атомарно и отменяет это одним действием', () => {
+    const start = createInitialState();
+    const [a, b] = start.scene.points;
+    const filled = run(
+      start,
+      { type: 'slot-add-point', key: 'l1', id: a.id },
+      { type: 'slot-add-point', key: 'l1', id: b.id },
+    );
+    const restarted = reducer(filled, { type: 'restart-slot', key: 'l1' });
+    expect(restarted.slots.l1).toEqual([]);
+    expect(restarted.activeSlot).toBe('l1');
+
+    const undone = reducer(restarted, { type: 'undo' });
+    expect(undone.slots.l1).toEqual([a.id, b.id]);
+    expect(undone.activeSlot).toBe('l2');
+  });
+
+  it('готовая задача из задачника открывается без скрытого активного поля', () => {
+    const loaded = reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY[0] });
+    expect(loaded.activeSlot).toBeNull();
   });
 });
 

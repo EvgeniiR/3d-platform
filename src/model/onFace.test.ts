@@ -127,7 +127,7 @@ describe('щелчок по грани', () => {
   it('в середине грани отдаёт её центр', () => {
     expect(clickAt(square(), [2, 2, 0])).toEqual({
       kind: 'new',
-      def: { kind: 'centroid', refs: ['a', 'b', 'c', 'd'] },
+      def: { kind: 'face-center', refs: ['a', 'b', 'c', 'd'], definition: 'parallelogram-diagonals' },
     });
   });
 

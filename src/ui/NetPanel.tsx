@@ -24,10 +24,19 @@ import {
   type Vec,
 } from '../geometry/unfold';
 import type { InteractionMode } from '../app/store';
+import type { StatementReference } from '../app/document';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { RenderFigure } from '../scene/viewport';
+import {
+  advanceGesture,
+  beginGesture,
+  capturePointer,
+  isTap,
+  pickRadiusPx,
+  type GestureSession,
+} from '../input/gesture';
 import { Button, Switch } from './atoms';
-import { baseSegmentId, FlatSegment, flatStyles } from './flat';
+import { baseSegmentId, FlatSegment, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
@@ -35,6 +44,8 @@ export interface NetPanelProps {
   showLabels: boolean;
   showLengths: boolean;
   mode: InteractionMode;
+  referencePickActive?: boolean;
+  onPickReference?: (reference: StatementReference) => void;
   /** Точная длина ребра — «4», «4√2»; null, если через наши радикалы не выражается. */
   lengthOf: (a: string, b: string) => string | null;
   onPickFace: (ids: string[], at: Vec) => void;
@@ -48,9 +59,6 @@ interface ViewBox {
   w: number;
   h: number;
 }
-
-/** Порог, отличающий щелчок от перетаскивания холста, в пикселях экрана. */
-const SLOP = 6;
 
 /** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
 function toSvg(at: Pt2): Pt2 {
@@ -66,7 +74,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
-  const drag = useRef<{ x: number; y: number; view: ViewBox; moved: boolean } | null>(null);
+  const drag = useRef<GestureSession<ViewBox> | null>(null);
 
   const positions = useMemo(
     () => new Map(figure.points.map((point) => [point.id, point.xyz as Vec])),
@@ -170,21 +178,56 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return { ids: face.ids, space: flatToSpace(face, spot) };
   };
 
+  const referenceAt = (event: React.PointerEvent<SVGSVGElement>): StatementReference | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const radius = pickRadiusPx(event.pointerType);
+
+    let nearestPoint: { id: string; distance: number } | null = null;
+    for (const mark of marks) {
+      const screen = svgScreenPoint(svg, toSvg(mark.at));
+      if (!screen) continue;
+      const distance = Math.hypot(pointer[0] - screen[0], pointer[1] - screen[1]);
+      if (distance <= radius && (!nearestPoint || distance < nearestPoint.distance)) nearestPoint = { id: mark.id, distance };
+    }
+    if (nearestPoint) return { kind: 'point', pointId: nearestPoint.id };
+
+    const lineCandidates: { a: string; b: string; distance: number }[] = [];
+    const considerLine = (a: string, b: string, from: Pt2, to: Pt2) => {
+      const screenFrom = svgScreenPoint(svg, toSvg(from));
+      const screenTo = svgScreenPoint(svg, toSvg(to));
+      if (!screenFrom || !screenTo) return;
+      const distance = screenSegmentDistance(pointer, screenFrom, screenTo);
+      if (distance <= radius) lineCandidates.push({ a, b, distance });
+    };
+    for (const line of lines) considerLine(line.ids[0], line.ids[1], line.a, line.b);
+    for (const part of drawn) {
+      const source = figure.segments.find((segment) => segment.id === baseSegmentId(part.id));
+      if (source) considerLine(source.aId, source.bId, part.a, part.b);
+    }
+    lineCandidates.sort((one, two) => one.distance - two.distance);
+    const nearestLine = lineCandidates[0];
+    if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
+
+    const spot = at(event);
+    const index = spot ? faceAt(unfolding, spot) : null;
+    return index === null ? null : { kind: 'face', refs: [...unfolding.faces[index].ids] };
+  };
+
   const placing = props.mode === 'points' || props.mode === 'draw';
 
   const handleMove = (event: React.PointerEvent<SVGSVGElement>): void => {
     const held = drag.current;
     if (held) {
-      const dx = event.clientX - held.x;
-      const dy = event.clientY - held.y;
-      if (!held.moved && Math.hypot(dx, dy) < SLOP) return;
-      held.moved = true;
+      const move = advanceGesture(held, event, 'click');
+      if (move.kind === 'below-slop') return;
       const box = svgRef.current?.getBoundingClientRect();
       if (!box) return;
       setView({
-        ...held.view,
-        x: held.view.x - (dx * held.view.w) / box.width,
-        y: held.view.y - (dy * held.view.h) / box.height,
+        ...held.payload,
+        x: held.payload.x - (move.dx * held.payload.w) / box.width,
+        y: held.payload.y - (move.dy * held.payload.h) / box.height,
       });
       setPreview(null);
       return;
@@ -212,7 +255,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const handleUp = (event: React.PointerEvent<SVGSVGElement>): void => {
     const held = drag.current;
     drag.current = null;
-    if (!held || held.moved || props.mode === 'move') return;
+    if (!held || !isTap(held, event)) return;
+    if (props.referencePickActive) {
+      const reference = referenceAt(event);
+      if (reference) props.onPickReference?.(reference);
+      return;
+    }
+    if (props.mode === 'move') return;
     const spot = at(event);
     const target = spot ? targetAt(spot) : null;
     if (target) props.onPickFace(target.ids, target.space);
@@ -275,23 +324,30 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
       <svg
         ref={svgRef}
-        className={`net-svg${placing ? ' net-svg--placing' : ''}`}
+        className={`net-svg${placing || props.referencePickActive ? ' net-svg--placing' : ''}`}
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label="Развёртка многогранника"
         data-testid="net"
         onPointerDown={(event) => {
-          if (!box) return;
-          (event.target as Element).setPointerCapture?.(event.pointerId);
-          drag.current = { x: event.clientX, y: event.clientY, view: box, moved: false };
+          if (!box || !svgRef.current) return;
+          // Захват берём на самом SVG: на дочернем polygon он терялся, как только палец
+          // сходил с грани, и панорама обрывалась на середине.
+          capturePointer(svgRef.current, event);
+          drag.current = beginGesture(event, box);
         }}
         onPointerMove={handleMove}
         onPointerUp={handleUp}
-        onPointerLeave={() => {
+        onPointerCancel={() => {
           drag.current = null;
           setPreview(null);
         }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setPreview(null);
+        }}
+        onPointerLeave={() => setPreview(null)}
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
       >
         <g>
@@ -311,6 +367,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             <line
               key={key([(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2])}
               className={line.count > 1 ? 'net-fold' : 'net-cut'}
+              data-line-a={line.ids[0]}
+              data-line-b={line.ids[1]}
               x1={toSvg(line.a)[0]}
               y1={toSvg(line.a)[1]}
               x2={toSvg(line.b)[0]}
@@ -365,6 +423,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             return (
               <g key={`${mark.id}-${index}`}>
                 <circle
+                  data-testid="net-point"
+                  data-point-id={mark.id}
                   cx={spot[0]}
                   cy={spot[1]}
                   r={font * (mark.role === 'vertex' ? 0.22 : 0.26)}

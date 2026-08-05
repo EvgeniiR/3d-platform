@@ -13,6 +13,7 @@ describe('задачник', () => {
   });
 
   it.each(LIBRARY.map((task) => [task.id, task] as const))('решается: %s', (_id, task) => {
+    expect(task.symbolicScale).toBe(false);
     const loaded = loadLibraryTask(task);
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;

@@ -118,6 +118,15 @@ test('повторный щелчок по тому же месту не пло�
   await expect(pointDefs(page)).toHaveCount(1);
 });
 
+test('центр выбирается только по настоящей валидированной грани', async ({ page }) => {
+  await page.getByLabel('Способ задания точки').selectOption('face-center');
+  const faces = page.getByLabel('Грань для центра');
+  await expect(faces).toBeVisible();
+  const labels = await faces.locator('option').allTextContents();
+  expect(labels.some((label) => label.includes('ABCA1'))).toBe(false);
+  expect(labels.some((label) => label.includes('пересечение диагоналей'))).toBe(true);
+});
+
 test('отрезок от точки на грани до точки, заданной координатами', async ({ page }) => {
   await page.getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.rightFace);
@@ -176,16 +185,21 @@ test('смена заготовки спрашивает, прежде чем с
   await expect(page.locator('.coords tbody tr')).toHaveCount(5);
 });
 
-test('«Новая задача» убирает построенное, а Ctrl+Z возвращает', async ({ page }) => {
+test('«Новая задача» оставляет предыдущую работу в recovery', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Новая задача' }).click();
-  await page.getByRole('button', { name: 'Начать новую' }).click();
+  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
+  if (await confirmShare.isVisible()) await confirmShare.click();
   await expect(pointDefs(page)).toHaveCount(0);
 
-  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: 'Сцены' }).click();
+  await page.getByRole('button', { name: 'Недавние замены' }).click();
+  await page.getByRole('button', { name: 'Вернуть предыдущую работу' }).click();
+  const confirmRecovery = page.getByRole('button', { name: 'Открыть сцену' });
+  if (await confirmRecovery.isVisible()) await confirmRecovery.click();
   await expect(pointDefs(page)).toHaveCount(1);
 });
 
@@ -196,12 +210,29 @@ test('ссылка восстанавливает точки на гранях �
   const before = await pointDefs(page).allTextContents();
   expect(before).toHaveLength(2);
 
-  await page.getByRole('button', { name: 'Ссылка' }).click();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const originalUrl = page.url();
+  await page.getByRole('button', { name: 'Сцены' }).click();
+  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
   await expect(page.locator('.toast')).toContainText('Ссылка');
-  const url = page.url();
+  expect(page.url()).toBe(originalUrl);
+  const url = await page.evaluate(() => navigator.clipboard.readText());
   expect(url).toContain('#s=');
 
   await page.goto(url);
+  expect(page.url()).toContain('#s=');
+  const sharedFormat = await page.evaluate(() => {
+    const token = location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = token + '='.repeat((4 - (token.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return (JSON.parse(new TextDecoder().decode(bytes)) as { format?: string }).format;
+  });
+  expect(sharedFormat).toBe('stereometry-document');
+  const confirmLink = page.getByRole('button', { name: 'Открыть сцену' });
+  await expect(confirmLink).toBeVisible();
+  await confirmLink.click();
   await waitForScene(page);
   await openExtraPoints(page);
 

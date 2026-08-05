@@ -6,7 +6,8 @@ import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import { describeDefinition, edgeName, faceEdges, pointName } from '../model/scene';
-import type { FigureAnalysis } from '../model/figure';
+import type { FigureAnalysis, FigureFace } from '../model/figure';
+import { recognizeFaceCenter } from '../model/faceCenter';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, ResolvedScene, Scene, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
@@ -14,16 +15,17 @@ import { cssColor, PALETTE, SEGMENT_COLORS, segmentColor } from '../scene/palett
 import { Button, Callout, Field, IconButton, Section, Segmented, Select, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 
-type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'centroid';
+type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'face-center';
 
 export interface FigurePanelProps {
   state: AppState;
   resolved: ResolvedScene;
   figureAnalysis: FigureAnalysis;
+  faces: readonly FigureFace[];
   dispatch: (action: Action) => void;
 }
 
-export function FigurePanel({ state, resolved, figureAnalysis, dispatch }: FigurePanelProps): ReactNode {
+export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
@@ -277,7 +279,7 @@ export function FigurePanel({ state, resolved, figureAnalysis, dispatch }: Figur
             ))}
           </ul>
         ) : null}
-        <DerivedPointForm scene={scene} dispatch={dispatch} />
+        <DerivedPointForm scene={scene} faces={faces} dispatch={dispatch} />
       </Section>
     </div>
   );
@@ -432,7 +434,6 @@ function SegmentList({ state, dispatch }: { state: AppState; dispatch: (action: 
   if (scene.segments.length === 0) return <p className="empty">Отрезков нет.</p>;
 
   const drawn = scene.segments.filter((s) => s.kind === 'drawn');
-  const edges = scene.segments.filter((s) => s.kind === 'edge');
 
   const renderGroup = (kind: 'drawn' | 'edge', title: string, items: typeof scene.segments) => (
     <div className="segment-group">
@@ -490,7 +491,6 @@ function SegmentList({ state, dispatch }: { state: AppState; dispatch: (action: 
         Выберите отрезок ниже, чтобы изменить его геометрию и оформление.
       </div>
       {drawn.length > 0 ? renderGroup('drawn', 'Построенные', drawn) : null}
-      {edges.length > 0 ? renderGroup('edge', 'Рёбра фигуры', edges) : null}
     </div>
   );
 }
@@ -618,20 +618,31 @@ function SegmentInspector({
             Обратить вектор: {nameOf(segment.b)} → {nameOf(segment.a)}
           </Button>
         ) : null}
-        <Button variant="danger" onClick={() => dispatch({ type: 'remove-segment', id: segment.id })}>
-          Удалить отрезок
-        </Button>
+        {segment.kind === 'drawn' ? (
+          <Button variant="danger" onClick={() => dispatch({ type: 'remove-segment', id: segment.id })}>
+            Удалить отрезок
+          </Button>
+        ) : (
+          <p className="hint hint--tight">Ребро задаётся гранями многогранника и не удаляется как построение.</p>
+        )}
       </div>
     </div>
   );
 }
 
-function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action: Action) => void }): ReactNode {
+function DerivedPointForm({
+  scene,
+  faces,
+  dispatch,
+}: {
+  scene: Scene;
+  faces: readonly FigureFace[];
+  dispatch: (action: Action) => void;
+}): ReactNode {
   const [kind, setKind] = useState<DerivedKind>('midpoint');
   const [first, setFirst] = useState('');
   const [second, setSecond] = useState('');
-  const [third, setThird] = useState('');
-  const [fourth, setFourth] = useState('');
+  const [faceKey, setFaceKey] = useState('');
   const [m, setM] = useState('1');
   const [n, setN] = useState('1');
   const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
@@ -642,14 +653,17 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
   );
 
   const coordsValid = (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
-  // Центр считается средним, поэтому повторённая точка перетянула бы его на себя.
-  const centroidRefs = [first, second, third, fourth].filter((id) => id !== '');
-  const centroidDistinct = new Set(centroidRefs).size === centroidRefs.length;
+  const faceChoices = useMemo(
+    () => faces.map((face) => ({ face, support: recognizeFaceCenter(face.positions) })),
+    [faces],
+  );
+  const supportedFaces = faceChoices.filter((choice) => choice.support.supported);
+  const selectedFace = supportedFaces.find((choice) => choice.face.ids.join('|') === faceKey);
   const canAdd =
     kind === 'coords'
       ? coordsValid
-      : kind === 'centroid'
-        ? first !== '' && second !== '' && third !== '' && centroidDistinct
+      : kind === 'face-center'
+        ? selectedFace !== undefined
         : first !== '' && second !== '' && first !== second;
 
   const add = () => {
@@ -657,12 +671,13 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
     if (kind === 'coords') def = { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
     else if (kind === 'midpoint') def = { kind: 'midpoint', a: first, b: second };
     else if (kind === 'ratio') def = { kind: 'ratio', a: first, b: second, m, n };
-    else def = { kind: 'centroid', refs: centroidRefs };
+    else if (selectedFace?.support.supported) {
+      def = { kind: 'face-center', refs: [...selectedFace.face.ids], definition: selectedFace.support.definition };
+    } else return;
     dispatch({ type: 'add-derived-point', def });
     setFirst('');
     setSecond('');
-    setThird('');
-    setFourth('');
+    setFaceKey('');
     setCoords({ x: '0', y: '0', z: '0' });
   };
 
@@ -676,7 +691,7 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
             { value: 'coords', label: 'по координатам' },
             { value: 'midpoint', label: 'середина отрезка' },
             { value: 'ratio', label: 'делит отрезок в отношении' },
-            { value: 'centroid', label: 'центр грани' },
+            { value: 'face-center', label: 'центр грани' },
           ]}
           ariaLabel="Способ задания точки"
         />
@@ -697,16 +712,30 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
             />
           ))}
         </div>
+      ) : kind === 'face-center' ? (
+        <>
+          <Select
+            value={faceKey}
+            onChange={setFaceKey}
+            options={[
+              { value: '', label: '— выберите грань —' },
+              ...supportedFaces.map(({ face, support }) => ({
+                value: face.ids.join('|'),
+                label: `${face.ids.map((id) => scene.points.find((point) => point.id === id)?.name ?? '?').join('')} — ${support.supported ? support.label : ''}`,
+              })),
+            ]}
+            ariaLabel="Грань для центра"
+          />
+          {faceChoices.filter((choice) => !choice.support.supported).map(({ face, support }) => (
+            <p className="hint hint--tight" key={face.ids.join('|')}>
+              {face.ids.map((id) => scene.points.find((point) => point.id === id)?.name ?? '?').join('')}: {support.supported ? '' : support.reason}
+            </p>
+          ))}
+        </>
       ) : (
         <div className="derived-form__row">
           <Select value={first} onChange={setFirst} options={options} ariaLabel="Первая точка" />
           <Select value={second} onChange={setSecond} options={options} ariaLabel="Вторая точка" />
-          {kind === 'centroid' ? (
-            <>
-              <Select value={third} onChange={setThird} options={options} ariaLabel="Третья точка" />
-              <Select value={fourth} onChange={setFourth} options={options} ariaLabel="Четвёртая точка" />
-            </>
-          ) : null}
         </div>
       )}
 
@@ -717,10 +746,6 @@ function DerivedPointForm({ scene, dispatch }: { scene: Scene; dispatch: (action
           <span aria-hidden="true">:</span>
           <TextInput mono value={n} onChange={setN} width="3.2em" ariaLabel="Вторая часть отношения" />
         </div>
-      ) : null}
-
-      {kind === 'centroid' && !centroidDistinct ? (
-        <p className="hint hint--tight">Точки центра должны быть разными.</p>
       ) : null}
 
       <Button size="sm" onClick={add} disabled={!canAdd}>
