@@ -70,6 +70,32 @@ test('точку можно взять пальцем, а координаты �
   await expect(page.getByTestId('point-readout')).toContainText('A');
 });
 
+test('снос пальцем за край канваса не даёт разрывного скачка', async ({ page }) => {
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  const spot = await findPointSpot(page, 'A');
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+
+  // Пятьдесят равных шагов вправо, далеко за край канваса: то же, что и мышью.
+  await touchDrag(
+    page,
+    { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] },
+    600,
+    0,
+    50,
+  );
+
+  const after = await vertexInputs(page).evaluateAll((nodes) =>
+    nodes.map((node) => Number((node as HTMLInputElement).value)).filter((value) => Number.isFinite(value)),
+  );
+  // Куб занимает четыре единицы: точка ушла, но осталась в разумных пределах.
+  expect(Math.max(...after.map(Math.abs))).toBeLessThan(40);
+
+  // И весь снос по-прежнему отменяется одним нажатием.
+  await page.getByRole('button', { name: 'Отменить' }).click();
+  await expect(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();
+});
+
 test('тап пальцем по грани ставит точку, хотя палец и дрожит', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   const toggle = page.getByRole('button', { name: 'Дополнительные точки' });

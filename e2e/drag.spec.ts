@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   ON_FACE_SNAPPED,
   SPOT,
+  addPointByCoords,
+  canvas,
   clickScene,
   dragScene,
   findPointSpot,
@@ -101,6 +103,110 @@ test('перенос по высоте включается кнопкой, бе
   expect(changed.length).toBeGreaterThan(0);
   // В строке таблицы четыре поля: имя, x, y, z. Меняться должно только последнее.
   for (const index of changed) expect(index % 4).toBe(3);
+});
+
+/**
+ * Координаты вершин числами. Нечисловые ячейки (имя вершины, точное выражение)
+ * становятся null, но сохраняют своё место: иначе выборки разной длины не сравнить.
+ */
+async function coordNumbers(page: import('@playwright/test').Page): Promise<(number | null)[]> {
+  const values = await coordValues(page);
+  return values.map((value) => (value !== '' && Number.isFinite(Number(value)) ? Number(value) : null));
+}
+
+function finite(values: (number | null)[]): number[] {
+  return values.filter((value): value is number => value !== null);
+}
+
+test('снос за край канваса не даёт разрывного скачка', async ({ page }) => {
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+
+  const spot = await findPointSpot(page, 'A');
+  await page.mouse.move(box.x + box.width * spot[0], box.y + box.height * spot[1]);
+  await page.mouse.down();
+
+  // Пятьдесят равных шагов вправо, последние — далеко за краем канваса. Каждый шаг
+  // одинаков по экрану, поэтому и в мире они обязаны оставаться соизмеримыми.
+  const samples: (number | null)[][] = [];
+  for (let step = 1; step <= 50; step += 1) {
+    await page.mouse.move(box.x + box.width * spot[0] + step * 12, box.y + box.height * spot[1]);
+    if (step % 10 === 0) samples.push(await coordNumbers(page));
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+
+  // Куб занимает четыре единицы. Даже уехав за канвас, точка остаётся в разумных пределах.
+  const final = finite(await coordNumbers(page));
+  expect(Math.max(...final.map(Math.abs))).toBeLessThan(40);
+
+  // Ни одно окно из десяти шагов не сдвигает координату скачком.
+  for (let index = 1; index < samples.length; index += 1) {
+    const previous = samples[index - 1];
+    const current = samples[index];
+    for (let coordinate = 0; coordinate < current.length; coordinate += 1) {
+      const from = previous[coordinate];
+      const to = current[coordinate];
+      if (from === null || to === null) continue;
+      expect(Math.abs(to - from)).toBeLessThan(12);
+    }
+  }
+
+  // Одно нажатие возвращает всё движение целиком.
+  await page.getByRole('button', { name: 'Отменить' }).click();
+  await expect(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();
+});
+
+test('скользящий луч не начинает скрытый жест и объясняет отказ', async ({ page }) => {
+  // Точка в середине куба: вид спереди наводит на неё луч почти параллельно
+  // плоскости переноса, и один пиксель дрожания означал бы там десятки единиц.
+  await openExtraPoints(page);
+  await addPointByCoords(page, '2', '2', '2');
+  await expect(pointDefs(page)).toHaveCount(1);
+  const before = await pointDefs(page).first().textContent();
+
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.getByRole('button', { name: 'спереди' }).click();
+  const spot = await findPointSpot(page, 'M');
+  await dragScene(page, spot, [spot[0] + 0.15, spot[1]]);
+
+  await expect(pointDefs(page).first()).toHaveText(before ?? '');
+  await expect(page.getByTestId('drag-status')).toBeVisible();
+
+  // Скрытого шага истории жест тоже не оставил: одна отмена убирает саму точку.
+  await page.getByRole('button', { name: 'Отменить' }).click();
+  await expect(pointDefs(page)).toHaveCount(0);
+});
+
+/*
+ * Правило «камеру во время жеста не двигать» проверяется модульно —
+ * src/scene/dragGuard.test.ts, refitDecision. Подпись вершины для этого не годится:
+ * она отступает от центра сцены, а центр смещается вместе с уезжающей точкой,
+ * то есть подпись двигалась бы и при полностью неподвижной камере.
+ */
+
+test('Escape посреди жеста возвращает точку на место', async ({ page }) => {
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  const before = await coordValues(page);
+
+  const spot = await findPointSpot(page, 'A');
+  await page.mouse.move(box.x + box.width * spot[0], box.y + box.height * spot[1]);
+  await page.mouse.down();
+  for (let step = 1; step <= 6; step += 1) {
+    await page.mouse.move(box.x + box.width * spot[0] + step * 10, box.y + box.height * spot[1] + step * 6);
+  }
+  await page.waitForTimeout(120);
+  expect(await coordValues(page)).not.toEqual(before);
+
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+
+  expect(await coordValues(page)).toEqual(before);
+  await expect(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();
 });
 
 test('вращение сцены с пустого места не двигает точки', async ({ page }) => {

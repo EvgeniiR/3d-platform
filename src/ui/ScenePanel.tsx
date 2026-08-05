@@ -5,6 +5,7 @@ import { surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geom
 import {
   Viewport,
   type DragAxis,
+  type DragFreezeReason,
   type FacePickHit,
   type FacePreview,
   type PickKind,
@@ -48,6 +49,8 @@ export interface ScenePanelProps {
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
+  /** Жест оборван: точка возвращается туда, где её взяли. */
+  onDragCancel: () => void;
   /** Где окажется точка при щелчке по грани — для подсветки под курсором. */
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
   /** То же для отрезка: где и что появится при щелчке по нему. */
@@ -82,6 +85,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // Наведение живёт в самой панели: гонять его через общее состояние незачем,
   // а перерисовывать всю страницу на каждое движение мыши тем более.
   const [focused, setFocused] = useState<string | null>(null);
+  // Замерший перенос — тоже состояние вида, а не работы: приходит покадрово.
+  const [dragFreeze, setDragFreeze] = useState<DragFreezeReason | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -97,6 +102,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onDragStart: (id) => latest.current.onDragStart(id),
       onDragMove: (id, at) => latest.current.onDragMove(id, at),
       onDragEnd: () => latest.current.onDragEnd(),
+      onDragCancel: () => latest.current.onDragCancel(),
+      onDragStatus: (status) => setDragFreeze(status),
       previewFace: (ids, hit) => latest.current.onPreviewFace(ids, hit),
       previewSegment: (ids, at) => latest.current.onPreviewSegment(ids, at),
     });
@@ -301,6 +308,15 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
           {foldT > 0 ? (
             <span className="status status--action">
               Фигура разложена — точки не ставятся; любой режим работы сложит её обратно
+            </span>
+          ) : dragFreeze === 'discontinuous' ? (
+            <span className="status status--warning" data-testid="drag-status">
+              Перенос приостановлен: точка ушла бы скачком. Ведите медленнее или поверните сцену
+            </span>
+          ) : dragFreeze === 'grazing' ? (
+            <span className="status status--warning" data-testid="drag-status">
+              Под этим углом точку не поймать: луч скользит вдоль поверхности переноса — поверните
+              сцену или смените направление переноса
             </span>
           ) : (
             props.status

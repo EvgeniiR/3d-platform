@@ -195,6 +195,7 @@ export type Action =
   | { type: 'drag-start'; id: string }
   | { type: 'drag-move'; id: string; at: [number, number, number] }
   | { type: 'drag-end' }
+  | { type: 'drag-cancel' }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'refit' };
@@ -1064,6 +1065,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'drag-end':
+    case 'drag-cancel':
       return state.dragging ? { ...state, dragging: false } : state;
 
     case 'refit':
@@ -1133,6 +1135,21 @@ export function reducer(state: AppState, action: Action): AppState {
     return { ...baseReducer(state, action), history: remember(state.history, snapshot(state)), lastEdit: null };
   }
   if (action.type === 'drag-move') return baseReducer(state, action);
+  // Жест оборвали: точка возвращается туда, где её взяли, и шага отмены не остаётся —
+  // документ побайтово тот же, что был до нажатия.
+  if (action.type === 'drag-cancel') {
+    if (!state.dragging) return state;
+    const next = baseReducer(state, action);
+    const last = next.history.past[next.history.past.length - 1];
+    if (!last) return next;
+    return {
+      ...next,
+      scene: last.scene,
+      figureEdited: last.figureEdited,
+      history: { ...next.history, past: next.history.past.slice(0, -1) },
+      lastEdit: null,
+    };
+  }
   if (action.type === 'drag-end') {
     const next = baseReducer(state, action);
     const last = next.history.past[next.history.past.length - 1];

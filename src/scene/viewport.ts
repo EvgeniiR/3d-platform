@@ -16,6 +16,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import { beginGesture, gestureSlop, isTap, type GestureSession } from '../input/gesture';
+import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import {
   foldTransforms,
   placeAt,
@@ -95,6 +96,13 @@ export interface ViewportCallbacks {
   onDragStart(id: string): void;
   onDragMove(id: string, at: [number, number, number]): void;
   onDragEnd(): void;
+  /** Жест оборван (Escape, pointercancel): точку нужно вернуть на место. */
+  onDragCancel(): void;
+  /**
+   * Перенос замер или не начался, и почему. Молчать здесь нельзя: у доски замерший
+   * жест неотличим от зависшей программы.
+   */
+  onDragStatus(status: DragFreezeReason | null): void;
   /**
    * Что и где появится, если щёлкнуть по этому месту грани. Считается той же функцией,
    * что и сам щелчок, поэтому подсветка не может разойтись с делом.
@@ -155,6 +163,41 @@ export type StandardView = 'iso' | 'top' | 'front' | 'side';
 /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
 export type DragAxis = 'plane' | 'vertical';
 
+/** Почему перенос замер: луч скользит по поверхности сноса или кадр вышел разрывным. */
+export type DragFreezeReason = 'grazing' | 'discontinuous';
+
+/**
+ * Величины, замороженные на время жеста. Пока указатель не отпущен, перенос считается
+ * в той же системе отсчёта, в которой начался: камера, поверхность сноса и размер сцены
+ * не должны меняться от самого переноса.
+ */
+interface FrozenProjection {
+  plane: THREE.Plane;
+  worldPerPixel: number;
+  sceneRadius: number;
+}
+
+/** Жизненный цикл жеста: candidate → active → (frozen ⇄ active) → commit | cancelled. */
+interface DragSession {
+  gesture: GestureSession<null>;
+  id: string;
+  constraint: DragConstraint;
+  /** Направление переноса, прочитанное на нажатии. */
+  vertical: boolean;
+  /** Положение точки в момент захвата — от него отсчитываются все смещения. */
+  startPosition: THREE.Vector3;
+  /** Пересечение луча с замороженной плоскостью в момент захвата. */
+  grab: THREE.Vector3;
+  frozen: FrozenProjection;
+  phase: 'active' | 'frozen';
+  freezeReason: DragFreezeReason | null;
+  /** Последнее принятое положение и соответствующая ему точка экрана. */
+  last: THREE.Vector3;
+  lastX: number;
+  lastY: number;
+  moved: boolean;
+}
+
 const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
 
 export class Viewport {
@@ -191,18 +234,10 @@ export class Viewport {
   private dragEnabled = false;
   private dragAxis: DragAxis = 'plane';
   private draggable = new Map<string, DragConstraint>();
-  private drag: {
-    id: string;
-    constraint: DragConstraint;
-    /** Идёт ли перенос по высоте — от этого зависит поверхность сноса. */
-    vertical: boolean;
-    /** Смещение от точки попадания луча до самой точки: чтобы она не прыгала под курсор. */
-    offset: THREE.Vector3;
-    startX: number;
-    startY: number;
-    pointerId: number;
-    moved: boolean;
-  } | null = null;
+  private drag: DragSession | null = null;
+  private dragStatus: DragFreezeReason | null = null;
+  /** Кадр камеры, отложенный до конца жеста. */
+  private pendingRefit = false;
 
   private figure: RenderFigure = EMPTY_FIGURE;
   private flags: ViewportFlags = {
@@ -295,6 +330,8 @@ export class Viewport {
     this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.addEventListener('pointerleave', this.handlePointerLeave);
     this.renderer.domElement.addEventListener('pointercancel', this.handlePointerCancel);
+    this.renderer.domElement.addEventListener('lostpointercapture', this.handlePointerCancel);
+    window.addEventListener('keydown', this.handleKeyDown);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -310,6 +347,8 @@ export class Viewport {
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
     this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerCancel);
+    this.renderer.domElement.removeEventListener('lostpointercapture', this.handlePointerCancel);
+    window.removeEventListener('keydown', this.handleKeyDown);
     this.controls.dispose();
     for (const group of [
       this.gridGroup,
@@ -341,9 +380,19 @@ export class Viewport {
     this.rebuildFigure();
     // Сравниваем с размером, под который камера подбиралась в прошлый раз: пока
     // правки координат мелкие, кадр не дёргается, а если фигура выросла или
-    // сжалась заметно — подбираем заново.
-    const ratio = this.fittedRadius > 0 ? this.sceneRadius / this.fittedRadius : Infinity;
-    if (options.refit || ratio > 1.35 || ratio < 0.7) this.resetView();
+    // сжалась заметно — подбираем заново. Во время переноса — только после него.
+    const decision = refitDecision({
+      requested: options.refit,
+      sceneRadius: this.sceneRadius,
+      fittedRadius: this.fittedRadius,
+      dragging: this.drag !== null,
+    });
+    if (decision === 'no') return;
+    if (decision === 'later') {
+      this.pendingRefit = true;
+      return;
+    }
+    this.resetView();
   }
 
   setCues(cues: readonly Cue[]): void {
@@ -1309,6 +1358,8 @@ export class Viewport {
   // ───────────────────────────── взаимодействие ─────────────────────────────
 
   private handlePointerDown = (event: PointerEvent): void => {
+    // Прошлый отказ объяснён и больше не актуален: следующее нажатие начинает всё заново.
+    this.setDragStatus(null);
     // Перетаскивание перехватывает нажатие раньше орбиты, но только на самой точке:
     // с любого другого места сцена по-прежнему вращается.
     if (this.dragEnabled && event.button === 0 && this.startDrag(event)) return;
@@ -1424,12 +1475,24 @@ export class Viewport {
   };
 
   private handlePointerCancel = (): void => {
-    this.endDrag();
+    this.cancelDrag();
+  };
+
+  /** Escape отменяет начатый перенос — путь у доски дублируется кнопкой «Отменить». */
+  private handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !this.drag) return;
+    this.cancelDrag();
   };
 
   // ────────────────────────────── перетаскивание ──────────────────────────────
 
-  /** Нажатие пришлось на перетаскиваемую точку? Тогда захватываем указатель и глушим орбиту. */
+  /**
+   * Нажатие пришлось на перетаскиваемую точку? Тогда захватываем указатель и глушим орбиту.
+   *
+   * Жест не начинается, пока луч не лёг на поверхность сноса: раньше в этом случае
+   * захват брался с нулевым смещением, и первый же принятый кадр телепортировал точку
+   * туда, куда попал луч.
+   */
   private startDrag(event: PointerEvent): boolean {
     const hit = this.pick(event, ['point']);
     if (!hit || hit.kind !== 'point') return false;
@@ -1439,15 +1502,37 @@ export class Viewport {
     if (!position) return false;
 
     const vertical = this.verticalDrag(event.shiftKey);
-    const at = this.rayOnPlane(this.dragPlane(constraint, position, vertical));
+    const plane = this.dragPlane(constraint, position, vertical);
+    this.aim(event);
+    const grab = this.rayOnPlane(plane);
+    if (!grab) {
+      this.setDragStatus('grazing');
+      return false;
+    }
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
     this.drag = {
+      gesture: beginGesture(event, null),
       id: hit.id,
       constraint,
       vertical,
-      offset: at ? position.clone().sub(at) : new THREE.Vector3(),
-      startX: event.clientX,
-      startY: event.clientY,
-      pointerId: event.pointerId,
+      startPosition: position.clone(),
+      grab,
+      frozen: {
+        plane,
+        worldPerPixel: worldPerPixelAt({
+          distance: this.camera.position.distanceTo(grab),
+          cosIncidence: this.raycaster.ray.direction.dot(plane.normal),
+          fov: THREE.MathUtils.degToRad(this.camera.fov),
+          height: Math.max(rect.height, 1),
+        }),
+        sceneRadius: this.sceneRadius,
+      },
+      phase: 'active',
+      freezeReason: null,
+      last: position.clone(),
+      lastX: event.clientX,
+      lastY: event.clientY,
       moved: false,
     };
     this.controls.enabled = false;
@@ -1455,61 +1540,111 @@ export class Viewport {
     this.renderer.domElement.style.cursor = 'grabbing';
     // Во время переноса координаты видно в углу сцены — это и есть обратная связь на доске.
     this.focusPoint(hit.id);
+    this.setDragStatus(null);
     return true;
   }
 
+  /**
+   * Кадр переноса.
+   *
+   * Плоскость сноса и радиус сцены взяты один раз, на захвате. Пересчитывать их по
+   * текущему положению точки нельзя: плоскость гналась бы за точкой, которую сама же
+   * и ведёт, и разгоняла бы её — так и получались скачки на тысячи единиц.
+   */
   private moveDrag(event: PointerEvent): void {
     const drag = this.drag;
     if (!drag) return;
-    const position = this.positionOf(drag.id);
-    if (!position) return;
 
     this.aim(event);
-    const vertical = this.verticalDrag(event.shiftKey);
-    const plane = this.dragPlane(drag.constraint, position, vertical);
-    if (vertical !== drag.vertical) {
-      // Поверхность сноса сменилась на ходу — заново берём захват, иначе точка прыгнет.
-      const grabbed = this.rayOnPlane(plane);
-      drag.offset = grabbed ? position.clone().sub(grabbed) : new THREE.Vector3();
-      drag.vertical = vertical;
+    const at = this.rayOnPlane(drag.frozen.plane);
+    if (!at) {
+      this.freezeDrag('grazing');
+      return;
     }
 
-    const at = this.rayOnPlane(plane);
-    if (!at) return;
-    const target = at.add(drag.offset);
+    const target = drag.startPosition.clone().add(at.sub(drag.grab));
     // По высоте точка ходит строго вверх и вниз: x и y остаются прежними.
-    if (drag.constraint.kind === 'space' && vertical) {
-      target.x = position.x;
-      target.y = position.y;
+    if (drag.constraint.kind === 'space' && drag.vertical) {
+      target.x = drag.startPosition.x;
+      target.y = drag.startPosition.y;
+    }
+
+    const screenDelta = Math.hypot(event.clientX - drag.lastX, event.clientY - drag.lastY);
+    if (!acceptsDelta(target.distanceTo(drag.last), screenDelta, drag.frozen)) {
+      this.freezeDrag('discontinuous');
+      return;
     }
 
     if (!drag.moved) {
-      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < gestureSlop(event.pointerType, 'drag')) {
+      if (Math.hypot(event.clientX - drag.gesture.startX, event.clientY - drag.gesture.startY) <
+        gestureSlop(event.pointerType, 'drag')) {
         return;
       }
       drag.moved = true;
       this.callbacks.onDragStart(drag.id);
     }
+
+    drag.last.copy(target);
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (drag.phase === 'frozen') this.setDragStatus(null);
+    drag.phase = 'active';
     this.callbacks.onDragMove(drag.id, [target.x, target.y, target.z]);
+  }
+
+  /**
+   * Кадр отвергнут: точку не двигаем и меряем следующий кадр от последнего принятого
+   * состояния. Молча замирать нельзя — на доске это выглядит как зависшая программа.
+   */
+  private freezeDrag(reason: DragFreezeReason): void {
+    const drag = this.drag;
+    if (!drag || (drag.phase === 'frozen' && drag.freezeReason === reason)) return;
+    drag.phase = 'frozen';
+    this.setDragStatus(reason);
+  }
+
+  private setDragStatus(status: DragFreezeReason | null): void {
+    if (this.drag) this.drag.freezeReason = status;
+    if (this.dragStatus === status) return;
+    this.dragStatus = status;
+    this.callbacks.onDragStatus(status);
   }
 
   private endDrag(): void {
     const drag = this.drag;
     if (!drag) return;
-    this.drag = null;
-    this.controls.enabled = true;
-    this.renderer.domElement.style.cursor = 'default';
-    if (this.renderer.domElement.hasPointerCapture(drag.pointerId)) {
-      this.renderer.domElement.releasePointerCapture(drag.pointerId);
-    }
+    this.releaseDrag(drag);
     if (drag.moved) this.callbacks.onDragEnd();
   }
 
+  /** Жест оборван: точка возвращается на место, а не остаётся там, где её застали. */
   private cancelDrag(): void {
-    this.endDrag();
+    const drag = this.drag;
+    if (!drag) return;
+    this.releaseDrag(drag);
+    if (drag.moved) this.callbacks.onDragCancel();
   }
 
-  /** Shift на время меняет выбранное направление переноса на противоположное. */
+  private releaseDrag(drag: DragSession): void {
+    this.drag = null;
+    this.setDragStatus(null);
+    this.controls.enabled = true;
+    this.renderer.domElement.style.cursor = 'default';
+    if (this.renderer.domElement.hasPointerCapture(drag.gesture.pointerId)) {
+      this.renderer.domElement.releasePointerCapture(drag.gesture.pointerId);
+    }
+    // Кадр камеры откладывался, пока шёл жест: теперь можно подогнать.
+    if (this.pendingRefit) {
+      this.pendingRefit = false;
+      this.resetView();
+    }
+  }
+
+  /**
+   * Shift на время меняет выбранное направление переноса на противоположное.
+   * Читается один раз, на нажатии: сменить поверхность сноса посреди жеста — значит
+   * заново взять захват в кадре, который жест уже сдвинул.
+   */
   private verticalDrag(shift: boolean): boolean {
     return (this.dragAxis === 'vertical') !== shift;
   }
