@@ -33,6 +33,14 @@
   --fs-caption: 12px;
   /* Только заглавные шапки разделов. */
   --fs-micro: 11px;
+  /* Минимальная зона касания. Она не обязана совпадать с тем, насколько крупно
+     элемент нарисован: плотность рабочего места на ПК сохраняется, а промахнуться
+     пальцем всё равно нельзя. */
+  --target: 40px;
+  /* Видимая высота элемента управления. */
+  --control-h: 32px;
+  --control-h-sm: 26px;
+  --icon-visual: 22px;
   --radius: 10px;
   --radius-sm: 6px;
   --shadow: 0 1px 2px rgba(16, 32, 56, 0.05), 0 10px 28px rgba(16, 32, 56, 0.06);
@@ -47,7 +55,34 @@
     --fs-secondary: 14px;
     --fs-caption: 13px;
     --fs-micro: 12px;
+    --target: 48px;
+    --control-h: 44px;
+    --control-h-sm: 40px;
+    --icon-visual: 32px;
   }
+}
+
+/*
+ * Зона касания больше нарисованного элемента.
+ *
+ * Наложение принадлежит самому элементу, поэтому указатель внутри него попадает
+ * туда же, куда и по видимой части. Раскладку это не двигает: соседи не разъезжаются,
+ * плотность десктопа остаётся прежней. Условие на соседство одно и обязательное —
+ * центры соседних целей не ближе --target, иначе зоны перекрываются и щелчок уходит
+ * не тому элементу.
+ */
+.hit-target {
+  position: relative;
+}
+
+.hit-target::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, var(--target));
+  height: max(100%, var(--target));
+  transform: translate(-50%, -50%);
 }
 
 * {
@@ -412,7 +447,8 @@ kbd {
 
 .statement-token__value,
 .statement-token__remove {
-  min-height: 40px;
+  min-height: var(--target);
+  min-width: var(--target);
   border: 0;
   color: var(--text);
   background: transparent;
@@ -528,7 +564,7 @@ kbd {
 
 .statement-picker__group button {
   width: 100%;
-  min-height: 40px;
+  min-height: var(--target);
   padding: 7px 9px;
   border: 0;
   border-radius: 7px;
@@ -547,7 +583,7 @@ kbd {
 
 .save-status {
   display: inline-flex;
-  min-height: 40px;
+  min-height: var(--target);
   align-items: center;
   padding: 0 8px;
   color: var(--text-secondary);
@@ -577,7 +613,7 @@ kbd {
 
 .scenes-modal__search {
   min-width: min(360px, 100%);
-  min-height: 40px;
+  min-height: var(--target);
   flex: 1;
 }
 
@@ -623,18 +659,7 @@ kbd {
 .export-actions button,
 .recovery-list > button,
 .library-item {
-  min-height: 40px;
-}
-
-@media (pointer: coarse) {
-  .scenes-modal__tools button,
-  .scene-card button,
-  .current-work button,
-  .export-actions button,
-  .recovery-list > button,
-  .library-item {
-    min-height: 48px;
-  }
+  min-height: var(--target);
 }
 
 /* ─────────────────────── элементы управления ─────────────────────── */
@@ -644,6 +669,7 @@ kbd {
   background: var(--panel);
   color: var(--text);
   border-radius: var(--radius-sm);
+  min-height: var(--control-h);
   padding: 6px 12px;
   cursor: pointer;
   font-weight: 550;
@@ -673,6 +699,7 @@ kbd {
 }
 
 .btn--sm {
+  min-height: var(--control-h-sm);
   padding: 4px 9px;
   font-size: 12px;
 }
@@ -711,8 +738,8 @@ kbd {
   color: var(--text-secondary);
   cursor: pointer;
   border-radius: var(--radius-sm);
-  width: 22px;
-  height: 22px;
+  width: var(--icon-visual);
+  height: var(--icon-visual);
   line-height: 1;
   font-size: 15px;
   display: inline-flex;
@@ -748,10 +775,13 @@ kbd {
   color: var(--danger);
 }
 
+/* У поля и списка зона касания — они сами: ::after на них браузер не рисует,
+   прозрачным расширением тут не обойтись. */
 .text-input,
 .select {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
+  min-height: var(--target);
   padding: 5px 8px;
   font-size: 13px;
   color: var(--text);
@@ -790,7 +820,7 @@ kbd {
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-secondary);
   user-select: none;
 }
@@ -884,7 +914,7 @@ kbd {
 }
 
 .segment-inspector-empty {
-  min-height: 44px;
+  min-height: var(--target);
   display: flex;
   align-items: center;
   padding: 8px 10px;
@@ -956,7 +986,7 @@ kbd {
 
 .segment-inspector .segmented__item,
 .segment-inspector .btn {
-  min-height: 42px;
+  min-height: var(--target);
 }
 
 .segment-inspector__fieldset {
@@ -980,7 +1010,7 @@ kbd {
 
 .segment-choice {
   width: 100%;
-  min-height: 54px;
+  min-height: calc(var(--target) + 14px);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1257,7 +1287,7 @@ kbd {
 
 .segment-group__toggle {
   width: 100%;
-  min-height: 42px;
+  min-height: var(--target);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1296,7 +1326,7 @@ kbd {
 
 .segment-row {
   width: 100%;
-  min-height: 52px;
+  min-height: calc(var(--target) + 12px);
   display: grid;
   grid-template-columns: 68px minmax(46px, auto) minmax(0, 1fr) 18px;
   align-items: center;
@@ -1388,7 +1418,7 @@ kbd {
 
 .center-toolbar .btn,
 .center-toolbar .segmented__item {
-  min-height: 40px;
+  min-height: var(--target);
   font-size: 13.5px;
 }
 
@@ -1456,7 +1486,7 @@ kbd {
 .scene-toolbar .btn,
 .scene-toolbar .segmented__item,
 .scene-subtoolbar .segmented__item {
-  min-height: 40px;
+  min-height: var(--target);
   font-size: 13.5px;
 }
 
@@ -1582,7 +1612,7 @@ kbd {
 }
 
 .scene-subtoolbar .btn {
-  min-height: 40px;
+  min-height: var(--target);
   min-width: 96px;
 }
 
@@ -1634,7 +1664,7 @@ kbd {
 
 .net-toolbar .btn,
 .proj-toolbar .btn {
-  min-height: 40px;
+  min-height: var(--target);
   min-width: 44px;
 }
 
@@ -1826,7 +1856,7 @@ kbd {
 }
 
 .proj-toolbar__base .select {
-  min-height: 40px;
+  min-height: var(--target);
 }
 
 .proj-toolbar__switches {
@@ -1920,7 +1950,7 @@ kbd {
 }
 
 .method-details summary {
-  min-height: 40px;
+  min-height: var(--target);
   box-sizing: border-box;
   padding: 10px;
   color: var(--accent);
@@ -1987,7 +2017,7 @@ kbd {
 
 .slot__select {
   width: calc(100% + 18px);
-  min-height: 40px;
+  min-height: var(--target);
   margin: 0 -9px;
   padding: 7px 9px;
   border: 0;
@@ -2035,7 +2065,7 @@ kbd {
 }
 
 .slot__picker {
-  min-height: 40px;
+  min-height: var(--target);
   border: 1px dashed var(--border-strong);
   border-radius: 999px;
   background: var(--panel);
@@ -2124,7 +2154,7 @@ kbd {
 .step {
   box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
+  min-height: var(--target);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 9px 11px;
@@ -2198,34 +2228,15 @@ kbd {
 .task-panel .segmented__item,
 .task-panel .select,
 .task-panel .text-input {
-  min-height: 40px;
+  min-height: var(--target);
 }
 
 .task-panel .chip {
-  min-height: 40px;
+  min-height: var(--target);
 }
 
 .task-panel .chip__remove {
-  min-width: 40px;
-}
-
-@media (pointer: coarse) {
-  .task-panel .btn,
-  .task-panel .segmented__item,
-  .task-panel .select,
-  .task-panel .text-input,
-  .task-panel .slot__select,
-  .task-panel .step,
-  .task-panel .chip,
-  .task-panel .statement-token__value,
-  .task-panel .statement-token__remove,
-  .task-panel .statement-picker__group button {
-    min-height: 48px;
-  }
-
-  .task-panel .chip__remove {
-    min-width: 48px;
-  }
+  min-width: var(--target);
 }
 
 .steps-footer {
@@ -2360,7 +2371,7 @@ kbd {
 .save-scene__field .text-input {
   box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
+  min-height: var(--target);
   font-size: 16px;
 }
 
