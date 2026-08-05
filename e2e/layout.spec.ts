@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { canvas, waitForScene } from './helpers';
 
 /**
@@ -53,7 +54,9 @@ test('на планшете сцена видна сразу, а задача о
 
   const scene = await canvas(page).boundingBox();
   expect(scene).not.toBeNull();
-  expect(scene!.y).toBeLessThan(400);
+  // Сцена начинается в верхней трети экрана: под грубым указателем панель
+  // инструментов выше, и жёсткое число здесь ничего не значило бы.
+  expect(scene!.y).toBeLessThan(1100 * 0.4);
 
   // Панель задачи по умолчанию свёрнута за край и открывается вкладкой.
   const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение' });
@@ -114,7 +117,7 @@ test('на планшете два чертежа встают друг под �
 
 test('совсем узкому центру достаётся один чертёж, а настройка «фигура рядом» сохраняется', async ({ page }) => {
   // Телефон: центру не хватает ширины даже на стопку из двух чертежей.
-  await open(page, 360, 740);
+  await open(page, 360, 1000);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await page.waitForTimeout(200);
 

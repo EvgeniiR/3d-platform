@@ -36,6 +36,28 @@ export default defineConfig({
         launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
       },
     },
+    {
+      /*
+       * Интерактивная доска и планшет: грубый указатель, касание и узкий кадр —
+       * ровно та комбинация, в которой ломались цели, жесты и раскладка.
+       *
+       * hasTouch сам по себе не делает `(pointer: coarse)` совпадающим, поэтому
+       * медиа эмулируется через CDP в `useCoarsePointer` (см. e2e/helpers.ts).
+       * isMobile для этого не годится: он меняет layout viewport и искажает
+       * проверки раскладки.
+       */
+      name: 'board',
+      testMatch: /(board|targets|layout|net|projection|drag)\.spec\.ts$/,
+      use: {
+        ...devices['Desktop Chrome'],
+        // Окно то же, что и у десктопного проекта: разница между ними — только
+        // касание и грубый указатель, и падение здесь означает именно это, а не
+        // сместившуюся геометрию сцены. Узкие раскладки задаёт сам layout.spec.ts.
+        viewport: { width: 1680, height: 1000 },
+        hasTouch: true,
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
+      },
+    },
   ],
   // Проверяется собранный бандл, а не dev-сервер: встраивание всего в один файл
   // само по себе способно что-нибудь сломать, и ловить это надо здесь.
