@@ -299,29 +299,11 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   return (
     <div className="net-panel">
-      <div className="net-toolbar">
-        <span className="net-toolbar__title">Развёртка</span>
-        <div className="net-toolbar__zoom">
-          <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить развёртку" title="Приблизить">
-            +
-          </Button>
-          <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить развёртку" title="Отдалить">
-            −
-          </Button>
-          <Button size="sm" onClick={() => setView(fitted)} title="Показать развёртку целиком">
-            вписать
-          </Button>
-        </div>
-        <Switch
-          checked={props.showLengths}
-          onChange={props.onLengthsChange}
-          label="длины"
-          title="Подписывать длины рёбер — по ним считают площадь поверхности"
-        />
-      </div>
-
       {unfolding.warning ? <p className="net-warning">{unfolding.warning}</p> : null}
 
+      {/* Название чертежа не повторяем: его называет вкладка над колонкой. Масштаб
+          и подписи стоят поверх холста теми же группами, что и у объёмной сцены. */}
+      <div className="flat-stage">
       <svg
         ref={svgRef}
         className={`net-svg${placing || props.referencePickActive ? ' net-svg--placing' : ''}`}
@@ -470,6 +452,34 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           </g>
         ) : null}
       </svg>
+
+        <div className="canvas-overlay canvas-overlay--top">
+          <div className="overlay-group overlay-group--plain" />
+          <div className="overlay-group">
+            <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить развёртку" title="Приблизить">
+              +
+            </Button>
+            <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить развёртку" title="Отдалить">
+              −
+            </Button>
+            <Button size="sm" onClick={() => setView(fitted)} title="Показать развёртку целиком">
+              вписать
+            </Button>
+          </div>
+        </div>
+
+        <div className="canvas-overlay canvas-overlay--bottom">
+          <div className="overlay-group overlay-group--plain" />
+          <div className="overlay-group overlay-group--flags">
+            <Switch
+              checked={props.showLengths}
+              onChange={props.onLengthsChange}
+              label="длины"
+              title="Подписывать длины рёбер — по ним считают площадь поверхности"
+            />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

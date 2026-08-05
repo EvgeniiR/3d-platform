@@ -2,9 +2,11 @@ import { expect, test } from './fixtures';
 import {
   canvas,
   clickScene,
+  displaySwitch,
+  flatSwitch,
+  faceSpot,
   pointDefs,
   sceneSwitch,
-  SPOT,
   touchCancel,
   touchDrag,
   viewBoxOf,
@@ -60,7 +62,7 @@ test('взгляд из вершины даёт шестиугольник с т
   // Глобальный режим относится и к выносному чертежу: геометрическая скрытость
   // остаётся известна, но по просьбе пользователя линии становятся сплошными.
   await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(3);
-  await sceneSwitch(page, 'пунктир').click();
+  await (await displaySwitch(page, 'пунктир')).click();
   await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(0);
 });
 
@@ -122,7 +124,7 @@ test('точка с чертежа видна на фигуре, и наобор
 
   // Ставим в сцене — чертёж подхватывает.
   const before = await page.getByTestId('projection-name').count();
-  await clickScene(page, SPOT.faceFree);
+  await clickScene(page, await faceSpot(page));
   await expect(pointDefs(page)).toHaveCount(2);
   expect(await page.getByTestId('projection-name').count()).toBeGreaterThan(before);
 });
@@ -215,7 +217,7 @@ test('при выбранной фигуре переключатель «фиг
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(sceneSwitch(page, 'фигура рядом')).toBeVisible();
-  await page.locator('.center-toolbar').getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.locator('.center-tabs').getByRole('button', { name: 'Фигура', exact: true }).click();
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
 });
 
@@ -238,6 +240,6 @@ test('переключатель высот убирает подписи рас
   await expect(page.getByTestId('projection-height').first()).toBeVisible();
   expect(await page.getByTestId('projection-height').first().textContent()).toBe('4');
 
-  await page.locator('label.switch').filter({ hasText: 'высоты' }).click();
+  await flatSwitch(page, 'высоты', '.proj-panel').click();
   await expect(page.getByTestId('projection-height')).toHaveCount(0);
 });

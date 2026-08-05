@@ -157,7 +157,7 @@ export function TaskPanel({
                       >
                         <span className="slot__label">{field.label}</span>
                         <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>
-                        <span className="slot__action">{isFull ? 'Выбрать заново' : isActive ? 'Выбор включён' : 'Выбирать на чертеже'}</span>
+                        <span className="slot__action">{isFull ? 'Выбрать заново' : isActive ? 'Остановить выбор' : 'Выбрать на чертеже'}</span>
                       </button>
                       <div className="slot__chips">
                         {chosen.map((id, index) => (
@@ -183,7 +183,6 @@ export function TaskPanel({
                           </select>
                         ) : null}
                       </div>
-                      {isActive && !isFull ? <p className="slot__hint">выбирайте на чертеже</p> : null}
                     </div>
                   );
                 })}

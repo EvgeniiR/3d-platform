@@ -37,6 +37,8 @@
      элемент нарисован: плотность рабочего места на ПК сохраняется, а промахнуться
      пальцем всё равно нельзя. */
   --target: 40px;
+  /* Ширина рельса инструментов: значок плюс читаемая подпись в две строки. */
+  --rail: 88px;
   /* Видимая высота элемента управления. */
   --control-h: 32px;
   --control-h-sm: 26px;
@@ -56,6 +58,7 @@
     --fs-caption: 13px;
     --fs-micro: 12px;
     --target: 48px;
+    --rail: 104px;
     --control-h: 44px;
     --control-h-sm: 40px;
     --icon-visual: 32px;
@@ -142,22 +145,47 @@ kbd {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 10px 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
 
+.topbar__document {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 520px;
+}
+
+/* Название площадки сжимается многоточием, но не переносится: от переносов менялась
+   высота панели, а вместе с ней уезжал вниз чертёж. */
 .topbar__brand {
   display: flex;
+  flex: none;
+  min-width: 0;
   flex-direction: column;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .topbar__title {
   font-weight: 650;
   letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
+.topbar__title--compact {
+  display: none;
+}
+
+.topbar__subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 
 .topbar__subtitle {
   font-size: var(--fs-caption);
@@ -166,7 +194,7 @@ kbd {
 
 .topbar__scene {
   flex: 0 1 320px;
-  margin-left: 8px;
+  min-width: 88px;
 }
 
 .topbar__scene .text-input {
@@ -174,12 +202,59 @@ kbd {
   font-weight: 600;
 }
 
+/*
+ * Ряд кнопок не переносится: перенос растит верхнюю панель, а вместе с ней вниз
+ * уезжает вся рабочая область. Место находится сжатием состояния сохранения — там
+ * оно и предусмотрено многоточием.
+ */
 .topbar__actions {
   margin-left: auto;
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
   justify-content: flex-end;
+}
+
+.topbar__history,
+.topbar__save,
+.topbar__library {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topbar__history,
+.topbar__save,
+.topbar__library {
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.topbar__history {
+  flex: none;
+}
+
+.topbar__save {
+  min-width: 0;
+}
+
+.button-icon {
+  width: 17px;
+  height: 17px;
+  display: inline-flex;
+  flex: none;
+}
+
+.button-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.topbar__history .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .toast {
@@ -252,6 +327,12 @@ kbd {
 }
 
 .column__collapse {
+  min-height: var(--target);
+  min-width: var(--target);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: none;
   background: none;
   cursor: pointer;
@@ -260,6 +341,13 @@ kbd {
   line-height: 1;
   padding: 2px 6px;
   border-radius: var(--radius-sm);
+}
+
+.column__collapse-label {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .column__collapse:hover {
@@ -273,11 +361,11 @@ kbd {
   overscroll-behavior: contain;
 }
 
-/* Центр — контейнер запроса: его ширина решает, помещаются ли два чертежа рядом. */
+/* Контейнером запроса служит не сама колонка, а холст внутри неё (`.center-stage`):
+   рельс инструментов её ширину съедает, а на то, помещаются ли два чертежа рядом,
+   не влияет. */
 .column--center {
   padding: 0;
-  container-type: inline-size;
-  container-name: center;
 }
 
 .column-stub {
@@ -287,7 +375,7 @@ kbd {
   background: var(--panel);
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   font-weight: 600;
   letter-spacing: 0.04em;
   padding: 10px 0;
@@ -593,13 +681,32 @@ kbd {
   outline: 2px solid var(--accent-border);
 }
 
+/*
+ * Состояние сохранения — единственное в верхней панели, что можно ужать: кнопки
+ * нажимают, а это читают. Поэтому оно сжимается с многоточием, а не переносит
+ * ряд кнопок на вторую строку — иначе панель растёт и весь чертёж уезжает вниз.
+ */
 .save-status {
-  display: inline-flex;
-  min-height: var(--target);
-  align-items: center;
-  padding: 0 8px;
+  display: block;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0 4px;
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
+  line-height: var(--target);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Отмена и возврат: с подписями — на проекторе один значок не читается. */
+.topbar__history {
+  display: flex;
+  gap: 8px;
+}
+
+.topbar__history .btn {
+  min-height: var(--target);
 }
 
 .save-status--unavailable,
@@ -693,6 +800,12 @@ kbd {
 .btn:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.btn.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: #1e3f86;
 }
 
 /* Выключенная кнопка остаётся читаемой: на проекторе прозрачность превращает её
@@ -1400,48 +1513,425 @@ kbd {
 
 /* ─────────────────────────────── сцена ─────────────────────────────── */
 
-/* Центральная колонка: общая панель работы сверху, под ней один или два чертежа. */
-/* Высота панели фиксирована: раньше она росла и убывала вместе с появлением
-   переключателей, и чертёж заметно прыгал при каждой смене режима. */
-.center-toolbar {
+/*
+ * Центральная колонка. Вертикали ей достаётся мало, а горизонтали много, поэтому
+ * постоянное место по высоте занимают ровно две строки: шапка с вкладками (на что
+ * смотрим) и строка состояния (что от меня сейчас хотят). Инструменты стоят в рельсе
+ * сбоку, всё остальное плавает поверх холста и высоты не отнимает.
+ *
+ * Прежняя лента режимов в одну строку требовала 1307 px и потому переносилась
+ * на две-три строки на любом экране: обвязка съедала у чертежа 345 px из 683.
+ */
+/*
+ * Полоса показа: какой чертёж перед нами и с какой стороны на него смотреть.
+ * Оба вопроса об одном — о центре целиком, — поэтому стоят рядом. Высота задана
+ * строкой и не зависит от того, есть ли в ней «фигура рядом».
+ */
+.center-tabs {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: calc(var(--target) + 16px);
-  padding: 8px 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: calc(var(--target) + 10px);
+  padding: 5px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-soft);
-  flex-wrap: wrap;
-}
-
-/* Место под переключатель, неуместный в текущем режиме: он невидим и не получает
-   ни фокуса, ни нажатия, но строку не сокращает. */
-.toolbar-slot--hidden {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.center-toolbar__history {
-  display: flex;
-  gap: 6px;
 }
 
 /*
- * Выбор вида — в правый край, подальше от режимов работы. Лента и переключатель
- * «фигура рядом» отвечают на два разных вопроса, но об одном и том же — что в центре
- * колонки, — поэтому держатся вместе и переносятся на новую строку тоже вместе.
+ * Ни вкладки, ни виды не сжимаются: сжатая лента превращалась в нечитаемые обрубки,
+ * по которым к тому же не попасть. Не хватило ширины — переносится группа целиком,
+ * и случается это только на телефоне: на 1280 обе группы стоят в одну строку.
  */
-.center-toolbar__view {
+.center-tabs > * {
+  flex: none;
+}
+
+.center-tabs .segmented__item {
+  min-height: var(--target);
+  padding: 5px 10px;
+  font-size: 13.5px;
+}
+
+/* Вкладки относятся к чертежу, поэтому начинаются над холстом, а не над
+   самостоятельным рельсом инструментов. */
+.center-tabs__views {
+  margin-left: calc(var(--rail) - 10px);
+}
+
+/* Вкладки отвечают за контекст, а не за главное действие: активный инструмент
+   остаётся единственной сплошной синей кнопкой вокруг холста. */
+.center-tabs__views .segmented__item.is-active {
+  background: var(--accent-soft);
+  color: #1e3f86;
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+/* Виды камеры — своей группой у правого края: это не выбор чертежа, а взгляд на него. */
+.center-tabs__camera {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.center-tabs__label {
+  margin-right: 5px;
+  color: var(--text-decorative);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+
+.center-tabs__camera .btn {
+  min-height: var(--target);
+  /* Четыре текстовых ракурса должны оставаться в одной строке с вкладками даже
+     в узком центре трёхколоночной раскладки. Высота цели при этом не меняется. */
+  padding: 6px;
+  font-size: 13px;
+}
+
+/* На широкой интерактивной доске крупные цели не должны выталкивать
+   «Режим показа» на вторую строку. Названия самих ракурсов остаются явными. */
+@media (pointer: coarse) and (min-width: 1401px) {
+  .center-tabs__label {
+    display: none;
+  }
+}
+
+.center-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Холст с обоими чертежами и общей строкой состояния — то, что остаётся от колонки
+   после рельса. Именно его ширина решает, помещаются ли два чертежа рядом. */
+.center-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  container-name: center;
+}
+
+/*
+ * Строка состояния. Высота задана и не выведена из содержимого: длинное
+ * предупреждение приходит как раз посреди перетаскивания, и сдвинь оно холст —
+ * точка уехала бы из-под пальца вместе с кадром камеры.
+ */
+.center-status {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  height: calc(var(--target) + 12px);
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+/* Подсказка занимает всю строку, кроме кнопки, и обрезается на второй строчке:
+   расти ей нельзя — от этого поехал бы холст, а с ним и прицел щелчка. */
+.center-status__text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.center-status__text > .status,
+.center-status__text > span > .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.status__mode {
+  flex: none;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.status__message {
+  min-width: 0;
+}
+
+.status--action .status__mode {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: #1e3f86;
+}
+
+.status--warning .status__mode {
+  border-color: #edc58f;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.status--error .status__mode {
+  border-color: #f3c9c9;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.center-status .popover__button {
+  flex: none;
+  min-height: var(--target);
+}
+
+/* ──────────────────────── рельс инструментов ──────────────────────── */
+
+.toolrail {
+  flex: none;
+  width: var(--rail);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 4px;
+  border-right: 1px solid var(--border);
+  background: var(--panel-soft);
+  overflow-y: auto;
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  hyphens: auto;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.tool__icon {
+  width: var(--icon-visual);
+  height: var(--icon-visual);
+  display: block;
+}
+
+.tool__icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--accent);
+}
+
+/* Выбранный инструмент читается через всю аудиторию: одной рамки на проекторе мало. */
+.tool.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.tool:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.toolrail__split {
+  flex: none;
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--border-strong);
+}
+
+/* ─────────────────── плавающие группы поверх холста ─────────────────── */
+
+/*
+ * Всё, что не «чем работаю» и не «что от меня хотят», лежит поверх чертежа. Так оно
+ * ничего не стоит по высоте, а холст перестаёт менять размер при смене режима —
+ * значит, и щелчок попадает туда, куда целились.
+ */
+.canvas-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  /* Сам слой прозрачен для указателя: вращать сцену можно и сквозь него. */
+  pointer-events: none;
+}
+
+.canvas-overlay--top {
+  top: 0;
+}
+
+/* Нижние группы разрастаются вверх, а не вниз: край холста должен остаться краем. */
+.canvas-overlay--bottom {
+  bottom: 0;
+  align-items: flex-end;
+  flex-wrap: wrap-reverse;
+}
+
+.overlay-group {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12);
+}
+
+/* Группа без собственной плашки: её содержимое либо само с рамкой, либо его нет. */
+.overlay-group--plain {
+  border: none;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  pointer-events: none;
+}
+
+.overlay-group--wrap {
+  flex-wrap: wrap;
+}
+
+/*
+ * Ряд переключателей показа. Открытый, а не за створкой: что включено, видно не
+ * нажимая. Переносится на узком холсте — плавающему ряду это ничего не стоит.
+ * Высота строки равна зоне касания, поэтому соседние ряды не отбирают нажатия
+ * друг у друга.
+ */
+/* Немногочисленные подписи плоского чертежа остаются открытым рядом: их одна-две,
+   и прятать их в список — больше движений, чем пользы. */
+.overlay-group--flags .switch {
+  min-height: var(--target);
+  font-size: var(--fs-caption);
+}
+
+/* Пустая группа не рисует пустую плашку и не ловит нажатия. */
+.overlay-group:empty {
+  display: none;
+}
+
+/* Правая группа держится правого края, даже когда левой в этом режиме нет. */
+.canvas-overlay > .overlay-group:last-child {
   margin-left: auto;
 }
 
-.center-toolbar .btn,
-.center-toolbar .segmented__item {
+.overlay-label {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.canvas-overlay .btn,
+.canvas-overlay .segmented__item,
+.canvas-overlay .select {
   min-height: var(--target);
-  font-size: 13.5px;
+  font-size: 13px;
+}
+
+/* ─────────────────────── список настроек в кнопке ─────────────────────── */
+
+.popover {
+  position: relative;
+  display: inline-flex;
+}
+
+.popover__button.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Список раскрывается вверх: кнопка стоит в нижней полосе колонки. */
+.popover__panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 3;
+  min-width: 220px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.popover__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.display-settings {
+  display: grid;
+  gap: 9px;
+}
+
+.display-settings__group {
+  display: grid;
+  gap: 2px;
+}
+
+.display-settings__group + .display-settings__group {
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.display-settings__title {
+  margin-bottom: 2px;
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.display-settings__presets {
+  display: grid;
+  gap: 4px;
+}
+
+.display-settings__presets .btn {
+  min-height: var(--target);
+  width: 100%;
+  text-align: left;
+}
+
+.display-settings .switch {
+  min-height: var(--target);
+  font-size: var(--fs-secondary);
+}
+
+.popover__list .switch {
+  min-height: var(--target);
+  font-size: var(--fs-secondary);
 }
 
 .center-views {
@@ -1522,81 +2012,8 @@ kbd {
   min-height: 0;
 }
 
-.scene-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-soft);
-  flex-wrap: wrap;
-}
-
-.scene-toolbar__history {
-  display: flex;
-  gap: 6px;
-}
-
-.scene-toolbar__views {
-  margin-left: auto;
-  display: flex;
-  gap: 2px;
-}
-
-/*
- * Площадкой пользуются с интерактивной доски — пальцем и стилусом. Поэтому всё,
- * по чему нужно попадать во время урока, держим не мельче 40 px по высоте.
- */
-.scene-toolbar .btn,
-.scene-toolbar .segmented__item,
-.scene-subtoolbar .segmented__item {
-  min-height: var(--target);
-  font-size: 13.5px;
-}
-
-.scene-toolbar__views .btn {
-  min-width: 78px;
-}
-
-/*
- * Полоса под сценой: складывание, а в режиме переноса — ещё и направление (то же,
- * что Shift, но кнопкой: доске клавиатура не положена).
- *
- * Не переносится на вторую строку намеренно. Раньше полоса то появлялась, то исчезала,
- * и сцена меняла высоту — фигура прыгала при каждой смене режима, а щелчок, нацеленный
- * по прежнему кадру, уходил мимо. Теперь высота постоянная, а если содержимое не влезло
- * в узкую колонку, оно прокручивается вбок.
- */
-.scene-subtoolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--panel-soft);
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  /* Высота задана, а не выведена из содержимого: иначе форма второго конца отрезка,
-     у которой поля чуть ниже кнопок, сдвигала бы чертёж на несколько пикселей. */
-  min-height: 60px;
-}
-
-.scene-subtoolbar > * {
-  flex: none;
-}
-
-.scene-subtoolbar__label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
 /* Координаты точки, о которой сейчас идёт речь: в углу, чтобы не засорять чертёж. */
 .scene-readout {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  z-index: 2;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -1643,14 +2060,14 @@ kbd {
   pointer-events: none;
 }
 
-/* Второй конец отрезка координатами — появляется под сценой, пока отрезок не замкнут. */
-/* Второй конец отрезка задаётся в той же полосе под сценой — своей строки у формы нет
-   намеренно: пока чертёж не меняет высоту, щелчок попадает туда, куда целились. */
+/* Второй конец отрезка задаётся координатами прямо поверх чертежа: своей строки
+   у формы нет намеренно — пока холст не меняет высоту, щелчок попадает туда,
+   куда целились. */
 .segment-end {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .segment-end__label {
@@ -1658,26 +2075,9 @@ kbd {
   color: var(--text-secondary);
 }
 
-.scene-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--panel-soft);
-  flex-wrap: wrap;
-}
-
-.scene-flags {
-  margin-left: auto;
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.scene-subtoolbar .btn {
+.segment-end .text-input,
+.segment-end .btn {
   min-height: var(--target);
-  min-width: 96px;
 }
 
 /* Ползунок раскрытия: под палец у доски, поэтому дорожка и бегунок крупные. */
@@ -1700,40 +2100,18 @@ kbd {
   background: var(--panel);
 }
 
-.net-toolbar,
-.proj-toolbar {
+/* Холст плоского чертежа: тот же приём, что и у сцены, — управление лежит поверх
+   рисунка и высоты у него не отнимает. Название чертежа не повторяется, его говорит
+   вкладка над колонкой. */
+.flat-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-soft);
-  flex-wrap: wrap;
 }
 
-.net-toolbar__title,
-.proj-toolbar__title {
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-decorative);
-}
-
-.net-toolbar__zoom,
-.proj-toolbar__zoom {
-  display: flex;
-  gap: 4px;
-}
-
-.net-toolbar .btn,
-.proj-toolbar .btn {
-  min-height: var(--target);
+.flat-stage .canvas-overlay .btn {
   min-width: 44px;
-}
-
-.net-toolbar .switch {
-  margin-left: auto;
 }
 
 .net-svg,
@@ -1849,6 +2227,14 @@ kbd {
   opacity: 0.85;
 }
 
+.scene-label--compact .scene-label__coords {
+  display: none;
+}
+
+.scene-label[data-suppressed='true'] {
+  visibility: hidden;
+}
+
 .scene-label {
   font: 650 12.5px/1 var(--sans);
   color: #16202e;
@@ -1914,20 +2300,9 @@ kbd {
  * невидимые линии, отметки углов и подписи высот.
  */
 
-.proj-toolbar__base {
-  min-width: 148px;
-  max-width: 260px;
-}
-
-.proj-toolbar__base .select {
-  min-height: var(--target);
-}
-
-.proj-toolbar__switches {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
+.proj-panel .canvas-overlay .select {
+  min-width: 108px;
+  max-width: 200px;
 }
 
 .proj-edge {
@@ -2525,7 +2900,14 @@ kbd {
 /* Лента вкладок для выдвижных панелей: на десктопе её нет. */
 .workspace__tabs {
   display: none;
+  align-items: center;
   gap: 8px;
+}
+
+.workspace__tabs-label {
+  color: var(--text-decorative);
+  font-size: var(--fs-caption);
+  font-weight: 600;
 }
 
 .workspace__tabs button {
@@ -2533,24 +2915,26 @@ kbd {
   min-height: var(--target);
 }
 
-/* ─────────────────────────── узкие экраны ─────────────────────────── */
-
-@media (max-width: 1400px) {
-  .workspace {
-    --col-left: 320px;
-    --col-right: 400px;
-  }
+.workspace__presentation-exit {
+  flex: none;
 }
 
+.workspace__presentation-exit .btn {
+  border-color: var(--accent-border);
+  color: #1e3f86;
+}
+
+/* ─────────────────────────── узкие экраны ─────────────────────────── */
+
 /*
- * Узкий экран: центр остаётся на месте и виден первым.
+ * Ноутбук и узкий экран: центр остаётся на месте и виден первым.
  *
  * Прежняя раскладка превращала площадку в длинную страницу — вся левая колонка выше
  * сцены, задача где-то на второй тысяче пикселей. Вместо этого боковые колонки
  * становятся выдвижными: они уезжают за край, но остаются в дереве, поэтому их
  * прокрутка и фокус живы, а сцена не размонтируется вместе с контекстом WebGL.
  */
-@media (max-width: 1180px) {
+@media (max-width: 1400px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -2609,8 +2993,96 @@ kbd {
     display: none;
   }
 
+  .topbar__subtitle {
+    display: none;
+  }
+
+  .topbar__brand {
+    max-width: 120px;
+  }
+
+  .topbar__title--full {
+    display: none;
+  }
+
+  .topbar__title--compact {
+    display: inline;
+  }
+}
+
+/* В режиме показа та же модель створок действует при любой ширине: холст занимает
+   рабочую область целиком, а редакторы по запросу приходят поверх него. */
+.app--presentation .topbar {
+  display: none;
+}
+
+.workspace--presentation {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.workspace--presentation .workspace__tabs {
+  display: flex;
+}
+
+.workspace--presentation .column--center {
+  grid-row: 2;
+}
+
+.workspace--presentation .column--left,
+.workspace--presentation .column--right {
+  position: absolute;
+  top: calc(12px + var(--target) + 12px);
+  bottom: 12px;
+  z-index: 40;
+  width: min(92vw, 460px);
+  box-shadow: var(--shadow);
+  transition: transform 0.16s ease;
+}
+
+.workspace--presentation .column--left {
+  left: 12px;
+  transform: translateX(calc(-100% - 14px));
+}
+
+.workspace--presentation .column--right {
+  right: 12px;
+  transform: translateX(calc(100% + 14px));
+}
+
+.workspace--presentation.workspace--panel-left .column--left,
+.workspace--presentation.workspace--panel-right .column--right {
+  transform: none;
+}
+
+.workspace--presentation.workspace--left-closed > .column--left,
+.workspace--presentation.workspace--right-closed > .column--right {
+  display: flex;
+}
+
+.workspace--presentation .column-stub {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  /* Здесь верхняя панель уже не помещается в одну строку: перенос лучше
+     горизонтальной прокрутки, а режим показа всё равно возвращает высоту холсту. */
   .topbar {
     flex-wrap: wrap;
+  }
+
+  .topbar__actions {
+    flex-wrap: wrap;
+  }
+
+  .topbar__brand {
+    white-space: normal;
+  }
+
+  .topbar__document {
+    flex-basis: 100%;
   }
 }
 

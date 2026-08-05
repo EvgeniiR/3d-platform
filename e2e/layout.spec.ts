@@ -21,8 +21,10 @@ async function flatWidth(page: Page): Promise<number> {
   return box?.width ?? 0;
 }
 
-test('на 1280 оба чертежа получают рабочую ширину и страница не едет вбок', async ({ page }) => {
+test('на 1280 сцена видна первой, а оба чертежа получают рабочую ширину', async ({ page }) => {
   await open(page, 1280, 800);
+  await expect(page.locator('.column--left')).not.toBeInViewport();
+  await expect(page.locator('.column--right')).not.toBeInViewport();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net')).toBeVisible();
 
@@ -37,8 +39,8 @@ test('на 1280 оба чертежа получают рабочую ширин
   expect(overflow.scrollWidth).toBe(overflow.clientWidth);
 });
 
-test('порог 1180 не меняет процесс скачком', async ({ page }) => {
-  for (const width of [1181, 1180]) {
+test('порог 1400 не меняет процесс скачком', async ({ page }) => {
+  for (const width of [1401, 1400]) {
     await open(page, width, 800);
     // Сцена на месте и целиком помещается в первый экран — на обеих сторонах порога.
     const box = await canvas(page).boundingBox();
@@ -47,6 +49,36 @@ test('порог 1180 не меняет процесс скачком', async ({
     // Условие доступно, а не уехало на вторую тысячу пикселей.
     await expect(page.getByRole('button', { name: 'Решить' })).toBeVisible();
   }
+});
+
+test('на компактном рабочем месте открыта только одна боковая панель', async ({ page }) => {
+  await open(page, 1280, 800);
+  const tabs = page.locator('.workspace__tabs');
+
+  await tabs.getByRole('button', { name: 'Фигура' }).click();
+  await expect(page.locator('.column--left')).toBeInViewport();
+  await expect(page.locator('.column--right')).not.toBeInViewport();
+
+  await tabs.getByRole('button', { name: 'Задача и решение' }).click();
+  await expect(page.locator('.column--left')).not.toBeInViewport();
+  await expect(page.locator('.column--right')).toBeInViewport();
+});
+
+test('режим показа отдаёт рабочую область сцене и оставляет явный выход', async ({ page }) => {
+  await open(page, 1680, 1000);
+  await page.getByRole('button', { name: 'Режим показа' }).click();
+
+  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
+  const scene = await canvas(page).boundingBox();
+  expect(scene?.width ?? 0).toBeGreaterThan(1400);
+
+  await page.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await expect(page.locator('.column--right')).toBeInViewport();
+  await page.getByRole('button', { name: 'Завершить показ' }).click();
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('.column--left')).toBeVisible();
+  await expect(page.locator('.column--right')).toBeVisible();
 });
 
 test('на планшете сцена видна сразу, а задача открывается одним нажатием', async ({ page }) => {
@@ -73,6 +105,20 @@ test('на широком экране три колонки и левая ро�
   expect(left?.width).toBe(348);
   await expect(page.locator('.column--right')).toBeVisible();
   await expect(canvas(page)).toBeVisible();
+
+  // Переключатель относится к чертежу, поэтому начинается над холстом,
+  // а не над отдельной рейкой инструментов.
+  const viewTabs = await page.locator('.center-tabs__views').boundingBox();
+  const scene = await canvas(page).boundingBox();
+  expect(Math.abs((viewTabs?.x ?? 0) - (scene?.x ?? 0))).toBeLessThanOrEqual(2);
+  const presentation = await page.locator('.center-tabs').getByRole('button', { name: 'Режим показа' }).boundingBox();
+  const viewTabsCenter = (viewTabs?.y ?? 0) + (viewTabs?.height ?? 0) / 2;
+  const presentationCenter = (presentation?.y ?? 0) + (presentation?.height ?? 0) / 2;
+  expect(Math.abs(viewTabsCenter - presentationCenter)).toBeLessThanOrEqual(2);
+
+  // История относится ко всему открытому документу и стоит рядом с его названием.
+  await expect(page.locator('.topbar__document .topbar__history')).toHaveCount(1);
+  await expect(page.locator('.topbar__actions .topbar__history')).toHaveCount(0);
 });
 
 test('смена режима не сдвигает чертёж', async ({ page }) => {

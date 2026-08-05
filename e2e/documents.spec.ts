@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { waitForScene } from './helpers';
+import { displaySwitch, waitForScene } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await expect(page.getByRole('status')).toContainText('Черновик автосохранён локально');
+  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
 });
 
 async function saveCurrent(page: import('@playwright/test').Page, title?: string): Promise<void> {
@@ -21,7 +21,7 @@ test('именованная сцена создаётся, обновляетс
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
 
   await page.getByLabel('Название задачи').fill('Урок о кубе — обновлён');
-  await expect(page.getByRole('status')).toContainText('изменения не записаны в сцену');
+  await expect(page.getByRole('status')).toContainText('Есть несохранённые изменения');
   await saveCurrent(page);
   await page.reload();
   await waitForScene(page);
@@ -89,11 +89,11 @@ test('авточерновик восстанавливается, не пере
   await page.getByLabel('Название задачи').fill('Сохранённая версия');
   await saveCurrent(page);
   await page.getByLabel('Название задачи').fill('Изменения в черновике');
-  await expect(page.getByRole('status')).toContainText('изменения не записаны в сцену');
+  await expect(page.getByRole('status')).toContainText('Есть несохранённые изменения');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Изменения в черновике');
-  await expect(page.getByRole('status')).toContainText('изменения не записаны в сцену');
+  await expect(page.getByRole('status')).toContainText('Есть несохранённые изменения');
 
   await page.getByRole('button', { name: 'Сцены' }).click();
   await expect(page.locator('.current-work')).toContainText('Изменения в черновике');
@@ -139,9 +139,9 @@ test('подготовленный показ переживает ссылку'
   // Готовим урок: выносной чертёж без фигуры рядом, часть выключателей переключена,
   // ответ приготовлен скрытым ещё до «Решить».
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  // Выключатели сцены живут в панели фигуры, поэтому переключаем их, пока она на экране.
-  await page.locator('label.switch').filter({ hasText: 'координаты' }).click();
-  await page.locator('label.switch').filter({ hasText: 'сетка' }).click();
+  // Выключатели показа лежат в створке над сценой — переключаем, пока она на экране.
+  await (await displaySwitch(page, 'координаты')).click();
+  await (await displaySwitch(page, 'сетка')).click();
   await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
   await expect(page.locator('label.switch').filter({ hasText: 'скрыть ответ' }).locator('input')).toBeChecked();
 
@@ -163,8 +163,8 @@ test('подготовленный показ переживает ссылку'
 
   // Вернём фигуру рядом — выключатели сцены должны быть в том же положении.
   await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
-  await expect(page.locator('label.switch').filter({ hasText: 'координаты' }).locator('input')).toBeChecked();
-  await expect(page.locator('label.switch').filter({ hasText: 'сетка' }).locator('input')).not.toBeChecked();
+  await expect((await displaySwitch(page, 'координаты')).locator('input')).toBeChecked();
+  await expect((await displaySwitch(page, 'сетка')).locator('input')).not.toBeChecked();
 
   // Ответ был приготовлен скрытым — и после решения он ни разу не показан.
   const first = page.getByLabel('Добавить точку: Первая прямая');

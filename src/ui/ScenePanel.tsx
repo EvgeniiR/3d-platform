@@ -1,6 +1,12 @@
-/** Центральная колонка: 3D-сцена с панелью управления видом и режимом работы. */
+/**
+ * Объёмная сцена. Постоянного места по вертикали ей ничто не отнимает: координаты
+ * точки под курсором и уточнения инструмента лежат плавающими группами поверх
+ * холста, а виды камеры, вкладки и переключатели показа стоят в общих полосах
+ * центральной колонки. Холст поэтому не меняет размер ни при смене режима, ни при
+ * появлении формы — а значит, щелчок попадает туда, куда целились.
+ */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
 import { surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
 import {
   Viewport,
@@ -19,7 +25,29 @@ import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { Button, Segmented, Switch, TextInput } from './atoms';
 
+/** Что сцена сообщает наружу — общей строке состояния под чертежами и рельсу. */
+export interface SceneReport {
+  /** Фигура хоть немного раскрыта: щелчки по ней в этом состоянии не работают. */
+  unfolded: boolean;
+  /** Раскрыта больше чем наполовину — тогда кнопка рельса складывает обратно. */
+  folded: boolean;
+  freeze: DragFreezeReason | null;
+}
+
+/**
+ * Рельс инструментов и панель вкладок живут снаружи сцены, а камера и раскрытие —
+ * внутри неё: вот мостик. Через него же не поднимаются наверх кадры анимации.
+ */
+export interface SceneController {
+  toggleFold: () => void;
+  setStandardView: (view: StandardView) => void;
+}
+
 export interface ScenePanelProps {
+  /** Через него рельс дотягивается до раскрытия, не поднимая кадры анимации наверх. */
+  controller: RefObject<SceneController | null>;
+  /** Состояние сцены для общей строки состояния: меняется редко, не покадрово. */
+  onReport: (report: SceneReport) => void;
   figure: RenderFigure;
   /** Развёртка этой же фигуры — по ней считается складывание. */
   unfolding: Unfolding;
@@ -39,7 +67,9 @@ export interface ScenePanelProps {
   segmentStart: string | null;
   /** Отрезок начат — можно задать второй конец координатами. */
   awaitingSegmentEnd: boolean;
-  status: ReactNode;
+  /** Притягивать ли щелчок к вершинам, серединам и сетке четвертей. */
+  faceSnap: boolean;
+  onFaceSnapChange: (value: boolean) => void;
   /** Доступен ли расчёт невидимых линий для проверенной поверхности. */
   dashedAvailable: boolean;
   onPickPoint: (id: string) => void;
@@ -161,6 +191,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
    * и гонять шестьдесят кадров в секунду через редьюсер незачем.
    */
   const [foldT, setFoldT] = useState(0);
+  /**
+   * Ползунок раскрытия показан. Это не то же самое, что «фигура раскрыта»: увести
+   * ползунок в ноль — обычное движение показа, и пропадать из-под пальца на нуле
+   * он не должен. Убирает его возврат к работе, а не значение.
+   */
+  const [foldOpen, setFoldOpen] = useState(false);
   const foldPlay = useRef(0);
 
   /** Что рисовать при складывании — то же самое, что показывает и плоская развёртка. */
@@ -196,6 +232,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   useEffect(() => {
     cancelAnimationFrame(foldPlay.current);
     setFoldT(0);
+    setFoldOpen(false);
   }, [props.mode]);
 
   useEffect(() => () => cancelAnimationFrame(foldPlay.current), []);
@@ -216,139 +253,93 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     foldPlay.current = requestAnimationFrame(step);
   };
 
-  const setView = (view: StandardView) => viewportRef.current?.setStandardView(view);
+  // Кнопка раскрытия стоит в рельсе снаружи, а кадры анимации остаются здесь:
+  // гонять шестьдесят перерисовок страницы в секунду ради ползунка незачем.
+  useImperativeHandle(props.controller, () => ({
+    toggleFold: () => {
+      setFoldOpen(true);
+      playFold(foldT > 0.5 ? 0 : 1);
+    },
+    setStandardView: (view: StandardView) => viewportRef.current?.setStandardView(view),
+  }));
+
+  // Строка состояния — общая для сцены и плоских чертежей, поэтому то, что о себе
+  // знает только сцена, она сообщает наружу. Значения булевы: пока ползунок едет,
+  // ни одно из них не меняется, и страница не перерисовывается.
+  const unfolded = foldT > 0;
+  const folded = foldT > 0.5;
+  const { onReport } = props;
+  useEffect(() => {
+    onReport({ unfolded, folded, freeze: dragFreeze });
+  }, [onReport, unfolded, folded, dragFreeze]);
+
+  // Сцену убрали с экрана — рассказывать о ней больше нечего. Отдельным эффектом,
+  // чтобы сброс случался ровно при размонтировании, а не на каждое изменение.
+  useEffect(() => () => onReport({ unfolded: false, folded: false, freeze: null }), [onReport]);
+
   const focusedPoint = focused === null ? null : props.figure.points.find((point) => point.id === focused);
 
   return (
     <div className="scene-panel">
-      <div className="scene-toolbar">
-        <div className="scene-toolbar__views">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setView('iso')} title="Изометрия">
-            изометрия
-          </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setView('top')} title="Вид сверху, вдоль Oz">
-            сверху
-          </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setView('front')} title="Вид спереди, вдоль Oy">
-            спереди
-          </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setView('side')} title="Вид сбоку, вдоль Ox">
-            сбоку
-          </button>
-        </div>
-      </div>
-
       <div className="viewport" ref={hostRef}>
-        {/* Координаты той точки, о которой сейчас идёт речь: под курсором, под пальцем
-            или в переносе. В углу, чтобы не засорять сам чертёж. */}
-        {focusedPoint ? (
-          <div className="scene-readout" data-testid="point-readout">
-            <span className="scene-readout__name">{focusedPoint.name}</span>
-            <span className="scene-readout__coords">{focusedPoint.coords}</span>
+        <div className="canvas-overlay canvas-overlay--top">
+          {/* Координаты той точки, о которой сейчас идёт речь: под курсором, под пальцем
+              или в переносе. В углу, чтобы не засорять сам чертёж. */}
+          <div className="overlay-group overlay-group--plain">
+            {focusedPoint ? (
+              <div className="scene-readout" data-testid="point-readout">
+                <span className="scene-readout__name">{focusedPoint.name}</span>
+                <span className="scene-readout__coords">{focusedPoint.coords}</span>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-
-      {/*
-        Полоса под сценой одна и та же во всех режимах: раньше она появлялась только
-        в переносе, и при смене режима сцена меняла высоту, а фигура заметно прыгала.
-        Складывание живёт здесь же — отдельной строки оно не заслуживает.
-      */}
-      <div className="scene-subtoolbar">
-        {props.awaitingSegmentEnd ? (
-          <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} />
-        ) : (
-          <>
-            {props.unfolding.faces.length > 0 ? (
-              <>
-                <Button
-                  size="sm"
-                  variant={foldT > 0 ? 'primary' : 'default'}
-                  onClick={() => playFold(foldT > 0.5 ? 0 : 1)}
-                  title="Разложить фигуру на плоскость и собрать обратно"
-                >
-                  {foldT > 0.5 ? 'Сложить' : 'Разложить'}
-                </Button>
-                <input
-                  type="range"
-                  className="fold-range"
-                  min={0}
-                  max={100}
-                  value={Math.round(foldT * 100)}
-                  onChange={(event) => {
-                    cancelAnimationFrame(foldPlay.current);
-                    setFoldT(Number(event.target.value) / 100);
-                  }}
-                  aria-label="Степень раскрытия фигуры"
-                />
-              </>
-            ) : null}
-
-            {props.mode === 'move' ? (
-              <>
-                <span className="scene-subtoolbar__label">Переносить</span>
-                <Segmented
-                  value={props.dragAxis}
-                  onChange={props.onDragAxisChange}
-                  options={[
-                    { value: 'plane', label: 'по горизонтали', title: 'Точка ходит по плоскости, высота не меняется' },
-                    { value: 'vertical', label: 'вверх и вниз', title: 'Точка меняет только высоту' },
-                  ]}
-                />
-              </>
-            ) : null}
-          </>
-        )}
-      </div>
-
-      <div className="scene-footer">
-        {/* Пока фигура раскрыта, строка состояния объясняет, почему щелчки не работают:
-            иначе учитель у доски решит, что площадка сломалась. */}
-        <div className="scene-status">
-          {foldT > 0 ? (
-            <span className="status status--action">
-              Фигура разложена — точки не ставятся; любой режим работы сложит её обратно
-            </span>
-          ) : dragFreeze === 'discontinuous' ? (
-            <span className="status status--warning" data-testid="drag-status">
-              Перенос приостановлен: точка ушла бы скачком. Ведите медленнее или поверните сцену
-            </span>
-          ) : dragFreeze === 'grazing' ? (
-            <span className="status status--warning" data-testid="drag-status">
-              Под этим углом точку не поймать: луч скользит вдоль поверхности переноса — поверните
-              сцену или смените направление переноса
-            </span>
-          ) : (
-            props.status
-          )}
         </div>
-        <div className="scene-flags">
-          <Switch checked={props.flags.labels} onChange={(v) => props.onFlagChange('labels', v)} label="подписи" />
-          <Switch
-            checked={props.flags.coords}
-            onChange={(v) => props.onFlagChange('coords', v)}
-            label="координаты"
-            title="Показывать координаты рядом с каждой точкой"
-          />
-          <Switch
-            checked={props.flags.dashed}
-            onChange={(v) => props.onFlagChange('dashed', v)}
-            label="пунктир"
-            disabled={!props.dashedAvailable}
-            title={
-              props.dashedAvailable
-                ? 'Невидимые рёбра и отрезки — штриховой линией, как на чертеже'
-                : 'Пунктир доступен только для проверенной выпуклой фигуры'
-            }
-          />
-          <Switch
-            checked={props.flags.faces}
-            onChange={(v) => props.onFlagChange('faces', v)}
-            label="грани"
-            title="Выключите грани, чтобы выбирать каркас насквозь: точки ставятся только на рёбра и отрезки"
-          />
-          <Switch checked={props.flags.axes} onChange={(v) => props.onFlagChange('axes', v)} label="оси" />
-          <Switch checked={props.flags.grid} onChange={(v) => props.onFlagChange('grid', v)} label="сетка" />
+
+        <div className="canvas-overlay canvas-overlay--bottom">
+          {/*
+            Уточнения текущего инструмента. Раскрытая фигура щелчков не принимает,
+            поэтому вместо них тут стоит ползунок раскрытия: показывать настройки
+            того, чем сейчас всё равно не поработаешь, незачем.
+          */}
+          <div className="overlay-group overlay-group--wrap">
+            {foldOpen ? (
+              <input
+                type="range"
+                className="fold-range"
+                min={0}
+                max={100}
+                value={Math.round(foldT * 100)}
+                onChange={(event) => {
+                  cancelAnimationFrame(foldPlay.current);
+                  setFoldT(Number(event.target.value) / 100);
+                }}
+                aria-label="Степень раскрытия фигуры"
+              />
+            ) : props.awaitingSegmentEnd ? (
+              <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} />
+            ) : (
+              <>
+                {props.mode === 'select' ? null : (
+                  <Switch
+                    checked={props.faceSnap}
+                    onChange={props.onFaceSnapChange}
+                    label="К характерным точкам"
+                    title="Притягивать щелчок по грани к её вершинам, серединам рёбер, центру и сетке четвертей"
+                  />
+                )}
+                {props.mode === 'move' ? (
+                  <Segmented
+                    value={props.dragAxis}
+                    onChange={props.onDragAxisChange}
+                    options={[
+                      { value: 'plane', label: 'по горизонтали', title: 'Точка ходит по плоскости, высота не меняется' },
+                      { value: 'vertical', label: 'вверх и вниз', title: 'Точка меняет только высоту' },
+                    ]}
+                  />
+                ) : null}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

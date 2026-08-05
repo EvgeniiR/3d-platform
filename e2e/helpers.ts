@@ -37,9 +37,34 @@ export function canvas(page: Page): Locator {
   return page.locator('.viewport canvas');
 }
 
-/** Переключатель под сценой: щёлкать нужно по подписи, сам чекбокс скрыт оформлением. */
+/** Переключатель по подписи: сам чекбокс скрыт оформлением, нажатие ловит подпись. */
 export function sceneSwitch(page: Page, label: string): Locator {
   return page.locator('label.switch').filter({ hasText: label });
+}
+
+/**
+ * Переключатель показа объёмного чертежа лежит в списке под кнопкой «Оформление»
+ * в строке подсказки — постоянной полосы под сценой у них больше нет.
+ */
+export async function displaySwitch(page: Page, label: string): Promise<Locator> {
+  const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+  return page.locator('.popover__panel').locator('label.switch').filter({ hasText: label });
+}
+
+/** Закрыть список показа: пока он открыт, он закрывает собой угол чертежа. */
+export async function closeDisplayMenu(page: Page): Promise<void> {
+  const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
+  if ((await button.getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape');
+}
+
+/**
+ * Подписи плоского чертежа остаются открытым рядом поверх него. Ряд у каждого
+ * чертежа свой — и «длины» развёртки, и «длины» выносного чертежа зовутся
+ * одинаково, поэтому панель указывается явно.
+ */
+export function flatSwitch(page: Page, label: string, panel: '.net-panel' | '.proj-panel'): Locator {
+  return page.locator(panel).locator('label.switch').filter({ hasText: label });
 }
 
 /** Щелчок по сцене в долях от размеров канваса. */
@@ -49,6 +74,49 @@ export async function clickScene(page: Page, [fx, fy]: readonly [number, number]
   await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
   // Состояние обновляется синхронно, но кадр рисуется в requestAnimationFrame.
   await page.waitForTimeout(120);
+}
+
+/**
+ * Что сцена обещает поставить в этом месте холста, или null, если ничего.
+ * Требует режима, в котором подсветка вообще работает: «Ставить точки» или
+ * «Строить отрезки».
+ */
+export async function previewAt(page: Page, [fx, fy]: readonly [number, number]): Promise<string | null> {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
+  await page.waitForTimeout(80);
+  const preview = page.locator('.viewport-labels .scene-label--preview');
+  return (await preview.count()) === 0 ? null : await preview.first().textContent();
+}
+
+/** Сетка проб по холсту — по ней ищут место с нужным поведением. */
+const PROBES: [number, number][] = [0.58, 0.5, 0.66, 0.42].flatMap((fy) =>
+  [0.34, 0.4, 0.28, 0.46].map((fx): [number, number] => [fx, fy]),
+);
+
+/**
+ * Места внутри видимых граней — в долях от размеров канваса.
+ *
+ * Готовые доли из `SPOT` привязаны к пропорциям холста: стоит центру поделиться
+ * между двумя чертежами, и та же доля уезжает с грани на ребро или на пустое место.
+ * Поэтому места спрашиваем у самой сцены: ведём указателем по пробам и берём те,
+ * над которыми она обещает точку на грани. Требует режима «Ставить точки».
+ */
+export async function faceSpots(page: Page): Promise<[number, number][]> {
+  const found: [number, number][] = [];
+  for (const probe of PROBES) {
+    // «… по AB, … по AD» — обещание точки на грани, а не на ребре и не поверх вершины.
+    if (/ по /.test((await previewAt(page, probe)) ?? '')) found.push(probe);
+  }
+  return found;
+}
+
+/** Первое такое место. */
+export async function faceSpot(page: Page): Promise<[number, number]> {
+  const [first] = await faceSpots(page);
+  if (!first) throw new Error('Свободного места на грани не нашлось');
+  return first;
 }
 
 /**
