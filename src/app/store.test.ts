@@ -238,6 +238,39 @@ describe('состояние площадки', () => {
     expect(state.solved).toBe(false);
     expect(state.slots.tri).toEqual([]);
   });
+
+  it('единица длины пересчитывает решение, а не уничтожает его', () => {
+    const initial = createInitialState();
+    const [a, b, c] = initial.scene.points;
+    const solved = run(
+      initial,
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: b.id },
+      { type: 'pick-point', id: c.id },
+      { type: 'solve' },
+      { type: 'reveal-next', stepIds: ['coords', 'direction-vectors'] },
+    );
+    expect(solved.solved).toBe(true);
+    expect(solved.revealed).toBe(1);
+    expect(solved.activeStepId).toBe('coords');
+
+    const scaled = reducer(solved, { type: 'set-symbolic-scale', value: true });
+    expect(scaled.symbolicScale).toBe(true);
+    expect(scaled.solved).toBe(true);
+    expect(scaled.solutionStale).toBe(false);
+    expect(scaled.revealed).toBe(1);
+    expect(scaled.activeStepId).toBe('coords');
+    expect(scaled.hideAnswer).toBe(solved.hideAnswer);
+    // Правка документа: ревизия растёт, и шаг отмены ровно один.
+    expect(scaled.revision).toBe(solved.revision + 1);
+    expect(scaled.history.past).toHaveLength(solved.history.past.length + 1);
+
+    // Отмена возвращает прежние единицы и не гасит решение: задача та же самая.
+    const undone = reducer(scaled, { type: 'undo' });
+    expect(undone.symbolicScale).toBe(false);
+    expect(undone.solved).toBe(true);
+    expect(undone.revealed).toBe(1);
+  });
 });
 
 describe('точки щелчком по грани', () => {

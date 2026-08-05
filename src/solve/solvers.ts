@@ -4,6 +4,12 @@
  * Каждый решатель возвращает не только ответ, но и полную цепочку выкладок —
  * от координат точек до упрощения корней — и список подсказок, которые
  * подсвечиваются в 3D-сцене на соответствующем шаге.
+ *
+ * У каждого шага есть устойчивый `id`. Заголовок — видимая подпись, id — то, чем шаг
+ * остаётся при пересчёте решения. Правило: один и тот же математический шаг в задаче
+ * одного вида всегда получает один id, а шаг, который в другой ветке заменяет этот,
+ * получает другой — это другой шаг, а не тот же самый в новом виде. Одинаковые id
+ * в разных видах задач не мешают: шаги сопоставляются только внутри одного решения.
  */
 
 import { crossSection, footOnPlane, planeFromPoints, type Plane } from '../geometry/section';
@@ -113,6 +119,7 @@ function coordsStep(points: Pt[]): SolutionStep {
   const unique: Pt[] = [];
   for (const p of points) if (!unique.some((q) => q.id === p.id)) unique.push(p);
   return {
+    id: 'coords',
     title: 'Координаты точек',
     lines: unique.map(coordsTex),
     note: 'Выписываем координаты всех точек, которые участвуют в решении.',
@@ -173,6 +180,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([a1, a2, b1, b2])];
 
   steps.push({
+    id: 'direction-vectors',
     title: 'Направляющие векторы',
     lines: [vectorLine(a1, a2, a), vectorLine(b1, b2, b)],
     note: 'Направляющий вектор прямой — разность координат конца и начала.',
@@ -184,6 +192,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
 
   const dot = vDot(a, b);
   steps.push({
+    id: 'dot-product',
     title: 'Скалярное произведение',
     lines: [
       `${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)} = ${dotSubstitutionTex(a, b)} = ${radToTex(dot)}`,
@@ -195,6 +204,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
   const lengthA = lengthDerivation(vectorTex(a1, a2), a);
   const lengthB = lengthDerivation(vectorTex(b1, b2), b);
   steps.push({
+    id: 'lengths',
     title: 'Длины векторов',
     lines: [lengthA.tex, lengthB.tex],
     cues: [],
@@ -209,6 +219,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
 
   const translated = vAdd(a1.position, b);
   steps.push({
+    id: 'cos-angle',
     title: 'Косинус угла',
     lines: [
       `\\cos\\varphi = \\dfrac{\\left|${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}\\right|}{\\left|${vectorTex(
@@ -257,12 +268,14 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([a1, a2, p, q, r])];
 
   steps.push({
+    id: 'line-direction',
     title: 'Направляющий вектор прямой',
     lines: [vectorLine(a1, a2, a)],
     cues: [{ kind: 'vector', from: a1.position, to: a2.position, color: 'a', label: `${a1.name}${a2.name}` }],
   });
 
   steps.push({
+    id: 'plane-normal',
     title: 'Нормаль плоскости',
     lines: [
       vectorLine(p, q, vSub(q.position, p.position)),
@@ -282,6 +295,7 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const lengthA = lengthDerivation(vectorTex(a1, a2), a);
   const lengthN = lengthDerivation('\\vec{n}', normal.normal);
   steps.push({
+    id: 'dot-and-lengths',
     title: 'Скалярное произведение и длины',
     lines: [
       `${vectorTex(a1, a2)} \\cdot \\vec{n} = ${dotSubstitutionTex(a, normal.normal)} = ${radToTex(dot)}`,
@@ -309,6 +323,7 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   }
 
   steps.push({
+    id: 'sin-angle',
     title: 'Синус угла',
     lines: [
       `\\sin\\varphi = \\dfrac{\\left|${vectorTex(a1, a2)} \\cdot \\vec{n}\\right|}{\\left|${vectorTex(
@@ -356,6 +371,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([p1, q1, r1, p2, q2, r2])];
 
   steps.push({
+    id: 'normal-1',
     title: 'Нормаль первой плоскости',
     lines: [
       vectorLine(p1, q1, vSub(q1.position, p1.position)),
@@ -370,6 +386,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
   });
 
   steps.push({
+    id: 'normal-2',
     title: 'Нормаль второй плоскости',
     lines: [
       vectorLine(p2, q2, vSub(q2.position, p2.position)),
@@ -387,6 +404,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const lengthA = lengthDerivation('\\vec{n_1}', first.normal);
   const lengthB = lengthDerivation('\\vec{n_2}', second.normal);
   steps.push({
+    id: 'dot-and-lengths',
     title: 'Скалярное произведение и длины нормалей',
     lines: [
       `\\vec{n_1} \\cdot \\vec{n_2} = ${dotSubstitutionTex(first.normal, second.normal)} = ${radToTex(dot)}`,
@@ -405,6 +423,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const tip1 = vAdd(anchor, first.normal);
   const tip2 = vAdd(anchor, second.normal);
   steps.push({
+    id: 'cos-planes',
     title: 'Косинус угла между плоскостями',
     lines: [
       `\\cos\\varphi = \\dfrac{\\left|\\vec{n_1} \\cdot \\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right| \\cdot \\left|\\vec{n_2}\\right|} = \\dfrac{${absTex(
@@ -471,6 +490,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([m, n, first, second])];
 
   steps.push({
+    id: 'edge-and-face-points',
     title: 'Ребро и точки в гранях',
     lines: [
       vectorLine(m, n, edge),
@@ -507,6 +527,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const vTip = vAdd(anchor, v.vector);
 
   steps.push({
+    id: 'perpendiculars',
     title: 'Перпендикуляры к ребру',
     lines: perpendicularLines,
     note: exactFeet
@@ -528,6 +549,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
     lengthU.value.exact && lengthV.value.exact ? `${lengthU.value.tex}\\cdot${lengthV.value.tex}` : denominator.tex;
 
   steps.push({
+    id: 'cos-dihedral',
     title: 'Косинус двугранного угла',
     lines: [
       `\\vec{u} \\cdot \\vec{v} = ${dotSubstitutionTex(u.vector, v.vector)} = ${radToTex(dot)}`,
@@ -579,6 +601,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([m, p, q, r])];
 
   steps.push({
+    id: 'plane-normal',
     title: 'Нормаль плоскости',
     lines: [
       vectorLine(p, q, vSub(q.position, p.position)),
@@ -602,6 +625,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
   if (integers) {
     const [A, B, C, D] = integers;
     steps.push({
+      id: 'plane-equation',
       title: 'Уравнение плоскости',
       lines: [
         `${planeEquationTex(A, B, C, D)}`,
@@ -610,6 +634,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
       cues: [{ kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' }],
     });
     steps.push({
+      id: 'substitute-distance',
       title: 'Подстановка точки в формулу расстояния',
       lines: [
         `d = \\dfrac{\\left|A x_0 + B y_0 + C z_0 + D\\right|}{\\sqrt{A^2+B^2+C^2}}`,
@@ -623,6 +648,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
     });
   } else {
     steps.push({
+      id: 'distance-via-projection',
       title: 'Расстояние через проекцию на нормаль',
       lines: [
         `d = \\dfrac{\\left|${vectorTex(p, m)} \\cdot \\vec{n}\\right|}{\\left|\\vec{n}\\right|}`,
@@ -694,6 +720,7 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([m, a1, a2])];
 
   steps.push({
+    id: 'direction-and-offset',
     title: 'Направляющий вектор и вектор к точке',
     lines: [vectorLine(a1, a2, direction), vectorLine(a1, m, am)],
     note: 'Берём любую точку прямой (здесь A) и вектор от неё к данной точке.',
@@ -707,6 +734,7 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
   const lengthCross = lengthDerivation(`\\left|${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}\\right|`, cross);
   const lengthDirection = lengthDerivation(vectorTex(a1, a2), direction);
   steps.push({
+    id: 'cross-product',
     title: 'Векторное произведение',
     lines: [
       `${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)} = ${crossDeterminantTex(am, direction)} = ${vecToTex(cross)}`,
@@ -720,6 +748,7 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
   const exactDistance = divideRoots(lengthCross.value, lengthDirection.value);
 
   steps.push({
+    id: 'distance',
     title: 'Расстояние',
     lines: [
       `d = \\dfrac{\\left|${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}\\right|}{\\left|${vectorTex(
@@ -772,6 +801,7 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [coordsStep([a1, a2, c1, c2])];
 
   steps.push({
+    id: 'direction-vectors',
     title: 'Направляющие векторы прямых',
     lines: [vectorLine(a1, a2, a), vectorLine(c1, c2, b), vectorLine(a1, c1, ac)],
     cues: [
@@ -782,6 +812,7 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
 
   const lengthNormal = lengthDerivation(`\\left|\\vec{a} \\times \\vec{b}\\right|`, normal);
   steps.push({
+    id: 'common-perpendicular',
     title: 'Общий перпендикуляр',
     lines: [
       `\\vec{a} \\times \\vec{b} = ${crossDeterminantTex(a, b)} = ${vecToTex(normal)}`,
@@ -793,6 +824,7 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
 
   const distance = divideByRoot(radAbs(triple), lengthNormal.value);
   steps.push({
+    id: 'distance',
     title: 'Расстояние',
     lines: [
       `d = \\dfrac{\\left|\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right)\\right|}{\\left|\\vec{a} \\times \\vec{b}\\right|}`,
@@ -857,6 +889,7 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
 
   const steps: SolutionStep[] = [coordsStep([p, q, r])];
   steps.push({
+    id: 'plane-normal',
     title: 'Нормаль плоскости',
     lines: [
       vectorLine(p, q, vSub(q.position, p.position)),
@@ -874,6 +907,7 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
   if (integers) {
     const [A, B, C, D] = integers;
     steps.push({
+      id: 'free-term',
       title: 'Свободный член',
       lines: [
         `D = -\\vec{n} \\cdot \\overrightarrow{O${escapeName(p.name)}} = ${radToTex(dValue)}`,
@@ -883,6 +917,7 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
       cues: [],
     });
     steps.push({
+      id: 'check',
       title: 'Проверка',
       lines: [p, q, r].map(
         (point) => `${escapeName(point.name)}:\\ ${substituteEquation(A, B, C, D, point.position)} = 0`,
@@ -895,6 +930,7 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
     const n = normal.normal;
     answerTex = `${radToTex(n.x)}x + ${radToTex(n.y)}y + ${radToTex(n.z)}z + ${radToTex(dValue)} = 0`;
     steps.push({
+      id: 'plane-equation',
       title: 'Уравнение плоскости',
       lines: [answerTex],
       note: 'Коэффициенты иррациональны, поэтому уравнение оставляем с корнями.',
@@ -925,6 +961,7 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
 
   const steps: SolutionStep[] = [coordsStep([a, b, c])];
   steps.push({
+    id: 'side-vectors',
     title: 'Векторы сторон',
     lines: [vectorLine(a, b, ab), vectorLine(a, c, ac)],
     cues: [
@@ -942,6 +979,7 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
         steps: [
           ...steps,
           {
+            id: 'degenerate-cross-product',
             title: 'Векторное произведение',
             lines: [`${vectorTex(a, b)} \\times ${vectorTex(a, c)} = \\vec{0}`],
             note: 'Векторное произведение нулевое — точки лежат на одной прямой, треугольника нет.',
@@ -960,6 +998,7 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
   const area = rootValue(radMul(lengthCross.lengthSquared, radFromRat(rat(1n, 4n))));
 
   steps.push({
+    id: 'cross-product',
     title: 'Векторное произведение',
     lines: [
       `${vectorTex(a, b)} \\times ${vectorTex(a, c)} = ${crossDeterminantTex(ab, ac)} = ${vecToTex(cross)}`,
@@ -970,6 +1009,7 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
   });
 
   steps.push({
+    id: 'area',
     title: 'Площадь',
     lines: [
       `S = \\dfrac{1}{2}\\left|${vectorTex(a, b)} \\times ${vectorTex(a, c)}\\right| = \\dfrac{1}{2}\\cdot${
@@ -1004,6 +1044,7 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
 
   const steps: SolutionStep[] = [coordsStep([a, b, c, d])];
   steps.push({
+    id: 'edge-vectors',
     title: 'Векторы из одной вершины',
     lines: [vectorLine(a, b, ab), vectorLine(a, c, ac), vectorLine(a, d, ad)],
     cues: [
@@ -1021,6 +1062,7 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
   ];
 
   steps.push({
+    id: 'triple-product',
     title: 'Смешанное произведение',
     lines: [
       `\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right) = ${tripleDeterminantTex(
@@ -1037,6 +1079,7 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
 
   const volume = scaleExact(radAbs(triple), rat(1n, 6n));
   steps.push({
+    id: 'volume',
     title: 'Объём',
     lines: [
       `V = \\dfrac{1}{6}\\left|\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right)\\right| = \\dfrac{${absTex(
@@ -1082,6 +1125,7 @@ function solveSection(input: SolveInput): SolveOutcome {
     const dValue = radNeg(vDot(normal.normal, p.position));
     const integers = toSmallestIntegers([normal.normal.x, normal.normal.y, normal.normal.z, dValue]);
     steps.push({
+      id: 'cutting-plane',
       title: 'Секущая плоскость',
       lines: [
         ...normal.lines,
@@ -1094,6 +1138,7 @@ function solveSection(input: SolveInput): SolveOutcome {
 
   const labels = polygon.map((point, index) => nameForPoint(point, input.allPoints) ?? `P_{${index + 1}}`);
   steps.push({
+    id: 'section-polygon',
     title: 'Вершины сечения',
     lines: polygon.map((point, index) => `${labels[index]}${vecToTex(point)}`),
     note:
@@ -1107,6 +1152,7 @@ function solveSection(input: SolveInput): SolveOutcome {
 
   const areaLines = [`S = \\dfrac{1}{2}\\left|\\sum_{i} \\overrightarrow{P_1P_i} \\times \\overrightarrow{P_1P_{i+1}}\\right| = ${area.tex}`];
   steps.push({
+    id: 'section-area',
     title: 'Площадь сечения',
     lines: areaLines,
     note: 'Многоугольник разбивается на треугольники с общей вершиной; сумма их векторных произведений даёт удвоенную площадь.',

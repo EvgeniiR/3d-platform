@@ -35,6 +35,7 @@ import type { PointDef, Scene } from '../model/types';
 import { cssColor, PALETTE, segmentColor } from '../scene/palette';
 import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
+import { reconcileProgress } from '../solve/steps';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
 import {
@@ -554,9 +555,32 @@ export function App(): ReactNode {
   const cues = useMemo<readonly Cue[]>(() => {
     if (!solution) return [];
     if (state.revealed === 0) return [];
-    if (state.activeStep === null) return solution.cues;
-    return solution.steps[state.activeStep]?.cues ?? solution.cues;
-  }, [solution, state.activeStep, state.revealed]);
+    if (state.activeStepId === null) return solution.cues;
+    return solution.steps.find((step) => step.id === state.activeStepId)?.cues ?? solution.cues;
+  }, [solution, state.activeStepId, state.revealed]);
+
+  /**
+   * Решение пересчитали — переносим раскрытые шаги на новый список по их именам.
+   * Иначе включение единицы длины сворачивало бы всё, что учитель уже показал классу.
+   */
+  const shownStepIds = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const nextIds = solution?.steps.map((step) => step.id) ?? [];
+    const previousIds = shownStepIds.current;
+    shownStepIds.current = nextIds;
+    if (previousIds.length === 0 || nextIds.length === 0) return;
+
+    const next = reconcileProgress(previousIds, nextIds, {
+      revealed: state.revealed,
+      activeStepId: state.activeStepId,
+    });
+    dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId });
+    if (next.dropped) {
+      dispatch({ type: 'set-message', message: 'Решение пересчитано: часть шагов изменилась' });
+    }
+    // Реагируем на смену самого решения; прогресс читается на этот момент.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solution]);
 
   const statementReferenceResolved = useMemo(
     () =>

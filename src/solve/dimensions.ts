@@ -40,6 +40,7 @@ export function applyPositiveScale(
   scale: PositiveScale,
 ): Solution {
   const normalization: SolutionStep = {
+    id: 'scale-normalization',
     title: 'Нормировка масштаба',
     lines: [
       `${scale.symbol}>0,\\qquad X=\\dfrac{x}{${scale.symbol}},\\quad Y=\\dfrac{y}{${scale.symbol}},\\quad Z=\\dfrac{z}{${scale.symbol}}`,
@@ -68,6 +69,7 @@ export function applyPositiveScale(
   const answerTex = dimensionalEquationTex(solution.answerTex, power, scale);
   const name = RESULT_NAME[kind] ?? 'q';
   const restore: SolutionStep = {
+    id: 'scale-restore',
     title: 'Возвращаем масштаб',
     lines: [
       `${name}=${name}_0\\,${unitTex(power, scale)}`,

@@ -99,7 +99,7 @@ export interface AppState {
   /** Сколько шагов решения раскрыто. */
   revealed: number;
   /** Какой шаг подсвечен в сцене; null — итоговый кадр. */
-  activeStep: number | null;
+  activeStepId: string | null;
   hideAnswer: boolean;
   /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
   faceSnap: boolean;
@@ -169,10 +169,11 @@ export type Action =
   | { type: 'restart-slot'; key: string }
   | { type: 'clear-slots' }
   | { type: 'solve' }
-  | { type: 'reveal-next'; total: number }
-  | { type: 'reveal-all'; total: number }
+  | { type: 'reveal-next'; stepIds: readonly string[] }
+  | { type: 'reveal-all'; stepIds: readonly string[] }
   | { type: 'collapse-steps' }
-  | { type: 'set-active-step'; index: number | null }
+  | { type: 'set-active-step'; id: string | null }
+  | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null }
   | { type: 'toggle-hide-answer' }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-center-view'; view: CenterView }
@@ -255,7 +256,7 @@ export function createInitialState(): AppState {
     solved: false,
     solutionStale: false,
     revealed: 0,
-    activeStep: null,
+    activeStepId: null,
     hideAnswer: true,
     faceSnap: true,
     dragAxis: 'plane',
@@ -297,7 +298,7 @@ function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
   if (chosen.length === spec.count) {
     activeSlot = firstIncompleteSlot(state.taskKind, slots);
   }
-  return { ...state, slots, activeSlot, solved: false, revealed: 0, activeStep: null };
+  return { ...state, slots, activeSlot, solved: false, revealed: 0, activeStepId: null };
 }
 
 /**
@@ -473,7 +474,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     // Фигура изменилась — прежнее решение относилось к другой.
     solved: false,
     revealed: 0,
-    activeStep: null,
+    activeStepId: null,
     statement: state.statement,
     libraryTaskId: options.keepWork ? state.libraryTaskId : null,
     provenance: options.keepWork ? state.provenance : { source: 'new', templateId: state.templateId, libraryTaskId: null },
@@ -825,7 +826,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeSlot: firstSlotKey(action.kind),
         solved: false,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
       };
       return { ...next, statement: createSceneStatement(next, action.kind) };
     }
@@ -845,7 +846,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeSlot: action.key,
         solved: false,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
       };
     }
 
@@ -857,7 +858,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeSlot: action.key,
         solved: false,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
       };
     }
 
@@ -868,23 +869,35 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeSlot: firstSlotKey(state.taskKind),
         solved: false,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
       };
 
     case 'solve':
-      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStep: null, hideAnswer: true };
+      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null, hideAnswer: true };
 
     case 'reveal-next':
-      return { ...state, revealed: Math.min(action.total, state.revealed + 1), activeStep: Math.min(action.total - 1, state.revealed) };
+      // Раскрытый шаг сразу становится подсвеченным: класс смотрит именно на него.
+      return {
+        ...state,
+        revealed: Math.min(action.stepIds.length, state.revealed + 1),
+        activeStepId: action.stepIds[state.revealed] ?? null,
+      };
 
     case 'reveal-all':
-      return { ...state, revealed: action.total, activeStep: null };
+      return { ...state, revealed: action.stepIds.length, activeStepId: null };
 
     case 'collapse-steps':
-      return { ...state, revealed: 0, activeStep: null };
+      return { ...state, revealed: 0, activeStepId: null };
 
     case 'set-active-step':
-      return { ...state, activeStep: action.index };
+      return { ...state, activeStepId: action.id };
+
+    // Пересчёт решения переносит раскрытые шаги на новый список: это состояние показа,
+    // а не правка документа, поэтому ни истории, ни новой ревизии здесь нет.
+    case 'sync-step-progress':
+      return state.revealed === action.revealed && state.activeStepId === action.activeStepId
+        ? state
+        : { ...state, revealed: action.revealed, activeStepId: action.activeStepId };
 
     case 'toggle-hide-answer':
       return { ...state, hideAnswer: !state.hideAnswer };
@@ -912,15 +925,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-projection-heights':
       return { ...state, projectionHeights: action.value };
 
+    // Единица длины меняет запись ответа, а не задачу: решение пересчитывается на месте,
+    // а раскрытые шаги переносятся на новый список по их устойчивым id.
     case 'set-symbolic-scale':
-      return {
-        ...state,
-        symbolicScale: action.value,
-        solved: false,
-        solutionStale: false,
-        revealed: 0,
-        activeStep: null,
-      };
+      return action.value === state.symbolicScale ? state : { ...state, symbolicScale: action.value };
 
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);
@@ -947,7 +955,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: false,
         solutionStale: false,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
         mode: 'select',
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
@@ -972,7 +980,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: false,
         solutionStale: false,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
         statement: { mode: 'plain', text: '', edited: false },
         provenance: { source: 'import', templateId: scene.template?.id ?? null, libraryTaskId: null },
         libraryTaskId: null,
@@ -1158,7 +1166,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...next, history: { ...next.history, past: next.history.past.slice(0, -1) } };
     }
     return last
-      ? { ...next, revision: state.revision + 1, solved: false, revealed: 0, activeStep: null }
+      ? { ...next, revision: state.revision + 1, solved: false, revealed: 0, activeStepId: null }
       : next;
   }
 
@@ -1174,18 +1182,17 @@ export function reducer(state: AppState, action: Action): AppState {
   const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
   if (!documentChanged) return revised;
 
+  // Единица длины `a` сюда не входит: она меняет запись ответа, а не саму задачу,
+  // и решение пересчитывается синхронно, не устаревая.
   const invalidatesSolution =
-    next.scene !== state.scene ||
-    next.taskKind !== state.taskKind ||
-    next.slots !== state.slots ||
-    next.symbolicScale !== state.symbolicScale;
+    next.scene !== state.scene || next.taskKind !== state.taskKind || next.slots !== state.slots;
   const consistent = invalidatesSolution
     ? {
         ...revised,
         solved: false,
         solutionStale: state.solved || state.solutionStale,
         revealed: 0,
-        activeStep: null,
+        activeStepId: null,
       }
     : revised;
 
@@ -1213,6 +1220,11 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
       ? { past: rest, future: [...state.history.future, current] }
       : { past: [...state.history.past, current], future: rest };
 
+  // Решение относится к фигуре, задаче и данным. Если шаг отмены их не трогает — а так
+  // выглядит переключение единицы длины, — показывать решение дальше честно.
+  const sameQuestion =
+    entry.scene === state.scene && entry.taskKind === state.taskKind && entry.slots === state.slots;
+
   return {
     ...state,
     revision: state.revision + 1,
@@ -1228,11 +1240,10 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     dragging: false,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
-    // Решение относилось к прежней фигуре — показывать его дальше нечестно.
-    solved: false,
-    solutionStale: state.solved || state.solutionStale,
-    revealed: 0,
-    activeStep: null,
+    solved: sameQuestion ? state.solved : false,
+    solutionStale: sameQuestion ? state.solutionStale : state.solved || state.solutionStale,
+    revealed: sameQuestion ? state.revealed : 0,
+    activeStepId: sameQuestion ? state.activeStepId : null,
     message: null,
   };
 }
@@ -1285,7 +1296,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     solved: false,
     solutionStale: false,
     revealed: 0,
-    activeStep: null,
+    activeStepId: null,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     refitToken: state.refitToken + 1,

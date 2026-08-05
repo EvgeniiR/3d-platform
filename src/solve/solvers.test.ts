@@ -324,3 +324,46 @@ describe('проверка заполнения условия', () => {
     if (!result.ok) expect(result.error).toContain('не должны повторяться');
   });
 });
+
+describe('устойчивые имена шагов', () => {
+  /** По одному валидному примеру на каждый вид задачи. */
+  const samples: [Parameters<typeof solve>[0], Record<string, Pt[]>][] = [
+    ['angle-lines', { l1: [A, B], l2: [A, D] }],
+    ['angle-line-plane', { line: [A, C1], plane: [A, B, D] }],
+    ['angle-planes', { plane1: [A, B, C], plane2: [A, B, D1] }],
+    ['dihedral-edge', { edge: [A, B], p1: [D], p2: [A1] }],
+    ['distance-point-plane', { point: [C1], plane: [A, B, D] }],
+    ['distance-point-line', { point: [A], line: [B, D] }],
+    ['distance-skew-lines', { l1: [A, B], l2: [D, D1] }],
+    ['plane-equation', { plane: [A, B, D1] }],
+    ['triangle-area', { tri: [A, B, D] }],
+    ['tetrahedron-volume', { tetra: [A, B, D, A1] }],
+  ];
+
+  it('в одном решении имена шагов не повторяются', () => {
+    for (const [kind, slots] of samples) {
+      const result = solve(kind, { slots });
+      expect(result.ok, kind).toBe(true);
+      if (!result.ok) continue;
+      const ids = result.solution.steps.map((step) => step.id);
+      expect(new Set(ids).size, kind).toBe(ids.length);
+    }
+  });
+
+  it('единица длины добавляет шаги масштаба и не переименовывает остальные', () => {
+    for (const [kind, slots] of samples) {
+      const plain = solve(kind, { slots });
+      const scaled = solve(kind, { slots, scale: GLOBAL_SCALE });
+      expect(plain.ok && scaled.ok, kind).toBe(true);
+      if (!plain.ok || !scaled.ok) continue;
+
+      const before = plain.solution.steps.map((step) => step.id);
+      const after = scaled.solution.steps.map((step) => step.id);
+      const added = after.filter((id) => !before.includes(id));
+      const lost = before.filter((id) => !after.includes(id));
+
+      expect(lost, kind).toEqual([]);
+      expect(added.every((id) => id === 'scale-normalization' || id === 'scale-restore'), kind).toBe(true);
+    }
+  });
+});
