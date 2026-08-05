@@ -29,8 +29,10 @@ import { getTaskSpec, type TaskKind } from '../solve/types';
 import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import {
+  DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
   DOCUMENT_VERSION,
+  type CenterView,
   createDocumentId,
   statementTextNode,
   type DocumentProvenance,
@@ -49,8 +51,8 @@ import { createSceneStatement, statementReferences, statementText } from '../tas
  */
 export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
 
-/** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
-export type CenterView = 'figure' | 'net' | 'projection';
+// Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
+export type { CenterView } from './document';
 
 /** Снимок всей математической постановки: она отменяется как один согласованный документ. */
 export interface Snapshot {
@@ -175,6 +177,7 @@ export type Action =
   | { type: 'set-active-step'; id: string | null }
   | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null }
   | { type: 'toggle-hide-answer' }
+  | { type: 'set-answer-hidden'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-center-view'; view: CenterView }
   | { type: 'set-with-figure'; value: boolean }
@@ -257,16 +260,16 @@ export function createInitialState(): AppState {
     solutionStale: false,
     revealed: 0,
     activeStepId: null,
-    hideAnswer: true,
+    hideAnswer: DEFAULT_PRESENTATION.answerHidden,
     faceSnap: true,
     dragAxis: 'plane',
-    flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true },
-    centerView: 'figure',
-    withFigure: true,
-    netLengths: true,
-    projectionBase: null,
-    projectionLengths: true,
-    projectionHeights: true,
+    flags: DEFAULT_PRESENTATION.flags,
+    centerView: DEFAULT_PRESENTATION.centerView,
+    withFigure: DEFAULT_PRESENTATION.withFigure,
+    netLengths: DEFAULT_PRESENTATION.netLengths,
+    projectionBase: DEFAULT_PRESENTATION.projectionBase,
+    projectionLengths: DEFAULT_PRESENTATION.projectionLengths,
+    projectionHeights: DEFAULT_PRESENTATION.projectionHeights,
     symbolicScale: false,
     selectedSegmentId: null,
     refitToken: 0,
@@ -872,8 +875,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: null,
       };
 
+    // Видимость ответа готовится заранее и решением не переопределяется: учитель мог
+    // выбрать её до показа классу, и «Решить» не имеет права это решение отменить.
     case 'solve':
-      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null, hideAnswer: true };
+      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null };
 
     case 'reveal-next':
       // Раскрытый шаг сразу становится подсвеченным: класс смотрит именно на него.
@@ -901,6 +906,9 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'toggle-hide-answer':
       return { ...state, hideAnswer: !state.hideAnswer };
+
+    case 'set-answer-hidden':
+      return state.hideAnswer === action.value ? state : { ...state, hideAnswer: action.value };
 
     case 'set-flag':
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
@@ -1131,6 +1139,22 @@ function editKey(action: Action): string | null {
 }
 
 /**
+ * Правки подготовки показа: сохраняются вместе с документом, но отменой не считаются
+ * и решение не портят.
+ */
+const PRESENTATION_ACTIONS = new Set<Action['type']>([
+  'set-flag',
+  'set-center-view',
+  'set-with-figure',
+  'set-net-lengths',
+  'set-projection-base',
+  'set-projection-lengths',
+  'set-projection-heights',
+  'toggle-hide-answer',
+  'set-answer-hidden',
+]);
+
+/**
  * Состояние с историей. Снимок кладётся только когда сцена действительно изменилась,
  * поэтому выбор точек, смена режима и подобное историю не засоряют.
  */
@@ -1172,6 +1196,14 @@ export function reducer(state: AppState, action: Action): AppState {
 
   const next = baseReducer(state, action);
   if (RESET_HISTORY.has(action.type)) return { ...next, history: EMPTY_HISTORY, lastEdit: null };
+
+  // Подготовка показа сохраняется вместе с задачей, поэтому меняет ревизию — иначе
+  // автосохранение её не заметит. Но переключить «сетку» — не то же самое, что решить
+  // задачу иначе: шага отмены такое не заслуживает и решение не портит.
+  if (PRESENTATION_ACTIONS.has(action.type)) {
+    return next === state ? state : { ...next, revision: state.revision + 1 };
+  }
+
   const documentChanged =
     next.scene !== state.scene ||
     next.taskKind !== state.taskKind ||
@@ -1269,6 +1301,17 @@ export function toDocumentState(state: AppState): DocumentState {
     symbolicScale: state.symbolicScale,
     provenance: state.provenance,
     figureEdited: state.figureEdited,
+    // Имя поля в состоянии историческое: `hideAnswer` — это и есть `answerHidden` документа.
+    presentation: {
+      centerView: state.centerView,
+      withFigure: state.withFigure,
+      projectionBase: state.projectionBase,
+      flags: state.flags,
+      netLengths: state.netLengths,
+      projectionLengths: state.projectionLengths,
+      projectionHeights: state.projectionHeights,
+      answerHidden: state.hideAnswer,
+    },
   };
 }
 
@@ -1303,6 +1346,34 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     figureEdited: document.figureEdited,
     selectedSegmentId: null,
     message: null,
+    // Подготовленный показ: какой чертёж открыт, что на нём включено и скрыт ли ответ.
+    // Раскрытие решения сюда не входит — это состояние идущего урока, а не его подготовки.
+    ...presentationOf(document),
+  };
+}
+
+/** Часть состояния, восстанавливаемая из слоя подготовки показа. */
+function presentationOf(document: DocumentState): Pick<
+  AppState,
+  | 'centerView'
+  | 'withFigure'
+  | 'projectionBase'
+  | 'flags'
+  | 'netLengths'
+  | 'projectionLengths'
+  | 'projectionHeights'
+  | 'hideAnswer'
+> {
+  const presentation = document.presentation ?? DEFAULT_PRESENTATION;
+  return {
+    centerView: presentation.centerView,
+    withFigure: presentation.withFigure,
+    projectionBase: presentation.projectionBase,
+    flags: presentation.flags,
+    netLengths: presentation.netLengths,
+    projectionLengths: presentation.projectionLengths,
+    projectionHeights: presentation.projectionHeights,
+    hideAnswer: presentation.answerHidden,
   };
 }
 

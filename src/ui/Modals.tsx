@@ -5,6 +5,7 @@ import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/librar
 import { TASK_GROUPS, getTaskSpec } from '../solve/types';
 import { Button } from './atoms';
 import type { DocumentEnvelope, DocumentState } from '../app/document';
+import { downloadJson } from '../app/persist';
 import type { SceneOverwriteToken } from '../app/repository';
 
 function Modal({
@@ -395,10 +396,21 @@ export function ScenesModal({
       <div className="scene-card__body">
         <strong>{item.title}</strong>
         <span>{dateLabel(item.updatedAt)}</span>
+        {/* Запись прежнего формата не открывается, но остаётся видимой: это работа
+            пользователя, и потерять её молча нельзя. */}
+        {item.incompatible ? (
+          <span className="scene-card__note">Прежний формат — можно только выгрузить файлом</span>
+        ) : null}
       </div>
       <div className="scene-card__actions">
-        <Button onClick={() => onOpen(item.payload)}>{recoveryItem ? 'Вернуть предыдущую работу' : 'Открыть'}</Button>
-        <Button onClick={() => onCopy(item.payload)}>Сохранить копию</Button>
+        <Button disabled={item.incompatible} onClick={() => onOpen(item.payload)}>
+          {recoveryItem ? 'Вернуть предыдущую работу' : 'Открыть'}
+        </Button>
+        {item.incompatible ? (
+          <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button>
+        ) : (
+          <Button onClick={() => onCopy(item.payload)}>Сохранить копию</Button>
+        )}
         {recoveryItem ? null : (
           <Button variant="danger" onClick={() => onDelete(item)}>Удалить</Button>
         )}
@@ -592,8 +604,12 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
         <li>
           <b>Разбирайте решение по шагам.</b> После расчёта ответ, шаги и подсказки на чертеже остаются скрыты.
           «Показать первый шаг» открывает выкладки по одной; щелчок по шагу подсвечивает в сцене именно то, о чём
-          идёт речь — векторы, нормаль, дугу угла, перпендикуляр, сечение. Ответ открывается независимо. Если
-          изменить фигуру или данные, прежнее решение исчезнет и площадка предложит решить задачу заново.
+          идёт речь — векторы, нормаль, дугу угла, перпендикуляр, сечение. Ответ открывается независимо, а
+          переключатель «скрыть ответ» рядом с кнопкой «Решить» позволяет решить это заранее: расчёт приготовленную
+          видимость не отменяет. Выбранный чертёж, выключатели сцены и скрытый ответ сохраняются вместе с задачей,
+          поэтому подготовленный урок открывается на другом компьютере таким же. Если изменить фигуру или данные,
+          прежнее решение исчезнет и площадка предложит решить задачу заново; переключение единицы длины <i>a</i> —
+          не изменение задачи, решение просто пересчитывается на месте.
         </li>
         <li>
           <b>Сохраняйте и делитесь.</b> Текущая работа автоматически записывается как локальный черновик и

@@ -9,6 +9,7 @@ import {
   isLossless,
   rebuildLoss,
   reducer,
+  applyDocumentState,
   toDocumentState,
   type Action,
   type AppState,
@@ -1061,5 +1062,70 @@ describe('вид центральной колонки', () => {
     const start = createInitialState();
     expect(start.netLengths).toBe(true);
     expect(reducer(start, { type: 'set-net-lengths', value: false }).netLengths).toBe(false);
+  });
+});
+
+describe('подготовка показа', () => {
+  it('сохраняется вместе с задачей и восстанавливается целиком', () => {
+    const start = createInitialState();
+    const prepared = run(
+      start,
+      { type: 'set-center-view', view: 'projection' },
+      { type: 'set-with-figure', value: false },
+      { type: 'set-projection-base', base: { kind: 'vertex', id: start.scene.points[0].id } },
+      { type: 'set-flag', key: 'grid', value: false },
+      { type: 'set-flag', key: 'coords', value: true },
+      { type: 'set-net-lengths', value: false },
+      { type: 'set-projection-heights', value: false },
+      { type: 'set-answer-hidden', value: true },
+    );
+
+    const document = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(prepared))));
+    expect(document).not.toBeNull();
+    const restored = applyDocumentState(createInitialState(), document!);
+
+    expect(restored.centerView).toBe('projection');
+    expect(restored.withFigure).toBe(false);
+    expect(restored.projectionBase).toEqual({ kind: 'vertex', id: start.scene.points[0].id });
+    expect(restored.flags).toEqual(prepared.flags);
+    expect(restored.netLengths).toBe(false);
+    expect(restored.projectionHeights).toBe(false);
+    expect(restored.hideAnswer).toBe(true);
+  });
+
+  it('меняет ревизию, но не историю отмены и не решение', () => {
+    const initial = createInitialState();
+    const [a, b, c] = initial.scene.points;
+    const solved = run(
+      initial,
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: b.id },
+      { type: 'pick-point', id: c.id },
+      { type: 'solve' },
+    );
+
+    const flagged = reducer(solved, { type: 'set-flag', key: 'grid', value: false });
+    expect(flagged.flags.grid).toBe(false);
+    // Автосохранение обязано это заметить…
+    expect(flagged.revision).toBe(solved.revision + 1);
+    // …а отмена — нет: переключить сетку не значит решить задачу иначе.
+    expect(flagged.history).toBe(solved.history);
+    expect(flagged.solved).toBe(true);
+    expect(flagged.solutionStale).toBe(false);
+  });
+
+  it('«Решить» не переопределяет приготовленную видимость ответа', () => {
+    const initial = createInitialState();
+    const [a, b, c] = initial.scene.points;
+    const open = run(
+      initial,
+      { type: 'set-answer-hidden', value: false },
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: b.id },
+      { type: 'pick-point', id: c.id },
+      { type: 'solve' },
+    );
+    expect(open.solved).toBe(true);
+    expect(open.hideAnswer).toBe(false);
   });
 });

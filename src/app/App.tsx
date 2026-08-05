@@ -144,6 +144,7 @@ export function App(): ReactNode {
   // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
   // не должно успеть затереть намерение открыть входящую ссылку.
   const incomingShare = useRef<DocumentState | null>(decodeDocumentFromHash(location.hash));
+  const [incompatibleDraft, setIncompatibleDraft] = useState(false);
   const [incompatibleShare, setIncompatibleShare] = useState(
     location.hash.includes('#s=') && incomingShare.current === null,
   );
@@ -162,7 +163,11 @@ export function App(): ReactNode {
       try {
         const draft = await repository.getDraft();
         if (!active) return;
-        if (draft) {
+        if (draft?.incompatible) {
+          // Черновик прежнего формата не применяем и не стираем: он остаётся в хранилище
+          // и доступен для выгрузки, а работа начинается с чистого документа.
+          setIncompatibleDraft(true);
+        } else if (draft) {
           const named = await repository.getScene(draft.documentId);
           if (!active) return;
           dispatch({ type: 'apply-document', document: draft.payload });
@@ -1017,7 +1022,13 @@ export function App(): ReactNode {
       </header>
 
       {state.message ? <div className="toast">{state.message}</div> : null}
-      {incompatibleShare ? <div className="storage-warning">Ссылка несовместима с форматом документа v3.</div> : null}
+      {incompatibleShare ? <div className="storage-warning">Ссылка несовместима с форматом документа v4.</div> : null}
+      {incompatibleDraft ? (
+        <div className="storage-warning">
+          Локальный черновик записан в прежнем формате и не открыт. Он сохранён — выгрузить его можно
+          в разделе «Сцены».
+        </div>
+      ) : null}
       {quotaWarning ? <div className="storage-warning">Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.</div> : null}
 
       <main className={`workspace${leftOpen ? '' : ' workspace--left-closed'}${rightOpen ? '' : ' workspace--right-closed'}`}>
