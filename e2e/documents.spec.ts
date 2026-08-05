@@ -134,3 +134,59 @@ test('отказ IndexedDB виден постоянно и предлагает
   await expect(page.getByRole('status')).toContainText('Автосохранение недоступно');
   await expect(page.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
 });
+
+test('подготовленный показ переживает ссылку', async ({ page }) => {
+  // Готовим урок: выносной чертёж без фигуры рядом, часть выключателей переключена,
+  // ответ приготовлен скрытым ещё до «Решить».
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  // Выключатели сцены живут в панели фигуры, поэтому переключаем их, пока она на экране.
+  await page.locator('label.switch').filter({ hasText: 'координаты' }).click();
+  await page.locator('label.switch').filter({ hasText: 'сетка' }).click();
+  await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
+  await expect(page.locator('label.switch').filter({ hasText: 'скрыть ответ' }).locator('input')).toBeChecked();
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Сцены' }).click();
+  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+
+  // Чистый контекст: другой компьютер перед уроком.
+  await page.evaluate(() => indexedDB.deleteDatabase('stereometry-documents'));
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Открыть сцену' }).click();
+
+  // Ждать канвас нельзя: фигура рядом выключена — ровно то, что и проверяем.
+  await expect(page.getByTestId('projection')).toBeVisible();
+  await expect(page.locator('.coords tbody tr')).toHaveCount(8);
+  await expect(page.locator('.viewport canvas')).toHaveCount(0);
+
+  // Вернём фигуру рядом — выключатели сцены должны быть в том же положении.
+  await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
+  await expect(page.locator('label.switch').filter({ hasText: 'координаты' }).locator('input')).toBeChecked();
+  await expect(page.locator('label.switch').filter({ hasText: 'сетка' }).locator('input')).not.toBeChecked();
+
+  // Ответ был приготовлен скрытым — и после решения он ни разу не показан.
+  const first = page.getByLabel('Добавить точку: Первая прямая');
+  await first.selectOption({ label: 'A' });
+  await first.selectOption({ label: 'B' });
+  const second = page.getByLabel('Добавить точку: Вторая прямая');
+  await second.selectOption({ label: 'A' });
+  await second.selectOption({ label: 'C' });
+  await page.getByRole('button', { name: 'Решить' }).click();
+  await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+});
+
+test('ответ можно приготовить открытым, и «Решить» это не отменяет', async ({ page }) => {
+  await page.locator('label.switch').filter({ hasText: 'скрыть ответ' }).click();
+  const first = page.getByLabel('Добавить точку: Первая прямая');
+  await first.selectOption({ label: 'A' });
+  await first.selectOption({ label: 'B' });
+  const second = page.getByLabel('Добавить точку: Вторая прямая');
+  await second.selectOption({ label: 'A' });
+  await second.selectOption({ label: 'C' });
+  await page.getByRole('button', { name: 'Решить' }).click();
+
+  await expect(page.locator('.answer__value')).toBeVisible();
+});

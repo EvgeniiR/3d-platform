@@ -18,6 +18,9 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import { choosePoint, type ScreenCandidate } from './screenPick';
+// Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
+export type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
+import type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
 import {
   foldTransforms,
   placeAt,
@@ -113,7 +116,6 @@ export interface ViewportCallbacks {
   previewSegment(pointIds: string[], at: [number, number, number]): FacePreview | null;
 }
 
-export type PickKind = 'point' | 'segment' | 'face';
 
 /** Что рисуется при складывании: точки и отрезки поверхности в координатах развёртки. */
 export interface FoldSurface {
@@ -148,21 +150,6 @@ interface FoldBuffers {
   drawn: THREE.LineSegments;
 }
 
-export interface ViewportFlags {
-  labels: boolean;
-  axes: boolean;
-  grid: boolean;
-  faces: boolean;
-  /** Показывать ли координаты прямо в подписи точки. */
-  coords: boolean;
-  /** Рисовать ли закрытые телом линии штриховыми, как на чертеже. */
-  dashed: boolean;
-}
-
-export type StandardView = 'iso' | 'top' | 'front' | 'side';
-
-/** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
-export type DragAxis = 'plane' | 'vertical';
 
 /** Почему перенос замер: луч скользит по поверхности сноса или кадр вышел разрывным. */
 export type DragFreezeReason = 'grazing' | 'discontinuous';

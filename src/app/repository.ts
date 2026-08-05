@@ -1,4 +1,17 @@
 import { envelopeDocument, type DocumentEnvelope, type DocumentState } from './document';
+import { validateDocumentState } from './persist';
+
+/**
+ * Проверка на границе чтения.
+ *
+ * Хранилище живёт дольше формата: запись, сделанная прежней версией, лежит в нём как
+ * есть. Молча применить её нельзя — получится задача, которой пользователь не сохранял.
+ * Удалить тоже нельзя: это его работа. Поэтому запись возвращается с пометкой.
+ */
+function checkFormat(envelope: DocumentEnvelope | null): DocumentEnvelope | null {
+  if (!envelope) return null;
+  return validateDocumentState(envelope.payload) ? envelope : { ...envelope, incompatible: true };
+}
 
 export interface ScenePage {
   items: DocumentEnvelope[];
@@ -164,7 +177,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const db = await this.open();
     const tx = db.transaction('draft', 'readonly');
     const stored = await request(tx.objectStore('draft').get(DRAFT_KEY) as IDBRequest<StoredDraft | undefined>);
-    return stored?.value ?? null;
+    return checkFormat(stored?.value ?? null);
   }
 
   async saveDraft(document: DocumentState): Promise<DocumentEnvelope> {
@@ -205,7 +218,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readonly');
     const scene = await request(tx.objectStore('scenes').get(documentId) as IDBRequest<StoredScene | undefined>);
-    return scene ? fromStoredScene(scene) : null;
+    return checkFormat(scene ? fromStoredScene(scene) : null);
   }
 
   async findSceneByTitle(title: string): Promise<DocumentEnvelope | null> {
@@ -271,7 +284,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readonly');
     const stored = await request(tx.objectStore('scenes').getAll() as IDBRequest<StoredScene[]>);
-    const all = stored.map(fromStoredScene);
+    const all = stored.map((scene) => checkFormat(fromStoredScene(scene))!);
     all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const start = cursor ? Math.max(0, all.findIndex((item) => item.documentId === cursor) + 1) : 0;
     const items = all.slice(start, start + Math.max(1, Math.min(limit, 50)));
@@ -282,7 +295,10 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const db = await this.open();
     const tx = db.transaction('recovery', 'readonly');
     const all = await request(tx.objectStore('recovery').getAll() as IDBRequest<StoredRecovery[]>);
-    return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, Math.min(5, limit));
+    return all
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, Math.min(5, limit))
+      .map((item) => checkFormat(item)!);
   }
 
   async storageUsage(): Promise<StorageUsage | null> {
@@ -311,7 +327,7 @@ export class MemorySceneRepository implements SceneRepository {
     if (this.options.failWrites) throw new DOMException('Quota exceeded', 'QuotaExceededError');
   }
 
-  async getDraft(): Promise<DocumentEnvelope | null> { return this.draft; }
+  async getDraft(): Promise<DocumentEnvelope | null> { return checkFormat(this.draft); }
   async saveDraft(document: DocumentState): Promise<DocumentEnvelope> {
     this.writable();
     this.draft = envelopeDocument(document, this.draft ?? undefined);
@@ -323,7 +339,7 @@ export class MemorySceneRepository implements SceneRepository {
     this.draft = envelopeDocument(document);
     return this.draft;
   }
-  async getScene(documentId: string): Promise<DocumentEnvelope | null> { return this.scenes.get(documentId) ?? null; }
+  async getScene(documentId: string): Promise<DocumentEnvelope | null> { return checkFormat(this.scenes.get(documentId) ?? null); }
   async findSceneByTitle(title: string): Promise<DocumentEnvelope | null> {
     const key = sceneTitleKey(title);
     return [...this.scenes.values()].find((item) => sceneTitleKey(item.title) === key) ?? null;
@@ -364,12 +380,16 @@ export class MemorySceneRepository implements SceneRepository {
   }
   async deleteScene(documentId: string): Promise<void> { this.writable(); this.scenes.delete(documentId); }
   async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
-    const all = [...this.scenes.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const all = [...this.scenes.values()]
+      .map((scene) => checkFormat(scene)!)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const start = cursor ? Math.max(0, all.findIndex((item) => item.documentId === cursor) + 1) : 0;
     const items = all.slice(start, start + Math.min(50, limit));
     return { items, cursor: start + items.length < all.length ? items.at(-1)?.documentId ?? null : null };
   }
-  async listRecovery(limit = 5): Promise<DocumentEnvelope[]> { return this.recovery.slice(0, Math.min(5, limit)); }
+  async listRecovery(limit = 5): Promise<DocumentEnvelope[]> {
+    return this.recovery.slice(0, Math.min(5, limit)).map((item) => checkFormat(item)!);
+  }
   async storageUsage(): Promise<StorageUsage | null> {
     const quota = this.options.quota ?? 0;
     if (quota <= 0) return null;

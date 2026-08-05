@@ -1,15 +1,20 @@
 /** Проверка нового document format, импорт/экспорт и immutable share-ссылки. */
 
+import type { ProjectionBase } from '../geometry/project';
 import { TASK_SPECS, type TaskKind } from '../solve/types';
 import type { PointDef, Scene, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
+import type { ViewportFlags } from '../scene/view';
 import {
+  DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
   DOCUMENT_VERSION,
   copyDocument,
   envelopeDocument,
+  type CenterView,
   type DocumentEnvelope,
   type DocumentState,
+  type PresentationState,
   type StatementNode,
   type StatementReference,
 } from './document';
@@ -46,7 +51,7 @@ export async function readDocumentFile(file: File): Promise<ImportedFile> {
   if (document) return { kind: 'document', document: copyDocument(document, 'import') };
   const archive = validateArchive(raw);
   if (archive) return { kind: 'archive', archive };
-  throw new Error('Несовместимый файл: нужен документ v3 или архив сцен v1');
+  throw new Error('Несовместимый файл: нужен документ v4 или архив сцен v1');
 }
 
 // ─────────────────────────────── ссылка ───────────────────────────────
@@ -268,7 +273,55 @@ export function validateDocumentState(value: unknown): DocumentState | null {
       libraryTaskId: typeof value.provenance.libraryTaskId === 'string' ? value.provenance.libraryTaskId : null,
     },
     figureEdited: value.figureEdited === true,
+    presentation: validatePresentation(value.presentation),
   };
+}
+
+/**
+ * Подготовка показа проверяется по полям и каждое портится по отдельности.
+ *
+ * Здесь это уместнее, чем отказ от всего документа: испорченный переключатель «сетка»
+ * не повод потерять задачу, а отсутствие всего блока — обычное дело для файла,
+ * написанного руками.
+ */
+function validatePresentation(value: unknown): PresentationState {
+  if (!isRecord(value)) return DEFAULT_PRESENTATION;
+  const views = new Set<CenterView>(['figure', 'net', 'projection']);
+  const raw = isRecord(value.flags) ? value.flags : {};
+  const flag = (key: keyof ViewportFlags): boolean =>
+    typeof raw[key] === 'boolean' ? (raw[key] as boolean) : DEFAULT_PRESENTATION.flags[key];
+  const boolean = (key: keyof PresentationState, fallback: boolean): boolean =>
+    typeof value[key] === 'boolean' ? (value[key] as boolean) : fallback;
+
+  return {
+    centerView: views.has(value.centerView as CenterView)
+      ? (value.centerView as CenterView)
+      : DEFAULT_PRESENTATION.centerView,
+    withFigure: boolean('withFigure', DEFAULT_PRESENTATION.withFigure),
+    projectionBase: validateProjectionBase(value.projectionBase),
+    flags: {
+      labels: flag('labels'),
+      axes: flag('axes'),
+      grid: flag('grid'),
+      faces: flag('faces'),
+      coords: flag('coords'),
+      dashed: flag('dashed'),
+    },
+    netLengths: boolean('netLengths', DEFAULT_PRESENTATION.netLengths),
+    projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
+    projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
+    answerHidden: boolean('answerHidden', DEFAULT_PRESENTATION.answerHidden),
+  };
+}
+
+function validateProjectionBase(value: unknown): ProjectionBase | null {
+  if (!isRecord(value)) return null;
+  if (value.kind === 'vertex') return isString(value.id) && value.id !== '' ? { kind: 'vertex', id: value.id } : null;
+  if (value.kind === 'face') {
+    const ids = Array.isArray(value.ids) ? value.ids.filter(isString) : [];
+    return ids.length >= 3 && new Set(ids).size === ids.length ? { kind: 'face', ids } : null;
+  }
+  return null;
 }
 
 function validateStatementReference(value: unknown): StatementReference | null {

@@ -1,8 +1,13 @@
+import type { ProjectionBase } from '../geometry/project';
 import type { Scene } from '../model/types';
+import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 3 as const;
+export const DOCUMENT_VERSION = 4 as const;
+
+/** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
+export type CenterView = 'figure' | 'net' | 'projection';
 
 export type DocumentSource = 'new' | 'library' | 'import' | 'share' | 'user' | 'recovery';
 
@@ -55,7 +60,45 @@ export interface DocumentProvenance {
   libraryTaskId: string | null;
 }
 
-/** Сохраняется только предметное состояние; hover, выбор, камера и раскрытие решения сюда не входят. */
+/**
+ * Как учитель подготовил показ.
+ *
+ * Сохраняется вместе с задачей, но задачей не является: отмена сюда не заходит,
+ * решение от этого не устаревает. Граница проведена по намерению «продолжить урок»:
+ * выбранный чертёж и приготовленный скрытый ответ переживают ссылку и файл, а наведение,
+ * открытые окна и текущий жест — нет.
+ */
+export interface PresentationState {
+  centerView: CenterView;
+  /** Стоит ли объёмная фигура рядом с плоским чертежом. */
+  withFigure: boolean;
+  /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
+  projectionBase: ProjectionBase | null;
+  flags: ViewportFlags;
+  /** Подписи длин на плоских чертежах. */
+  netLengths: boolean;
+  projectionLengths: boolean;
+  projectionHeights: boolean;
+  /** Скрывать ли ответ. Готовится до «Решить» и переживает сохранение. */
+  answerHidden: boolean;
+}
+
+export const DEFAULT_PRESENTATION: PresentationState = {
+  centerView: 'figure',
+  withFigure: true,
+  projectionBase: null,
+  flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true },
+  netLengths: true,
+  projectionLengths: true,
+  projectionHeights: true,
+  answerHidden: true,
+};
+
+/**
+ * Документ состоит из двух слоёв: математическая постановка и подготовка показа.
+ * Камера, режим работы, раскрытие решения, наведение и открытые окна сюда не входят —
+ * это состояние идущей работы, а не сохранённого урока.
+ */
 export interface DocumentState {
   format: typeof DOCUMENT_FORMAT;
   version: typeof DOCUMENT_VERSION;
@@ -68,6 +111,7 @@ export interface DocumentState {
   symbolicScale: boolean;
   provenance: DocumentProvenance;
   figureEdited: boolean;
+  presentation: PresentationState;
 }
 
 /** Одинаковая оболочка для IndexedDB и будущего HTTP/ETag-адаптера. */
@@ -81,6 +125,12 @@ export interface DocumentEnvelope {
   source: DocumentSource;
   title: string;
   payload: DocumentState;
+  /**
+   * Содержимое записано в формате, который эта версия открыть не может. Проставляется
+   * при чтении и не хранится: такую запись нельзя открыть, но и терять её нельзя —
+   * она остаётся видимой и доступной для экспорта.
+   */
+  incompatible?: true;
 }
 
 export function createDocumentId(): string {

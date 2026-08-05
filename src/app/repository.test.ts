@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copyDocument } from './document';
+import { copyDocument, type DocumentState } from './document';
 import {
   cleanSceneTitle,
   MemorySceneRepository,
@@ -103,5 +103,37 @@ describe('SceneRepository lifecycle', () => {
       documentId: first.documentId,
       revision: first.revision + 1,
     })).rejects.toBeInstanceOf(SceneTitleConflictError);
+  });
+});
+
+describe('запись прежнего формата', () => {
+  /** Документ, записанный версией, которую эта сборка открыть не может. */
+  function outdated(): DocumentState {
+    return { ...toDocumentState(createInitialState()), version: 3 } as unknown as DocumentState;
+  }
+
+  it('черновик помечается и не выдаётся как рабочий', async () => {
+    const repository = new MemorySceneRepository();
+    await repository.saveDraft(outdated());
+    const draft = await repository.getDraft();
+
+    expect(draft?.incompatible).toBe(true);
+  });
+
+  it('сцена остаётся в списке с пометкой, а не пропадает', async () => {
+    const repository = new MemorySceneRepository();
+    const stale = outdated();
+    await repository.saveScene(stale, null);
+    const current = copyDocument({
+      ...toDocumentState(createInitialState()),
+      scene: { ...toDocumentState(createInitialState()).scene, title: 'Свежая сцена' },
+    });
+    await repository.saveScene(current, null);
+
+    const { items } = await repository.listScenes();
+    expect(items).toHaveLength(2);
+    expect(items.find((item) => item.documentId === stale.documentId)?.incompatible).toBe(true);
+    expect(items.find((item) => item.documentId === current.documentId)?.incompatible).toBeUndefined();
+    expect((await repository.getScene(stale.documentId))?.incompatible).toBe(true);
   });
 });

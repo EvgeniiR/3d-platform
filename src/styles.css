@@ -2047,16 +2047,9 @@ kbd {
   font-style: italic;
 }
 
-.answer__toggle {
-  min-height: 40px;
+/* Раскрытие ответа — обычная кнопка, прижатая к правому краю строки. */
+.answer .btn {
   margin-left: auto;
-  border: none;
-  background: none;
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 12px;
-  text-decoration: underline;
-  padding: 0;
 }
 
 .steps-controls {
@@ -2178,10 +2171,6 @@ kbd {
   .task-panel .text-input,
   .task-panel .slot__select,
   .task-panel .step,
-  .task-panel .answer__toggle {
-    min-height: 48px;
-  }
-
   .task-panel .chip,
   .task-panel .statement-token__value,
   .task-panel .statement-token__remove,
