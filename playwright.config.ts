@@ -28,7 +28,10 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        viewport: { width: 1400, height: 900 },
+        // Рабочее место учителя за ПК: центру хватает ширины на фигуру и плоский
+        // чертёж рядом. Поведение на узких экранах проверяет e2e/layout.spec.ts,
+        // который сам задаёт нужный размер окна.
+        viewport: { width: 1680, height: 1000 },
         // В песочнице Chromium уже лежит рядом; в CI подхватится штатный.
         launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
       },

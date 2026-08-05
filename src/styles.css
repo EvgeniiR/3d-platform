@@ -196,24 +196,33 @@ kbd {
   box-shadow: var(--shadow);
 }
 
+/* Ширины колонок — переменные, а не отдельные раскладки на каждое сочетание:
+   иначе правило для узкого ноутбука перебивало свёрнутую колонку, и она всё равно
+   занимала полную ширину. */
 .workspace {
+  --col-left: 348px;
+  --col-right: 430px;
   min-height: 0;
   display: grid;
-  grid-template-columns: 348px minmax(0, 1fr) 430px;
+  grid-template-columns: var(--col-left) minmax(0, 1fr) var(--col-right);
   gap: 12px;
   padding: 12px;
 }
 
 .workspace--left-closed {
-  grid-template-columns: 34px minmax(0, 1fr) 430px;
+  --col-left: var(--target);
 }
 
 .workspace--right-closed {
-  grid-template-columns: 348px minmax(0, 1fr) 34px;
+  --col-right: var(--target);
 }
 
-.workspace--left-closed.workspace--right-closed {
-  grid-template-columns: 34px minmax(0, 1fr) 34px;
+/* Свёрнутая колонка уступает место вертикальной заглушке — той же ширины. */
+.workspace--left-closed > .column--left,
+.workspace--right-closed > .column--right,
+.workspace--panel-left > .column-stub--left,
+.workspace--panel-right > .column-stub--right {
+  display: none;
 }
 
 .column {
@@ -264,8 +273,11 @@ kbd {
   overscroll-behavior: contain;
 }
 
+/* Центр — контейнер запроса: его ширина решает, помещаются ли два чертежа рядом. */
 .column--center {
   padding: 0;
+  container-type: inline-size;
+  container-name: center;
 }
 
 .column-stub {
@@ -1389,14 +1401,24 @@ kbd {
 /* ─────────────────────────────── сцена ─────────────────────────────── */
 
 /* Центральная колонка: общая панель работы сверху, под ней один или два чертежа. */
+/* Высота панели фиксирована: раньше она росла и убывала вместе с появлением
+   переключателей, и чертёж заметно прыгал при каждой смене режима. */
 .center-toolbar {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: calc(var(--target) + 16px);
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-soft);
   flex-wrap: wrap;
+}
+
+/* Место под переключатель, неуместный в текущем режиме: он невидим и не получает
+   ни фокуса, ни нажатия, но строку не сокращает. */
+.toolbar-slot--hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .center-toolbar__history {
@@ -1428,9 +1450,11 @@ kbd {
   min-height: 0;
 }
 
+/* Своя прокрутка у каждой панели: соседняя не должна уезжать вместе с этой. */
 .center-views > * {
   flex: 1;
   min-width: 0;
+  min-height: 0;
 }
 
 .center-views--both > .net-panel,
@@ -1438,8 +1462,15 @@ kbd {
   border-left: 1px solid var(--border);
 }
 
-/* Вдвоём по горизонтали тесно — на узком экране раскладываем сверху вниз. */
-@media (max-width: 1180px) {
+/*
+ * Делить центр пополам имеет смысл, только пока каждой половине хватает ширины.
+ * Порог считается по самому центру, а не по окну: свёрнутая боковая колонка меняет
+ * его ширину, а окно при этом остаётся прежним — именно поэтому две панели по 255 px
+ * получались на вполне широком экране.
+ *
+ * 390 px на панель — измеренный минимум содержимого сцены плюс угловая плашка координат.
+ */
+@container center (max-width: 779px) {
   .center-views--both {
     flex-direction: column;
   }
@@ -1448,6 +1479,39 @@ kbd {
   .center-views--both > .proj-panel {
     border-left: none;
     border-top: 1px solid var(--border);
+  }
+}
+
+/* Ещё уже — и стопка не работает: каждой панели достаётся меньше трети высоты.
+   Тогда место остаётся за тем чертежом, который выбран лентой, а объёмная фигура
+   уступает. Сохранённая настройка при этом не меняется: на широком экране фигура
+   вернётся сама. */
+@container center (max-width: 359px) {
+  .center-views--both > .scene-panel {
+    display: none;
+  }
+
+  .center-views--both > .center-views__note {
+    display: block;
+  }
+}
+
+.center-views__note {
+  display: none;
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+/* Браузер без container queries получает прежнее поведение по ширине окна. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 1180px) {
+    .center-views--both {
+      flex-direction: column;
+    }
   }
 }
 
@@ -2458,42 +2522,101 @@ kbd {
   line-height: 1.5;
 }
 
+/* Лента вкладок для выдвижных панелей: на десктопе её нет. */
+.workspace__tabs {
+  display: none;
+  gap: 8px;
+}
+
+.workspace__tabs button {
+  flex: 1;
+  min-height: var(--target);
+}
+
 /* ─────────────────────────── узкие экраны ─────────────────────────── */
 
 @media (max-width: 1400px) {
   .workspace {
-    grid-template-columns: 320px minmax(0, 1fr) 400px;
+    --col-left: 320px;
+    --col-right: 400px;
   }
 }
 
+/*
+ * Узкий экран: центр остаётся на месте и виден первым.
+ *
+ * Прежняя раскладка превращала площадку в длинную страницу — вся левая колонка выше
+ * сцены, задача где-то на второй тысяче пикселей. Вместо этого боковые колонки
+ * становятся выдвижными: они уезжают за край, но остаются в дереве, поэтому их
+ * прокрутка и фокус живы, а сцена не размонтируется вместе с контекстом WebGL.
+ */
 @media (max-width: 1180px) {
-  .workspace,
-  .workspace--left-closed,
-  .workspace--right-closed,
-  .workspace--left-closed.workspace--right-closed {
+  .workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: min-content;
-    overflow-y: auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
   }
 
-  .column {
-    max-height: none;
+  .workspace__tabs {
+    display: flex;
   }
 
   .column--center {
-    height: 68vh;
+    grid-row: 2;
   }
 
-  .column__scroll {
-    overflow: visible;
+  .workspace {
+    position: relative;
+  }
+
+  /* Панель занимает место под лентой вкладок, а не поверх неё: кнопка, которой её
+     закрывают, обязана остаться на виду. Отсчёт — от границы рабочей области:
+     отступ, высота ленты и промежуток под ней. */
+  .column--left,
+  .column--right {
+    position: absolute;
+    top: calc(12px + var(--target) + 12px);
+    bottom: 12px;
+    z-index: 40;
+    width: min(92vw, 460px);
+    box-shadow: var(--shadow);
+    transition: transform 0.16s ease;
+  }
+
+  .column--left {
+    left: 12px;
+    transform: translateX(calc(-100% - 14px));
+  }
+
+  .column--right {
+    right: 12px;
+    transform: translateX(calc(100% + 14px));
+  }
+
+  .workspace--panel-left .column--left,
+  .workspace--panel-right .column--right {
+    transform: none;
+  }
+
+  /* Свёрнутая колонка здесь не исчезает, а уезжает за край: её содержимое остаётся
+     смонтированным, поэтому прокрутка и фокус переживают закрытие. */
+  .workspace--left-closed > .column--left,
+  .workspace--right-closed > .column--right {
+    display: flex;
   }
 
   .column-stub {
-    writing-mode: horizontal-tb;
-    padding: 8px;
+    display: none;
   }
 
   .topbar {
     flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column--left,
+  .column--right {
+    transition: none;
   }
 }
