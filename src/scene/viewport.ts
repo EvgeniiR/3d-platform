@@ -15,8 +15,9 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
-import { beginGesture, gestureSlop, isTap, type GestureSession } from '../input/gesture';
+import { beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
+import { choosePoint, type ScreenCandidate } from './screenPick';
 import {
   foldTransforms,
   placeAt,
@@ -236,6 +237,11 @@ export class Viewport {
   private draggable = new Map<string, DragConstraint>();
   private drag: DragSession | null = null;
   private dragStatus: DragFreezeReason | null = null;
+  /**
+   * Последним работали пальцем или пером. Именно последним, а не «устройство такое»:
+   * к доске подключают и мышь, и media query о смене в середине урока не скажет.
+   */
+  private coarse = false;
   /** Кадр камеры, отложенный до конца жеста. */
   private pendingRefit = false;
 
@@ -1007,20 +1013,24 @@ export class Viewport {
   private rebuildMarkers(): void {
     this.clear(this.markersGroup);
     const radius = Math.max(this.unit * 0.032, 0.035);
-    const add = (id: string, color: number, opacity: number, scale = 1) => {
+    const add = (id: string, color: number, opacity: number, scale = 1, matchTouchZone = false) => {
       const point = this.figure.points.find((p) => p.id === id);
       if (!point) return;
+      const drawn = matchTouchZone
+        ? Math.max(radius * scale, this.screenRadiusInWorld(new THREE.Vector3(...point.xyz), pickRadiusPx('touch')))
+        : radius * scale;
       const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * scale, 20, 14),
+        new THREE.SphereGeometry(drawn, 20, 14),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
       );
       mesh.position.set(...point.xyz);
       this.markersGroup.add(mesh);
     };
     // На интерактивной доске курсора нет, поэтому в режиме переноса видно без наведения,
-    // за какие точки вообще можно взяться.
+    // за какие точки вообще можно взяться. Под пальцем ореол дорисовывается до реальной
+    // зоны попадания: обещать меньше, чем берётся, — значит учить целиться мимо.
     if (this.dragEnabled) {
-      for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 2.4);
+      for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 2.4, this.coarse);
     }
     for (const id of this.selectedIds) add(id, PALETTE.selection, 0.4);
     if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45);
@@ -1358,6 +1368,7 @@ export class Viewport {
   // ───────────────────────────── взаимодействие ─────────────────────────────
 
   private handlePointerDown = (event: PointerEvent): void => {
+    this.notePointerKind(event);
     // Прошлый отказ объяснён и больше не актуален: следующее нажатие начинает всё заново.
     this.setDragStatus(null);
     // Перетаскивание перехватывает нажатие раньше орбиты, но только на самой точке:
@@ -1387,7 +1398,16 @@ export class Viewport {
     else this.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at });
   };
 
+  /** Ореол «за это можно взяться» рисуется под тот указатель, которым сейчас работают. */
+  private notePointerKind(event: PointerEvent): void {
+    const coarse = event.pointerType !== 'mouse';
+    if (this.coarse === coarse) return;
+    this.coarse = coarse;
+    this.rebuildMarkers();
+  }
+
   private handlePointerMove = (event: PointerEvent): void => {
+    this.notePointerKind(event);
     if (this.drag) {
       this.moveDrag(event);
       return;
@@ -1722,6 +1742,13 @@ export class Viewport {
     const hits = this.raycaster
       .intersectObjects(this.pickGroup.children, false)
       .filter((hit) => enabledKinds.includes(hit.object.userData.kind as PickKind));
+
+    // Точку ищем по экрану: её зона не должна сжиматься вместе с отдалением фигуры.
+    // Остальное разбирает рейкаст — у ребра и грани есть настоящая протяжённость.
+    if (enabledKinds.includes('point')) {
+      const id = this.pickPointOnScreen(event, hits);
+      if (id !== null) return { kind: 'point', id };
+    }
     if (hits.length === 0) return null;
 
     // Порядок видов разбирает только то, что лежит рядом: вершина в паре сантиметров
@@ -1748,6 +1775,50 @@ export class Viewport {
       };
     }
     return null;
+  }
+
+  /** Сколько мира занимает экранный радиус на удалении этой точки. */
+  private screenRadiusInWorld(at: THREE.Vector3, pixels: number): number {
+    return (
+      pixels *
+      worldPerPixelAt({
+        distance: this.camera.position.distanceTo(at),
+        cosIncidence: 1,
+        fov: THREE.MathUtils.degToRad(this.camera.fov),
+        height: this.height,
+      })
+    );
+  }
+
+  /**
+   * Точка под указателем по экранному расстоянию.
+   *
+   * Закрытость определяется тем же рейкастом: если ближайшая грань лежит между зрителем
+   * и точкой, точка закрыта телом и уступает открытым. Полностью её при этом не убираем —
+   * иначе в каркасном виде и на просвет вершину было бы не взять вовсе.
+   */
+  private pickPointOnScreen(event: PointerEvent, hits: readonly THREE.Intersection[]): string | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const at: [number, number] = [event.clientX - rect.left, event.clientY - rect.top];
+    const nearestFace = hits.find((hit) => hit.object.userData.kind === 'face')?.distance ?? Infinity;
+
+    const candidates: ScreenCandidate[] = [];
+    for (const point of this.figure.points) {
+      const position = new THREE.Vector3(...point.xyz);
+      const distance = this.camera.position.distanceTo(position);
+      const projected = position.clone().project(this.camera);
+      // За спиной камеры и вне кадра точек не выбираем: там нет и зоны попадания.
+      if (projected.z > 1 || Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2) continue;
+      candidates.push({
+        id: point.id,
+        x: ((projected.x + 1) / 2) * rect.width,
+        y: ((1 - projected.y) / 2) * rect.height,
+        depth: distance,
+        occluded: this.flags.faces && distance > nearestFace + Math.max(this.unit * 0.02, 0.02),
+      });
+    }
+
+    return choosePoint(candidates, at, pickRadiusPx(event.pointerType));
   }
 
   // ─────────────────────────────── служебное ───────────────────────────────
