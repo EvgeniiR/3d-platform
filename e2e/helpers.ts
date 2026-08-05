@@ -94,6 +94,25 @@ export async function dragScene(
 }
 
 /**
+ * Грубый указатель без мобильной эмуляции.
+ *
+ * `hasTouch` даёт события касания, но `(pointer: coarse)` при этом продолжает не
+ * совпадать, и все правила для доски остаются непроверенными. `isMobile` совпадение
+ * даёт, но заодно меняет layout viewport и искажает проверки раскладки. Эмуляция
+ * медиа через CDP — единственный рычаг, который делает ровно то, что нужно.
+ */
+export async function useCoarsePointer(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'pointer', value: 'coarse' },
+      { name: 'any-pointer', value: 'coarse' },
+      { name: 'hover', value: 'none' },
+    ],
+  });
+}
+
+/**
  * Настоящее касание: Playwright умеет только тап, поэтому палец ведём через CDP.
  * Подшаги обязательны — дрожание пальца отличается от осознанной протяжки не
  * итоговым смещением, а тем, как оно набиралось.

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import {
   canvas,
   clickScene,
@@ -215,7 +215,7 @@ test('при выбранной фигуре переключатель «фиг
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(sceneSwitch(page, 'фигура рядом')).toBeVisible();
-  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.locator('.center-toolbar').getByRole('button', { name: 'Фигура', exact: true }).click();
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
 });
 

@@ -91,7 +91,7 @@ test('вектор рисует стрелку на конце', async ({ page }
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('flat-arrow')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.locator('.center-toolbar').getByRole('button', { name: 'Фигура', exact: true }).click();
   await page.getByRole('button', { name: /^Вектор .+ → .+$/ }).click();
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();

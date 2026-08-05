@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { canvas, findPointSpot, sceneSwitch, touchDrag, vertexInputs, waitForScene } from './helpers';
 
 /**
