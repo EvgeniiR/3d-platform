@@ -148,3 +148,44 @@ test('«пунктир» включён сразу и по-прежнему вы
   await toggle.click();
   await expect(toggle.locator('input')).toBeChecked();
 });
+
+test('осмысленный текст читается с учебной дистанции', async ({ page }) => {
+  // Заполним условие, чтобы на экране оказались и счётчик шага, и статус решения.
+  const first = page.getByLabel('Добавить точку: Первая прямая');
+  await first.selectOption({ label: 'A' });
+  await first.selectOption({ label: 'B' });
+  const second = page.getByLabel('Добавить точку: Вторая прямая');
+  await second.selectOption({ label: 'A' });
+  await second.selectOption({ label: 'C' });
+  await page.getByRole('button', { name: 'Решить' }).click();
+
+  const measured = await page
+    .locator('.save-status, .slot__count, .steps-controls__counter, .hint, .status')
+    .evaluateAll((nodes) =>
+      nodes
+        .filter((node) => (node as HTMLElement).offsetParent !== null)
+        .map((node) => {
+          const style = getComputedStyle(node);
+          return { color: style.color, size: Number.parseFloat(style.fontSize), text: node.textContent ?? '' };
+        }),
+    );
+
+  expect(measured.length).toBeGreaterThan(0);
+  for (const item of measured) {
+    // #5b6b80 — вторичный токен: 5,4:1 на панели, WCAG AA для обычного текста.
+    expect(item.color, item.text).toBe('rgb(91, 107, 128)');
+    expect(item.size, item.text).toBeGreaterThanOrEqual(12.5);
+  }
+});
+
+test('выключенная кнопка отличается цветом, а не одной прозрачностью', async ({ page }) => {
+  const undo = page.getByRole('button', { name: 'Отменить' });
+  await expect(undo).toBeDisabled();
+
+  const style = await undo.evaluate((node) => {
+    const computed = getComputedStyle(node);
+    return { color: computed.color, opacity: computed.opacity };
+  });
+  expect(style.opacity).toBe('1');
+  expect(style.color).toBe('rgb(134, 149, 168)');
+});
