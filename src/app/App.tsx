@@ -506,6 +506,17 @@ export function App(): ReactNode {
     });
   }, []);
 
+  // Жест оборван. Накопленный кадр обязан умереть вместе с ним: иначе он приедет
+  // уже после отмены и вернёт точку туда, откуда её только что забрали.
+  const handleDragCancel = useCallback(() => {
+    pendingDrag.current = null;
+    if (dragFrame.current) {
+      cancelAnimationFrame(dragFrame.current);
+      dragFrame.current = 0;
+    }
+    dispatch({ type: 'drag-cancel' });
+  }, []);
+
   // Про затирание точных координат предупреждаем один раз за сеанс: дальше человек знает.
   const warnedAboutExact = useRef(false);
   const handleDragStart = (id: string) => {
@@ -1125,6 +1136,7 @@ export function App(): ReactNode {
                 onDragStart={handleDragStart}
                 onDragMove={handleDragMove}
                 onDragEnd={() => dispatch({ type: 'drag-end' })}
+                onDragCancel={handleDragCancel}
                 onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
                 onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
                 onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}

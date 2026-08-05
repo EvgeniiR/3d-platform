@@ -493,6 +493,23 @@ describe('отмена действия', () => {
     expect(reducer(state, { type: 'undo' }).scene).toBe(before);
   });
 
+  it('оборванный жест возвращает точку и не оставляет шага отмены', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'move' });
+    const point = start.scene.points[0];
+    const before = start.scene;
+
+    let state = reducer(start, { type: 'drag-start', id: point.id });
+    for (const dx of [1, 2, 3]) {
+      state = reducer(state, { type: 'drag-move', id: point.id, at: [dx, 0, 0] });
+    }
+    expect(state.scene).not.toBe(before);
+
+    state = reducer(state, { type: 'drag-cancel' });
+    expect(state.scene).toBe(before);
+    expect(state.dragging).toBe(false);
+    expect(state.history.past).toHaveLength(0);
+  });
+
   it('перетаскивание без сдвига не оставляет следа в истории', () => {
     const start = run(createInitialState(), { type: 'set-mode', mode: 'move' });
     const point = start.scene.points[0];
