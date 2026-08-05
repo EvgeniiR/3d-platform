@@ -70,6 +70,31 @@ test('точку можно взять пальцем, а координаты �
   await expect(page.getByTestId('point-readout')).toContainText('A');
 });
 
+test('палец берёт вершину, промахнувшись мимо неё на полтора десятка пикселей', async ({ page }) => {
+  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  const spot = await findPointSpot(page, 'A');
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  const before = await vertexInputs(page).evaluateAll((nodes) =>
+    nodes.map((node) => (node as HTMLInputElement).value),
+  );
+
+  // Мимо вершины на 18 px: раньше зона попадания была около 14 px по экрану,
+  // и такой промах поворачивал сцену вместо переноса точки.
+  await dragByFinger(
+    page,
+    { x: box.x + box.width * spot[0] + 18, y: box.y + box.height * spot[1] },
+    0,
+    -70,
+  );
+
+  await expect(page.getByTestId('point-readout')).toContainText('A');
+  const after = await vertexInputs(page).evaluateAll((nodes) =>
+    nodes.map((node) => (node as HTMLInputElement).value),
+  );
+  expect(after).not.toEqual(before);
+});
+
 test('снос пальцем за край канваса не даёт разрывного скачка', async ({ page }) => {
   await page.getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
