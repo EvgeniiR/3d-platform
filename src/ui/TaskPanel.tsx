@@ -218,6 +218,9 @@ function SolutionView({
 }): ReactNode {
   const total = solution.steps.length;
   const revealed = Math.min(state.revealed, total);
+  // Раскрытие считается по устойчивым именам шагов: после пересчёта решения показанное
+  // остаётся показанным, даже если список сдвинулся на шаг масштаба.
+  const stepIds = solution.steps.map((step) => step.id);
 
   return (
     <Section title="Решение">
@@ -237,12 +240,12 @@ function SolutionView({
 
       <div className="steps-controls">
         {revealed < total ? (
-          <Button size="sm" onClick={() => dispatch({ type: 'reveal-next', total })}>
+          <Button size="sm" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
             {revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
           </Button>
         ) : null}
         {revealed < total ? (
-          <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', total })}>Показать все шаги</Button>
+          <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>Показать все шаги</Button>
         ) : (
           <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>Свернуть шаги</Button>
         )}
@@ -251,12 +254,12 @@ function SolutionView({
 
       <ol className="steps">
         {solution.steps.slice(0, revealed).map((step, index) => (
-          <li key={step.title + String(index)}>
+          <li key={step.id}>
             <button
               type="button"
-              className={`step${state.activeStep === index ? ' is-active' : ''}`}
-              aria-pressed={state.activeStep === index}
-              onClick={() => dispatch({ type: 'set-active-step', index })}
+              className={`step${state.activeStepId === step.id ? ' is-active' : ''}`}
+              aria-pressed={state.activeStepId === step.id}
+              onClick={() => dispatch({ type: 'set-active-step', id: step.id })}
             >
               <span className="step__head"><span className="step__number">{index + 1}</span><span className="step__title">{step.title}</span></span>
               <span className="step__lines">{step.lines.map((line, lineIndex) => <Formula key={lineIndex} tex={line} block />)}</span>
@@ -268,7 +271,7 @@ function SolutionView({
 
       {revealed > 0 ? (
         <div className="steps-footer">
-          <Button size="sm" variant={state.activeStep === null ? 'default' : 'ghost'} onClick={() => dispatch({ type: 'set-active-step', index: null })}>
+          <Button size="sm" variant={state.activeStepId === null ? 'default' : 'ghost'} onClick={() => dispatch({ type: 'set-active-step', id: null })}>
             Итоговый чертёж
           </Button>
           <span className="legend">
