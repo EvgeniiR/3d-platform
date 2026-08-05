@@ -7,8 +7,15 @@
   --border: #dde3ec;
   --border-strong: #c3cddc;
   --text: #16202e;
-  --text-dim: #5b6b80;
-  --text-faint: #8695a8;
+  /* Осмысленный вторичный текст: подсказки, счётчики, статусы, значения.
+     5,4:1 на панели и 4,5:1 на фоне страницы — WCAG AA для обычного текста. */
+  --text-secondary: #5b6b80;
+  /* Надписи, которые ничего не объясняют: заглавные шапки разделов, шевроны.
+     4,76:1 на панели и 4,51:1 на мягкой панели; на фоне страницы не применяется. */
+  --text-decorative: #64748b;
+  /* Выключенный элемент: контраст к нему не предъявляется, но отличаться от
+     работающего он обязан не одной лишь прозрачностью. */
+  --text-disabled: #8695a8;
   --accent: #2563eb;
   --accent-soft: #e9effd;
   --accent-border: #b9cdf8;
@@ -18,11 +25,29 @@
   --warn-soft: #fdf4e7;
   --ok: #15803d;
   --drawn: #e07b1a;
+  /* Шкала кегля. Инструктивный текст не бывает мельче --fs-secondary: его читают
+     с учебной дистанции, а не с расстояния вытянутой руки. */
+  --fs-body: 14px;
+  --fs-secondary: 13px;
+  /* Плотные таблицы и числовые ячейки, смысл которых несёт колонка. */
+  --fs-caption: 12px;
+  /* Только заглавные шапки разделов. */
+  --fs-micro: 11px;
   --radius: 10px;
   --radius-sm: 6px;
   --shadow: 0 1px 2px rgba(16, 32, 56, 0.05), 0 10px 28px rgba(16, 32, 56, 0.06);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Доску и планшет читают с расстояния: вся шкала кегля становится крупнее. */
+@media (pointer: coarse) {
+  :root {
+    --fs-body: 15px;
+    --fs-secondary: 14px;
+    --fs-caption: 13px;
+    --fs-micro: 12px;
+  }
 }
 
 * {
@@ -43,7 +68,7 @@ body {
 
 body {
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -100,8 +125,8 @@ kbd {
 }
 
 .topbar__subtitle {
-  font-size: 12px;
-  color: var(--text-faint);
+  font-size: var(--fs-caption);
+  color: var(--text-decorative);
 }
 
 .topbar__scene {
@@ -173,11 +198,11 @@ kbd {
   align-items: center;
   justify-content: space-between;
   padding: 9px 12px;
-  font-size: 11px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-decorative);
   border-bottom: 1px solid var(--border);
   background: var(--panel-soft);
 }
@@ -186,7 +211,7 @@ kbd {
   border: none;
   background: none;
   cursor: pointer;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   font-size: 16px;
   line-height: 1;
   padding: 2px 6px;
@@ -213,7 +238,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
-  color: var(--text-dim);
+  color: var(--text-secondary);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -283,7 +308,7 @@ kbd {
 .chevron {
   width: 0;
   height: 0;
-  border-left: 5px solid var(--text-faint);
+  border-left: 5px solid var(--border-strong);
   border-top: 4px solid transparent;
   border-bottom: 4px solid transparent;
   transition: transform 0.15s ease;
@@ -295,20 +320,20 @@ kbd {
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   line-height: 1.45;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .hint--tight {
-  font-size: 11.5px;
-  color: var(--text-faint);
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
 }
 
 .empty {
   margin: 0;
-  font-size: 12.5px;
-  color: var(--text-faint);
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
   font-style: italic;
 }
 
@@ -444,7 +469,7 @@ kbd {
 .statement-editor__surface:has(> [data-text-id]:only-child:empty)::before,
 .statement-editor__surface:has(> [data-text-id]:only-child > [data-caret-placeholder]:only-child)::before {
   content: attr(data-placeholder);
-  color: var(--text-faint);
+  color: var(--text-secondary);
   pointer-events: none;
 }
 
@@ -495,8 +520,8 @@ kbd {
 
 .statement-picker__group h4 {
   margin: 0 0 4px;
-  color: var(--text-faint);
-  font-size: 11px;
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -525,8 +550,8 @@ kbd {
   min-height: 40px;
   align-items: center;
   padding: 0 8px;
-  color: var(--text-faint);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
 }
 
 .save-status--unavailable,
@@ -588,8 +613,8 @@ kbd {
 
 .scene-card__body span,
 .current-work span {
-  color: var(--text-faint);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
 }
 
 .scenes-modal__tools button,
@@ -632,9 +657,19 @@ kbd {
   color: var(--accent);
 }
 
+/* Выключенная кнопка остаётся читаемой: на проекторе прозрачность превращает её
+   в пятно, а отличить работающее от неработающего всё равно нужно. */
 .btn:disabled {
-  opacity: 0.5;
+  color: var(--text-disabled);
+  border-color: var(--border);
+  background: var(--panel-soft);
   cursor: not-allowed;
+}
+
+.btn--primary:disabled {
+  color: var(--text-disabled);
+  background: var(--panel-soft);
+  border-color: var(--border);
 }
 
 .btn--sm {
@@ -657,7 +692,7 @@ kbd {
 .btn--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .btn--ghost:hover:not(:disabled) {
@@ -673,7 +708,7 @@ kbd {
 .icon-btn {
   border: 1px solid transparent;
   background: none;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   cursor: pointer;
   border-radius: var(--radius-sm);
   width: 22px;
@@ -704,7 +739,7 @@ kbd {
 
 .field__label {
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   font-weight: 550;
 }
 
@@ -756,7 +791,7 @@ kbd {
   gap: 6px;
   cursor: pointer;
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   user-select: none;
 }
 
@@ -803,7 +838,7 @@ kbd {
 
 .switch:has(input:disabled) {
   cursor: not-allowed;
-  opacity: 0.55;
+  color: var(--text-disabled);
 }
 
 .segmented {
@@ -820,7 +855,7 @@ kbd {
   padding: 5px 12px;
   font-size: 12.5px;
   cursor: pointer;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   font-weight: 550;
 }
 
@@ -855,8 +890,8 @@ kbd {
   padding: 8px 10px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
-  color: var(--text-faint);
-  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
   line-height: 1.35;
 }
 
@@ -890,11 +925,21 @@ kbd {
 
 .segment-inspector__eyebrow,
 .segment-inspector__label {
-  color: var(--text-faint);
-  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* Шапка раздела: структуру видно и без неё. */
+.segment-inspector__eyebrow {
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+}
+
+/* Подпись поля объясняет, что за число рядом, — это уже осмысленный текст. */
+.segment-inspector__label {
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
 }
 
 .segment-inspector__field {
@@ -928,7 +973,7 @@ kbd {
 
 .segment-inspector__fieldset legend {
   padding: 0 5px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
 }
@@ -943,7 +988,7 @@ kbd {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--panel);
-  color: var(--text-dim);
+  color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
 }
@@ -973,8 +1018,8 @@ kbd {
 }
 
 .segment-choice small {
-  color: var(--text-faint);
-  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
 }
 
 .segment-colors {
@@ -1069,7 +1114,7 @@ kbd {
   border: none;
   background: none;
   cursor: pointer;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 1;
   padding: 0 4px;
@@ -1094,11 +1139,11 @@ kbd {
 
 .coords th {
   text-align: left;
-  font-size: 10.5px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   padding: 0 4px 4px;
 }
 
@@ -1155,7 +1200,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--text-faint);
+  color: var(--text-secondary);
   font-style: italic;
 }
 
@@ -1165,7 +1210,7 @@ kbd {
 }
 
 .point-list__def {
-  color: var(--text-dim);
+  color: var(--text-secondary);
   /* Длинное описание сжимается, а не выталкивает крестик на новую строку. */
   flex: 1 1 auto;
   min-width: 0;
@@ -1220,7 +1265,7 @@ kbd {
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
   font-size: 11.5px;
@@ -1239,7 +1284,7 @@ kbd {
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--panel-soft);
-  color: var(--text-faint);
+  color: var(--text-secondary);
   text-align: center;
 }
 
@@ -1300,13 +1345,13 @@ kbd {
   padding: 2px 6px;
   border-radius: 999px;
   background: var(--panel-soft);
-  color: var(--text-faint);
-  font-size: 10.5px;
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
   white-space: nowrap;
 }
 
 .segment-row__disclosure {
-  color: var(--text-faint);
+  color: var(--text-decorative);
   font-size: 22px;
   text-align: right;
 }
@@ -1449,7 +1494,7 @@ kbd {
 .scene-subtoolbar__label {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 /* Координаты точки, о которой сейчас идёт речь: в углу, чтобы не засорять чертёж. */
@@ -1516,7 +1561,7 @@ kbd {
 
 .segment-end__label {
   font-size: 12.5px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .scene-footer {
@@ -1574,11 +1619,11 @@ kbd {
 
 .net-toolbar__title,
 .proj-toolbar__title {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-decorative);
 }
 
 .net-toolbar__zoom,
@@ -1659,7 +1704,7 @@ kbd {
 .proj-height {
   font-family: var(--mono);
   font-weight: 500;
-  fill: var(--text-dim);
+  fill: var(--text-secondary);
 }
 
 .net-empty,
@@ -1670,7 +1715,7 @@ kbd {
   padding: 12px;
   font-size: 12.5px;
   line-height: 1.5;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .net-warning {
@@ -1679,8 +1724,8 @@ kbd {
 }
 
 .status {
-  font-size: 12.5px;
-  color: var(--text-dim);
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
 }
 
 .status--action {
@@ -1819,11 +1864,11 @@ kbd {
 .proj-angle {
   font-family: var(--mono);
   font-weight: 500;
-  fill: var(--text-dim);
+  fill: var(--text-secondary);
 }
 
 .proj-height {
-  fill: var(--text-faint);
+  fill: var(--text-secondary);
 }
 
 .proj-cue {
@@ -1889,14 +1934,14 @@ kbd {
 }
 
 .task-summary__kind {
-  color: var(--text-dim);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
 }
 
 .task-summary__data {
   margin: 0;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -1969,8 +2014,8 @@ kbd {
 }
 
 .slot__count {
-  font-size: 11px;
-  color: var(--text-faint);
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1996,7 +2041,7 @@ kbd {
   background: var(--panel);
   font-size: 12px;
   padding: 2px 6px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
@@ -2016,7 +2061,7 @@ kbd {
 .solution__question {
   margin: 0;
   font-size: 13px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .answer {
@@ -2043,7 +2088,7 @@ kbd {
 }
 
 .answer__hidden {
-  color: var(--text-faint);
+  color: var(--text-secondary);
   font-style: italic;
 }
 
@@ -2061,8 +2106,8 @@ kbd {
 
 .steps-controls__counter {
   margin-left: auto;
-  font-size: 11.5px;
-  color: var(--text-faint);
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2144,7 +2189,7 @@ kbd {
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--text-dim);
+  color: var(--text-secondary);
   border-left: 2px solid var(--border-strong);
   padding-left: 8px;
 }
@@ -2266,7 +2311,7 @@ kbd {
   font-size: 22px;
   line-height: 1;
   cursor: pointer;
-  color: var(--text-faint);
+  color: var(--text-secondary);
 }
 
 .modal__close:hover {
@@ -2282,7 +2327,7 @@ kbd {
   margin: 0 0 14px;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .modal__footer {
@@ -2338,11 +2383,11 @@ kbd {
 
 .library-group h3 {
   margin: 16px 0 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-decorative);
 }
 
 .library-group:first-of-type h3 {
@@ -2389,7 +2434,7 @@ kbd {
 .library-item__statement {
   font-size: 12px;
   line-height: 1.45;
-  color: var(--text-dim);
+  color: var(--text-secondary);
 }
 
 .help-list {
