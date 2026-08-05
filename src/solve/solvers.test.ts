@@ -3,6 +3,7 @@ import { parseExact } from '../math/parse';
 import { radToPlain } from '../math/format';
 import { GLOBAL_SCALE } from '../math/dimension';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { solve } from './solvers';
 import type { Pt } from './types';
 
@@ -190,8 +191,9 @@ describe('шаблоны фигур', () => {
   it('куб получает восемь вершин и двенадцать рёбер', () => {
     const { scene } = figureOf('cube', { a: '4' });
     expect(scene.points.map((p) => p.name)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
-    expect(scene.segments).toHaveLength(12);
+    expect(scene.segments).toHaveLength(0);
     expect(scene.faces).toHaveLength(6);
+    expect(faceBoundaryEdges(computeFigure(scene, resolveScene(scene)).faces)).toHaveLength(12);
   });
 
   it('правильная шестиугольная призма получает точные координаты с √3', () => {

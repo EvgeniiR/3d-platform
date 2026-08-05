@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { canvas, findPointSpot, sceneSwitch, vertexInputs, waitForScene } from './helpers';
+import { canvas, findPointSpot, sceneSwitch, touchDrag, vertexInputs, waitForScene } from './helpers';
 
 /**
  * Площадкой пользуются с интерактивной доски и без клавиатуры, поэтому здесь
@@ -9,21 +9,8 @@ import { canvas, findPointSpot, sceneSwitch, vertexInputs, waitForScene } from '
 
 test.use({ hasTouch: true });
 
-/** Настоящее касание: Playwright умеет только тап, поэтому ведём палец через CDP. */
 async function dragByFinger(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
-    });
-
-  await send('touchStart', from.x, from.y);
-  for (let step = 1; step <= 8; step += 1) {
-    await send('touchMove', from.x + (dx * step) / 8, from.y + (dy * step) / 8);
-  }
-  await send('touchEnd', from.x + dx, from.y + dy);
-  await page.waitForTimeout(200);
+  await touchDrag(page, from, dx, dy);
 }
 
 test.beforeEach(async ({ page }) => {

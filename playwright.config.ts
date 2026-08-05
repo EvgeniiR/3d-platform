@@ -1,4 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+
+const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
 
 /**
  * Браузерные проверки того, что нельзя проверить модулем: попадание луча по грани,
@@ -14,7 +17,9 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   use: {
-    baseURL: 'http://localhost:4173',
+    // Явный IPv4 loopback работает и в изолированном окружении; `localhost`
+    // мог разрешиться в ::1 и заставлял каждый прогон запрашивать эскалацию.
+    baseURL: 'http://127.0.0.1:4173',
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
@@ -25,15 +30,15 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         viewport: { width: 1400, height: 900 },
         // В песочнице Chromium уже лежит рядом; в CI подхватится штатный.
-        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined },
+        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
       },
     },
   ],
   // Проверяется собранный бандл, а не dev-сервер: встраивание всего в один файл
   // само по себе способно что-нибудь сломать, и ловить это надо здесь.
   webServer: {
-    command: 'npm run build && npm run preview',
-    url: 'http://localhost:4173',
+    command: 'npm run build && npm run preview -- --host 127.0.0.1',
+    url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
   },

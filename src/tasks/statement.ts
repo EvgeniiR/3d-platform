@@ -1,0 +1,203 @@
+import {
+  statementReferenceNode,
+  statementTextNode,
+  type StatementNode,
+  type StatementReference,
+  type StatementState,
+} from '../app/document';
+import type { AppState } from '../app/store';
+import { getTemplate } from '../model/templates';
+import type { TaskKind } from '../solve/types';
+import { getTaskSpec } from '../solve/types';
+
+export interface ResolvedStatementReference {
+  text: string;
+  label: string;
+  valid: boolean;
+  broken: boolean;
+  pointIds: string[];
+  type: StatementReference['kind'];
+}
+
+export type StatementPart =
+  | { id: string; kind: 'text'; text: string }
+  | ({ id: string; kind: 'reference'; reference: StatementReference } & ResolvedStatementReference);
+
+function displayPointName(name: string): string {
+  return name.replace(/1/g, '₁').replace(/2/g, '₂').replace(/3/g, '₃');
+}
+
+function sameFace(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const doubled = [...b, ...b];
+  if (doubled.some((_, start) => a.every((id, index) => id === doubled[start + index]))) return true;
+  const reversed = [...b].reverse();
+  const doubledReversed = [...reversed, ...reversed];
+  return doubledReversed.some((_, start) => a.every((id, index) => id === doubledReversed[start + index]));
+}
+
+/** Отображение ссылки всегда строится из текущей модели; русский текст не анализируется. */
+export function resolveStatementReference(
+  state: AppState,
+  reference: StatementReference,
+  validFaces?: readonly (readonly string[])[],
+): ResolvedStatementReference {
+  const byId = new Map(state.scene.points.map((point) => [point.id, point]));
+  const names = (ids: readonly string[]) => ids.map((id) => byId.get(id)).filter((point) => point !== undefined);
+  const displayNames = (ids: readonly string[]) => names(ids).map((point) => displayPointName(point.name));
+
+  switch (reference.kind) {
+    case 'figure': {
+      const vertices = state.scene.points.filter((point) => point.role === 'vertex');
+      return {
+        text: vertices.length > 0 ? vertices.map((point) => displayPointName(point.name)).join('') : 'фигура не задана',
+        label: 'Обозначение фигуры',
+        valid: vertices.length > 0,
+        broken: vertices.length === 0,
+        pointIds: vertices.map((point) => point.id),
+        type: reference.kind,
+      };
+    }
+    case 'point': {
+      const point = byId.get(reference.pointId);
+      return {
+        text: point ? displayPointName(point.name) : 'удалённая точка',
+        label: point ? `Точка ${displayPointName(point.name)}` : 'Точка больше не существует',
+        valid: point !== undefined,
+        broken: point === undefined,
+        pointIds: point ? [point.id] : [],
+        type: reference.kind,
+      };
+    }
+    case 'line': {
+      const found = names([reference.a, reference.b]);
+      const valid = found.length === 2 && reference.a !== reference.b;
+      return {
+        text: valid ? displayNames([reference.a, reference.b]).join('') : 'линия удалена',
+        label: valid ? `Прямая через ${displayNames([reference.a, reference.b]).join(' и ')}` : 'Концы линии больше не существуют',
+        valid,
+        broken: !valid,
+        pointIds: valid ? [reference.a, reference.b] : found.map((point) => point.id),
+        type: reference.kind,
+      };
+    }
+    case 'face': {
+      const found = names(reference.refs);
+      const topologicallyValid = validFaces === undefined || validFaces.some((face) => sameFace(reference.refs, face));
+      const valid = found.length === reference.refs.length && reference.refs.length >= 3 && topologicallyValid;
+      return {
+        text: valid ? displayNames(reference.refs).join('') : 'грань недоступна',
+        label: valid ? `Грань ${displayNames(reference.refs).join('')}` : 'Эта грань больше не является гранью фигуры',
+        valid,
+        broken: !valid,
+        pointIds: found.map((point) => point.id),
+        type: reference.kind,
+      };
+    }
+    case 'parameter': {
+      const template = state.scene.template;
+      const definition = template ? getTemplate(template.id)?.params.find((param) => param.key === reference.key) : undefined;
+      const value = template?.params[reference.key];
+      const valid = definition !== undefined && value !== undefined;
+      return {
+        text: valid ? value : 'параметр недоступен',
+        label: valid ? `${definition.label}: ${value}` : 'Параметр больше не существует',
+        valid,
+        broken: !valid,
+        pointIds: valid ? state.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id) : [],
+        type: reference.kind,
+      };
+    }
+    case 'taskField': {
+      const field = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === reference.key);
+      const ids = state.slots[reference.key] ?? [];
+      const found = names(ids);
+      const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
+      const broken = field === undefined || found.length !== ids.length;
+      return {
+        text: found.length > 0 ? found.map((point) => displayPointName(point.name)).join('') : 'объект не выбран',
+        label: field ? `${field.label}: ${valid ? found.map((point) => displayPointName(point.name)).join('') : 'не заполнено'}` : 'Поле задачи больше не существует',
+        valid,
+        broken,
+        pointIds: found.map((point) => point.id),
+        type: reference.kind,
+      };
+    }
+  }
+}
+
+type TemplateChunk = string | StatementReference;
+
+const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
+  'angle-lines': [' найдите угол между прямыми ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, '.'],
+  'angle-line-plane': [' найдите угол между прямой ', { kind: 'taskField', key: 'line' }, ' и плоскостью ', { kind: 'taskField', key: 'plane' }, '.'],
+  'angle-planes': [' найдите угол между плоскостями ', { kind: 'taskField', key: 'plane1' }, ' и ', { kind: 'taskField', key: 'plane2' }, '.'],
+  'dihedral-edge': [' найдите двугранный угол при ребре ', { kind: 'taskField', key: 'edge' }, '; ', { kind: 'taskField', key: 'p1' }, ' задаёт первую грань, ', { kind: 'taskField', key: 'p2' }, ' — вторую.'],
+  'distance-point-plane': [' найдите расстояние от точки ', { kind: 'taskField', key: 'point' }, ' до плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
+  'distance-point-line': [' найдите расстояние от точки ', { kind: 'taskField', key: 'point' }, ' до прямой ', { kind: 'taskField', key: 'line' }, '.'],
+  'distance-skew-lines': [' найдите расстояние между прямыми ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, '.'],
+  'plane-equation': [' составьте уравнение плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
+  'triangle-area': [' найдите площадь треугольника ', { kind: 'taskField', key: 'tri' }, '.'],
+  'tetrahedron-volume': [' найдите объём тетраэдра ', { kind: 'taskField', key: 'tetra' }, '.'],
+  section: [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.'],
+};
+
+function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
+  return chunks.map((chunk) =>
+    typeof chunk === 'string' ? statementTextNode(chunk) : statementReferenceNode(chunk),
+  );
+}
+
+/** Стартовая формулировка — редактируемое условие, а не отдельный автоматический режим. */
+export function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
+  const chunks: TemplateChunk[] = ['Для фигуры ', { kind: 'figure' }];
+  const parameters = getTemplate(state.scene.template?.id ?? '')?.params.filter(
+    (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
+  ) ?? [];
+  if (parameters.length > 0) {
+    chunks.push(' с параметрами ');
+    parameters.forEach((parameter, index) => {
+      chunks.push(`${parameter.label} = `, { kind: 'parameter', key: parameter.key });
+      if (index < parameters.length - 1) chunks.push(', ');
+    });
+  }
+  chunks.push(...TASK_CLAUSES[kind]);
+  return nodesFromChunks(chunks);
+}
+
+export function createSceneStatement(state: AppState, kind: TaskKind = state.taskKind): StatementState {
+  return { mode: 'scene', nodes: createTaskStatementNodes(state, kind), edited: false };
+}
+
+export function statementParts(
+  state: AppState,
+  validFaces?: readonly (readonly string[])[],
+): StatementPart[] {
+  if (state.statement.mode === 'plain') {
+    return [{ id: 'plain-text', kind: 'text', text: state.statement.text }];
+  }
+  return state.statement.nodes.map((node) =>
+    node.kind === 'text'
+      ? node
+      : { ...node, ...resolveStatementReference(state, node.reference, validFaces) },
+  );
+}
+
+export function statementText(state: AppState): string {
+  return statementParts(state).map((part) => part.text).join('');
+}
+
+export function flattenStatement(state: AppState): StatementState {
+  return { mode: 'plain', text: statementText(state), edited: true };
+}
+
+export function statementHasReferences(statement: StatementState): boolean {
+  return statement.mode === 'scene' && statement.nodes.some((node) => node.kind === 'reference');
+}
+
+export function statementReferences(statement: StatementState): StatementReference[] {
+  return statement.mode === 'scene'
+    ? statement.nodes.flatMap((node) => node.kind === 'reference' ? [node.reference] : [])
+    : [];
+}
+

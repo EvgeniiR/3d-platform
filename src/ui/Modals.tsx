@@ -1,9 +1,11 @@
 /** Задачник и краткая справка. */
 
-import { type ReactNode, useEffect } from 'react';
-import { LIBRARY, type LibraryTask } from '../tasks/library';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { TASK_GROUPS, getTaskSpec } from '../solve/types';
 import { Button } from './atoms';
+import type { DocumentEnvelope, DocumentState } from '../app/document';
+import type { SceneOverwriteToken } from '../app/repository';
 
 function Modal({
   title,
@@ -16,22 +18,64 @@ function Modal({
   children: ReactNode;
   wide?: boolean;
 }): ReactNode {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const returnFocusRef = useRef<HTMLElement | null>(
+    typeof document === 'undefined' ? null : document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => !element.hidden && element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    requestAnimationFrame(() => {
+      const dialog = dialogRef.current;
+      if (!dialog || dialog.contains(document.activeElement)) return;
+      (dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? dialog).focus();
+    });
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      const target = returnFocusRef.current;
+      if (target?.isConnected) requestAnimationFrame(() => target.focus());
+    };
+  }, []);
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={dialogRef}
         className={`modal${wide ? ' modal--wide' : ''}`}
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
       >
         <header className="modal__header">
           <h2>{title}</h2>
@@ -53,21 +97,23 @@ function Modal({
 export function ConfirmModal({
   title,
   lost,
+  consequence,
   confirmLabel,
   onConfirm,
   onClose,
 }: {
   title: string;
-  lost: string;
+  lost?: string;
+  consequence?: string;
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
 }): ReactNode {
   return (
     <Modal title={title} onClose={onClose}>
-      <p className="confirm__lost">
-        Будет удалено: <b>{lost}</b>.
-      </p>
+      {consequence ? <p className="confirm__lost">{consequence}</p> : (
+        <p className="confirm__lost">Будет удалено: <b>{lost}</b>.</p>
+      )}
       <p className="hint">Если передумаете — «↶ Отменить» над сценой вернёт всё обратно.</p>
       <div className="confirm__actions">
         <Button
@@ -79,9 +125,175 @@ export function ConfirmModal({
         >
           {confirmLabel}
         </Button>
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" onClick={onClose} autoFocus>
           Оставить как есть
         </Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function ReplaceDocumentModal({
+  onConfirm,
+  onClose,
+}: {
+  onConfirm: () => void;
+  onClose: () => void;
+}): ReactNode {
+  return (
+    <Modal title="Открыть другую сцену?" onClose={onClose}>
+      <p>Текущая работа будет заменена на экране.</p>
+      <p className="hint">Она останется в черновике и разделе «Недавние замены», поэтому её можно вернуть даже после перезагрузки.</p>
+      <div className="confirm__actions">
+        <Button variant="primary" onClick={() => { onConfirm(); onClose(); }}>Открыть сцену</Button>
+        <Button variant="ghost" onClick={onClose}>Оставить текущую работу</Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function DeleteSceneModal({
+  title,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  onConfirm: () => void;
+  onClose: () => void;
+}): ReactNode {
+  return (
+    <Modal title="Удалить сцену?" onClose={onClose}>
+      <p>Сцена «{title}» будет удалена без возможности восстановления.</p>
+      <div className="confirm__actions">
+        <Button variant="danger" onClick={() => { onConfirm(); onClose(); }}>Удалить сцену</Button>
+        <Button variant="ghost" onClick={onClose}>Отмена</Button>
+      </div>
+    </Modal>
+  );
+}
+
+export type SaveSceneResult =
+  | { kind: 'saved' }
+  | { kind: 'conflict'; scene: DocumentEnvelope }
+  | { kind: 'error'; message: string };
+
+export function SaveSceneModal({
+  initialTitle,
+  documentId,
+  copy,
+  onFindConflict,
+  onSave,
+  onClose,
+}: {
+  initialTitle: string;
+  documentId: string;
+  copy: boolean;
+  onFindConflict: (title: string) => Promise<DocumentEnvelope | null>;
+  onSave: (title: string, overwrite?: SceneOverwriteToken) => Promise<SaveSceneResult>;
+  onClose: () => void;
+}): ReactNode {
+  const [title, setTitle] = useState(initialTitle);
+  const [conflict, setConflict] = useState<DocumentEnvelope | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const checkSequence = useRef(0);
+  const cleaned = title.trim();
+
+  useEffect(() => {
+    const sequence = ++checkSequence.current;
+    setConflict(null);
+    setError(null);
+    if (!cleaned) return undefined;
+    const timer = window.setTimeout(() => {
+      void onFindConflict(cleaned).then((found) => {
+        if (sequence === checkSequence.current) {
+          setConflict(found?.documentId === documentId ? null : found);
+        }
+      }).catch(() => {
+        // Финальная транзакция всё равно повторит проверку; временная ошибка поиска
+        // не должна блокировать ввод названия.
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [cleaned, documentId, onFindConflict]);
+
+  const submit = async (): Promise<void> => {
+    if (!cleaned || busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await onSave(
+      cleaned,
+      conflict ? { documentId: conflict.documentId, revision: conflict.revision } : undefined,
+    );
+    if (result.kind === 'conflict') setConflict(result.scene);
+    if (result.kind === 'error') setError(result.message);
+    setBusy(false);
+  };
+
+  return (
+    <Modal title={copy ? 'Сохранить копию' : 'Сохранить сцену'} onClose={onClose}>
+      <p className="modal__lead">
+        Текущая работа уже сохраняется как локальный черновик в этом браузере. Именованная сцена появляется
+        в разделе «Мои сцены» только после подтверждения здесь и дальше обновляется вручную.
+      </p>
+      <label className="save-scene__field">
+        <span>Название сцены</span>
+        <input
+          className="text-input"
+          value={title}
+          autoFocus
+          aria-invalid={!cleaned || conflict !== null || error !== null}
+          aria-describedby="save-scene-message"
+          onChange={(event) => setTitle(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+        />
+      </label>
+      <div id="save-scene-message" aria-live="polite">
+        {!cleaned ? <p className="field-error">Введите название сцены.</p> : null}
+        {conflict ? (
+          <p className="save-scene__warning">
+            Сцена «{conflict.title}» уже существует. Перезапись удалит её прежнее содержимое.
+          </p>
+        ) : null}
+        {error ? <p className="field-error">{error}</p> : null}
+      </div>
+      <div className="confirm__actions">
+        <Button
+          variant={conflict ? 'danger' : 'primary'}
+          disabled={!cleaned || busy}
+          onClick={() => void submit()}
+        >
+          {busy ? 'Сохраняем…' : conflict ? 'Перезаписать сцену' : copy ? 'Сохранить копию' : 'Сохранить сцену'}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function ExportModal({
+  onCurrent,
+  onAll,
+  onShare,
+  onClose,
+}: {
+  onCurrent: () => void;
+  onAll: () => void;
+  onShare: () => void;
+  onClose: () => void;
+}): ReactNode {
+  const choose = (action: () => void) => { action(); onClose(); };
+  return (
+    <Modal title="Экспорт" onClose={onClose}>
+      <div className="export-actions">
+        <Button onClick={() => choose(onCurrent)}>Текущая сцена</Button>
+        <Button onClick={() => choose(onAll)}>Все пользовательские сцены</Button>
+        <Button onClick={() => choose(onShare)}>Скопировать ссылку</Button>
       </div>
     </Modal>
   );
@@ -120,7 +332,7 @@ export function LibraryModal({
                     }}
                   >
                     <span className="library-item__title">{task.title}</span>
-                    <span className="library-item__statement">{task.statement}</span>
+                    <span className="library-item__statement">{libraryStatementText(task)}</span>
                   </button>
                 </li>
               ))}
@@ -128,6 +340,122 @@ export function LibraryModal({
           </div>
         );
       })}
+    </Modal>
+  );
+}
+
+function dateLabel(value: string): string {
+  return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+export function ScenesModal({
+  current,
+  scenes,
+  recovery,
+  hasMore,
+  onLoadMore,
+  onClose,
+  onOpen,
+  onCopy,
+  onDelete,
+  onPickTask,
+  onImport,
+  onExport,
+}: {
+  current: DocumentState;
+  scenes: readonly DocumentEnvelope[];
+  recovery: readonly DocumentEnvelope[];
+  hasMore: boolean;
+  onLoadMore: () => void;
+  onClose: () => void;
+  onOpen: (document: DocumentState) => void;
+  onCopy: (document: DocumentState) => void;
+  onDelete: (envelope: DocumentEnvelope) => void;
+  onPickTask: (task: LibraryTask) => void;
+  onImport: () => void;
+  onExport: () => void;
+}): ReactNode {
+  const [query, setQuery] = useState('');
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const normalized = query.trim().toLocaleLowerCase('ru');
+  const shownScenes = useMemo(
+    () => scenes.filter((item) => !normalized || item.title.toLocaleLowerCase('ru').includes(normalized)),
+    [normalized, scenes],
+  );
+  const shownTasks = useMemo(
+    () => LIBRARY.filter((task) => {
+      const haystack = `${task.title} ${libraryStatementText(task)}`.toLocaleLowerCase('ru');
+      return !normalized || haystack.includes(normalized);
+    }),
+    [normalized],
+  );
+
+  const card = (item: DocumentEnvelope, recoveryItem = false) => (
+    <li className="scene-card" key={`${recoveryItem ? 'recovery' : 'scene'}:${item.documentId}:${item.updatedAt}`}>
+      <div className="scene-card__body">
+        <strong>{item.title}</strong>
+        <span>{dateLabel(item.updatedAt)}</span>
+      </div>
+      <div className="scene-card__actions">
+        <Button onClick={() => onOpen(item.payload)}>{recoveryItem ? 'Вернуть предыдущую работу' : 'Открыть'}</Button>
+        <Button onClick={() => onCopy(item.payload)}>Сохранить копию</Button>
+        {recoveryItem ? null : (
+          <Button variant="danger" onClick={() => onDelete(item)}>Удалить</Button>
+        )}
+      </div>
+    </li>
+  );
+
+  return (
+    <Modal title="Сцены" onClose={onClose} wide>
+      <div className="scenes-modal__tools">
+        <Button onClick={onImport}>Импорт</Button>
+        <Button onClick={onExport}>Экспорт</Button>
+        <input
+          className="text-input scenes-modal__search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по моим сценам и задачнику"
+          aria-label="Поиск сцен и задач"
+        />
+      </div>
+
+      <section className="scenes-section" aria-labelledby="my-scenes-title">
+        <h3 id="my-scenes-title">Мои сцены</h3>
+        <div className="current-work">
+          <div>
+            <strong>Автосохранённый черновик</strong>
+            <span>{current.scene.title}</span>
+            <span>Восстановится в этом браузере; именованные сцены автоматически не обновляются.</span>
+          </div>
+          <Button onClick={() => onCopy(current)}>Сохранить копию</Button>
+        </div>
+        {shownScenes.length > 0 ? <ul className="scene-cards">{shownScenes.map((item) => card(item))}</ul> : <p className="empty">Сохранённых сцен нет.</p>}
+        {hasMore ? <Button onClick={onLoadMore}>Показать ещё</Button> : null}
+        {recovery.length > 0 ? (
+          <div className="recovery-list">
+            <button type="button" className="segment-group__toggle" onClick={() => setRecoveryOpen(!recoveryOpen)} aria-expanded={recoveryOpen}>
+              <span>Недавние замены</span><span>{recovery.length}</span>
+            </button>
+            {recoveryOpen ? <ul className="scene-cards">{recovery.map((item) => card(item, true))}</ul> : null}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="scenes-section" aria-labelledby="library-title">
+        <h3 id="library-title">Задачник</h3>
+        <p className="modal__lead">Задачи неизменяемы; открытие создаёт независимый новый документ.</p>
+        <ul className="library-list">
+          {shownTasks.map((task) => (
+            <li key={task.id}>
+              <button type="button" className="library-item" onClick={() => onPickTask(task)}>
+                <span className="library-item__title">{task.title}</span>
+                <span className="library-item__statement">{libraryStatementText(task)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </Modal>
   );
 }
@@ -161,7 +489,9 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           «Ставить точки» и щёлкните по грани. Пока вы ведёте курсор, кружок показывает, где именно окажется точка, а подпись рядом — чем она станет.
           Щёлкнули рядом с ребром — получится точка на ребре: «на ребре AB, 1 : 3 от A», как в условии задачи.
           Щёлкнули внутри грани — точка на грани, и её место задают две доли вдоль рёбер: «1/4 по AB, 3/4 по AA1».
-          Вершина, середина ребра и центр грани узнаются отдельно и называются своими именами. Переключатель
+          Вершина и середина ребра узнаются отдельно. Центр создаётся только для настоящей валидированной грани:
+          как пересечение медиан треугольника, диагоналей параллелограмма или центр симметрии точно распознанного
+          правильного многоугольника. Для остальных граней площадка объясняет, почему центр не определён. Переключатель
           «привязка» под сценой всё это отключает и ставит точку ровно под курсором. Если в этом месте точка уже
           есть, площадка возьмёт её, а не поставит вторую поверх. Если выключить «грани», сцена станет каркасной:
           по скрытой поверхности точки больше не ставятся, зато можно выбрать дальнее ребро прямо сквозь фигуру.
@@ -252,17 +582,27 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           перетаскивание отменяется одним нажатием.
         </li>
         <li>
-          <b>Задайте условие.</b> Справа выберите, что найти. Затем щёлкните по строке условия и указывайте точки в
-          сцене: по ребру задаётся сразу прямая, по грани — плоскость.
+          <b>Соберите постановку.</b> Справа выберите, что найти: система подготовит редактируемый шаблон условия и
+          нужные поля «Данных задачи». В режиме «Связанное с фигурой» точки, прямые, настоящие грани, параметры и
+          поля задачи вставляются в цельный текст кнопкой «Вставить объект», через поиск, клавишу <kbd>@</kbd> или
+          прямым выбором на сцене, развёртке или проекции. Они обновляются при переименовании и изменении размеров; недоступную ссылку
+          можно заменить или удалить. Режим «Обычный текст» не синхронизируется со сценой. Вычисление в обоих
+          режимах использует только карточки «Данные задачи», поэтому ошибка ссылки в тексте его не блокирует.
         </li>
         <li>
-          <b>Разбирайте решение по шагам.</b> Кнопка «Следующий шаг» открывает выкладки по одной; щелчок по шагу
-          подсвечивает в сцене именно то, о чём идёт речь — векторы, нормаль, дугу угла, перпендикуляр, сечение.
-          Кнопка «скрыть» рядом с ответом пригодится для самостоятельной работы.
+          <b>Разбирайте решение по шагам.</b> После расчёта ответ, шаги и подсказки на чертеже остаются скрыты.
+          «Показать первый шаг» открывает выкладки по одной; щелчок по шагу подсвечивает в сцене именно то, о чём
+          идёт речь — векторы, нормаль, дугу угла, перпендикуляр, сечение. Ответ открывается независимо. Если
+          изменить фигуру или данные, прежнее решение исчезнет и площадка предложит решить задачу заново.
         </li>
         <li>
-          <b>Сохраняйте и делитесь.</b> «Сохранить» выгружает задачу в файл, «Ссылка» кладёт её в адрес страницы —
-          можно отправить классу. Последняя работа восстанавливается автоматически.
+          <b>Сохраняйте и делитесь.</b> Текущая работа автоматически записывается как локальный черновик и
+          восстанавливается в этом браузере. Он не обновляет именованные сцены: для этого нажмите «Сохранить» и
+          подтвердите название. Имена уникальны без учёта регистра, а совпадение можно перезаписать только после
+          предупреждения. «Сохранить копию» открывает тот же диалог и предлагает свободное имя. В окне «Сцены»
+          находятся ваши работы, неизменяемый задачник и пять недавних замен; там же доступны импорт и экспорт.
+          Share-ссылка создаётся через экспорт, не меняет адрес этой вкладки и при открытии подтверждается как импорт.
+          При отказе хранилища появляется постоянное «Автосохранение недоступно» и действие «Экспортировать».
         </li>
       </ol>
       <p className="modal__lead">

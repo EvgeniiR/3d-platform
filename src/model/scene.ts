@@ -45,7 +45,11 @@ export function suggestVertexName(scene: Scene): string {
 }
 
 export function emptyScene(title = 'Своя фигура'): Scene {
-  return { title, template: null, points: [], segments: [], faces: null };
+  return { title, template: null, points: [], segments: [], edgeStyles: [], faces: null };
+}
+
+export function canonicalEdgeKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
 /** Построение сцены по шаблону: координаты сразу приводятся к точной текстовой записи. */
@@ -88,18 +92,11 @@ export function sceneFromTemplate(
     },
   }));
 
-  const segments: Segment[] = built.edges.map(([a, b]) => ({
-    id: newId('s'),
-    a: points[a].id,
-    b: points[b].id,
-    kind: 'edge' as const,
-  }));
-
   const faces = built.faces.length > 0 ? built.faces.map((face) => face.map((index) => points[index].id)) : null;
 
   return {
     ok: true,
-    scene: { title: template.title, template: { id: templateId, params: { ...params } }, points, segments, faces },
+    scene: { title: template.title, template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [], faces },
   };
 }
 
@@ -158,7 +155,6 @@ export function rebuildFromTemplate(
     id: oldVertices[index].id,
     name: oldVertices[index].name,
   }));
-  const edges: Segment[] = fresh.segments.map((s) => ({ ...s, a: mapId(s.a), b: mapId(s.b) }));
   const faces = fresh.faces ? fresh.faces.map((face) => face.map(mapId)) : null;
 
   // Что не пережило пересборку — то роняет и зависящее от себя, и так до конца цепочки.
@@ -187,7 +183,11 @@ export function rebuildFromTemplate(
         // Название сцены учитель мог поправить под свою задачу — это тоже работа.
         title: scene.title,
         points: [...vertices, ...extras],
-        segments: [...edges, ...drawn],
+        segments: drawn,
+        edgeStyles: scene.edgeStyles.filter((style) => {
+          const [a, b] = style.key.split('|');
+          return alive.has(a) && alive.has(b);
+        }),
         faces,
       },
       dropped: {
@@ -266,7 +266,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           }
           return { position: vDivide(a.position, b.position, mRat, nRat), error: null };
         }
-        case 'centroid': {
+        case 'face-center': {
           const positions: V3[] = [];
           for (const refId of def.refs) {
             const r = dependency(refId);
@@ -400,6 +400,10 @@ export function withSegment(
   kind: Segment['kind'] = 'drawn',
 ): Scene {
   if (a === b) return scene;
+  const topology = (scene.faces ?? []).some((face) => face.some((id, index) =>
+    canonicalEdgeKey(id, face[(index + 1) % face.length]) === canonicalEdgeKey(a, b),
+  ));
+  if (topology) return scene;
   const exists = scene.segments.find((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
   // Происхождение существующей линии неизменно: повторное проведение ребра не
   // превращает его в пользовательское построение и наоборот.
@@ -431,6 +435,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     ...scene,
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
+    edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
     faces: removedVertex || !scene.faces ? null : scene.faces,
   };
 }
@@ -443,7 +448,7 @@ export function definitionRefs(def: PointDef): string[] {
       return [def.a, def.b];
     case 'ratio':
       return [def.a, def.b];
-    case 'centroid':
+    case 'face-center':
       return def.refs;
     case 'on-face':
       return def.refs;
@@ -467,8 +472,8 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'midpoint' && ((a.a === b.a && a.b === b.b) || (a.a === b.b && a.b === b.a));
     case 'ratio':
       return b.kind === 'ratio' && a.a === b.a && a.b === b.b && a.m === b.m && a.n === b.n;
-    case 'centroid':
-      return b.kind === 'centroid' && sameRefs(a.refs, b.refs);
+    case 'face-center':
+      return b.kind === 'face-center' && a.definition === b.definition && sameRefs(a.refs, b.refs);
     case 'on-face':
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
     case 'on-line':
@@ -498,6 +503,10 @@ export function edgeName(scene: Scene, a: string, b: string): string {
  * Диагональ грани, диагональ куба и любой проведённый отрезок ребром звать нельзя.
  */
 export function lineWord(scene: Scene, a: string, b: string): string {
+  const topology = (scene.faces ?? []).some((face) => face.some((id, index) =>
+    canonicalEdgeKey(id, face[(index + 1) % face.length]) === canonicalEdgeKey(a, b),
+  ));
+  if (topology) return 'ребре';
   const segment = scene.segments.find(
     (s) => (s.a === a && s.b === b) || (s.a === b && s.b === a),
   );
@@ -525,8 +534,8 @@ export function describeDefinition(scene: Scene, def: PointDef): string {
       return `середина ${pointName(scene, def.a)}${pointName(scene, def.b)}`;
     case 'ratio':
       return `на ${lineWord(scene, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
-    case 'centroid':
-      return `центр ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    case 'face-center':
+      return `центр грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
     case 'on-face': {
       // Числа те же, что в формуле P = A + u·(B−A) + v·(D−A), но названы рёбра:
       // «1/4 по AB» понятнее, чем «u = 1/4», а знать порядок вершин грани для этого не нужно.

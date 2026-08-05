@@ -21,9 +21,18 @@ import {
 import type { Pt2, Vec } from '../geometry/vec';
 import type { ProjectionLabels } from '../model/projection';
 import type { InteractionMode } from '../app/store';
+import type { StatementReference } from '../app/document';
 import { cssColor, PALETTE } from '../scene/palette';
+import {
+  advanceGesture,
+  beginGesture,
+  capturePointer,
+  isTap,
+  pickRadiusPx,
+  type GestureSession,
+} from '../input/gesture';
 import { Button, Select, Switch } from './atoms';
-import { FlatSegment, type FlatStyle } from './flat';
+import { FlatSegment, screenSegmentDistance, svgScreenPoint, type FlatStyle } from './flat';
 
 /** Подсказка решения, уже переведённая на чертёж. */
 export interface ProjectionOverlay {
@@ -49,6 +58,8 @@ export interface ProjectionPanelProps {
   styles: ReadonlyMap<string, FlatStyle>;
   overlay: readonly ProjectionOverlay[];
   mode: InteractionMode;
+  referencePickActive?: boolean;
+  onPickReference?: (reference: StatementReference) => void;
   showLabels: boolean;
   showLengths: boolean;
   showHeights: boolean;
@@ -68,9 +79,6 @@ interface ViewBox {
   w: number;
   h: number;
 }
-
-/** Порог, отличающий щелчок от перетаскивания холста, в пикселях экрана. */
-const SLOP = 6;
 
 /** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
 function toSvg(at: Pt2): Pt2 {
@@ -101,7 +109,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<ViewBox | null>(null);
   const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
-  const drag = useRef<{ x: number; y: number; view: ViewBox; moved: boolean } | null>(null);
+  const drag = useRef<GestureSession<ViewBox> | null>(null);
 
   /** Кадр, в который вписывается весь чертёж. */
   const fitted = useMemo<ViewBox | null>(() => {
@@ -154,6 +162,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       ];
       return {
         id: ordered.map((point) => point.id).join(),
+        pointId: ordered[0].id,
         at: ordered[0].at,
         role: ordered[0].role,
         name: behind.length > 0 ? `${ordered[0].name}(${behind.join(', ')})` : ordered[0].name,
@@ -204,21 +213,51 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     return [user.x, -user.y];
   };
 
+  const referenceAt = (event: React.PointerEvent<SVGSVGElement>): StatementReference | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const radius = pickRadiusPx(event.pointerType);
+
+    let nearestPoint: { id: string; distance: number } | null = null;
+    for (const mark of marks) {
+      const screen = svgScreenPoint(svg, toSvg(mark.at));
+      if (!screen) continue;
+      const distance = Math.hypot(pointer[0] - screen[0], pointer[1] - screen[1]);
+      if (distance <= radius && (!nearestPoint || distance < nearestPoint.distance)) nearestPoint = { id: mark.pointId, distance };
+    }
+    if (nearestPoint) return { kind: 'point', pointId: nearestPoint.id };
+
+    let nearestLine: { a: string; b: string; distance: number } | null = null;
+    for (const edge of projection.edges) {
+      const from = svgScreenPoint(svg, toSvg(edge.a));
+      const to = svgScreenPoint(svg, toSvg(edge.b));
+      if (!from || !to) continue;
+      const distance = screenSegmentDistance(pointer, from, to);
+      if (distance <= radius && (!nearestLine || distance < nearestLine.distance)) {
+        nearestLine = { a: edge.aId, b: edge.bId, distance };
+      }
+    }
+    if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
+
+    const spot = at(event);
+    const target = spot ? hitAt(projection, spot) : null;
+    return target ? { kind: 'face', refs: [...target.ids] } : null;
+  };
+
   const placing = props.mode === 'points' || props.mode === 'draw';
 
   const handleMove = (event: React.PointerEvent<SVGSVGElement>): void => {
     const held = drag.current;
     if (held) {
-      const dx = event.clientX - held.x;
-      const dy = event.clientY - held.y;
-      if (!held.moved && Math.hypot(dx, dy) < SLOP) return;
-      held.moved = true;
+      const move = advanceGesture(held, event, 'click');
+      if (move.kind === 'below-slop') return;
       const box = svgRef.current?.getBoundingClientRect();
       if (!box) return;
       setView({
-        ...held.view,
-        x: held.view.x - (dx * held.view.w) / box.width,
-        y: held.view.y - (dy * held.view.h) / box.height,
+        ...held.payload,
+        x: held.payload.x - (move.dx * held.payload.w) / box.width,
+        y: held.payload.y - (move.dy * held.payload.h) / box.height,
       });
       setPreview(null);
       return;
@@ -240,7 +279,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const handleUp = (event: React.PointerEvent<SVGSVGElement>): void => {
     const held = drag.current;
     drag.current = null;
-    if (!held || held.moved || props.mode === 'move') return;
+    if (!held || !isTap(held, event)) return;
+    if (props.referencePickActive) {
+      const reference = referenceAt(event);
+      if (reference) props.onPickReference?.(reference);
+      return;
+    }
+    if (props.mode === 'move') return;
     const spot = at(event);
     const target = spot ? hitAt(projection, spot) : null;
     if (target) props.onPickFace(target.ids, target.at);
@@ -325,23 +370,30 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
       <svg
         ref={svgRef}
-        className={`proj-svg${placing ? ' proj-svg--placing' : ''}`}
+        className={`proj-svg${placing || props.referencePickActive ? ' proj-svg--placing' : ''}`}
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label="Выносной чертёж фигуры"
         data-testid="projection"
         onPointerDown={(event) => {
-          if (!box) return;
-          (event.target as Element).setPointerCapture?.(event.pointerId);
-          drag.current = { x: event.clientX, y: event.clientY, view: box, moved: false };
+          if (!box || !svgRef.current) return;
+          // Захват берём на самом SVG: на дочернем polygon он терялся, как только палец
+          // сходил с грани, и панорама обрывалась на середине.
+          capturePointer(svgRef.current, event);
+          drag.current = beginGesture(event, box);
         }}
         onPointerMove={handleMove}
         onPointerUp={handleUp}
-        onPointerLeave={() => {
+        onPointerCancel={() => {
           drag.current = null;
           setPreview(null);
         }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setPreview(null);
+        }}
+        onPointerLeave={() => setPreview(null)}
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
       >
         {/* Обращённые к нам грани дают тело: без заливки чертёж читался бы как каркас. */}
@@ -365,7 +417,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             const style =
               sourceStyle?.arrow && !edge.terminal ? { ...sourceStyle, arrow: false } : sourceStyle;
             return (
-              <g key={edge.id} data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}>
+              <g
+                key={edge.id}
+                data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}
+                data-line-a={edge.aId}
+                data-line-b={edge.bId}
+              >
                 <FlatSegment
                   className={`${edge.kind === 'drawn' ? 'proj-drawn' : 'proj-edge'}${
                     props.dashed && edge.hidden ? ' proj-hidden' : ''
@@ -497,6 +554,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
               <g key={mark.id}>
                 {/* Лежит в плоскости чертежа — кружок закрашен; спроецирована — обведён. */}
                 <circle
+                  data-point-id={mark.pointId}
                   cx={spot[0]}
                   cy={spot[1]}
                   r={font * (mark.role === 'vertex' ? 0.26 : 0.3)}

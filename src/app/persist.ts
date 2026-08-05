@@ -1,42 +1,31 @@
-/** Сохранение работы: автосохранение в браузере, файл JSON и ссылка на задачу. */
+/** Проверка нового document format, импорт/экспорт и immutable share-ссылки. */
 
 import { TASK_SPECS, type TaskKind } from '../solve/types';
 import type { PointDef, Scene, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
-import type { SavedState } from './store';
-
-const STORAGE_KEY = 'coordinate-vector-platform:last';
-
-export function saveLocal(state: SavedState): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Приватный режим браузера или переполненное хранилище — молча пропускаем.
-  }
-}
-
-export function loadLocal(): SavedState | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return validateSavedState(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-}
-
-export function clearLocal(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
+import {
+  DOCUMENT_FORMAT,
+  DOCUMENT_VERSION,
+  copyDocument,
+  envelopeDocument,
+  type DocumentEnvelope,
+  type DocumentState,
+  type StatementNode,
+  type StatementReference,
+} from './document';
 
 // ─────────────────────────────── файл ───────────────────────────────
 
-export function downloadJson(state: SavedState, filename: string): void {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+export interface DocumentArchive {
+  format: 'stereometry-archive';
+  version: 1;
+  exportedAt: string;
+  draft: DocumentEnvelope | null;
+  scenes: DocumentEnvelope[];
+}
+
+export function downloadJson(value: DocumentState | DocumentArchive, filename: string): void {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -47,11 +36,17 @@ export function downloadJson(state: SavedState, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export async function readSavedStateFile(file: File): Promise<SavedState> {
+export type ImportedFile = { kind: 'document'; document: DocumentState } | { kind: 'archive'; archive: DocumentArchive };
+
+export async function readDocumentFile(file: File): Promise<ImportedFile> {
   const text = await file.text();
-  const parsed = validateSavedState(JSON.parse(text));
-  if (!parsed) throw new Error('Файл не похож на сохранённую задачу');
-  return parsed;
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { throw new Error('Файл не является корректным JSON'); }
+  const document = validateDocumentState(raw);
+  if (document) return { kind: 'document', document: copyDocument(document, 'import') };
+  const archive = validateArchive(raw);
+  if (archive) return { kind: 'archive', archive };
+  throw new Error('Несовместимый файл: нужен документ v3 или архив сцен v1');
 }
 
 // ─────────────────────────────── ссылка ───────────────────────────────
@@ -72,17 +67,18 @@ function fromBase64Url(value: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-export function encodeStateToUrl(state: SavedState): string {
-  const encoded = toBase64Url(JSON.stringify(state));
+export function encodeDocumentToUrl(document: DocumentState): string {
+  const encoded = toBase64Url(JSON.stringify(document));
   const base = `${location.origin}${location.pathname}`;
   return `${base}#s=${encoded}`;
 }
 
-export function decodeStateFromHash(hash: string): SavedState | null {
+export function decodeDocumentFromHash(hash: string): DocumentState | null {
   const match = /[#&]s=([A-Za-z0-9_-]+)/.exec(hash);
   if (!match) return null;
   try {
-    return validateSavedState(JSON.parse(fromBase64Url(match[1])));
+    const parsed = validateDocumentState(JSON.parse(fromBase64Url(match[1])));
+    return parsed ? copyDocument(parsed, 'share') : null;
   } catch {
     return null;
   }
@@ -117,9 +113,14 @@ function validatePointDef(value: unknown): PointDef | null {
         return null;
       }
       return { kind: 'ratio', a: value.a, b: value.b, m: value.m, n: value.n };
-    case 'centroid':
+    case 'face-center':
       if (!Array.isArray(value.refs) || value.refs.some((r) => typeof r !== 'string')) return null;
-      return { kind: 'centroid', refs: value.refs as string[] };
+      if (
+        value.definition !== 'triangle-medians' &&
+        value.definition !== 'parallelogram-diagonals' &&
+        value.definition !== 'regular-polygon-symmetry'
+      ) return null;
+      return { kind: 'face-center', refs: value.refs as string[], definition: value.definition };
     case 'on-face':
       if (!Array.isArray(value.refs) || value.refs.some((r) => typeof r !== 'string')) return null;
       if (typeof value.u !== 'string' || typeof value.v !== 'string') return null;
@@ -139,7 +140,7 @@ function validatePointDef(value: unknown): PointDef | null {
   }
 }
 
-function validateScene(value: unknown): Scene | null {
+export function validateScene(value: unknown): Scene | null {
   if (!isRecord(value)) return null;
   if (!Array.isArray(value.points) || !Array.isArray(value.segments)) return null;
 
@@ -164,11 +165,12 @@ function validateScene(value: unknown): Scene | null {
     if (!isRecord(raw)) return null;
     if (typeof raw.id !== 'string' || typeof raw.a !== 'string' || typeof raw.b !== 'string') return null;
     if (!ids.has(raw.a) || !ids.has(raw.b)) continue;
+    if (raw.kind !== 'drawn') continue;
     segments.push({
       id: raw.id,
       a: raw.a,
       b: raw.b,
-      kind: raw.kind === 'edge' ? 'edge' : 'drawn',
+      kind: 'drawn',
       ...(raw.extend === true ? { extend: true } : {}),
       ...(raw.arrow === true ? { arrow: true } : {}),
       ...(raw.bold === true ? { bold: true } : {}),
@@ -197,6 +199,13 @@ function validateScene(value: unknown): Scene | null {
     template,
     points,
     segments,
+    edgeStyles: Array.isArray(value.edgeStyles)
+      ? value.edgeStyles.flatMap((raw) =>
+          isRecord(raw) && typeof raw.key === 'string'
+            ? [{ key: raw.key, ...(isSegmentColor(raw.color) ? { color: raw.color } : {}), ...(raw.bold === true ? { bold: true } : {}) }]
+            : [],
+        )
+      : [],
     faces,
   };
 }
@@ -209,8 +218,11 @@ function sanitizeParams(raw: Record<string, unknown>): Record<string, string> {
   return params;
 }
 
-export function validateSavedState(value: unknown): SavedState | null {
+export function validateDocumentState(value: unknown): DocumentState | null {
   if (!isRecord(value)) return null;
+  if (value.format !== DOCUMENT_FORMAT || value.version !== DOCUMENT_VERSION) return null;
+  if (typeof value.documentId !== 'string' || value.documentId === '') return null;
+  if (typeof value.revision !== 'number' || !Number.isInteger(value.revision) || value.revision < 1) return null;
   const scene = validateScene(value.scene);
   if (!scene) return null;
   const kinds = new Set<string>(TASK_SPECS.map((spec) => spec.kind));
@@ -225,12 +237,101 @@ export function validateSavedState(value: unknown): SavedState | null {
     }
   }
 
+  if (!isRecord(value.statement) || typeof value.statement.edited !== 'boolean') return null;
+  let statement: DocumentState['statement'];
+  if (value.statement.mode === 'plain' && typeof value.statement.text === 'string') {
+    statement = { mode: 'plain', text: value.statement.text, edited: value.statement.edited };
+  } else if (value.statement.mode === 'scene') {
+    const nodes = validateStatementNodes(value.statement.nodes);
+    if (!nodes || nodes.length === 0) return null;
+    statement = { mode: 'scene', nodes, edited: value.statement.edited };
+  } else {
+    return null;
+  }
+  if (!isRecord(value.provenance)) return null;
+  const sources = new Set(['new', 'library', 'import', 'share', 'user', 'recovery']);
+  if (typeof value.provenance.source !== 'string' || !sources.has(value.provenance.source)) return null;
+
   return {
-    version: 1,
+    format: DOCUMENT_FORMAT,
+    version: DOCUMENT_VERSION,
+    documentId: value.documentId,
+    revision: value.revision as number,
     scene,
     taskKind,
     slots,
-    statement: typeof value.statement === 'string' ? value.statement : null,
+    statement,
     symbolicScale: value.symbolicScale === true,
+    provenance: {
+      source: value.provenance.source as DocumentState['provenance']['source'],
+      templateId: typeof value.provenance.templateId === 'string' ? value.provenance.templateId : null,
+      libraryTaskId: typeof value.provenance.libraryTaskId === 'string' ? value.provenance.libraryTaskId : null,
+    },
+    figureEdited: value.figureEdited === true,
   };
+}
+
+function validateStatementReference(value: unknown): StatementReference | null {
+  if (!isRecord(value)) return null;
+  switch (value.kind) {
+    case 'figure':
+      return { kind: 'figure' };
+    case 'point':
+      return isString(value.pointId) && value.pointId !== '' ? { kind: 'point', pointId: value.pointId } : null;
+    case 'line':
+      return isString(value.a) && isString(value.b) && value.a !== '' && value.b !== '' && value.a !== value.b
+        ? { kind: 'line', a: value.a, b: value.b }
+        : null;
+    case 'face':
+      return Array.isArray(value.refs) && value.refs.length >= 3 && value.refs.every(isString) && new Set(value.refs).size === value.refs.length
+        ? { kind: 'face', refs: [...value.refs] }
+        : null;
+    case 'parameter':
+      return isString(value.key) && value.key !== '' ? { kind: 'parameter', key: value.key } : null;
+    case 'taskField':
+      return isString(value.key) && value.key !== '' ? { kind: 'taskField', key: value.key } : null;
+    default:
+      return null;
+  }
+}
+
+function validateStatementNodes(value: unknown): StatementNode[] | null {
+  if (!Array.isArray(value)) return null;
+  const nodes: StatementNode[] = [];
+  const ids = new Set<string>();
+  for (const raw of value) {
+    if (!isRecord(raw) || !isString(raw.id) || raw.id === '' || ids.has(raw.id)) return null;
+    ids.add(raw.id);
+    if (raw.kind === 'text' && isString(raw.text)) {
+      nodes.push({ id: raw.id, kind: 'text', text: raw.text });
+      continue;
+    }
+    if (raw.kind === 'reference') {
+      const reference = validateStatementReference(raw.reference);
+      if (reference) {
+        nodes.push({ id: raw.id, kind: 'reference', reference });
+        continue;
+      }
+    }
+    return null;
+  }
+  return nodes;
+}
+
+function validateEnvelope(value: unknown): DocumentEnvelope | null {
+  if (!isRecord(value) || value.envelope !== 'stereometry-envelope' || value.version !== 1) return null;
+  const payload = validateDocumentState(value.payload);
+  if (!payload || value.documentId !== payload.documentId || value.revision !== payload.revision) return null;
+  if (typeof value.createdAt !== 'string' || typeof value.updatedAt !== 'string' || typeof value.title !== 'string') return null;
+  return envelopeDocument(payload, { createdAt: value.createdAt }, value.updatedAt);
+}
+
+export function validateArchive(value: unknown): DocumentArchive | null {
+  if (!isRecord(value) || value.format !== 'stereometry-archive' || value.version !== 1) return null;
+  if (typeof value.exportedAt !== 'string' || !Array.isArray(value.scenes)) return null;
+  const scenes = value.scenes.map(validateEnvelope);
+  if (scenes.some((item) => item === null)) return null;
+  const draft = value.draft === null ? null : validateEnvelope(value.draft);
+  if (value.draft !== null && !draft) return null;
+  return { format: 'stereometry-archive', version: 1, exportedAt: value.exportedAt, draft, scenes: scenes as DocumentEnvelope[] };
 }

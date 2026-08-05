@@ -84,6 +84,26 @@ function centroid(points: readonly Vec[]): Vec {
   return [x / n, y / n, z / n];
 }
 
+function faceCenterDefinition(corners: readonly Vec[]): Extract<PointDef, { kind: 'face-center' }>['definition'] | null {
+  if (corners.length === 3) return 'triangle-medians';
+  const centre = centroid(corners);
+  const scale = Math.max(1, averageEdge(corners));
+  const close = (a: Vec, b: Vec) => dist(a, b) <= scale * 1e-8;
+  if (corners.length === 4 && close(mid(corners[0], corners[2]), mid(corners[1], corners[3]))) {
+    return 'parallelogram-diagonals';
+  }
+  if (corners.length >= 5) {
+    const side = dist(corners[0], corners[1]);
+    const radius = dist(corners[0], centre);
+    const regular = corners.every((corner, index) =>
+      Math.abs(dist(corner, corners[(index + 1) % corners.length]) - side) <= scale * 1e-8 &&
+      Math.abs(dist(corner, centre) - radius) <= scale * 1e-8,
+    );
+    if (regular) return 'regular-polygon-symmetry';
+  }
+  return null;
+}
+
 function gcd(a: number, b: number): number {
   let x = Math.abs(a);
   let y = Math.abs(b);
@@ -204,7 +224,13 @@ function snapToNode(hit: FaceHit, tolerance: number): FacePlacement | null {
     consider(corners[i], { kind: 'existing', id: ids[i] });
     consider(mid(corners[i], corners[j]), { kind: 'new', def: { kind: 'midpoint', a: ids[i], b: ids[j] } });
   }
-  consider(centroid(corners), { kind: 'new', def: { kind: 'centroid', refs: [...ids] } });
+  const centerDefinition = faceCenterDefinition(corners);
+  if (centerDefinition) {
+    consider(centroid(corners), {
+      kind: 'new',
+      def: { kind: 'face-center', refs: [...ids], definition: centerDefinition },
+    });
+  }
 
   const best = candidates
     .filter((candidate) => candidate.distance <= tolerance)

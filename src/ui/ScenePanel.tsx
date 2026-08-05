@@ -28,6 +28,8 @@ export interface ScenePanelProps {
   flags: ViewportFlags;
   refitToken: number;
   mode: InteractionMode;
+  /** Временный выбор ссылки для условия не меняет основной режим построения. */
+  referencePickActive?: boolean;
   /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
   draggable: ReadonlyMap<string, DragConstraint>;
   /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
@@ -40,6 +42,7 @@ export interface ScenePanelProps {
   /** Доступен ли расчёт невидимых линий для проверенной поверхности. */
   dashedAvailable: boolean;
   onPickPoint: (id: string) => void;
+  onHoverPoint: (id: string | null) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number]) => void;
   onPickFace: (ids: string[], hit: FacePickHit) => void;
   onDragStart: (id: string) => void;
@@ -87,7 +90,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickPoint: (id) => latest.current.onPickPoint(id),
       onPickSegment: (ids, at) => latest.current.onPickSegment(ids, at),
       onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
-      onHoverPoint: (id) => setFocused(id),
+      onHoverPoint: (id) => {
+        setFocused(id);
+        latest.current.onHoverPoint(id);
+      },
       onDragStart: (id) => latest.current.onDragStart(id),
       onDragMove: (id, at) => latest.current.onDragMove(id, at),
       onDragEnd: () => latest.current.onDragEnd(),
@@ -96,6 +102,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     });
     viewportRef.current = viewport;
     return () => {
+      latest.current.onHoverPoint(null);
       viewport.dispose();
       viewportRef.current = null;
     };
@@ -125,10 +132,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   }, [props.flags]);
 
   useEffect(() => {
-    viewportRef.current?.setPickOrder(PICK_ORDER[props.mode]);
-    viewportRef.current?.setDragEnabled(props.mode === 'move');
-    viewportRef.current?.setPreviewEnabled(props.mode === 'points' || props.mode === 'draw');
-  }, [props.mode]);
+    viewportRef.current?.setPickOrder(props.referencePickActive ? PICK_ORDER.select : PICK_ORDER[props.mode]);
+    viewportRef.current?.setDragEnabled(!props.referencePickActive && props.mode === 'move');
+    viewportRef.current?.setPreviewEnabled(!props.referencePickActive && (props.mode === 'points' || props.mode === 'draw'));
+  }, [props.mode, props.referencePickActive]);
 
   useEffect(() => {
     viewportRef.current?.setPreviewAnchor(props.segmentStart);

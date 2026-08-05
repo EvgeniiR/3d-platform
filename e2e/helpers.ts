@@ -94,6 +94,52 @@ export async function dragScene(
 }
 
 /**
+ * Настоящее касание: Playwright умеет только тап, поэтому палец ведём через CDP.
+ * Подшаги обязательны — дрожание пальца отличается от осознанной протяжки не
+ * итоговым смещением, а тем, как оно набиралось.
+ */
+export async function touchDrag(
+  page: Page,
+  from: { x: number; y: number },
+  dx: number,
+  dy: number,
+  steps = 8,
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
+    });
+
+  await send('touchStart', from.x, from.y);
+  for (let step = 1; step <= steps; step += 1) {
+    await send('touchMove', from.x + (dx * step) / steps, from.y + (dy * step) / steps);
+  }
+  await send('touchEnd', from.x + dx, from.y + dy);
+  await page.waitForTimeout(200);
+}
+
+/** Касание, оборванное системой: так ведёт себя палец, когда жест перехватывает браузер. */
+export async function touchCancel(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: from.x + dx, y: from.y + dy, id: 1 }],
+  });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await page.waitForTimeout(120);
+}
+
+/** Кадр плоского чертежа: по нему видно, панорамировали его или нет. */
+export async function viewBoxOf(locator: Locator): Promise<number[]> {
+  const value = await locator.getAttribute('viewBox');
+  if (!value) throw new Error('У чертежа нет viewBox');
+  return value.trim().split(/\s+/).map(Number);
+}
+
+/**
  * Где на канвасе лежит точка с такой подписью. Экранное место зависит от кадра камеры
  * и размера окна, поэтому берём его от самой подписи: она нарисована рядом с точкой,
  * отступив от центра фигуры. Идём от подписи к центру канваса, пока сцена не покажет
