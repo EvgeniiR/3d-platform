@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test';
+import { canvas, waitForScene } from './helpers';
+
+/**
+ * Раскладка. Проверяется то, чего не видит модуль: что рабочий чертёж не сжимается
+ * до непригодной ширины, что страница не превращается в длинный документ и что
+ * переход через порог не меняет процесс скачком.
+ */
+
+async function open(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto('/');
+  await waitForScene(page);
+  await page.waitForTimeout(200);
+}
+
+/** Ширина плоского чертежа рядом с фигурой. */
+async function flatWidth(page: Page): Promise<number> {
+  const box = await page.getByTestId('net').boundingBox();
+  return box?.width ?? 0;
+}
+
+test('на 1280 оба чертежа получают рабочую ширину и страница не едет вбок', async ({ page }) => {
+  await open(page, 1280, 800);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.getByTestId('net')).toBeVisible();
+
+  const scene = await canvas(page).boundingBox();
+  expect(scene?.width ?? 0).toBeGreaterThanOrEqual(380);
+  expect(await flatWidth(page)).toBeGreaterThanOrEqual(380);
+
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+});
+
+test('порог 1180 не меняет процесс скачком', async ({ page }) => {
+  for (const width of [1181, 1180]) {
+    await open(page, width, 800);
+    // Сцена на месте и целиком помещается в первый экран — на обеих сторонах порога.
+    const box = await canvas(page).boundingBox();
+    expect(box, `${width}px`).not.toBeNull();
+    expect(box!.y + box!.height, `${width}px`).toBeLessThanOrEqual(800);
+    // Условие доступно, а не уехало на вторую тысячу пикселей.
+    await expect(page.getByRole('button', { name: 'Решить' })).toBeVisible();
+  }
+});
+
+test('на планшете сцена видна сразу, а задача открывается одним нажатием', async ({ page }) => {
+  await open(page, 900, 1100);
+
+  const scene = await canvas(page).boundingBox();
+  expect(scene).not.toBeNull();
+  expect(scene!.y).toBeLessThan(400);
+
+  // Панель задачи по умолчанию свёрнута за край и открывается вкладкой.
+  const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение' });
+  const box = await tab.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+
+  await tab.click();
+  await expect(page.getByRole('button', { name: 'Решить' })).toBeVisible();
+});
+
+test('на широком экране три колонки и левая ровно 348 px', async ({ page }) => {
+  await open(page, 1680, 1000);
+  const left = await page.locator('.column--left').boundingBox();
+  expect(left?.width).toBe(348);
+  await expect(page.locator('.column--right')).toBeVisible();
+  await expect(canvas(page)).toBeVisible();
+});
+
+test('смена режима не сдвигает чертёж', async ({ page }) => {
+  await open(page, 1400, 900);
+  const before = await canvas(page).boundingBox();
+
+  for (const mode of ['Ставить точки', 'Двигать точки', 'Выбор объектов']) {
+    await page.getByRole('button', { name: mode }).click();
+    await page.waitForTimeout(120);
+    const after = await canvas(page).boundingBox();
+    expect(after?.y, mode).toBeCloseTo(before?.y ?? 0, 0);
+  }
+});
+
+test('прокрутка колонки переживает сворачивание', async ({ page }) => {
+  await open(page, 900, 1100);
+  const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Фигура' });
+  await tab.click();
+
+  const scroll = page.locator('.column--left .column__scroll');
+  await scroll.evaluate((node) => node.scrollTo(0, 200));
+  const before = await scroll.evaluate((node) => node.scrollTop);
+  expect(before).toBeGreaterThan(0);
+
+  await tab.click();
+  await tab.click();
+  expect(await scroll.evaluate((node) => node.scrollTop)).toBe(before);
+});
+
+test('на планшете два чертежа встают друг под друга, а не делят ширину пополам', async ({ page }) => {
+  await open(page, 900, 1100);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+
+  const scene = await canvas(page).boundingBox();
+  const net = await page.getByTestId('net').boundingBox();
+  expect(scene).not.toBeNull();
+  expect(net).not.toBeNull();
+  // Обе панели получают полную ширину центра, а не по половине от неё.
+  expect(scene!.width).toBeGreaterThanOrEqual(380);
+  expect(net!.width).toBeGreaterThanOrEqual(380);
+});
+
+test('совсем узкому центру достаётся один чертёж, а настройка «фигура рядом» сохраняется', async ({ page }) => {
+  // Телефон: центру не хватает ширины даже на стопку из двух чертежей.
+  await open(page, 360, 740);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.waitForTimeout(200);
+
+  // Ширины не хватает даже на стопку: остаётся тот чертёж, который выбран лентой.
+  await expect(page.getByTestId('net')).toBeVisible();
+  await expect(page.locator('.center-views__note')).toBeVisible();
+  await expect(canvas(page)).toBeHidden();
+
+  // Сама настройка при этом не тронута — на широком экране фигура возвращается.
+  await page.setViewportSize({ width: 1680, height: 1000 });
+  await page.waitForTimeout(300);
+  await expect(canvas(page)).toBeVisible();
+  await expect(page.getByTestId('net')).toBeVisible();
+});

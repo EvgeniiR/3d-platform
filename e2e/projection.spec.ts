@@ -209,12 +209,14 @@ test('рядом с фигурой чертёж меняется, а сцена 
   await expect(page.getByTestId('projection')).toBeVisible();
 });
 
-test('при выбранной фигуре переключателя «фигура рядом» нет', async ({ page }) => {
-  await expect(sceneSwitch(page, 'фигура рядом')).toHaveCount(0);
+test('при выбранной фигуре переключатель «фигура рядом» скрыт, но место держит', async ({ page }) => {
+  // Место за ним остаётся: иначе панель меняла бы высоту и чертёж прыгал при
+  // каждом переключении вида.
+  await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  await expect(sceneSwitch(page, 'фигура рядом')).toHaveCount(1);
+  await expect(sceneSwitch(page, 'фигура рядом')).toBeVisible();
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
-  await expect(sceneSwitch(page, 'фигура рядом')).toHaveCount(0);
+  await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
 });
 
 test('под курсором показано, что появится по щелчку', async ({ page }) => {

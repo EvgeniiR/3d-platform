@@ -106,6 +106,11 @@ function previewLabel(scene: Scene, spot: FaceSpot): string {
   return describeDefinition(scene, def);
 }
 
+/** Тот же порог, что и в стилях: ниже него боковые колонки становятся выдвижными. */
+function isNarrowShell(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 1180px)').matches;
+}
+
 type SaveRequest = {
   document: DocumentState;
   sourceDocumentId: string;
@@ -134,8 +139,10 @@ export function App(): ReactNode {
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
   const [sceneCursor, setSceneCursor] = useState<string | null>(null);
   const [pendingDocument, setPendingDocument] = useState<{ document: DocumentState; named: boolean } | null>(null);
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  // На узком экране колонки — выдвижные панели поверх сцены, и открытыми им стартовать
+  // незачем: первым учитель должен увидеть чертёж, а не форму поверх него.
+  const [leftOpen, setLeftOpen] = useState(() => !isNarrowShell());
+  const [rightOpen, setRightOpen] = useState(() => !isNarrowShell());
   const [statementReference, setStatementReference] = useState<StatementReference | null>(null);
   const [statementPickActive, setStatementPickActive] = useState(false);
   const [pickedStatementReference, setPickedStatementReference] = useState<StatementReference | null>(null);
@@ -1031,24 +1038,45 @@ export function App(): ReactNode {
       ) : null}
       {quotaWarning ? <div className="storage-warning">Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.</div> : null}
 
-      <main className={`workspace${leftOpen ? '' : ' workspace--left-closed'}${rightOpen ? '' : ' workspace--right-closed'}`}>
-        {leftOpen ? (
-          <aside className="column column--left">
-            <div className="column__head">
-              <span>Фигура</span>
-              <button type="button" className="column__collapse hit-target" onClick={() => setLeftOpen(false)} title="Свернуть колонку">
-                ‹
-              </button>
-            </div>
-            <div className="column__scroll">
-              <FigurePanel state={state} resolved={resolved} figureAnalysis={geometry.analysis} faces={geometry.faces} dispatch={dispatch} />
-            </div>
-          </aside>
-        ) : (
-          <button type="button" className="column-stub hit-target" onClick={() => setLeftOpen(true)} title="Показать колонку «Фигура»">
-            Фигура ›
-          </button>
-        )}
+      <main
+        className={[
+          'workspace',
+          leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
+          rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
+        ].join(' ')}
+      >
+        {/* На узком экране колонки становятся выдвижными, и открывает их эта лента.
+            На широком её нет: там колонки стоят рядом, а сворачивает их «‹». */}
+        <div className="workspace__tabs">
+          <Button active={leftOpen} onClick={() => setLeftOpen(!leftOpen)} ariaExpanded={leftOpen} ariaControls="column-figure">
+            Фигура
+          </Button>
+          <Button active={rightOpen} onClick={() => setRightOpen(!rightOpen)} ariaExpanded={rightOpen} ariaControls="column-task">
+            Задача и решение
+          </Button>
+        </div>
+
+        {/* Колонка остаётся в дереве и на узком экране только уезжает за край: так
+            переживают её прокрутка, фокус и смонтированное содержимое. */}
+        <aside className="column column--left" id="column-figure">
+          <div className="column__head">
+            <span>Фигура</span>
+            <button type="button" className="column__collapse hit-target" onClick={() => setLeftOpen(false)} title="Свернуть колонку">
+              ‹
+            </button>
+          </div>
+          <div className="column__scroll">
+            <FigurePanel state={state} resolved={resolved} figureAnalysis={geometry.analysis} faces={geometry.faces} dispatch={dispatch} />
+          </div>
+        </aside>
+        <button
+          type="button"
+          className="column-stub column-stub--left hit-target"
+          onClick={() => setLeftOpen(true)}
+          title="Показать колонку «Фигура»"
+        >
+          Фигура ›
+        </button>
 
         <section className="column column--center">
           {/* Общая панель: режим работы, отмена и выбор вида. Одна на оба чертежа —
@@ -1084,14 +1112,16 @@ export function App(): ReactNode {
               </Button>
             </div>
 
-            {state.mode === 'select' ? null : (
+            {/* Переключатель, неуместный в этом режиме, прячется, но место сохраняет:
+                иначе панель меняет высоту и чертёж прыгает при каждой смене режима. */}
+            <span className={`toolbar-slot${state.mode === 'select' ? ' toolbar-slot--hidden' : ''}`}>
               <Switch
                 checked={state.faceSnap}
                 onChange={(value) => dispatch({ type: 'set-face-snap', value })}
                 label="привязка"
                 title="Притягивать щелчок по грани к её вершинам, серединам рёбер, центру и сетке четвертей"
               />
-            )}
+            </span>
 
             {/*
               Лента отвечает на один вопрос — на что смотрим, — и её подсветка всегда
@@ -1113,19 +1143,22 @@ export function App(): ReactNode {
                 ]}
               />
 
-              {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. */}
-              {state.centerView === 'figure' ? null : (
+              {/* Рядом с самой фигурой ставить нечего — при ней переключатель прячется,
+                  но место сохраняет, чтобы панель не меняла высоту. */}
+              <span className={`toolbar-slot${state.centerView === 'figure' ? ' toolbar-slot--hidden' : ''}`}>
                 <Switch
                   checked={state.withFigure}
                   onChange={(value) => dispatch({ type: 'set-with-figure', value })}
                   label="фигура рядом"
                   title="Показывать объёмную фигуру рядом с плоским чертежом"
                 />
-              )}
+              </span>
             </div>
           </div>
 
           <div className={`center-views center-views--${layout}`}>
+            {/* Виден только когда центру не хватает ширины на два чертежа сразу. */}
+            <p className="center-views__note">Фигура рядом не помещается — она вернётся на широком экране.</p>
             {withFigure ? (
               <ScenePanel
                 figure={figure}
@@ -1250,8 +1283,7 @@ export function App(): ReactNode {
           </div>
         </section>
 
-        {rightOpen ? (
-          <aside className="column column--right">
+        <aside className="column column--right" id="column-task">
             <div className="column__head">
               <span>Задача и решение</span>
               <button type="button" className="column__collapse hit-target" onClick={() => {
@@ -1284,12 +1316,15 @@ export function App(): ReactNode {
                 dispatch={dispatch}
               />
             </div>
-          </aside>
-        ) : (
-          <button type="button" className="column-stub hit-target" onClick={() => setRightOpen(true)} title="Показать колонку «Задача»">
-            ‹ Задача
-          </button>
-        )}
+        </aside>
+        <button
+          type="button"
+          className="column-stub column-stub--right hit-target"
+          onClick={() => setRightOpen(true)}
+          title="Показать колонку «Задача»"
+        >
+          ‹ Задача
+        </button>
       </main>
 
       <input
