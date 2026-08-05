@@ -179,6 +179,7 @@ export type Action =
   | { type: 'toggle-hide-answer' }
   | { type: 'set-answer-hidden'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
+  | { type: 'set-flags'; flags: ViewportFlags }
   | { type: 'set-center-view'; view: CenterView }
   | { type: 'set-with-figure'; value: boolean }
   | { type: 'set-net-lengths'; value: boolean }
@@ -913,6 +914,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-flag':
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
 
+    case 'set-flags':
+      return { ...state, flags: action.flags };
+
     case 'set-center-view':
       // Смена чертежа не трогает `withFigure`: на что смотрим и сколько панелей —
       // разные вопросы, и переключение развёртки на проекцию не должно гасить сцену.
@@ -1144,6 +1148,7 @@ function editKey(action: Action): string | null {
  */
 const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-flag',
+  'set-flags',
   'set-center-view',
   'set-with-figure',
   'set-net-lengths',

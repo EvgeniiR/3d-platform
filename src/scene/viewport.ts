@@ -266,6 +266,9 @@ export class Viewport {
   private gridUnit = 1;
   /** Подписи точек живут между перестройками: пересоздавать DOM каждый кадр незачем. */
   private readonly pointLabels = new Map<string, CSS2DObject>();
+  private originLabel: CSS2DObject | null = null;
+  /** Раскладка DOM-подписей нужна после движения камеры или геометрии, но не каждый кадр. */
+  private labelsDirty = true;
   /** Размер сцены на момент последней подгонки камеры. */
   private fittedRadius = 0;
   /** Буферы складывания: живут, пока фигура и её развёртка не сменились. */
@@ -298,6 +301,7 @@ export class Viewport {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.rotateSpeed = 0.75;
+    this.controls.addEventListener('change', this.markLabelsDirty);
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c4d4, 1.2));
     const keyLight = new THREE.DirectionalLight(0xffffff, 0.5);
@@ -342,6 +346,7 @@ export class Viewport {
     this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerCancel);
     this.renderer.domElement.removeEventListener('lostpointercapture', this.handlePointerCancel);
     window.removeEventListener('keydown', this.handleKeyDown);
+    this.controls.removeEventListener('change', this.markLabelsDirty);
     this.controls.dispose();
     for (const group of [
       this.gridGroup,
@@ -463,6 +468,7 @@ export class Viewport {
     this.facesGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
     if (showedCoords !== this.flags.coords) this.syncPointLabels();
+    this.labelsDirty = true;
     // Скрытая поверхность не должна оставаться активной областью щелчка. Заодно
     // убираем призрак точки, рассчитанный по грани до выключения её показа.
     if (showedFaces && !this.flags.faces) this.showPreview(null);
@@ -532,6 +538,7 @@ export class Viewport {
 
     this.clear(this.gridGroup);
     this.clear(this.axesGroup);
+    this.originLabel = null;
 
     const grid = new THREE.GridHelper(span * 2, span * 2, PALETTE.grid, PALETTE.grid);
     grid.rotation.x = Math.PI / 2;
@@ -552,7 +559,9 @@ export class Viewport {
       const start = axis.dir.clone().multiplyScalar(-axisLength * 0.22);
       this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
       this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07));
-      this.axesGroup.add(this.label(axis.label, end.clone().addScaledVector(axis.dir, this.unit * 0.1), 'axis'));
+      const label = this.label(axis.label, end.clone().addScaledVector(axis.dir, this.unit * 0.1), 'axis');
+      label.element.dataset.axisLabel = axis.label;
+      this.axesGroup.add(label);
 
       // Единичные штрихи одной геометрией — чтобы масштаб был виден, но сцена осталась лёгкой.
       const ticks: number[] = [];
@@ -568,9 +577,13 @@ export class Viewport {
       this.axesGroup.add(new THREE.LineSegments(tickGeometry, new THREE.LineBasicMaterial({ color: axis.color })));
     }
 
-    this.axesGroup.add(
-      this.label('O', new THREE.Vector3(-this.unit * 0.075, -this.unit * 0.075, -this.unit * 0.04), 'axis'),
+    this.originLabel = this.label(
+      'O',
+      new THREE.Vector3(-this.unit * 0.075, -this.unit * 0.075, -this.unit * 0.04),
+      'axis',
     );
+    this.originLabel.element.dataset.axisLabel = 'O';
+    this.axesGroup.add(this.originLabel);
     this.axesGroup.visible = this.flags.axes;
     this.gridGroup.visible = this.flags.grid;
   }
@@ -788,17 +801,24 @@ export class Viewport {
       coordsNode.hidden = coords === '';
     }
 
+    const originOccupied = this.figure.points.some(
+      (point) => Math.abs(point.xyz[0]) < 1e-9 && Math.abs(point.xyz[1]) < 1e-9 && Math.abs(point.xyz[2]) < 1e-9,
+    );
+    if (this.originLabel) this.originLabel.element.dataset.suppressed = String(originOccupied);
+
     for (const [id, label] of this.pointLabels) {
       if (alive.has(id)) continue;
       this.labelsGroup.remove(label);
       label.element.remove();
       this.pointLabels.delete(id);
     }
+    this.labelsDirty = true;
   }
 
   /** Подпись точки состоит из имени и координат — второе показывается по переключателю. */
   private createPointLabel(id: string): CSS2DObject {
     const element = document.createElement('div');
+    element.dataset.pointLabel = id;
     const name = document.createElement('span');
     name.className = 'scene-label__name';
     const coords = document.createElement('span');
@@ -1324,6 +1344,88 @@ export class Viewport {
   }
 
   /**
+   * Разводит подписи уже в экранных координатах. Вершины важнее вспомогательных
+   * точек, а оси уступают им обеим. Если длинная строка координат не помещается,
+   * скрывается только она — математическое имя точки остаётся на чертеже.
+   */
+  private layoutLabels(): void {
+    if (!this.labelsDirty || !this.flags.labels) return;
+    this.labelsDirty = false;
+
+    const host = this.labelRenderer.domElement.getBoundingClientRect();
+    if (host.width <= 0 || host.height <= 0) return;
+    const occupied: DOMRect[] = [];
+    const pointEntries = this.figure.points
+      .map((point) => ({ point, label: this.pointLabels.get(point.id) }))
+      .filter((entry): entry is { point: RenderPoint; label: CSS2DObject } => entry.label !== undefined)
+      .sort((a, b) => Number(a.point.role !== 'vertex') - Number(b.point.role !== 'vertex'));
+
+    const overlaps = (box: DOMRect): boolean => occupied.some((other) => (
+      box.left < other.right + 3
+      && box.right + 3 > other.left
+      && box.top < other.bottom + 3
+      && box.bottom + 3 > other.top
+    ));
+    const inside = (box: DOMRect): boolean => (
+      box.left >= host.left + 4
+      && box.right <= host.right - 4
+      && box.top >= host.top + 4
+      && box.bottom <= host.bottom - 4
+    );
+    const candidates = (element: HTMLElement): [number, number][] => {
+      const box = element.getBoundingClientRect();
+      const dx = Math.sign(box.left + box.width / 2 - (host.left + host.width / 2)) || 1;
+      const dy = Math.sign(box.top + box.height / 2 - (host.top + host.height / 2)) || -1;
+      return [
+        [dx * 7, dy * 5],
+        [dx * 15, dy * 11],
+        [-dy * 17, dx * 13],
+        [dy * 17, -dx * 13],
+        [dx * 24, dy * 18],
+      ];
+    };
+    const tryPlace = (element: HTMLElement, offsets: readonly [number, number][]): DOMRect | null => {
+      for (const [x, y] of offsets) {
+        element.style.translate = `${x}px ${y}px`;
+        const box = element.getBoundingClientRect();
+        if (inside(box) && !overlaps(box)) return box;
+      }
+      return null;
+    };
+
+    for (const { label } of pointEntries) {
+      const element = label.element;
+      element.style.visibility = '';
+      element.style.translate = '';
+      element.classList.remove('scene-label--compact');
+      let placed = tryPlace(element, candidates(element));
+      const coords = element.querySelector<HTMLElement>('.scene-label__coords');
+      if (!placed && coords && !coords.hidden) {
+        element.classList.add('scene-label--compact');
+        placed = tryPlace(element, candidates(element));
+      }
+      if (!placed) {
+        const fallback = candidates(element).at(-1) ?? [0, 0];
+        element.style.translate = `${fallback[0]}px ${fallback[1]}px`;
+        placed = element.getBoundingClientRect();
+      }
+      occupied.push(placed);
+    }
+
+    for (const element of this.labelRenderer.domElement.querySelectorAll<HTMLElement>('.scene-label--axis')) {
+      element.style.translate = '';
+      if (element.dataset.suppressed === 'true') {
+        element.style.visibility = 'hidden';
+        continue;
+      }
+      element.style.visibility = '';
+      const placed = tryPlace(element, [[0, 0], ...candidates(element)]);
+      if (placed) occupied.push(placed);
+      else element.style.visibility = 'hidden';
+    }
+  }
+
+  /**
    * Насколько продлевать отрезок за концы: до края сцены, но не бесконечно —
    * иначе пунктир уводит камеру и мешает смотреть на саму фигуру.
    */
@@ -1828,7 +1930,12 @@ export class Viewport {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     for (const material of this.lineMaterials) material.resolution.set(width, height);
+    this.labelsDirty = true;
   }
+
+  private markLabelsDirty = (): void => {
+    this.labelsDirty = true;
+  };
 
   /** Очистка группы с освобождением геометрий, материалов и DOM-подписей. */
   private clear(group: THREE.Group): void {
@@ -1856,6 +1963,7 @@ export class Viewport {
     if (this.flags.dashed) this.applyDashed();
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
+    this.layoutLabels();
   };
 }
 

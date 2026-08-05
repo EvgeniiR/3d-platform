@@ -1,5 +1,14 @@
 import { expect, test } from './fixtures';
-import { clickScene, pointDefs, SPOT, touchCancel, touchDrag, viewBoxOf, waitForScene } from './helpers';
+import {
+  clickScene,
+  flatSwitch,
+  faceSpot,
+  pointDefs,
+  touchCancel,
+  touchDrag,
+  viewBoxOf,
+  waitForScene,
+} from './helpers';
 
 /**
  * Развёртка. Проверяется то, чего не видит модуль: что чертёж дошёл до экрана,
@@ -66,7 +75,7 @@ test('точка с развёртки видна на фигуре, и наоб
 
   // Ставим в сцене — развёртка подхватывает.
   const before = await page.getByTestId('net-name').count();
-  await clickScene(page, SPOT.faceFree);
+  await clickScene(page, await faceSpot(page));
   await expect(pointDefs(page)).toHaveCount(2);
   expect(await page.getByTestId('net-name').count()).toBeGreaterThan(before);
 });
@@ -158,6 +167,6 @@ test('переключатель длин убирает подписи', async 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-length').first()).toBeVisible();
 
-  await page.getByTitle('Подписывать длины рёбер — по ним считают площадь поверхности').click();
+  await flatSwitch(page, 'длины', '.net-panel').click();
   await expect(page.getByTestId('net-length')).toHaveCount(0);
 });

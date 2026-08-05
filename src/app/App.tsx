@@ -33,6 +33,7 @@ import {
 } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
 import { cssColor, PALETTE, segmentColor } from '../scene/palette';
+import type { ViewportFlags } from '../scene/view';
 import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { reconcileProgress } from '../solve/steps';
@@ -49,9 +50,10 @@ import {
 import { NetPanel } from '../ui/NetPanel';
 import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
 import { flatStyles } from '../ui/flat';
-import { ScenePanel } from '../ui/ScenePanel';
+import { ScenePanel, type SceneController, type SceneReport } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
-import { Button, Segmented, Switch, TextInput } from '../ui/atoms';
+import { ToolRail } from '../ui/ToolRail';
+import { Button, Popover, Segmented, Switch, TextInput } from '../ui/atoms';
 import {
   decodeDocumentFromHash,
   downloadJson,
@@ -106,10 +108,71 @@ function previewLabel(scene: Scene, spot: FaceSpot): string {
   return describeDefinition(scene, def);
 }
 
-/** Тот же порог, что и в стилях: ниже него боковые колонки становятся выдвижными. */
-function isNarrowShell(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(max-width: 1180px)').matches;
+function sceneStatus(
+  mode: string | null,
+  content: ReactNode,
+  kind: 'default' | 'action' | 'warning' | 'error' = 'default',
+): ReactNode {
+  return (
+    <span className={`status${kind === 'default' ? '' : ` status--${kind}`}`}>
+      {mode ? <span className="status__mode">{mode}</span> : null}
+      <span className="status__message">{content}</span>
+    </span>
+  );
 }
+
+function nextPointPrompt(label: string, chosenIds: readonly string[], total: number, nameOf: (id: string) => string): string {
+  const ordinal = ['первую', 'вторую', 'третью'][chosenIds.length] ?? 'следующую';
+  const chosen = chosenIds.map(nameOf);
+  return chosen.length === 0
+    ? `${label} — выберите ${ordinal} точку`
+    : `${label} — уже выбрано: ${chosen.join(', ')}; укажите ${ordinal} точку из ${total}`;
+}
+
+/** Тот же порог, что и в стилях: ниже него сцена получает ширину, а панели — створки. */
+function isCompactShell(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 1400px)').matches;
+}
+
+/** Виды камеры для панели вкладок: подпись и что она делает. */
+const STANDARD_VIEWS = [
+  { value: 'iso', label: 'изометрия', title: 'Изометрия' },
+  { value: 'top', label: 'сверху', title: 'Вид сверху, вдоль Oz' },
+  { value: 'front', label: 'спереди', title: 'Вид спереди, вдоль Oy' },
+  { value: 'side', label: 'сбоку', title: 'Вид сбоку, вдоль Ox' },
+] as const;
+
+const DISPLAY_PRESETS: {
+  id: string;
+  label: string;
+  title: string;
+  flags: ViewportFlags;
+}[] = [
+  {
+    id: 'default',
+    label: 'По умолчанию',
+    title: 'Исходный вид: подписи, грани, невидимые линии, оси и сетка',
+    flags: { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true },
+  },
+  {
+    id: 'clean',
+    label: 'Чистый чертёж',
+    title: 'Фигура с подписями и невидимыми линиями, без координатной сетки',
+    flags: { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false },
+  },
+  {
+    id: 'coordinates',
+    label: 'Координатный',
+    title: 'Показать координаты точек, оси и сетку',
+    flags: { labels: true, coords: true, dashed: true, faces: true, axes: true, grid: true },
+  },
+  {
+    id: 'wireframe',
+    label: 'Каркас',
+    title: 'Убрать грани и координатную сетку; грани перестанут выбираться',
+    flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false },
+  },
+];
 
 type SaveRequest = {
   document: DocumentState;
@@ -139,14 +202,20 @@ export function App(): ReactNode {
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
   const [sceneCursor, setSceneCursor] = useState<string | null>(null);
   const [pendingDocument, setPendingDocument] = useState<{ document: DocumentState; named: boolean } | null>(null);
-  // На узком экране колонки — выдвижные панели поверх сцены, и открытыми им стартовать
-  // незачем: первым учитель должен увидеть чертёж, а не форму поверх него.
-  const [leftOpen, setLeftOpen] = useState(() => !isNarrowShell());
-  const [rightOpen, setRightOpen] = useState(() => !isNarrowShell());
+  // На компактном рабочем месте колонки — взаимоисключающие створки поверх сцены.
+  // Открытыми им стартовать незачем: первым учитель должен увидеть чертёж.
+  const [compactShell, setCompactShell] = useState(isCompactShell);
+  const [leftOpen, setLeftOpen] = useState(() => !isCompactShell());
+  const [rightOpen, setRightOpen] = useState(() => !isCompactShell());
+  const [presentationMode, setPresentationMode] = useState(false);
   const [statementReference, setStatementReference] = useState<StatementReference | null>(null);
   const [statementPickActive, setStatementPickActive] = useState(false);
   const [pickedStatementReference, setPickedStatementReference] = useState<StatementReference | null>(null);
   const [sceneHoverPointId, setSceneHoverPointId] = useState<string | null>(null);
+  // Что о себе рассказывает сцена: раскрытие и замерший перенос. Строка состояния
+  // одна на оба чертежа и живёт снаружи сцены, поэтому знать об этом должна она.
+  const [sceneReport, setSceneReport] = useState<SceneReport>({ unfolded: false, folded: false, freeze: null });
+  const sceneController = useRef<SceneController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
   // не должно успеть затереть намерение открыть входящую ссылку.
@@ -155,6 +224,20 @@ export function App(): ReactNode {
   const [incompatibleShare, setIncompatibleShare] = useState(
     location.hash.includes('#s=') && incomingShare.current === null,
   );
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1400px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      setCompactShell(event.matches);
+      // При сужении обе широкие колонки не должны внезапно накрыть чертёж.
+      if (event.matches) {
+        setLeftOpen(false);
+        setRightOpen(false);
+      }
+    };
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const refreshLibrary = useCallback(async () => {
     const [page, recent] = await Promise.all([repository.listScenes(null, 50), repository.listRecovery(5)]);
@@ -700,61 +783,66 @@ export function App(): ReactNode {
 
   const status: ReactNode = (() => {
     if (resolved.errors.length > 0) {
-      return (
-        <span className="status status--error">
-          Ошибка в координатах точки {resolved.errors[0].name}: {resolved.errors[0].message}
-        </span>
+      return sceneStatus(
+        'Ошибка',
+        <>Координаты точки {resolved.errors[0].name}: {resolved.errors[0].message}</>,
+        'error',
       );
     }
     if (geometry.analysis.status === 'invalid') {
-      return <span className="status status--error">{geometry.analysis.issues[0]?.message}</span>;
+      return sceneStatus('Ошибка', geometry.analysis.issues[0]?.message, 'error');
     }
     if (statementPickActive) {
-      return <span className="status status--action">Выберите на чертеже точку, ребро, отрезок или грань для вставки в условие</span>;
+      return sceneStatus('Условие', 'Выберите на чертеже точку, ребро, отрезок или грань для вставки', 'action');
     }
     if (state.mode === 'points') {
-      return (
-        <span className="status">
+      return sceneStatus(
+        'Точка',
+        <>
           {state.flags.faces
-            ? 'Щёлкните по грани или линии, чтобы поставить точку'
-            : 'Каркасный режим: ставьте точки на рёбра и отрезки; грани не выбираются'}
-          {state.faceSnap ? '' : ' (привязка выключена)'}
-        </span>
+            ? 'Щёлкните по грани или линии'
+            : 'Каркас: ставьте точки на рёбра и отрезки; грани не выбираются'}
+          {state.faceSnap ? '' : ' · привязка выключена'}
+        </>,
       );
     }
     if (state.mode === 'move') {
-      return (
-        <span className="status">
-          Возьмите точку в кружке и перетащите
-          {state.dragAxis === 'vertical' ? ' — она пойдёт вверх и вниз' : ' — она пойдёт по горизонтали'}
-          {state.faceSnap ? '' : ' (привязка выключена)'}
-        </span>
+      return sceneStatus(
+        'Перенос',
+        <>
+          Перетащите точку в кружке
+          {state.dragAxis === 'vertical' ? ' вверх или вниз' : ' по горизонтали'}
+          {state.faceSnap ? '' : ' · привязка выключена'}
+        </>,
       );
     }
     if (state.mode === 'draw') {
       return state.pendingSegmentStart ? (
-        <span className="status status--action">
-          Начало отрезка — точка {nameOf(state.pendingSegmentStart)}: укажите второй конец щелчком или координатами
-        </span>
+        sceneStatus(
+          'Отрезок',
+          <>Начало — точка {nameOf(state.pendingSegmentStart)}; укажите второй конец щелчком или координатами</>,
+          'action',
+        )
       ) : (
-        <span className="status">
-          {state.flags.faces
-            ? 'Режим построения отрезков: щёлкните по двум точкам, линиям или грани'
-            : 'Каркасный режим: выбирайте точки, рёбра и отрезки; грани не выбираются'}
-        </span>
+        sceneStatus(
+          'Отрезок',
+          state.flags.faces
+            ? 'Щёлкните по двум точкам, линиям или грани'
+            : 'Каркас: выбирайте точки, рёбра и отрезки; грани не выбираются',
+        )
       );
     }
     if (activeSlotSpec) {
-      const chosen = state.slots[state.activeSlot ?? '']?.length ?? 0;
-      if (chosen < activeSlotSpec.count) {
-        return (
-          <span className="status status--action">
-            Указывайте точки: {activeSlotSpec.label.toLowerCase()} ({chosen} из {activeSlotSpec.count})
-          </span>
+      const chosen = state.slots[state.activeSlot ?? ''] ?? [];
+      if (chosen.length < activeSlotSpec.count) {
+        return sceneStatus(
+          'Выбор',
+          nextPointPrompt(activeSlotSpec.label, chosen, activeSlotSpec.count, nameOf),
+          'action',
         );
       }
     }
-    return <span className="status">Условие заполнено — нажмите «Решить» в правой колонке</span>;
+    return sceneStatus(null, 'Условие заполнено — нажмите «Решить» в правой колонке');
   })();
 
   const replaceDocument = async (document: DocumentState, named: boolean): Promise<void> => {
@@ -946,8 +1034,57 @@ export function App(): ReactNode {
     requestDocument(toDocumentState(fresh));
   };
 
+  const isolatedPanels = compactShell || presentationMode;
+  const toggleLeftPanel = (): void => {
+    const next = !leftOpen;
+    setLeftOpen(next);
+    if (next && isolatedPanels) {
+      setRightOpen(false);
+      setStatementPickActive(false);
+      setPickedStatementReference(null);
+    }
+  };
+  const toggleRightPanel = (): void => {
+    const next = !rightOpen;
+    setRightOpen(next);
+    if (next && isolatedPanels) setLeftOpen(false);
+    if (!next) {
+      setStatementPickActive(false);
+      setPickedStatementReference(null);
+    }
+  };
+  const enterPresentation = (): void => {
+    setPresentationMode(true);
+    setLeftOpen(false);
+    setRightOpen(false);
+    setStatementPickActive(false);
+    setPickedStatementReference(null);
+  };
+  const leavePresentation = (): void => {
+    setPresentationMode(false);
+    if (!compactShell) {
+      setLeftOpen(true);
+      setRightOpen(true);
+    }
+  };
+  const applyDisplayPreset = (flags: ViewportFlags): void => {
+    dispatch({ type: 'set-flags', flags });
+  };
+  const saveLabel = saveStatus === 'saving'
+    ? 'Сохраняем…'
+    : saveStatus === 'unavailable'
+      ? 'Автосохранение недоступно'
+      : namedRevision !== null && namedRevision !== state.revision
+        ? 'Есть несохранённые изменения'
+        : namedRevision !== null
+          ? 'Сцена сохранена'
+          : 'Черновик сохранён';
+  const saveTitle = namedRevision !== null && namedRevision !== state.revision
+    ? 'Черновик сохранён локально, но изменения ещё не записаны в именованную сцену'
+    : saveLabel;
+
   return (
-    <div className="app">
+    <div className={`app${presentationMode ? ' app--presentation' : ''}`}>
       {pendingDocument ? (
         <ReplaceDocumentModal
           onConfirm={() => void replaceDocument(pendingDocument.document, pendingDocument.named)}
@@ -989,42 +1126,71 @@ export function App(): ReactNode {
       ) : null}
 
       <header className="topbar">
-        <div className="topbar__brand">
-          <span className="topbar__title">Координатно-векторный метод</span>
-          <span className="topbar__subtitle">стереометрия, 10–11 класс</span>
-        </div>
+        <div className="topbar__document">
+          <div className="topbar__brand">
+            <span className="topbar__title topbar__title--full">Координатно-векторный метод</span>
+            <span className="topbar__title topbar__title--compact">Стереометрия</span>
+            <span className="topbar__subtitle">стереометрия, 10–11 класс</span>
+          </div>
 
-        <div className="topbar__scene">
-          <TextInput
-            value={state.scene.title}
-            onChange={(title) => dispatch({ type: 'set-scene-title', title })}
-            ariaLabel="Название задачи"
-          />
+          <div className="topbar__scene">
+            <TextInput
+              value={state.scene.title}
+              onChange={(title) => dispatch({ type: 'set-scene-title', title })}
+              ariaLabel="Название задачи"
+            />
+          </div>
+          {/* История относится к открытому документу, поэтому стоит рядом с его
+              названием, но остаётся вне обвязки конкретного чертежа. */}
+          <div className="topbar__history">
+            <Button
+              size="sm"
+              onClick={() => dispatch({ type: 'undo' })}
+              disabled={!canUndo(state)}
+              title="Отменить последнее изменение (Ctrl+Z)"
+            >
+              <span className="button-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M7 5H3v-4" />
+                  <path d="M3.5 5a7 7 0 1 1-.2 8.5" />
+                </svg>
+              </span>
+              Отменить
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => dispatch({ type: 'redo' })}
+              disabled={!canRedo(state)}
+              title="Вернуть отменённое (Ctrl+Shift+Z)"
+            >
+              <span className="button-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M13 5h4v-4" />
+                  <path d="M16.5 5a7 7 0 1 0 .2 8.5" />
+                </svg>
+              </span>
+              Вернуть
+            </Button>
+          </div>
         </div>
 
         <div className="topbar__actions">
-          <Button variant="primary" onClick={() => setPersistenceModal({ kind: 'scenes' })}>
-            Сцены
-          </Button>
-          <Button onClick={() => void openSaveDialog(toDocumentState(state), false)}>Сохранить</Button>
-          <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
-            Новая задача
-          </Button>
-          <span className={`save-status save-status--${saveStatus}`} role="status">
-            {saveStatus === 'saving'
-              ? 'Автосохранение…'
-              : saveStatus === 'unavailable'
-                ? 'Автосохранение недоступно'
-                : namedRevision !== null && namedRevision !== state.revision
-                  ? 'Черновик автосохранён · изменения не записаны в сцену'
-                  : namedRevision !== null
-                    ? 'Автосохранено локально · сцена сохранена'
-                    : 'Черновик автосохранён локально'}
-          </span>
-          {saveStatus === 'unavailable' ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
-          <Button variant="ghost" onClick={() => setHelpOpen(true)}>
-            Справка
-          </Button>
+          <div className="topbar__save">
+            <Button onClick={() => void openSaveDialog(toDocumentState(state), false)}>Сохранить</Button>
+            <span className={`save-status save-status--${saveStatus}`} role="status" title={saveTitle}>
+              {saveLabel}
+            </span>
+          </div>
+          <div className="topbar__library">
+            <Button onClick={() => setPersistenceModal({ kind: 'scenes' })}>Сцены</Button>
+            <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
+              Новая задача
+            </Button>
+            {saveStatus === 'unavailable' ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
+            <Button variant="ghost" onClick={() => setHelpOpen(true)}>
+              Справка
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -1043,17 +1209,24 @@ export function App(): ReactNode {
           'workspace',
           leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
           rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
+          presentationMode ? 'workspace--presentation' : '',
         ].join(' ')}
       >
         {/* На узком экране колонки становятся выдвижными, и открывает их эта лента.
             На широком её нет: там колонки стоят рядом, а сворачивает их «‹». */}
         <div className="workspace__tabs">
-          <Button active={leftOpen} onClick={() => setLeftOpen(!leftOpen)} ariaExpanded={leftOpen} ariaControls="column-figure">
+          <span className="workspace__tabs-label">Панели</span>
+          <Button active={leftOpen} onClick={toggleLeftPanel} ariaExpanded={leftOpen} ariaControls="column-figure">
             Фигура
           </Button>
-          <Button active={rightOpen} onClick={() => setRightOpen(!rightOpen)} ariaExpanded={rightOpen} ariaControls="column-task">
+          <Button active={rightOpen} onClick={toggleRightPanel} ariaExpanded={rightOpen} ariaControls="column-task">
             Задача и решение
           </Button>
+          {presentationMode ? (
+            <span className="workspace__presentation-exit">
+              <Button onClick={leavePresentation}>Завершить показ</Button>
+            </span>
+          ) : null}
         </div>
 
         {/* Колонка остаётся в дереве и на узком экране только уезжает за край: так
@@ -1061,8 +1234,9 @@ export function App(): ReactNode {
         <aside className="column column--left" id="column-figure">
           <div className="column__head">
             <span>Фигура</span>
-            <button type="button" className="column__collapse hit-target" onClick={() => setLeftOpen(false)} title="Свернуть колонку">
-              ‹
+            <button type="button" className="column__collapse hit-target" onClick={() => setLeftOpen(false)} aria-label="Скрыть колонку «Фигура»">
+              <span aria-hidden="true">‹</span>
+              <span className="column__collapse-label">Скрыть</span>
             </button>
           </div>
           <div className="column__scroll">
@@ -1079,56 +1253,13 @@ export function App(): ReactNode {
         </button>
 
         <section className="column column--center">
-          {/* Общая панель: режим работы, отмена и выбор вида. Одна на оба чертежа —
-              на развёртке ставят точки теми же режимами, что и на фигуре. */}
-          <div className="center-toolbar">
-            <Segmented
-              value={state.mode}
-              onChange={(mode) => dispatch({ type: 'set-mode', mode })}
-              options={[
-                { value: 'select', label: 'Выбор объектов', title: 'Щелчок по вершине, ребру или грани заполняет условие задачи' },
-                { value: 'points', label: 'Ставить точки', title: 'Щелчок по грани ставит на ней точку' },
-                { value: 'draw', label: 'Строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
-                { value: 'move', label: 'Двигать точки', title: 'Перетаскивайте точки мышью или пальцем' },
-              ]}
-            />
-
-            <div className="center-toolbar__history">
-              <Button
-                size="sm"
-                onClick={() => dispatch({ type: 'undo' })}
-                disabled={!canUndo(state)}
-                title="Отменить последнее изменение (Ctrl+Z)"
-              >
-                ↶ Отменить
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => dispatch({ type: 'redo' })}
-                disabled={!canRedo(state)}
-                title="Вернуть отменённое (Ctrl+Shift+Z)"
-              >
-                ↷ Вернуть
-              </Button>
-            </div>
-
-            {/* Переключатель, неуместный в этом режиме, прячется, но место сохраняет:
-                иначе панель меняет высоту и чертёж прыгает при каждой смене режима. */}
-            <span className={`toolbar-slot${state.mode === 'select' ? ' toolbar-slot--hidden' : ''}`}>
-              <Switch
-                checked={state.faceSnap}
-                onChange={(value) => dispatch({ type: 'set-face-snap', value })}
-                label="привязка"
-                title="Притягивать щелчок по грани к её вершинам, серединам рёбер, центру и сетке четвертей"
-              />
-            </span>
-
-            {/*
-              Лента отвечает на один вопрос — на что смотрим, — и её подсветка всегда
-              говорит правду. Сколько панелей на экране, решает соседний переключатель:
-              это другая ось, и смешивать их в одной ленте нельзя.
-            */}
-            <div className="center-toolbar__view">
+          {/*
+            Одна полоса на два вопроса о показе: что за чертёж перед нами и с какой
+            стороны на него смотреть. Оба относятся к центру целиком, поэтому стоят
+            вместе, а не расползаются по колонке и по верхней панели.
+          */}
+          <div className="center-tabs">
+            <div className="center-tabs__views">
               <Segmented
                 value={state.centerView}
                 onChange={(view) => dispatch({ type: 'set-center-view', view })}
@@ -1142,25 +1273,68 @@ export function App(): ReactNode {
                   },
                 ]}
               />
-
-              {/* Рядом с самой фигурой ставить нечего — при ней переключатель прячется,
-                  но место сохраняет, чтобы панель не меняла высоту. */}
-              <span className={`toolbar-slot${state.centerView === 'figure' ? ' toolbar-slot--hidden' : ''}`}>
-                <Switch
-                  checked={state.withFigure}
-                  onChange={(value) => dispatch({ type: 'set-with-figure', value })}
-                  label="фигура рядом"
-                  title="Показывать объёмную фигуру рядом с плоским чертежом"
-                />
-              </span>
             </div>
+
+            {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. */}
+            {state.centerView === 'figure' ? null : (
+              <Switch
+                checked={state.withFigure}
+                onChange={(value) => dispatch({ type: 'set-with-figure', value })}
+                label="фигура рядом"
+                title="Показывать объёмную фигуру рядом с плоским чертежом"
+              />
+            )}
+
+            {/* Виды камеры — только когда объёмная сцена на экране: плоский чертёж
+                поворачивать не с чего. */}
+            {withFigure ? (
+              <div className="center-tabs__camera">
+                <span className="center-tabs__label">Вид камеры</span>
+                {STANDARD_VIEWS.map((view) => (
+                  <Button
+                    key={view.value}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => sceneController.current?.setStandardView(view.value)}
+                    title={view.title}
+                  >
+                    {view.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
+            {presentationMode ? null : (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={enterPresentation}
+                title="Оставить максимум места для чертежа"
+              >
+                Режим показа
+              </Button>
+            )}
           </div>
 
+          <div className="center-body">
+            {/* Инструмент один на оба чертежа: на развёртке точки ставят теми же
+                режимами, что и на фигуре. */}
+            <ToolRail
+              mode={state.mode}
+              onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
+              folded={sceneReport.folded}
+              onToggleFold={() => sceneController.current?.toggleFold()}
+              foldAvailable={withFigure && unfolding.faces.length > 0}
+            />
+
+            <div className="center-stage">
           <div className={`center-views center-views--${layout}`}>
             {/* Виден только когда центру не хватает ширины на два чертежа сразу. */}
             <p className="center-views__note">Фигура рядом не помещается — она вернётся на широком экране.</p>
             {withFigure ? (
               <ScenePanel
+                controller={sceneController}
+                onReport={setSceneReport}
                 figure={figure}
                 unfolding={unfolding}
                 cues={sceneCues}
@@ -1174,7 +1348,8 @@ export function App(): ReactNode {
                 dragAxis={state.dragAxis}
                 onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
                 awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
-                status={status}
+                faceSnap={state.faceSnap}
+                onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
                 dashedAvailable={geometry.analysis.capabilities.visibility}
                 onPickPoint={(id) => {
                   if (statementPickActive) {
@@ -1281,6 +1456,113 @@ export function App(): ReactNode {
               />
             ) : null}
           </div>
+
+              {/*
+                Единственная полоса, которой досталось постоянное место под чертежом:
+                она отвечает на вопрос «что от меня сейчас хотят» и меняется поминутно.
+                Высота у неё фиксированная — иначе длинное предупреждение, пришедшее
+                посреди перетаскивания, сдвинуло бы холст, и точка уехала бы из-под пальца.
+              */}
+              <div className="center-status">
+                <span className="center-status__text">
+                {sceneReport.unfolded ? (
+                  sceneStatus('Развёртка', 'Точки не ставятся; любой режим работы сложит фигуру обратно', 'action')
+                ) : sceneReport.freeze === 'discontinuous' ? (
+                  <span data-testid="drag-status">
+                    {sceneStatus('Перенос', 'Приостановлен: ведите медленнее или поверните сцену', 'warning')}
+                  </span>
+                ) : sceneReport.freeze === 'grazing' ? (
+                  <span data-testid="drag-status">
+                    {sceneStatus('Перенос', 'Поверните сцену или смените направление: луч скользит вдоль поверхности', 'warning')}
+                  </span>
+                ) : (
+                  status
+                )}
+                </span>
+
+                {/* Что рисовать на чертеже, настраивают раз в урок. Постоянной полосы
+                    это не заслуживает — кнопка со списком стоит здесь же, в подсказке. */}
+                {withFigure ? (
+                  <Popover label="Оформление ▾" title="Оформление объёмного чертежа">
+                    <div className="display-settings">
+                      <div className="display-settings__group">
+                        <span className="display-settings__title">Быстрый вид</span>
+                        <div className="display-settings__presets">
+                          {DISPLAY_PRESETS.map((preset) => {
+                            const active = Object.entries(preset.flags).every(
+                              ([key, value]) => state.flags[key as keyof ViewportFlags] === value,
+                            );
+                            return (
+                              <Button
+                                key={preset.id}
+                                size="sm"
+                                active={active}
+                                onClick={() => applyDisplayPreset(preset.flags)}
+                                title={preset.title}
+                              >
+                                {preset.label}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="display-settings__group">
+                        <span className="display-settings__title">Подписи</span>
+                      <Switch
+                        checked={state.flags.labels}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'labels', value })}
+                        label="Названия вершин"
+                      />
+                      <Switch
+                        checked={state.flags.coords}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'coords', value })}
+                        label="Координаты"
+                        disabled={!state.flags.labels}
+                        title="Показывать координаты рядом с каждой точкой"
+                      />
+                      </div>
+
+                      <div className="display-settings__group">
+                        <span className="display-settings__title">Геометрия</span>
+                      <Switch
+                        checked={state.flags.dashed}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'dashed', value })}
+                        label="Невидимые — пунктиром"
+                        disabled={!geometry.analysis.capabilities.visibility}
+                        title={
+                          geometry.analysis.capabilities.visibility
+                            ? 'Невидимые рёбра и отрезки — штриховой линией, как на чертеже'
+                            : 'Пунктир доступен только для проверенной выпуклой фигуры'
+                        }
+                      />
+                      <Switch
+                        checked={state.flags.faces}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
+                        label="Грани: заливка и выбор"
+                        title="Выключите грани, чтобы выбирать каркас насквозь: точки ставятся только на рёбра и отрезки"
+                      />
+                      </div>
+
+                      <div className="display-settings__group">
+                        <span className="display-settings__title">Координатная система</span>
+                      <Switch
+                        checked={state.flags.axes}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })}
+                        label="Оси"
+                      />
+                      <Switch
+                        checked={state.flags.grid}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })}
+                        label="Сетка"
+                      />
+                      </div>
+                    </div>
+                  </Popover>
+                ) : null}
+              </div>
+            </div>
+          </div>
         </section>
 
         <aside className="column column--right" id="column-task">
@@ -1290,8 +1572,9 @@ export function App(): ReactNode {
                 setRightOpen(false);
                 setStatementPickActive(false);
                 setPickedStatementReference(null);
-              }} title="Свернуть колонку">
-                ›
+              }} aria-label="Скрыть колонку «Задача и решение»">
+                <span className="column__collapse-label">Скрыть</span>
+                <span aria-hidden="true">›</span>
               </button>
             </div>
             <div className="column__scroll">

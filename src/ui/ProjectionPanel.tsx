@@ -306,52 +306,65 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     });
   };
 
-  const toolbar = (
-    <div className="proj-toolbar">
-      <span className="proj-toolbar__title">Выносной чертёж</span>
-      <div className="proj-toolbar__base">
-        <Select
-          value={props.baseKey}
-          onChange={props.onBaseChange}
-          options={props.baseOptions}
-          ariaLabel="Относительно чего строить чертёж"
-        />
+  /*
+   * Всё управление чертежом стоит поверх холста теми же группами, что и у сцены:
+   * база и масштаб — сверху, подписи — снизу. Название чертежа не повторяем, его
+   * называет вкладка над колонкой.
+   */
+  const overlays = (
+    <>
+      <div className="canvas-overlay canvas-overlay--top">
+        <div className="overlay-group">
+          <span className="overlay-label">относительно</span>
+          <Select
+            value={props.baseKey}
+            onChange={props.onBaseChange}
+            options={props.baseOptions}
+            ariaLabel="Относительно чего строить чертёж"
+          />
+        </div>
+        <div className="overlay-group">
+          <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить чертёж" title="Приблизить">
+            +
+          </Button>
+          <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить чертёж" title="Отдалить">
+            −
+          </Button>
+          <Button size="sm" onClick={() => setView(fitted)} title="Показать чертёж целиком">
+            вписать
+          </Button>
+        </div>
       </div>
-      <div className="proj-toolbar__zoom">
-        <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить чертёж" title="Приблизить">
-          +
-        </Button>
-        <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить чертёж" title="Отдалить">
-          −
-        </Button>
-        <Button size="sm" onClick={() => setView(fitted)} title="Показать чертёж целиком">
-          вписать
-        </Button>
+
+      <div className="canvas-overlay canvas-overlay--bottom">
+        <div className="overlay-group overlay-group--plain" />
+        <div className="overlay-group overlay-group--flags">
+          <Switch
+            checked={props.showLengths}
+            onChange={props.onLengthsChange}
+            label="длины"
+            title="Подписывать длины тех линий, которые чертёж не сократил"
+          />
+          <Switch
+            checked={props.showHeights}
+            onChange={props.onHeightsChange}
+            label="высоты"
+            title="Подписывать расстояния от точек до плоскости чертежа"
+          />
+        </div>
       </div>
-      <div className="proj-toolbar__switches">
-        <Switch
-          checked={props.showLengths}
-          onChange={props.onLengthsChange}
-          label="длины"
-          title="Подписывать длины тех линий, которые чертёж не сократил"
-        />
-        <Switch
-          checked={props.showHeights}
-          onChange={props.onHeightsChange}
-          label="высоты"
-          title="Подписывать расстояния от точек до плоскости чертежа"
-        />
-      </div>
-    </div>
+    </>
   );
 
   if (projection.faces.length === 0) {
     return (
       <div className="proj-panel">
-        {toolbar}
         <p className="proj-empty">
           {projection.warning ?? 'Чертёж появится, когда у фигуры будут грани'}
         </p>
+        {/* База остаётся доступной и на пустом чертеже: сменив её, из этого
+            состояния и выходят. */}
+        <div className="flat-stage">{overlays}</div>
       </div>
     );
   }
@@ -364,10 +377,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   return (
     <div className="proj-panel">
-      {toolbar}
-
       {projection.warning ? <p className="proj-warning">{projection.warning}</p> : null}
 
+      <div className="flat-stage">
       <svg
         ref={svgRef}
         className={`proj-svg${placing || props.referencePickActive ? ' proj-svg--placing' : ''}`}
@@ -615,6 +627,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           </g>
         ) : null}
       </svg>
+
+        {overlays}
+      </div>
     </div>
   );
 }

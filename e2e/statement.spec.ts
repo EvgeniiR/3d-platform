@@ -4,7 +4,7 @@ import { clickScene, SPOT, waitForScene } from './helpers';
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await expect(page.getByRole('status')).toContainText('Черновик автосохранён локально');
+  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
 });
 
 test('живые объекты стартового шаблона следуют за параметрами фигуры', async ({ page }) => {
@@ -48,7 +48,7 @@ test('учитель вставляет точку в цельный текст,
 
   await page.getByRole('textbox', { name: 'Имя вершины A', exact: true }).fill('P');
   await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true })).toHaveText('P');
-  await expect(page.getByRole('status')).toContainText('Черновик автосохранён локально');
+  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
 
   await page.reload();
   await waitForScene(page);
@@ -164,7 +164,7 @@ test('многострочный текст, plain-text paste и кирилли�
 
   const expected = 'Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка\nПятая строка — ёж';
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
-  await expect(page.getByRole('status')).toContainText('Черновик автосохранён локально');
+  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
   await page.reload();
   await waitForScene(page);
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
@@ -234,12 +234,12 @@ test('ссылки выбираются из развёртки и проекц�
 test('выбор для условия не отменяет начатый отрезок', async ({ page }) => {
   await page.getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.topFace);
-  await expect(page.getByText(/Начало отрезка/)).toBeVisible();
+  await expect(page.getByText(/Начало — точка/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
   await clickScene(page, SPOT.rightFace);
   await expect(page.locator('.statement-token--face')).toBeVisible();
-  await expect(page.getByText(/Начало отрезка/)).toBeVisible();
+  await expect(page.getByText(/Начало — точка/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Строить отрезки' })).toHaveClass(/is-active/);
 });

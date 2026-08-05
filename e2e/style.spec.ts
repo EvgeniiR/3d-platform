@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickScene, openExtraPoints, pointDefs, SPOT, sceneSwitch, waitForScene } from './helpers';
+import { clickScene, displaySwitch, openExtraPoints, pointDefs, SPOT, waitForScene } from './helpers';
 
 /**
  * Оформление линий. Проверяется на развёртке: в SVG цвет и толщина видны прямо
@@ -91,7 +91,7 @@ test('вектор рисует стрелку на конце', async ({ page }
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('flat-arrow')).toHaveCount(0);
 
-  await page.locator('.center-toolbar').getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.locator('.center-tabs').getByRole('button', { name: 'Фигура', exact: true }).click();
   await page.getByRole('button', { name: /^Вектор .+ → .+$/ }).click();
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
@@ -136,7 +136,7 @@ test('оформление переживает ссылку на задачу',
 });
 
 test('«пунктир» включён сразу и по-прежнему выключается', async ({ page }) => {
-  const toggle = sceneSwitch(page, 'пунктир');
+  const toggle = await displaySwitch(page, 'пунктир');
   await expect(toggle).toHaveCount(1);
   await expect(toggle.locator('input')).toBeChecked();
 
@@ -149,6 +149,40 @@ test('«пунктир» включён сразу и по-прежнему вы
   await expect(toggle.locator('input')).toBeChecked();
 });
 
+test('пресеты оформления переключают согласованный набор элементов', async ({ page }) => {
+  await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
+  const menu = page.locator('.display-settings');
+
+  const defaultView = menu.getByRole('button', { name: 'По умолчанию' });
+  await expect(defaultView).toHaveAttribute('aria-pressed', 'true');
+
+  await menu.getByRole('button', { name: 'Чистый чертёж' }).click();
+  await expect(menu.getByText('Оси', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await expect(menu.getByText('Сетка', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await expect(menu.getByText('Названия вершин', { exact: true }).locator('..').locator('input')).toBeChecked();
+
+  await defaultView.click();
+  await expect(menu.getByText('Координаты', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await expect(menu.getByText('Оси', { exact: true }).locator('..').locator('input')).toBeChecked();
+  await expect(menu.getByText('Сетка', { exact: true }).locator('..').locator('input')).toBeChecked();
+
+  await menu.getByRole('button', { name: 'Координатный' }).click();
+  await expect(menu.getByText('Координаты', { exact: true }).locator('..').locator('input')).toBeChecked();
+  await expect(menu.getByText('Оси', { exact: true }).locator('..').locator('input')).toBeChecked();
+  await expect(menu.getByText('Сетка', { exact: true }).locator('..').locator('input')).toBeChecked();
+
+  await menu.getByRole('button', { name: 'Каркас', exact: true }).click();
+  await expect(menu.getByText('Грани: заливка и выбор', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await expect(page.locator('.center-status')).toContainText('Каркас');
+});
+
+test('начало координат не дублирует имя вершины', async ({ page }) => {
+  const origin = page.locator('[data-axis-label="O"]');
+  const pointA = page.locator('[data-point-label]').filter({ hasText: /^A$/ }).first();
+  await expect(pointA).toBeVisible();
+  await expect(origin).toBeHidden();
+});
+
 test('осмысленный текст читается с учебной дистанции', async ({ page }) => {
   // Заполним условие, чтобы на экране оказались и счётчик шага, и статус решения.
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -157,6 +191,8 @@ test('осмысленный текст читается с учебной ди�
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
+  await expect(page.locator('.center-status')).toContainText('Условие заполнено');
+  await expect(page.locator('.center-status .status__mode')).toHaveCount(0);
   await page.getByRole('button', { name: 'Решить' }).click();
 
   const measured = await page
@@ -179,7 +215,7 @@ test('осмысленный текст читается с учебной ди�
 });
 
 test('выключенная кнопка отличается цветом, а не одной прозрачностью', async ({ page }) => {
-  const undo = page.getByRole('button', { name: 'Отменить' });
+  const undo = page.getByRole('button', { name: 'Отменить', exact: true });
   await expect(undo).toBeDisabled();
 
   const style = await undo.evaluate((node) => {

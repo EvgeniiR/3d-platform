@@ -23,7 +23,7 @@ test.describe('упакованная страница', () => {
 
     // В файле не должно остаться читаемого кода: ни исходных имён, ни разметки стилей.
     const text = readFileSync(PACKED, 'utf8');
-    expect(text).not.toContain('scene-toolbar');
+    expect(text).not.toContain('toolrail');
     expect(text).not.toContain('WebGLRenderer');
     expect(text).toContain('DecompressionStream');
   });
@@ -40,7 +40,7 @@ test.describe('упакованная страница', () => {
 
     // Заглушка загрузки убрана, стили применились.
     await expect(page.locator('#loading')).toHaveCount(0);
-    await expect(page.locator('.scene-toolbar')).toBeVisible();
+    await expect(page.locator('.toolrail')).toBeVisible();
 
     // И интерактив живой: точка ставится щелчком по грани.
     await openExtraPoints(page);

@@ -1114,6 +1114,23 @@ describe('подготовка показа', () => {
     expect(flagged.solutionStale).toBe(false);
   });
 
+  it('пресет оформления применяется одним сохранённым действием без шага отмены', () => {
+    const start = createInitialState();
+    const flags = {
+      labels: true,
+      coords: false,
+      dashed: true,
+      faces: false,
+      axes: false,
+      grid: false,
+    };
+    const prepared = reducer(start, { type: 'set-flags', flags });
+
+    expect(prepared.flags).toEqual(flags);
+    expect(prepared.revision).toBe(start.revision + 1);
+    expect(prepared.history).toBe(start.history);
+  });
+
   it('«Решить» не переопределяет приготовленную видимость ответа', () => {
     const initial = createInitialState();
     const [a, b, c] = initial.scene.points;

@@ -1,7 +1,7 @@
 /** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
 
 import katex from 'katex';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
   const html = useMemo(() => {
@@ -58,6 +58,7 @@ export function Button({
       aria-label={ariaLabel}
       aria-expanded={ariaExpanded}
       aria-controls={ariaControls}
+      aria-pressed={active === undefined ? undefined : active}
       autoFocus={autoFocus}
     >
       {children}
@@ -286,6 +287,101 @@ export function Segmented<T extends string>({
           {option.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Кнопка вертикального рельса инструментов: значок и подпись под ним. Подпись
+ * оставлена намеренно — у доски всплывающих подсказок нет, а угадывать значок
+ * посреди урока учителю негде.
+ */
+export function ToolButton({
+  icon,
+  label,
+  ariaLabel,
+  active,
+  onClick,
+  title,
+  disabled,
+}: {
+  icon: ReactNode;
+  label: string;
+  ariaLabel?: string;
+  active: boolean;
+  onClick: () => void;
+  title?: string;
+  disabled?: boolean;
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      className={`tool hit-target${active ? ' is-active' : ''}`}
+      onClick={onClick}
+      title={title}
+      disabled={disabled}
+      aria-pressed={active}
+      aria-label={ariaLabel}
+    >
+      <span className="tool__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="tool__label">{label}</span>
+    </button>
+  );
+}
+
+/**
+ * Кнопка со списком настроек. Нужна тому, что настраивают раз в урок: шесть
+ * переключателей показа занимали под сценой постоянную полосу, хотя трогают их реже,
+ * чем что-либо ещё на площадке.
+ *
+ * Список раскрывается вверх, поверх чертежа, и размеров сцены не меняет.
+ */
+export function Popover({
+  label,
+  title,
+  children,
+}: {
+  label: ReactNode;
+  title?: string;
+  children: ReactNode;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!host.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // Esc закрывает список и дальше не идёт: иначе он заодно обрывал бы
+      // начатый отрезок или выбор объекта для условия.
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  return (
+    <div className="popover" ref={host}>
+      <button
+        type="button"
+        className={`btn hit-target btn--sm popover__button${open ? ' is-active' : ''}`}
+        onClick={() => setOpen(!open)}
+        title={title}
+        aria-expanded={open}
+      >
+        {label}
+      </button>
+      {open ? <div className="popover__panel">{children}</div> : null}
     </div>
   );
 }

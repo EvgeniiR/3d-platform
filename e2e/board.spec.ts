@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, findPointSpot, sceneSwitch, touchDrag, vertexInputs, waitForScene } from './helpers';
+import { canvas, displaySwitch, findPointSpot, touchDrag, vertexInputs, waitForScene } from './helpers';
 
 /**
  * Площадкой пользуются с интерактивной доски и без клавиатуры, поэтому здесь
@@ -30,12 +30,12 @@ test('переключатель показывает координаты у к
   const shown = page.locator('.viewport-labels .scene-label__coords:not([hidden])');
   await expect(shown).toHaveCount(0);
 
-  await sceneSwitch(page, 'координаты').click();
+  await (await displaySwitch(page, 'координаты')).click();
   await expect(shown).toHaveCount(8);
   // Записаны точно, как в таблице: скобки, точка с запятой, дроби вместо приближений.
   await expect(shown.first()).toHaveText(/^\(-?[\d/√−]+; -?[\d/√−]+; -?[\d/√−]+\)$/);
 
-  await sceneSwitch(page, 'координаты').click();
+  await (await displaySwitch(page, 'координаты')).click();
   await expect(shown).toHaveCount(0);
 });
 

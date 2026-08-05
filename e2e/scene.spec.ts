@@ -6,6 +6,10 @@ import {
   SPOT,
   addPointByCoords,
   clickScene,
+  closeDisplayMenu,
+  displaySwitch,
+  faceSpots,
+  previewAt,
   findPointSpot,
   openExtraPoints,
   pointDefs,
@@ -80,11 +84,26 @@ test('без граней поверхность не выбирается, а �
   ] as const;
 
   await page.getByRole('button', { name: 'Ставить точки' }).click();
-  await sceneSwitch(page, 'грани').click();
-  await expect(page.locator('.scene-status')).toContainText('Каркасный режим');
+  // Места внутри граней выбирает сама сцена: доля от размеров канваса попадала бы
+  // то на грань, то на ребро — смотря как поделён центр.
+  const onFace = await faceSpots(page);
+  await (await displaySwitch(page, 'грани')).click();
+  await closeDisplayMenu(page);
+  await expect(page.locator('.center-status')).toContainText('Каркас');
 
-  // Пустое место бывшей поверхности больше не создаёт точку на грани.
-  await clickScene(page, SPOT.faceFree);
+  // Пустое место бывшей поверхности больше не создаёт точку на грани. Берём то из
+  // них, за которым не оказалось дальнего ребра: сквозная доступность рёбер — предмет
+  // отдельной проверки ниже.
+  let empty: [number, number] | null = null;
+  for (const spot of onFace) {
+    if ((await previewAt(page, spot)) === null) {
+      empty = spot;
+      break;
+    }
+  }
+  expect(empty, 'в каркасе не нашлось пустого места бывшей грани').not.toBeNull();
+
+  await clickScene(page, empty as [number, number]);
   await expect(pointDefs(page)).toHaveCount(0);
 
   // Та же поверхность больше не заслоняет дальнее ребро.
@@ -95,7 +114,7 @@ test('без граней поверхность не выбирается, а �
   // В режиме построения пустая поверхность также ничего не начинает, а уже
   // доступная точка на дальнем ребре может стать концом отрезка.
   await page.getByRole('button', { name: 'Строить отрезки' }).click();
-  await clickScene(page, SPOT.faceFree);
+  await clickScene(page, empty as [number, number]);
   await expect(page.locator('.segment-end')).toBeHidden();
   await clickScene(page, hiddenEdge);
   await expect(page.locator('.segment-end')).toBeVisible();
@@ -103,7 +122,7 @@ test('без граней поверхность не выбирается, а �
 
 test('без привязки точка встаёт ровно туда, куда щёлкнули', async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
-  await sceneSwitch(page, 'привязка').click();
+  await sceneSwitch(page, 'К характерным точкам').click();
   await clickScene(page, SPOT.faceFree);
 
   // Приближённые значения вместо дробей — признак того, что округления не было.
@@ -134,7 +153,7 @@ test('отрезок от точки на грани до точки, задан
   // Пока второй конец не указан, под сценой предлагают задать его координатами.
   const form = page.locator('.segment-end');
   await expect(form).toBeVisible();
-  await expect(page.locator('.scene-status')).toContainText('Начало отрезка');
+  await expect(page.locator('.center-status')).toContainText('Начало — точка');
 
   await page.getByLabel('Координата z второго конца отрезка').fill('8');
   await page.getByRole('button', { name: 'провести' }).click();
