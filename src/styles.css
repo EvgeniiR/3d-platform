@@ -4,6 +4,10 @@
   --bg: #eef1f6;
   --panel: #ffffff;
   --panel-soft: #f7f9fc;
+  /* Поверхность объёмной сцены. Тот же цвет задан числом в PALETTE.background:
+     очисткой кадра ведает WebGL, и подхватить переменную оттуда нечем. Меняются
+     они только вместе — иначе вкладка перестанет сливаться с холстом. */
+  --scene-surface: #f4f6fa;
   --border: #dde3ec;
   --border-strong: #c3cddc;
   --text: #16202e;
@@ -366,6 +370,10 @@ kbd {
    не влияет. */
 .column--center {
   padding: 0;
+  /* От ширины самой колонки зависит, укладывается ли полоса показа в одну строку:
+     ширина окна об этом не говорит — свёрнутая боковая колонка её меняет. */
+  container-type: inline-size;
+  container-name: centercol;
 }
 
 .column-stub {
@@ -1526,75 +1534,175 @@ kbd {
  * Полоса показа: какой чертёж перед нами и с какой стороны на него смотреть.
  * Оба вопроса об одном — о центре целиком, — поэтому стоят рядом. Высота задана
  * строкой и не зависит от того, есть ли в ней «фигура рядом».
+ *
+ * Полоса утоплена до фона страницы, а выбранная вкладка поднята до цвета чертежа:
+ * вкладка не просто отмечена — она продолжается в холст, и «что выбрано» читается
+ * с задней парты формой, а не только цветом подписи.
  */
 .center-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   min-height: calc(var(--target) + 10px);
-  padding: 5px 10px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--border);
-  background: var(--panel-soft);
+  background: var(--bg);
 }
 
 /*
  * Ни вкладки, ни виды не сжимаются: сжатая лента превращалась в нечитаемые обрубки,
- * по которым к тому же не попасть. Не хватило ширины — переносится группа целиком,
- * и случается это только на телефоне: на 1280 обе группы стоят в одну строку.
+ * по которым к тому же не попасть. Не хватило ширины — переносится группа целиком.
  */
 .center-tabs > * {
   flex: none;
 }
 
-.center-tabs .segmented__item {
-  min-height: var(--target);
-  padding: 5px 10px;
-  font-size: 13.5px;
-}
-
 /* Вкладки относятся к чертежу, поэтому начинаются над холстом, а не над
    самостоятельным рельсом инструментов. */
 .center-tabs__views {
-  margin-left: calc(var(--rail) - 10px);
+  position: relative;
+  z-index: 1;
+  margin-left: calc(var(--rail) - 8px);
 }
 
-/* Вкладки отвечают за контекст, а не за главное действие: активный инструмент
-   остаётся единственной сплошной синей кнопкой вокруг холста. */
+.center-tabs__views .segmented {
+  height: 100%;
+  gap: 2px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+
+.center-tabs__views .segmented__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target);
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius) var(--radius) 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* Базовый разделитель сегментов вкладкам не нужен: их разделяет форма. */
+.center-tabs__views .segmented__item + .segmented__item {
+  border-left: 1px solid transparent;
+}
+
+.center-tabs__views .segmented__item:hover:not(.is-active) {
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+/*
+ * Вкладки отвечают за контекст, а не за главное действие, поэтому сплошной синей
+ * заливки здесь нет: активный инструмент остаётся единственной такой кнопкой
+ * вокруг холста. Отмечает выбранную вкладку поднятый фон и линия снизу.
+ */
 .center-tabs__views .segmented__item.is-active {
-  background: var(--accent-soft);
+  background: var(--panel);
+  border-color: var(--border);
   color: #1e3f86;
   box-shadow: inset 0 -3px 0 var(--accent);
 }
 
-/* Виды камеры — своей группой у правого края: это не выбор чертежа, а взгляд на него. */
+/* Под полосой стоит объёмная сцена — вкладка берёт её цвет, а не белый цвет
+   плоского чертежа: иначе на стыке остаётся тонкая светлая полоска. */
+.center-tabs--over-scene .segmented__item.is-active {
+  background: var(--scene-surface);
+}
+
+.center-tabs__views .segmented__icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  color: var(--text-decorative);
+}
+
+.center-tabs__views .segmented__item.is-active .segmented__icon {
+  color: var(--accent);
+}
+
+.center-tabs__views .segmented__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/*
+ * Виды камеры — своей обведённой группой у правого края: это не выбор чертежа,
+ * а взгляд на него. Общая рамка и волосяные разделители делают из четырёх слов
+ * один предмет, поэтому заголовок «Вид камеры» группе больше не нужен — он только
+ * отнимал ширину у полосы.
+ */
 .center-tabs__camera {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 2px;
-}
-
-.center-tabs__label {
-  margin-right: 5px;
-  color: var(--text-decorative);
-  font-size: var(--fs-caption);
-  font-weight: 600;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
 }
 
 .center-tabs__camera .btn {
   min-height: var(--target);
   /* Четыре текстовых ракурса должны оставаться в одной строке с вкладками даже
      в узком центре трёхколоночной раскладки. Высота цели при этом не меняется. */
-  padding: 6px;
+  padding: 6px 8px;
+  border-radius: 0;
   font-size: 13px;
+  font-weight: 500;
 }
 
-/* На широкой интерактивной доске крупные цели не должны выталкивать
-   «Режим показа» на вторую строку. Названия самих ракурсов остаются явными. */
-@media (pointer: coarse) and (min-width: 1401px) {
-  .center-tabs__label {
-    display: none;
+.center-tabs__camera .btn + .btn {
+  border-left: 1px solid var(--border);
+}
+
+.center-tabs__camera .btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--border);
+  color: #1e3f86;
+}
+
+/*
+ * Вкладка срастается с чертежом только там, где полоса заведомо укладывается
+ * в одну строку. Перенеслась группа видов — линия ушла бы вниз, под вторую
+ * строку, и «сросшаяся» вкладка повисла бы над разрывом: в узком центре она
+ * поэтому остаётся обычной, с подчёркиванием.
+ */
+@container centercol (min-width: 840px) {
+  .center-tabs {
+    /* Снизу отступа нет: вкладке нужно достать до линии, чтобы её разорвать. */
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  /* Линия, отделяющая обвязку от чертежа. Слоем, а не рамкой полосы: рамку
+     активная вкладка перекрыть не может, а этот слой — может. */
+  .center-tabs::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .center-tabs__views {
+    align-self: stretch;
+  }
+
+  /* Вкладка цвета чертежа, без нижней границы, с акцентом сверху: она садится
+     на линию полосы и закрывает её собой. */
+  .center-tabs__views .segmented__item.is-active {
+    box-shadow: inset 0 3px 0 var(--accent);
   }
 }
 
@@ -2040,7 +2148,7 @@ kbd {
   flex: 1;
   min-height: 240px;
   overflow: hidden;
-  background: #f4f6fa;
+  background: var(--scene-surface);
 }
 
 .viewport canvas {
@@ -2283,13 +2391,21 @@ kbd {
 }
 
 .scene-label--cue-result {
-  color: #dc2626;
-  border-color: #f4c4c4;
+  /* Тот же малиновый, что PALETTE.cue.result в scene/palette.ts — держать вручную
+     в паре, как и --scene-surface: в CSS переменную из WebGL-палитры не протянуть. */
+  color: #e11d48;
+  border-color: #f6c6d3;
 }
 
 .scene-label--cue-aux {
   color: #64748b;
   border-color: #d3dae4;
+}
+
+.scene-label--cue-focus {
+  /* Тот же цвет, что PALETTE.cue.focus в scene/palette.ts. */
+  color: #c026d3;
+  border-color: #edb8f2;
 }
 
 /* ───────────────────────── выносной чертёж ───────────────────────── */
@@ -3075,6 +3191,13 @@ kbd {
 
   .topbar__actions {
     flex-wrap: wrap;
+  }
+
+  /* Действия над окном переносятся и внутри группы: иначе их общая ширина
+     становится минимальной шириной страницы и растягивает раскладку на телефоне. */
+  .topbar__library {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
   .topbar__brand {

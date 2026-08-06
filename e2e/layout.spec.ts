@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, waitForScene } from './helpers';
+import { canvas, sceneSwitch, waitForScene } from './helpers';
 
 /**
  * Раскладка. Проверяется то, чего не видит модуль: что рабочий чертёж не сжимается
@@ -111,14 +111,44 @@ test('на широком экране три колонки и левая ро�
   const viewTabs = await page.locator('.center-tabs__views').boundingBox();
   const scene = await canvas(page).boundingBox();
   expect(Math.abs((viewTabs?.x ?? 0) - (scene?.x ?? 0))).toBeLessThanOrEqual(2);
-  const presentation = await page.locator('.center-tabs').getByRole('button', { name: 'Режим показа' }).boundingBox();
-  const viewTabsCenter = (viewTabs?.y ?? 0) + (viewTabs?.height ?? 0) / 2;
-  const presentationCenter = (presentation?.y ?? 0) + (presentation?.height ?? 0) / 2;
-  expect(Math.abs(viewTabsCenter - presentationCenter)).toBeLessThanOrEqual(2);
+
+  // Полоса показа укладывается в одну строку: вкладки и виды камеры стоят рядом,
+  // а не друг под другом — иначе вторая строка отняла бы у чертежа высоту.
+  // Мерой служит сама вкладка: под грубым указателем зона касания больше.
+  const strip = await page.locator('.center-tabs').boundingBox();
+  const active = await page.locator('.center-tabs__views .segmented__item.is-active').boundingBox();
+  expect(strip!.height).toBeLessThan(active!.height * 1.6);
+
+  // Выбранная вкладка достаёт до низа полосы: она продолжается в чертёж.
+  expect(Math.abs(active!.y + active!.height - (strip!.y + strip!.height))).toBeLessThanOrEqual(1);
+
+  // Подписи над ракурсами нет, но группа осталась названной для скринридера.
+  await expect(page.getByRole('group', { name: 'Вид камеры' })).toHaveCount(1);
+
+  // Режим показа убирает обвязку целиком, поэтому стоит в верхней панели рядом
+  // с остальными действиями над окном, а не в полосе над холстом.
+  await expect(page.locator('.topbar__library').getByRole('button', { name: 'Режим показа' })).toBeVisible();
+  await expect(page.locator('.center-tabs').getByRole('button', { name: 'Режим показа' })).toHaveCount(0);
 
   // История относится ко всему открытому документу и стоит рядом с его названием.
   await expect(page.locator('.topbar__document .topbar__history')).toHaveCount(1);
   await expect(page.locator('.topbar__actions .topbar__history')).toHaveCount(0);
+});
+
+test('выбранная вкладка сливается с тем чертежом, который под ней', async ({ page }) => {
+  await open(page, 1680, 1000);
+  const colour = (selector: string) =>
+    page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  const tab = '.center-tabs__views .segmented__item.is-active';
+
+  // Под полосой объёмная сцена — вкладка её цвета, а не белая.
+  expect(await colour(tab)).toBe(await colour('.viewport'));
+
+  // Фигура убрана, под полосой белый плоский чертёж — вкладка белая.
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await sceneSwitch(page, 'фигура рядом').click();
+  await expect(canvas(page)).toBeHidden();
+  expect(await colour(tab)).toBe(await colour('.net-panel'));
 });
 
 test('смена режима не сдвигает чертёж', async ({ page }) => {

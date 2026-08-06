@@ -269,13 +269,16 @@ export function Segmented<T extends string>({
   value,
   onChange,
   options,
+  ariaLabel,
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: string; title?: string }[];
+  /** Значок — только подспорье подписи: сама подпись остаётся на месте. */
+  options: { value: T; label: string; title?: string; icon?: ReactNode }[];
+  ariaLabel?: string;
 }): ReactNode {
   return (
-    <div className="segmented" role="group">
+    <div className="segmented" role="group" aria-label={ariaLabel}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -283,7 +286,13 @@ export function Segmented<T extends string>({
           className={`segmented__item hit-target${option.value === value ? ' is-active' : ''}`}
           onClick={() => onChange(option.value)}
           title={option.title}
+          aria-pressed={option.value === value}
         >
+          {option.icon ? (
+            <span className="segmented__icon" aria-hidden="true">
+              {option.icon}
+            </span>
+          ) : null}
           {option.label}
         </button>
       ))}

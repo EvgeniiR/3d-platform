@@ -420,6 +420,7 @@ function SceneStatementEditor({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [replaceId, setReplaceId] = useState<string | null>(null);
+  const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null);
   const [activeOptionIndex, setActiveOptionIndex] = useState(0);
   const optionsId = useId();
   const options = useMemo(() => referenceOptions(state, faces), [faces, state]);
@@ -503,9 +504,15 @@ function SceneStatementEditor({
   }, [onCancelScenePick, replaceId, statement?.nodes]);
 
   useEffect(() => {
+    if (!pendingRemoveId || statement?.nodes.some((node) => node.id === pendingRemoveId)) return;
+    setPendingRemoveId(null);
+  }, [pendingRemoveId, statement?.nodes]);
+
+  useEffect(() => {
     setPickerOpen(false);
     setReplaceId(null);
     setQuery('');
+    setPendingRemoveId(null);
     onCancelScenePick();
     // Смена документа или типа не должна оставлять picker от старого условия.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -535,9 +542,21 @@ function SceneStatementEditor({
 
   if (!statement) return null;
   const broken = parts.some((part) => part.kind === 'reference' && part.broken);
+  const pendingRemove = pendingRemoveId
+    ? { id: pendingRemoveId, part: parts.find((candidate) => candidate.kind === 'reference' && candidate.id === pendingRemoveId) }
+    : null;
 
   return (
     <div className="statement-editor">
+      {pendingRemove?.part ? (
+        <ConfirmModal
+          title="Удалить объект из условия?"
+          consequence={`Объект «${pendingRemove.part.text}» будет убран из текста условия.`}
+          confirmLabel="Удалить"
+          onConfirm={() => dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, pendingRemove.id) })}
+          onClose={() => setPendingRemoveId(null)}
+        />
+      ) : null}
       <div
         ref={editorRef}
         className="statement-editor__surface"
@@ -562,7 +581,14 @@ function SceneStatementEditor({
           const target = event.target as Element;
           const removeId = target.closest<HTMLElement>('[data-token-remove]')?.dataset.tokenRemove;
           if (removeId) {
-            dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, removeId) });
+            const part = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === removeId);
+            if (part?.kind === 'reference' && part.reference.kind === 'taskField' && part.pointIds.length > 0) {
+              // Заполненный (полностью или частично) плейсхолдер данных: крестик стирает выбор,
+              // а не убирает объект из условия — удаление самого объекта делается отдельно, с пустым полем.
+              dispatch({ type: 'restart-slot', key: part.reference.key });
+              return;
+            }
+            setPendingRemoveId(removeId);
             return;
           }
           const editId = target.closest<HTMLElement>('[data-token-edit]')?.dataset.tokenEdit;
