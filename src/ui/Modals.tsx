@@ -472,10 +472,34 @@ export function ScenesModal({
   );
 }
 
+const HELP_TOPICS: { id: string; title: string }[] = [
+  { id: 'start', title: 'Начало работы' },
+  { id: 'points-segments', title: 'Точки и отрезки' },
+  { id: 'flat', title: 'Развёртка и проекция' },
+  { id: 'style', title: 'Оформление' },
+  { id: 'task', title: 'История и задача' },
+  { id: 'save', title: 'Сохранение' },
+];
+
 export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
+  const sectionRefs = useRef(new Map<string, HTMLElement>());
+  const goTo = (id: string) => sectionRefs.current.get(id)?.scrollIntoView({ block: 'start' });
   return (
     <Modal title="Как работать с площадкой" onClose={onClose}>
-      <ol className="help-list">
+      {/* Не обычные якоря: адрес вкладки уже несёт share-ссылку задачи в hash,
+          и href="#..." увёл бы его в сторону. Прокрутка — программная, внутри
+          прокручиваемого тела модалки. */}
+      <nav className="help-topics" aria-label="Темы справки">
+        {HELP_TOPICS.map((topic) => (
+          <button key={topic.id} type="button" className="help-topics__item" onClick={() => goTo(topic.id)}>
+            {topic.title}
+          </button>
+        ))}
+      </nav>
+
+      <section ref={(el) => { if (el) sectionRefs.current.set('start', el); }} aria-labelledby="help-h-start">
+        <h3 id="help-h-start">Начало работы</h3>
+      <ol className="help-list" start={1}>
         <li>
           <b>Постройте фигуру.</b> Выберите заготовку в левой колонке (куб, призма, пирамида, тетраэдр, октаэдр)
           и задайте размеры — фигура перестраивается сразу, нажимать ничего не нужно. Размеры можно менять и посреди
@@ -497,6 +521,12 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           коэффициентами при одном <i>a &gt; 0</i>, расстояния получат <i>a</i>, площади — <i>a</i>², объёмы — <i>a</i>³,
           а углы останутся прежними. Несколько независимых буквенных размеров этот режим намеренно не вводит.
         </li>
+      </ol>
+      </section>
+
+      <section ref={(el) => { if (el) sectionRefs.current.set('points-segments', el); }} aria-labelledby="help-h-points-segments">
+        <h3 id="help-h-points-segments">Точки и отрезки</h3>
+      <ol className="help-list" start={3}>
         <li>
           <b>Добавьте точки.</b> В разделе «Дополнительные точки» задаются середины рёбер, точки деления в отношении,
           центры граней и точка по координатам. Точку можно и поставить прямо в сцене: выберите в рельсе
@@ -535,6 +565,12 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           сетки — половинки у координат и четверти у параметров грани, — так что фигура остаётся точной. Середину и
           центр перетащить нельзя: их место задают другие точки.
         </li>
+      </ol>
+      </section>
+
+      <section ref={(el) => { if (el) sectionRefs.current.set('flat', el); }} aria-labelledby="help-h-flat">
+        <h3 id="help-h-flat">Развёртка и проекция</h3>
+      <ol className="help-list" start={7}>
         <li>
           <b>Разверните фигуру на плоскость.</b> Лента «Фигура | Развёртка | Проекция» над сценой выбирает, на что
           смотреть, а переключатель «фигура рядом» — держать ли объёмную фигуру рядом с плоским чертежом. Режим
@@ -568,6 +604,12 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           ближней грани. «Фигура рядом» включена сразу: в сцене видны сама плоскость чертежа и пунктирные лучи,
           по которым фигура на неё падает; переключатель позволяет убрать объёмную фигуру.
         </li>
+      </ol>
+      </section>
+
+      <section ref={(el) => { if (el) sectionRefs.current.set('style', el); }} aria-labelledby="help-h-style">
+        <h3 id="help-h-style">Оформление</h3>
+      <ol className="help-list" start={9}>
         <li>
           <b>Сделайте из фигуры чертёж.</b> Откройте «Оформление» под сценой. Там есть готовые виды «По умолчанию»,
           «Чистый чертёж», «Координатный» и «Каркас», а ниже — отдельные переключатели подписей, граней, невидимых линий, осей и сетки.
@@ -592,6 +634,12 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           Координаты одной точки видно и без него: наведите на неё курсор или коснитесь её — они появятся в углу
           сцены и будут меняться прямо во время переноса.
         </li>
+      </ol>
+      </section>
+
+      <section ref={(el) => { if (el) sectionRefs.current.set('task', el); }} aria-labelledby="help-h-task">
+        <h3 id="help-h-task">История и задача</h3>
+      <ol className="help-list" start={12}>
         <li>
           <b>Отменяйте смело.</b> Кнопки «Отменить» и «Вернуть» в верхней строке возвращают фигуру на шаг назад и
           вперёд; то же делают <kbd>Ctrl</kbd>+<kbd>Z</kbd> и <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>. Целое
@@ -615,6 +663,12 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           прежнее решение исчезнет и площадка предложит решить задачу заново; переключение единицы длины <i>a</i> —
           не изменение задачи, решение просто пересчитывается на месте.
         </li>
+      </ol>
+      </section>
+
+      <section ref={(el) => { if (el) sectionRefs.current.set('save', el); }} aria-labelledby="help-h-save">
+        <h3 id="help-h-save">Сохранение</h3>
+      <ol className="help-list" start={15}>
         <li>
           <b>Сохраняйте и делитесь.</b> Текущая работа автоматически записывается как локальный черновик и
           восстанавливается в этом браузере. Он не обновляет именованные сцены: для этого нажмите «Сохранить» и
@@ -625,6 +679,7 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           При отказе хранилища появляется постоянное «Автосохранение недоступно» и действие «Экспортировать».
         </li>
       </ol>
+      </section>
       <p className="modal__lead">
         Мышь: левая кнопка — поворот, колесо — масштаб, правая кнопка или два пальца — перенос. На интерактивной доске
         всё то же делается пальцами, а клавиатура нигде не обязательна. Кнопки «сверху», «спереди», «сбоку» ставят

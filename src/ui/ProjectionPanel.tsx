@@ -385,8 +385,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         className={`proj-svg${placing || props.referencePickActive ? ' proj-svg--placing' : ''}`}
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
-        role="img"
-        aria-label="Выносной чертёж фигуры"
+        role="graphics-document"
+        aria-roledescription="интерактивный чертёж"
+        aria-label="Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
         data-testid="projection"
         onPointerDown={(event) => {
           if (!box || !svgRef.current) return;

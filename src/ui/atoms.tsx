@@ -1,7 +1,7 @@
 /** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
 
 import katex from 'katex';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
   const html = useMemo(() => {
@@ -113,16 +113,19 @@ export function Section({
     if (defaultOpen) setOpen(true);
   }, [defaultOpen]);
   const isOpen = collapsible ? open : true;
+  const headingId = useId();
   return (
-    <section className="section">
+    <section className="section" aria-labelledby={headingId}>
       <header className="section__header">
         {collapsible ? (
-          <button type="button" className="section__toggle hit-target" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
-            <span className={`chevron${isOpen ? ' chevron--open' : ''}`} aria-hidden="true" />
-            {title}
-          </button>
+          <h3 id={headingId} className="section__title">
+            <button type="button" className="section__toggle hit-target" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
+              <span className={`chevron${isOpen ? ' chevron--open' : ''}`} aria-hidden="true" />
+              {title}
+            </button>
+          </h3>
         ) : (
-          <span className="section__title">{title}</span>
+          <h3 id={headingId} className="section__title">{title}</h3>
         )}
         {actions ? <span className="section__actions">{actions}</span> : null}
       </header>

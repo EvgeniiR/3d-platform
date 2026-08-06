@@ -59,6 +59,7 @@ export function ToolRail({
   folded,
   onToggleFold,
   foldAvailable,
+  moveDisabled,
 }: {
   mode: InteractionMode;
   onModeChange: (mode: InteractionMode) => void;
@@ -67,6 +68,8 @@ export function ToolRail({
   onToggleFold: () => void;
   /** У фигуры нет граней — раскладывать нечего. */
   foldAvailable: boolean;
+  /** Плоский чертёж без фигуры рядом не умеет перетаскивать точки — инструмент недоступен. */
+  moveDisabled?: boolean;
 }): ReactNode {
   return (
     <nav className="toolrail" aria-label="Инструменты">
@@ -76,8 +79,13 @@ export function ToolRail({
           icon={ICONS[tool.value]}
           label={tool.label}
           ariaLabel={tool.ariaLabel}
-          title={tool.title}
+          title={
+            tool.value === 'move' && moveDisabled
+              ? 'Недоступно без объёмной фигуры рядом: включите «фигура рядом» или переключитесь на «Фигура»'
+              : tool.title
+          }
           active={mode === tool.value}
+          disabled={tool.value === 'move' && moveDisabled}
           onClick={() => onModeChange(tool.value)}
         />
       ))}

@@ -89,6 +89,8 @@ export interface ScenePanelProps {
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
   onCancelSegment: () => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
+  /** Единица длины a включена — координатные поля показывают коэффициент, не число. */
+  symbolicScale: boolean;
 }
 
 /**
@@ -240,6 +242,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   /** Плавный проигрыш до цели: за него и любят такие показы у доски. */
   const playFold = (to: number): void => {
     cancelAnimationFrame(foldPlay.current);
+    // Системная настройка reduced-motion — фигура сразу оказывается в целевом
+    // состоянии, без промежуточного движения по сгибам.
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setFoldT(to);
+      return;
+    }
     const from = foldT;
     const started = performance.now();
     const duration = 1200 * Math.max(0.25, Math.abs(to - from));
@@ -316,7 +324,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                 aria-label="Степень раскрытия фигуры"
               />
             ) : props.awaitingSegmentEnd ? (
-              <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} />
+              <SegmentEndForm
+                onSubmit={props.onFinishSegmentAt}
+                onCancel={props.onCancelSegment}
+                symbolicScale={props.symbolicScale}
+              />
             ) : (
               <>
                 {props.mode === 'select' ? null : (
@@ -350,9 +362,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 function SegmentEndForm({
   onSubmit,
   onCancel,
+  symbolicScale,
 }: {
   onSubmit: (x: string, y: string, z: string) => void;
   onCancel: () => void;
+  symbolicScale: boolean;
 }): ReactNode {
   const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
   const invalid = (['x', 'y', 'z'] as const).filter((axis) => !tryParseExact(coords[axis]).ok);
@@ -372,7 +386,8 @@ function SegmentEndForm({
           value={coords[axis]}
           onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
           onEnter={submit}
-          ariaLabel={`Координата ${axis} второго конца отрезка`}
+          placeholder={symbolicScale ? `${axis}/a` : axis}
+          ariaLabel={symbolicScale ? `Координата ${axis}/a второго конца отрезка` : `Координата ${axis} второго конца отрезка`}
           mono
           width="70px"
           invalid={!tryParseExact(coords[axis]).ok}

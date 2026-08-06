@@ -152,9 +152,9 @@ export const TEMPLATES: TemplateDef[] = [
     id: 'cube',
     title: 'Куб',
     note: 'ABCDA₁B₁C₁D₁, вершина A в начале координат',
-    params: [{ key: 'a', label: 'Ребро a', kind: 'expr', default: '4' }],
+    params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '4' }],
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Ребро');
+      const a = requirePositive(ctx.value('a'), 'Длина ребра');
       return boxFigure(a, a, a);
     },
   },
@@ -163,9 +163,9 @@ export const TEMPLATES: TemplateDef[] = [
     title: 'Прямоугольный параллелепипед',
     note: 'AB = a, AD = b, AA₁ = c',
     params: [
-      { key: 'a', label: 'AB = a', kind: 'expr', default: '4' },
-      { key: 'b', label: 'AD = b', kind: 'expr', default: '3' },
-      { key: 'c', label: 'AA₁ = c', kind: 'expr', default: '5' },
+      { key: 'a', label: 'AB', kind: 'expr', default: '4' },
+      { key: 'b', label: 'AD', kind: 'expr', default: '3' },
+      { key: 'c', label: 'AA₁', kind: 'expr', default: '5' },
     ],
     build: (ctx) =>
       boxFigure(
@@ -180,8 +180,8 @@ export const TEMPLATES: TemplateDef[] = [
     note: 'Сторона основания a, боковое ребро h',
     params: [
       ngonParam(),
-      { key: 'a', label: 'Сторона основания a', kind: 'expr', default: '2' },
-      { key: 'h', label: 'Боковое ребро h', kind: 'expr', default: '5' },
+      { key: 'a', label: 'Сторона основания', kind: 'expr', default: '2' },
+      { key: 'h', label: 'Боковое ребро', kind: 'expr', default: '5' },
       ORIGIN_PARAM,
     ],
     build: (ctx) => {
@@ -205,8 +205,8 @@ export const TEMPLATES: TemplateDef[] = [
     note: 'Основание — правильный n-угольник, вершина S над его центром',
     params: [
       ngonParam(),
-      { key: 'a', label: 'Сторона основания a', kind: 'expr', default: '2' },
-      { key: 'h', label: 'Высота h', kind: 'expr', default: '4' },
+      { key: 'a', label: 'Сторона основания', kind: 'expr', default: '2' },
+      { key: 'h', label: 'Высота', kind: 'expr', default: '4' },
       { ...ORIGIN_PARAM, default: 'center' },
     ],
     build: (ctx) => {
@@ -225,9 +225,9 @@ export const TEMPLATES: TemplateDef[] = [
     id: 'tetrahedron',
     title: 'Правильный тетраэдр',
     note: 'ABCD, все рёбра равны a',
-    params: [{ key: 'a', label: 'Ребро a', kind: 'expr', default: '4' }],
+    params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '4' }],
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Ребро');
+      const a = requirePositive(ctx.value('a'), 'Длина ребра');
       const base = regularPolygon(3, a);
       // Высота правильного тетраэдра: h = a√6/3.
       const height = radMul(a, radMul(radSqrtInt(6), ONE_THIRD));
@@ -256,9 +256,9 @@ export const TEMPLATES: TemplateDef[] = [
     id: 'octahedron',
     title: 'Правильный октаэдр',
     note: 'Две пирамиды SABCD и S₁ABCD с общим квадратом ABCD',
-    params: [{ key: 'a', label: 'Ребро a', kind: 'expr', default: '2' }],
+    params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '2' }],
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Ребро');
+      const a = requirePositive(ctx.value('a'), 'Длина ребра');
       // Полудиагональ квадрата: r = a√2/2, тогда |AB| = r√2 = a.
       const r = radMul(a, radMul(radSqrtInt(2), HALF));
       const o = zero();

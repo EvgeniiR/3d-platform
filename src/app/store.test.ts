@@ -63,7 +63,8 @@ describe('состояние площадки', () => {
     const state = createInitialState();
     expect(state.scene.points).toHaveLength(8);
     expect(state.taskKind).toBe('angle-lines');
-    expect(state.activeSlot).toBe('l1');
+    // Нейтральный старт: слот активируется явным выбором пользователя, не сразу (UX-22).
+    expect(state.activeSlot).toBeNull();
     expect(state.templateError).toBeNull();
   });
 
@@ -92,6 +93,7 @@ describe('состояние площадки', () => {
     const [a, b, c] = initial.scene.points;
     const state = run(
       initial,
+      { type: 'set-active-slot', key: 'l1' },
       { type: 'pick-point', id: a.id },
       { type: 'pick-point', id: b.id },
     );
@@ -105,7 +107,12 @@ describe('состояние площадки', () => {
   it('повторный щелчок по точке убирает её из слота', () => {
     const initial = createInitialState();
     const [a] = initial.scene.points;
-    const state = run(initial, { type: 'pick-point', id: a.id }, { type: 'pick-point', id: a.id });
+    const state = run(
+      initial,
+      { type: 'set-active-slot', key: 'l1' },
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: a.id },
+    );
     expect(state.slots.l1).toEqual([]);
   });
 
@@ -114,6 +121,7 @@ describe('состояние площадки', () => {
     const [a, b, c] = initial.scene.points;
     const state = run(
       initial,
+      { type: 'set-active-slot', key: 'l1' },
       { type: 'pick-point', id: a.id },
       { type: 'pick-point', id: b.id },
       { type: 'set-active-slot', key: 'l1' },
@@ -123,7 +131,7 @@ describe('состояние площадки', () => {
   });
 
   it('щелчок по ребру задаёт прямую целиком', () => {
-    const initial = createInitialState();
+    const initial = run(createInitialState(), { type: 'set-active-slot', key: 'l1' });
     const [a, b] = initial.scene.points;
     const state = reducer(initial, { type: 'pick-segment', ids: [a.id, b.id] });
     expect(state.slots.l1).toEqual([a.id, b.id]);
@@ -184,6 +192,7 @@ describe('состояние площадки', () => {
 
     const selected = run(
       withMidpoint,
+      { type: 'set-active-slot', key: 'l1' },
       { type: 'pick-point', id: a.id },
       { type: 'pick-point', id: midpoint!.id },
     );
@@ -570,6 +579,7 @@ describe('отмена действия', () => {
     const start = createInitialState();
     const state = run(
       start,
+      { type: 'set-active-slot', key: 'l1' },
       { type: 'pick-point', id: start.scene.points[0].id },
       { type: 'pick-point', id: start.scene.points[1].id },
       { type: 'set-mode', mode: 'move' },
@@ -767,6 +777,7 @@ describe('пересборка фигуры', () => {
       { type: 'pick-point', id: a.id },
       { type: 'pick-point', id: c.id },
       { type: 'set-mode', mode: 'select' },
+      { type: 'set-active-slot', key: 'l1' },
       { type: 'pick-point', id: a.id },
       { type: 'pick-point', id: c.id },
     );
