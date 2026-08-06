@@ -61,7 +61,7 @@ import {
   readDocumentFile,
   type DocumentArchive,
 } from './persist';
-import { canRedo, canUndo, createInitialState, reducer, toDocumentState } from './store';
+import { canRedo, canUndo, createInitialState, reducer, toDocumentState, type CenterView } from './store';
 import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
 import type { StatementReference } from './document';
 import {
@@ -133,6 +133,35 @@ function nextPointPrompt(label: string, chosenIds: readonly string[], total: num
 function isCompactShell(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 1400px)').matches;
 }
+
+/**
+ * Значки вкладок центра. Подписи они не заменяют, а поддерживают: у доски всплывающих
+ * подсказок нет, зато класс с задних парт различает фигуру, развёртку и выносной вид
+ * по силуэту раньше, чем прочитает слово. Линия по currentColor — как в рельсе.
+ */
+const CENTER_VIEW_ICONS: Record<CenterView, ReactNode> = {
+  figure: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+      <path d="M12 3l8 4.6v8.8L12 21l-8-4.6V7.6z" />
+      <path d="M12 12l8-4.4M12 12v9M12 12L4 7.6" />
+    </svg>
+  ),
+  net: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+      <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" />
+      <path d="M9 9h6v6H9z" />
+    </svg>
+  ),
+  projection: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+      {/* Сам выносной чертёж: контур грани и невидимые рёбра пунктиром — так
+          проекция и выглядит на экране. Стрелка «взгляда» читалась бы как
+          «скачать» или «внешняя ссылка». */}
+      <path d="M4 5h16v14H4z" />
+      <path d="M4 19L20 5" strokeDasharray="2.6 2.6" />
+    </svg>
+  ),
+};
 
 /** Виды камеры для панели вкладок: подпись и что она делает. */
 const STANDARD_VIEWS = [
@@ -692,10 +721,10 @@ export function App(): ReactNode {
       .map((id) => geometry.points.find((point) => point.id === id)?.position)
       .filter((position): position is V3 => position !== undefined);
     if (positions.length === 2 && (statementReference.kind === 'line' || statementReference.kind === 'taskField')) {
-      return [{ kind: 'segment', from: positions[0], to: positions[1], color: 'aux' }];
+      return [{ kind: 'segment', from: positions[0], to: positions[1], color: 'focus' }];
     }
     if (positions.length >= 3 && (statementReference.kind === 'face' || statementReference.kind === 'taskField')) {
-      return [{ kind: 'polygon', points: positions, color: 'aux', filled: true }];
+      return [{ kind: 'polygon', points: positions, color: 'focus', filled: true }];
     }
     return [];
   }, [geometry.points, statementReference, statementReferenceResolved]);
@@ -1187,6 +1216,15 @@ export function App(): ReactNode {
               Новая задача
             </Button>
             {saveStatus === 'unavailable' ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
+            {/* Показ убирает всю обвязку целиком, а не что-то в чертеже, поэтому стоит
+                рядом с остальными действиями над окном, а не в полосе над холстом:
+                там он отнимал у неё ширину и ломал ленту на две строки. Выход из
+                показа остаётся в самом показе — на ленте панелей. */}
+            {presentationMode ? null : (
+              <Button onClick={enterPresentation} title="Оставить максимум места для чертежа">
+                Режим показа
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => setHelpOpen(true)}>
               Справка
             </Button>
@@ -1258,18 +1296,34 @@ export function App(): ReactNode {
             стороны на него смотреть. Оба относятся к центру целиком, поэтому стоят
             вместе, а не расползаются по колонке и по верхней панели.
           */}
-          <div className="center-tabs">
+          {/* Выбранная вкладка сливается с тем, что нарисовано прямо под ней, а под
+              полосой стоит либо объёмная сцена, либо белый плоский чертёж — отсюда
+              и модификатор. Первой в центре всегда идёт сцена, если она вообще
+              на экране, поэтому условие — ровно `withFigure`. */}
+          <div className={`center-tabs${withFigure ? ' center-tabs--over-scene' : ''}`}>
             <div className="center-tabs__views">
               <Segmented
                 value={state.centerView}
                 onChange={(view) => dispatch({ type: 'set-center-view', view })}
+                ariaLabel="Какой чертёж показывать"
                 options={[
-                  { value: 'figure', label: 'Фигура', title: 'Только объёмный чертёж' },
-                  { value: 'net', label: 'Развёртка', title: 'Плоская развёртка многогранника' },
+                  {
+                    value: 'figure',
+                    label: 'Фигура',
+                    title: 'Только объёмный чертёж',
+                    icon: CENTER_VIEW_ICONS.figure,
+                  },
+                  {
+                    value: 'net',
+                    label: 'Развёртка',
+                    title: 'Плоская развёртка многогранника',
+                    icon: CENTER_VIEW_ICONS.net,
+                  },
                   {
                     value: 'projection',
                     label: 'Проекция',
                     title: 'Выносной чертёж: вид на выбранную грань или из выбранной вершины',
+                    icon: CENTER_VIEW_ICONS.projection,
                   },
                 ]}
               />
@@ -1286,10 +1340,11 @@ export function App(): ReactNode {
             )}
 
             {/* Виды камеры — только когда объёмная сцена на экране: плоский чертёж
-                поворачивать не с чего. */}
+                поворачивать не с чего. Подписи «Вид камеры» над ними нет: четыре
+                ракурса, собранные в одну обведённую группу у правого края, читаются
+                как группа и без заголовка, а имя для скринридера даёт aria-label. */}
             {withFigure ? (
-              <div className="center-tabs__camera">
-                <span className="center-tabs__label">Вид камеры</span>
+              <div className="center-tabs__camera" role="group" aria-label="Вид камеры">
                 {STANDARD_VIEWS.map((view) => (
                   <Button
                     key={view.value}
@@ -1303,17 +1358,6 @@ export function App(): ReactNode {
                 ))}
               </div>
             ) : null}
-
-            {presentationMode ? null : (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={enterPresentation}
-                title="Оставить максимум места для чертежа"
-              >
-                Режим показа
-              </Button>
-            )}
           </div>
 
           <div className="center-body">

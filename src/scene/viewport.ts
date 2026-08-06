@@ -200,6 +200,9 @@ export class Viewport {
   private readonly facesGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
   private readonly segmentSelectionGroup = new THREE.Group();
+  /** Подсветка того, над чем сейчас курсор: отдельно от выбора в инспекторе. */
+  private readonly segmentHoverGroup = new THREE.Group();
+  private readonly faceHoverGroup = new THREE.Group();
   private readonly verticesGroup = new THREE.Group();
   private readonly labelsGroup = new THREE.Group();
   private readonly cuesGroup = new THREE.Group();
@@ -257,6 +260,9 @@ export class Viewport {
   private selectedIds: string[] = [];
   private selectedSegmentId: string | null = null;
   private hoveredId: string | null = null;
+  /** Отрезок и грань под курсором — не то же самое, что выбор в инспекторе. */
+  private hoveredSegmentId: string | null = null;
+  private hoveredFaceKey: string | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face'];
   private sceneRadius = 5;
@@ -312,7 +318,9 @@ export class Viewport {
       this.axesGroup,
       this.facesGroup,
       this.edgesGroup,
+      this.faceHoverGroup,
       this.segmentSelectionGroup,
+      this.segmentHoverGroup,
       this.verticesGroup,
       this.labelsGroup,
       this.cuesGroup,
@@ -353,7 +361,9 @@ export class Viewport {
       this.axesGroup,
       this.facesGroup,
       this.edgesGroup,
+      this.faceHoverGroup,
       this.segmentSelectionGroup,
+      this.segmentHoverGroup,
       this.verticesGroup,
       this.labelsGroup,
       this.cuesGroup,
@@ -411,6 +421,9 @@ export class Viewport {
     if (this.selectedSegmentId === id) return;
     this.selectedSegmentId = id;
     this.rebuildSegmentSelection();
+    // Ореол наведения гасится на том же отрезке, что теперь выбран: обе подсветки
+    // на одной линии только мешали бы друг другу.
+    this.rebuildSegmentHover();
   }
 
   /**
@@ -691,6 +704,8 @@ export class Viewport {
     this.applyDashed();
     this.rebuildMarkers();
     this.rebuildSegmentSelection();
+    this.rebuildSegmentHover();
+    this.rebuildFaceHover();
   }
 
   private rebuildSegmentSelection(): void {
@@ -705,6 +720,46 @@ export class Viewport {
     halo.material.opacity = 0.36;
     halo.material.transparent = true;
     this.segmentSelectionGroup.add(halo);
+  }
+
+  /**
+   * Ореол под курсором на отрезке — отдельный от выбора в инспекторе и тоньше его,
+   * чтобы «наведено» и «выбрано» не читались одинаково, если совпали на одном отрезке.
+   */
+  private rebuildSegmentHover(): void {
+    this.clear(this.segmentHoverGroup);
+    if (!this.hoveredSegmentId || this.hoveredSegmentId === this.selectedSegmentId) return;
+    const segment = this.figure.segments.find((candidate) => candidate.id === this.hoveredSegmentId);
+    if (!segment) return;
+    const from = new THREE.Vector3(...segment.a);
+    const to = new THREE.Vector3(...segment.b);
+    if (from.distanceToSquared(to) < 1e-12) return;
+    const halo = this.fatLine([from, to], PALETTE.hover, segment.bold ? 6 : 5, false, true);
+    halo.material.opacity = 0.4;
+    halo.material.transparent = true;
+    this.segmentHoverGroup.add(halo);
+  }
+
+  /**
+   * Заливка грани под курсором. Обычная заливка (`PALETTE.face` при 20% непрозрачности)
+   * сама почти сливается с фоном сцены — наведение без этого никак не было видно.
+   */
+  private rebuildFaceHover(): void {
+    this.clear(this.faceHoverGroup);
+    if (!this.hoveredFaceKey) return;
+    const face = this.figure.faces.find((candidate) => faceKey(candidate.ids) === this.hoveredFaceKey);
+    if (!face || face.corners.length < 3) return;
+    const mesh = new THREE.Mesh(
+      fanGeometry(face.corners),
+      new THREE.MeshBasicMaterial({
+        color: PALETTE.hover,
+        transparent: true,
+        opacity: 0.3,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.faceHoverGroup.add(mesh);
   }
 
   /**
@@ -856,7 +911,7 @@ export class Viewport {
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
-    for (const group of [this.facesGroup, this.edgesGroup, this.segmentSelectionGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
     this.pickGroup.visible = false;
@@ -871,7 +926,7 @@ export class Viewport {
 
     this.facesGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
-    for (const group of [this.edgesGroup, this.segmentSelectionGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    for (const group of [this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = true;
     }
     this.pickGroup.visible = true;
@@ -1020,7 +1075,7 @@ export class Viewport {
   private rebuildMarkers(): void {
     this.clear(this.markersGroup);
     const radius = Math.max(this.unit * 0.032, 0.035);
-    const add = (id: string, color: number, opacity: number, scale = 1, matchTouchZone = false) => {
+    const add = (id: string, color: number, opacity: number, order: number, scale = 1, matchTouchZone = false) => {
       const point = this.figure.points.find((p) => p.id === id);
       if (!point) return;
       const drawn = matchTouchZone
@@ -1031,16 +1086,19 @@ export class Viewport {
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
       );
       mesh.position.set(...point.xyz);
+      // Ореол переноса — самый крупный: без явного порядка он перекрывал бы более
+      // узкие ореолы выбора и наведения, поставленные позже в тот же кадр.
+      mesh.renderOrder = order;
       this.markersGroup.add(mesh);
     };
     // На интерактивной доске курсора нет, поэтому в режиме переноса видно без наведения,
     // за какие точки вообще можно взяться. Под пальцем ореол дорисовывается до реальной
     // зоны попадания: обещать меньше, чем берётся, — значит учить целиться мимо.
     if (this.dragEnabled) {
-      for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 2.4, this.coarse);
+      for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 1, 2.4, this.coarse);
     }
-    for (const id of this.selectedIds) add(id, PALETTE.selection, 0.4);
-    if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45);
+    for (const id of this.selectedIds) add(id, PALETTE.selection, 0.4, 2);
+    if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45, 3);
   }
 
   // ──────────────────────────────── подсказки ────────────────────────────────
@@ -1507,6 +1565,10 @@ export class Viewport {
     const grabbable = id !== null && this.dragEnabled && this.draggable.has(id);
     this.renderer.domElement.style.cursor = grabbable ? 'grab' : hit ? 'pointer' : 'default';
     this.focusPoint(id);
+    // Каждый кадр попадает ровно в один вид — грань, ребро или точку, — поэтому
+    // подсветка отрезка и грани гасится, если куратор навёлся на что-то другое.
+    this.focusSegment(hit?.kind === 'segment' ? hit.segmentId : null);
+    this.focusFace(hit?.kind === 'face' ? faceKey(hit.pointIds) : null);
     this.updatePreview(hit);
   };
 
@@ -1575,9 +1637,23 @@ export class Viewport {
     this.callbacks.onHoverPoint(id);
   }
 
+  private focusSegment(id: string | null): void {
+    if (id === this.hoveredSegmentId) return;
+    this.hoveredSegmentId = id;
+    this.rebuildSegmentHover();
+  }
+
+  private focusFace(key: string | null): void {
+    if (key === this.hoveredFaceKey) return;
+    this.hoveredFaceKey = key;
+    this.rebuildFaceHover();
+  }
+
   private handlePointerLeave = (event: PointerEvent): void => {
     if (this.drag) return;
     this.showPreview(null);
+    this.focusSegment(null);
+    this.focusFace(null);
     // Палец «уходит» с экрана сразу после касания, а прочитать координаты нужно уже
     // после того, как точку отпустили. Поэтому гасим показ координат только для мыши.
     if (event.pointerType === 'mouse') this.focusPoint(null);
@@ -1816,7 +1892,7 @@ export class Viewport {
     kinds: readonly PickKind[],
   ):
     | { kind: 'point'; id: string }
-    | { kind: 'segment'; pointIds: string[]; at: [number, number, number] }
+    | { kind: 'segment'; pointIds: string[]; segmentId: string; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | null {
     // Пока фигура раскрыта, на экране её преобразованная копия, а пикеры остались
@@ -1853,6 +1929,7 @@ export class Viewport {
         return {
           kind: 'segment',
           pointIds: hit.object.userData.ids as string[],
+          segmentId: hit.object.userData.segmentId as string,
           at: [hit.point.x, hit.point.y, hit.point.z],
         };
       }
@@ -1976,6 +2053,11 @@ function toVector(value: V3): THREE.Vector3 {
 
 function toTriple(v: THREE.Vector3): [number, number, number] {
   return [v.x, v.y, v.z];
+}
+
+/** Ключ грани по вершинам — им же помечен пикер грани в userData. */
+function faceKey(ids: readonly string[]): string {
+  return ids.join('|');
 }
 
 /** Треугольный веер по контуру выпуклого многоугольника. */
