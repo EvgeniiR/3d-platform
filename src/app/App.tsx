@@ -808,6 +808,7 @@ export function App(): ReactNode {
 
   const spec = getTaskSpec(state.taskKind);
   const activeSlotSpec = spec.slots.find((slot) => slot.key === state.activeSlot);
+  const allSlotsFilled = spec.slots.every((slot) => (state.slots[slot.key]?.length ?? 0) >= slot.count);
   const nameOf = (id: string) => points.find((p) => p.id === id)?.name ?? '?';
 
   const status: ReactNode = (() => {
@@ -833,6 +834,13 @@ export function App(): ReactNode {
             : 'Каркас: ставьте точки на рёбра и отрезки; грани не выбираются'}
           {state.faceSnap ? '' : ' · привязка выключена'}
         </>,
+      );
+    }
+    if (state.mode === 'move' && !withFigure) {
+      return sceneStatus(
+        'Перенос',
+        'Недоступно без фигуры рядом — включите «фигура рядом» или переключитесь на «Фигура»',
+        'warning',
       );
     }
     if (state.mode === 'move') {
@@ -871,7 +879,10 @@ export function App(): ReactNode {
         );
       }
     }
-    return sceneStatus(null, 'Условие заполнено — нажмите «Решить» в правой колонке');
+    if (allSlotsFilled) {
+      return sceneStatus(null, 'Условие заполнено — нажмите «Решить» в правой колонке');
+    }
+    return sceneStatus(null, 'Выберите, что хотите построить или найти — фигуру слева или задачу справа');
   })();
 
   const replaceDocument = async (document: DocumentState, named: boolean): Promise<void> => {
@@ -1157,9 +1168,10 @@ export function App(): ReactNode {
       <header className="topbar">
         <div className="topbar__document">
           <div className="topbar__brand">
-            <span className="topbar__title topbar__title--full">Координатно-векторный метод</span>
-            <span className="topbar__title topbar__title--compact">Стереометрия</span>
-            <span className="topbar__subtitle">стереометрия, 10–11 класс</span>
+            <h1 className="sr-only">Координатно-векторный метод — стереометрия, 10–11 класс</h1>
+            <span className="topbar__title topbar__title--full" aria-hidden="true">Координатно-векторный метод</span>
+            <span className="topbar__title topbar__title--compact" aria-hidden="true">Стереометрия</span>
+            <span className="topbar__subtitle" aria-hidden="true">стереометрия, 10–11 класс</span>
           </div>
 
           <div className="topbar__scene">
@@ -1232,15 +1244,27 @@ export function App(): ReactNode {
         </div>
       </header>
 
-      {state.message ? <div className="toast">{state.message}</div> : null}
-      {incompatibleShare ? <div className="storage-warning">Ссылка несовместима с форматом документа v4.</div> : null}
+      {state.message ? (
+        <div className="toast" role="status" aria-live="polite">
+          {state.message}
+        </div>
+      ) : null}
+      {incompatibleShare ? (
+        <div className="storage-warning" role="status" aria-live="polite">
+          Ссылка несовместима с форматом документа v4.
+        </div>
+      ) : null}
       {incompatibleDraft ? (
-        <div className="storage-warning">
+        <div className="storage-warning" role="status" aria-live="polite">
           Локальный черновик записан в прежнем формате и не открыт. Он сохранён — выгрузить его можно
           в разделе «Сцены».
         </div>
       ) : null}
-      {quotaWarning ? <div className="storage-warning">Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.</div> : null}
+      {quotaWarning ? (
+        <div className="storage-warning" role="status" aria-live="polite">
+          Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.
+        </div>
+      ) : null}
 
       <main
         className={[
@@ -1369,6 +1393,7 @@ export function App(): ReactNode {
               folded={sceneReport.folded}
               onToggleFold={() => sceneController.current?.toggleFold()}
               foldAvailable={withFigure && unfolding.faces.length > 0}
+              moveDisabled={!withFigure}
             />
 
             <div className="center-stage">
@@ -1395,6 +1420,7 @@ export function App(): ReactNode {
                 faceSnap={state.faceSnap}
                 onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
                 dashedAvailable={geometry.analysis.capabilities.visibility}
+                symbolicScale={state.symbolicScale}
                 onPickPoint={(id) => {
                   if (statementPickActive) {
                     setPickedStatementReference({ kind: 'point', pointId: id });
@@ -1525,10 +1551,14 @@ export function App(): ReactNode {
                 </span>
 
                 {/* Что рисовать на чертеже, настраивают раз в урок. Постоянной полосы
-                    это не заслуживает — кнопка со списком стоит здесь же, в подсказке. */}
-                {withFigure ? (
-                  <Popover label="Оформление ▾" title="Оформление объёмного чертежа">
-                    <div className="display-settings">
+                    это не заслуживает — кнопка со списком стоит здесь же, в подсказке.
+                    Без объёмной фигуры на экране («фигура рядом» выключена) часть флагов
+                    не имеет к чему относиться — их скрываем, а не показываем всплывающими
+                    впустую: подписи, координаты и пунктир плоские чертежи используют
+                    независимо от того, стоит ли рядом сцена. */}
+                <Popover label="Оформление ▾" title="Оформление чертежа">
+                  <div className="display-settings">
+                    {withFigure ? (
                       <div className="display-settings__group">
                         <span className="display-settings__title">Быстрый вид</span>
                         <div className="display-settings__presets">
@@ -1550,9 +1580,10 @@ export function App(): ReactNode {
                           })}
                         </div>
                       </div>
+                    ) : null}
 
-                      <div className="display-settings__group">
-                        <span className="display-settings__title">Подписи</span>
+                    <div className="display-settings__group">
+                      <span className="display-settings__title">Подписи</span>
                       <Switch
                         checked={state.flags.labels}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'labels', value })}
@@ -1565,10 +1596,10 @@ export function App(): ReactNode {
                         disabled={!state.flags.labels}
                         title="Показывать координаты рядом с каждой точкой"
                       />
-                      </div>
+                    </div>
 
-                      <div className="display-settings__group">
-                        <span className="display-settings__title">Геометрия</span>
+                    <div className="display-settings__group">
+                      <span className="display-settings__title">Геометрия</span>
                       <Switch
                         checked={state.flags.dashed}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'dashed', value })}
@@ -1580,30 +1611,39 @@ export function App(): ReactNode {
                             : 'Пунктир доступен только для проверенной выпуклой фигуры'
                         }
                       />
-                      <Switch
-                        checked={state.flags.faces}
-                        onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
-                        label="Грани: заливка и выбор"
-                        title="Выключите грани, чтобы выбирать каркас насквозь: точки ставятся только на рёбра и отрезки"
-                      />
-                      </div>
+                      {withFigure ? (
+                        <>
+                          <Switch
+                            checked={state.flags.faces}
+                            onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
+                            label="Грани: заливка и выбор"
+                            title="Выключите грани, чтобы выбирать каркас насквозь: точки ставятся только на рёбра и отрезки"
+                          />
+                          <p className="hint hint--tight">
+                            Выключенные грани — каркас: точки ставятся только на рёбра, а дальние вершины и
+                            рёбра выбираются сквозь фигуру.
+                          </p>
+                        </>
+                      ) : null}
+                    </div>
 
+                    {withFigure ? (
                       <div className="display-settings__group">
                         <span className="display-settings__title">Координатная система</span>
-                      <Switch
-                        checked={state.flags.axes}
-                        onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })}
-                        label="Оси"
-                      />
-                      <Switch
-                        checked={state.flags.grid}
-                        onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })}
-                        label="Сетка"
-                      />
+                        <Switch
+                          checked={state.flags.axes}
+                          onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })}
+                          label="Оси"
+                        />
+                        <Switch
+                          checked={state.flags.grid}
+                          onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })}
+                          label="Сетка"
+                        />
                       </div>
-                    </div>
-                  </Popover>
-                ) : null}
+                    ) : null}
+                  </div>
+                </Popover>
               </div>
             </div>
           </div>

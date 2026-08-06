@@ -253,7 +253,9 @@ export function createInitialState(): AppState {
     pendingSegmentPointIds: [],
     taskKind: kind,
     slots: emptySlots(kind),
-    activeSlot: firstSlotKey(kind),
+    // Нейтральный старт: слот активируется явным действием пользователя (выбор
+    // типа задачи, клик по строке слота), а не сразу при первом открытии площадки.
+    activeSlot: null,
     statement: { mode: 'plain', text: '', edited: false },
     provenance: { source: 'new', templateId: template.id, libraryTaskId: null },
     libraryTaskId: null,

@@ -1,8 +1,8 @@
 /** Сцена: точки, отрезки, грани. Здесь же — вычисление координат производных точек. */
 
 import { radToPlain } from '../math/format';
-import { ExprError, parseExact } from '../math/parse';
-import { rat, ratSign } from '../math/rational';
+import { ExprError, parseExact, tryParseExact } from '../math/parse';
+import { rat, ratSign, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { planeFromPoints } from '../geometry/section';
@@ -198,6 +198,21 @@ export function rebuildFromTemplate(
   };
 }
 
+/**
+ * Одна часть отношения деления отрезка: точное число, не радикал, и не отрицательное.
+ * Общая для резолвера точки и для проверки формы до создания точки — правило должно
+ * быть ровно одно, а не сверяться по памяти в двух местах.
+ */
+export function parseRatioPart(text: string): { ok: true; value: Rat } | { ok: false; error: string } {
+  const parsed = tryParseExact(text);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const terms = parsed.value.terms;
+  const asRat = terms.length === 0 ? rat(0n) : terms.length === 1 && terms[0].r === 1n ? terms[0].c : null;
+  if (!asRat) return { ok: false, error: 'Часть отношения должна быть рациональным числом' };
+  if (ratSign(asRat) < 0) return { ok: false, error: 'Часть отношения не может быть отрицательной' };
+  return { ok: true, value: asRat };
+}
+
 /** Вычисление координат всех точек с учётом зависимостей (середина середины и т. п.). */
 export function resolveScene(scene: Scene): ResolvedScene {
   const byId = new Map<string, ScenePoint>();
@@ -254,17 +269,14 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const b = dependency(def.b);
           if ('error' in a) return { position: null, error: a.error };
           if ('error' in b) return { position: null, error: b.error };
-          const m = parseExact(def.m);
-          const n = parseExact(def.n);
-          const mRat = m.terms.length === 0 ? rat(0n) : m.terms.length === 1 && m.terms[0].r === 1n ? m.terms[0].c : null;
-          const nRat = n.terms.length === 0 ? rat(0n) : n.terms.length === 1 && n.terms[0].r === 1n ? n.terms[0].c : null;
-          if (!mRat || !nRat) {
-            return { position: null, error: 'Части отношения должны быть рациональными числами' };
-          }
-          if (ratSign(mRat) < 0 || ratSign(nRat) < 0 || (ratSign(mRat) === 0 && ratSign(nRat) === 0)) {
+          const m = parseRatioPart(def.m);
+          const n = parseRatioPart(def.n);
+          if (!m.ok) return { position: null, error: m.error };
+          if (!n.ok) return { position: null, error: n.error };
+          if (ratSign(m.value) === 0 && ratSign(n.value) === 0) {
             return { position: null, error: 'Отношение задано неверно' };
           }
-          return { position: vDivide(a.position, b.position, mRat, nRat), error: null };
+          return { position: vDivide(a.position, b.position, m.value, n.value), error: null };
         }
         case 'face-center': {
           const positions: V3[] = [];

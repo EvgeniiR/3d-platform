@@ -309,8 +309,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         className={`net-svg${placing || props.referencePickActive ? ' net-svg--placing' : ''}`}
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
-        role="img"
-        aria-label="Развёртка многогранника"
+        role="graphics-document"
+        aria-roledescription="интерактивный чертёж"
+        aria-label="Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
         data-testid="net"
         onPointerDown={(event) => {
           if (!box || !svgRef.current) return;

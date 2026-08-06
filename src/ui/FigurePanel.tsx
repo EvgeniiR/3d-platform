@@ -1,11 +1,12 @@
 /** Левая колонка: шаблон многогранника, таблица координат, отрезки, дополнительные точки. */
 
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
+import { ratSign } from '../math/rational';
 import { vApprox } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
-import { describeDefinition, edgeName, faceEdges, pointName } from '../model/scene';
+import { describeDefinition, edgeName, faceEdges, parseRatioPart, pointName } from '../model/scene';
 import type { FigureAnalysis, FigureFace } from '../model/figure';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
@@ -102,12 +103,12 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
                   />
                 </Field>
               ) : (
-                <Field key={param.key} label={param.label}>
+                <Field key={param.key} label={state.symbolicScale ? `${param.label} /a` : param.label}>
                   <TextInput
                     mono
                     value={state.templateParams[param.key] ?? param.default}
                     onChange={(value) => dispatch({ type: 'set-template-param', key: param.key, value })}
-                    ariaLabel={param.label}
+                    ariaLabel={state.symbolicScale ? `${param.label}, коэффициент при a` : param.label}
                   />
                 </Field>
               ),
@@ -127,7 +128,11 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
               a &gt; 0. Все числа в размерах и координатах — коэффициенты при a: например,
               координата 2 означает 2a.
             </p>
-          ) : null}
+          ) : (
+            <p className="hint hint--tight">
+              Включите, чтобы задавать размеры коэффициентом при одной букве a вместо чисел.
+            </p>
+          )}
         </div>
 
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
@@ -231,7 +236,7 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
       <Section
         title="Отрезки"
         collapsible
-        defaultOpen
+        defaultOpen={state.mode === 'draw' || scene.segments.some((s) => s.kind === 'drawn')}
         hint="Включите над сценой режим «Строить отрезки»: щёлкайте по точкам или по грани, а второй конец можно задать координатами."
         actions={
           scene.segments.some((s) => s.kind === 'drawn') ? (
@@ -252,7 +257,7 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
       <Section
         title="Дополнительные точки"
         collapsible
-        defaultOpen={derived.length > 0}
+        defaultOpen={state.mode === 'points' || derived.length > 0}
         hint="Точку можно задать координатами или поставить щелчком по грани — включите над сценой режим «Ставить точки»."
       >
         {derived.length > 0 ? (
@@ -274,12 +279,12 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
                   title={`Удалить точку ${point.name}`}
                   onClick={() => dispatch({ type: 'remove-point', id: point.id })}
                 />
-                <PointEditor point={point} scene={scene} dispatch={dispatch} />
+                <PointEditor point={point} scene={scene} symbolicScale={state.symbolicScale} dispatch={dispatch} />
               </li>
             ))}
           </ul>
         ) : null}
-        <DerivedPointForm scene={scene} faces={faces} dispatch={dispatch} />
+        <DerivedPointForm scene={scene} faces={faces} symbolicScale={state.symbolicScale} dispatch={dispatch} />
       </Section>
     </div>
   );
@@ -316,10 +321,12 @@ function offFace(def: PointDef, resolved: ResolvedScene): boolean {
 function PointEditor({
   point,
   scene,
+  symbolicScale,
   dispatch,
 }: {
   point: ScenePoint;
   scene: Scene;
+  symbolicScale: boolean;
   dispatch: (action: Action) => void;
 }): ReactNode {
   if (point.def.kind === 'coords') {
@@ -334,7 +341,8 @@ function PointEditor({
             value={def[axis]}
             invalid={!tryParseExact(def[axis]).ok}
             onChange={(value) => dispatch({ type: 'set-point-coord', id: point.id, axis, value })}
-            ariaLabel={`${axis} точки ${point.name}`}
+            placeholder={symbolicScale ? `${axis}/a` : axis}
+            ariaLabel={symbolicScale ? `${axis}/a точки ${point.name}` : `${axis} точки ${point.name}`}
           />
         ))}
       </div>
@@ -426,10 +434,26 @@ function SegmentList({ state, dispatch }: { state: AppState; dispatch: (action: 
   const nameOf = (id: string) => scene.points.find((p) => p.id === id)?.name ?? '?';
   const [groups, setGroups] = useState({ drawn: true, edge: false });
   const selected = scene.segments.find((segment) => segment.id === state.selectedSegmentId) ?? null;
+  // Список полностью уступает место инспектору — иначе фокус после «К списку»
+  // терялся бы в пустоте вместо возврата на ту же строку.
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const lastSelectedId = useRef<string | null>(null);
 
   useEffect(() => {
     if (state.selectedSegmentId && !selected) dispatch({ type: 'select-segment', id: null });
   }, [dispatch, selected, state.selectedSegmentId]);
+
+  useEffect(() => {
+    if (selected) lastSelectedId.current = selected.id;
+  }, [selected]);
+
+  useEffect(() => {
+    if (selected) return;
+    const id = lastSelectedId.current;
+    if (!id) return;
+    rowRefs.current.get(id)?.focus();
+    lastSelectedId.current = null;
+  }, [selected]);
 
   if (scene.segments.length === 0) return <p className="empty">Отрезков нет.</p>;
 
@@ -455,6 +479,10 @@ function SegmentList({ state, dispatch }: { state: AppState; dispatch: (action: 
             return (
               <button
                 key={segment.id}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(segment.id, el);
+                  else rowRefs.current.delete(segment.id);
+                }}
                 type="button"
                 className={`segment-row${selected?.id === segment.id ? ' is-selected' : ''}`}
                 onClick={() => dispatch({ type: 'select-segment', id: segment.id })}
@@ -527,12 +555,18 @@ function SegmentInspector({
 }): ReactNode {
   const current = segment.color ?? 'default';
   const name = `${nameOf(segment.a)}${nameOf(segment.b)}`;
+  const headingRef = useRef<HTMLElement>(null);
+  // Список уступает место инспектору целиком — без переноса фокуса на его
+  // заголовок клавиатурный пользователь остался бы там, где список только что был.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
   return (
     <div className="segment-inspector" data-testid="segment-inspector">
       <header className="segment-inspector__head">
         <div>
           <span className="segment-inspector__eyebrow">Свойства отрезка</span>
-          <strong>{name}</strong>
+          <strong ref={headingRef} tabIndex={-1}>{name}</strong>
         </div>
         <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'select-segment', id: null })}>
           ← К списку
@@ -579,6 +613,10 @@ function SegmentInspector({
               />
             ))}
           </div>
+          {/* Не только цветовое пятно: постоянно видимая подпись, не только hover/aria. */}
+          <p className="hint hint--tight">
+            Выбран: {SEGMENT_COLORS.find((option) => option.key === current)?.label ?? 'обычный'}
+          </p>
         </div>
         <div className="segment-inspector__field">
           <span className="segment-inspector__label">Толщина</span>
@@ -633,10 +671,12 @@ function SegmentInspector({
 function DerivedPointForm({
   scene,
   faces,
+  symbolicScale,
   dispatch,
 }: {
   scene: Scene;
   faces: readonly FigureFace[];
+  symbolicScale: boolean;
   dispatch: (action: Action) => void;
 }): ReactNode {
   const [kind, setKind] = useState<DerivedKind>('midpoint');
@@ -659,12 +699,19 @@ function DerivedPointForm({
   );
   const supportedFaces = faceChoices.filter((choice) => choice.support.supported);
   const selectedFace = supportedFaces.find((choice) => choice.face.ids.join('|') === faceKey);
+  const mResult = kind === 'ratio' ? parseRatioPart(m) : null;
+  const nResult = kind === 'ratio' ? parseRatioPart(n) : null;
+  const bothZero = mResult?.ok && nResult?.ok && ratSign(mResult.value) === 0 && ratSign(nResult.value) === 0;
+  const ratioError = mResult && !mResult.ok ? mResult.error : nResult && !nResult.ok ? nResult.error : bothZero ? 'Обе части отношения не могут быть нулём одновременно' : null;
+  const endpointsValid = first !== '' && second !== '' && first !== second;
   const canAdd =
     kind === 'coords'
       ? coordsValid
       : kind === 'face-center'
         ? selectedFace !== undefined
-        : first !== '' && second !== '' && first !== second;
+        : kind === 'ratio'
+          ? endpointsValid && ratioError === null
+          : endpointsValid;
 
   const add = () => {
     let def: PointDef;
@@ -708,7 +755,8 @@ function DerivedPointForm({
               invalid={!tryParseExact(coords[axis]).ok}
               onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
               onEnter={() => canAdd && add()}
-              ariaLabel={`Координата ${axis} новой точки`}
+              placeholder={symbolicScale ? `${axis}/a` : axis}
+              ariaLabel={symbolicScale ? `Координата ${axis}/a новой точки` : `Координата ${axis} новой точки`}
             />
           ))}
         </div>
@@ -740,12 +788,29 @@ function DerivedPointForm({
       )}
 
       {kind === 'ratio' ? (
-        <div className="derived-form__row derived-form__row--ratio">
-          <span className="hint hint--tight">отношение от первой точки</span>
-          <TextInput mono value={m} onChange={setM} width="3.2em" ariaLabel="Первая часть отношения" />
-          <span aria-hidden="true">:</span>
-          <TextInput mono value={n} onChange={setN} width="3.2em" ariaLabel="Вторая часть отношения" />
-        </div>
+        <>
+          <div className="derived-form__row derived-form__row--ratio">
+            <span className="hint hint--tight">отношение от первой точки</span>
+            <TextInput
+              mono
+              value={m}
+              onChange={setM}
+              width="3.2em"
+              invalid={mResult ? !mResult.ok : false}
+              ariaLabel="Первая часть отношения"
+            />
+            <span aria-hidden="true">:</span>
+            <TextInput
+              mono
+              value={n}
+              onChange={setN}
+              width="3.2em"
+              invalid={nResult ? !nResult.ok : false}
+              ariaLabel="Вторая часть отношения"
+            />
+          </div>
+          {ratioError ? <p className="hint hint--tight">{ratioError}</p> : null}
+        </>
       ) : null}
 
       <Button size="sm" onClick={add} disabled={!canAdd}>

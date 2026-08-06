@@ -116,6 +116,20 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Доступно только программам чтения с экрана: не занимает места и не дублирует
+   видимый текст визуально. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 button {
   font-family: inherit;
   font-size: inherit;
@@ -422,6 +436,10 @@ kbd {
   font-size: 13px;
   font-weight: 650;
   color: var(--text);
+}
+
+.section__title {
+  margin: 0;
 }
 
 .section__toggle {
@@ -1186,9 +1204,12 @@ kbd {
   font-size: var(--fs-secondary);
 }
 
+/* auto-fit вместо фиксированных шести колонок: на узкой боковой колонке (взаимо-
+   исключающие створки D-018 бывают уже 360 px) лишние кружки сами уходят на
+   следующую строку вместо обрезки контейнером — без привязки к viewport. */
 .segment-colors {
   display: grid;
-  grid-template-columns: repeat(6, var(--target));
+  grid-template-columns: repeat(auto-fit, var(--target));
   gap: 6px;
 }
 
@@ -1215,12 +1236,6 @@ kbd {
   display: grid;
   grid-template-columns: 1fr;
   gap: 8px;
-}
-
-@media (max-width: 390px) {
-  .segment-colors {
-    grid-template-columns: repeat(3, var(--target));
-  }
 }
 
 .callout__action {
@@ -3011,6 +3026,45 @@ kbd {
   gap: 10px;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Темы справки: программная прокрутка тела модалки, не href="#…" — адрес вкладки
+   уже несёт share-ссылку задачи в hash. */
+.help-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  padding: 2px 0 12px;
+  margin-bottom: 4px;
+}
+
+.help-topics__item {
+  min-height: var(--target);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-topics__item:hover {
+  background: var(--border);
+}
+
+.modal__body section h3 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+}
+
+.modal__body section:first-of-type h3 {
+  margin-top: 0;
 }
 
 /* Лента вкладок для выдвижных панелей: на десктопе её нет. */
