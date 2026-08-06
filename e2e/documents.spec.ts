@@ -4,7 +4,7 @@ import { displaySwitch, waitForScene } from './helpers';
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
+  await expect(page.locator('.save-status')).toContainText('Черновик сохранён');
 });
 
 async function saveCurrent(page: import('@playwright/test').Page, title?: string): Promise<void> {
@@ -21,7 +21,7 @@ test('именованная сцена создаётся, обновляетс
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
 
   await page.getByLabel('Название задачи').fill('Урок о кубе — обновлён');
-  await expect(page.getByRole('status')).toContainText('Есть несохранённые изменения');
+  await expect(page.locator('.save-status')).toContainText('Есть несохранённые изменения');
   await saveCurrent(page);
   await page.reload();
   await waitForScene(page);
@@ -89,11 +89,11 @@ test('авточерновик восстанавливается, не пере
   await page.getByLabel('Название задачи').fill('Сохранённая версия');
   await saveCurrent(page);
   await page.getByLabel('Название задачи').fill('Изменения в черновике');
-  await expect(page.getByRole('status')).toContainText('Есть несохранённые изменения');
+  await expect(page.locator('.save-status')).toContainText('Есть несохранённые изменения');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Изменения в черновике');
-  await expect(page.getByRole('status')).toContainText('Есть несохранённые изменения');
+  await expect(page.locator('.save-status')).toContainText('Есть несохранённые изменения');
 
   await page.getByRole('button', { name: 'Сцены' }).click();
   await expect(page.locator('.current-work')).toContainText('Изменения в черновике');
@@ -131,7 +131,7 @@ test('отказ IndexedDB виден постоянно и предлагает
   });
   await page.reload();
   await waitForScene(page);
-  await expect(page.getByRole('status')).toContainText('Автосохранение недоступно');
+  await expect(page.locator('.save-status')).toContainText('Автосохранение недоступно');
   await expect(page.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
 });
 

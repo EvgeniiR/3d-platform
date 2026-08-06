@@ -4,12 +4,12 @@ import { clickScene, SPOT, waitForScene } from './helpers';
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
+  await expect(page.locator('.save-status')).toContainText('Черновик сохранён');
 });
 
 test('живые объекты стартового шаблона следуют за параметрами фигуры', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Объект условия, параметр: 4' })).toBeVisible();
-  await page.getByLabel('Ребро a', { exact: true }).fill('5');
+  await page.getByLabel('Длина ребра', { exact: true }).fill('5');
   await expect(page.getByRole('button', { name: 'Объект условия, параметр: 5' })).toBeVisible();
 
   const heights = await page.locator('.statement-token button').evaluateAll((buttons) =>
@@ -48,7 +48,7 @@ test('учитель вставляет точку в цельный текст,
 
   await page.getByRole('textbox', { name: 'Имя вершины A', exact: true }).fill('P');
   await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true })).toHaveText('P');
-  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
+  await expect(page.locator('.save-status')).toContainText('Черновик сохранён');
 
   await page.reload();
   await waitForScene(page);
@@ -164,7 +164,7 @@ test('многострочный текст, plain-text paste и кирилли�
 
   const expected = 'Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка\nПятая строка — ёж';
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
-  await expect(page.getByRole('status')).toContainText('Черновик сохранён');
+  await expect(page.locator('.save-status')).toContainText('Черновик сохранён');
   await page.reload();
   await waitForScene(page);
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);

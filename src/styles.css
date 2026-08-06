@@ -438,8 +438,10 @@ kbd {
   color: var(--text);
 }
 
-.section__title {
+.section__title,
+.section__heading {
   margin: 0;
+  display: inline;
 }
 
 .section__toggle {

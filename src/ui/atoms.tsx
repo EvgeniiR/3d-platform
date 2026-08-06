@@ -118,7 +118,9 @@ export function Section({
     <section className="section" aria-labelledby={headingId}>
       <header className="section__header">
         {collapsible ? (
-          <h3 id={headingId} className="section__title">
+          // Не section__title: тот же класс на кнопке-переключателе означал бы, что
+          // разметка внутри секции повторяется дважды для любого локатора по этому классу.
+          <h3 id={headingId} className="section__heading">
             <button type="button" className="section__toggle hit-target" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
               <span className={`chevron${isOpen ? ' chevron--open' : ''}`} aria-hidden="true" />
               {title}

@@ -172,7 +172,7 @@ test('новый размер ребра применяется сразу и с
   expect(before).toMatch(ON_FACE_SNAPPED);
 
   // Кнопки «Построить» больше нет — фигура перестраивается на ввод, без подтверждения.
-  await page.getByLabel('Ребро a').fill('6');
+  await page.getByLabel('Длина ребра').fill('6');
 
   // Точка описана относительно вершин, поэтому переезжает вместе с гранью.
   await expect(pointDefs(page)).toHaveText([before ?? '']);
