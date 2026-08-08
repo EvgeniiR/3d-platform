@@ -1,7 +1,9 @@
 import { expect, test } from './fixtures';
 import {
   canvas,
+  chooseScale,
   clickScene,
+  copyShareLink,
   displaySwitch,
   flatSwitch,
   faceSpot,
@@ -67,10 +69,10 @@ test('взгляд из вершины даёт шестиугольник с т
 });
 
 test('положительный масштаб a применяется к координатам и размерным подписям', async ({ page }) => {
-  const scale = page.locator('label.switch').filter({ hasText: 'Единица длины a' });
-  await expect(scale.locator('input')).not.toBeChecked();
-  await scale.click();
-  await expect(scale.locator('input')).toBeChecked();
+  const scale = page.getByLabel('Единица длины');
+  await expect(scale).toHaveValue('plain');
+  await chooseScale(page, 'масштаб a');
+  await expect(scale).toHaveValue('symbol');
   await expect(page.locator('.coords thead')).toContainText('x/ay/az/a');
 
   await openProjection(page);
@@ -80,17 +82,23 @@ test('положительный масштаб a применяется к ко
 
   // Масштаб — часть задачи, а не локальное состояние панели.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Сцены' }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
-  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
-  await expect(page.locator('.toast')).toContainText('Ссылка');
-  const url = await page.evaluate(() => navigator.clipboard.readText());
+  const url = await copyShareLink(page);
   expect(url).toContain('#s=');
   await page.goto(url);
   const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
   if (await confirmShare.isVisible()) await confirmShare.click();
   await waitForScene(page);
-  await expect(page.locator('label.switch').filter({ hasText: 'Единица длины a' }).locator('input')).toBeChecked();
+  await expect(page.getByLabel('Единица длины')).toHaveValue('symbol');
+});
+
+test('единица длины подписывает размеры на чертеже', async ({ page }) => {
+  await chooseScale(page, 'см');
+  await expect(page.locator('.coords thead')).toContainText('x, смy, смz, см');
+
+  await openProjection(page);
+  const lengths = await page.getByTestId('projection-length').allTextContents();
+  // Пробел между числом и единицей неразрывный: они не должны разъехаться по строкам.
+  expect(new Set(lengths)).toEqual(new Set(['4\u00a0см']));
 });
 
 test('щелчок по чертежу ставит точку на грани, как и щелчок по фигуре', async ({ page }) => {

@@ -274,3 +274,21 @@ export async function addPointByCoords(page: Page, x: string, y: string, z: stri
   await page.getByLabel('Координата z новой точки').fill(z);
   await page.getByRole('button', { name: 'Добавить точку' }).click();
 }
+
+/** Величина длины выбирается списком: «без единицы», «масштаб a», «см» и т. п. */
+export async function chooseScale(page: Page, label: string): Promise<void> {
+  await page.getByLabel('Единица длины').selectOption({ label });
+}
+
+/**
+ * Ссылка на сцену. Без аккаунта площадка кладёт сцену прямо в адрес — именно эту
+ * форму и проверяют тесты: облака в офлайн-сборке нет.
+ */
+export async function copyShareLink(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Поделиться' }).click();
+  await page.getByRole('button', { name: 'Создать ссылку' }).click();
+  await page.getByRole('button', { name: 'Копировать' }).click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  await page.getByRole('dialog', { name: 'Поделиться сценой' }).getByRole('button', { name: 'Готово' }).click();
+  return url;
+}

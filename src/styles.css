@@ -715,16 +715,83 @@ kbd {
  * ряд кнопок на вторую строку — иначе панель растёт и весь чертёж уезжает вниз.
  */
 .save-status {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-width: 0;
   flex: 0 1 auto;
   padding: 0 4px;
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
-  line-height: var(--target);
+  line-height: 1.25;
+}
+
+/*
+ * Две строки, а не одна: «что сохранено» и «докуда доехало» — независимые вопросы,
+ * и слитая строка отвечала бы на них одним словом «Сохранено».
+ */
+.save-status__line {
+  display: block;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.save-status__short {
+  display: none;
+}
+
+.save-status__cloud {
+  font-size: calc(var(--fs-secondary) - 1px);
+  opacity: 0.85;
+}
+
+.save-status__line--warn {
+  color: var(--warning, #8a5a00);
+  font-weight: 600;
+}
+
+.save-status__line--danger {
+  color: var(--danger, #a72222);
+  font-weight: 700;
+}
+
+/* Значок синхронизации в списке сцен: спокойный, читается издалека, не спорит с названием. */
+.sync-badge {
+  justify-self: start;
+  padding: 1px 8px;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-secondary) - 1px);
+  white-space: nowrap;
+}
+
+.sync-badge--synced {
+  border-color: #3f8f4f;
+  color: #2f6d3b;
+}
+
+.sync-badge--pending {
+  border-color: #b98a17;
+  color: #8a5a00;
+}
+
+.sync-badge--failed {
+  border-color: var(--danger, #a72222);
+  color: var(--danger, #a72222);
+  font-weight: 600;
+}
+
+.account__status {
+  margin: 8px 0;
+  color: var(--text-secondary);
+}
+
+.account__status--pending {
+  color: #8a5a00;
+  font-weight: 600;
 }
 
 /* Отмена и возврат: с подписями — на проекторе один значок не читается. */
@@ -737,13 +804,15 @@ kbd {
   min-height: var(--target);
 }
 
-.save-status--unavailable,
 .storage-warning {
   color: var(--danger, #a72222);
   font-weight: 700;
 }
 
 .storage-warning {
+  position: relative;
+  /* Системное предупреждение должно оставаться читаемым поверх открытых окон. */
+  z-index: 110;
   padding: 8px 20px;
   background: #fff3d6;
   border-bottom: 1px solid #e1bd62;
@@ -3107,6 +3176,41 @@ kbd {
  * прокрутка и фокус живы, а сцена не размонтируется вместе с контекстом WebGL.
  */
 @media (max-width: 1400px) {
+  /*
+   * На ноутбуке верхняя панель отдаёт место действиям. Название площадки уходит
+   * первым: оно ничего не делает, а «Поделиться» и «Режим показа» нажимают.
+   * Перенос ряда здесь по-прежнему запрещён — он растит панель и опускает чертёж.
+   */
+  .topbar {
+    gap: 8px;
+  }
+
+  .topbar__brand {
+    display: none;
+  }
+
+  .topbar__history,
+  .topbar__save,
+  .topbar__library {
+    padding-left: 8px;
+  }
+
+  .topbar__scene {
+    flex: 0 1 200px;
+  }
+
+  .save-status {
+    min-width: 7rem;
+  }
+
+  .save-status__full {
+    display: none;
+  }
+
+  .save-status__short {
+    display: inline;
+  }
+
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);

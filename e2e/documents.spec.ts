@@ -112,7 +112,9 @@ test('архив экспортируется и несовместимый JSON
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Импорт' }).click();
   await (await chooser).setFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from('{"version":1}') });
-  await expect(page.locator('.toast')).toContainText('Несовместимый файл');
+  // Файл не открыт, и сказано, что именно с ним не так.
+  await expect(page.locator('.toast')).toContainText('Файл не открыт');
+  await expect(page.locator('.toast')).toContainText('format');
 });
 
 test('основные действия окна Сцены не мельче 40 px', async ({ page }) => {
@@ -146,9 +148,10 @@ test('подготовленный показ переживает ссылку'
   await expect(page.locator('label.switch').filter({ hasText: 'скрыть ответ' }).locator('input')).toBeChecked();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Сцены' }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
-  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
+  // Без аккаунта «Поделиться» кладёт сцену прямо в адрес — это и проверяем.
+  await page.getByRole('button', { name: 'Поделиться' }).click();
+  await page.getByRole('button', { name: 'Создать ссылку' }).click();
+  await page.getByRole('button', { name: 'Копировать' }).click();
   const url = await page.evaluate(() => navigator.clipboard.readText());
 
   // Чистый контекст: другой компьютер перед уроком.
@@ -189,4 +192,49 @@ test('ответ можно приготовить открытым, и «Реш
   await page.getByRole('button', { name: 'Решить' }).click();
 
   await expect(page.locator('.answer__value')).toBeVisible();
+});
+
+test('ссылка может скрыть ответ у получателя', async ({ page }) => {
+  // Учитель разбирает задачу с открытым ответом…
+  await page.locator('label.switch').filter({ hasText: 'скрыть ответ' }).click();
+  await expect(page.locator('label.switch').filter({ hasText: 'скрыть ответ' }).locator('input')).not.toBeChecked();
+
+  // …а классу отдаёт ту же задачу со скрытым.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Поделиться' }).click();
+  const hide = page.getByRole('dialog', { name: 'Поделиться сценой' }).locator('label.switch');
+  await expect(hide.locator('input')).not.toBeChecked();
+  await hide.click();
+  await page.getByRole('button', { name: 'Создать ссылку' }).click();
+  await page.getByRole('button', { name: 'Копировать' }).click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+
+  await page.evaluate(() => indexedDB.deleteDatabase('stereometry-documents'));
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Открыть сцену' }).click();
+  await waitForScene(page);
+
+  const first = page.getByLabel('Добавить точку: Первая прямая');
+  await first.selectOption({ label: 'A' });
+  await first.selectOption({ label: 'B' });
+  const second = page.getByLabel('Добавить точку: Вторая прямая');
+  await second.selectOption({ label: 'A' });
+  await second.selectOption({ label: 'C' });
+  await page.getByRole('button', { name: 'Решить' }).click();
+  await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
+});
+
+test('состояние сохранения различает черновик и именованную сцену', async ({ page }) => {
+  // Проверяем именно видимую подпись: короткая лежит рядом в разметке и скрыта вёрсткой.
+  const status = page.locator('.save-status__line .save-status__full').first();
+  await expect(status).toHaveText('Черновик сохранён');
+
+  await saveCurrent(page, 'Именованная');
+  await expect(status).toHaveText('Сцена сохранена');
+
+  await page.getByLabel('Название задачи').fill('Именованная — правка');
+  await expect(status).toHaveText('Есть несохранённые изменения');
+
+  // Облака в офлайн-сборке нет — и вторая строка про него не появляется.
+  await expect(page.locator('.save-status__cloud')).toHaveCount(0);
 });

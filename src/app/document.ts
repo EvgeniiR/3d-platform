@@ -1,10 +1,12 @@
 import type { ProjectionBase } from '../geometry/project';
+import type { MeasureScale } from '../math/dimension';
+import { PLAIN_SCALE } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 4 as const;
+export const DOCUMENT_VERSION = 5 as const;
 
 /** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
 export type CenterView = 'figure' | 'net' | 'projection';
@@ -98,6 +100,9 @@ export const DEFAULT_PRESENTATION: PresentationState = {
  * Документ состоит из двух слоёв: математическая постановка и подготовка показа.
  * Камера, режим работы, раскрытие решения, наведение и открытые окна сюда не входят —
  * это состояние идущей работы, а не сохранённого урока.
+ *
+ * Формат языконезависим: коды вместо подписей (`scale.unit === 'cm'`,
+ * `template.id === 'cube'`), пустое название вместо автоматического «Куб».
  */
 export interface DocumentState {
   format: typeof DOCUMENT_FORMAT;
@@ -108,13 +113,33 @@ export interface DocumentState {
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   statement: StatementState;
-  symbolicScale: boolean;
+  /** Величина, в которой записаны все длины сцены. */
+  scale: MeasureScale;
+  /**
+   * Ответ автора в LaTeX — для проверки заготовки и сгенерированных задач.
+   * Решателем не используется: это справка, а не вычислительный вход.
+   */
+  expected: string | null;
   provenance: DocumentProvenance;
   figureEdited: boolean;
   presentation: PresentationState;
 }
 
-/** Одинаковая оболочка для IndexedDB и будущего HTTP/ETag-адаптера. */
+/**
+ * Как сцена соотносится с облаком. Заполняется локальным слоем при чтении и в самом
+ * документе не хранится — как и `incompatible`.
+ */
+export type SceneSyncState =
+  /** Облако не подключено: сцена живёт только в этом браузере. */
+  | 'local'
+  /** Аккаунт есть, изменения ещё не отправлены. */
+  | 'pending'
+  /** Отправлено в облако. */
+  | 'synced'
+  /** Отправить не удалось — будет повторено. */
+  | 'failed';
+
+/** Одинаковая оболочка для IndexedDB, файла и облака. */
 export interface DocumentEnvelope {
   envelope: 'stereometry-envelope';
   version: 1;
@@ -123,6 +148,7 @@ export interface DocumentEnvelope {
   createdAt: string;
   updatedAt: string;
   source: DocumentSource;
+  /** Название, введённое человеком; пустое — значит показать `sceneDisplayTitle`. */
   title: string;
   payload: DocumentState;
   /**
@@ -131,6 +157,8 @@ export interface DocumentEnvelope {
    * она остаётся видимой и доступной для экспорта.
    */
   incompatible?: true;
+  /** Состояние синхронизации; проставляется локальным слоем при чтении. */
+  sync?: SceneSyncState;
 }
 
 export function createDocumentId(): string {
@@ -155,7 +183,7 @@ export function envelopeDocument(
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
     source: payload.provenance.source,
-    title: payload.scene.title || 'Без названия',
+    title: payload.scene.title,
     payload,
   };
 }
@@ -168,3 +196,5 @@ export function copyDocument(document: DocumentState, source: DocumentSource = '
     provenance: { ...document.provenance, source },
   };
 }
+
+export const DEFAULT_SCALE = PLAIN_SCALE;

@@ -189,6 +189,25 @@ export function TaskPanel({
               </div>
             </div>
 
+            {/* Ответ автора — справка для того, кто готовит задачу: он приходит из
+                задачника и из сгенерированных сцен и позволяет сверить заготовку.
+                В вычислении не участвует: контрактом решателя остаются тип и данные. */}
+            <details className="method-details" open={state.expected !== null}>
+              <summary>Ответ автора</summary>
+              <input
+                className="text-input"
+                value={state.expected ?? ''}
+                placeholder="например 8\sqrt{3}"
+                aria-label="Ответ автора в LaTeX"
+                onChange={(event) => dispatch({ type: 'set-expected', value: event.target.value || null })}
+              />
+              {state.expected ? <div className="task-formula"><Formula tex={state.expected} block /></div> : null}
+              <p className="hint">
+                Записывается вместе с задачей и служит для проверки заготовки. Решение считается
+                независимо и этим полем не подменяется.
+              </p>
+            </details>
+
             <div className="solve-row">
               <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null}>
                 Решить

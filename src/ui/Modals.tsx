@@ -3,12 +3,13 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { TASK_GROUPS, getTaskSpec } from '../solve/types';
-import { Button } from './atoms';
-import type { DocumentEnvelope, DocumentState } from '../app/document';
+import { Button, Switch } from './atoms';
+import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
+import { sceneDisplayTitle } from '../model/scene';
 import { downloadJson } from '../app/persist';
 import type { SceneOverwriteToken } from '../app/repository';
 
-function Modal({
+export function Modal({
   title,
   onClose,
   children,
@@ -280,22 +281,141 @@ export function SaveSceneModal({
 export function ExportModal({
   onCurrent,
   onAll,
-  onShare,
   onClose,
 }: {
   onCurrent: () => void;
   onAll: () => void;
-  onShare: () => void;
   onClose: () => void;
 }): ReactNode {
   const choose = (action: () => void) => { action(); onClose(); };
   return (
-    <Modal title="Экспорт" onClose={onClose}>
+    <Modal title="Экспорт файлом" onClose={onClose}>
       <div className="export-actions">
         <Button onClick={() => choose(onCurrent)}>Текущая сцена</Button>
         <Button onClick={() => choose(onAll)}>Все пользовательские сцены</Button>
-        <Button onClick={() => choose(onShare)}>Скопировать ссылку</Button>
       </div>
+      <p className="hint">Чтобы отдать сцену ссылкой, есть отдельное действие «Поделиться».</p>
+    </Modal>
+  );
+}
+
+export type ShareLink = { kind: 'id' | 'embedded'; url: string };
+
+export type ShareOutcome = { ok: true; link: ShareLink } | { ok: false; message: string };
+
+/**
+ * «Поделиться».
+ *
+ * Ссылка всегда отдаёт независимую копию, и об этом сказано прямо: учитель должен
+ * понимать, что правки получателя к нему не вернутся, а его собственные — не уедут
+ * в уже отданную ссылку. Скрытость ответа — единственный выбор, который здесь
+ * действительно нужен: одну и ту же задачу отдают и классу, и коллеге.
+ */
+export function ShareModal({
+  title,
+  answerHidden,
+  cloudReady,
+  longLinkLimit,
+  onCreate,
+  onClose,
+}: {
+  title: string;
+  answerHidden: boolean;
+  /** Есть ли аккаунт: без него доступна только длинная ссылка со сценой внутри. */
+  cloudReady: boolean;
+  longLinkLimit: number;
+  onCreate: (options: { hideAnswer: boolean; embedded: boolean }) => Promise<ShareOutcome>;
+  onClose: () => void;
+}): ReactNode {
+  const [hideAnswer, setHideAnswer] = useState(answerHidden);
+  const [link, setLink] = useState<ShareLink | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const create = async (embedded: boolean): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    setCopied(false);
+    const result = await onCreate({ hideAnswer, embedded });
+    if (result.ok) setLink(result.link);
+    else setError(result.message);
+    setBusy(false);
+  };
+
+  const copy = async (): Promise<void> => {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopied(true);
+    } catch {
+      setError('Браузер не дал скопировать. Выделите адрес в поле и скопируйте вручную.');
+    }
+  };
+
+  const long = link !== null && link.url.length > longLinkLimit;
+
+  return (
+    <Modal title="Поделиться сценой" onClose={onClose}>
+      <p className="modal__lead">
+        Ссылка отдаёт <b>копию</b> сцены «{title}» на этот момент. Получатель работает со своей копией:
+        ваши дальнейшие правки к нему не попадут, а его — к вам.
+      </p>
+      <Switch
+        checked={hideAnswer}
+        onChange={(value) => { setHideAnswer(value); setLink(null); }}
+        label="Ответ скрыт у получателя"
+        title="Открывший ссылку увидит задачу и чертёж, но не готовый ответ"
+      />
+
+      {link ? (
+        <>
+          <label className="save-scene__field">
+            <span>{link.kind === 'id' ? 'Ссылка на сохранённую сцену' : 'Ссылка со сценой внутри адреса'}</span>
+            <input className="text-input" readOnly value={link.url} onFocus={(event) => event.currentTarget.select()} />
+          </label>
+          {long ? (
+            <p className="save-scene__warning">
+              Адрес длинный ({link.url.length} знаков) — некоторые мессенджеры такие обрезают.
+              {cloudReady ? ' Короткую ссылку даёт кнопка ниже.' : ' Войдите в аккаунт, чтобы получить короткую ссылку.'}
+            </p>
+          ) : null}
+          <div className="confirm__actions">
+            <Button variant="primary" onClick={() => void copy()}>{copied ? 'Скопировано' : 'Копировать'}</Button>
+            {link.kind === 'embedded' && cloudReady ? (
+              <Button disabled={busy} onClick={() => void create(false)}>Сделать короткую</Button>
+            ) : null}
+            {link.kind === 'id' ? (
+              <Button disabled={busy} onClick={() => void create(true)} title="Работает без сети и без аккаунта">
+                Ссылка без облака
+              </Button>
+            ) : null}
+            {/* Не «Закрыть»: крестик окна называется так же, и два одинаковых имени
+                в одном окне сбивают и чтение с экрана, и глаз. */}
+            <Button variant="ghost" onClick={onClose}>Готово</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
+          <div className="confirm__actions">
+            <Button variant="primary" disabled={busy} onClick={() => void create(!cloudReady)}>
+              {busy ? 'Готовим…' : 'Создать ссылку'}
+            </Button>
+            {/* Облако не ответило — но отдать сцену всё равно есть чем, и повторять
+                неудачное действие пользователю предлагать незачем. */}
+            {error && cloudReady ? (
+              <Button disabled={busy} onClick={() => void create(true)}>Сделать ссылку без облака</Button>
+            ) : null}
+            <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
+          </div>
+          <p className="hint">
+            {cloudReady
+              ? 'Снимок сцены сохранится в вашем аккаунте, а ссылка будет короткой.'
+              : 'Без аккаунта сцена помещается прямо в адрес: ссылка длинная, зато работает и без сети.'}
+          </p>
+        </>
+      )}
     </Modal>
   );
 }
@@ -342,6 +462,23 @@ export function LibraryModal({
         );
       })}
     </Modal>
+  );
+}
+
+const SYNC_LABELS: Record<SceneSyncState, { text: string; title: string }> = {
+  local: { text: 'только здесь', title: 'Сцена хранится в этом браузере. Войдите в аккаунт, чтобы открыть её на другом компьютере' },
+  pending: { text: 'ждёт отправки', title: 'Сцена сохранена здесь; изменения уедут в аккаунт при первой возможности' },
+  synced: { text: 'в аккаунте', title: 'Сцена сохранена и здесь, и в аккаунте' },
+  failed: { text: 'не отправлена', title: 'Последняя попытка отправки не удалась; работа сохранена здесь и будет отправлена снова' },
+};
+
+function SyncBadge({ state }: { state?: SceneSyncState }): ReactNode {
+  if (!state) return null;
+  const label = SYNC_LABELS[state];
+  return (
+    <span className={`sync-badge sync-badge--${state}`} title={label.title}>
+      {label.text}
+    </span>
   );
 }
 
@@ -394,8 +531,9 @@ export function ScenesModal({
   const card = (item: DocumentEnvelope, recoveryItem = false) => (
     <li className="scene-card" key={`${recoveryItem ? 'recovery' : 'scene'}:${item.documentId}:${item.updatedAt}`}>
       <div className="scene-card__body">
-        <strong>{item.title}</strong>
+        <strong>{item.title || sceneDisplayTitle(item.payload.scene)}</strong>
         <span>{dateLabel(item.updatedAt)}</span>
+        {recoveryItem ? null : <SyncBadge state={item.sync} />}
         {/* Запись прежнего формата не открывается, но остаётся видимой: это работа
             пользователя, и потерять её молча нельзя. */}
         {item.incompatible ? (
@@ -437,7 +575,7 @@ export function ScenesModal({
         <div className="current-work">
           <div>
             <strong>Автосохранённый черновик</strong>
-            <span>{current.scene.title}</span>
+            <span>{sceneDisplayTitle(current.scene)}</span>
             <span>Восстановится в этом браузере; именованные сцены автоматически не обновляются.</span>
           </div>
           <Button onClick={() => onCopy(current)}>Сохранить копию</Button>
@@ -517,9 +655,11 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
         <li>
           <b>Пишите точные значения.</b> В полях понимаются дроби и корни: <code>5/2</code>, <code>√3</code>,{' '}
           <code>2√3</code>, <code>(1+√5)/2</code>, <code>4cos(30)</code>. Ответ тоже получится точным: не «0,4714», а
-          arccos(√2⁄3). Если нужен ответ с общим ребром <i>a</i>, включите «Единица длины a»: все числа станут
-          коэффициентами при одном <i>a &gt; 0</i>, расстояния получат <i>a</i>, площади — <i>a</i>², объёмы — <i>a</i>³,
-          а углы останутся прежними. Несколько независимых буквенных размеров этот режим намеренно не вводит.
+          arccos(√2⁄3). Список «Единица длины» задаёт, в чём записаны размеры. «см» и другие
+          единицы просто подписывают ответ: расстояние получит см, площадь — см², объём — см³.
+          «Масштаб a» — для задач без чисел: все размеры становятся коэффициентами при одном
+          <i> a &gt; 0</i>, и решение начинается с шага нормировки. Углы не зависят ни от того,
+          ни от другого. Несколько независимых буквенных размеров площадка намеренно не вводит.
         </li>
       </ol>
       </section>
@@ -670,13 +810,30 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
         <h3 id="help-h-save">Сохранение</h3>
       <ol className="help-list" start={15}>
         <li>
-          <b>Сохраняйте и делитесь.</b> Текущая работа автоматически записывается как локальный черновик и
+          <b>Сохраняйте.</b> Текущая работа автоматически записывается как локальный черновик и
           восстанавливается в этом браузере. Он не обновляет именованные сцены: для этого нажмите «Сохранить» и
           подтвердите название. Имена уникальны без учёта регистра, а совпадение можно перезаписать только после
           предупреждения. «Сохранить копию» открывает тот же диалог и предлагает свободное имя. В окне «Сцены»
           находятся ваши работы, неизменяемый задачник и пять недавних замен; там же доступны импорт и экспорт.
-          Share-ссылка создаётся через экспорт, не меняет адрес этой вкладки и при открытии подтверждается как импорт.
           При отказе хранилища появляется постоянное «Автосохранение недоступно» и действие «Экспортировать».
+        </li>
+        <li>
+          <b>Читайте две строки состояния.</b> Верхняя говорит, что сохранено: «Черновик сохранён»,
+          «Сцена сохранена», «Есть несохранённые изменения». Нижняя — докуда работа доехала:
+          «Только в этом браузере», «Ждут отправки», «Нет сети — отправим позже», «В аккаунте».
+          Вход в аккаунт (кнопка справа вверху) не обязателен: без него площадка работает
+          полностью, просто сцены остаются на этом компьютере. С аккаунтом они открываются и на
+          другом; записывается всё равно сначала сюда, поэтому отсутствие сети работе не мешает.
+          Если одна и та же сцена изменилась в двух местах, сохранятся обе — вторая появится
+          рядом со свободным названием.
+        </li>
+        <li>
+          <b>Делитесь ссылкой.</b> Кнопка «Поделиться» отдаёт <b>копию</b> сцены на текущий момент:
+          получатель работает со своей, ваши дальнейшие правки к нему не попадут. Тут же
+          выбирается, будет ли у него скрыт ответ, — задачу отдают и классу, и коллеге. С
+          аккаунтом ссылка короткая, без него сцена помещается прямо в адрес: ссылка длинная,
+          зато работает и без сети. Адрес этой вкладки ссылка не меняет, а при открытии
+          подтверждается как импорт.
         </li>
       </ol>
       </section>

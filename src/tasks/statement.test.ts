@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SYMBOL_SCALE } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { createInitialState, reducer } from '../app/store';
 import { LIBRARY, libraryStatementText } from './library';
@@ -27,7 +28,7 @@ describe('условие документа', () => {
   it('обычный текст принадлежит учителю и не меняется вместе с фигурой', () => {
     const initial = reducer(createInitialState(), { type: 'set-statement-mode', mode: 'plain' });
     const written = reducer(initial, { type: 'set-plain-statement', text: 'Моё условие' });
-    const changed = reducer(written, { type: 'set-symbolic-scale', value: true });
+    const changed = reducer(written, { type: 'set-scale', scale: SYMBOL_SCALE });
     expect(statementText(changed)).toBe('Моё условие');
     expect(changed.statement).toMatchObject({ mode: 'plain', edited: true });
   });

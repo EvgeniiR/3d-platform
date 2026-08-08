@@ -9,7 +9,8 @@
 import { addPoint, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import type { Scene } from '../model/types';
 import type { TaskKind } from '../solve/types';
-import { statementReferenceNode, statementTextNode, type StatementNode, type StatementReference } from '../app/document';
+import type { StatementNode } from '../app/document';
+import { compileStatementTemplate } from '../app/statementSource';
 
 export interface LibraryExtraPoint {
   name: string;
@@ -24,7 +25,6 @@ export interface LibraryTask {
   title: string;
   /** Авторская формулировка с явными предметными плейсхолдерами `{figure}`, `{field:key}` и т. п. */
   statement: string;
-  symbolicScale: false;
   template: { id: string; params: Record<string, string> };
   /** Вспомогательные точки (середины рёбер и т. п.), задаются по именам вершин. */
   extras?: LibraryExtraPoint[];
@@ -37,9 +37,7 @@ export interface LibraryTask {
   expected?: string;
 }
 
-type RawLibraryTask = Omit<LibraryTask, 'symbolicScale'>;
-
-const RAW_LIBRARY: RawLibraryTask[] = [
+const RAW_LIBRARY: LibraryTask[] = [
   {
     id: 'cube-diagonals-perpendicular',
     title: 'Куб: угол между AC₁ и BD',
@@ -289,11 +287,7 @@ const RAW_LIBRARY: RawLibraryTask[] = [
   },
 ];
 
-export const LIBRARY: LibraryTask[] = RAW_LIBRARY.map(({ statement, ...task }) => ({
-  ...task,
-  statement,
-  symbolicScale: false,
-}));
+export const LIBRARY: LibraryTask[] = RAW_LIBRARY;
 
 function displayName(name: string): string {
   return name.replace(/1/g, '₁').replace(/2/g, '₂').replace(/3/g, '₃');
@@ -323,41 +317,6 @@ export interface LoadedTask {
 }
 
 export type LoadOutcome = { ok: true; loaded: LoadedTask } | { ok: false; error: string };
-
-function compileLibraryStatement(template: string, idByName: ReadonlyMap<string, string>): StatementNode[] | null {
-  const nodes: StatementNode[] = [];
-  const pattern = /\{(figure|field|param|point|line|face)(?::([^}]+))?\}/g;
-  let offset = 0;
-  for (const match of template.matchAll(pattern)) {
-    const index = match.index ?? 0;
-    if (index > offset) nodes.push(statementTextNode(template.slice(offset, index)));
-    const kind = match[1];
-    const value = match[2] ?? '';
-    let reference: StatementReference | null = null;
-    if (kind === 'figure') reference = { kind: 'figure' };
-    if (kind === 'field' && value) reference = { kind: 'taskField', key: value };
-    if (kind === 'param' && value) reference = { kind: 'parameter', key: value };
-    if (kind === 'point') {
-      const id = idByName.get(value);
-      if (id) reference = { kind: 'point', pointId: id };
-    }
-    if (kind === 'line') {
-      const [aName, bName] = value.split(',');
-      const a = idByName.get(aName);
-      const b = idByName.get(bName);
-      if (a && b && a !== b) reference = { kind: 'line', a, b };
-    }
-    if (kind === 'face') {
-      const refs = value.split(',').map((name) => idByName.get(name));
-      if (refs.length >= 3 && refs.every((id) => id !== undefined)) reference = { kind: 'face', refs: refs as string[] };
-    }
-    if (!reference) return null;
-    nodes.push(statementReferenceNode(reference));
-    offset = index + match[0].length;
-  }
-  if (offset < template.length) nodes.push(statementTextNode(template.slice(offset)));
-  return nodes.length > 0 ? nodes : [statementTextNode('')];
-}
 
 /** Разворачивание записи задачника в готовое состояние площадки. */
 export function loadLibraryTask(task: LibraryTask): LoadOutcome {
@@ -414,10 +373,10 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     return { ok: false, error: `Ошибка в координатах: ${resolved.errors[0].message}` };
   }
 
-  const statement = compileLibraryStatement(task.statement, idByName);
-  if (!statement) return { ok: false, error: 'Не удалось собрать условие задачи из задачника' };
+  const statement = compileStatementTemplate(task.statement, (name) => idByName.get(name) ?? null);
+  if (!statement.ok) return { ok: false, error: `Условие задачи из задачника: ${statement.error}` };
 
-  return { ok: true, loaded: { scene, slots, statement } };
+  return { ok: true, loaded: { scene, slots, statement: statement.nodes } };
 }
 
 export function findLibraryTask(id: string): LibraryTask | undefined {

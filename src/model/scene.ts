@@ -9,11 +9,51 @@ import { planeFromPoints } from '../geometry/section';
 import { type BuildContext, getTemplate } from './templates';
 import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
 
-let idCounter = 0;
+/**
+ * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
+ * вершина B₁ — `B1`, вспомогательная M — `M`.
+ *
+ * Так документ можно написать и прочитать руками: `slots: { l1: ["A","C1"] }` вместо
+ * таблицы соответствий непрозрачных ключей. Прежний сквозной счётчик сеанса этого не
+ * умел и вдобавок сталкивался: после открытия документа, где точек больше, чем успел
+ * выдать счётчик, следующая точка получала уже занятый id.
+ *
+ * Id остаётся у точки навсегда: переименование меняет имя, но не id — иначе всё, что
+ * на точку ссылается, пришлось бы переписывать. Поэтому id — это «имя при рождении»,
+ * а не текущее имя, и полагаться на их совпадение нельзя.
+ *
+ * Освободившийся id может быть выдан заново: удалили M, создали новую M — id тот же.
+ * Ссылки на удалённую точку к этому моменту либо удалены вместе с ней, либо уже
+ * помечены сломанными, и попадание в одноимённую новую точку — то, чего человек и ждёт.
+ */
+const ID_ALLOWED = /[^\p{L}\p{N}_.-]/gu;
 
-export function newId(prefix: string): string {
-  idCounter += 1;
-  return `${prefix}${idCounter}`;
+export function idFromName(name: string): string {
+  const cleaned = name.normalize('NFC').replace(ID_ALLOWED, '');
+  return cleaned === '' ? 'p' : cleaned;
+}
+
+/** Свободный id на основе имени: занятое имя получает суффикс `_2`, `_3`, … */
+export function allocateId(name: string, used: ReadonlySet<string>): string {
+  const root = idFromName(name);
+  if (!used.has(root)) return root;
+  for (let index = 2; ; index += 1) {
+    const candidate = `${root}_${index}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+export function pointIdSet(scene: Scene): Set<string> {
+  return new Set(scene.points.map((point) => point.id));
+}
+
+/**
+ * Id отрезка выводится из концов, а не хранится отдельно: отрезок между двумя точками
+ * в сцене ровно один (`withSegment` не заводит второй), поэтому пара концов и есть его
+ * имя. Порядок концов не важен — «обратить вектор» меняет направление, но не отрезок.
+ */
+export function segmentId(a: string, b: string): string {
+  return `s:${canonicalEdgeKey(a, b)}`;
 }
 
 /** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
@@ -44,8 +84,22 @@ export function suggestVertexName(scene: Scene): string {
   return `V${scene.points.length + 1}`;
 }
 
-export function emptyScene(title = 'Своя фигура'): Scene {
+/**
+ * Название пустое, пока его не ввёл человек.
+ *
+ * Автоматическое название — это подпись, а не данные: положить в документ строку
+ * «Куб» значило бы навсегда прибить сцену к русскому языку. В документе остаётся
+ * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
+ */
+export function emptyScene(title = ''): Scene {
   return { title, template: null, points: [], segments: [], edgeStyles: [], faces: null };
+}
+
+/** Что показать вместо названия, пока учитель его не ввёл. */
+export function sceneDisplayTitle(scene: Scene): string {
+  if (scene.title.trim() !== '') return scene.title;
+  const template = scene.template ? getTemplate(scene.template.id) : undefined;
+  return template?.title ?? 'Своя фигура';
 }
 
 export function canonicalEdgeKey(a: string, b: string): string {
@@ -80,23 +134,29 @@ export function sceneFromTemplate(
     return { ok: false, error: error instanceof Error ? error.message : 'Не удалось построить фигуру' };
   }
 
-  const points: ScenePoint[] = built.positions.map((position, index) => ({
-    id: newId('p'),
-    name: built.names[index],
-    role: 'vertex' as const,
-    def: {
-      kind: 'coords' as const,
-      x: radToPlain(position.x),
-      y: radToPlain(position.y),
-      z: radToPlain(position.z),
-    },
-  }));
+  const used = new Set<string>();
+  const points: ScenePoint[] = built.positions.map((position, index) => {
+    const id = allocateId(built.names[index], used);
+    used.add(id);
+    return {
+      id,
+      name: built.names[index],
+      role: 'vertex' as const,
+      def: {
+        kind: 'coords' as const,
+        x: radToPlain(position.x),
+        y: radToPlain(position.y),
+        z: radToPlain(position.z),
+      },
+    };
+  });
 
   const faces = built.faces.length > 0 ? built.faces.map((face) => face.map((index) => points[index].id)) : null;
 
   return {
     ok: true,
-    scene: { title: template.title, template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [], faces },
+    // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [], faces },
   };
 }
 
@@ -104,6 +164,16 @@ export interface Rebuilt {
   scene: Scene;
   /** Сколько пришлось выбросить — об этом говорится в сообщении. */
   dropped: { points: number; segments: number };
+  /**
+   * Осталась ли фигура той же самой — то есть переехали ли вершины со своими
+   * идентификаторами. Если нет, это другая фигура, и всё, что ссылалось на точки
+   * (условие задачи, поля), относится уже не к ней.
+   *
+   * Признак нужен явно: с тех пор как id выводится из имени, вершина «A» новой
+   * заготовки случайно совпадает с «A» прежней, и по одному лишь совпадению
+   * идентификаторов отличить переезд от подмены больше нельзя.
+   */
+  keptIdentity: boolean;
 }
 
 /**
@@ -140,7 +210,11 @@ export function rebuildFromTemplate(
   if (!sameFigure || oldVertices.length === 0) {
     return {
       ok: true,
-      rebuilt: { scene: fresh, dropped: { points: oldExtras.length, segments: oldDrawn.length } },
+      rebuilt: {
+        scene: fresh,
+        dropped: { points: oldExtras.length, segments: oldDrawn.length },
+        keptIdentity: false,
+      },
     };
   }
 
@@ -194,6 +268,7 @@ export function rebuildFromTemplate(
         points: oldExtras.length - extras.length,
         segments: oldDrawn.length - drawn.length,
       },
+      keptIdentity: true,
     },
   };
 }
@@ -387,7 +462,8 @@ export function findPoint(scene: Scene, id: string): ScenePoint | undefined {
  * всё остальное, — иначе появился бы второй способ считать координаты.
  */
 export function findPointAt(scene: Scene, def: PointDef): ScenePoint | null {
-  const probeId = `probe-${newId('at')}`;
+  // Решётка не проходит через `idFromName`, поэтому такой id не может принадлежать точке сцены.
+  const probeId = '#probe';
   const probe: ScenePoint = { id: probeId, name: '?', role: 'aux', def };
   const resolved = resolveScene({ ...scene, points: [...scene.points, probe] });
 
@@ -420,7 +496,7 @@ export function withSegment(
   // Происхождение существующей линии неизменно: повторное проведение ребра не
   // превращает его в пользовательское построение и наоборот.
   if (exists) return scene;
-  const segment: Segment = { id: newId('s'), a, b, kind };
+  const segment: Segment = { id: segmentId(a, b), a, b, kind };
   return { ...scene, segments: [...scene.segments, segment] };
 }
 
@@ -570,7 +646,7 @@ export function describeDefinition(scene: Scene, def: PointDef): string {
 }
 
 export function addPoint(scene: Scene, point: Omit<ScenePoint, 'id'>): { scene: Scene; id: string } {
-  const id = newId('p');
+  const id = allocateId(point.name, pointIdSet(scene));
   return { scene: { ...scene, points: [...scene.points, { ...point, id }] }, id };
 }
 

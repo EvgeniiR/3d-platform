@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { radToPlain } from '../math/format';
-import { GLOBAL_SCALE } from '../math/dimension';
+import { SYMBOL_SCALE } from '../math/dimension';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { solve } from './solvers';
@@ -148,7 +148,7 @@ describe('плоскости, площади, объёмы', () => {
 
 describe('один положительный масштаб a', () => {
   it('оставляет углы безразмерными и объясняет нормировку', () => {
-    const result = solve('angle-lines', { slots: { l1: [A, B], l2: [A, D] }, scale: GLOBAL_SCALE });
+    const result = solve('angle-lines', { slots: { l1: [A, B], l2: [A, D] }, scale: SYMBOL_SCALE });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.solution.answerTex).toBe('\\varphi = 90^\\circ');
@@ -158,12 +158,12 @@ describe('один положительный масштаб a', () => {
   it('возвращает a, a² и a³ только в размерные ответы', () => {
     const distance = solve('distance-point-line', {
       slots: { point: [A], line: [B, D] },
-      scale: GLOBAL_SCALE,
+      scale: SYMBOL_SCALE,
     });
-    const area = solve('triangle-area', { slots: { tri: [A, B, D] }, scale: GLOBAL_SCALE });
+    const area = solve('triangle-area', { slots: { tri: [A, B, D] }, scale: SYMBOL_SCALE });
     const volume = solve('tetrahedron-volume', {
       slots: { tetra: [A, B, D, A1] },
-      scale: GLOBAL_SCALE,
+      scale: SYMBOL_SCALE,
     });
     expect(distance.ok && distance.solution.answerTex).toBe('d = 2\\sqrt{2}\\,a \\approx 2,8284\\,a');
     expect(area.ok && area.solution.answerTex).toBe('S = 8\\,a^{2}');
@@ -171,7 +171,7 @@ describe('один положительный масштаб a', () => {
   });
 
   it('пишет уравнение плоскости в нормированных координатах', () => {
-    const result = solve('plane-equation', { slots: { plane: [B, D, C1] }, scale: GLOBAL_SCALE });
+    const result = solve('plane-equation', { slots: { plane: [B, D, C1] }, scale: SYMBOL_SCALE });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.solution.answerTex).toContain('X+Y-Z-4 = 0');
@@ -353,7 +353,7 @@ describe('устойчивые имена шагов', () => {
   it('единица длины добавляет шаги масштаба и не переименовывает остальные', () => {
     for (const [kind, slots] of samples) {
       const plain = solve(kind, { slots });
-      const scaled = solve(kind, { slots, scale: GLOBAL_SCALE });
+      const scaled = solve(kind, { slots, scale: SYMBOL_SCALE });
       expect(plain.ok && scaled.ok, kind).toBe(true);
       if (!plain.ok || !scaled.ok) continue;
 

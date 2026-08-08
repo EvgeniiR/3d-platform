@@ -45,11 +45,20 @@ export class SceneTitleConflictError extends Error {
 }
 
 export function cleanSceneTitle(title: string): string {
-  return title.trim().normalize('NFC');
+  return title.normalize('NFC').trim().replace(/\s+/g, ' ');
 }
 
+/**
+ * Ключ уникальности названия.
+ *
+ * Приведение регистра намеренно не зависит от локали: `toLocaleLowerCase('ru-RU')`
+ * означал бы, что одно и то же название уникально у одного пользователя и повторяется
+ * у другого, — а ключ ещё и хранится (индекс здесь, документ-замок в облаке), так что
+ * менять правило задним числом уже нельзя. `toLowerCase` — общее для всех правило
+ * Unicode, одинаковое в любом браузере и на любом языке интерфейса.
+ */
 export function sceneTitleKey(title: string): string {
-  return cleanSceneTitle(title).toLocaleLowerCase('ru-RU');
+  return cleanSceneTitle(title).toLowerCase();
 }
 
 function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>, forceSuffix = false): string {
@@ -59,6 +68,19 @@ function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>, force
   while (usedKeys.has(sceneTitleKey(`${base} (${suffix})`))) suffix += 1;
   return `${base} (${suffix})`;
 }
+
+/**
+ * Очередь исходящих изменений.
+ *
+ * Запись в облако не может быть частью того же действия, что и запись на диск: сети
+ * может не быть, а работа учителя ждать не должна. Поэтому каждое сохранение и удаление
+ * именованной сцены ложится сюда в той же транзакции, что и сама сцена, — и остаётся
+ * здесь, пока не подтвердится отправка. Порядок сохраняется: очередь читается по
+ * возрастанию ключа.
+ */
+export type OutboxOperation =
+  | { id: number; operation: 'put'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
+  | { id: number; operation: 'delete'; documentId: string; createdAt: string };
 
 export interface SceneRepository {
   getDraft(): Promise<DocumentEnvelope | null>;
@@ -77,6 +99,28 @@ export interface SceneRepository {
   listScenes(cursor?: string | null, limit?: number): Promise<ScenePage>;
   listRecovery(limit?: number): Promise<DocumentEnvelope[]>;
   storageUsage(): Promise<StorageUsage | null>;
+  /** Изменения, ещё не отправленные в облако, в порядке появления. */
+  pendingOperations(limit?: number): Promise<OutboxOperation[]>;
+  /** Отправка подтверждена — запись из очереди убирается. */
+  completeOperation(id: number): Promise<void>;
+  /** Какие сцены ждут отправки — для значка рядом с названием. */
+  pendingDocumentIds(): Promise<Set<string>>;
+  /** Приём сцены из облака: запись без постановки в очередь, чтобы не отправить её обратно. */
+  acceptRemoteScene(envelope: DocumentEnvelope): Promise<void>;
+  /**
+   * Ревизия, приём которой подтвердило облако. По ней отличается «изменили только здесь»
+   * от «изменили и там»: одних номеров ревизий для этого мало — с общего предка обе
+   * стороны получают одинаковый номер.
+   */
+  syncedRevision(documentId: string): Promise<number | null>;
+  markSynced(documentId: string, revision: number): Promise<void>;
+  /**
+   * Забыть связь локальных сцен с облаком: очередь и отметки об отправке.
+   *
+   * Нужно при смене пользователя на общем компьютере. Сцены предыдущего учителя
+   * остаются лежать здесь, но в чужой аккаунт не уезжают и из него не удаляются.
+   */
+  forgetSyncState(): Promise<void>;
 }
 
 const DB_NAME = 'stereometry-documents';
@@ -86,14 +130,23 @@ const OLD_LOCAL_KEY = 'coordinate-vector-platform:last';
 
 type StoredDraft = { key: string; value: DocumentEnvelope };
 type StoredRecovery = DocumentEnvelope & { recoveryId: string };
-type StoredScene = DocumentEnvelope & { titleKey: string };
+/**
+ * `titleKey` — индекс уникальности, `syncedRevision` — последняя ревизия, приём которой
+ * подтвердило облако. Оба поля производные и местные: в документ и в оболочку они не
+ * входят и наружу не уезжают.
+ */
+type StoredScene = DocumentEnvelope & { titleKey: string; syncedRevision?: number };
 
-function toStoredScene(envelope: DocumentEnvelope): StoredScene {
-  return { ...envelope, titleKey: sceneTitleKey(envelope.title) };
+function toStoredScene(envelope: DocumentEnvelope, syncedRevision?: number): StoredScene {
+  return {
+    ...envelope,
+    titleKey: sceneTitleKey(envelope.title),
+    ...(syncedRevision === undefined ? {} : { syncedRevision }),
+  };
 }
 
 function fromStoredScene(scene: StoredScene | DocumentEnvelope): DocumentEnvelope {
-  const { titleKey: _titleKey, ...envelope } = scene as StoredScene;
+  const { titleKey: _titleKey, syncedRevision: _syncedRevision, ...envelope } = scene as StoredScene;
   return envelope;
 }
 
@@ -135,34 +188,6 @@ export class IndexedDbSceneRepository implements SceneRepository {
           recovery.createIndex('updatedAt', 'updatedAt');
         }
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true });
-
-        // v1 допускала совпадающие названия. Новейшую запись оставляем как есть,
-        // остальные переименовываем без потери данных и сразу заполняем индекс.
-        const allRequest = scenes.getAll() as IDBRequest<Array<DocumentEnvelope | StoredScene>>;
-        allRequest.onsuccess = () => {
-          const used = new Set<string>();
-          const outbox = opening.transaction!.objectStore('outbox');
-          const all = allRequest.result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-          for (const raw of all) {
-            const original = fromStoredScene(raw);
-            const title = nextUniqueTitle(original.title || original.payload.scene.title, used);
-            used.add(sceneTitleKey(title));
-            const renamed = title !== original.title || title !== original.payload.scene.title;
-            const revision = renamed ? original.revision + 1 : original.revision;
-            const envelope: DocumentEnvelope = {
-              ...original,
-              revision,
-              title,
-              payload: {
-                ...original.payload,
-                revision,
-                scene: { ...original.payload.scene, title },
-              },
-            };
-            scenes.put(toStoredScene(envelope));
-            if (renamed) outbox.add({ operation: 'update', envelope, createdAt: envelope.updatedAt });
-          }
-        };
       };
       opening.onsuccess = () => {
         try { localStorage.removeItem(OLD_LOCAL_KEY); } catch { /* storage can be unavailable */ }
@@ -267,7 +292,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     }
     const envelope = envelopeDocument(titledDocument, current ? fromStoredScene(current) : undefined);
     scenes.put(toStoredScene(envelope));
-    tx.objectStore('outbox').add({ operation: current ? 'update' : 'create', envelope, createdAt: envelope.updatedAt });
+    tx.objectStore('outbox').add({ operation: 'put', documentId: envelope.documentId, envelope, createdAt: envelope.updatedAt });
     await transactionDone(tx);
     return envelope;
   }
@@ -277,6 +302,58 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const tx = db.transaction(['scenes', 'outbox'], 'readwrite');
     tx.objectStore('scenes').delete(documentId);
     tx.objectStore('outbox').add({ operation: 'delete', documentId, createdAt: new Date().toISOString() });
+    await transactionDone(tx);
+  }
+
+  async pendingOperations(limit = 50): Promise<OutboxOperation[]> {
+    const db = await this.open();
+    const tx = db.transaction('outbox', 'readonly');
+    const all = await request(tx.objectStore('outbox').getAll() as IDBRequest<OutboxOperation[]>);
+    return all.sort((a, b) => a.id - b.id).slice(0, Math.max(1, limit));
+  }
+
+  async completeOperation(id: number): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction('outbox', 'readwrite');
+    tx.objectStore('outbox').delete(id);
+    await transactionDone(tx);
+  }
+
+  async pendingDocumentIds(): Promise<Set<string>> {
+    const all = await this.pendingOperations(Number.MAX_SAFE_INTEGER);
+    return new Set(all.map((item) => item.documentId));
+  }
+
+  async acceptRemoteScene(envelope: DocumentEnvelope): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction('scenes', 'readwrite');
+    tx.objectStore('scenes').put(toStoredScene(envelope, envelope.revision));
+    await transactionDone(tx);
+  }
+
+  async syncedRevision(documentId: string): Promise<number | null> {
+    const db = await this.open();
+    const tx = db.transaction('scenes', 'readonly');
+    const scene = await request(tx.objectStore('scenes').get(documentId) as IDBRequest<StoredScene | undefined>);
+    return scene?.syncedRevision ?? null;
+  }
+
+  async markSynced(documentId: string, revision: number): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction('scenes', 'readwrite');
+    const store = tx.objectStore('scenes');
+    const scene = await request(store.get(documentId) as IDBRequest<StoredScene | undefined>);
+    if (scene) store.put({ ...scene, syncedRevision: revision });
+    await transactionDone(tx);
+  }
+
+  async forgetSyncState(): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(['scenes', 'outbox'], 'readwrite');
+    const scenes = tx.objectStore('scenes');
+    tx.objectStore('outbox').clear();
+    const all = await request(scenes.getAll() as IDBRequest<StoredScene[]>);
+    for (const scene of all) scenes.put(toStoredScene(fromStoredScene(scene)));
     await transactionDone(tx);
   }
 
@@ -320,6 +397,9 @@ export class MemorySceneRepository implements SceneRepository {
   private draft: DocumentEnvelope | null = null;
   private scenes = new Map<string, DocumentEnvelope>();
   private recovery: DocumentEnvelope[] = [];
+  private outbox: OutboxOperation[] = [];
+  private outboxSequence = 0;
+  private synced = new Map<string, number>();
 
   constructor(private options: { failWrites?: boolean; usage?: number; quota?: number } = {}) {}
 
@@ -373,12 +453,51 @@ export class MemorySceneRepository implements SceneRepository {
         throw new SceneTitleConflictError(match);
       }
       this.scenes.delete(match.documentId);
+      this.enqueue({ operation: 'delete', documentId: match.documentId, createdAt: new Date().toISOString() });
     }
     const envelope = envelopeDocument(titledDocument, current);
     this.scenes.set(document.documentId, envelope);
+    this.enqueue({ operation: 'put', documentId: envelope.documentId, envelope, createdAt: envelope.updatedAt });
     return envelope;
   }
-  async deleteScene(documentId: string): Promise<void> { this.writable(); this.scenes.delete(documentId); }
+  async deleteScene(documentId: string): Promise<void> {
+    this.writable();
+    this.scenes.delete(documentId);
+    this.enqueue({ operation: 'delete', documentId, createdAt: new Date().toISOString() });
+  }
+
+  private enqueue(
+    entry:
+      | { operation: 'put'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
+      | { operation: 'delete'; documentId: string; createdAt: string },
+  ): void {
+    this.outboxSequence += 1;
+    this.outbox.push({ ...entry, id: this.outboxSequence } as OutboxOperation);
+  }
+
+  async pendingOperations(limit = 50): Promise<OutboxOperation[]> {
+    return this.outbox.slice(0, Math.max(1, limit));
+  }
+  async completeOperation(id: number): Promise<void> {
+    this.outbox = this.outbox.filter((item) => item.id !== id);
+  }
+  async pendingDocumentIds(): Promise<Set<string>> {
+    return new Set(this.outbox.map((item) => item.documentId));
+  }
+  async acceptRemoteScene(envelope: DocumentEnvelope): Promise<void> {
+    this.scenes.set(envelope.documentId, envelope);
+    this.synced.set(envelope.documentId, envelope.revision);
+  }
+  async syncedRevision(documentId: string): Promise<number | null> {
+    return this.synced.get(documentId) ?? null;
+  }
+  async markSynced(documentId: string, revision: number): Promise<void> {
+    this.synced.set(documentId, revision);
+  }
+  async forgetSyncState(): Promise<void> {
+    this.synced.clear();
+    this.outbox = [];
+  }
   async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
     const all = [...this.scenes.values()]
       .map((scene) => checkFormat(scene)!)

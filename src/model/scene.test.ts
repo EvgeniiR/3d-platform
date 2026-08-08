@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { radFromInt, radToNumber } from '../math/rad';
 import { computeFigure, isPlanarFace } from './figure';
-import { addPoint, describeDefinition, resolveScene, sceneFromTemplate, withoutPoint } from './scene';
+import { addPoint, allocateId, describeDefinition, idFromName, resolveScene, sceneFromTemplate, segmentId, withSegment, withoutPoint } from './scene';
 import type { Scene } from './types';
 
 /** Куб с ребром 2: вершины A…H, грани заданы шаблоном. */
@@ -235,5 +235,47 @@ describe('плоскость грани', () => {
 
     expect(geometry.analysis.status).toBe('invalid');
     expect(geometry.analysis.issues.some((issue) => issue.code === 'interior-vertex')).toBe(true);
+  });
+});
+
+describe('идентификаторы точек', () => {
+  it('выводятся из имени и читаются в документе', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.scene.points.map((point) => point.id)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
+    expect(built.scene.faces?.[0]).toEqual(['A', 'B', 'B1', 'A1']);
+  });
+
+  /**
+   * Прежний сквозной счётчик сеанса выдавал `p1`, `p2`, … и не знал об открытом
+   * документе: после загрузки сцены, где точек больше, чем он успел раздать,
+   * следующая точка получала уже занятый id — и всё, что на неё ссылалось, съезжало.
+   */
+  it('не сталкиваются с идентификаторами открытого документа', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) return;
+    let scene = built.scene;
+    for (let index = 0; index < 12; index += 1) {
+      scene = addPoint(scene, { name: `M${index}`, role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } }).scene;
+    }
+    const ids = scene.points.map((point) => point.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('занятое имя получает суффикс, а недопустимые символы отбрасываются', () => {
+    expect(allocateId('A', new Set(['A']))).toBe('A_2');
+    expect(allocateId('A', new Set(['A', 'A_2']))).toBe('A_3');
+    // Вертикальная черта разделяет концы в ключе ребра — в id ей места нет.
+    expect(idFromName('A|B')).toBe('AB');
+    expect(idFromName('   ')).toBe('p');
+  });
+
+  it('id отрезка не зависит от порядка концов', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) return;
+    const scene = withSegment(built.scene, 'C1', 'A');
+    expect(scene.segments[0].id).toBe(segmentId('A', 'C1'));
+    expect(segmentId('A', 'C1')).toBe(segmentId('C1', 'A'));
   });
 });

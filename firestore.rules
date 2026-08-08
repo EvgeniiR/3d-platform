@@ -1,11 +1,27 @@
 rules_version = '2';
 
-// Каждый пользователь читает и пишет только своё поддерево users/{uid}/**.
-// Никаких "allow all": доступ строго по совпадению request.auth.uid с {uid} в пути.
+// Два вида данных с противоположными правилами доступа.
+//
+// users/{uid}/** — рабочие сцены. Доступ строго по совпадению request.auth.uid с {uid};
+// никаких "allow all". Ни один посторонний не читает и не пишет чужое поддерево.
+//
+// shares/{shareId} — неизменяемые снимки, которыми поделились ссылкой. Читать их
+// обязан кто угодно, в том числе без входа: получатель ссылки аккаунта не имеет.
+// Идентификатор случайный и не равен documentId, поэтому публичность снимка не
+// открывает доступ к рабочему документу автора. Писать и удалять снимок может только
+// тот, кто его опубликовал.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /shares/{shareId} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.format == 'stereometry-share';
+      allow update, delete: if request.auth != null && resource.data.owner == request.auth.uid;
     }
   }
 }

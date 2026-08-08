@@ -12,11 +12,34 @@ import { recognizeFaceCenter } from '../model/faceCenter';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { PointDef, ResolvedScene, Scene, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
+import { measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
+import { LENGTH_UNITS, unitLabel, type LengthUnit } from '../i18n/locale';
 import { cssColor, PALETTE, SEGMENT_COLORS, segmentColor } from '../scene/palette';
-import { Button, Callout, Field, IconButton, Section, Segmented, Select, Switch, TextInput } from './atoms';
+import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 
 type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'face-center';
+
+/**
+ * Выбор величины одним списком. Прежде это был переключатель «Единица длины a»: он
+ * умел ровно два состояния и не оставлял места для «в сантиметрах», хотя именно так
+ * написано в большинстве условий.
+ */
+const SCALE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'plain', label: 'без единицы' },
+  { value: 'symbol', label: 'масштаб a' },
+  ...LENGTH_UNITS.map((unit) => ({ value: `unit:${unit}`, label: unitLabel(unit) })),
+];
+
+function scaleOptionValue(scale: MeasureScale): string {
+  return scale.kind === 'unit' ? `unit:${scale.unit}` : scale.kind;
+}
+
+function scaleFromOption(value: string): MeasureScale {
+  if (value === 'symbol') return SYMBOL_SCALE;
+  if (value.startsWith('unit:')) return unitScale(value.slice(5) as LengthUnit);
+  return PLAIN_SCALE;
+}
 
 export interface FigurePanelProps {
   state: AppState;
@@ -103,12 +126,12 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
                   />
                 </Field>
               ) : (
-                <Field key={param.key} label={state.symbolicScale ? `${param.label} /a` : param.label}>
+                <Field key={param.key} label={measuredLabel(param.label, state.scale)}>
                   <TextInput
                     mono
                     value={state.templateParams[param.key] ?? param.default}
                     onChange={(value) => dispatch({ type: 'set-template-param', key: param.key, value })}
-                    ariaLabel={state.symbolicScale ? `${param.label}, коэффициент при a` : param.label}
+                    ariaLabel={measuredLabel(param.label, state.scale)}
                   />
                 </Field>
               ),
@@ -117,20 +140,29 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
         ) : null}
 
         <div className="scale-mode">
-          <Switch
-            checked={state.symbolicScale}
-            onChange={(value) => dispatch({ type: 'set-symbolic-scale', value })}
-            label="Единица длины a"
-            title="Считать все размеры коэффициентами одного положительного масштаба a"
-          />
-          {state.symbolicScale ? (
+          <Field label="Единица длины">
+            <Select
+              value={scaleOptionValue(state.scale)}
+              onChange={(value) => dispatch({ type: 'set-scale', scale: scaleFromOption(value) })}
+              options={SCALE_OPTIONS}
+              ariaLabel="Единица длины"
+            />
+          </Field>
+          {state.scale.kind === 'symbol' ? (
             <p className="hint hint--tight">
               a &gt; 0. Все числа в размерах и координатах — коэффициенты при a: например,
               координата 2 означает 2a.
             </p>
+          ) : state.scale.kind === 'unit' ? (
+            <p className="hint hint--tight">
+              Размеры и координаты заданы в {unitLabel(state.scale.unit)}. Ответ получит{' '}
+              {unitLabel(state.scale.unit)}, площадь — {unitLabel(state.scale.unit)}², объём —{' '}
+              {unitLabel(state.scale.unit)}³.
+            </p>
           ) : (
             <p className="hint hint--tight">
-              Включите, чтобы задавать размеры коэффициентом при одной букве a вместо чисел.
+              Выберите единицу, чтобы ответ получил размерность, или масштаб a — чтобы задать
+              размеры коэффициентом при одной букве.
             </p>
           )}
         </div>
@@ -168,9 +200,9 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
             <thead>
               <tr>
                 <th scope="col">имя</th>
-                <th scope="col">{state.symbolicScale ? 'x/a' : 'x'}</th>
-                <th scope="col">{state.symbolicScale ? 'y/a' : 'y'}</th>
-                <th scope="col">{state.symbolicScale ? 'z/a' : 'z'}</th>
+                <th scope="col">{measuredLabel('x', state.scale)}</th>
+                <th scope="col">{measuredLabel('y', state.scale)}</th>
+                <th scope="col">{measuredLabel('z', state.scale)}</th>
                 <th aria-label="удалить" />
               </tr>
             </thead>
@@ -279,12 +311,12 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
                   title={`Удалить точку ${point.name}`}
                   onClick={() => dispatch({ type: 'remove-point', id: point.id })}
                 />
-                <PointEditor point={point} scene={scene} symbolicScale={state.symbolicScale} dispatch={dispatch} />
+                <PointEditor point={point} scene={scene} scale={state.scale} dispatch={dispatch} />
               </li>
             ))}
           </ul>
         ) : null}
-        <DerivedPointForm scene={scene} faces={faces} symbolicScale={state.symbolicScale} dispatch={dispatch} />
+        <DerivedPointForm scene={scene} faces={faces} scale={state.scale} dispatch={dispatch} />
       </Section>
     </div>
   );
@@ -321,12 +353,12 @@ function offFace(def: PointDef, resolved: ResolvedScene): boolean {
 function PointEditor({
   point,
   scene,
-  symbolicScale,
+  scale,
   dispatch,
 }: {
   point: ScenePoint;
   scene: Scene;
-  symbolicScale: boolean;
+  scale: MeasureScale;
   dispatch: (action: Action) => void;
 }): ReactNode {
   if (point.def.kind === 'coords') {
@@ -341,8 +373,8 @@ function PointEditor({
             value={def[axis]}
             invalid={!tryParseExact(def[axis]).ok}
             onChange={(value) => dispatch({ type: 'set-point-coord', id: point.id, axis, value })}
-            placeholder={symbolicScale ? `${axis}/a` : axis}
-            ariaLabel={symbolicScale ? `${axis}/a точки ${point.name}` : `${axis} точки ${point.name}`}
+            placeholder={measuredLabel(axis, scale)}
+            ariaLabel={`${measuredLabel(axis, scale)} точки ${point.name}`}
           />
         ))}
       </div>
@@ -671,12 +703,12 @@ function SegmentInspector({
 function DerivedPointForm({
   scene,
   faces,
-  symbolicScale,
+  scale,
   dispatch,
 }: {
   scene: Scene;
   faces: readonly FigureFace[];
-  symbolicScale: boolean;
+  scale: MeasureScale;
   dispatch: (action: Action) => void;
 }): ReactNode {
   const [kind, setKind] = useState<DerivedKind>('midpoint');
@@ -755,8 +787,8 @@ function DerivedPointForm({
               invalid={!tryParseExact(coords[axis]).ok}
               onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
               onEnter={() => canAdd && add()}
-              placeholder={symbolicScale ? `${axis}/a` : axis}
-              ariaLabel={symbolicScale ? `Координата ${axis}/a новой точки` : `Координата ${axis} новой точки`}
+              placeholder={measuredLabel(axis, scale)}
+              ariaLabel={`Координата ${measuredLabel(axis, scale)} новой точки`}
             />
           ))}
         </div>

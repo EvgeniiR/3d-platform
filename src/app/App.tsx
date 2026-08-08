@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
-import { dimensionalPlain, GLOBAL_SCALE } from '../math/dimension';
+import { dimensionalPlain, hasLabel } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
 import { radIsZero } from '../math/rad';
 import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
@@ -55,13 +55,21 @@ import { TaskPanel } from '../ui/TaskPanel';
 import { ToolRail } from '../ui/ToolRail';
 import { Button, Popover, Segmented, Switch, TextInput } from '../ui/atoms';
 import {
-  decodeDocumentFromHash,
+  describeIssues,
   downloadJson,
-  encodeDocumentToUrl,
+  DocumentImportError,
   readDocumentFile,
   type DocumentArchive,
 } from './persist';
+import { hasShareLink, readShare, shareRecord, shareUrlById, shareUrlEmbedded } from './share';
 import { canRedo, canUndo, createInitialState, reducer, toDocumentState, type CenterView } from './store';
+import { withSyncState } from './cloud';
+import { useCloud } from './useCloud';
+import { describeSaveState, type LocalStage } from './saveState';
+import { AccountButton, AccountModal } from '../ui/Account';
+import { ShareModal, type ShareOutcome } from '../ui/Modals';
+import { LONG_LINK_LIMIT } from './share';
+import { sceneDisplayTitle } from '../model/scene';
 import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
 import type { StatementReference } from './document';
 import {
@@ -216,6 +224,8 @@ type PersistenceModal =
   | { kind: 'save'; request: SaveRequest }
   | { kind: 'delete'; scene: DocumentEnvelope }
   | { kind: 'export' }
+  | { kind: 'share' }
+  | { kind: 'account' }
   | null;
 
 export function App(): ReactNode {
@@ -224,7 +234,7 @@ export function App(): ReactNode {
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving');
+  const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');
   const [quotaWarning, setQuotaWarning] = useState(false);
   const [namedRevision, setNamedRevision] = useState<number | null>(null);
   const [scenes, setScenes] = useState<DocumentEnvelope[]>([]);
@@ -248,10 +258,10 @@ export function App(): ReactNode {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
   // не должно успеть затереть намерение открыть входящую ссылку.
-  const incomingShare = useRef<DocumentState | null>(decodeDocumentFromHash(location.hash));
+  const incomingShare = useRef(readShare(location.hash));
   const [incompatibleDraft, setIncompatibleDraft] = useState(false);
-  const [incompatibleShare, setIncompatibleShare] = useState(
-    location.hash.includes('#s=') && incomingShare.current === null,
+  const [brokenShare, setBrokenShare] = useState<string | null>(
+    incomingShare.current?.kind === 'broken' ? 'Ссылка повреждена или сделана другой версией площадки' : null,
   );
 
   useEffect(() => {
@@ -268,12 +278,25 @@ export function App(): ReactNode {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  // Состояние облака читается через ref: список сцен обновляется и по итогам обмена,
+  // и по действиям пользователя, а пересоздавать обработчик на каждый статус незачем.
+  const cloudView = useRef({ connected: false, failed: false });
   const refreshLibrary = useCallback(async () => {
-    const [page, recent] = await Promise.all([repository.listScenes(null, 50), repository.listRecovery(5)]);
-    setScenes(page.items);
+    const [page, recent, pending] = await Promise.all([
+      repository.listScenes(null, 50),
+      repository.listRecovery(5),
+      repository.pendingDocumentIds(),
+    ]);
+    setScenes(withSyncState(page.items, { ...cloudView.current, pending }));
     setSceneCursor(page.cursor);
     setRecovery(recent);
   }, [repository]);
+
+  const cloud = useCloud(repository, () => { void refreshLibrary(); });
+  cloudView.current = {
+    connected: cloud.auth.status === 'signed-in',
+    failed: cloud.status.state === 'error',
+  };
 
   // Локальный черновик имеет приоритет над hash. Hash остаётся immutable import snapshot.
   useEffect(() => {
@@ -292,11 +315,10 @@ export function App(): ReactNode {
           dispatch({ type: 'apply-document', document: draft.payload });
           setNamedRevision(named?.revision ?? null);
           setSaveStatus('saved');
-          const shared = incomingShare.current;
-          if (shared) setPendingDocument({ document: shared, named: false });
-        } else {
-          const shared = incomingShare.current;
-          if (shared) setPendingDocument({ document: shared, named: false });
+        }
+        const shared = incomingShare.current;
+        if (shared?.kind === 'embedded') {
+          setPendingDocument({ document: copyDocument(shared.document, 'share'), named: false });
         }
         await refreshLibrary();
       } catch {
@@ -308,21 +330,68 @@ export function App(): ReactNode {
     return () => { active = false; };
   }, [refreshLibrary, repository]);
 
+  /**
+   * Пришла ссылка.
+   *
+   * Получатель всегда получает **независимую копию**: новый documentId и происхождение
+   * «share». Иначе его сцена оказалась бы тем же документом, что и у автора, и при
+   * сохранении спорила бы с ней за одно место в хранилище.
+   *
+   * Открытые окна закрываются: сейчас будет предложено заменить работу, и оставленный
+   * поверх «Поделиться» перекрыл бы этот вопрос.
+   */
+  const receiveShare = useCallback((document: DocumentState) => {
+    setPersistenceModal(null);
+    setPendingDocument({ document: copyDocument(document, 'share'), named: false });
+  }, []);
+
+  // Ссылка на облачный снимок: документ лежит не в адресе, а в базе, и его надо забрать.
+  // Чтения не требует входа — получателем ссылки может быть кто угодно.
+  const fetchShare = cloud.fetchShare;
+  const openSharedById = useCallback(async (shareId: string) => {
+    try {
+      const record = await fetchShare(shareId);
+      if (!record) {
+        setBrokenShare('Сцена по этой ссылке не найдена: её могли удалить');
+        return;
+      }
+      setBrokenShare(null);
+      receiveShare(record.payload);
+    } catch {
+      setBrokenShare('Не удалось получить сцену по ссылке — проверьте связь');
+    }
+  }, [fetchShare, receiveShare]);
+
+  // Ссылку из адреса открываем ровно один раз: повторный заход означал бы повторный
+  // запрос к базе на каждую перерисовку.
+  const sharedRequested = useRef(false);
+  useEffect(() => {
+    const shared = incomingShare.current;
+    if (shared?.kind !== 'id' || sharedRequested.current) return;
+    sharedRequested.current = true;
+    void openSharedById(shared.shareId);
+  }, [openSharedById]);
+
   // Переход на ссылку в уже открытой вкладке меняет только hash и не перезагружает SPA.
   // Такой снимок обрабатываем тем же подтверждаемым импортом, что и входящий URL при старте.
   useEffect(() => {
     const onHashChange = () => {
-      if (!location.hash.includes('#s=')) {
-        setIncompatibleShare(false);
+      const shared = readShare(location.hash);
+      if (!shared) {
+        setBrokenShare(null);
         return;
       }
-      const shared = decodeDocumentFromHash(location.hash);
-      setIncompatibleShare(shared === null);
-      if (shared) setPendingDocument({ document: shared, named: false });
+      if (shared.kind === 'broken') {
+        setBrokenShare('Ссылка повреждена или сделана другой версией площадки');
+        return;
+      }
+      setBrokenShare(null);
+      if (shared.kind === 'embedded') receiveShare(shared.document);
+      else void openSharedById(shared.shareId);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [openSharedById, receiveShare]);
 
   // Отмена с клавиатуры. В полях ввода не перехватываем: там нужен родной откат браузера.
   useEffect(() => {
@@ -426,9 +495,9 @@ export function App(): ReactNode {
         name: p.name,
         role: p.role,
         xyz: at(p.id),
-        coords: state.symbolicScale
+        coords: hasLabel(state.scale)
           ? `(${[p.position.x, p.position.y, p.position.z]
-              .map((coordinate) => dimensionalPlain(radToPlain(coordinate), 1, GLOBAL_SCALE))
+              .map((coordinate) => dimensionalPlain(radToPlain(coordinate), 1, state.scale))
               .join('; ')})`
           : vecToPlain(p.position),
       })),
@@ -438,7 +507,7 @@ export function App(): ReactNode {
         corners: face.positions.map((position) => vApprox(position)),
       })),
     };
-  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.symbolicScale]);
+  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -478,13 +547,13 @@ export function App(): ReactNode {
       const exact = vLen(leg);
       if (exact) {
         const text = radToPlain(exact);
-        return state.symbolicScale ? dimensionalPlain(text, 1, GLOBAL_SCALE) : text;
+        return dimensionalPlain(text, 1, state.scale);
       }
       const [dx, dy, dz] = vApprox(leg);
       const text = `≈ ${formatNumber(Math.hypot(dx, dy, dz))}`;
-      return state.symbolicScale ? dimensionalPlain(text, 1, GLOBAL_SCALE) : text;
+      return dimensionalPlain(text, 1, state.scale);
     },
-    [resolved, state.symbolicScale],
+    [resolved, state.scale],
   );
 
   /**
@@ -507,15 +576,15 @@ export function App(): ReactNode {
   // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
   const projectionText = useMemo(() => {
     const labels = projectionBase ? projectionLabels(geometry, projectionBase) : null;
-    if (!labels || !state.symbolicScale) return labels;
+    if (!labels || !hasLabel(state.scale)) return labels;
     return {
       ...labels,
       heightOf(id: string) {
         const value = labels.heightOf(id);
-        return value === null ? null : dimensionalPlain(value, 1, GLOBAL_SCALE);
+        return value === null ? null : dimensionalPlain(value, 1, state.scale);
       },
     };
-  }, [geometry, projectionBase, state.symbolicScale]);
+  }, [geometry, projectionBase, state.scale]);
 
   const baseOptions = useMemo(() => {
     const nameOf = (id: string) => resolved.byId.get(id)?.name ?? '?';
@@ -669,9 +738,9 @@ export function App(): ReactNode {
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
       allPoints: points,
-      scale: state.symbolicScale ? GLOBAL_SCALE : null,
+      scale: state.scale,
     });
-  }, [state.solved, state.dragging, state.slots, state.taskKind, state.symbolicScale, points, geometry, sectionBlocked]);
+  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked]);
   lastOutcome.current = outcome;
 
   const solution = outcome?.ok ? outcome.solution : null;
@@ -906,13 +975,18 @@ export function App(): ReactNode {
 
   const requestDocument = (document: DocumentState, named = false): void => {
     const dirty = namedRevision === null ? state.revision > 1 : state.revision !== namedRevision;
-    if (dirty || location.hash.includes('#s=')) setPendingDocument({ document, named });
+    if (dirty || hasShareLink(location.hash)) setPendingDocument({ document, named });
     else void replaceDocument(document, named);
   };
 
   const openFile = async (file: File) => {
     try {
       const imported = await readDocumentFile(file);
+      // Замечания не мешают открыть файл, но и молчать о них нельзя: это ровно те места,
+      // где написанное руками разошлось с тем, что площадка умеет.
+      if (imported.warnings.length > 0) {
+        dispatch({ type: 'set-message', message: `Файл открыт с замечаниями — ${describeIssues(imported.warnings)}` });
+      }
       if (imported.kind === 'document') {
         setPersistenceModal(null);
         requestDocument(imported.document);
@@ -946,17 +1020,38 @@ export function App(): ReactNode {
         message: `Импортировано сцен: ${imported.archive.scenes.length}${renamed > 0 ? `; переименовано: ${renamed}` : ''}`,
       });
     } catch (error) {
-      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось импортировать файл' });
+      const message = error instanceof DocumentImportError
+        ? `Файл не открыт. ${describeIssues(error.issues)}`
+        : error instanceof Error ? error.message : 'Не удалось импортировать файл';
+      dispatch({ type: 'set-message', message });
     }
   };
 
-  const copyLink = async () => {
-    const url = encodeDocumentToUrl(toDocumentState(state));
+  /**
+   * Ссылка на сцену. Облачная — короткая, но требует входа; встроенная работает всегда,
+   * в том числе в офлайн-сборке. Скрытость ответа выбирается здесь и уезжает в снимок:
+   * ту же задачу отдают и классу, и коллеге, и это разные ответы на один вопрос.
+   */
+  const createShareLink = async ({ hideAnswer, embedded }: { hideAnswer: boolean; embedded: boolean }): Promise<ShareOutcome> => {
+    const current = toDocumentState(state);
+    const document: DocumentState = {
+      ...current,
+      presentation: { ...current.presentation, answerHidden: hideAnswer },
+    };
+    if (embedded || !cloud.publishShare) {
+      return { ok: true, link: { kind: 'embedded', url: shareUrlEmbedded(document) } };
+    }
     try {
-      await navigator.clipboard.writeText(url);
-      dispatch({ type: 'set-message', message: 'Ссылка на задачу скопирована' });
-    } catch {
-      dispatch({ type: 'set-message', message: 'Не удалось скопировать ссылку. Экспортируйте текущую сцену' });
+      const record = shareRecord(document, sceneDisplayTitle(document.scene));
+      await cloud.publishShare(record);
+      return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error
+          ? `Не удалось опубликовать снимок: ${error.message}`
+          : 'Не удалось опубликовать снимок',
+      };
     }
   };
 
@@ -969,9 +1064,12 @@ export function App(): ReactNode {
       const savingDocument = copy
         ? copyDocument(document, 'user')
         : { ...document, provenance: { ...document.provenance, source: 'user' as const } };
+      // Пустое название — не название, а «пока не введено»: диалогу предлагаем то же,
+      // что человек видит в заголовке, иначе он получит «Без названия».
+      const suggested = sceneDisplayTitle(savingDocument.scene);
       const initialTitle = copy
-        ? await repository.suggestUniqueSceneTitle(savingDocument.scene.title, undefined, true)
-        : cleanSceneTitle(savingDocument.scene.title);
+        ? await repository.suggestUniqueSceneTitle(suggested, undefined, true)
+        : cleanSceneTitle(suggested);
       setPersistenceModal({
         kind: 'save',
         request: {
@@ -1020,6 +1118,7 @@ export function App(): ReactNode {
       }
       if (navigator.storage?.persist) void navigator.storage.persist();
       await refreshLibrary();
+      cloud.refresh();
       setPersistenceModal(null);
       if (request.sourceDocumentId === state.documentId) {
         dispatch({ type: 'apply-document', document: saved.payload });
@@ -1110,18 +1209,15 @@ export function App(): ReactNode {
   const applyDisplayPreset = (flags: ViewportFlags): void => {
     dispatch({ type: 'set-flags', flags });
   };
-  const saveLabel = saveStatus === 'saving'
-    ? 'Сохраняем…'
-    : saveStatus === 'unavailable'
-      ? 'Автосохранение недоступно'
-      : namedRevision !== null && namedRevision !== state.revision
-        ? 'Есть несохранённые изменения'
-        : namedRevision !== null
-          ? 'Сцена сохранена'
-          : 'Черновик сохранён';
-  const saveTitle = namedRevision !== null && namedRevision !== state.revision
-    ? 'Черновик сохранён локально, но изменения ещё не записаны в именованную сцену'
-    : saveLabel;
+  // Две независимые вещи: что сохранено и докуда доехало. Решение — в чистой функции.
+  const saveView = describeSaveState({
+    local: saveStatus,
+    namedRevision,
+    revision: state.revision,
+    cloud: cloud.status,
+    cloudAvailable: cloud.available,
+    online: cloud.online,
+  });
 
   return (
     <div className={`app${presentationMode ? ' app--presentation' : ''}`}>
@@ -1139,6 +1235,7 @@ export function App(): ReactNode {
             void repository.deleteScene(deleting.documentId).then(async () => {
               if (deleting.documentId === state.documentId) setNamedRevision(null);
               await refreshLibrary();
+              cloud.refresh();
             }).catch((error: unknown) => {
               dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось удалить сцену' });
             });
@@ -1158,9 +1255,28 @@ export function App(): ReactNode {
       ) : null}
       {persistenceModal?.kind === 'export' ? (
         <ExportModal
-          onCurrent={() => downloadJson(toDocumentState(state), state.scene.title || 'сцена')}
+          onCurrent={() => downloadJson(toDocumentState(state), sceneDisplayTitle(state.scene))}
           onAll={() => void exportArchive()}
-          onShare={() => void copyLink()}
+          onClose={() => setPersistenceModal(null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'share' ? (
+        <ShareModal
+          title={sceneDisplayTitle(state.scene)}
+          answerHidden={state.hideAnswer}
+          cloudReady={cloud.publishShare !== null}
+          longLinkLimit={LONG_LINK_LIMIT}
+          onCreate={createShareLink}
+          onClose={() => setPersistenceModal(null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'account' ? (
+        <AccountModal
+          auth={cloud.auth}
+          cloudLabel={saveView.cloudLabel}
+          cloudDetail={saveView.cloudDetail}
+          pending={cloud.status.pending}
+          onSync={cloud.refresh}
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
@@ -1179,6 +1295,7 @@ export function App(): ReactNode {
               value={state.scene.title}
               onChange={(title) => dispatch({ type: 'set-scene-title', title })}
               ariaLabel="Название задачи"
+              placeholder={sceneDisplayTitle(state.scene)}
             />
           </div>
           {/* История относится к открытому документу, поэтому стоит рядом с его
@@ -1218,8 +1335,23 @@ export function App(): ReactNode {
         <div className="topbar__actions">
           <div className="topbar__save">
             <Button onClick={() => void openSaveDialog(toDocumentState(state), false)}>Сохранить</Button>
-            <span className={`save-status save-status--${saveStatus}`} role="status" title={saveTitle}>
-              {saveLabel}
+            <Button onClick={() => setPersistenceModal({ kind: 'share' })} title="Отдать копию сцены ссылкой">
+              Поделиться
+            </Button>
+            {/* Полная и короткая подписи лежат рядом, видимую выбирает вёрстка:
+                на ноутбуке ширину делят с кнопками, и многоточие читалось бы хуже
+                короткого слова. */}
+            <span className="save-status" role="status">
+              <span className={`save-status__line save-status__line--${saveView.tone}`} title={saveView.detail}>
+                <span className="save-status__full">{saveView.label}</span>
+                <span className="save-status__short">{saveView.shortLabel}</span>
+              </span>
+              {saveView.cloudLabel ? (
+                <span className={`save-status__line save-status__cloud save-status__line--${saveView.cloudTone}`} title={saveView.cloudDetail}>
+                  <span className="save-status__full">{saveView.cloudLabel}</span>
+                  <span className="save-status__short">{saveView.cloudShortLabel}</span>
+                </span>
+              ) : null}
             </span>
           </div>
           <div className="topbar__library">
@@ -1227,7 +1359,7 @@ export function App(): ReactNode {
             <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
               Новая задача
             </Button>
-            {saveStatus === 'unavailable' ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
+            {saveView.offerExport ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
             {/* Показ убирает всю обвязку целиком, а не что-то в чертеже, поэтому стоит
                 рядом с остальными действиями над окном, а не в полосе над холстом:
                 там он отнимал у неё ширину и ломал ленту на две строки. Выход из
@@ -1237,6 +1369,7 @@ export function App(): ReactNode {
                 Режим показа
               </Button>
             )}
+            <AccountButton auth={cloud.auth} onOpen={() => setPersistenceModal({ kind: 'account' })} />
             <Button variant="ghost" onClick={() => setHelpOpen(true)}>
               Справка
             </Button>
@@ -1249,9 +1382,9 @@ export function App(): ReactNode {
           {state.message}
         </div>
       ) : null}
-      {incompatibleShare ? (
+      {brokenShare ? (
         <div className="storage-warning" role="status" aria-live="polite">
-          Ссылка несовместима с форматом документа v4.
+          {brokenShare}
         </div>
       ) : null}
       {incompatibleDraft ? (
@@ -1420,7 +1553,7 @@ export function App(): ReactNode {
                 faceSnap={state.faceSnap}
                 onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
                 dashedAvailable={geometry.analysis.capabilities.visibility}
-                symbolicScale={state.symbolicScale}
+                scale={state.scale}
                 onPickPoint={(id) => {
                   if (statementPickActive) {
                     setPickedStatementReference({ kind: 'point', pointId: id });

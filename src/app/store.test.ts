@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { PLAIN_SCALE, SYMBOL_SCALE } from '../math/dimension';
 import { vApprox } from '../math/vec3';
 import { resolveScene } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
-import { validateDocumentState } from './persist';
+import { parseDocument, validateDocumentState } from './persist';
 import {
   createInitialState,
   describeLoss,
@@ -264,8 +265,8 @@ describe('состояние площадки', () => {
     expect(solved.revealed).toBe(1);
     expect(solved.activeStepId).toBe('coords');
 
-    const scaled = reducer(solved, { type: 'set-symbolic-scale', value: true });
-    expect(scaled.symbolicScale).toBe(true);
+    const scaled = reducer(solved, { type: 'set-scale', scale: SYMBOL_SCALE });
+    expect(scaled.scale).toEqual(SYMBOL_SCALE);
     expect(scaled.solved).toBe(true);
     expect(scaled.solutionStale).toBe(false);
     expect(scaled.revealed).toBe(1);
@@ -277,7 +278,7 @@ describe('состояние площадки', () => {
 
     // Отмена возвращает прежние единицы и не гасит решение: задача та же самая.
     const undone = reducer(scaled, { type: 'undo' });
-    expect(undone.symbolicScale).toBe(false);
+    expect(undone.scale).toEqual(PLAIN_SCALE);
     expect(undone.solved).toBe(true);
     expect(undone.revealed).toBe(1);
   });
@@ -406,7 +407,7 @@ describe('точки щелчком по грани', () => {
 describe('сохранение и восстановление', () => {
   it('переживает круг «сохранить — прочитать»', () => {
     const loaded = run(createInitialState(), { type: 'load-library-task', task: LIBRARY[0] });
-    const state = reducer(loaded, { type: 'set-symbolic-scale', value: true });
+    const state = reducer(loaded, { type: 'set-scale', scale: SYMBOL_SCALE });
     const saved = toDocumentState(state);
     const parsed = validateDocumentState(JSON.parse(JSON.stringify(saved)));
     expect(parsed).not.toBeNull();
@@ -414,7 +415,7 @@ describe('сохранение и восстановление', () => {
     expect(restored.scene.points).toHaveLength(state.scene.points.length);
     expect(restored.taskKind).toBe(state.taskKind);
     expect(restored.slots.l1).toEqual(state.slots.l1);
-    expect(restored.symbolicScale).toBe(true);
+    expect(restored.scale).toEqual(SYMBOL_SCALE);
     expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
@@ -971,18 +972,18 @@ describe('оформление отрезков', () => {
     expect(segment?.bold).toBeUndefined();
   });
 
-  it('незнакомое имя цвета отбрасывается, а задача открывается', () => {
+  // Прежде незнакомый цвет молча отбрасывался ради совместимости вперёд. Версия
+  // документа теперь проверяется отдельно и жёстко, поэтому такой цвет может прийти
+  // только из ошибки автора — и о ней говорят, а не прячут её.
+  it('незнакомое имя цвета — ошибка с указанием места', () => {
     const { state, id } = withDiagonal();
     const raw = JSON.parse(JSON.stringify(toDocumentState(state)));
     const broken = raw.scene.segments.find((s: { id: string }) => s.id === id);
     broken.color = 'ультрамарин';
-    broken.bold = true;
 
-    const saved = validateDocumentState(raw);
-    expect(saved).not.toBeNull();
-    const segment = saved?.scene.segments.find((s) => s.id === id);
-    expect(segment?.color).toBeUndefined();
-    expect(segment?.bold).toBe(true);
+    const parsed = parseDocument(raw);
+    expect(parsed.ok).toBe(false);
+    expect(!parsed.ok && parsed.errors[0].path).toContain('color');
   });
 });
 

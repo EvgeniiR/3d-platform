@@ -9,10 +9,15 @@ import {
 } from './repository';
 import { createInitialState, reducer, toDocumentState } from './store';
 
+/** Именованная сцена всегда имеет введённое человеком название — пустое отвергается. */
+function named(title: string): DocumentState {
+  return toDocumentState(reducer(createInitialState(), { type: 'set-scene-title', title }));
+}
+
 describe('SceneRepository lifecycle', () => {
   it('хранит draft отдельно от именованной сцены', async () => {
     const repository = new MemorySceneRepository();
-    const original = toDocumentState(createInitialState());
+    const original = named('Именованная');
     await repository.saveScene(original, null);
     const edited = toDocumentState(reducer(createInitialState(), { type: 'set-scene-title', title: 'Черновик' }));
     await repository.saveDraft(edited);
@@ -41,7 +46,7 @@ describe('SceneRepository lifecycle', () => {
     await expect(broken.saveDraft(toDocumentState(createInitialState()))).rejects.toMatchObject({ name: 'QuotaExceededError' });
 
     const repository = new MemorySceneRepository();
-    const document = toDocumentState(createInitialState());
+    const document = named('Именованная');
     await repository.saveScene(document, null);
     await expect(repository.saveScene({ ...document, revision: 2 }, 99)).rejects.toBeInstanceOf(RevisionConflictError);
   });
@@ -51,7 +56,7 @@ describe('SceneRepository lifecycle', () => {
     expect(sceneTitleKey('  КУБ  ')).toBe(sceneTitleKey('куб'));
 
     const repository = new MemorySceneRepository();
-    const original = toDocumentState(createInitialState());
+    const original = named('Именованная');
     await repository.saveScene(original, null);
     const duplicate = copyDocument({
       ...original,
@@ -66,7 +71,7 @@ describe('SceneRepository lifecycle', () => {
 
   it('подбирает суффикс и атомарно перезаписывает подтверждённое совпадение', async () => {
     const repository = new MemorySceneRepository();
-    const first = toDocumentState(createInitialState());
+    const first = named('Первая сцена');
     const second = copyDocument({ ...first, scene: { ...first.scene, title: 'Вторая сцена' } });
     await repository.saveScene(first, null);
     await repository.saveScene(second, null);
@@ -93,7 +98,7 @@ describe('SceneRepository lifecycle', () => {
 
   it('не принимает устаревшее подтверждение перезаписи', async () => {
     const repository = new MemorySceneRepository();
-    const first = toDocumentState(createInitialState());
+    const first = named('Исходная сцена');
     const second = copyDocument({ ...first, scene: { ...first.scene, title: 'Другая сцена' } });
     await repository.saveScene(first, null);
     await repository.saveScene(second, null);
@@ -109,7 +114,7 @@ describe('SceneRepository lifecycle', () => {
 describe('запись прежнего формата', () => {
   /** Документ, записанный версией, которую эта сборка открыть не может. */
   function outdated(): DocumentState {
-    return { ...toDocumentState(createInitialState()), version: 3 } as unknown as DocumentState;
+    return { ...named('Старая сцена'), version: 4 } as unknown as DocumentState;
   }
 
   it('черновик помечается и не выдаётся как рабочий', async () => {

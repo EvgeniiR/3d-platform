@@ -14,7 +14,7 @@ import {
   radSub,
   radToNumber,
 } from './rad';
-import { ExprError, cosDeg, parseExact, sinDeg } from './parse';
+import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
 import { angleAnswer, degMin, formatNumber, planeEquationTex, radToPlain, radToTex, rootValue } from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
 
@@ -204,5 +204,25 @@ describe('точные векторы', () => {
     const ab = { x: radSub(b.x, a.x), y: radSub(b.y, a.y), z: radSub(b.z, a.z) };
     expect(radToPlain(vLenSq(ab))).toBe('4');
     expect(radToPlain(vLen(ab)!)).toBe('2');
+  });
+});
+
+describe('языконезависимая запись выражения', () => {
+  it('приводит разделители и русское имя функции к общей форме', () => {
+    expect(canonicalExpression('2,5')).toBe('2.5');
+    expect(canonicalExpression('корень(3)')).toBe('sqrt(3)');
+    expect(canonicalExpression('−√3 ∕ 2')).toBe('-√3 / 2');
+    expect(canonicalExpression('[1+√5]/2')).toBe('(1+√5)/2');
+  });
+
+  it('не трогает то, что и так общее, и не портит неразбираемое', () => {
+    expect(canonicalExpression('4cos(30)')).toBe('4cos(30)');
+    expect(canonicalExpression('2+')).toBe('2+');
+    expect(canonicalExpression('  ')).toBe('');
+  });
+
+  it('приведённая запись значит ровно то же число', () => {
+    expect(radToNumber(parseExact(canonicalExpression('2,5')))).toBeCloseTo(2.5);
+    expect(radToNumber(parseExact(canonicalExpression('корень(9)')))).toBeCloseTo(3);
   });
 });

@@ -1,10 +1,12 @@
-/** Возвращает размерность глобального масштаба в уже вычисленное нормированное решение. */
+/** Возвращает выбранную величину в уже вычисленное безразмерное решение. */
 
 import {
   dimensionalEquationTex,
+  needsNormalization,
+  hasLabel,
+  scaleLabelTex,
   type DimensionPower,
-  type PositiveScale,
-  unitTex,
+  type MeasureScale,
 } from '../math/dimension';
 import type { Solution, SolutionStep, TaskKind } from './types';
 
@@ -31,21 +33,36 @@ function normalizedVariables(tex: string): string {
 }
 
 /**
- * Решатели работают с коэффициентами в единицах `a`. Здесь это соглашение становится
- * явным для ученика, а итог получает правильную степень масштаба.
+ * Решатели работают с безразмерными коэффициентами. Здесь это соглашение становится
+ * явным для ученика, а итог получает правильную степень величины.
+ *
+ * Разница между масштабом и единицей измерения — только в нормировке. Для `a` числа
+ * в решении получены делением на неизвестное, и этот переход показывается шагом.
+ * Для «см» делить не на что: числа с самого начала настоящие, поэтому добавляется
+ * ровно подпись у ответа, без шагов-пустышек.
  */
-export function applyPositiveScale(
+export function applyMeasureScale(
   solution: Solution,
   kind: TaskKind,
-  scale: PositiveScale,
+  scale: MeasureScale,
 ): Solution {
+  if (!hasLabel(scale)) return solution;
+  const power = RESULT_DIMENSION[kind] ?? 0;
+
+  if (!needsNormalization(scale)) {
+    // Уравнение плоскости — не длина: подписывать его единицей нечем и незачем.
+    if (power === 0) return solution;
+    return { ...solution, answerTex: dimensionalEquationTex(solution.answerTex, power, scale) };
+  }
+
+  const symbol = scale.kind === 'symbol' ? scale.symbol : 'a';
   const normalization: SolutionStep = {
     id: 'scale-normalization',
     title: 'Нормировка масштаба',
     lines: [
-      `${scale.symbol}>0,\\qquad X=\\dfrac{x}{${scale.symbol}},\\quad Y=\\dfrac{y}{${scale.symbol}},\\quad Z=\\dfrac{z}{${scale.symbol}}`,
+      `${symbol}>0,\\qquad X=\\dfrac{x}{${symbol}},\\quad Y=\\dfrac{y}{${symbol}},\\quad Z=\\dfrac{z}{${symbol}}`,
     ],
-    note: `Все координаты и промежуточные длины ниже записаны в единицах ${scale.symbol}. Геометрия считается по их точным безразмерным коэффициентам.`,
+    note: `Все координаты и промежуточные длины ниже записаны в единицах ${symbol}. Геометрия считается по их точным безразмерным коэффициентам.`,
     cues: [],
   };
 
@@ -57,11 +74,10 @@ export function applyPositiveScale(
     return {
       ...solution,
       steps: [normalization, ...steps],
-      answerTex: `${normalizedVariables(solution.answerTex)},\\quad X=\\dfrac{x}{${scale.symbol}},\\ Y=\\dfrac{y}{${scale.symbol}},\\ Z=\\dfrac{z}{${scale.symbol}}`,
+      answerTex: `${normalizedVariables(solution.answerTex)},\\quad X=\\dfrac{x}{${symbol}},\\ Y=\\dfrac{y}{${symbol}},\\ Z=\\dfrac{z}{${symbol}}`,
     };
   }
 
-  const power = RESULT_DIMENSION[kind] ?? 0;
   if (power === 0) {
     return { ...solution, steps: [normalization, ...solution.steps] };
   }
@@ -72,7 +88,7 @@ export function applyPositiveScale(
     id: 'scale-restore',
     title: 'Возвращаем масштаб',
     lines: [
-      `${name}=${name}_0\\,${unitTex(power, scale)}`,
+      `${name}=${name}_0\\,${scaleLabelTex(scale, power)}`,
       answerTex,
     ],
     note: power === 1

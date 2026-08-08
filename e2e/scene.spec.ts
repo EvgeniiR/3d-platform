@@ -7,6 +7,7 @@ import {
   addPointByCoords,
   clickScene,
   closeDisplayMenu,
+  copyShareLink,
   displaySwitch,
   faceSpots,
   previewAt,
@@ -231,12 +232,9 @@ test('ссылка восстанавливает точки на гранях �
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const originalUrl = page.url();
-  await page.getByRole('button', { name: 'Сцены' }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
-  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
-  await expect(page.locator('.toast')).toContainText('Ссылка');
+  const url = await copyShareLink(page);
+  // Адрес рабочей вкладки ссылка не трогает.
   expect(page.url()).toBe(originalUrl);
-  const url = await page.evaluate(() => navigator.clipboard.readText());
   expect(url).toContain('#s=');
 
   await page.goto(url);
