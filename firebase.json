@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "geo-platform",
     "public": "dist",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/app.html"],
     "rewrites": [
@@ -10,6 +11,8 @@
     ]
   },
   "firestore": {
+    "database": "(default)",
+    "location": "eur3",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },

@@ -279,7 +279,7 @@ export function Segmented<T extends string>({
   value: T;
   onChange: (value: T) => void;
   /** Значок — только подспорье подписи: сама подпись остаётся на месте. */
-  options: { value: T; label: string; title?: string; icon?: ReactNode }[];
+  options: { value: T; label: string; title?: string; icon?: ReactNode; disabled?: boolean }[];
   ariaLabel?: string;
 }): ReactNode {
   return (
@@ -291,6 +291,7 @@ export function Segmented<T extends string>({
           className={`segmented__item hit-target${option.value === value ? ' is-active' : ''}`}
           onClick={() => onChange(option.value)}
           title={option.title}
+          disabled={option.disabled}
           aria-pressed={option.value === value}
         >
           {option.icon ? (

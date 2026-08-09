@@ -62,7 +62,6 @@ export interface Snapshot {
   slots: Record<string, string[]>;
   statement: StatementState;
   scale: MeasureScale;
-  expected: string | null;
   figureEdited: boolean;
 }
 
@@ -123,8 +122,6 @@ export interface AppState {
   projectionHeights: boolean;
   /** Величина, в которой записаны все длины сцены: просто числа, масштаб a или единица длины. */
   scale: MeasureScale;
-  /** Ответ автора — справка для проверки заготовки; решателем не используется. */
-  expected: string | null;
   /** Выбранный в редакторе отрезок; это состояние интерфейса, оно не сохраняется. */
   selectedSegmentId: string | null;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
@@ -181,7 +178,6 @@ export type Action =
   | { type: 'set-active-step'; id: string | null }
   | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null }
   | { type: 'toggle-hide-answer' }
-  | { type: 'set-answer-hidden'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-flags'; flags: ViewportFlags }
   | { type: 'set-center-view'; view: CenterView }
@@ -191,7 +187,6 @@ export type Action =
   | { type: 'set-projection-lengths'; value: boolean }
   | { type: 'set-projection-heights'; value: boolean }
   | { type: 'set-scale'; scale: MeasureScale }
-  | { type: 'set-expected'; value: string | null }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-document'; document: DocumentState }
@@ -261,14 +256,13 @@ export function createInitialState(): AppState {
     // типа задачи, клик по строке слота), а не сразу при первом открытии площадки.
     activeSlot: null,
     statement: { mode: 'plain', text: '', edited: false },
-    expected: null,
     provenance: { source: 'new', templateId: template.id, libraryTaskId: null },
     libraryTaskId: null,
     solved: false,
     solutionStale: false,
     revealed: 0,
     activeStepId: null,
-    hideAnswer: DEFAULT_PRESENTATION.answerHidden,
+    hideAnswer: true,
     faceSnap: true,
     dragAxis: 'plane',
     flags: DEFAULT_PRESENTATION.flags,
@@ -887,10 +881,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: null,
       };
 
-    // Видимость ответа готовится заранее и решением не переопределяется: учитель мог
-    // выбрать её до показа классу, и «Решить» не имеет права это решение отменить.
     case 'solve':
-      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null };
+      // Каждый новый расчёт начинается безопасно: ответ открывается только отдельной
+      // кнопкой уже в готовом решении и не наследует состояние прошлого показа.
+      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null, hideAnswer: true };
 
     case 'reveal-next':
       // Раскрытый шаг сразу становится подсвеченным: класс смотрит именно на него.
@@ -918,9 +912,6 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'toggle-hide-answer':
       return { ...state, hideAnswer: !state.hideAnswer };
-
-    case 'set-answer-hidden':
-      return state.hideAnswer === action.value ? state : { ...state, hideAnswer: action.value };
 
     case 'set-flag':
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
@@ -953,9 +944,6 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-scale':
       return sameScale(action.scale, state.scale) ? state : { ...state, scale: action.scale };
 
-    case 'set-expected':
-      return action.value === state.expected ? state : { ...state, expected: action.value };
-
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);
       if (!loaded.ok) return { ...state, message: loaded.error };
@@ -976,13 +964,13 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeSlot: firstIncompleteSlot(action.task.kind, slots),
         statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
         scale: PLAIN_SCALE,
-        expected: action.task.expected ?? null,
         provenance: { source: 'library', templateId: action.task.template.id, libraryTaskId: action.task.id },
         libraryTaskId: action.task.id,
         solved: false,
         solutionStale: false,
         revealed: 0,
         activeStepId: null,
+        hideAnswer: true,
         mode: 'select',
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
@@ -1008,8 +996,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         solutionStale: false,
         revealed: 0,
         activeStepId: null,
+        hideAnswer: true,
         statement: { mode: 'plain', text: '', edited: false },
-        expected: null,
         provenance: { source: 'import', templateId: scene.template?.id ?? null, libraryTaskId: null },
         libraryTaskId: null,
         pendingSegmentStart: null,
@@ -1121,7 +1109,6 @@ function snapshot(state: AppState): Snapshot {
     slots: state.slots,
     statement: state.statement,
     scale: state.scale,
-    expected: state.expected,
     figureEdited: state.figureEdited,
   };
 }
@@ -1172,8 +1159,6 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-base',
   'set-projection-lengths',
   'set-projection-heights',
-  'toggle-hide-answer',
-  'set-answer-hidden',
 ]);
 
 /**
@@ -1232,7 +1217,6 @@ export function reducer(state: AppState, action: Action): AppState {
     next.slots !== state.slots ||
     next.statement !== state.statement ||
     next.scale !== state.scale ||
-    next.expected !== state.expected ||
     next.figureEdited !== state.figureEdited;
   const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
   if (!documentChanged) return revised;
@@ -1289,7 +1273,6 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     activeSlot: firstIncompleteSlot(entry.taskKind, entry.slots),
     statement: entry.statement,
     scale: entry.scale,
-    expected: entry.expected,
     figureEdited: entry.figureEdited,
     history,
     lastEdit: null,
@@ -1329,10 +1312,8 @@ export function toDocumentState(state: AppState): DocumentState {
     slots: state.slots,
     statement: state.statement,
     scale: state.scale,
-    expected: state.expected,
     provenance: state.provenance,
     figureEdited: state.figureEdited,
-    // Имя поля в состоянии историческое: `hideAnswer` — это и есть `answerHidden` документа.
     presentation: {
       centerView: state.centerView,
       withFigure: state.withFigure,
@@ -1341,7 +1322,6 @@ export function toDocumentState(state: AppState): DocumentState {
       netLengths: state.netLengths,
       projectionLengths: state.projectionLengths,
       projectionHeights: state.projectionHeights,
-      answerHidden: state.hideAnswer,
     },
   });
 }
@@ -1366,21 +1346,21 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     activeSlot: firstIncompleteSlot(kind, slots),
     statement: document.statement,
     scale: document.scale,
-    expected: document.expected,
     provenance: document.provenance,
     libraryTaskId: document.provenance.libraryTaskId,
     solved: false,
     solutionStale: false,
     revealed: 0,
     activeStepId: null,
+    hideAnswer: true,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     refitToken: state.refitToken + 1,
     figureEdited: document.figureEdited,
     selectedSegmentId: null,
     message: null,
-    // Подготовленный показ: какой чертёж открыт, что на нём включено и скрыт ли ответ.
-    // Раскрытие решения сюда не входит — это состояние идущего урока, а не его подготовки.
+    // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
+    // раскрытие сюда не входят — это состояние идущего урока.
     ...presentationOf(document),
   };
 }
@@ -1395,7 +1375,6 @@ function presentationOf(document: DocumentState): Pick<
   | 'netLengths'
   | 'projectionLengths'
   | 'projectionHeights'
-  | 'hideAnswer'
 > {
   const presentation = document.presentation ?? DEFAULT_PRESENTATION;
   return {
@@ -1406,6 +1385,5 @@ function presentationOf(document: DocumentState): Pick<
     netLengths: presentation.netLengths,
     projectionLengths: presentation.projectionLengths,
     projectionHeights: presentation.projectionHeights,
-    hideAnswer: presentation.answerHidden,
   };
 }

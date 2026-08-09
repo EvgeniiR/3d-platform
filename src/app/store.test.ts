@@ -1089,7 +1089,6 @@ describe('подготовка показа', () => {
       { type: 'set-flag', key: 'coords', value: true },
       { type: 'set-net-lengths', value: false },
       { type: 'set-projection-heights', value: false },
-      { type: 'set-answer-hidden', value: true },
     );
 
     const document = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(prepared))));
@@ -1143,18 +1142,38 @@ describe('подготовка показа', () => {
     expect(prepared.history).toBe(start.history);
   });
 
-  it('«Решить» не переопределяет приготовленную видимость ответа', () => {
+  it('каждый новый расчёт снова скрывает ранее открытый ответ', () => {
     const initial = createInitialState();
     const [a, b, c] = initial.scene.points;
-    const open = run(
+    const solved = run(
       initial,
-      { type: 'set-answer-hidden', value: false },
       { type: 'pick-point', id: a.id },
       { type: 'pick-point', id: b.id },
       { type: 'pick-point', id: c.id },
       { type: 'solve' },
     );
-    expect(open.solved).toBe(true);
+    const open = reducer(solved, { type: 'toggle-hide-answer' });
     expect(open.hideAnswer).toBe(false);
+    const recalculated = reducer(open, { type: 'solve' });
+    expect(recalculated.solved).toBe(true);
+    expect(recalculated.hideAnswer).toBe(true);
+    // Раскрытие относится к текущему показу и не меняет сохраняемый документ.
+    expect(recalculated.revision).toBe(open.revision);
+  });
+
+  it('oracle задачи из задачника не попадает в AppState и документ', () => {
+    const task = LIBRARY.find((entry) => entry.expected !== undefined)!;
+    const loaded = reducer(createInitialState(), { type: 'load-library-task', task });
+    expect(loaded).not.toHaveProperty('expected');
+    expect(toDocumentState(loaded)).not.toHaveProperty('expected');
+    expect(toDocumentState(loaded).presentation).not.toHaveProperty('answerHidden');
+  });
+
+  it('открытие документа сбрасывает временное раскрытие ответа', () => {
+    const initial = createInitialState();
+    const open = reducer(initial, { type: 'toggle-hide-answer' });
+    expect(open.hideAnswer).toBe(false);
+    const restored = applyDocumentState(open, toDocumentState(initial));
+    expect(restored.hideAnswer).toBe(true);
   });
 });

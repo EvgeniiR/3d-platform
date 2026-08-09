@@ -7,7 +7,7 @@ import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolveOutcome, TaskKind } from '../solve/types';
 import { TASK_GROUPS, TASK_SPECS, getTaskSpec } from '../solve/types';
 import { statementParts } from '../tasks/statement';
-import { Button, Callout, Chip, Formula, Section, Switch } from './atoms';
+import { Button, Callout, Chip, Formula, Section } from './atoms';
 import { ConfirmModal } from './Modals';
 import { StatementEditor, StatementView } from './StatementEditor';
 
@@ -189,37 +189,10 @@ export function TaskPanel({
               </div>
             </div>
 
-            {/* Ответ автора — справка для того, кто готовит задачу: он приходит из
-                задачника и из сгенерированных сцен и позволяет сверить заготовку.
-                В вычислении не участвует: контрактом решателя остаются тип и данные. */}
-            <details className="method-details" open={state.expected !== null}>
-              <summary>Ответ автора</summary>
-              <input
-                className="text-input"
-                value={state.expected ?? ''}
-                placeholder="например 8\sqrt{3}"
-                aria-label="Ответ автора в LaTeX"
-                onChange={(event) => dispatch({ type: 'set-expected', value: event.target.value || null })}
-              />
-              {state.expected ? <div className="task-formula"><Formula tex={state.expected} block /></div> : null}
-              <p className="hint">
-                Записывается вместе с задачей и служит для проверки заготовки. Решение считается
-                независимо и этим полем не подменяется.
-              </p>
-            </details>
-
             <div className="solve-row">
               <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null}>
                 Решить
               </Button>
-              {/* Видимость ответа готовится до показа классу, а не подбирается на ходу
-                  рядом с уже открытым ответом. «Решить» её не переопределяет. */}
-              <Switch
-                checked={state.hideAnswer}
-                onChange={(value) => dispatch({ type: 'set-answer-hidden', value })}
-                label="скрыть ответ"
-                title="Ответ останется скрытым, пока вы не откроете его сами"
-              />
               {!ready ? <span className="hint hint--tight">Заполните все данные задачи.</span> : null}
               {ready && solveBlocked ? <span className="hint hint--tight">{solveBlocked}</span> : null}
             </div>
@@ -255,9 +228,9 @@ function SolutionView({
       <div className="answer" aria-live="polite">
         <span className="answer__label">Ответ</span>
         {state.hideAnswer ? <span className="answer__hidden">скрыт</span> : <span className="answer__value"><Formula tex={solution.answerTex} /></span>}
-        {/* Раскрытие ответа перед классом — явное действие обычного размера,
-            а не подчёркнутая ссылка рядом с самим ответом. */}
-        <Button onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+        {/* Раскрытие ответа перед классом — явное основное действие крупной кнопкой,
+            а не переключатель до расчёта или ссылка рядом с самим ответом. */}
+        <Button variant="primary" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
           {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
         </Button>
       </div>

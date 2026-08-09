@@ -13,7 +13,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('глобальное предупреждение остаётся поверх открытого окна', async ({ page }) => {
-  await page.goto('/#s=broken');
+  // Проверяем настоящее quota-warning из repository-контракта. URL с повреждённой
+  // ссылкой теперь закономерно открывает отдельный fail-closed link flow, а не этот banner.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.storage, 'estimate', {
+      configurable: true,
+      value: async () => ({ usage: 81, quota: 100 }),
+    });
+  });
+  await page.reload();
   await waitForScene(page);
 
   const warning = page.locator('.storage-warning');
@@ -139,8 +147,11 @@ test('оформление переживает ссылку на задачу',
   expect(url).toContain('#s=');
 
   await page.goto(url);
-  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
-  if (await confirmShare.isVisible()) await confirmShare.click();
+  const linkDialog = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });
+  await expect(linkDialog).toBeVisible();
+  await linkDialog.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(linkDialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
   await waitForScene(page);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const line = page.locator('.net-drawn').first();

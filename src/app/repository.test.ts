@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { copyDocument, type DocumentState } from './document';
 import {
   cleanSceneTitle,
+  copyEnvelopeToAccount,
   MemorySceneRepository,
   RevisionConflictError,
   SceneTitleConflictError,
@@ -108,6 +109,149 @@ describe('SceneRepository lifecycle', () => {
       documentId: first.documentId,
       revision: first.revision + 1,
     })).rejects.toBeInstanceOf(SceneTitleConflictError);
+  });
+});
+
+describe('device/account namespaces', () => {
+  it('возвращает durable state конкретной draft/scene revision и ошибку её операции', async () => {
+    const repository = new MemorySceneRepository({}, 'account:first');
+    const document = named('Текущая');
+    const scene = await repository.saveScene(document, null);
+    await repository.saveDraft(document);
+
+    expect(await repository.documentDurability('scene', scene.documentId, scene.revision)).toMatchObject({ location: 'queued', kind: 'scene' });
+    expect(await repository.documentDurability('draft', document.documentId, document.revision)).toMatchObject({ location: 'queued', kind: 'draft' });
+    expect(await repository.documentDurability('draft', document.documentId, document.revision + 1)).toBeNull();
+
+    const put = (await repository.pendingOperations()).find((operation) => operation.operation === 'put')!;
+    await repository.markOperationFailed(put.id, 'сеть недоступна');
+    expect(await repository.documentDurability('scene', scene.documentId, scene.revision)).toMatchObject({
+      location: 'failed', error: 'сеть недоступна',
+    });
+    await repository.completeOperation(put.id);
+    await repository.markSynced(scene.documentId, scene.revision);
+    expect(await repository.documentDurability('scene', scene.documentId, scene.revision)).toMatchObject({ location: 'synced' });
+  });
+
+  it('явно копирует device-записи в account с новыми id и именами, не удаляя оригиналы', async () => {
+    const device = new MemorySceneRepository();
+    const account = device.inScope('account:first');
+    const original = await device.saveScene(named('Урок'), null);
+    await account.saveScene(named('Урок'), null);
+
+    const first = await copyEnvelopeToAccount(original, account, 'Без названия');
+    const second = await copyEnvelopeToAccount(original, account, 'Без названия');
+
+    expect(first.documentId).not.toBe(original.documentId);
+    expect(second.documentId).not.toBe(first.documentId);
+    expect([first.title, second.title]).toEqual(['Урок (2)', 'Урок (3)']);
+    expect(await device.getScene(original.documentId)).toEqual(original);
+    expect((await account.listScenes()).items).toHaveLength(3);
+  });
+
+  it('изолирует draft, recovery, scenes, outbox и sync metadata для device и двух uid', async () => {
+    const device = new MemorySceneRepository();
+    const first = device.inScope('account:first');
+    const second = device.inScope('account:second');
+
+    const deviceDocument = named('На устройстве');
+    const firstDocument = copyDocument({ ...deviceDocument, scene: { ...deviceDocument.scene, title: 'Первый' } });
+    // Один documentId допустим в двух uid: scope — часть локальной идентичности.
+    const secondDocument = { ...firstDocument, scene: { ...firstDocument.scene, title: 'Второй' } };
+
+    await device.saveDraft(deviceDocument);
+    await device.replaceDraft(copyDocument({ ...deviceDocument, scene: { ...deviceDocument.scene, title: 'Новый device draft' } }));
+    await device.saveScene(deviceDocument, null);
+    await first.saveDraft(firstDocument);
+    await first.replaceDraft(copyDocument({ ...firstDocument, scene: { ...firstDocument.scene, title: 'Новый первый draft' } }));
+    await first.saveScene(firstDocument, null);
+    await second.saveDraft(secondDocument);
+    await second.saveScene(secondDocument, null);
+    await first.markSynced(firstDocument.documentId, 11);
+    await second.markSynced(secondDocument.documentId, 22);
+    await first.markDraftSynced(33);
+    await second.markDraftSynced(44);
+
+    expect((await device.getDraft())?.title).toBe('Новый device draft');
+    expect((await first.getDraft())?.title).toBe('Новый первый draft');
+    expect((await second.getDraft())?.title).toBe('Второй');
+    expect((await device.listRecovery()).map((item) => item.title)).toEqual(['На устройстве']);
+    expect((await first.listRecovery()).map((item) => item.title)).toEqual(['Первый']);
+    expect(await second.listRecovery()).toEqual([]);
+    expect((await device.listScenes()).items.map((item) => item.title)).toEqual(['На устройстве']);
+    expect((await first.listScenes()).items.map((item) => item.title)).toEqual(['Первый']);
+    expect((await second.listScenes()).items.map((item) => item.title)).toEqual(['Второй']);
+    expect(await device.pendingOperations()).toEqual([]);
+    expect((await first.pendingOperations()).map((item) => item.operation)).toEqual(['put-draft', 'put']);
+    expect((await second.pendingOperations()).map((item) => item.operation)).toEqual(['put-draft', 'put']);
+    expect((await first.pendingOperations()).filter((item) => item.operation !== 'delete').map((item) => item.envelope.title))
+      .not.toContain('Второй');
+    expect((await second.pendingOperations()).filter((item) => item.operation !== 'delete').map((item) => item.envelope.title))
+      .not.toContain('Первый');
+    expect(await first.syncedRevision(firstDocument.documentId)).toBe(11);
+    expect(await second.syncedRevision(secondDocument.documentId)).toBe(22);
+    expect(await first.draftSyncedRevision()).toBe(33);
+    expect(await second.draftSyncedRevision()).toBe(44);
+  });
+
+  it('переключение scope не очищает прежний account cache и не переносит device outbox', async () => {
+    const device = new MemorySceneRepository();
+    const first = device.inScope('account:first');
+    const second = device.inScope('account:second');
+    await device.saveDraft(named('Анонимный черновик'));
+    await first.saveScene(named('Работа первого'), null);
+    const firstPending = await first.pendingOperations();
+
+    expect((await second.listScenes()).items).toEqual([]);
+    expect(await second.getDraft()).toBeNull();
+    expect(await second.pendingOperations()).toEqual([]);
+    expect((await first.listScenes()).items.map((item) => item.title)).toEqual(['Работа первого']);
+    expect(await first.pendingOperations()).toEqual(firstPending);
+    expect((await device.getDraft())?.title).toBe('Анонимный черновик');
+    expect(await device.pendingOperations()).toEqual([]);
+  });
+
+  it('несколько автосохранений оставляют одну последнюю put-draft', async () => {
+    const repository = new MemorySceneRepository({}, 'account:first');
+    const first = named('Первый снимок');
+    const second = { ...first, revision: first.revision + 1, scene: { ...first.scene, title: 'Второй снимок' } };
+    const third = { ...second, revision: second.revision + 1, scene: { ...second.scene, title: 'Последний снимок' } };
+
+    await repository.saveDraft(first);
+    const alreadyReadBySync = await repository.pendingOperations();
+    await repository.saveDraft(second);
+    await repository.saveDraft(third);
+
+    const pending = await repository.pendingOperations();
+    expect(alreadyReadBySync).toHaveLength(1);
+    expect(alreadyReadBySync[0].operation).toBe('put-draft');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ operation: 'put-draft', envelope: { title: 'Последний снимок' } });
+  });
+
+  it('coalescing draft не удаляет put/delete именованных сцен', async () => {
+    const repository = new MemorySceneRepository({}, 'account:first');
+    const scene = named('Именованная');
+    await repository.saveScene(scene, null);
+    await repository.deleteScene(scene.documentId);
+    await repository.saveDraft(named('Draft 1'));
+    await repository.saveDraft(named('Draft 2'));
+
+    expect((await repository.pendingOperations()).map((item) => item.operation)).toEqual(['put', 'delete', 'put-draft']);
+  });
+
+  it('coalescing одного uid не затрагивает put-draft другого uid', async () => {
+    const first = new MemorySceneRepository({}, 'account:first');
+    const second = first.inScope('account:second');
+    await first.saveDraft(named('Первый uid, старая'));
+    await second.saveDraft(named('Второй uid'));
+    const secondPending = await second.pendingOperations();
+
+    await first.saveDraft(named('Первый uid, новая'));
+
+    expect((await first.pendingOperations()).map((item) => item.operation)).toEqual(['put-draft']);
+    expect((await first.pendingOperations())[0]).toMatchObject({ envelope: { title: 'Первый uid, новая' } });
+    expect(await second.pendingOperations()).toEqual(secondPending);
   });
 });
 

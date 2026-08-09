@@ -1,6 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInitialState, toDocumentState } from './store';
-import { hasShareLink, readShare, shareRecord, shareUrlById, shareUrlEmbedded } from './share';
+import { createInitialState, reducer, toDocumentState } from './store';
+import {
+  assessEmbeddedLink,
+  canPublishOnline,
+  chooseShareKind,
+  consumeShareHash,
+  defaultShareKind,
+  hasShareLink,
+  initialIncomingShareState,
+  isMeaningfulDocument,
+  isShareId,
+  readShare,
+  shareRecord,
+  shareUrlById,
+  shareUrlEmbedded,
+  sortPublishedShares,
+  stateFromShareApplyFailure,
+  stateFromShareFetch,
+} from './share';
 
 function atLocation(): void {
   vi.stubGlobal('location', { origin: 'https://school.example', pathname: '/geometry/' });
@@ -35,17 +52,81 @@ describe('ссылка на сцену', () => {
 
   it('идентификатор снимка случаен и не равен адресу рабочего документа', () => {
     const document = toDocumentState(createInitialState());
-    const first = shareRecord(document, 'Куб');
-    const second = shareRecord(document, 'Куб');
-    expect(first.shareId).not.toBe(second.shareId);
-    expect(first.shareId).not.toBe(document.documentId);
+    const ids = new Set(Array.from({ length: 20 }, () => shareRecord(document, 'Куб').shareId));
+    expect(ids.size).toBe(20);
+    expect(ids.has(document.documentId)).toBe(false);
+    expect([...ids].every(isShareId)).toBe(true);
+  });
+
+  it('список публикаций сортируется по дате без изменения backend-массива', () => {
+    const source = [
+      { shareId: 'old', title: 'Старая', createdAt: '2026-01-01T00:00:00.000Z' },
+      { shareId: 'new', title: 'Новая', createdAt: '2026-02-01T00:00:00.000Z' },
+    ];
+    expect(sortPublishedShares(source).map((item) => item.shareId)).toEqual(['new', 'old']);
+    expect(source.map((item) => item.shareId)).toEqual(['old', 'new']);
   });
 
   it('повреждённая ссылка отличается от её отсутствия', () => {
     expect(readShare('#s=bm90LWpzb24')).toEqual({ kind: 'broken', errors: expect.anything() });
+    expect(readShare('#i=abc')).toEqual({ kind: 'broken', errors: [expect.objectContaining({ path: 'shareId' })] });
+    expect(readShare('#i=AbCdEfGhIjKlMnOp!')).toEqual({ kind: 'broken', errors: [expect.objectContaining({ path: 'shareId' })] });
     expect(readShare('#nothing')).toBeNull();
     expect(hasShareLink('#s=abc')).toBe(true);
     expect(hasShareLink('#i=abc')).toBe(true);
     expect(hasShareLink('#help')).toBe(false);
+  });
+
+  it('meaningful определяется по самому документу, а не по autosave envelope', () => {
+    const clean = toDocumentState(createInitialState());
+    expect(isMeaningfulDocument(clean)).toBe(false);
+    expect(isMeaningfulDocument(toDocumentState(reducer(createInitialState(), { type: 'set-center-view', view: 'projection' })))).toBe(true);
+    expect(isMeaningfulDocument({ ...clean, provenance: { ...clean.provenance, source: 'share' } })).toBe(true);
+  });
+
+  it('state machine различает embedded, повреждение и outcomes облачного fetch', () => {
+    const document = toDocumentState(createInitialState());
+    expect(initialIncomingShareState({ kind: 'id', shareId: 'one' })).toEqual({ kind: 'loading', shareId: 'one' });
+    expect(initialIncomingShareState({ kind: 'embedded', document })).toMatchObject({ kind: 'ready', document });
+    expect(initialIncomingShareState({ kind: 'broken', errors: [] })).toEqual({ kind: 'invalid', errors: [] });
+    expect(stateFromShareFetch('one', { kind: 'not-found' })).toEqual({ kind: 'not-found', shareId: 'one' });
+    expect(stateFromShareFetch('one', { kind: 'invalid' })).toEqual({ kind: 'invalid', shareId: 'one' });
+    expect(stateFromShareFetch('one', { kind: 'ready', record: shareRecord(document, 'Из облака', 'one') }))
+      .toMatchObject({ kind: 'ready', title: 'Из облака', document });
+    expect(stateFromShareApplyFailure(document, 'Из ссылки')).toEqual({
+      kind: 'apply-error',
+      document,
+      title: 'Из ссылки',
+    });
+  });
+
+  it('потребление share hash сохраняет pathname и search', () => {
+    const replaceState = vi.fn();
+    consumeShareHash(
+      { pathname: '/geometry/', search: '?class=11' } as Location,
+      { replaceState } as unknown as History,
+    );
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/geometry/?class=11');
+  });
+
+  it('онлайн выбирается по умолчанию только при доступном publisher и сети', () => {
+    expect(canPublishOnline(true, true)).toBe(true);
+    expect(defaultShareKind(canPublishOnline(true, true))).toBe('id');
+
+    expect(canPublishOnline(false, true)).toBe(false);
+    expect(canPublishOnline(true, false)).toBe(false);
+    expect(defaultShareKind(canPublishOnline(false, true))).toBe('embedded');
+    expect(defaultShareKind(canPublishOnline(true, false))).toBe('embedded');
+  });
+
+  it('явный выбор определяет тип, но недоступный онлайн не выбирается', () => {
+    expect(chooseShareKind('embedded', true)).toBe('embedded');
+    expect(chooseShareKind('id', true)).toBe('id');
+    expect(chooseShareKind('id', false)).toBe('embedded');
+  });
+
+  it('встроенный адрес блокируется только после превышения предела', () => {
+    expect(assessEmbeddedLink('12345', 5)).toEqual({ kind: 'ready', length: 5, limit: 5 });
+    expect(assessEmbeddedLink('123456', 5)).toEqual({ kind: 'too-long', length: 6, limit: 5 });
   });
 });

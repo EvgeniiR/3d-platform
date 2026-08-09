@@ -1,16 +1,24 @@
 /**
  * Вход в аккаунт.
  *
- * Аккаунт здесь — не пропуск в приложение, а способ носить сцены между компьютерами:
- * без него всё работает как раньше, локально. Поэтому кнопка неяркая и стоит с краю,
- * а окно прямо говорит, что даёт вход и что происходит без него.
+ * Без входа владелец библиотеки — это устройство. После входа владельцем становится
+ * аккаунт, а локальная IndexedDB служит его офлайн-кэшем и очередью (D-022).
  */
 
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
-import { registerWithEmail, signInWithEmail, signInWithGoogle, signOutUser } from '../auth/authService';
+import {
+  refreshEmailVerification,
+  registerWithEmail,
+  resendVerificationEmail,
+  signInWithEmail,
+  signInWithGoogle,
+  signOutUser,
+} from '../auth/authService';
+import { shareUrlById, type PublishedShare } from '../app/share';
 import { Button } from './atoms';
 import { Modal } from './Modals';
+import type { CloudStatus } from '../app/cloud';
 
 export function AccountButton({
   auth,
@@ -26,7 +34,7 @@ export function AccountButton({
       ? 'Аккаунт…'
       : 'Войти';
   return (
-    <Button variant="ghost" onClick={onOpen} title={auth.status === 'signed-in' ? 'Аккаунт и синхронизация' : 'Войти, чтобы сцены открывались на другом компьютере'}>
+    <Button variant="ghost" onClick={onOpen} title={auth.status === 'signed-in' ? 'Аккаунт и синхронизация' : 'Войти в облачную библиотеку аккаунта'}>
       {label}
     </Button>
   );
@@ -47,18 +55,20 @@ function messageOf(error: unknown): string {
 
 function AccountPanel({
   auth,
-  cloudLabel,
-  cloudDetail,
-  pending,
+  cloudStatus,
+  online,
   onSync,
   onClose,
+  listPublishedShares,
+  deletePublishedShare,
 }: {
   auth: AuthState;
-  cloudLabel: string | null;
-  cloudDetail: string;
-  pending: number;
+  cloudStatus: CloudStatus;
+  online: boolean;
   onSync: () => void;
   onClose: () => void;
+  listPublishedShares: (() => Promise<PublishedShare[]>) | null;
+  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
 }): ReactNode {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -78,15 +88,55 @@ function AccountPanel({
   };
 
   if (auth.status === 'signed-in') {
+    if (auth.user?.emailVerified === false) {
+      return (
+        <div className="account">
+          <p className="modal__lead">
+            Вы вошли как <b>{auth.user.email ?? 'пользователь'}</b>, но адрес почты ещё не подтверждён.
+            Проверьте письмо от Firebase и подтвердите адрес. До этого работа сохраняется в локальном кэше
+            аккаунта, но чтение и отправка изменений в облако не запускаются.
+          </p>
+          <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
+          <div className="confirm__actions">
+            <Button disabled={busy} onClick={() => void run(resendVerificationEmail)}>
+              Отправить письмо ещё раз
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={() => void run(refreshEmailVerification)}>
+              Я подтвердил — проверить
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void run(signOutUser).then(onClose)}>
+              Выйти
+            </Button>
+          </div>
+          <p className="hint">
+            Вход через Google обычно уже содержит подтверждённый адрес. Для регистрации по почте подтверждение обязательно.
+          </p>
+        </div>
+      );
+    }
+    const cloudLabel = cloudStatus.state === 'syncing'
+      ? 'Идёт обмен с аккаунтом'
+      : cloudStatus.state === 'error'
+        ? 'Обмен не удался'
+        : cloudStatus.pending > 0
+          ? online ? `Ждут отправки: ${cloudStatus.pending}` : 'Нет сети — отправим позже'
+          : 'Все очереди отправлены';
+    const cloudDetail = cloudStatus.state === 'error'
+      ? cloudStatus.error ?? 'Облако недоступно'
+      : cloudStatus.lastSyncedAt
+        ? `Последний обмен: ${new Date(cloudStatus.lastSyncedAt).toLocaleTimeString('ru-RU')}`
+        : 'Обмен запускается при сохранении, входе и возврате сети.';
     return (
       <div className="account">
         <p className="modal__lead">
-          Вы вошли как <b>{auth.user?.email ?? auth.user?.displayName ?? 'пользователь'}</b>. Именованные сцены
-          хранятся и здесь, и в аккаунте: работать можно без сети, а изменения уезжают, как только она появится.
+          Вы вошли как <b>{auth.user?.email ?? auth.user?.displayName ?? 'пользователь'}</b>. Эта библиотека
+          принадлежит аккаунту; на устройстве хранится устойчивый офлайн-кэш. Работать можно без сети,
+          а изменения уезжают в аккаунт, как только она появится.
         </p>
-        <p className={`account__status${pending > 0 ? ' account__status--pending' : ''}`} aria-live="polite">
-          {cloudLabel ?? 'Синхронизация выключена'} — {cloudDetail}
+        <p className={`account__status${cloudStatus.pending > 0 ? ' account__status--pending' : ''}`} aria-live="polite">
+          {cloudLabel} — {cloudDetail}
         </p>
+        <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
         <div className="confirm__actions">
           <Button onClick={onSync} disabled={busy}>Синхронизировать сейчас</Button>
           <Button variant="ghost" disabled={busy} onClick={() => void run(signOutUser).then(onClose)}>
@@ -94,8 +144,12 @@ function AccountPanel({
           </Button>
         </div>
         <p className="hint">
-          Выход не удаляет сцены из этого браузера: локальная работа остаётся на месте.
+          Выход не удаляет кэш аккаунта с устройства: он снова станет виден только после входа в этот аккаунт.
         </p>
+        <PublishedSharesPanel
+          listPublishedShares={listPublishedShares}
+          deletePublishedShare={deletePublishedShare}
+        />
       </div>
     );
   }
@@ -103,8 +157,9 @@ function AccountPanel({
   return (
     <div className="account">
       <p className="modal__lead">
-        Вход нужен только для того, чтобы сцены открывались на другом компьютере. Без него площадка
-        работает полностью: сцены сохраняются в этом браузере, ссылки и файлы работают как обычно.
+        Без входа библиотека принадлежит этому устройству, и площадка работает полностью локально.
+        После входа основной библиотекой станет аккаунт, а это устройство будет хранить её офлайн-кэш;
+        задачи откроются и на других компьютерах. Локальные задачи переносятся в аккаунт только явно.
       </p>
       <label className="save-scene__field">
         <span>Почта</span>
@@ -145,16 +200,139 @@ function AccountPanel({
   );
 }
 
+function publishedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Дата публикации неизвестна';
+  return new Intl.DateTimeFormat('ru-RU', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
+function PublishedSharesPanel({
+  listPublishedShares,
+  deletePublishedShare,
+}: {
+  listPublishedShares: (() => Promise<PublishedShare[]>) | null;
+  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
+}): ReactNode {
+  const [shares, setShares] = useState<PublishedShare[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    setShares(null);
+    setLoadError(null);
+    try {
+      if (!listPublishedShares) throw new Error('Список публикаций в этой сборке недоступен');
+      setShares(await listPublishedShares());
+    } catch (failure) {
+      setShares([]);
+      setLoadError(failure instanceof Error ? failure.message : 'Не удалось загрузить публикации');
+    }
+  }, [listPublishedShares]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const copy = async (share: PublishedShare): Promise<void> => {
+    setActionError(null);
+    setCopied(null);
+    try {
+      if (!navigator.clipboard) throw new Error('Буфер обмена недоступен');
+      await navigator.clipboard.writeText(shareUrlById(share.shareId));
+      setCopied(share.shareId);
+    } catch (failure) {
+      setActionError(failure instanceof Error ? failure.message : 'Не удалось скопировать ссылку');
+    }
+  };
+
+  const revoke = async (shareId: string): Promise<void> => {
+    setDeleting(shareId);
+    setActionError(null);
+    try {
+      if (!deletePublishedShare) throw new Error('Отключение ссылок в этой сборке недоступно');
+      await deletePublishedShare(shareId);
+      setShares((current) => current?.filter((share) => share.shareId !== shareId) ?? []);
+      setConfirming(null);
+      setCopied((current) => current === shareId ? null : current);
+    } catch (failure) {
+      setActionError(failure instanceof Error ? failure.message : 'Не удалось отключить ссылку');
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  return (
+    <section className="published-shares" aria-labelledby="published-shares-heading">
+      <h3 id="published-shares-heading">Опубликованные ссылки</h3>
+      <p className="hint">
+        Каждая онлайн-ссылка — отдельный неизменяемый снимок. Отключение удалит снимок, и адрес перестанет открываться.
+      </p>
+      {shares === null ? <p role="status" aria-live="polite">Загружаем публикации…</p> : null}
+      {loadError ? (
+        <div className="published-shares__error" role="alert">
+          <p>{loadError}</p>
+          <Button onClick={() => void load()}>Повторить</Button>
+        </div>
+      ) : null}
+      {actionError ? <p className="field-error" role="alert">{actionError}</p> : null}
+      {shares?.length === 0 && !loadError ? <p className="hint">Опубликованных онлайн-ссылок пока нет.</p> : null}
+      {shares && shares.length > 0 ? (
+        <ul className="published-shares__list">
+          {shares.map((share) => (
+            <li key={share.shareId} className="published-share">
+              <div className="published-share__body">
+                <strong>{share.title || 'Без названия'}</strong>
+                <span>{publishedAt(share.createdAt)}</span>
+              </div>
+              {confirming === share.shareId ? (
+                <div className="published-share__confirm">
+                  <span>Отключить эту ссылку без возможности восстановления?</span>
+                  <div className="published-share__actions">
+                    <Button
+                      variant="danger"
+                      disabled={deleting === share.shareId}
+                      onClick={() => void revoke(share.shareId)}
+                    >
+                      {deleting === share.shareId ? 'Отключаем…' : 'Подтвердить отключение'}
+                    </Button>
+                    <Button variant="ghost" disabled={deleting === share.shareId} onClick={() => setConfirming(null)}>
+                      Отмена
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="published-share__actions">
+                  <Button onClick={() => void copy(share)}>
+                    {copied === share.shareId ? 'Ссылка скопирована' : 'Копировать ссылку'}
+                  </Button>
+                  <Button variant="danger" onClick={() => setConfirming(share.shareId)}>Отключить ссылку</Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 export function AccountModal(props: {
   auth: AuthState;
-  cloudLabel: string | null;
-  cloudDetail: string;
-  pending: number;
+  cloudStatus: CloudStatus;
+  online: boolean;
   onSync: () => void;
   onClose: () => void;
+  listPublishedShares: (() => Promise<PublishedShare[]>) | null;
+  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
 }): ReactNode {
   return (
-    <Modal title={props.auth.status === 'signed-in' ? 'Аккаунт' : 'Вход в аккаунт'} onClose={props.onClose}>
+    <Modal title={props.auth.status === 'signed-in' ? 'Аккаунт' : 'Вход в аккаунт'} onClose={props.onClose} wide={props.auth.status === 'signed-in'}>
       <AccountPanel {...props} />
     </Modal>
   );

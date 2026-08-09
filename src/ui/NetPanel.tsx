@@ -37,6 +37,7 @@ import {
 } from '../input/gesture';
 import { Button, Switch } from './atoms';
 import { baseSegmentId, FlatSegment, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
+import { useNativePointerStream } from './nativePointer';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
@@ -178,7 +179,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return { ids: face.ids, space: flatToSpace(face, spot) };
   };
 
-  const referenceAt = (event: React.PointerEvent<SVGSVGElement>): StatementReference | null => {
+  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): StatementReference | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
@@ -217,7 +218,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   const placing = props.mode === 'points' || props.mode === 'draw';
 
-  const handleMove = (event: React.PointerEvent<SVGSVGElement>): void => {
+  const handleMove = (event: PointerEvent): void => {
     const held = drag.current;
     if (held) {
       const move = advanceGesture(held, event, 'click');
@@ -252,7 +253,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     setPreview(flat ? { at: flat, label: shown.label } : null);
   };
 
-  const handleUp = (event: React.PointerEvent<SVGSVGElement>): void => {
+  const handleUp = (event: PointerEvent): void => {
     const held = drag.current;
     drag.current = null;
     if (!held || !isTap(held, event)) return;
@@ -282,6 +283,26 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     });
   };
 
+  const box = view ?? fitted;
+  useNativePointerStream(svgRef, unfolding.faces.length > 0, {
+    down: (event) => {
+      if (!box || !svgRef.current) return;
+      capturePointer(svgRef.current, event);
+      drag.current = beginGesture(event, box);
+    },
+    move: handleMove,
+    up: handleUp,
+    cancel: () => {
+      drag.current = null;
+      setPreview(null);
+    },
+    lostCapture: () => {
+      drag.current = null;
+      setPreview(null);
+    },
+    leave: () => setPreview(null),
+  });
+
   if (unfolding.faces.length === 0) {
     return (
       <div className="net-panel">
@@ -292,7 +313,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     );
   }
 
-  const box = view ?? fitted;
   const font = unit * 0.16;
   /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
   const halo = font * 0.22;
@@ -313,24 +333,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         aria-roledescription="интерактивный чертёж"
         aria-label="Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
         data-testid="net"
-        onPointerDown={(event) => {
-          if (!box || !svgRef.current) return;
-          // Захват берём на самом SVG: на дочернем polygon он терялся, как только палец
-          // сходил с грани, и панорама обрывалась на середине.
-          capturePointer(svgRef.current, event);
-          drag.current = beginGesture(event, box);
-        }}
-        onPointerMove={handleMove}
-        onPointerUp={handleUp}
-        onPointerCancel={() => {
-          drag.current = null;
-          setPreview(null);
-        }}
-        onLostPointerCapture={() => {
-          drag.current = null;
-          setPreview(null);
-        }}
-        onPointerLeave={() => setPreview(null)}
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
       >
         <g>

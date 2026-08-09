@@ -12,6 +12,10 @@ const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((pat
  */
 export default defineConfig({
   testDir: 'e2e',
+  // Cloud UI проверяется отдельной сборкой `playwright.cloud.config.ts`.
+  // В обычной offline-сборке Firebase намеренно отсутствует, поэтому этот spec
+  // не должен случайно превращать полный штатный regression в ложное падение.
+  testIgnore: 'cloud.spec.ts',
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -48,6 +52,9 @@ export default defineConfig({
        */
       name: 'board',
       testMatch: /(board|targets|layout|net|projection|drag)\.spec\.ts$/,
+      // У доски нет hover; мышиные preview/drag проверки остаются в desktop,
+      // а здесь проверяются coarse-pointer и touch сценарии.
+      grepInvert: /@mouse/,
       use: {
         ...devices['Desktop Chrome'],
         // Окно то же, что и у десктопного проекта: разница между ними — только
@@ -71,7 +78,9 @@ export default defineConfig({
      */
     command: 'VITE_FIREBASE_API_KEY= npm run build && npm run preview -- --host 127.0.0.1',
     url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
+    // Нельзя переиспользовать preview, собранный с `.env.local`: тогда offline-suite
+    // незаметно начинает проверять другой продуктовый режим.
+    reuseExistingServer: false,
     timeout: 180_000,
   },
 });

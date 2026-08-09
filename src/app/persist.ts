@@ -746,7 +746,6 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     netLengths: boolean('netLengths', DEFAULT_PRESENTATION.netLengths),
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
-    answerHidden: boolean('answerHidden', DEFAULT_PRESENTATION.answerHidden),
   };
 }
 
@@ -808,12 +807,6 @@ export function parseDocument(raw: unknown): ParseOutcome {
     } else revision = raw.revision;
   }
 
-  let expected: string | null = null;
-  if (raw.expected !== undefined && raw.expected !== null) {
-    if (!isString(raw.expected)) issues.error('expected', 'ответ автора должен быть строкой');
-    else expected = raw.expected;
-  }
-
   const sources = new Set(['new', 'library', 'import', 'share', 'user', 'recovery']);
   let provenance: DocumentState['provenance'] = {
     source: 'import',
@@ -852,7 +845,6 @@ export function parseDocument(raw: unknown): ParseOutcome {
       slots,
       statement,
       scale,
-      expected,
       provenance,
       figureEdited: raw.figureEdited === true,
       presentation,

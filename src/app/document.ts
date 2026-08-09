@@ -6,7 +6,7 @@ import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 5 as const;
+export const DOCUMENT_VERSION = 6 as const;
 
 /** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
 export type CenterView = 'figure' | 'net' | 'projection';
@@ -67,8 +67,8 @@ export interface DocumentProvenance {
  *
  * Сохраняется вместе с задачей, но задачей не является: отмена сюда не заходит,
  * решение от этого не устаревает. Граница проведена по намерению «продолжить урок»:
- * выбранный чертёж и приготовленный скрытый ответ переживают ссылку и файл, а наведение,
- * открытые окна и текущий жест — нет.
+ * выбранный чертёж переживает ссылку и файл, а раскрытие ответа, наведение, открытые окна
+ * и текущий жест — нет.
  */
 export interface PresentationState {
   centerView: CenterView;
@@ -81,8 +81,6 @@ export interface PresentationState {
   netLengths: boolean;
   projectionLengths: boolean;
   projectionHeights: boolean;
-  /** Скрывать ли ответ. Готовится до «Решить» и переживает сохранение. */
-  answerHidden: boolean;
 }
 
 export const DEFAULT_PRESENTATION: PresentationState = {
@@ -93,7 +91,6 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   netLengths: true,
   projectionLengths: true,
   projectionHeights: true,
-  answerHidden: true,
 };
 
 /**
@@ -115,11 +112,6 @@ export interface DocumentState {
   statement: StatementState;
   /** Величина, в которой записаны все длины сцены. */
   scale: MeasureScale;
-  /**
-   * Ответ автора в LaTeX — для проверки заготовки и сгенерированных задач.
-   * Решателем не используется: это справка, а не вычислительный вход.
-   */
-  expected: string | null;
   provenance: DocumentProvenance;
   figureEdited: boolean;
   presentation: PresentationState;

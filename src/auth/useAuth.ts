@@ -11,7 +11,8 @@
  */
 import { useEffect, useState } from 'react';
 import { auth } from '../firebase/config';
-import { onAuthStateChanged, toAuthUser, type AuthUser } from './authService';
+import { onIdTokenChanged, toAuthUser, type AuthUser } from './authService';
+import { cloudE2eEnabled, subscribeCloudE2eAuth } from '../testing/cloudE2e';
 
 export type AuthStatus = 'unavailable' | 'loading' | 'signed-in' | 'signed-out';
 
@@ -23,12 +24,17 @@ export interface AuthState {
 export function useAuth(): AuthState {
   const [state, setState] = useState<AuthState>(() => ({
     user: null,
-    status: auth ? 'loading' : 'unavailable',
+    status: auth || cloudE2eEnabled ? 'loading' : 'unavailable',
   }));
 
   useEffect(() => {
+    if (cloudE2eEnabled) {
+      return subscribeCloudE2eAuth((user) => {
+        setState(user ? { user, status: 'signed-in' } : { user: null, status: 'signed-out' });
+      });
+    }
     if (!auth) return; // офлайн-режим: подписываться не на что
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onIdTokenChanged(auth, (user) => {
       setState(
         user
           ? { user: toAuthUser(user), status: 'signed-in' }

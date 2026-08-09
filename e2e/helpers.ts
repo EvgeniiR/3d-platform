@@ -207,16 +207,92 @@ export async function touchDrag(
   await page.waitForTimeout(200);
 }
 
-/** Касание, оборванное системой: так ведёт себя палец, когда жест перехватывает браузер. */
-export async function touchCancel(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
-  await cdp.send('Input.dispatchTouchEvent', {
-    type: 'touchMove',
-    touchPoints: [{ x: from.x + dx, y: from.y + dy, id: 1 }],
-  });
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-  await page.waitForTimeout(120);
+async function svgPointerPath(
+  target: Locator,
+  points: { x: number; y: number }[],
+  end: 'pointerup' | 'pointercancel' = 'pointerup',
+): Promise<void> {
+  await expect(target).toHaveAttribute('data-native-pointer-stream', 'ready');
+  await target.evaluate((element, input) => {
+    const emit = (type: string, point: { x: number; y: number }, buttons: number) => {
+      element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: point.x,
+        clientY: point.y,
+        pointerId: 41,
+        pointerType: 'touch',
+        isPrimary: true,
+        button: 0,
+        buttons,
+      }));
+    };
+    emit('pointerdown', input.points[0], 1);
+    for (const point of input.points.slice(1)) emit('pointermove', point, 1);
+    emit(input.end, input.points[input.points.length - 1], 0);
+  }, { points, end });
+  await target.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+}
+
+/** SVG pointer handlers without the flaky CDP touch hit-test path. */
+export async function svgTouchDrag(target: Locator, from: { x: number; y: number }, dx: number, dy: number, steps = 8): Promise<void> {
+  await svgPointerPath(target, Array.from({ length: steps + 1 }, (_, step) => ({
+    x: from.x + (dx * step) / steps,
+    y: from.y + (dy * step) / steps,
+  })));
+}
+
+/**
+ * Дрожание от центра SVG-многоугольника. Центр и события вычисляются в одной
+ * browser task: responsive container query не успевает сделать экранную
+ * координату устаревшей между измерением грани и pointerdown.
+ */
+export async function svgTouchJitterAtPolygon(polygon: Locator, dx: number, dy: number): Promise<void> {
+  await expect(polygon).toBeVisible();
+  await polygon.evaluate((element, input) => {
+    const face = element as SVGPolygonElement;
+    const svg = face.ownerSVGElement;
+    const matrix = face.getScreenCTM();
+    if (!svg || svg.dataset.nativePointerStream !== 'ready' || !matrix || face.points.numberOfItems === 0) {
+      throw new Error('SVG polygon is not ready for a pointer gesture');
+    }
+
+    let x = 0;
+    let y = 0;
+    for (let point = 0; point < face.points.numberOfItems; point += 1) {
+      x += face.points.getItem(point).x;
+      y += face.points.getItem(point).y;
+    }
+    const center = new DOMPoint(x / face.points.numberOfItems, y / face.points.numberOfItems)
+      .matrixTransform(matrix);
+    const out = Array.from({ length: 5 }, (_, step) => ({
+      x: center.x + (input.dx * step) / 4,
+      y: center.y + (input.dy * step) / 4,
+    }));
+    const points = [...out, ...out.slice(0, -1).reverse()];
+    const emit = (type: string, point: { x: number; y: number }, buttons: number) => {
+      const hit = document.elementFromPoint(point.x, point.y);
+      if (!hit || !svg.contains(hit)) throw new Error('Pointer path left the tested SVG');
+      hit.dispatchEvent(new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: point.x,
+        clientY: point.y,
+        pointerId: 41,
+        pointerType: 'touch',
+        isPrimary: true,
+        button: 0,
+        buttons,
+      }));
+    };
+    emit('pointerdown', points[0], 1);
+    for (const point of points.slice(1)) emit('pointermove', point, 1);
+    emit('pointerup', points[points.length - 1], 0);
+  }, { dx, dy });
+}
+
+export async function svgTouchCancel(target: Locator, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
+  await svgPointerPath(target, [from, { x: from.x + dx, y: from.y + dy }], 'pointercancel');
 }
 
 /** Кадр плоского чертежа: по нему видно, панорамировали его или нет. */

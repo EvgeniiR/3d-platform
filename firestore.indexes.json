@@ -1,4 +1,20 @@
 {
   "indexes": [],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "scenes",
+      "fieldPath": "payload",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "draft",
+      "fieldPath": "payload",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "shares",
+      "fieldPath": "payload",
+      "indexes": []
+    }
+  ]
 }

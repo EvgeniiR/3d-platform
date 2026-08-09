@@ -10,13 +10,25 @@
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
-  onAuthStateChanged,
+  getIdToken,
+  onIdTokenChanged,
+  reload,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
+import {
+  cloudE2eEnabled,
+  cloudE2eRefreshVerification,
+  cloudE2eRegister,
+  cloudE2eResendVerification,
+  cloudE2eSignIn,
+  cloudE2eSignInWithGoogle,
+  cloudE2eSignOut,
+} from '../testing/cloudE2e';
 
 /** Наш «плоский» пользователь — UI не должен зависеть от формы firebase User. */
 export interface AuthUser {
@@ -24,6 +36,8 @@ export interface AuthUser {
   email: string | null;
   displayName: string | null;
   photoURL: string | null;
+  /** Firestore writes require this Auth token claim. */
+  emailVerified: boolean;
 }
 
 export class AuthUnavailableError extends Error {
@@ -39,6 +53,7 @@ export function toAuthUser(user: User): AuthUser {
     email: user.email,
     displayName: user.displayName,
     photoURL: user.photoURL,
+    emailVerified: user.emailVerified,
   };
 }
 
@@ -48,24 +63,46 @@ function requireAuth() {
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<AuthUser> {
+  if (cloudE2eEnabled) return cloudE2eSignIn(email, password);
   const credential = await signInWithEmailAndPassword(requireAuth(), email, password);
   return toAuthUser(credential.user);
 }
 
 export async function registerWithEmail(email: string, password: string): Promise<AuthUser> {
+  if (cloudE2eEnabled) return cloudE2eRegister(email, password);
   const credential = await createUserWithEmailAndPassword(requireAuth(), email, password);
+  await sendEmailVerification(credential.user);
   return toAuthUser(credential.user);
 }
 
 export async function signInWithGoogle(): Promise<AuthUser> {
+  if (cloudE2eEnabled) return cloudE2eSignInWithGoogle();
   const provider = new GoogleAuthProvider();
   const credential = await signInWithPopup(requireAuth(), provider);
   return toAuthUser(credential.user);
 }
 
 export async function signOutUser(): Promise<void> {
+  if (cloudE2eEnabled) return cloudE2eSignOut();
   await signOut(requireAuth());
 }
 
-/** Реэкспорт для useAuth — чтобы хук тоже не импортировал firebase/auth напрямую. */
-export { onAuthStateChanged };
+export async function resendVerificationEmail(): Promise<void> {
+  if (cloudE2eEnabled) return cloudE2eResendVerification();
+  const user = requireAuth().currentUser;
+  if (!user) throw new Error('Сначала войдите в аккаунт');
+  if (!user.emailVerified) await sendEmailVerification(user);
+}
+
+/** Обновляет и профиль, и ID token с claim email_verified для Firestore Rules. */
+export async function refreshEmailVerification(): Promise<AuthUser> {
+  if (cloudE2eEnabled) return cloudE2eRefreshVerification();
+  const user = requireAuth().currentUser;
+  if (!user) throw new Error('Сначала войдите в аккаунт');
+  await reload(user);
+  await getIdToken(user, true);
+  return toAuthUser(user);
+}
+
+/** Реэкспорт для useAuth — хук реагирует и на принудительное обновление token claims. */
+export { onIdTokenChanged };

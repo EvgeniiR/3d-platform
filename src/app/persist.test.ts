@@ -147,7 +147,7 @@ describe('языконезависимая запись', () => {
   });
 });
 
-describe('величина и ответ автора', () => {
+describe('величина и контракт результата', () => {
   it('читает три вида величины и отвергает чужую единицу', () => {
     expect(parseDocument(authored()).ok && validateDocumentState(authored())?.scale).toEqual({ kind: 'plain' });
     expect(validateDocumentState(authored({ scale: { kind: 'symbol' } }))?.scale).toEqual({ kind: 'symbol', symbol: 'a' });
@@ -155,9 +155,13 @@ describe('величина и ответ автора', () => {
     expect(errorPaths(authored({ scale: { kind: 'unit', unit: 'см' } }))).toEqual(['scale.unit']);
   });
 
-  it('сохраняет ответ автора', () => {
-    expect(validateDocumentState(authored({ expected: '\\varphi = 90^\\circ' }))?.expected).toBe('\\varphi = 90^\\circ');
-    expect(validateDocumentState(authored())?.expected).toBeNull();
+  it('не переносит oracle задачника и видимость ответа в документ', () => {
+    const document = validateDocumentState(authored({ expected: '\\varphi = 90^\\circ' }));
+    expect(document).not.toBeNull();
+    expect(document).not.toHaveProperty('expected');
+    expect(document?.presentation).not.toHaveProperty('answerHidden');
+    expect(JSON.stringify(base())).not.toContain('expected');
+    expect(JSON.stringify(base())).not.toContain('answerHidden');
   });
 });
 
@@ -170,7 +174,6 @@ describe('подготовка показа', () => {
         withFigure: 'да',
         projectionBase: { kind: 'face', ids: ['A', 'A'] },
         flags: { coords: 'нет', grid: false },
-        answerHidden: false,
       },
     });
 
@@ -181,7 +184,6 @@ describe('подготовка показа', () => {
     expect(parsed.document.presentation.projectionBase).toBeNull();
     expect(parsed.document.presentation.flags.coords).toBe(false);
     expect(parsed.document.presentation.flags.grid).toBe(false);
-    expect(parsed.document.presentation.answerHidden).toBe(false);
     // О каждой починке сказано — это не повод потерять задачу, но и не повод молчать.
     expect(parsed.warnings.length).toBeGreaterThanOrEqual(4);
   });

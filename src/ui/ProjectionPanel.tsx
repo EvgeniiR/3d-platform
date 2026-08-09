@@ -33,6 +33,7 @@ import {
 } from '../input/gesture';
 import { Button, Select, Switch } from './atoms';
 import { FlatSegment, screenSegmentDistance, svgScreenPoint, type FlatStyle } from './flat';
+import { useNativePointerStream } from './nativePointer';
 
 /** Подсказка решения, уже переведённая на чертёж. */
 export interface ProjectionOverlay {
@@ -213,7 +214,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     return [user.x, -user.y];
   };
 
-  const referenceAt = (event: React.PointerEvent<SVGSVGElement>): StatementReference | null => {
+  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): StatementReference | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
@@ -247,7 +248,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   const placing = props.mode === 'points' || props.mode === 'draw';
 
-  const handleMove = (event: React.PointerEvent<SVGSVGElement>): void => {
+  const handleMove = (event: PointerEvent): void => {
     const held = drag.current;
     if (held) {
       const move = advanceGesture(held, event, 'click');
@@ -276,7 +277,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     setPreview(shown ? { at: spaceToFlat(projection, shown.at), label: shown.label } : null);
   };
 
-  const handleUp = (event: React.PointerEvent<SVGSVGElement>): void => {
+  const handleUp = (event: PointerEvent): void => {
     const held = drag.current;
     drag.current = null;
     if (!held || !isTap(held, event)) return;
@@ -305,6 +306,26 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       };
     });
   };
+
+  const box = view ?? fitted;
+  useNativePointerStream(svgRef, projection.faces.length > 0, {
+    down: (event) => {
+      if (!box || !svgRef.current) return;
+      capturePointer(svgRef.current, event);
+      drag.current = beginGesture(event, box);
+    },
+    move: handleMove,
+    up: handleUp,
+    cancel: () => {
+      drag.current = null;
+      setPreview(null);
+    },
+    lostCapture: () => {
+      drag.current = null;
+      setPreview(null);
+    },
+    leave: () => setPreview(null),
+  });
 
   /*
    * Всё управление чертежом стоит поверх холста теми же группами, что и у сцены:
@@ -369,7 +390,6 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     );
   }
 
-  const box = view ?? fitted;
   const font = unit * 0.042;
   /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
   const halo = font * 0.22;
@@ -389,24 +409,6 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         aria-roledescription="интерактивный чертёж"
         aria-label="Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
         data-testid="projection"
-        onPointerDown={(event) => {
-          if (!box || !svgRef.current) return;
-          // Захват берём на самом SVG: на дочернем polygon он терялся, как только палец
-          // сходил с грани, и панорама обрывалась на середине.
-          capturePointer(svgRef.current, event);
-          drag.current = beginGesture(event, box);
-        }}
-        onPointerMove={handleMove}
-        onPointerUp={handleUp}
-        onPointerCancel={() => {
-          drag.current = null;
-          setPreview(null);
-        }}
-        onLostPointerCapture={() => {
-          drag.current = null;
-          setPreview(null);
-        }}
-        onPointerLeave={() => setPreview(null)}
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
       >
         {/* Обращённые к нам грани дают тело: без заливки чертёж читался бы как каркас. */}

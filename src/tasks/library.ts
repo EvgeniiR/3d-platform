@@ -33,7 +33,7 @@ export interface LibraryTask {
   kind: TaskKind;
   /** Заполнение слотов задачи именами точек. */
   slots: Record<string, string[]>;
-  /** Ответ — проверяется тестами и служит подсказкой преподавателю. */
+  /** Oracle fixture: используется только тестом соответствия задач решателю. */
   expected?: string;
 }
 

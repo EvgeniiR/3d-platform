@@ -1,27 +1,116 @@
 rules_version = '2';
 
-// Два вида данных с противоположными правилами доступа.
-//
-// users/{uid}/** — рабочие сцены. Доступ строго по совпадению request.auth.uid с {uid};
-// никаких "allow all". Ни один посторонний не читает и не пишет чужое поддерево.
-//
-// shares/{shareId} — неизменяемые снимки, которыми поделились ссылкой. Читать их
-// обязан кто угодно, в том числе без входа: получатель ссылки аккаунта не имеет.
-// Идентификатор случайный и не равен documentId, поэтому публичность снимка не
-// открывает доступ к рабочему документу автора. Писать и удалять снимок может только
-// тот, кто его опубликовал.
+// payload — JSON-строка: Firestore Rules не умеют JSON.parse и не могут проверить
+// её внутренние поля. Поэтому правила строго проверяют внешний envelope, дублированные
+// format/version/id, типы и UTF-8 размер; полную геометрию повторно проверяет клиент.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isOwner(uid) && request.auth.token.email_verified == true;
+    }
+
+    function validDocumentId(value) {
+      return value is string && value.matches('^[A-Za-z0-9_-]{1,128}$');
+    }
+
+    function validShareId(value) {
+      return value is string && value.matches('^[A-Za-z0-9_-]{16}$');
+    }
+
+    function validSource(value) {
+      return value in ['new', 'library', 'import', 'share', 'user', 'recovery'];
+    }
+
+    function validText(value, maxBytes) {
+      return value is string && value.toUtf8().size() <= maxBytes;
+    }
+
+    function validEnvelope(data, documentId) {
+      return data.keys().hasAll([
+          'format', 'version', 'payloadFormat', 'payloadVersion', 'documentId',
+          'revision', 'createdAt', 'updatedAt', 'source', 'title', 'payload', 'syncedAt'
+        ])
+        && data.keys().hasOnly([
+          'format', 'version', 'payloadFormat', 'payloadVersion', 'documentId',
+          'revision', 'createdAt', 'updatedAt', 'source', 'title', 'payload', 'syncedAt'
+        ])
+        && data.format == 'stereometry-envelope'
+        && data.version == 1
+        && data.payloadFormat == 'stereometry-document'
+        && data.payloadVersion == 6
+        && validDocumentId(data.documentId)
+        && data.documentId == documentId
+        && data.revision is int
+        && data.revision >= 1
+        && data.revision <= 2147483647
+        && validText(data.createdAt, 64)
+        && validText(data.updatedAt, 64)
+        && validSource(data.source)
+        && validText(data.title, 2048)
+        && validText(data.payload, 196608)
+        && data.syncedAt is timestamp
+        && data.syncedAt == request.time;
+    }
+
+    function validShare(data, shareId) {
+      return data.keys().hasAll([
+          'format', 'version', 'payloadFormat', 'payloadVersion', 'shareId',
+          'createdAt', 'title', 'payload', 'owner', 'publishedAt'
+        ])
+        && data.keys().hasOnly([
+          'format', 'version', 'payloadFormat', 'payloadVersion', 'shareId',
+          'createdAt', 'title', 'payload', 'owner', 'publishedAt'
+        ])
+        && data.format == 'stereometry-share'
+        && data.version == 1
+        && data.payloadFormat == 'stereometry-document'
+        && data.payloadVersion == 6
+        && validShareId(data.shareId)
+        && data.shareId == shareId
+        && validText(data.createdAt, 64)
+        && validText(data.title, 2048)
+        && validText(data.payload, 196608)
+        && data.owner is string
+        && data.owner.size() > 0
+        && data.publishedAt is timestamp;
+    }
+
+    // Именованные сцены. Owner может читать даже без verified claim, чтобы право
+    // забрать собственные данные не зависело от возможности новой записи.
+    match /users/{uid}/scenes/{documentId} {
+      allow get, list: if isOwner(uid);
+      allow create, update: if isVerifiedOwner(uid)
+        && validEnvelope(request.resource.data, documentId);
+      allow delete: if isVerifiedOwner(uid);
+    }
+
+    // Ровно один синхронизируемый account draft. Других draft-id и подколлекций нет.
+    match /users/{uid}/draft/current {
+      allow get: if isOwner(uid);
+      allow create, update: if isVerifiedOwner(uid)
+        && validEnvelope(request.resource.data, request.resource.data.documentId);
+      allow delete: if isVerifiedOwner(uid);
     }
 
     match /shares/{shareId} {
-      allow read: if true;
+      // Получатель знает случайный 16-символьный id; публичен только одиночный get.
+      allow get: if validShareId(shareId);
+      // Rules are not filters: пройти может только запрос с owner == текущему uid.
+      allow list: if request.auth != null
+        && resource.data.owner == request.auth.uid;
       allow create: if request.auth != null
+        && request.auth.token.email_verified == true
         && request.resource.data.owner == request.auth.uid
-        && request.resource.data.format == 'stereometry-share';
-      allow update, delete: if request.auth != null && resource.data.owner == request.auth.uid;
+        && validShare(request.resource.data, shareId)
+        && request.resource.data.publishedAt == request.time;
+      allow update: if false;
+      allow delete: if request.auth != null
+        && request.auth.token.email_verified == true
+        && resource.data.owner == request.auth.uid;
     }
   }
 }

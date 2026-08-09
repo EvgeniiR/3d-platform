@@ -1,10 +1,10 @@
 /**
- * Облачный слой поверх локального хранилища.
+ * Cloud-first библиотека с локальной устойчивостью.
  *
  * Правило одно и оно определяет всё остальное: **пишем всегда сначала на диск**.
- * Сеть может отсутствовать, аккаунт может быть не подключён, а работа учителя ждать
- * не должна — поэтому облако никогда не стоит на пути сохранения. Каждая запись
- * ложится в локальную очередь в той же транзакции, что и сама сцена, а отправка
+ * Для account-namespace владельцем данных является аккаунт, но сеть может отсутствовать,
+ * а работа учителя ждать не должна. Поэтому облако не стоит на пути сохранения: запись
+ * ложится в scoped локальную очередь в той же транзакции, что и draft/сцена, а отправка
  * происходит потом и может повториться сколько угодно раз.
  *
  * Разрешение расхождений опирается на подтверждённую ревизию: по ней видно, двигалась
@@ -17,17 +17,38 @@
 import type { DocumentEnvelope, SceneSyncState } from './document';
 import { copyDocument } from './document';
 import type { SceneRepository } from './repository';
-import { cleanSceneTitle } from './repository';
-import type { ShareRecord } from './share';
+import { accountPersistenceScope, cleanSceneTitle } from './repository';
+import type { PublishedShare, ShareFetchOutcome, ShareRecord } from './share';
+
+export interface CloudSceneList {
+  documents: DocumentEnvelope[];
+  /** Все path id записываются до разбора payload, включая повреждённые записи. */
+  seenIds: ReadonlySet<string>;
+  /** Отсутствие означает удаление только при `true`. */
+  complete: boolean;
+  unreadable?: readonly { documentId: string; raw?: unknown }[];
+}
+
+export interface CloudDraftSnapshot {
+  document: DocumentEnvelope | null;
+  seen: boolean;
+  complete: boolean;
+  unreadable?: unknown;
+}
 
 export interface CloudBackend {
   /** Чей это аккаунт — чтобы не смешать данные при смене пользователя. */
   readonly accountId: string;
   putScene(envelope: DocumentEnvelope): Promise<void>;
   deleteScene(documentId: string): Promise<void>;
-  listScenes(): Promise<DocumentEnvelope[]>;
+  listScenes(): Promise<CloudSceneList>;
+  putDraft(envelope: DocumentEnvelope): Promise<void>;
+  getDraft(): Promise<CloudDraftSnapshot>;
   publishShare(record: ShareRecord): Promise<void>;
-  fetchShare(shareId: string): Promise<ShareRecord | null>;
+  fetchShare(shareId: string): Promise<ShareFetchOutcome>;
+  /** Запрос обязан быть ограничен owner текущего аккаунта на backend-границе. */
+  listPublishedShares(): Promise<PublishedShare[]>;
+  deletePublishedShare(shareId: string): Promise<void>;
 }
 
 export type CloudState =
@@ -44,7 +65,7 @@ export type CloudState =
 
 export interface CloudStatus {
   state: CloudState;
-  /** Сколько сцен ждут отправки. */
+  /** Сколько операций (включая account draft) ждут отправки. */
   pending: number;
   lastSyncedAt: string | null;
   error: string | null;
@@ -76,13 +97,20 @@ function message(error: unknown): string {
 
 export class CloudSync {
   private running: Promise<CloudStatus> | null = null;
+  private rerunRequested = false;
+  private replaceRemoteDraftRequested = false;
   private status: CloudStatus = { state: 'pending', pending: 0, lastSyncedAt: null, error: null };
 
   constructor(
     private readonly repository: SceneRepository,
     private readonly backend: CloudBackend,
     private readonly onStatus: (status: CloudStatus) => void,
-  ) {}
+  ) {
+    const expectedScope = accountPersistenceScope(backend.accountId);
+    if (repository.scope !== expectedScope) {
+      throw new Error(`CloudSync requires ${expectedScope}, got ${repository.scope}`);
+    }
+  }
 
   get accountId(): string {
     return this.backend.accountId;
@@ -98,32 +126,53 @@ export class CloudSync {
     return this.status;
   }
 
-  /** Обмен целиком. Параллельные вызовы разделяют один проход. */
-  run(): Promise<CloudStatus> {
-    if (this.running) return this.running;
-    this.running = this.exchange().finally(() => {
+  /**
+   * Обмен целиком. Параллельные вызовы разделяют promise, но не теряют новый повод:
+   * успешный активный проход повторится после них. Ошибка завершает drain, чтобы offline
+   * очередь не превратилась в бесконечный цикл без внешнего события retry.
+   */
+  run(options: { replaceRemoteDraft?: boolean } = {}): Promise<CloudStatus> {
+    const replaceRemoteDraft = options.replaceRemoteDraft === true;
+    if (this.running) {
+      this.rerunRequested = true;
+      this.replaceRemoteDraftRequested ||= replaceRemoteDraft;
+      return this.running;
+    }
+    this.running = this.drain(replaceRemoteDraft).finally(() => {
       this.running = null;
     });
     return this.running;
   }
 
-  private async exchange(): Promise<CloudStatus> {
+  private async drain(initialReplaceRemoteDraft: boolean): Promise<CloudStatus> {
+    let replaceRemoteDraft = initialReplaceRemoteDraft;
+    for (;;) {
+      this.rerunRequested = false;
+      replaceRemoteDraft ||= this.replaceRemoteDraftRequested;
+      this.replaceRemoteDraftRequested = false;
+      const status = await this.exchange(replaceRemoteDraft);
+      if (status.state === 'error' || !this.rerunRequested) return status;
+      replaceRemoteDraft = false;
+    }
+  }
+
+  private async exchange(replaceRemoteDraft: boolean): Promise<CloudStatus> {
     this.emit({ state: 'syncing', error: null });
     try {
       // Сначала приём, потом отправка. В обратном порядке местная правка успевала бы
       // затереть чужую до того, как мы о ней узнаем, и расхождение осталось бы незамеченным.
-      await this.pull();
+      await this.pull(replaceRemoteDraft);
       await this.push();
-      const pending = await this.repository.pendingDocumentIds();
+      const pending = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
       return this.emit({
-        state: pending.size > 0 ? 'pending' : 'synced',
-        pending: pending.size,
+        state: pending.length > 0 ? 'pending' : 'synced',
+        pending: pending.length,
         lastSyncedAt: new Date().toISOString(),
         error: null,
       });
     } catch (error) {
-      const pending = await this.repository.pendingDocumentIds().catch(() => new Set<string>());
-      return this.emit({ state: 'error', pending: pending.size, error: message(error) });
+      const pending = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER).catch(() => []);
+      return this.emit({ state: 'error', pending: pending.length, error: message(error) });
     }
   }
 
@@ -133,11 +182,19 @@ export class CloudSync {
       const batch = await this.repository.pendingOperations(25);
       if (batch.length === 0) return;
       for (const operation of batch) {
-        if (operation.operation === 'delete') {
-          await this.backend.deleteScene(operation.documentId);
-        } else {
-          await this.backend.putScene(operation.envelope);
-          await this.repository.markSynced(operation.documentId, operation.envelope.revision);
+        try {
+          if (operation.operation === 'delete') {
+            await this.backend.deleteScene(operation.documentId);
+          } else if (operation.operation === 'put-draft') {
+            await this.backend.putDraft(operation.envelope);
+            await this.repository.markDraftSynced(operation.envelope.revision);
+          } else {
+            await this.backend.putScene(operation.envelope);
+            await this.repository.markSynced(operation.documentId, operation.envelope.revision);
+          }
+        } catch (error) {
+          await this.repository.markOperationFailed(operation.id, message(error));
+          throw error;
         }
         await this.repository.completeOperation(operation.id);
       }
@@ -146,14 +203,27 @@ export class CloudSync {
   }
 
   /** Приём того, что появилось или изменилось на другом устройстве. */
-  private async pull(): Promise<void> {
+  private async pull(replaceRemoteDraft: boolean): Promise<void> {
+    await this.pullDraft(replaceRemoteDraft);
     const remote = await this.backend.listScenes();
-    const pending = await this.repository.pendingDocumentIds();
-    const remoteIds = new Set(remote.map((item) => item.documentId));
+    const pendingOperations = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
+    const pending = new Set(
+      pendingOperations
+        .filter((operation) => operation.operation !== 'put-draft')
+        .map((operation) => operation.documentId),
+    );
+    const pendingDeletes = new Set(
+      pendingOperations
+        .filter((operation) => operation.operation === 'delete')
+        .map((operation) => operation.documentId),
+    );
 
-    for (const incoming of remote) {
+    for (const incoming of remote.documents) {
       const local = await this.repository.getScene(incoming.documentId);
       if (!local) {
+        // Offline delete is represented by absence locally plus an outbox tombstone.
+        // The still-present remote snapshot is stale until push applies that tombstone.
+        if (pendingDeletes.has(incoming.documentId)) continue;
         await this.accept(incoming);
         continue;
       }
@@ -169,22 +239,45 @@ export class CloudSync {
 
     // Сцена, которой нет в облаке, но приём которой когда-то подтверждался и которая
     // сейчас ничего не ждёт в очереди, была удалена на другом устройстве.
+    if (!remote.complete) return;
     let cursor: string | null = null;
     do {
       const page: { items: DocumentEnvelope[]; cursor: string | null } = await this.repository.listScenes(cursor, 50);
       for (const local of page.items) {
-        if (remoteIds.has(local.documentId) || pending.has(local.documentId)) continue;
+        if (remote.seenIds.has(local.documentId) || pending.has(local.documentId)) continue;
         if ((await this.repository.syncedRevision(local.documentId)) === null) continue;
-        await this.repository.deleteScene(local.documentId);
-        // Удаление отражает облако, отправлять его обратно не нужно.
-        for (const item of await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER)) {
-          if (item.operation === 'delete' && item.documentId === local.documentId) {
-            await this.repository.completeOperation(item.id);
-          }
-        }
+        await this.repository.removeRemoteScene(local.documentId);
       }
       cursor = page.cursor;
     } while (cursor);
+  }
+
+  private async pullDraft(replaceRemoteDraft: boolean): Promise<void> {
+    const remote = await this.backend.getDraft();
+    // Отсутствующий или неразбираемый draft не доказывает, что исправный локальный
+    // draft надо удалить. Удаление draft не входит в текущий продуктовый контракт.
+    if (!remote.complete || !remote.seen || !remote.document) return;
+    const incoming = remote.document;
+    const local = await this.repository.getDraft();
+    if (!local) {
+      await this.repository.acceptRemoteDraft(incoming);
+      return;
+    }
+    const pending = (await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER))
+      .some((item) => item.operation === 'put-draft');
+    const synced = await this.repository.draftSyncedRevision();
+    const movedThere = synced === null
+      || incoming.documentId !== local.documentId
+      || incoming.revision !== synced;
+    if (!movedThere) return;
+    if (pending || !replaceRemoteDraft) {
+      // Активный локальный draft и его очередь остаются на месте, а удалённая ветка —
+      // доступной в recovery. Только стартовая гидрация до выбора React-документа
+      // вправе заменить чистый кэш на месте.
+      await this.repository.preserveDraftRecovery(incoming);
+    } else {
+      await this.repository.acceptRemoteDraft(incoming);
+    }
   }
 
   /** Название уникально и локально: пришедшая сцена не должна занять чужое имя. */
@@ -209,7 +302,15 @@ export class CloudSync {
     await this.backend.publishShare(record);
   }
 
-  async fetchShare(shareId: string): Promise<ShareRecord | null> {
+  async fetchShare(shareId: string): Promise<ShareFetchOutcome> {
     return this.backend.fetchShare(shareId);
+  }
+
+  async listPublishedShares(): Promise<PublishedShare[]> {
+    return this.backend.listPublishedShares();
+  }
+
+  async deletePublishedShare(shareId: string): Promise<void> {
+    await this.backend.deletePublishedShare(shareId);
   }
 }

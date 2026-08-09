@@ -121,7 +121,12 @@ export function isTap<T>(session: GestureSession<T>, event: PointerSample): bool
  * иначе жест теряется, как только палец сходит с дочерней фигуры на соседнюю.
  */
 export function capturePointer(element: Element, event: PointerSample): void {
-  element.setPointerCapture?.(event.pointerId);
+  try {
+    element.setPointerCapture?.(event.pointerId);
+  } catch {
+    // Синтетический или уже завершившийся pointer не участвует в active-pointer
+    // таблице браузера. Сам жест всё ещё можно обработать без capture.
+  }
 }
 
 export function releasePointer(element: Element, session: GestureSession<unknown>): void {

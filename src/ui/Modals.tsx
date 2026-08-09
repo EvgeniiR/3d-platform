@@ -3,22 +3,26 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { TASK_GROUPS, getTaskSpec } from '../solve/types';
-import { Button, Switch } from './atoms';
+import { Button, Segmented } from './atoms';
 import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
 import { sceneDisplayTitle } from '../model/scene';
 import { downloadJson } from '../app/persist';
 import type { SceneOverwriteToken } from '../app/repository';
+import { chooseShareKind, defaultShareKind, type ShareKind } from '../app/share';
+import type { IncomingShareState } from '../app/share';
 
 export function Modal({
   title,
   onClose,
   children,
   wide = false,
+  dismissible = true,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  dismissible?: boolean;
 }): ReactNode {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -29,7 +33,7 @@ export function Modal({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && dismissible) {
         event.preventDefault();
         closeRef.current();
         return;
@@ -66,10 +70,10 @@ export function Modal({
       const target = returnFocusRef.current;
       if (target?.isConnected) requestAnimationFrame(() => target.focus());
     };
-  }, []);
+  }, [dismissible]);
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="presentation">
+    <div className="modal-backdrop" onClick={dismissible ? onClose : undefined} role="presentation">
       <div
         ref={dialogRef}
         className={`modal${wide ? ' modal--wide' : ''}`}
@@ -81,9 +85,11 @@ export function Modal({
       >
         <header className="modal__header">
           <h2>{title}</h2>
-          <button type="button" className="modal__close hit-target" onClick={onClose} aria-label="Закрыть">
-            ×
-          </button>
+          {dismissible ? (
+            <button type="button" className="modal__close hit-target" onClick={onClose} aria-label="Закрыть">
+              ×
+            </button>
+          ) : null}
         </header>
         <div className="modal__body">{children}</div>
       </div>
@@ -136,19 +142,61 @@ export function ConfirmModal({
 }
 
 export function ReplaceDocumentModal({
+  incomingTitle,
+  currentTitle,
+  fromShare = false,
   onConfirm,
   onClose,
 }: {
+  incomingTitle?: string;
+  currentTitle?: string;
+  fromShare?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }): ReactNode {
   return (
-    <Modal title="Открыть другую сцену?" onClose={onClose}>
-      <p>Текущая работа будет заменена на экране.</p>
+    <Modal title={fromShare ? 'Открыть задачу из ссылки?' : 'Открыть другую сцену?'} onClose={onClose} dismissible={!fromShare}>
+      {fromShare ? (
+        <p>Из ссылки: <b>«{incomingTitle}»</b>. Сейчас открыта: <b>«{currentTitle}»</b>.</p>
+      ) : <p>Текущая работа будет заменена на экране.</p>}
       <p className="hint">Она останется в черновике и разделе «Недавние замены», поэтому её можно вернуть даже после перезагрузки.</p>
       <div className="confirm__actions">
-        <Button variant="primary" onClick={() => { onConfirm(); onClose(); }}>Открыть сцену</Button>
-        <Button variant="ghost" onClick={onClose}>Оставить текущую работу</Button>
+        <Button variant="primary" onClick={() => { onConfirm(); if (!fromShare) onClose(); }}>{fromShare ? 'Открыть' : 'Открыть сцену'}</Button>
+        <Button variant="ghost" onClick={onClose}>{fromShare ? 'Оставить текущую' : 'Оставить текущую работу'}</Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function IncomingShareStatusModal({
+  state,
+  onRetry,
+  onClear,
+}: {
+  state: Exclude<IncomingShareState, { kind: 'idle' | 'ready' }>;
+  onRetry: () => void;
+  onClear: () => void;
+}): ReactNode {
+  const content = state.kind === 'loading'
+    ? 'Загружаем задачу из ссылки. Текущая работа останется на месте до успешного открытия.'
+    : state.kind === 'unavailable-client'
+      ? 'Эта сборка площадки не умеет открывать облачные ссылки. Откройте ссылку в веб-версии с Firebase.'
+      : state.kind === 'offline'
+        ? 'Нет сети. Текущая работа не изменена — подключитесь и повторите попытку.'
+        : state.kind === 'temporary-error'
+          ? 'Не удалось получить задачу из-за временной ошибки сети. Текущая работа не изменена.'
+          : state.kind === 'apply-error'
+            ? 'Не удалось сохранить задачу из ссылки на устройстве. Данные ссылки уже загружены — повторная попытка не требует сети.'
+          : state.kind === 'not-found'
+            ? 'Ссылка отозвана или такой задачи больше не существует.'
+            : 'Данные по ссылке повреждены или сделаны несовместимой версией площадки.';
+  const retryable = state.kind === 'offline' || state.kind === 'temporary-error' || state.kind === 'apply-error';
+  return (
+    <Modal title="Открытие задачи из ссылки" onClose={onClear} dismissible={false}>
+      <p role="status" aria-live="polite">{content}</p>
+      <div className="confirm__actions">
+        {retryable ? <Button variant="primary" onClick={onRetry}>Повторить</Button> : null}
+        {state.kind === 'loading' ? null : <Button onClick={onClear}>Убрать ссылку из адреса</Button>}
       </div>
     </Modal>
   );
@@ -233,10 +281,10 @@ export function SaveSceneModal({
   };
 
   return (
-    <Modal title={copy ? 'Сохранить копию' : 'Сохранить сцену'} onClose={onClose}>
+    <Modal title={copy ? 'Сохранить копию' : 'Добавить в мои задачи'} onClose={onClose}>
       <p className="modal__lead">
-        Текущая работа уже сохраняется как локальный черновик в этом браузере. Именованная сцена появляется
-        в разделе «Мои сцены» только после подтверждения здесь и дальше обновляется вручную.
+        Текущая работа уже сохраняется как черновик. После добавления она появится среди «Моих задач»,
+        а следующие изменения будут сохраняться одним нажатием.
       </p>
       <label className="save-scene__field">
         <span>Название сцены</span>
@@ -270,7 +318,7 @@ export function SaveSceneModal({
           disabled={!cleaned || busy}
           onClick={() => void submit()}
         >
-          {busy ? 'Сохраняем…' : conflict ? 'Перезаписать сцену' : copy ? 'Сохранить копию' : 'Сохранить сцену'}
+          {busy ? 'Сохраняем…' : conflict ? 'Перезаписать задачу' : copy ? 'Сохранить копию' : 'Добавить в мои задачи'}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
       </div>
@@ -299,47 +347,68 @@ export function ExportModal({
   );
 }
 
-export type ShareLink = { kind: 'id' | 'embedded'; url: string };
+export type ShareLink = { kind: ShareKind; url: string };
 
-export type ShareOutcome = { ok: true; link: ShareLink } | { ok: false; message: string };
+export type ShareOutcome =
+  | { ok: true; link: ShareLink }
+  | { ok: false; kind: 'error'; message: string }
+  | { ok: false; kind: 'too-long'; length: number; limit: number };
 
 /**
  * «Поделиться».
  *
  * Ссылка всегда отдаёт независимую копию, и об этом сказано прямо: учитель должен
  * понимать, что правки получателя к нему не вернутся, а его собственные — не уедут
- * в уже отданную ссылку. Скрытость ответа — единственный выбор, который здесь
- * действительно нужен: одну и ту же задачу отдают и классу, и коллеге.
+ * в уже отданную ссылку. Решение не входит в документ, поэтому получатель всегда
+ * рассчитывает его заново и открывает ответ явным действием.
  */
 export function ShareModal({
   title,
-  answerHidden,
-  cloudReady,
-  longLinkLimit,
+  onlineAvailable,
+  onlineUnavailableReason,
   onCreate,
+  onExport,
   onClose,
 }: {
   title: string;
-  answerHidden: boolean;
-  /** Есть ли аккаунт: без него доступна только длинная ссылка со сценой внутри. */
-  cloudReady: boolean;
-  longLinkLimit: number;
-  onCreate: (options: { hideAnswer: boolean; embedded: boolean }) => Promise<ShareOutcome>;
+  /** Публикация доступна только вошедшему пользователю при наличии сети. */
+  onlineAvailable: boolean;
+  onlineUnavailableReason: string | null;
+  onCreate: (kind: ShareKind) => Promise<ShareOutcome>;
+  onExport: () => void;
   onClose: () => void;
 }): ReactNode {
-  const [hideAnswer, setHideAnswer] = useState(answerHidden);
+  const [kind, setKind] = useState<ShareKind>(() => defaultShareKind(onlineAvailable));
   const [link, setLink] = useState<ShareLink | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tooLong, setTooLong] = useState<{ length: number; limit: number } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const create = async (embedded: boolean): Promise<void> => {
+  useEffect(() => {
+    if (!onlineAvailable) setKind((current) => chooseShareKind(current, false));
+  }, [onlineAvailable]);
+
+  const selectKind = (next: ShareKind): void => {
+    setKind(chooseShareKind(next, onlineAvailable));
+    setError(null);
+    setTooLong(null);
+  };
+
+  const create = async (selected: ShareKind): Promise<void> => {
+    setKind(selected);
     setBusy(true);
     setError(null);
+    setTooLong(null);
     setCopied(false);
-    const result = await onCreate({ hideAnswer, embedded });
-    if (result.ok) setLink(result.link);
-    else setError(result.message);
+    const result = await onCreate(selected);
+    if (result.ok) {
+      setLink(result.link);
+    } else if (result.kind === 'too-long') {
+      setTooLong({ length: result.length, limit: result.limit });
+    } else {
+      setError(result.message);
+    }
     setBusy(false);
   };
 
@@ -353,20 +422,12 @@ export function ShareModal({
     }
   };
 
-  const long = link !== null && link.url.length > longLinkLimit;
-
   return (
     <Modal title="Поделиться сценой" onClose={onClose}>
       <p className="modal__lead">
         Ссылка отдаёт <b>копию</b> сцены «{title}» на этот момент. Получатель работает со своей копией:
         ваши дальнейшие правки к нему не попадут, а его — к вам.
       </p>
-      <Switch
-        checked={hideAnswer}
-        onChange={(value) => { setHideAnswer(value); setLink(null); }}
-        label="Ответ скрыт у получателя"
-        title="Открывший ссылку увидит задачу и чертёж, но не готовый ответ"
-      />
 
       {link ? (
         <>
@@ -374,22 +435,9 @@ export function ShareModal({
             <span>{link.kind === 'id' ? 'Ссылка на сохранённую сцену' : 'Ссылка со сценой внутри адреса'}</span>
             <input className="text-input" readOnly value={link.url} onFocus={(event) => event.currentTarget.select()} />
           </label>
-          {long ? (
-            <p className="save-scene__warning">
-              Адрес длинный ({link.url.length} знаков) — некоторые мессенджеры такие обрезают.
-              {cloudReady ? ' Короткую ссылку даёт кнопка ниже.' : ' Войдите в аккаунт, чтобы получить короткую ссылку.'}
-            </p>
-          ) : null}
           <div className="confirm__actions">
             <Button variant="primary" onClick={() => void copy()}>{copied ? 'Скопировано' : 'Копировать'}</Button>
-            {link.kind === 'embedded' && cloudReady ? (
-              <Button disabled={busy} onClick={() => void create(false)}>Сделать короткую</Button>
-            ) : null}
-            {link.kind === 'id' ? (
-              <Button disabled={busy} onClick={() => void create(true)} title="Работает без сети и без аккаунта">
-                Ссылка без облака
-              </Button>
-            ) : null}
+            <Button disabled={busy} onClick={onExport}>Экспортировать файл</Button>
             {/* Не «Закрыть»: крестик окна называется так же, и два одинаковых имени
                 в одном окне сбивают и чтение с экрана, и глаз. */}
             <Button variant="ghost" onClick={onClose}>Готово</Button>
@@ -397,23 +445,57 @@ export function ShareModal({
         </>
       ) : (
         <>
-          <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
-          <div className="confirm__actions">
-            <Button variant="primary" disabled={busy} onClick={() => void create(!cloudReady)}>
-              {busy ? 'Готовим…' : 'Создать ссылку'}
-            </Button>
-            {/* Облако не ответило — но отдать сцену всё равно есть чем, и повторять
-                неудачное действие пользователю предлагать незачем. */}
-            {error && cloudReady ? (
-              <Button disabled={busy} onClick={() => void create(true)}>Сделать ссылку без облака</Button>
+          <div className="share-method">
+            <Segmented
+              value={kind}
+              onChange={selectKind}
+              ariaLabel="Как передать задачу"
+              options={[
+                {
+                  value: 'id',
+                  label: 'Онлайн',
+                  title: onlineAvailable ? 'Короткая ссылка на облачный снимок' : onlineUnavailableReason ?? undefined,
+                  disabled: !onlineAvailable,
+                },
+                { value: 'embedded', label: 'Данные в адресе', title: 'Длинный адрес без облачного снимка' },
+              ]}
+            />
+            {!onlineAvailable && onlineUnavailableReason ? (
+              <p className="share-method__unavailable">Онлайн недоступен: {onlineUnavailableReason}</p>
             ) : null}
+            <p className="share-method__description">
+              {kind === 'id'
+                ? 'Короткая неизменяемая копия сохранится в облаке. Для открытия получателю нужен доступ к сайту и сети.'
+                : 'Данные задачи находятся в длинном адресе и не требуют облачного снимка. Адрес не содержит приложение: получателю нужен доступ к сайту или уже открытой площадке.'}
+            </p>
+          </div>
+
+          <div aria-live="polite">
+            {error ? <p className="field-error">{error}</p> : null}
+            {tooLong ? (
+              <p className="save-scene__warning">
+                Адрес получился слишком длинным: {tooLong.length} знаков при пределе {tooLong.limit}.
+                Он не показан как готовая ссылка — {onlineAvailable
+                  ? 'передайте задачу онлайн или экспортируйте файл.'
+                  : 'экспортируйте задачу файлом.'}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="confirm__actions">
+            {tooLong && onlineAvailable ? (
+              <Button variant="primary" disabled={busy} onClick={() => selectKind('id')}>Выбрать онлайн</Button>
+            ) : (
+              <Button variant="primary" disabled={busy} onClick={() => void create(kind)}>
+                {busy ? 'Готовим…' : 'Создать ссылку'}
+              </Button>
+            )}
+            {error && kind === 'id' ? (
+              <Button disabled={busy} onClick={() => void create('embedded')}>Попробовать «Данные в адресе»</Button>
+            ) : null}
+            <Button disabled={busy} onClick={onExport}>Экспортировать файл</Button>
             <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
           </div>
-          <p className="hint">
-            {cloudReady
-              ? 'Снимок сцены сохранится в вашем аккаунте, а ссылка будет короткой.'
-              : 'Без аккаунта сцена помещается прямо в адрес: ссылка длинная, зато работает и без сети.'}
-          </p>
         </>
       )}
     </Modal>
@@ -466,10 +548,10 @@ export function LibraryModal({
 }
 
 const SYNC_LABELS: Record<SceneSyncState, { text: string; title: string }> = {
-  local: { text: 'только здесь', title: 'Сцена хранится в этом браузере. Войдите в аккаунт, чтобы открыть её на другом компьютере' },
-  pending: { text: 'ждёт отправки', title: 'Сцена сохранена здесь; изменения уедут в аккаунт при первой возможности' },
-  synced: { text: 'в аккаунте', title: 'Сцена сохранена и здесь, и в аккаунте' },
-  failed: { text: 'не отправлена', title: 'Последняя попытка отправки не удалась; работа сохранена здесь и будет отправлена снова' },
+  local: { text: 'Только на устройстве', title: 'Задача хранится на этом устройстве' },
+  pending: { text: 'Сохранено на устройстве — ждёт сеть', title: 'Изменения стоят в очереди аккаунта' },
+  synced: { text: 'Сохранено в облаке', title: 'Эта версия доступна в аккаунте' },
+  failed: { text: 'Не удалось отправить', title: 'Работа сохранена на устройстве; повторите обмен' },
 };
 
 function SyncBadge({ state }: { state?: SceneSyncState }): ReactNode {
@@ -488,32 +570,45 @@ function dateLabel(value: string): string {
 
 export function ScenesModal({
   current,
+  currentNamed,
+  currentStatus,
   scenes,
   recovery,
+  deviceDraft,
+  deviceScenes,
   hasMore,
   onLoadMore,
   onClose,
   onOpen,
   onCopy,
+  onSaveCurrent,
+  onAddDevice,
   onDelete,
   onPickTask,
   onImport,
   onExport,
 }: {
   current: DocumentState;
+  currentNamed: boolean;
+  currentStatus: string;
   scenes: readonly DocumentEnvelope[];
   recovery: readonly DocumentEnvelope[];
+  deviceDraft: DocumentEnvelope | null;
+  deviceScenes: readonly DocumentEnvelope[];
   hasMore: boolean;
   onLoadMore: () => void;
   onClose: () => void;
   onOpen: (document: DocumentState) => void;
   onCopy: (document: DocumentState) => void;
+  onSaveCurrent: () => void;
+  onAddDevice: (envelope: DocumentEnvelope) => void;
   onDelete: (envelope: DocumentEnvelope) => void;
   onPickTask: (task: LibraryTask) => void;
   onImport: () => void;
   onExport: () => void;
 }): ReactNode {
   const [query, setQuery] = useState('');
+  const [section, setSection] = useState<'mine' | 'library'>('mine');
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const normalized = query.trim().toLocaleLowerCase('ru');
   const shownScenes = useMemo(
@@ -528,12 +623,12 @@ export function ScenesModal({
     [normalized],
   );
 
-  const card = (item: DocumentEnvelope, recoveryItem = false) => (
-    <li className="scene-card" key={`${recoveryItem ? 'recovery' : 'scene'}:${item.documentId}:${item.updatedAt}`}>
+  const card = (item: DocumentEnvelope, recoveryItem = false, deviceItem = false, keyKind = 'scene') => (
+    <li className="scene-card" key={`${deviceItem ? 'device' : recoveryItem ? 'recovery' : 'account'}:${keyKind}:${item.documentId}:${item.updatedAt}`}>
       <div className="scene-card__body">
         <strong>{item.title || sceneDisplayTitle(item.payload.scene)}</strong>
         <span>{dateLabel(item.updatedAt)}</span>
-        {recoveryItem ? null : <SyncBadge state={item.sync} />}
+        {recoveryItem ? null : <SyncBadge state={deviceItem ? 'local' : item.sync} />}
         {/* Запись прежнего формата не открывается, но остаётся видимой: это работа
             пользователя, и потерять её молча нельзя. */}
         {item.incompatible ? (
@@ -541,23 +636,37 @@ export function ScenesModal({
         ) : null}
       </div>
       <div className="scene-card__actions">
-        <Button disabled={item.incompatible} onClick={() => onOpen(item.payload)}>
-          {recoveryItem ? 'Вернуть предыдущую работу' : 'Открыть'}
-        </Button>
-        {item.incompatible ? (
-          <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button>
+        {deviceItem ? (
+          item.incompatible
+            ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button>
+            : <Button variant="primary" onClick={() => onAddDevice(item)}>Добавить в аккаунт</Button>
         ) : (
-          <Button onClick={() => onCopy(item.payload)}>Сохранить копию</Button>
-        )}
-        {recoveryItem ? null : (
-          <Button variant="danger" onClick={() => onDelete(item)}>Удалить</Button>
+          <>
+            <Button disabled={item.incompatible} onClick={() => onOpen(item.payload)}>
+              {recoveryItem ? 'Вернуть предыдущую работу' : 'Открыть'}
+            </Button>
+            {item.incompatible ? (
+              <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button>
+            ) : (
+              <Button onClick={() => onCopy(item.payload)}>Сохранить копию</Button>
+            )}
+            {recoveryItem ? null : <Button variant="danger" onClick={() => onDelete(item)}>Удалить</Button>}
+          </>
         )}
       </div>
     </li>
   );
 
   return (
-    <Modal title="Сцены" onClose={onClose} wide>
+    <Modal title="Задачи" onClose={onClose} wide>
+      <div className="library-tabs" role="tablist" aria-label="Раздел задач">
+        <button type="button" role="tab" aria-selected={section === 'mine'} className={section === 'mine' ? 'is-active' : ''} onClick={() => setSection('mine')}>
+          Мои задачи
+        </button>
+        <button type="button" role="tab" aria-selected={section === 'library'} className={section === 'library' ? 'is-active' : ''} onClick={() => setSection('library')}>
+          Задачник
+        </button>
+      </div>
       <div className="scenes-modal__tools">
         <Button onClick={onImport}>Импорт</Button>
         <Button onClick={onExport}>Экспорт</Button>
@@ -565,22 +674,26 @@ export function ScenesModal({
           className="text-input scenes-modal__search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Поиск по моим сценам и задачнику"
+          placeholder={section === 'mine' ? 'Поиск по моим задачам' : 'Поиск по задачнику'}
           aria-label="Поиск сцен и задач"
         />
       </div>
 
-      <section className="scenes-section" aria-labelledby="my-scenes-title">
-        <h3 id="my-scenes-title">Мои сцены</h3>
+      {section === 'mine' ? <section className="scenes-section" aria-labelledby="my-scenes-title">
+        <h3 id="my-scenes-title">Текущая работа</h3>
         <div className="current-work">
           <div>
-            <strong>Автосохранённый черновик</strong>
+            <strong>{currentNamed ? 'Открытая задача' : 'Черновик'}</strong>
             <span>{sceneDisplayTitle(current.scene)}</span>
-            <span>Восстановится в этом браузере; именованные сцены автоматически не обновляются.</span>
+            <span>{currentStatus}</span>
           </div>
-          <Button onClick={() => onCopy(current)}>Сохранить копию</Button>
+          <div className="scene-card__actions">
+            <Button variant="primary" onClick={onSaveCurrent}>{currentNamed ? 'Сохранить изменения' : 'Добавить в мои задачи'}</Button>
+            <Button onClick={() => onCopy(current)}>Сохранить копию</Button>
+          </div>
         </div>
-        {shownScenes.length > 0 ? <ul className="scene-cards">{shownScenes.map((item) => card(item))}</ul> : <p className="empty">Сохранённых сцен нет.</p>}
+        <h3>Именованные задачи</h3>
+        {shownScenes.length > 0 ? <ul className="scene-cards">{shownScenes.map((item) => card(item))}</ul> : <p className="empty">Сохранённых задач нет.</p>}
         {hasMore ? <Button onClick={onLoadMore}>Показать ещё</Button> : null}
         {recovery.length > 0 ? (
           <div className="recovery-list">
@@ -590,9 +703,19 @@ export function ScenesModal({
             {recoveryOpen ? <ul className="scene-cards">{recovery.map((item) => card(item, true))}</ul> : null}
           </div>
         ) : null}
-      </section>
+        {deviceDraft || deviceScenes.length > 0 ? (
+          <section className="device-library" aria-labelledby="device-library-title">
+            <h3 id="device-library-title">На этом устройстве</h3>
+            <p className="modal__lead">Эти задачи не отправляются при входе автоматически. Добавьте нужные в аккаунт явно; исходники останутся на устройстве.</p>
+            <ul className="scene-cards">
+              {deviceDraft ? card(deviceDraft, false, true, 'draft') : null}
+              {deviceScenes.map((item) => card(item, false, true, 'scene'))}
+            </ul>
+          </section>
+        ) : null}
+      </section> : null}
 
-      <section className="scenes-section" aria-labelledby="library-title">
+      {section === 'library' ? <section className="scenes-section" aria-labelledby="library-title">
         <h3 id="library-title">Задачник</h3>
         <p className="modal__lead">Задачи неизменяемы; открытие создаёт независимый новый документ.</p>
         <ul className="library-list">
@@ -605,7 +728,7 @@ export function ScenesModal({
             </li>
           ))}
         </ul>
-      </section>
+      </section> : null}
     </Modal>
   );
 }
@@ -797,9 +920,10 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
           <b>Разбирайте решение по шагам.</b> После расчёта ответ, шаги и подсказки на чертеже остаются скрыты.
           «Показать первый шаг» открывает выкладки по одной; щелчок по шагу подсвечивает в сцене именно то, о чём
           идёт речь — векторы, нормаль, дугу угла, перпендикуляр, сечение. Ответ открывается независимо, а
-          переключатель «скрыть ответ» рядом с кнопкой «Решить» позволяет решить это заранее: расчёт приготовленную
-          видимость не отменяет. Выбранный чертёж, выключатели сцены и скрытый ответ сохраняются вместе с задачей,
-          поэтому подготовленный урок открывается на другом компьютере таким же. Если изменить фигуру или данные,
+          кнопка «Показать ответ» в готовом решении открывает его отдельным явным действием. Новый расчёт всегда
+          снова начинает со скрытого ответа; это состояние урока не сохраняется и не передаётся по ссылке.
+          Выбранный чертёж и выключатели сцены сохраняются вместе с задачей, поэтому подготовленный урок открывается
+          на другом компьютере с тем же оформлением. Если изменить фигуру или данные,
           прежнее решение исчезнет и площадка предложит решить задачу заново; переключение единицы длины <i>a</i> —
           не изменение задачи, решение просто пересчитывается на месте.
         </li>
@@ -810,30 +934,46 @@ export function HelpModal({ onClose }: { onClose: () => void }): ReactNode {
         <h3 id="help-h-save">Сохранение</h3>
       <ol className="help-list" start={15}>
         <li>
-          <b>Сохраняйте.</b> Текущая работа автоматически записывается как локальный черновик и
-          восстанавливается в этом браузере. Он не обновляет именованные сцены: для этого нажмите «Сохранить» и
-          подтвердите название. Имена уникальны без учёта регистра, а совпадение можно перезаписать только после
-          предупреждения. «Сохранить копию» открывает тот же диалог и предлагает свободное имя. В окне «Сцены»
-          находятся ваши работы, неизменяемый задачник и пять недавних замен; там же доступны импорт и экспорт.
+          <b>Сохраняйте.</b> Текущая работа автоматически записывается как черновик. Первый раз нажмите
+          «Добавить в мои задачи» и введите имя. Открытая именованная задача затем обновляется одним нажатием
+          «Сохранить изменения» или <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>S</kbd>, без окна. «Сохранить копию»
+          остаётся отдельным действием, спрашивает имя и создаёт новую задачу. Имена уникальны без учёта регистра,
+          а совпадение можно перезаписать только после предупреждения. Окно задач разделено вкладками «Мои задачи»
+          и «Задачник»; в первой видны текущая работа, именованные задачи и пять недавних замен.
           При отказе хранилища появляется постоянное «Автосохранение недоступно» и действие «Экспортировать».
         </li>
         <li>
-          <b>Читайте две строки состояния.</b> Верхняя говорит, что сохранено: «Черновик сохранён»,
-          «Сцена сохранена», «Есть несохранённые изменения». Нижняя — докуда работа доехала:
-          «Только в этом браузере», «Ждут отправки», «Нет сети — отправим позже», «В аккаунте».
+          <b>Читайте статус текущей задачи.</b> Верхняя строка относится только к открытой версии:
+          «Только на устройстве», «Сохранено на устройстве — ждёт сеть» или «Сохранено в облаке».
+          Ошибка отправки нажимается и запускает повтор, а общая очередь других задач показывается в аккаунте.
           Вход в аккаунт (кнопка справа вверху) не обязателен: без него площадка работает
-          полностью, просто сцены остаются на этом компьютере. С аккаунтом они открываются и на
+          полностью, просто задачи остаются на этом устройстве. С аккаунтом они открываются и на
           другом; записывается всё равно сначала сюда, поэтому отсутствие сети работе не мешает.
+          Для отправки в облако подтвердите почту: после регистрации письмо приходит автоматически,
+          а в окне аккаунта его можно запросить снова и нажать «Я подтвердил — проверить».
+          Пока адрес не подтверждён, работа остаётся в локальном кэше аккаунта.
+          Device-работы не отправляются при входе: они видны отдельно как «На этом устройстве», а
+          «Добавить в аккаунт» копирует выбранную задачу, сохраняя оригинал.
+          Там же раздел «Опубликованные ссылки» показывает онлайн-снимки с названием и датой:
+          их адрес можно снова скопировать или отключить после подтверждения.
           Если одна и та же сцена изменилась в двух местах, сохранятся обе — вторая появится
           рядом со свободным названием.
         </li>
         <li>
           <b>Делитесь ссылкой.</b> Кнопка «Поделиться» отдаёт <b>копию</b> сцены на текущий момент:
-          получатель работает со своей, ваши дальнейшие правки к нему не попадут. Тут же
-          выбирается, будет ли у него скрыт ответ, — задачу отдают и классу, и коллеге. С
-          аккаунтом ссылка короткая, без него сцена помещается прямо в адрес: ссылка длинная,
-          зато работает и без сети. Адрес этой вкладки ссылка не меняет, а при открытии
-          подтверждается как импорт.
+          получатель работает со своей, ваши дальнейшие правки к нему не попадут. До создания
+          выберите способ. «Онлайн» даёт короткий облачный снимок, когда вы вошли в аккаунт и
+          есть сеть; получателю для открытия нужны сайт и сеть. «Данные в адресе» не требуют
+          облачного снимка, но URL получается длинным и не содержит само приложение. Если он
+          превышает безопасный предел, площадка предложит онлайн-вариант или экспорт файла,
+          не выдавая такой адрес как готовую ссылку. Повторная онлайн-публикация всегда создаёт
+          новый адрес и не меняет старый; отключённая владельцем ссылка сообщает получателю, что
+          она отозвана или не существует. На чистой стартовой задаче копия открывается
+          сразу. Если здесь уже есть работа или подготовленное оформление, площадка показывает
+          названия обеих задач и ждёт выбора; заменённую работу можно вернуть из «Недавних замен».
+          После «Открыть» или «Оставить текущую» ссылка убирается из адреса и не срабатывает снова
+          при перезагрузке. При ошибке адрес остаётся для повтора; уже загруженная задача при
+          сбое локального сохранения повторно не скачивается. Адрес можно убрать явной кнопкой.
         </li>
       </ol>
       </section>
