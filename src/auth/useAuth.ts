@@ -4,14 +4,17 @@
  * намеренно НЕ часть reducer'а store.ts.
  *
  * status:
- *   'unavailable' — Firebase не сконфигурирован (офлайн-сборка); UI входа скрыт;
- *   'loading'     — ждём первый ответ onAuthStateChanged;
+ *   'unavailable' — облака нет в этой сборке (офлайн-вариант); UI входа скрыт;
+ *   'loading'     — ждём стартовый ответ `GET /api/auth/me`;
  *   'signed-in'   — user заполнен;
- *   'signed-out'  — Firebase есть, но пользователь не вошёл.
+ *   'signed-out'  — облако есть, но сессии нет.
+ *
+ * Подписки на провайдера здесь нет и быть не может: вход происходит редиректом, поэтому
+ * его результат приезжает вместе со свежей загрузкой страницы. Слушать остаётся только
+ * то, что происходит без перезагрузки: выход и потерянную сессию.
  */
 import { useEffect, useState } from 'react';
-import { auth } from '../firebase/config';
-import { onIdTokenChanged, toAuthUser, type AuthUser } from './authService';
+import { authAvailable, fetchAuthUser, subscribeAuthUser, type AuthUser } from './authService';
 import { cloudE2eEnabled, subscribeCloudE2eAuth } from '../testing/cloudE2e';
 
 export type AuthStatus = 'unavailable' | 'loading' | 'signed-in' | 'signed-out';
@@ -21,27 +24,38 @@ export interface AuthState {
   status: AuthStatus;
 }
 
+function stateOf(user: AuthUser | null): AuthState {
+  return user ? { user, status: 'signed-in' } : { user: null, status: 'signed-out' };
+}
+
 export function useAuth(): AuthState {
   const [state, setState] = useState<AuthState>(() => ({
     user: null,
-    status: auth || cloudE2eEnabled ? 'loading' : 'unavailable',
+    status: authAvailable ? 'loading' : 'unavailable',
   }));
 
   useEffect(() => {
     if (cloudE2eEnabled) {
-      return subscribeCloudE2eAuth((user) => {
-        setState(user ? { user, status: 'signed-in' } : { user: null, status: 'signed-out' });
-      });
+      return subscribeCloudE2eAuth((user) => setState(stateOf(user)));
     }
-    if (!auth) return; // офлайн-режим: подписываться не на что
-    const unsubscribe = onIdTokenChanged(auth, (user) => {
-      setState(
-        user
-          ? { user: toAuthUser(user), status: 'signed-in' }
-          : { user: null, status: 'signed-out' },
-      );
+    if (!authAvailable) return; // офлайн-режим: спрашивать некого
+    let active = true;
+    const unsubscribe = subscribeAuthUser((user) => {
+      if (active) setState(stateOf(user));
     });
-    return unsubscribe;
+    void fetchAuthUser()
+      .then((user) => {
+        if (active) setState(stateOf(user));
+      })
+      // Отсутствие ответа и отсутствие сессии для интерфейса одно и то же: работать с
+      // облаком сейчас нельзя, а работа продолжается локально. Вход остаётся доступным.
+      .catch(() => {
+        if (active) setState({ user: null, status: 'signed-out' });
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   return state;

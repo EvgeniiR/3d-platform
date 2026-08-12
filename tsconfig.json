@@ -21,13 +21,13 @@
   },
   "include": [
     "src",
+    "server",
     "e2e",
-    "e2e-live",
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",
     "playwright.cloud.config.ts",
-    "playwright.live.config.ts",
+    "tsup.config.ts",
     "scripts"
   ]
 }

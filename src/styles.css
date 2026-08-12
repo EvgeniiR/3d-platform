@@ -802,6 +802,101 @@ kbd {
   font-weight: 600;
 }
 
+/* Три провайдера входа равноправны: одинаковый вид, одна полоса, перенос по ширине. */
+.account__providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+
+.account__providers .btn {
+  min-height: var(--target);
+  flex: 1 1 auto;
+}
+
+.rejected-operations {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.rejected-operations h3 {
+  margin: 0 0 6px;
+}
+
+.rejected-operations__list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rejected-operation {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--danger, #a72222);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.rejected-operation__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rejected-operation__body strong {
+  overflow-wrap: anywhere;
+}
+
+.rejected-operation__body span {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.rejected-operation__reason {
+  color: var(--danger, #a72222);
+  overflow-wrap: anywhere;
+}
+
+.rejected-operation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rejected-operation__actions .btn {
+  min-height: var(--target);
+}
+
+/* Подтверждение необратимой публикации: отдельный блок, а не строка мелким шрифтом. */
+.share-publish-confirm {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--danger, #a72222);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.share-publish-confirm p {
+  margin: 0 0 10px;
+}
+
+.share-publish-confirm__title {
+  font-weight: 600;
+  color: var(--danger, #a72222);
+}
+
+.share-publish-confirm .btn {
+  min-height: var(--target);
+}
+
 .published-shares {
   margin-top: 24px;
   padding-top: 16px;
@@ -852,8 +947,7 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.published-share__body span,
-.published-share__confirm > span {
+.published-share__body span {
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
 }
@@ -870,19 +964,14 @@ kbd {
   min-height: var(--target);
 }
 
-.published-share__confirm {
-  display: grid;
-  justify-items: end;
-  gap: 6px;
-}
-
 @media (max-width: 720px) {
-  .published-share {
+  .published-share,
+  .rejected-operation {
     grid-template-columns: 1fr;
   }
 
   .published-share__actions,
-  .published-share__confirm {
+  .rejected-operation__actions {
     justify-content: flex-start;
     justify-items: start;
   }

@@ -8,8 +8,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { db, firebaseReady } from '../firebase/config';
-import { FirestoreBackend, FirestoreShareReader } from '../firebase/firestoreBackend';
+import { cloudConfigured } from '../cloud/config';
+import { HttpBackend } from '../cloud/httpBackend';
 import type { AuthState } from '../auth/useAuth';
 import { CloudSync, OFFLINE_STATUS, type CloudStatus } from './cloud';
 import type { SceneRepository } from './repository';
@@ -21,7 +21,7 @@ import {
 } from '../testing/cloudE2e';
 
 export interface CloudSession {
-  /** Настроен ли Firebase вообще: в офлайн-сборке облака нет и говорить о нём нечего. */
+  /** Включено ли облако в этой сборке: в офлайн-варианте о нём говорить нечего. */
   available: boolean;
   auth: AuthState;
   status: CloudStatus;
@@ -33,9 +33,11 @@ export interface CloudSession {
   publishShare: ((record: ShareRecord) => Promise<void>) | null;
   /** Прочитать снимок по ссылке. Входа не требует — получатель ссылки может быть кем угодно. */
   fetchShare: (shareId: string) => Promise<ShareFetchOutcome>;
-  /** Управление неизменяемыми публикациями текущего владельца. */
+  /**
+   * Что владелец опубликовал. Только чтение: публикация неотзываема, снимок живёт вечно
+   * (D-026), поэтому действий над строкой, кроме копирования адреса, у списка нет.
+   */
   listPublishedShares: (() => Promise<PublishedShare[]>) | null;
-  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
 }
 
 function isOnline(): boolean {
@@ -49,12 +51,12 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
   exchanged.current = onExchanged;
 
   const sync = useMemo(() => {
-    if (auth.status !== 'signed-in' || !auth.user?.emailVerified) return null;
+    if (auth.status !== 'signed-in' || !auth.user) return null;
     if (cloudE2eEnabled) {
       return new CloudSync(repository, createCloudE2eBackend(auth.user.uid), setStatus);
     }
-    if (!firebaseReady || !db) return null;
-    return new CloudSync(repository, new FirestoreBackend(db, auth.user.uid), setStatus);
+    if (!cloudConfigured) return null;
+    return new CloudSync(repository, new HttpBackend(auth.user.uid), setStatus);
   }, [auth.status, auth.user, repository]);
 
   const refresh = useCallback(() => {
@@ -62,9 +64,9 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
       setStatus(OFFLINE_STATUS);
       return;
     }
-    // SceneRepository/outbox — единственная офлайн-очередь. Не запускаем обмен при
-    // заведомо отсутствующей сети, чтобы Firebase SDK не завёл параллельную скрытую
-    // очередь writes до авторитетного server pull.
+    // SceneRepository/outbox — единственная офлайн-очередь. При заведомо отсутствующей
+    // сети обмен не запускается вовсе: показывать «обмен не удался» там, где сети нет,
+    // значит выдавать нормальную офлайн-работу за неисправность.
     if (!isOnline()) {
       void repository.pendingOperations(Number.MAX_SAFE_INTEGER).then((pending) => {
         if (!isOnline()) {
@@ -103,10 +105,11 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
   const fetchShare = useCallback(async (shareId: string): Promise<ShareFetchOutcome> => {
     if (sync) return sync.fetchShare(shareId);
     if (cloudE2eEnabled) return fetchCloudE2eShare(shareId);
-    // UI отсечёт unavailable-client до вызова. Это значение оставляет контракт
-    // типизированным и не выдаёт отсутствие клиента за отсутствие снимка.
-    if (!db) return { kind: 'invalid' };
-    return new FirestoreShareReader(db).fetchShare(shareId);
+    // Чтение снимка публично: входа оно не требует, поэтому ветка «нет сессии — всё
+    // равно читаем» остаётся. UI отсечёт unavailable-client до вызова; это значение
+    // оставляет контракт типизированным и не выдаёт отсутствие клиента за отсутствие снимка.
+    if (!cloudConfigured) return { kind: 'invalid' };
+    return new HttpBackend('anonymous').fetchShare(shareId);
   }, [sync]);
 
   const publishShare = useCallback(async (record: ShareRecord): Promise<void> => {
@@ -119,13 +122,8 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
     return sync.listPublishedShares();
   }, [sync]);
 
-  const deletePublishedShare = useCallback(async (shareId: string): Promise<void> => {
-    if (!sync) throw new Error('Отключение ссылки недоступно');
-    await sync.deletePublishedShare(shareId);
-  }, [sync]);
-
   return {
-    available: firebaseReady || cloudE2eEnabled,
+    available: cloudConfigured || cloudE2eEnabled,
     auth,
     status,
     online,
@@ -134,6 +132,5 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
     publishShare: sync ? publishShare : null,
     fetchShare,
     listPublishedShares: sync ? listPublishedShares : null,
-    deletePublishedShare: sync ? deletePublishedShare : null,
   };
 }

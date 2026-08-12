@@ -7,15 +7,9 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
-import {
-  refreshEmailVerification,
-  registerWithEmail,
-  resendVerificationEmail,
-  signInWithEmail,
-  signInWithGoogle,
-  signOutUser,
-} from '../auth/authService';
+import { AUTH_PROVIDER_TITLES, signInWithProvider, signOutUser, type AuthProvider } from '../auth/authService';
 import { shareUrlById, type PublishedShare } from '../app/share';
+import type { RejectedOperation } from '../app/repository';
 import { Button } from './atoms';
 import { Modal } from './Modals';
 import type { CloudStatus } from '../app/cloud';
@@ -41,17 +35,16 @@ export function AccountButton({
 }
 
 function messageOf(error: unknown): string {
-  if (!(error instanceof Error)) return 'Не удалось войти';
-  // Коды Firebase пользователю ничего не говорят; переводим только то, что он может исправить.
-  const code = (error as { code?: string }).code ?? '';
-  if (code === 'auth/invalid-email') return 'Неверный адрес почты';
-  if (code === 'auth/missing-password' || code === 'auth/weak-password') return 'Пароль слишком короткий — не меньше шести знаков';
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') return 'Неверная почта или пароль';
-  if (code === 'auth/email-already-in-use') return 'Такая почта уже зарегистрирована — войдите';
-  if (code === 'auth/network-request-failed') return 'Нет связи с сервером входа';
-  if (code === 'auth/popup-closed-by-user') return 'Окно входа закрыто';
-  return error.message;
+  // Сообщения приходят с сервера готовым русским текстом и показываются дословно.
+  return error instanceof Error ? error.message : 'Не удалось войти';
 }
+
+/**
+ * Три провайдера равноправны и стоят рядом. VK ID и Яндекс ID — не запасной путь на
+ * случай отказа Google, а основной для сетей, где Google недоступен (D-029), поэтому ни
+ * один из них не спрятан под «другие способы».
+ */
+const SIGN_IN_PROVIDERS: readonly AuthProvider[] = ['google', 'vk', 'yandex'];
 
 function AccountPanel({
   auth,
@@ -60,7 +53,8 @@ function AccountPanel({
   onSync,
   onClose,
   listPublishedShares,
-  deletePublishedShare,
+  listRejectedOperations,
+  retryRejectedOperation,
 }: {
   auth: AuthState;
   cloudStatus: CloudStatus;
@@ -68,10 +62,9 @@ function AccountPanel({
   onSync: () => void;
   onClose: () => void;
   listPublishedShares: (() => Promise<PublishedShare[]>) | null;
-  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
+  listRejectedOperations: (() => Promise<RejectedOperation[]>) | null;
+  retryRejectedOperation: ((id: number) => Promise<void>) | null;
 }): ReactNode {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,32 +81,6 @@ function AccountPanel({
   };
 
   if (auth.status === 'signed-in') {
-    if (auth.user?.emailVerified === false) {
-      return (
-        <div className="account">
-          <p className="modal__lead">
-            Вы вошли как <b>{auth.user.email ?? 'пользователь'}</b>, но адрес почты ещё не подтверждён.
-            Проверьте письмо от Firebase и подтвердите адрес. До этого работа сохраняется в локальном кэше
-            аккаунта, но чтение и отправка изменений в облако не запускаются.
-          </p>
-          <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
-          <div className="confirm__actions">
-            <Button disabled={busy} onClick={() => void run(resendVerificationEmail)}>
-              Отправить письмо ещё раз
-            </Button>
-            <Button variant="primary" disabled={busy} onClick={() => void run(refreshEmailVerification)}>
-              Я подтвердил — проверить
-            </Button>
-            <Button variant="ghost" disabled={busy} onClick={() => void run(signOutUser).then(onClose)}>
-              Выйти
-            </Button>
-          </div>
-          <p className="hint">
-            Вход через Google обычно уже содержит подтверждённый адрес. Для регистрации по почте подтверждение обязательно.
-          </p>
-        </div>
-      );
-    }
     const cloudLabel = cloudStatus.state === 'syncing'
       ? 'Идёт обмен с аккаунтом'
       : cloudStatus.state === 'error'
@@ -146,10 +113,11 @@ function AccountPanel({
         <p className="hint">
           Выход не удаляет кэш аккаунта с устройства: он снова станет виден только после входа в этот аккаунт.
         </p>
-        <PublishedSharesPanel
-          listPublishedShares={listPublishedShares}
-          deletePublishedShare={deletePublishedShare}
+        <RejectedOperationsPanel
+          listRejectedOperations={listRejectedOperations}
+          retryRejectedOperation={retryRejectedOperation}
         />
+        <PublishedSharesPanel listPublishedShares={listPublishedShares} />
       </div>
     );
   }
@@ -161,41 +129,24 @@ function AccountPanel({
         После входа основной библиотекой станет аккаунт, а это устройство будет хранить её офлайн-кэш;
         задачи откроются и на других компьютерах. Локальные задачи переносятся в аккаунт только явно.
       </p>
-      <label className="save-scene__field">
-        <span>Почта</span>
-        <input
-          className="text-input"
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </label>
-      <label className="save-scene__field">
-        <span>Пароль</span>
-        <input
-          className="text-input"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') void run(() => signInWithEmail(email, password));
-          }}
-        />
-      </label>
       <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
-      <div className="confirm__actions">
-        <Button variant="primary" disabled={busy} onClick={() => void run(() => signInWithEmail(email, password))}>
-          Войти
-        </Button>
-        <Button disabled={busy} onClick={() => void run(() => registerWithEmail(email, password))}>
-          Зарегистрироваться
-        </Button>
-        <Button disabled={busy} onClick={() => void run(signInWithGoogle)}>
-          Через Google
-        </Button>
+      {/* Паролей нет: вход только через внешнего провайдера (D-029). */}
+      <div className="account__providers">
+        {SIGN_IN_PROVIDERS.map((provider) => (
+          <Button
+            key={provider}
+            variant="primary"
+            disabled={busy}
+            onClick={() => void run(() => signInWithProvider(provider))}
+          >
+            Через {AUTH_PROVIDER_TITLES[provider]}
+          </Button>
+        ))}
       </div>
+      <p className="hint">
+        Пароля здесь нет: вход подтверждает выбранный сервис, и он же восстанавливает доступ.
+        Любой из трёх подходит одинаково — выбирайте тот, которым уже пользуетесь.
+      </p>
     </div>
   );
 }
@@ -209,18 +160,119 @@ function publishedAt(value: string): string {
   }).format(date);
 }
 
+/**
+ * Что облако отказалось принять навсегда.
+ *
+ * Такая операция снята с очереди — иначе за ней не уехало бы ничего, — но работа на
+ * устройстве цела. Учитель видит название и причину и может отправить заново, когда
+ * причина устранена: сцена с тех пор не менялась, новой операции сама собой не возникнет.
+ * Пустой список раздела не рисует: обычное состояние площадки — молчание.
+ */
+function RejectedOperationsPanel({
+  listRejectedOperations,
+  retryRejectedOperation,
+}: {
+  listRejectedOperations: (() => Promise<RejectedOperation[]>) | null;
+  retryRejectedOperation: ((id: number) => Promise<void>) | null;
+}): ReactNode {
+  const [items, setItems] = useState<RejectedOperation[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<number | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    if (!listRejectedOperations) {
+      setItems([]);
+      return;
+    }
+    setLoadError(null);
+    try {
+      setItems(await listRejectedOperations());
+    } catch (failure) {
+      setItems([]);
+      setLoadError(failure instanceof Error ? failure.message : 'Не удалось прочитать список');
+    }
+  }, [listRejectedOperations]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const retry = async (id: number): Promise<void> => {
+    setRetrying(id);
+    setActionError(null);
+    try {
+      if (!retryRejectedOperation) throw new Error('Повторная отправка в этой сборке недоступна');
+      await retryRejectedOperation(id);
+      await load();
+    } catch (failure) {
+      setActionError(failure instanceof Error ? failure.message : 'Не удалось поставить в очередь');
+    } finally {
+      setRetrying(null);
+    }
+  };
+
+  if (!loadError && (items === null || items.length === 0)) return null;
+
+  return (
+    <section className="rejected-operations" aria-labelledby="rejected-operations-heading">
+      <h3 id="rejected-operations-heading">Не отправлено в облако</h3>
+      <p className="hint">
+        Облако не приняло эти изменения, и они убраны из очереди, чтобы не задерживать остальные задачи.
+        На устройстве работа цела. Устраните причину — например, освободите место — и нажмите
+        «Отправить заново».
+      </p>
+      {loadError ? (
+        <div className="published-shares__error" role="alert">
+          <p>{loadError}</p>
+          <Button onClick={() => void load()}>Повторить</Button>
+        </div>
+      ) : null}
+      {actionError ? <p className="field-error" role="alert">{actionError}</p> : null}
+      {items && items.length > 0 ? (
+        <ul className="rejected-operations__list">
+          {items.map((item) => (
+            <li key={item.id} className="rejected-operation">
+              <div className="rejected-operation__body">
+                <strong>
+                  {item.operation === 'delete'
+                    ? 'Удаление задачи'
+                    : item.title || (item.operation === 'put-draft' ? 'Текущая работа' : 'Без названия')}
+                </strong>
+                <span className="rejected-operation__reason">{item.reason}</span>
+                <span>{publishedAt(item.rejectedAt)}</span>
+              </div>
+              <div className="rejected-operation__actions">
+                <Button
+                  variant="primary"
+                  disabled={retrying === item.id}
+                  onClick={() => void retry(item.id)}
+                >
+                  {retrying === item.id ? 'Ставим в очередь…' : 'Отправить заново'}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Что владелец опубликовал.
+ *
+ * Только чтение: публикация неотзываема (D-026), ссылка, отданная классу, не может
+ * перестать работать. Единственное действие строки — снова скопировать адрес.
+ */
 function PublishedSharesPanel({
   listPublishedShares,
-  deletePublishedShare,
 }: {
   listPublishedShares: (() => Promise<PublishedShare[]>) | null;
-  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
 }): ReactNode {
   const [shares, setShares] = useState<PublishedShare[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
@@ -251,27 +303,13 @@ function PublishedSharesPanel({
     }
   };
 
-  const revoke = async (shareId: string): Promise<void> => {
-    setDeleting(shareId);
-    setActionError(null);
-    try {
-      if (!deletePublishedShare) throw new Error('Отключение ссылок в этой сборке недоступно');
-      await deletePublishedShare(shareId);
-      setShares((current) => current?.filter((share) => share.shareId !== shareId) ?? []);
-      setConfirming(null);
-      setCopied((current) => current === shareId ? null : current);
-    } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : 'Не удалось отключить ссылку');
-    } finally {
-      setDeleting(null);
-    }
-  };
-
   return (
     <section className="published-shares" aria-labelledby="published-shares-heading">
       <h3 id="published-shares-heading">Опубликованные ссылки</h3>
       <p className="hint">
-        Каждая онлайн-ссылка — отдельный неизменяемый снимок. Отключение удалит снимок, и адрес перестанет открываться.
+        Каждая онлайн-ссылка — отдельный снимок задачи на момент публикации. Такой адрес
+        работает всегда: он не меняется от ваших правок и его нельзя убрать. Здесь можно найти
+        нужную публикацию и скопировать адрес заново.
       </p>
       {shares === null ? <p role="status" aria-live="polite">Загружаем публикации…</p> : null}
       {loadError ? (
@@ -290,30 +328,11 @@ function PublishedSharesPanel({
                 <strong>{share.title || 'Без названия'}</strong>
                 <span>{publishedAt(share.createdAt)}</span>
               </div>
-              {confirming === share.shareId ? (
-                <div className="published-share__confirm">
-                  <span>Отключить эту ссылку без возможности восстановления?</span>
-                  <div className="published-share__actions">
-                    <Button
-                      variant="danger"
-                      disabled={deleting === share.shareId}
-                      onClick={() => void revoke(share.shareId)}
-                    >
-                      {deleting === share.shareId ? 'Отключаем…' : 'Подтвердить отключение'}
-                    </Button>
-                    <Button variant="ghost" disabled={deleting === share.shareId} onClick={() => setConfirming(null)}>
-                      Отмена
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="published-share__actions">
-                  <Button onClick={() => void copy(share)}>
-                    {copied === share.shareId ? 'Ссылка скопирована' : 'Копировать ссылку'}
-                  </Button>
-                  <Button variant="danger" onClick={() => setConfirming(share.shareId)}>Отключить ссылку</Button>
-                </div>
-              )}
+              <div className="published-share__actions">
+                <Button onClick={() => void copy(share)}>
+                  {copied === share.shareId ? 'Ссылка скопирована' : 'Копировать ссылку'}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -329,7 +348,8 @@ export function AccountModal(props: {
   onSync: () => void;
   onClose: () => void;
   listPublishedShares: (() => Promise<PublishedShare[]>) | null;
-  deletePublishedShare: ((shareId: string) => Promise<void>) | null;
+  listRejectedOperations: (() => Promise<RejectedOperation[]>) | null;
+  retryRejectedOperation: ((id: number) => Promise<void>) | null;
 }): ReactNode {
   return (
     <Modal title={props.auth.status === 'signed-in' ? 'Аккаунт' : 'Вход в аккаунт'} onClose={props.onClose} wide={props.auth.status === 'signed-in'}>

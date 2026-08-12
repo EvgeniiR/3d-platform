@@ -95,11 +95,38 @@ import {
   SceneTitleConflictError,
   type PersistenceScope,
   type DocumentDurability,
+  type DurableKind,
   type SceneRepository,
   type SceneOverwriteToken,
 } from './repository';
 import { resolveStatementReference } from '../tasks/statement';
 import { useAuth, type AuthState } from '../auth/useAuth';
+
+/**
+ * Стоит ли ровно эта запись в очереди отправки.
+ *
+ * `documentDurability` называет `queued` и запись, ждущую отправки, и запись, которую
+ * облако не подтверждало и уже не подтвердит: после расхождения местная правка остаётся
+ * на устройстве, подтверждённой для строки становится облачная ветка, а очередь пуста.
+ * Верхняя строка обязана различать эти два состояния, поэтому спрашивает очередь прямо.
+ */
+async function isQueuedRevision(
+  repository: SceneRepository,
+  kind: DurableKind,
+  documentId: string,
+  revision: number,
+): Promise<boolean> {
+  const wanted = kind === 'draft' ? 'put-draft' : 'put';
+  const operations = await repository.pendingOperations(Number.MAX_SAFE_INTEGER);
+  return operations.some((operation) => {
+    // Удаление не несёт ревизии, поэтому отсеивается раньше сравнения вида операции:
+    // после сужения по `wanted` его в союзе уже нет.
+    if (operation.operation === 'delete') return false;
+    return operation.operation === wanted
+      && operation.documentId === documentId
+      && operation.envelope.revision === revision;
+  });
+}
 
 /**
  * Координаты, записанные не рациональным числом: √3, (1+√5)/2 и подобные.
@@ -292,6 +319,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const [quotaWarning, setQuotaWarning] = useState(false);
   const [namedRevision, setNamedRevision] = useState<number | null>(null);
   const [durability, setDurability] = useState<DocumentDurability | null>(null);
+  const [queuedRevision, setQueuedRevision] = useState(false);
   const [scenes, setScenes] = useState<DocumentEnvelope[]>([]);
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
   const [deviceDraft, setDeviceDraft] = useState<DocumentEnvelope | null>(null);
@@ -359,6 +387,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });
 
+  const listRejectedOperations = useCallback(
+    () => repository.listRejectedOperations(),
+    [repository],
+  );
+  /**
+   * «Отправить заново» ставит в очередь текущую местную копию — и сразу запускает обмен:
+   * учитель нажал кнопку ради отправки, а не ради записи в очередь.
+   */
+  const retryRejectedOperation = useCallback(async (id: number): Promise<void> => {
+    await repository.retryRejectedOperation(id);
+    await refreshLibrary();
+    cloud.refresh();
+  }, [cloud.refresh, refreshLibrary, repository]);
+
   // Верхняя строка спрашивает repository о конкретной записи открытой ревизии.
   // Глобальный CloudStatus сюда не подмешивается: чужая сцена в очереди не меняет
   // судьбу текущей задачи.
@@ -369,10 +411,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       return () => { active = false; };
     }
     const kind = namedRevision === state.revision ? 'scene' : 'draft';
-    void repository.documentDurability(kind, state.documentId, state.revision).then((value) => {
-      if (active) setDurability(value);
-    }).catch(() => {
-      if (active) setDurability(null);
+    void (async () => {
+      const value = await repository.documentDurability(kind, state.documentId, state.revision);
+      // Очередь спрашиваем только там, где ответ что-то меняет: `queued` — единственное
+      // состояние, у которого «ждёт сеть» и «уже не уедет» выглядят одинаково.
+      const queued = value?.location === 'queued'
+        ? await isQueuedRevision(repository, kind, state.documentId, state.revision)
+        : false;
+      if (!active) return;
+      setDurability(value);
+      setQueuedRevision(queued);
+    })().catch(() => {
+      if (active) {
+        setDurability(null);
+        setQueuedRevision(false);
+      }
     });
     return () => { active = false; };
   }, [cloud.status, namedRevision, repository, saveStatus, state.documentId, state.revision]);
@@ -1399,7 +1452,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
   }
   // Две независимые вещи: что сохранено и докуда доехало. Решение — в чистой функции.
-  const saveView = describeSaveState({ local: saveStatus, durability });
+  const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision });
   const onlineShareAvailable = canPublishOnline(cloud.publishShare !== null, cloud.online);
   const onlineShareUnavailableReason = onlineShareAvailable
     ? null
@@ -1407,8 +1460,6 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       ? 'в этой сборке нет облака; нужна веб-версия с входом в аккаунт'
       : auth.status !== 'signed-in'
         ? 'войдите в аккаунт'
-        : auth.user?.emailVerified === false
-          ? 'подтвердите адрес почты в окне аккаунта'
         : !cloud.online
           ? 'нет сети'
           : 'публикация снимков сейчас недоступна';
@@ -1507,7 +1558,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           online={cloud.online}
           onSync={cloud.refresh}
           listPublishedShares={cloud.listPublishedShares}
-          deletePublishedShare={cloud.deletePublishedShare}
+          listRejectedOperations={listRejectedOperations}
+          retryRejectedOperation={retryRejectedOperation}
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}

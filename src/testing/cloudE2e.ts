@@ -6,22 +6,26 @@
  * получает константу false, а ветки с fake отбрасываются минификатором.
  *
  * UI, IndexedDB repository и CloudSync остаются настоящими. Подменены ровно две
- * внешние границы — Firebase Auth и CloudBackend, — поэтому тест не повторяет
- * правила очереди, ревизий или account namespace.
+ * внешние границы — вход и `CloudBackend`, — поэтому тест не повторяет правила очереди,
+ * ревизий или account namespace.
+ *
+ * Облачная граница здесь — `MemoryCloudBackend`, то есть полная модель контракта с
+ * условной записью, tombstone и матрицей `409`. Поддельный бэкенд, принимающий любую
+ * запись, перестал бы быть честной моделью ровно в том месте, ради которого затевалась
+ * миграция.
  */
 import type { AuthUser } from '../auth/authService';
-import type {
-  CloudBackend,
-  CloudDraftSnapshot,
-  CloudSceneList,
-} from '../app/cloud';
-import type { DocumentEnvelope } from '../app/document';
+import type { CloudBackend } from '../app/cloud';
+import type { ShareFetchOutcome } from '../app/share';
 import {
-  sortPublishedShares,
-  type PublishedShare,
-  type ShareFetchOutcome,
-  type ShareRecord,
-} from '../app/share';
+  MemoryCloudBackend,
+  cloudDraft,
+  cloudScenes,
+  emptyMemoryCloudAccount,
+  readMemoryCloudShare,
+  type MemoryCloudAccount,
+  type MemoryCloudShares,
+} from './memoryCloud';
 
 export const cloudE2eEnabled = import.meta.env.MODE === 'cloud-e2e'
   && import.meta.env.VITE_CLOUD_E2E === 'true';
@@ -39,14 +43,26 @@ function emitAuth(): void {
   for (const listener of authListeners) listener(currentUser);
 }
 
-function userForEmail(email: string, verified = !email.toLowerCase().startsWith('unverified@')): AuthUser {
-  const normalized = email.trim().toLowerCase();
+/**
+ * Кого вернёт провайдер. Настоящий вход — редирект к внешнему провайдеру, которого в
+ * прогоне нет, поэтому личность задаёт сам тест: `window.__cloudE2eIdentity` играет роль
+ * выбранного в согласии аккаунта. Без него вход даёт одного и того же учителя.
+ */
+const DEFAULT_IDENTITY = 'teacher@example.test';
+
+function chosenIdentity(): string {
+  const requested = typeof window === 'undefined'
+    ? null
+    : (window as typeof window & { __cloudE2eIdentity?: unknown }).__cloudE2eIdentity;
+  return typeof requested === 'string' && requested.trim() ? requested.trim().toLowerCase() : DEFAULT_IDENTITY;
+}
+
+function userForIdentity(email: string): AuthUser {
   return {
-    uid: `cloud-e2e:${normalized}`,
-    email: normalized,
-    displayName: normalized.split('@')[0] || 'Учитель',
+    uid: `cloud-e2e:${email}`,
+    email,
+    displayName: email.split('@')[0] || 'Учитель',
     photoURL: null,
-    emailVerified: verified,
   };
 }
 
@@ -59,24 +75,12 @@ export function subscribeCloudE2eAuth(listener: AuthListener): () => void {
   return () => authListeners.delete(listener);
 }
 
-export async function cloudE2eSignIn(email: string, _password: string): Promise<AuthUser> {
+/** Возврат от провайдера: настоящий редирект заменён немедленным результатом согласия. */
+export async function cloudE2eSignIn(_provider: string): Promise<AuthUser> {
   assertEnabled();
-  if (!email.trim()) throw new Error('Введите адрес почты');
-  currentUser = userForEmail(email);
+  currentUser = userForIdentity(chosenIdentity());
   emitAuth();
   return currentUser;
-}
-
-export async function cloudE2eRegister(email: string, _password: string): Promise<AuthUser> {
-  assertEnabled();
-  if (!email.trim()) throw new Error('Введите адрес почты');
-  currentUser = userForEmail(email, false);
-  emitAuth();
-  return currentUser;
-}
-
-export async function cloudE2eSignInWithGoogle(): Promise<AuthUser> {
-  return cloudE2eSignIn('google.teacher@example.test', '');
 }
 
 export async function cloudE2eSignOut(): Promise<void> {
@@ -85,31 +89,13 @@ export async function cloudE2eSignOut(): Promise<void> {
   emitAuth();
 }
 
-export async function cloudE2eResendVerification(): Promise<void> {
-  assertEnabled();
-  if (!currentUser) throw new Error('Сначала войдите в аккаунт');
-}
+const accounts = new Map<string, MemoryCloudAccount>();
+const shares: MemoryCloudShares = new Map();
 
-export async function cloudE2eRefreshVerification(): Promise<AuthUser> {
-  assertEnabled();
-  if (!currentUser) throw new Error('Сначала войдите в аккаунт');
-  currentUser = { ...currentUser, emailVerified: true };
-  emitAuth();
-  return currentUser;
-}
-
-interface AccountCloud {
-  scenes: Map<string, DocumentEnvelope>;
-  draft: DocumentEnvelope | null;
-}
-
-const accounts = new Map<string, AccountCloud>();
-const shares = new Map<string, { owner: string; record: ShareRecord }>();
-
-function account(uid: string): AccountCloud {
+function account(uid: string): MemoryCloudAccount {
   let value = accounts.get(uid);
   if (!value) {
-    value = { scenes: new Map(), draft: null };
+    value = emptyMemoryCloudAccount();
     accounts.set(uid, value);
   }
   return value;
@@ -121,84 +107,19 @@ function requireOnline(): void {
   }
 }
 
-function clone<T>(value: T): T {
-  return structuredClone(value);
-}
-
-class CloudE2eBackend implements CloudBackend {
-  constructor(readonly accountId: string) {}
-
-  async putScene(envelope: DocumentEnvelope): Promise<void> {
-    requireOnline();
-    account(this.accountId).scenes.set(envelope.documentId, clone(envelope));
-  }
-
-  async deleteScene(documentId: string): Promise<void> {
-    requireOnline();
-    account(this.accountId).scenes.delete(documentId);
-  }
-
-  async listScenes(): Promise<CloudSceneList> {
-    requireOnline();
-    const documents = [...account(this.accountId).scenes.values()].map(clone);
-    return { documents, seenIds: new Set(documents.map((item) => item.documentId)), complete: true };
-  }
-
-  async putDraft(envelope: DocumentEnvelope): Promise<void> {
-    requireOnline();
-    account(this.accountId).draft = clone(envelope);
-  }
-
-  async getDraft(): Promise<CloudDraftSnapshot> {
-    requireOnline();
-    const draft = account(this.accountId).draft;
-    return draft
-      ? { document: clone(draft), seen: true, complete: true }
-      : { document: null, seen: false, complete: true };
-  }
-
-  async publishShare(record: ShareRecord): Promise<void> {
-    requireOnline();
-    if (shares.has(record.shareId)) throw new Error('Снимок уже существует');
-    shares.set(record.shareId, { owner: this.accountId, record: clone(record) });
-  }
-
-  async fetchShare(shareId: string): Promise<ShareFetchOutcome> {
-    requireOnline();
-    const item = shares.get(shareId);
-    return item ? { kind: 'ready', record: clone(item.record) } : { kind: 'not-found' };
-  }
-
-  async listPublishedShares(): Promise<PublishedShare[]> {
-    requireOnline();
-    return sortPublishedShares(
-      [...shares.values()]
-        .filter((item) => item.owner === this.accountId)
-        .map(({ record }) => ({
-          shareId: record.shareId,
-          title: record.title,
-          createdAt: record.createdAt,
-        })),
-    );
-  }
-
-  async deletePublishedShare(shareId: string): Promise<void> {
-    requireOnline();
-    const item = shares.get(shareId);
-    if (!item || item.owner !== this.accountId) throw new Error('Ссылка не найдена');
-    shares.delete(shareId);
-  }
-}
-
 export function createCloudE2eBackend(uid: string): CloudBackend {
   assertEnabled();
-  return new CloudE2eBackend(uid);
+  return new MemoryCloudBackend(uid, account(uid), shares, requireOnline);
 }
 
 /** Узкая read-only диагностика для browser suite; в production mode этот модуль отключён. */
-export function inspectCloudE2eAccount(uid: string): AccountCloud {
+export function inspectCloudE2eAccount(uid: string): { scenes: Map<string, unknown>; draft: unknown } {
   assertEnabled();
-  return clone(account(uid));
+  const data = account(uid);
+  return {
+    scenes: new Map(cloudScenes(data).map((envelope) => [envelope.documentId, envelope])),
+    draft: cloudDraft(data),
+  };
 }
 
 if (cloudE2eEnabled && typeof window !== 'undefined') {
@@ -211,6 +132,5 @@ if (cloudE2eEnabled && typeof window !== 'undefined') {
 export async function fetchCloudE2eShare(shareId: string): Promise<ShareFetchOutcome> {
   assertEnabled();
   requireOnline();
-  const item = shares.get(shareId);
-  return item ? { kind: 'ready', record: clone(item.record) } : { kind: 'not-found' };
+  return readMemoryCloudShare(shares, shareId);
 }

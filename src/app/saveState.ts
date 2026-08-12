@@ -17,9 +17,19 @@ export interface SaveView {
 export interface SaveInput {
   local: LocalStage;
   durability: DocumentDurability | null;
+  /**
+   * Стоит ли ровно эта запись в очереди отправки.
+   *
+   * `documentDurability` называет `queued` две разные вещи: запись, которая ждёт своей
+   * очереди, и запись, которую облако не подтверждало и уже не подтвердит само. Вторая
+   * появляется после расхождения: местная правка остаётся на устройстве, подтверждённой
+   * для строки становится облачная ветка, а очередь пуста. Обещать там «ждёт сеть»
+   * значило бы отправить учителя домой с работой, которая никуда не уедет.
+   */
+  queued: boolean;
 }
 
-export function describeSaveState({ local, durability }: SaveInput): SaveView {
+export function describeSaveState({ local, durability, queued }: SaveInput): SaveView {
   if (local === 'unavailable') {
     return {
       label: 'Автосохранение недоступно',
@@ -50,6 +60,15 @@ export function describeSaveState({ local, durability }: SaveInput): SaveView {
     };
   }
   if (durability.location === 'queued') {
+    if (!queued) {
+      return {
+        label: 'В облако не отправлено',
+        tone: 'warn',
+        detail: `${kind} Эта версия не стоит в очереди и сама в облако не уедет: сохраните задачу заново.`,
+        offerExport: false,
+        retryable: false,
+      };
+    }
     return {
       label: 'Сохранено на устройстве — ждёт сеть',
       tone: 'warn',

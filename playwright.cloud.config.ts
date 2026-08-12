@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
 
 /**
- * Отдельный browser/integration прогон облачного UI без production Firebase.
+ * Отдельный browser/integration прогон облачного UI без настоящего сервера.
  * Сборка включает fake только через пару mode+flag; обычный playwright.config.ts
  * по-прежнему собирает самодостаточный offline-вариант.
  */

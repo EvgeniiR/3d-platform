@@ -5,11 +5,10 @@ dist-cloud-e2e/
 *.local
 src/vendor/katex-inlined.css
 
+# Временные файлы редакторов
+.*.kate-swp
+*.swp
+
 # Отчёты браузерных тестов: пишутся только при падении
 playwright-report/
 test-results/
-
-# Firebase Emulator Suite
-.firebase/
-firestore-debug.log
-firebase-debug.log

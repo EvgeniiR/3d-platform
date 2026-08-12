@@ -80,12 +80,54 @@ function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>, force
  */
 export type OutboxOperation = (
   | { id: number; operation: 'put'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
-  | { id: number; operation: 'delete'; documentId: string; createdAt: string }
+  /**
+   * Удаление уносит с собой `seq` строки, который облако подтверждало на момент
+   * удаления: сама сцена к тому времени уже удалена локально, а спросить у неё
+   * предусловие записи будет негде. Без него отправка удаления предъявляла бы «строки
+   * не видел» и упиралась бы в конфликт на ровном месте.
+   */
+  | { id: number; operation: 'delete'; documentId: string; seq: number | null; createdAt: string }
   | { id: number; operation: 'put-draft'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
 ) & { lastError?: string };
 
+/**
+ * Что облако подтвердило по строке: её `seq` — предусловие следующей записи (`If-Match`) —
+ * и то, какая ревизия какого документа в этой строке лежит.
+ *
+ * `seq` заменил собой подтверждённую ревизию в роли арбитра расхождений: с общего предка
+ * обе стороны дают одинаковый номер ревизии, а `seq` двигает только запись. Ревизия
+ * осталась свойством документа и хранится рядом ровно для одного: чтобы показать, доехала
+ * ли **открытая сейчас** ревизия (`documentDurability`), а не строка вообще.
+ */
+export interface CloudSyncPoint {
+  documentId: string;
+  revision: number;
+  seq: number;
+}
+
 export type DurableKind = 'draft' | 'scene';
 export type DurableLocation = 'device' | 'queued' | 'synced' | 'failed';
+
+/**
+ * Операция, отвергнутая облаком навсегда.
+ *
+ * Сервер отказал так, что повтор того же тела даст тот же ответ: работа не помещается в
+ * предел, исчерпана квота, запись собрана неверно. Держать такую операцию в очереди
+ * нельзя — за ней не отправится ничего. Но и молча выбросить нельзя: локальная копия цела,
+ * и учитель должен увидеть в окне аккаунта, что именно не уехало и почему.
+ */
+export interface RejectedOperation {
+  id: number;
+  operation: 'put' | 'delete' | 'put-draft';
+  documentId: string;
+  /** Ревизия, которую отверг сервер; у удаления её нет. */
+  revision: number | null;
+  /** Название на момент отказа: работу узнают по имени, а не по идентификатору. */
+  title: string;
+  /** Текст сервера, показываемый учителю дословно. */
+  reason: string;
+  rejectedAt: string;
+}
 
 /** Состояние ровно одной записанной ревизии, а не всего облачного обмена. */
 export interface DocumentDurability {
@@ -131,24 +173,43 @@ export interface SceneRepository {
   completeOperation(id: number): Promise<void>;
   /** Последняя попытка отправить именно эту операцию не удалась. */
   markOperationFailed(id: number, error: string): Promise<void>;
+  /** Постоянный отказ: операция уходит из очереди в видимый список «не отправлено». */
+  rejectOperation(id: number, reason: string): Promise<void>;
+  /** Что облако отвергло навсегда — с названием работы и причиной, для окна аккаунта. */
+  listRejectedOperations(): Promise<RejectedOperation[]>;
+  /**
+   * «Отправить заново». Без этого действия часть причин неустранима: учитель освободил
+   * место, но сцена с тех пор не менялась, новой операции не возникнет — и работа осталась
+   * бы вне облака навсегда. В очередь встаёт текущая местная копия, а не отвергнутая:
+   * очередь обязана оставаться историей того, что лежит на диске.
+   */
+  retryRejectedOperation(id: number): Promise<void>;
   /** Какие сцены ждут отправки — для значка рядом с названием. */
   pendingDocumentIds(): Promise<Set<string>>;
   /** Приём сцены из облака: запись без постановки в очередь, чтобы не отправить её обратно. */
-  acceptRemoteScene(envelope: DocumentEnvelope): Promise<void>;
+  acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void>;
   /** Удаление, принятое из облака, не создаёт обратную операцию в outbox. */
   removeRemoteScene(documentId: string): Promise<void>;
   /** Облачный draft — отдельный документ аккаунта, а не именованная сцена. */
-  acceptRemoteDraft(envelope: DocumentEnvelope): Promise<void>;
+  acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void>;
   preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void>;
-  draftSyncedRevision(): Promise<number | null>;
-  markDraftSynced(revision: number): Promise<void>;
   /**
-   * Ревизия, приём которой подтвердило облако. По ней отличается «изменили только здесь»
-   * от «изменили и там»: одних номеров ревизий для этого мало — с общего предка обе
-   * стороны получают одинаковый номер.
+   * Облачная ветка **именованной** сцены, которую застало здешнее удаление. Удаление
+   * исполняется — это решение учителя, — но чужая правка не исчезает бесследно.
    */
-  syncedRevision(documentId: string): Promise<number | null>;
-  markSynced(documentId: string, revision: number): Promise<void>;
+  preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void>;
+  draftSyncedPoint(): Promise<CloudSyncPoint | null>;
+  markDraftSynced(point: CloudSyncPoint): Promise<void>;
+  /**
+   * Строка, состояние которой подтвердило облако. По её `seq` собирается предусловие
+   * следующей записи, а расхождение определяет сервер: местная проверка «двигалось ли
+   * там» осталась оптимизацией, экономящей выгрузку.
+   */
+  syncedPoint(documentId: string): Promise<CloudSyncPoint | null>;
+  markSynced(point: CloudSyncPoint): Promise<void>;
+  /** Курсор инкрементального списка: последний `seq`, целиком применённый устройством. */
+  cloudCursor(): Promise<number>;
+  setCloudCursor(seq: number): Promise<void>;
   /** Durable state конкретного documentId+revision в draft либо именованной сцене. */
   documentDurability(kind: DurableKind, documentId: string, revision: number): Promise<DocumentDurability | null>;
 }
@@ -177,31 +238,34 @@ export async function copyEnvelopeToAccount(
 // Новая scoped-схема создаётся отдельно. Пользовательских данных в прежней схеме ещё
 // нет, поэтому намеренно нет ни неявного переноса device-данных в аккаунт, ни миграции.
 const DB_NAME = 'stereometry-documents-scoped';
-const DB_VERSION = 1;
+/** 2 — хранилища `rejected` (список «не отправлено») и `sync` (курсор библиотеки). */
+const DB_VERSION = 2;
 const DRAFT_KEY = 'current';
 const OLD_LOCAL_KEY = 'coordinate-vector-platform:last';
 
-type StoredDraft = { scope: PersistenceScope; key: string; value: DocumentEnvelope; syncedRevision?: number };
+type StoredDraft = { scope: PersistenceScope; key: string; value: DocumentEnvelope; synced?: CloudSyncPoint };
 type StoredRecovery = DocumentEnvelope & { scope: PersistenceScope; recoveryId: string };
 type StoredOutbox = OutboxOperation & { scope: PersistenceScope };
+type StoredRejected = RejectedOperation & { scope: PersistenceScope };
+type StoredCursor = { scope: PersistenceScope; seq: number };
 /**
- * `titleKey` — индекс уникальности, `syncedRevision` — последняя ревизия, приём которой
- * подтвердило облако. Оба поля производные и местные: в документ и в оболочку они не
- * входят и наружу не уезжают.
+ * `titleKey` — индекс уникальности, `synced` — состояние строки, подтверждённое облаком.
+ * Оба поля производные и местные: в документ и в оболочку они не входят и наружу не
+ * уезжают.
  */
-type StoredScene = DocumentEnvelope & { scope: PersistenceScope; titleKey: string; syncedRevision?: number };
+type StoredScene = DocumentEnvelope & { scope: PersistenceScope; titleKey: string; synced?: CloudSyncPoint };
 
-function toStoredScene(scope: PersistenceScope, envelope: DocumentEnvelope, syncedRevision?: number): StoredScene {
+function toStoredScene(scope: PersistenceScope, envelope: DocumentEnvelope, synced?: CloudSyncPoint): StoredScene {
   return {
     ...envelope,
     scope,
     titleKey: sceneTitleKey(envelope.title),
-    ...(syncedRevision === undefined ? {} : { syncedRevision }),
+    ...(synced === undefined ? {} : { synced }),
   };
 }
 
 function fromStoredScene(scene: StoredScene | DocumentEnvelope): DocumentEnvelope {
-  const { scope: _scope, titleKey: _titleKey, syncedRevision: _syncedRevision, ...envelope } = scene as StoredScene;
+  const { scope: _scope, titleKey: _titleKey, synced: _synced, ...envelope } = scene as StoredScene;
   return envelope;
 }
 
@@ -248,6 +312,39 @@ async function replacePendingDraftOperation(
   });
 }
 
+/** Отвергнутая операция запоминает название работы: список читает человек, а не машина. */
+function toRejectedEntry(
+  scope: PersistenceScope,
+  operation: OutboxOperation,
+  reason: string,
+): Omit<StoredRejected, 'id'> {
+  return {
+    scope,
+    operation: operation.operation,
+    documentId: operation.documentId,
+    revision: operation.operation === 'delete' ? null : operation.envelope.revision,
+    title: operation.operation === 'delete' ? '' : operation.envelope.title,
+    reason,
+    rejectedAt: new Date().toISOString(),
+  };
+}
+
+function findRejection(
+  rejected: readonly RejectedOperation[],
+  kind: DurableKind,
+  documentId: string,
+  revision: number,
+): RejectedOperation | undefined {
+  const operation = kind === 'draft' ? 'put-draft' : 'put';
+  return rejected.find((item) =>
+    item.operation === operation && item.documentId === documentId && item.revision === revision);
+}
+
+/** Ревизия доехала, только если облако подтвердило её именно у этого документа. */
+function isSyncedPoint(point: CloudSyncPoint | null, documentId: string, revision: number): boolean {
+  return point !== null && point.documentId === documentId && point.revision === revision;
+}
+
 export class IndexedDbSceneRepository implements SceneRepository {
   private database: Promise<IDBDatabase> | null = null;
 
@@ -268,6 +365,8 @@ export class IndexedDbSceneRepository implements SceneRepository {
           db.createObjectStore('recovery', { keyPath: ['scope', 'recoveryId'] });
         }
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true });
+        if (!db.objectStoreNames.contains('rejected')) db.createObjectStore('rejected', { keyPath: 'id', autoIncrement: true });
+        if (!db.objectStoreNames.contains('sync')) db.createObjectStore('sync', { keyPath: 'scope' });
       };
       opening.onsuccess = () => {
         try { localStorage.removeItem(OLD_LOCAL_KEY); } catch { /* storage can be unavailable */ }
@@ -292,7 +391,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const store = tx.objectStore('draft');
     const current = await request(store.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     const envelope = envelopeDocument(document, current?.value);
-    store.put({ scope: this.scope, key: DRAFT_KEY, value: envelope, syncedRevision: current?.syncedRevision } satisfies StoredDraft);
+    store.put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced: current?.synced } satisfies StoredDraft);
     if (isAccountPersistenceScope(this.scope)) {
       await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, envelope);
     }
@@ -320,7 +419,10 @@ export class IndexedDbSceneRepository implements SceneRepository {
       for (const extra of scoped.slice(5)) recovery.delete([this.scope, extra.recoveryId]);
     }
     const envelope = envelopeDocument(document);
-    drafts.put({ scope: this.scope, key: DRAFT_KEY, value: envelope } satisfies StoredDraft);
+    // Подтверждённая точка принадлежит **строке** облачного draft, а не документу в ней:
+    // открытие другого документа заменяет содержимое той же строки одной записью с одним
+    // сдвигом `seq`. Сбросить её здесь значило бы объявить чужой правкой собственную.
+    drafts.put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced: current?.synced } satisfies StoredDraft);
     if (isAccountPersistenceScope(this.scope)) {
       await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, envelope);
     }
@@ -377,13 +479,13 @@ export class IndexedDbSceneRepository implements SceneRepository {
         throw new SceneTitleConflictError(fromStoredScene(match));
       }
       scenes.delete([this.scope, match.documentId]);
-      if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'delete', documentId: match.documentId, createdAt: new Date().toISOString() });
+      if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'delete', documentId: match.documentId, seq: match.synced?.seq ?? null, createdAt: new Date().toISOString() });
     }
     const envelope = envelopeDocument(titledDocument, current ? fromStoredScene(current) : undefined);
-    // A local edit advances the document but not the last revision confirmed by cloud.
-    // Keep that common ancestor alongside the new envelope so the next pull can tell a
-    // stale remote snapshot from a genuinely concurrent remote edit.
-    scenes.put(toStoredScene(this.scope, envelope, current?.syncedRevision));
+    // A local edit advances the document but not the row state confirmed by cloud. Keep
+    // that common ancestor alongside the new envelope: its `seq` is the precondition the
+    // next upload must present, and losing it would turn the upload into a blind overwrite.
+    scenes.put(toStoredScene(this.scope, envelope, current?.synced));
     if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'put', documentId: envelope.documentId, envelope, createdAt: envelope.updatedAt });
     await transactionDone(tx);
     return envelope;
@@ -392,8 +494,10 @@ export class IndexedDbSceneRepository implements SceneRepository {
   async deleteScene(documentId: string): Promise<void> {
     const db = await this.open();
     const tx = db.transaction(['scenes', 'outbox'], 'readwrite');
-    tx.objectStore('scenes').delete([this.scope, documentId]);
-    if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'delete', documentId, createdAt: new Date().toISOString() });
+    const scenes = tx.objectStore('scenes');
+    const current = await request(scenes.get([this.scope, documentId]) as IDBRequest<StoredScene | undefined>);
+    scenes.delete([this.scope, documentId]);
+    if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'delete', documentId, seq: current?.synced?.seq ?? null, createdAt: new Date().toISOString() });
     await transactionDone(tx);
   }
 
@@ -420,15 +524,67 @@ export class IndexedDbSceneRepository implements SceneRepository {
     await transactionDone(tx);
   }
 
+  async rejectOperation(id: number, reason: string): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(['outbox', 'rejected'], 'readwrite');
+    const outbox = tx.objectStore('outbox');
+    const operation = await request(outbox.get(id) as IDBRequest<StoredOutbox | undefined>);
+    if (operation && operation.scope === this.scope) {
+      // Снятие с очереди и запись причины — одна транзакция: операция не должна ни
+      // исчезнуть молча, ни остаться заклинившей очередь.
+      outbox.delete(id);
+      tx.objectStore('rejected').add(toRejectedEntry(this.scope, operation, reason));
+    }
+    await transactionDone(tx);
+  }
+
+  async listRejectedOperations(): Promise<RejectedOperation[]> {
+    const db = await this.open();
+    const tx = db.transaction('rejected', 'readonly');
+    const all = await request(tx.objectStore('rejected').getAll() as IDBRequest<StoredRejected[]>);
+    return all
+      .filter((item) => item.scope === this.scope)
+      .sort((a, b) => a.id - b.id)
+      .map(({ scope: _scope, ...entry }) => entry);
+  }
+
+  async retryRejectedOperation(id: number): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(['rejected', 'outbox', 'scenes', 'draft'], 'readwrite');
+    const rejected = tx.objectStore('rejected');
+    const entry = await request(rejected.get(id) as IDBRequest<StoredRejected | undefined>);
+    if (!entry || entry.scope !== this.scope) {
+      await transactionDone(tx);
+      return;
+    }
+    rejected.delete(id);
+    if (entry.operation === 'delete') {
+      tx.objectStore('outbox').add({ scope: this.scope, operation: 'delete', documentId: entry.documentId, seq: null, createdAt: new Date().toISOString() });
+    } else if (entry.operation === 'put-draft') {
+      const draft = await request(tx.objectStore('draft').get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
+      if (draft) await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, draft.value);
+    } else {
+      const scene = await request(tx.objectStore('scenes').get([this.scope, entry.documentId]) as IDBRequest<StoredScene | undefined>);
+      // Работы может уже не быть: её удалили после отказа. Тогда отправлять нечего, а
+      // запись из списка всё равно уходит — она больше ни о чём не говорит.
+      if (scene) tx.objectStore('outbox').add({ scope: this.scope, operation: 'put', documentId: scene.documentId, envelope: fromStoredScene(scene), createdAt: new Date().toISOString() });
+    }
+    await transactionDone(tx);
+  }
+
   async pendingDocumentIds(): Promise<Set<string>> {
     const all = await this.pendingOperations(Number.MAX_SAFE_INTEGER);
     return new Set(all.filter((item) => item.operation !== 'put-draft').map((item) => item.documentId));
   }
 
-  async acceptRemoteScene(envelope: DocumentEnvelope): Promise<void> {
+  async acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void> {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readwrite');
-    tx.objectStore('scenes').put(toStoredScene(this.scope, envelope, envelope.revision));
+    tx.objectStore('scenes').put(toStoredScene(this.scope, envelope, {
+      documentId: envelope.documentId,
+      revision: envelope.revision,
+      seq,
+    }));
     await transactionDone(tx);
   }
 
@@ -439,14 +595,24 @@ export class IndexedDbSceneRepository implements SceneRepository {
     await transactionDone(tx);
   }
 
-  async acceptRemoteDraft(envelope: DocumentEnvelope): Promise<void> {
+  async acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void> {
     const db = await this.open();
     const tx = db.transaction('draft', 'readwrite');
-    tx.objectStore('draft').put({ scope: this.scope, key: DRAFT_KEY, value: envelope, syncedRevision: envelope.revision } satisfies StoredDraft);
+    const synced: CloudSyncPoint = { documentId: envelope.documentId, revision: envelope.revision, seq };
+    tx.objectStore('draft').put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced } satisfies StoredDraft);
     await transactionDone(tx);
   }
 
   async preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void> {
+    await this.preserveRecovery(envelope);
+  }
+
+  async preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void> {
+    await this.preserveRecovery(envelope);
+  }
+
+  /** Recovery — общая полка на пять записей: удалённая ветка draft и сцены равноценны. */
+  private async preserveRecovery(envelope: DocumentEnvelope): Promise<void> {
     const db = await this.open();
     const tx = db.transaction('recovery', 'readwrite');
     const store = tx.objectStore('recovery');
@@ -458,35 +624,49 @@ export class IndexedDbSceneRepository implements SceneRepository {
     await transactionDone(tx);
   }
 
-  async draftSyncedRevision(): Promise<number | null> {
+  async draftSyncedPoint(): Promise<CloudSyncPoint | null> {
     const db = await this.open();
     const tx = db.transaction('draft', 'readonly');
     const draft = await request(tx.objectStore('draft').get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
-    return draft?.syncedRevision ?? null;
+    return draft?.synced ?? null;
   }
 
-  async markDraftSynced(revision: number): Promise<void> {
+  async markDraftSynced(point: CloudSyncPoint): Promise<void> {
     const db = await this.open();
     const tx = db.transaction('draft', 'readwrite');
     const store = tx.objectStore('draft');
     const draft = await request(store.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
-    if (draft) store.put({ ...draft, syncedRevision: revision });
+    if (draft) store.put({ ...draft, synced: point });
     await transactionDone(tx);
   }
 
-  async syncedRevision(documentId: string): Promise<number | null> {
+  async syncedPoint(documentId: string): Promise<CloudSyncPoint | null> {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readonly');
     const scene = await request(tx.objectStore('scenes').get([this.scope, documentId]) as IDBRequest<StoredScene | undefined>);
-    return scene?.syncedRevision ?? null;
+    return scene?.synced ?? null;
   }
 
-  async markSynced(documentId: string, revision: number): Promise<void> {
+  async markSynced(point: CloudSyncPoint): Promise<void> {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readwrite');
     const store = tx.objectStore('scenes');
-    const scene = await request(store.get([this.scope, documentId]) as IDBRequest<StoredScene | undefined>);
-    if (scene) store.put({ ...scene, syncedRevision: revision });
+    const scene = await request(store.get([this.scope, point.documentId]) as IDBRequest<StoredScene | undefined>);
+    if (scene) store.put({ ...scene, synced: point });
+    await transactionDone(tx);
+  }
+
+  async cloudCursor(): Promise<number> {
+    const db = await this.open();
+    const tx = db.transaction('sync', 'readonly');
+    const stored = await request(tx.objectStore('sync').get(this.scope) as IDBRequest<StoredCursor | undefined>);
+    return stored?.seq ?? 0;
+  }
+
+  async setCloudCursor(seq: number): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction('sync', 'readwrite');
+    tx.objectStore('sync').put({ scope: this.scope, seq } satisfies StoredCursor);
     await transactionDone(tx);
   }
 
@@ -510,8 +690,10 @@ export class IndexedDbSceneRepository implements SceneRepository {
         error: pending.lastError ?? null,
       };
     }
-    const synced = kind === 'draft' ? await this.draftSyncedRevision() : await this.syncedRevision(documentId);
-    return { kind, documentId, revision, location: synced === revision ? 'synced' : 'queued', error: null };
+    const rejected = findRejection(await this.listRejectedOperations(), kind, documentId, revision);
+    if (rejected) return { kind, documentId, revision, location: 'failed', error: rejected.reason };
+    const synced = kind === 'draft' ? await this.draftSyncedPoint() : await this.syncedPoint(documentId);
+    return { kind, documentId, revision, location: isSyncedPoint(synced, documentId, revision) ? 'synced' : 'queued', error: null };
   }
 
   async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
@@ -552,23 +734,27 @@ export function createSceneRepository(scope: PersistenceScope): SceneRepository 
 /** Детерминированный адаптер того же контракта для unit-тестов lifecycle и ошибок квоты. */
 interface MemoryNamespace {
   draft: DocumentEnvelope | null;
-  draftSyncedRevision: number | null;
+  draftSynced: CloudSyncPoint | null;
   scenes: Map<string, DocumentEnvelope>;
   recovery: DocumentEnvelope[];
   outbox: OutboxOperation[];
   outboxSequence: number;
-  synced: Map<string, number>;
+  rejected: RejectedOperation[];
+  synced: Map<string, CloudSyncPoint>;
+  cursor: number;
 }
 
 function emptyMemoryNamespace(): MemoryNamespace {
   return {
     draft: null,
-    draftSyncedRevision: null,
+    draftSynced: null,
     scenes: new Map(),
     recovery: [],
     outbox: [],
     outboxSequence: 0,
+    rejected: [],
     synced: new Map(),
+    cursor: 0,
   };
 }
 
@@ -611,7 +797,8 @@ export class MemorySceneRepository implements SceneRepository {
     this.writable();
     if (this.data.draft) this.data.recovery = [{ ...this.data.draft, source: 'recovery' as const }, ...this.data.recovery].slice(0, 5);
     this.data.draft = envelopeDocument(document);
-    this.data.draftSyncedRevision = null;
+    // `draftSynced` описывает строку облачного draft, а её замена содержимым другого
+    // документа — обычная запись в ту же строку; сбрасывать подтверждение нечему.
     if (isAccountPersistenceScope(this.scope)) {
       this.data.outbox = this.data.outbox.filter((operation) => operation.operation !== 'put-draft');
       this.enqueue({ operation: 'put-draft', documentId: this.data.draft.documentId, envelope: this.data.draft, createdAt: this.data.draft.updatedAt });
@@ -652,7 +839,7 @@ export class MemorySceneRepository implements SceneRepository {
         throw new SceneTitleConflictError(match);
       }
       this.data.scenes.delete(match.documentId);
-      if (isAccountPersistenceScope(this.scope)) this.enqueue({ operation: 'delete', documentId: match.documentId, createdAt: new Date().toISOString() });
+      if (isAccountPersistenceScope(this.scope)) this.enqueue({ operation: 'delete', documentId: match.documentId, seq: this.data.synced.get(match.documentId)?.seq ?? null, createdAt: new Date().toISOString() });
     }
     const envelope = envelopeDocument(titledDocument, current);
     this.data.scenes.set(document.documentId, envelope);
@@ -661,14 +848,15 @@ export class MemorySceneRepository implements SceneRepository {
   }
   async deleteScene(documentId: string): Promise<void> {
     this.writable();
+    const synced = this.data.synced.get(documentId) ?? null;
     this.data.scenes.delete(documentId);
-    if (isAccountPersistenceScope(this.scope)) this.enqueue({ operation: 'delete', documentId, createdAt: new Date().toISOString() });
+    if (isAccountPersistenceScope(this.scope)) this.enqueue({ operation: 'delete', documentId, seq: synced?.seq ?? null, createdAt: new Date().toISOString() });
   }
 
   private enqueue(
     entry:
       | { operation: 'put'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
-      | { operation: 'delete'; documentId: string; createdAt: string }
+      | { operation: 'delete'; documentId: string; seq: number | null; createdAt: string }
       | { operation: 'put-draft'; documentId: string; envelope: DocumentEnvelope; createdAt: string },
   ): void {
     this.data.outboxSequence += 1;
@@ -684,36 +872,80 @@ export class MemorySceneRepository implements SceneRepository {
   async markOperationFailed(id: number, error: string): Promise<void> {
     this.data.outbox = this.data.outbox.map((item) => item.id === id ? { ...item, lastError: error } : item);
   }
+  async rejectOperation(id: number, reason: string): Promise<void> {
+    const operation = this.data.outbox.find((item) => item.id === id);
+    if (!operation) return;
+    this.data.outbox = this.data.outbox.filter((item) => item.id !== id);
+    this.data.rejected = [...this.data.rejected, {
+      id,
+      operation: operation.operation,
+      documentId: operation.documentId,
+      revision: operation.operation === 'delete' ? null : operation.envelope.revision,
+      title: operation.operation === 'delete' ? '' : operation.envelope.title,
+      reason,
+      rejectedAt: new Date().toISOString(),
+    }];
+  }
+  async listRejectedOperations(): Promise<RejectedOperation[]> {
+    return [...this.data.rejected];
+  }
+  async retryRejectedOperation(id: number): Promise<void> {
+    const entry = this.data.rejected.find((item) => item.id === id);
+    if (!entry) return;
+    this.data.rejected = this.data.rejected.filter((item) => item.id !== id);
+    if (entry.operation === 'delete') {
+      this.enqueue({ operation: 'delete', documentId: entry.documentId, seq: null, createdAt: new Date().toISOString() });
+      return;
+    }
+    if (entry.operation === 'put-draft') {
+      const draft = this.data.draft;
+      if (!draft) return;
+      this.data.outbox = this.data.outbox.filter((operation) => operation.operation !== 'put-draft');
+      this.enqueue({ operation: 'put-draft', documentId: draft.documentId, envelope: draft, createdAt: draft.updatedAt });
+      return;
+    }
+    const scene = this.data.scenes.get(entry.documentId);
+    if (scene) this.enqueue({ operation: 'put', documentId: scene.documentId, envelope: scene, createdAt: new Date().toISOString() });
+  }
   async pendingDocumentIds(): Promise<Set<string>> {
     return new Set(this.data.outbox.filter((item) => item.operation !== 'put-draft').map((item) => item.documentId));
   }
-  async acceptRemoteScene(envelope: DocumentEnvelope): Promise<void> {
+  async acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void> {
     this.data.scenes.set(envelope.documentId, envelope);
-    this.data.synced.set(envelope.documentId, envelope.revision);
+    this.data.synced.set(envelope.documentId, { documentId: envelope.documentId, revision: envelope.revision, seq });
   }
   async removeRemoteScene(documentId: string): Promise<void> {
     this.data.scenes.delete(documentId);
     this.data.synced.delete(documentId);
   }
-  async acceptRemoteDraft(envelope: DocumentEnvelope): Promise<void> {
+  async acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void> {
     this.data.draft = envelope;
-    this.data.draftSyncedRevision = envelope.revision;
+    this.data.draftSynced = { documentId: envelope.documentId, revision: envelope.revision, seq };
   }
   async preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void> {
     const duplicate = this.data.recovery.some((item) => item.documentId === envelope.documentId && item.revision === envelope.revision && item.updatedAt === envelope.updatedAt);
     if (!duplicate) this.data.recovery = [{ ...envelope, source: 'recovery' as const }, ...this.data.recovery].slice(0, 5);
   }
-  async draftSyncedRevision(): Promise<number | null> {
-    return this.data.draftSyncedRevision;
+  async preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void> {
+    await this.preserveDraftRecovery(envelope);
   }
-  async markDraftSynced(revision: number): Promise<void> {
-    this.data.draftSyncedRevision = revision;
+  async draftSyncedPoint(): Promise<CloudSyncPoint | null> {
+    return this.data.draftSynced;
   }
-  async syncedRevision(documentId: string): Promise<number | null> {
+  async markDraftSynced(point: CloudSyncPoint): Promise<void> {
+    this.data.draftSynced = point;
+  }
+  async syncedPoint(documentId: string): Promise<CloudSyncPoint | null> {
     return this.data.synced.get(documentId) ?? null;
   }
-  async markSynced(documentId: string, revision: number): Promise<void> {
-    this.data.synced.set(documentId, revision);
+  async markSynced(point: CloudSyncPoint): Promise<void> {
+    this.data.synced.set(point.documentId, point);
+  }
+  async cloudCursor(): Promise<number> {
+    return this.data.cursor;
+  }
+  async setCloudCursor(seq: number): Promise<void> {
+    this.data.cursor = seq;
   }
   async documentDurability(kind: DurableKind, documentId: string, revision: number): Promise<DocumentDurability | null> {
     const envelope = kind === 'draft' ? this.data.draft : this.data.scenes.get(documentId) ?? null;
@@ -729,8 +961,10 @@ export class MemorySceneRepository implements SceneRepository {
     if (pending) {
       return { kind, documentId, revision, location: pending.lastError ? 'failed' : 'queued', error: pending.lastError ?? null };
     }
-    const synced = kind === 'draft' ? this.data.draftSyncedRevision : this.data.synced.get(documentId) ?? null;
-    return { kind, documentId, revision, location: synced === revision ? 'synced' : 'queued', error: null };
+    const rejected = findRejection(this.data.rejected, kind, documentId, revision);
+    if (rejected) return { kind, documentId, revision, location: 'failed', error: rejected.reason };
+    const synced = kind === 'draft' ? this.data.draftSynced : this.data.synced.get(documentId) ?? null;
+    return { kind, documentId, revision, location: isSyncedPoint(synced, documentId, revision) ? 'synced' : 'queued', error: null };
   }
   async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
     const all = [...this.data.scenes.values()]

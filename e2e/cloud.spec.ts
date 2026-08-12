@@ -9,11 +9,17 @@ async function openAccount(page: Page): Promise<ReturnType<Page['getByRole']>> {
   return dialog;
 }
 
+/**
+ * Вход идёт через настоящую кнопку Account UI. Личность выбирает тест: настоящий вход —
+ * редирект к внешнему провайдеру, которого в прогоне нет, поэтому `__cloudE2eIdentity`
+ * играет роль аккаунта, выбранного в окне согласия.
+ */
 async function signIn(page: Page, email: string, watchTitleFrames = false): Promise<string[]> {
+  await page.evaluate((identity) => {
+    (window as typeof window & { __cloudE2eIdentity?: string }).__cloudE2eIdentity = identity;
+  }, email);
   const dialog = await openAccount(page);
-  await dialog.getByLabel('Почта').fill(email);
-  await dialog.getByLabel('Пароль').fill('browser-test');
-  const submit = dialog.getByRole('button', { name: 'Войти', exact: true });
+  const submit = dialog.getByRole('button', { name: 'Через Google', exact: true });
   if (watchTitleFrames) {
     await submit.evaluate((button) => {
       const state = window as typeof window & {
@@ -79,20 +85,16 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
 });
 
-test('signed-out, unverified и verified состояния проходят через настоящий Account UI', async ({ page }) => {
+test('signed-out и signed-in состояния проходят через настоящий Account UI', async ({ page }) => {
   const signedOut = await openAccount(page);
   await expect(signedOut).toContainText('Без входа библиотека принадлежит этому устройству');
   await signedOut.getByRole('button', { name: 'Закрыть' }).click();
 
-  await signIn(page, 'unverified@example.test');
-  await page.getByRole('button', { name: 'unverified@example.test' }).click();
-  const unverified = page.getByRole('dialog', { name: 'Аккаунт' });
-  await expect(unverified).toContainText('адрес почты ещё не подтверждён');
-  await expect(unverified.getByRole('button', { name: 'Я подтвердил — проверить' })).toBeVisible();
-  await unverified.getByRole('button', { name: 'Я подтвердил — проверить' }).click();
-
-  await expect(page.getByRole('dialog', { name: 'Аккаунт' })).toContainText('Все очереди отправлены');
-  await page.getByRole('dialog', { name: 'Аккаунт' }).getByRole('button', { name: 'Закрыть' }).click();
+  await signIn(page, 'teacher@example.test');
+  await page.getByRole('button', { name: 'teacher@example.test' }).click();
+  const account = page.getByRole('dialog', { name: 'Аккаунт' });
+  await expect(account).toContainText('Все очереди отправлены');
+  await account.getByRole('button', { name: 'Закрыть' }).click();
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
 });
 
@@ -192,17 +194,19 @@ test('online-share выбран по умолчанию, а без сети ви
   let share = page.getByRole('dialog', { name: 'Поделиться сценой' });
   await expect(share.getByRole('button', { name: 'Онлайн' })).toHaveAttribute('aria-pressed', 'true');
   await share.getByRole('button', { name: 'Создать ссылку' }).click();
+  // Публикация необратима, поэтому идёт отдельным подтверждающим шагом (D-026): первое
+  // нажатие только показывает, чем именно она необратима, и ссылки ещё не создаёт.
+  await expect(share).toContainText('Ссылка останется рабочей навсегда');
+  await expect(share.locator('input[readonly]')).toHaveCount(0);
+  await share.getByRole('button', { name: 'Опубликовать навсегда' }).click();
   await expect(share.locator('input[readonly]')).toHaveValue(/#i=/);
   await share.getByRole('button', { name: 'Готово' }).click();
 
   await page.getByRole('button', { name: 'share@example.test' }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   const publication = account.locator('.published-share').filter({ hasText: 'Снимок к уроку' });
+  // Публикация неотзываема: список её показывает, но убрать ссылку нельзя (D-026).
   await expect(publication).toBeVisible();
-  await publication.getByRole('button', { name: 'Отключить ссылку' }).click();
-  await publication.getByRole('button', { name: 'Подтвердить отключение' }).click();
-  await expect(publication).toHaveCount(0);
-  await expect(account).toContainText('Опубликованных онлайн-ссылок пока нет');
   await account.getByRole('button', { name: 'Закрыть' }).click();
 
   await context.setOffline(true);

@@ -129,7 +129,7 @@ describe('device/account namespaces', () => {
       location: 'failed', error: 'сеть недоступна',
     });
     await repository.completeOperation(put.id);
-    await repository.markSynced(scene.documentId, scene.revision);
+    await repository.markSynced({ documentId: scene.documentId, revision: scene.revision, seq: 7 });
     expect(await repository.documentDurability('scene', scene.documentId, scene.revision)).toMatchObject({ location: 'synced' });
   });
 
@@ -167,10 +167,10 @@ describe('device/account namespaces', () => {
     await first.saveScene(firstDocument, null);
     await second.saveDraft(secondDocument);
     await second.saveScene(secondDocument, null);
-    await first.markSynced(firstDocument.documentId, 11);
-    await second.markSynced(secondDocument.documentId, 22);
-    await first.markDraftSynced(33);
-    await second.markDraftSynced(44);
+    await first.markSynced({ documentId: firstDocument.documentId, revision: firstDocument.revision, seq: 11 });
+    await second.markSynced({ documentId: secondDocument.documentId, revision: secondDocument.revision, seq: 22 });
+    await first.markDraftSynced({ documentId: firstDocument.documentId, revision: firstDocument.revision, seq: 33 });
+    await second.markDraftSynced({ documentId: secondDocument.documentId, revision: secondDocument.revision, seq: 44 });
 
     expect((await device.getDraft())?.title).toBe('Новый device draft');
     expect((await first.getDraft())?.title).toBe('Новый первый draft');
@@ -188,10 +188,10 @@ describe('device/account namespaces', () => {
       .not.toContain('Второй');
     expect((await second.pendingOperations()).filter((item) => item.operation !== 'delete').map((item) => item.envelope.title))
       .not.toContain('Первый');
-    expect(await first.syncedRevision(firstDocument.documentId)).toBe(11);
-    expect(await second.syncedRevision(secondDocument.documentId)).toBe(22);
-    expect(await first.draftSyncedRevision()).toBe(33);
-    expect(await second.draftSyncedRevision()).toBe(44);
+    expect((await first.syncedPoint(firstDocument.documentId))?.seq).toBe(11);
+    expect((await second.syncedPoint(secondDocument.documentId))?.seq).toBe(22);
+    expect((await first.draftSyncedPoint())?.seq).toBe(33);
+    expect((await second.draftSyncedPoint())?.seq).toBe(44);
   });
 
   it('переключение scope не очищает прежний account cache и не переносит device outbox', async () => {

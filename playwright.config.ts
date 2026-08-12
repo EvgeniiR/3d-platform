@@ -13,7 +13,7 @@ const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((pat
 export default defineConfig({
   testDir: 'e2e',
   // Cloud UI проверяется отдельной сборкой `playwright.cloud.config.ts`.
-  // В обычной offline-сборке Firebase намеренно отсутствует, поэтому этот spec
+  // В обычной offline-сборке облака намеренно нет, поэтому этот spec
   // не должен случайно превращать полный штатный regression в ложное падение.
   testIgnore: 'cloud.spec.ts',
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
@@ -70,13 +70,13 @@ export default defineConfig({
   // само по себе способно что-нибудь сломать, и ловить это надо здесь.
   webServer: {
     /*
-     * Сборка для проверок делается без ключей Firebase — независимо от того, лежит ли
+     * Сборка для проверок делается с выключенным облаком — независимо от того, лежит ли
      * у разработчика .env.local. Иначе один и тот же прогон означал бы разное на разных
-     * машинах: с ключами появляется вход и строка синхронизации, без них — нет.
+     * машинах: с флагом появляется вход и строка синхронизации, без него — нет.
      * Здесь проверяется поведение по умолчанию: самодостаточная офлайновая площадка.
      * Облачный слой проверяется модульно, поддельным бэкендом (src/app/cloud.test.ts).
      */
-    command: 'VITE_FIREBASE_API_KEY= npm run build && npm run preview -- --host 127.0.0.1',
+    command: 'VITE_CLOUD_ENABLED= npm run build && npm run preview -- --host 127.0.0.1',
     url: 'http://127.0.0.1:4173',
     // Нельзя переиспользовать preview, собранный с `.env.local`: тогда offline-suite
     // незаметно начинает проверять другой продуктовый режим.
