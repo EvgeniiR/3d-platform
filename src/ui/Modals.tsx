@@ -679,6 +679,12 @@ export function ScenesModal({
         {item.incompatible ? (
           <span className="scene-card__note">Прежний формат — можно только выгрузить файлом</span>
         ) : null}
+        {/* Черновик попадает сюда, только когда именованная сцена его не представляет:
+            работа без имени вовсе либо правка поверх сохранённой. Подпись верна в обоих
+            случаях и не даёт спутать эту строку с сохранённой задачей. */}
+        {deviceItem && keyKind === 'draft' ? (
+          <span className="scene-card__note">Не сохранена в задачи</span>
+        ) : null}
       </div>
       <div className="scene-card__actions">
         {deviceItem ? (

@@ -382,7 +382,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     setSceneCursor(page.cursor);
     setRecovery(recent);
     setDeviceScenes(localDeviceScenes);
-    setDeviceDraft(localDeviceDraft);
+    // Сохранение именованной сцены обновляет и черновик того же документа, поэтому
+    // «На этом устройстве» показывало одну работу двумя неотличимыми карточками — с двумя
+    // кнопками «Добавить в аккаунт», то есть предлагало перенести её дважды и получить
+    // «Название (2)». Отдельной строкой черновик остаётся только когда несёт то, чего в
+    // именованной сцене ещё нет: правку поверх сохранённой или работу без имени вовсе.
+    const coveredByNamed = localDeviceDraft !== null
+      && localDeviceScenes.some((item) => item.documentId === localDeviceDraft.documentId
+        && item.revision >= localDeviceDraft.revision);
+    setDeviceDraft(coveredByNamed ? null : localDeviceDraft);
   }, [deviceRepository, repository]);
 
   const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });

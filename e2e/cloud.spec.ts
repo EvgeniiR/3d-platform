@@ -219,6 +219,23 @@ test('online-share выбран по умолчанию, а без сети ви
   await expect(share.locator('input[readonly]')).toHaveValue(/#s=/);
 });
 
+/**
+ * Обратная сторона скрытия дубля: черновик прячется только тогда, когда именованная сцена
+ * его действительно представляет. Правка поверх сохранённой работы обязана остаться
+ * видимой — иначе несохранённая работа учителя молча исчезла бы из «На этом устройстве».
+ */
+test('правка поверх сохранённой остаётся отдельной строкой устройства', async ({ page }) => {
+  await saveNamed(page, 'Работа устройства');
+  await page.getByLabel('Название задачи').fill('Работа устройства — правка');
+  await signIn(page, 'carol@example.test');
+
+  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  const tasks = page.getByRole('dialog', { name: 'Задачи' });
+  const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Работа устройства' });
+  await expect(deviceCards).toHaveCount(2);
+  await expect(deviceCards.filter({ hasText: 'Не сохранена в задачи' })).toHaveCount(1);
+});
+
 test('uid меняет namespace без чужой библиотеки или draft; device copy остаётся явной', async ({ page }) => {
   await saveNamed(page, 'Только устройство');
   await signIn(page, 'alice@example.test');
@@ -227,25 +244,24 @@ test('uid меняет namespace без чужой библиотеки или d
   await page.getByRole('button', { name: 'Задачи', exact: true }).click();
   let tasks = page.getByRole('dialog', { name: 'Задачи' });
   /**
-   * Считаем по разделам, а не «сколько всего карточек с таким названием».
+   * Считаем по разделам, а не «сколько всего карточек с таким названием»: суммарный счёт
+   * совпадал бы с состоянием «копию ещё не сделали» и проходил, только пока успевает
+   * опросить страницу раньше перерисовки. Ждать нужно ровно того, что делает действие.
    *
-   * «На этом устройстве» показывает открытую работу двумя строками — черновиком и
-   * именованной сценой одного documentId, — поэтому суммарных карточек здесь два и до
-   * копирования. Проверка «всего 2» совпадала с состоянием «копию ещё не сделали» и
-   * проходила, только пока успевала опросить страницу раньше перерисовки; стоило копии
-   * появиться быстрее, и та же проверка навсегда видела 3. Ждать нужно ровно того, что
-   * делает действие: появления копии в библиотеке аккаунта.
+   * Сохранённая работа стоит на устройстве **одной** строкой: черновик того же документа
+   * скрыт, потому что именованная сцена его полностью представляет, — иначе у одной работы
+   * было бы две неотличимые карточки и две кнопки переноса.
    */
   const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Только устройство' });
   const accountCopies = tasks.locator('.scenes-section > .scene-cards > .scene-card')
     .filter({ hasText: 'Только устройство' });
-  await expect(deviceCards).toHaveCount(2);
+  await expect(deviceCards).toHaveCount(1);
   // Вход не переносит работу устройства сам: до явного действия в аккаунте её нет.
   await expect(accountCopies).toHaveCount(0);
   await deviceCards.first().getByRole('button', { name: 'Добавить в аккаунт' }).click();
   await expect(accountCopies).toHaveCount(1);
-  // Перенос односторонний: исходник остаётся на устройстве обеими строками.
-  await expect(deviceCards).toHaveCount(2);
+  // Перенос односторонний: исходник остаётся на устройстве.
+  await expect(deviceCards).toHaveCount(1);
   await tasks.getByRole('button', { name: 'Закрыть' }).click();
 
   await page.getByLabel('Название задачи').fill('Черновик Алисы');
