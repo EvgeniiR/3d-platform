@@ -226,10 +226,26 @@ test('uid меняет namespace без чужой библиотеки или d
   await expect(page.getByLabel('Название задачи')).not.toHaveValue('Только устройство');
   await page.getByRole('button', { name: 'Задачи', exact: true }).click();
   let tasks = page.getByRole('dialog', { name: 'Задачи' });
-  const deviceCard = tasks.locator('.device-library .scene-card').filter({ hasText: 'Только устройство' }).first();
-  await expect(deviceCard).toBeVisible();
-  await deviceCard.getByRole('button', { name: 'Добавить в аккаунт' }).click();
-  await expect(tasks.locator('.scene-card').filter({ hasText: 'Только устройство' })).toHaveCount(2);
+  /**
+   * Считаем по разделам, а не «сколько всего карточек с таким названием».
+   *
+   * «На этом устройстве» показывает открытую работу двумя строками — черновиком и
+   * именованной сценой одного documentId, — поэтому суммарных карточек здесь два и до
+   * копирования. Проверка «всего 2» совпадала с состоянием «копию ещё не сделали» и
+   * проходила, только пока успевала опросить страницу раньше перерисовки; стоило копии
+   * появиться быстрее, и та же проверка навсегда видела 3. Ждать нужно ровно того, что
+   * делает действие: появления копии в библиотеке аккаунта.
+   */
+  const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Только устройство' });
+  const accountCopies = tasks.locator('.scenes-section > .scene-cards > .scene-card')
+    .filter({ hasText: 'Только устройство' });
+  await expect(deviceCards).toHaveCount(2);
+  // Вход не переносит работу устройства сам: до явного действия в аккаунте её нет.
+  await expect(accountCopies).toHaveCount(0);
+  await deviceCards.first().getByRole('button', { name: 'Добавить в аккаунт' }).click();
+  await expect(accountCopies).toHaveCount(1);
+  // Перенос односторонний: исходник остаётся на устройстве обеими строками.
+  await expect(deviceCards).toHaveCount(2);
   await tasks.getByRole('button', { name: 'Закрыть' }).click();
 
   await page.getByLabel('Название задачи').fill('Черновик Алисы');
