@@ -1,0 +1,67 @@
+# Развёртывание площадки: Caddy снаружи, Fastify и PostgreSQL внутри.
+#
+# Один origin — не деталь конфигурации, а основа модели безопасности: статика и `/api`
+# приходят с одного адреса, поэтому CORS не нужен, сессия живёт в httpOnly-cookie, а
+# клиент не хранит учётных данных вовсе. Caddy — единственное, что смотрит наружу.
+#
+# Запуск на машине:
+#   cd /opt/mathplatform && docker compose up -d
+
+name: mathplatform
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?нужен POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U platform -d platform']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Порт наружу не выставлен намеренно: база доступна только из сети compose.
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/evgeniir/3d-platform:latest}
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      # В контейнере слушаем все интерфейсы: наружу всё равно смотрит только Caddy.
+      HOST: 0.0.0.0
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - static:/export
+    # Миграции применяются при старте (`server/index.ts`), отдельного шага выката нет.
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?нужен PUBLIC_DOMAIN в .env}
+      ACME_EMAIL: ${ACME_EMAIL:?нужен ACME_EMAIL в .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - static:/srv:ro
+      # Сертификаты переживают пересоздание контейнера: без этого тома каждый выкат
+      # заново ходил бы в Let's Encrypt и упирался в их предел частоты.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  static:
+  caddy_data:
+  caddy_config:

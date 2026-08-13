@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#
+# Бэкап базы: дамп → шифрование → выгрузка наружу.
+#
+# Почему не хватает автоматических бэкапов Hetzner. Они снимают образ работающей машины,
+# лежат в том же аккаунте и держат глубину в неделю. Здесь другое: логически согласованный
+# дамп (`pg_dump` видит одно мгновение базы), зашифрованный вашей фразой и уехавший к
+# другому поставщику. Первое спасает машину, второе — данные.
+#
+# Запуск: /opt/mathplatform/backup.sh   (обычно из systemd-таймера, см. backup.timer)
+
+set -euo pipefail
+
+DIR=${DIR:-/opt/mathplatform}
+LOCAL=${LOCAL:-/var/backups/mathplatform}
+KEEP=${KEEP:-7}
+
+cd "$DIR"
+set -a
+# shellcheck disable=SC1091
+. ./.env
+set +a
+
+: "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE не задана в .env — шифровать нечем}"
+
+mkdir -p "$LOCAL"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+target="$LOCAL/platform-$stamp.dump.gpg"
+
+# Формат `custom`: сжат сам по себе и восстанавливается выборочно, в отличие от простого SQL.
+# Пароль шифрования уходит через stdin, а не аргументом: аргументы видны в `ps` всем.
+docker compose exec -T postgres pg_dump -U platform -F c platform |
+  gpg --batch --symmetric --cipher-algo AES256 --passphrase-fd 3 -o "$target" 3<<<"$BACKUP_PASSPHRASE"
+
+size=$(stat -c %s "$target")
+if [[ "$size" -lt 4096 ]]; then
+  echo "Дамп подозрительно мал ($size Б) — считаю это отказом." >&2
+  exit 1
+fi
+
+echo "$(date -Is) готов $target ($((size / 1024)) КиБ)"
+
+if [[ -n "${BACKUP_REMOTE:-}" ]]; then
+  # Выгрузка обязана быть частью бэкапа, а не отдельной надеждой: копия, оставшаяся на той
+  # же машине, не переживает ровно тот случай, ради которого всё это делается.
+  rsync -a --chmod=F600 "$target" "$BACKUP_REMOTE"
+  echo "$(date -Is) выгружен в $BACKUP_REMOTE"
+else
+  echo "$(date -Is) ВНИМАНИЕ: BACKUP_REMOTE не задан, копия только на этой машине" >&2
+fi
+
+# Ротация локальных копий. Удалённые не трогаем: там глубина задаётся на стороне хранилища.
+find "$LOCAL" -name 'platform-*.dump.gpg' -type f -printf '%T@ %p\n' |
+  sort -rn | tail -n +"$((KEEP + 1))" | cut -d' ' -f2- | xargs -r rm --
