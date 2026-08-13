@@ -40,6 +40,8 @@ docker compose up -d
 Бэкапы:
 
 ```sh
+# Каталог локальных копий: скрипт работает от deploy и /var/backups сам не создаст.
+sudo install -d -o deploy -g deploy -m 700 /var/backups/mathplatform
 sudo cp backup.service backup.timer /etc/systemd/system/
 sudo systemctl enable --now backup.timer
 sudo systemctl start backup.service    # первый прогон сразу, не дожидаясь ночи
