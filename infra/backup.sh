@@ -32,13 +32,21 @@ target="$LOCAL/platform-$stamp.dump.gpg"
 docker compose exec -T postgres pg_dump -U platform -F c platform |
   gpg --batch --symmetric --cipher-algo AES256 --passphrase-fd 3 -o "$target" 3<<<"$BACKUP_PASSPHRASE"
 
-size=$(stat -c %s "$target")
-if [[ "$size" -lt 4096 ]]; then
-  echo "Дамп подозрительно мал ($size Б) — считаю это отказом." >&2
+# Проверяем не размер, а читаемость: дамп пустой базы весит три килобайта, и любой порог
+# по весу — это либо ложная тревога, либо пропущенный отказ. Здесь же проверяется вся
+# цепочка разом: файл расшифровывается нашей фразой, и pg_restore видит в нём оглавление.
+objects=$(
+  gpg --batch --decrypt --passphrase-fd 3 -o - "$target" 3<<<"$BACKUP_PASSPHRASE" 2>/dev/null |
+    docker compose exec -T postgres pg_restore --list 2>/dev/null |
+    grep -c 'TABLE\|SEQUENCE\|INDEX' || true
+)
+if [[ "${objects:-0}" -lt 1 ]]; then
+  echo "Бэкап не читается обратно — считаю это отказом, файл оставлен для разбора: $target" >&2
   exit 1
 fi
 
-echo "$(date -Is) готов $target ($((size / 1024)) КиБ)"
+size=$(stat -c %s "$target")
+echo "$(date -Is) готов $target ($((size / 1024)) КиБ, объектов в оглавлении: $objects)"
 
 if [[ -n "${BACKUP_REMOTE:-}" ]]; then
   # Выгрузка обязана быть частью бэкапа, а не отдельной надеждой: копия, оставшаяся на той
