@@ -26,6 +26,17 @@ services:
       retries: 10
     # Порт наружу не выставлен намеренно: база доступна только из сети compose.
 
+  # Выкладывает статику из образа в общий том и завершается. Отдельный контейнер, потому
+  # что запись в том требует прав root, а сервер обязан работать без них. Заодно версия
+  # статики совпадает с версией сервера по построению: образ один и тот же.
+  static-sync:
+    image: ${API_IMAGE:-ghcr.io/evgeniir/3d-platform:latest}
+    user: root
+    entrypoint: ['/bin/sh', '-c', 'find /export -mindepth 1 -delete; cp -a /app/static/. /export/']
+    restart: 'no'
+    volumes:
+      - static:/export
+
   api:
     image: ${API_IMAGE:-ghcr.io/evgeniir/3d-platform:latest}
     restart: unless-stopped
@@ -37,8 +48,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    volumes:
-      - static:/export
     # Миграции применяются при старте (`server/index.ts`), отдельного шага выката нет.
 
   caddy:
@@ -58,7 +67,10 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - api
+      api:
+        condition: service_started
+      static-sync:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:
