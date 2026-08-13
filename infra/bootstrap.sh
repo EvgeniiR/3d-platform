@@ -32,7 +32,25 @@ log "Пакеты"
 export DEBIAN_FRONTEND=noninteractive
 "${APT[@]}" update -qq
 "${APT[@]}" upgrade -y -qq
-"${APT[@]}" install -y -qq ca-certificates curl gnupg ufw fail2ban unattended-upgrades rclone
+"${APT[@]}" install -y -qq ca-certificates curl gnupg unzip ufw fail2ban unattended-upgrades
+
+log "rclone"
+# Из репозитория Ubuntu приезжает сборка 2022 года, в которой поддержка Cloudflare R2
+# наполовину не работает: запись проходит, но следом идёт запрос, которого R2 не
+# реализует, и выгрузка считается неудачной. Ставим официальную сборку с проверкой суммы.
+RCLONE_VERSION=$(curl -fsSL https://downloads.rclone.org/version.txt | awk '{print $2}')
+if [[ "$(rclone version 2>/dev/null | head -1)" != "rclone $RCLONE_VERSION" ]]; then
+  tmp=$(mktemp -d)
+  (
+    cd "$tmp"
+    curl -fsSLO "https://downloads.rclone.org/$RCLONE_VERSION/rclone-$RCLONE_VERSION-linux-amd64.zip"
+    curl -fsSL "https://downloads.rclone.org/$RCLONE_VERSION/SHA256SUMS" -o SUMS
+    grep "rclone-$RCLONE_VERSION-linux-amd64.zip" SUMS | sha256sum -c -
+    unzip -oq "rclone-$RCLONE_VERSION-linux-amd64.zip"
+    install -m755 "rclone-$RCLONE_VERSION-linux-amd64/rclone" /usr/local/bin/rclone
+  )
+  rm -rf "$tmp"
+fi
 
 log "Пользователь $DEPLOY_USER"
 if ! id -u "$DEPLOY_USER" >/dev/null 2>&1; then
