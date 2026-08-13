@@ -32,7 +32,7 @@ log "Пакеты"
 export DEBIAN_FRONTEND=noninteractive
 "${APT[@]}" update -qq
 "${APT[@]}" upgrade -y -qq
-"${APT[@]}" install -y -qq ca-certificates curl gnupg ufw fail2ban unattended-upgrades
+"${APT[@]}" install -y -qq ca-certificates curl gnupg ufw fail2ban unattended-upgrades rclone
 
 log "Пользователь $DEPLOY_USER"
 if ! id -u "$DEPLOY_USER" >/dev/null 2>&1; then
