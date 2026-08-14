@@ -14,5 +14,4 @@ playwright-report/
 test-results/
 
 # Рабочие документы: живут на диске, в историю не идут
-docs/backend-migration-plan.md
-docs/save-share-audit-progress.md
+local-docs/
