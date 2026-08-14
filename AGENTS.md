@@ -6,6 +6,14 @@
 сохранениям и хостингу читайте [бэкенд](docs/backend.md) — устройство, окружение и
 карта файлов; форма запросов и коды ответов — в [контракте](docs/backend-api.md).
 
+## Language
+
+Write every repository artifact in English: documentation, code comments, test names,
+commit messages, issues and pull requests. The existing Russian text is being translated
+file by file, so match this rule in what you write, not in what you read. User-facing
+product text stays Russian — interface strings, built-in help, task statements and the
+task library — because the audience is Russian school teachers.
+
 ## Продуктовая область
 
 - Платформа предназначена для стереометрии 10–11 классов и задач ЕГЭ на замкнутых
