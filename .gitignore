@@ -12,6 +12,3 @@ src/vendor/katex-inlined.css
 # Отчёты браузерных тестов: пишутся только при падении
 playwright-report/
 test-results/
-
-# Рабочие документы: живут на диске, в историю не идут
-local-docs/
