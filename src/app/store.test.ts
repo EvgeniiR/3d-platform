@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE } from '../math/dimension';
 import { vApprox } from '../math/vec3';
+import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
 import { parseDocument, validateDocumentState } from './persist';
@@ -22,7 +23,7 @@ function run(state: AppState, ...actions: Action[]): AppState {
 
 /** Грань куба и координаты её вершин — то, что сцена отдаёт при щелчке. */
 function firstFace(state: AppState): { ids: string[]; corners: [number, number, number][] } {
-  const face = state.scene.faces?.[0];
+  const face = faceIdsOf(state)[0];
   if (!face) throw new Error('у куба должны быть грани');
   const resolved = resolveScene(state.scene);
   const corners = face.map((id) => {
@@ -31,6 +32,11 @@ function firstFace(state: AppState): { ids: string[]; corners: [number, number, 
     return vApprox(position);
   });
   return { ids: face, corners };
+}
+
+/** Грани фигуры выводятся из вершин — в сцене их больше нет. */
+function faceIdsOf(state: AppState): string[][] {
+  return computeFigure(state.scene, resolveScene(state.scene)).faces.map((face) => face.ids);
 }
 
 /** Щелчок по грани в указанной точке (в мировых координатах). */
@@ -162,7 +168,7 @@ describe('состояние площадки', () => {
 
   it('повторное проведение ребра не превращает его в построение', () => {
     const initial = createInitialState();
-    const face = initial.scene.faces![0];
+    const face = faceIdsOf(initial)[0];
     const state = reducer(initial, { type: 'add-segment', a: face[0], b: face[1] });
     expect(state.scene).toBe(initial.scene);
     expect(state.scene.segments).toHaveLength(0);
@@ -170,7 +176,7 @@ describe('состояние площадки', () => {
 
   it('reducer защищает топологическое ребро даже от прямого destructive action', () => {
     const initial = createInitialState();
-    const [a, b] = initial.scene.faces![0];
+    const [a, b] = faceIdsOf(initial)[0];
     const withLegacyEdge: AppState = {
       ...initial,
       scene: { ...initial.scene, segments: [{ id: 'topology', a, b, kind: 'edge' }] },
@@ -229,7 +235,7 @@ describe('состояние площадки', () => {
       type: 'add-derived-point',
       def: { kind: 'coords', x: '2', y: '-1', z: '3/2' },
     });
-    expect(state.scene.faces).toEqual(initial.scene.faces);
+    expect(faceIdsOf(state)).toEqual(faceIdsOf(initial));
     expect(state.scene.points.filter((p) => p.role === 'vertex')).toHaveLength(8);
     const added = state.scene.points.at(-1)!;
     expect(added.role).toBe('aux');
@@ -690,7 +696,7 @@ describe('щелчок по грани в условии задачи', () => {
 describe('мелочи, о которых раньше молчали', () => {
   it('удаление вершины сообщает, сколько точек ушло следом', () => {
     const start = createInitialState();
-    const face = start.scene.faces![0];
+    const face = faceIdsOf(start)[0];
     const withMid = run(start, { type: 'add-derived-point', def: { kind: 'midpoint', a: face[0], b: face[1] } });
     const removed = reducer(withMid, { type: 'remove-point', id: face[0] });
     expect(removed.message).toContain('1 зависимая');
@@ -716,13 +722,23 @@ describe('мелочи, о которых раньше молчали', () => {
     expect(cancelled.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
   });
 
-  it('пересчёт граней отдаёт их оболочке и отменяется', () => {
+  it('перенос вершины оставляет фигуру целой, а отмена возвращает её на место', () => {
     const start = createInitialState();
-    expect(start.scene.faces).toHaveLength(6);
+    expect(faceIdsOf(start)).toHaveLength(6);
 
-    const recomputed = reducer(start, { type: 'recompute-faces' });
-    expect(recomputed.scene.faces).toBeNull();
-    expect(reducer(recomputed, { type: 'undo' }).scene.faces).toHaveLength(6);
+    const vertex = start.scene.points.find((point) => point.name === 'B');
+    const moved = run(
+      start,
+      { type: 'drag-start', id: vertex!.id },
+      { type: 'drag-move', id: vertex!.id, at: [5, 1, 1] },
+      { type: 'drag-end' },
+    );
+    // Прежде смещение вершины делало грань неплоской, и фигура теряла все грани разом.
+    const geometry = computeFigure(moved.scene, resolveScene(moved.scene));
+    expect(geometry.analysis.status).toBe('valid');
+    expect(geometry.faces.length).toBeGreaterThan(0);
+
+    expect(reducer(moved, { type: 'undo' }).scene).toEqual(start.scene);
   });
 });
 

@@ -75,19 +75,34 @@ test('вершина едет по узлам сетки, и отмена воз
   for (const value of changed) expect(value).toMatch(/^-?\d+(\/2)?$/);
 
   // Правка вершины разводит фигуру с заготовкой, и панель об этом предупреждает.
-  // Рядом может стоять предупреждение о неплоской грани — оно про другое.
   await expect(page.locator('.callout--warning').filter({ hasText: 'вручную' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Вернуть заготовку' })).toBeVisible();
 
-  // Диагональный перенос вершины куба уводит её из плоскостей боковых граней.
-  // Валидатор блокирует такую поверхность и предлагает поддерживаемую выпуклую модель.
-  await expect(page.locator('.callout--error').filter({ hasText: 'не является плоской' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Построить выпуклую оболочку' })).toBeVisible();
+  // Диагональный перенос уводит вершину из плоскостей боковых граней. Грани и рёбра
+  // считаются по вершинам, поэтому фигура остаётся целой: ни ошибки, ни пропавшего
+  // каркаса — вместо погнутого четырёхугольника получаются треугольники.
+  await expect(page.locator('.callout--error')).toBeHidden();
+  await expect(page.locator('.center-status .status--error')).toBeHidden();
 
   await page.getByRole('button', { name: 'Отменить' }).click();
   expect(await coordValues(page)).toEqual(before);
-  // Вершина вернулась — ошибка поверхности снялась сама.
-  await expect(page.locator('.callout--error').filter({ hasText: 'не является плоской' })).toBeHidden();
+});
+
+/**
+ * Путь назад стоит там же, где сказано о беде. Раньше единственная кнопка возврата
+ * жила в левой панели ниже таблицы координат, за сгибом, и учитель, сломавший фигуру
+ * движением мыши, до неё не добирался.
+ */
+test('полоса под сценой называет причину и возвращает фигуру одной кнопкой', async ({ page }) => {
+  const before = await coordValues(page);
+  await page.getByLabel('x вершины B', { exact: true }).fill('2+');
+
+  const strip = page.locator('.center-status');
+  await expect(strip.locator('.status--error')).toContainText('Координаты точки B');
+
+  await strip.getByRole('button', { name: 'Вернуть как было' }).click();
+  expect(await coordValues(page)).toEqual(before);
+  await expect(strip.locator('.status--error')).toBeHidden();
 });
 
 test('перенос по высоте включается кнопкой, без клавиатуры', async ({ page }) => {

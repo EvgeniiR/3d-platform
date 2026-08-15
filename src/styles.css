@@ -2100,6 +2100,7 @@ kbd {
   color: var(--danger);
 }
 
+.center-status__action .btn,
 .center-status .popover__button {
   flex: none;
   min-height: var(--target);

@@ -6,6 +6,7 @@
  * и что именно найти. Один щелчок — и на экране готовая задача с чертежом.
  */
 
+import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import { addPoint, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import type { Scene } from '../model/types';
 import type { TaskKind } from '../solve/types';
@@ -350,11 +351,13 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     idByName.set(extra.name, added.id);
   }
 
+  // Вершины набраны — рёбра фигуры уже известны, и построения по ним не проводятся.
+  const edges = topologyEdgeKeys(computeFigure(scene, resolveScene(scene)).faces);
   for (const [from, to] of task.drawn ?? []) {
     const a = resolveName(from);
     const b = resolveName(to);
     if (!a || !b) return { ok: false, error: `Не удалось построить отрезок ${from}${to}` };
-    scene = withSegment(scene, a, b, 'drawn');
+    scene = withSegment(scene, edges, a, b, 'drawn');
   }
 
   const slots: Record<string, string[]> = {};

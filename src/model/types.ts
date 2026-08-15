@@ -8,7 +8,7 @@ export type PointDef =
   | { kind: 'midpoint'; a: string; b: string }
   /** Точка, делящая AB в отношении m : n, считая от A. */
   | { kind: 'ratio'; a: string; b: string; m: string; n: string }
-  /** Однозначно определённый центр валидированной грани. */
+  /** Однозначно определённый центр настоящей грани многогранника. */
   | {
       kind: 'face-center';
       /** Вершины настоящей грани в порядке обхода. */
@@ -18,7 +18,7 @@ export type PointDef =
   /**
    * Точка на грани: P = A + u·(B−A) + v·(D−A), где A, B и D — первая, вторая
    * и последняя вершины грани, то есть два ребра, выходящие из одного угла.
-   * `refs` — все вершины грани по кругу, как в Scene.faces.
+   * `refs` — все вершины грани по кругу, как в гранях, найденных оболочкой.
    */
   | { kind: 'on-face'; refs: string[]; u: string; v: string }
   /**
@@ -63,7 +63,7 @@ export interface Segment {
 }
 
 export interface EdgeStyleOverride {
-  /** Канонический ключ `minId|maxId`; ребро само получается только из валидированных граней. */
+  /** Канонический ключ `minId|maxId`; само ребро получается только из граней оболочки. */
   key: string;
   color?: SegmentColor;
   bold?: boolean;
@@ -81,8 +81,6 @@ export interface Scene {
   points: ScenePoint[];
   segments: Segment[];
   edgeStyles: EdgeStyleOverride[];
-  /** Грани в виде списков id точек. Заполняется шаблоном; иначе считается по выпуклой оболочке. */
-  faces: string[][] | null;
 }
 
 export interface ResolvedPoint {

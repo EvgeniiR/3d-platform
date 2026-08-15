@@ -21,7 +21,8 @@ import type { ProjectionBase } from '../geometry/project';
 import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
-import { allocateId, canonicalEdgeKey, idFromName, parseRatioPart, sceneFromTemplate, segmentId } from '../model/scene';
+import { computeFigure, describeFacesMismatch } from '../model/figure';
+import { allocateId, canonicalEdgeKey, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import type { EdgeStyleOverride, PointDef, Scene, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
@@ -472,12 +473,10 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   }
 
   let points: ScenePoint[] = [];
-  let templateFaces: string[][] | null = null;
   if (fromTemplate && template) {
     const built = sceneFromTemplate(template.id, template.params);
     if (!built.ok) return issues.error(`${path}.template`, built.error);
     points = built.scene.points;
-    templateFaces = built.scene.faces;
     if (extra !== undefined) {
       const added = parsePoints(extra, `${path}.extraPoints`, issues);
       if (!added) return null;
@@ -511,21 +510,22 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   }
 
   const segments = parseSegments(raw.segments, `${path}.segments`, ids, issues);
-  const faces = raw.faces === undefined && templateFaces ? templateFaces : parseFaces(raw.faces, `${path}.faces`, ids, issues);
+  // Грани документа больше ничего не задают, но разобрать их всё равно надо: грань из
+  // двух точек или ссылка на несуществующую вершину — это ошибка написавшего файл.
+  // Сверка с оболочкой стоит дороже и живёт на импорте файла (`readDocumentFile`).
+  parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, 'название должно быть строкой');
 
-  return issues.failed
-    ? null
-    : {
-        title: (optionalString(raw.title) ?? '').trim(),
-        template,
-        points,
-        segments,
-        edgeStyles,
-        faces,
-      };
+  if (issues.failed) return null;
+  return {
+    title: (optionalString(raw.title) ?? '').trim(),
+    template,
+    points,
+    segments,
+    edgeStyles,
+  };
 }
 
 // ───────────────────────────── условие ─────────────────────────────
@@ -930,6 +930,27 @@ export type ImportedFile =
   | { kind: 'document'; document: DocumentState; warnings: DocumentIssue[] }
   | { kind: 'archive'; archive: DocumentArchive; warnings: DocumentIssue[] };
 
+/**
+ * Сверка граней файла с оболочкой — только здесь, на импорте.
+ *
+ * Фигура строится по вершинам, а список граней остался от прежнего формата: разойтись
+ * он может, и человеку, открывающему чужой файл, об этом стоит сказать (App показывает
+ * замечания сообщением). Дальше по этому же разбору идут сервер, локальное хранилище и
+ * облачная выкачка — там замечание читать некому, а точная оболочка сорока вершин стоит
+ * сотни миллисекунд на каждый разбор. Поэтому проверка стоит на единственном пути, где
+ * у неё есть адресат. Архив сюда не попадает намеренно: его пишет сама площадка.
+ */
+function facesWarnings(raw: unknown, document: DocumentState): DocumentIssue[] {
+  if (!isRecord(raw) || !isRecord(raw.scene) || !Array.isArray(raw.scene.faces)) return [];
+  const declared = raw.scene.faces.filter(
+    (face): face is string[] => Array.isArray(face) && face.every(isString),
+  );
+  if (declared.length === 0) return [];
+  const geometry = computeFigure(document.scene, resolveScene(document.scene));
+  const mismatch = describeFacesMismatch(declared, geometry.faces);
+  return mismatch ? [{ path: 'scene.faces', message: mismatch }] : [];
+}
+
 export async function readDocumentFile(file: File): Promise<ImportedFile> {
   const text = await file.text();
   let raw: unknown;
@@ -945,7 +966,11 @@ export async function readDocumentFile(file: File): Promise<ImportedFile> {
   }
   const parsed = parseDocument(raw);
   if (!parsed.ok) throw new DocumentImportError(parsed.errors);
-  return { kind: 'document', document: parsed.document, warnings: parsed.warnings };
+  return {
+    kind: 'document',
+    document: parsed.document,
+    warnings: [...parsed.warnings, ...facesWarnings(raw, parsed.document)],
+  };
 }
 
 function parseEnvelope(raw: unknown, path: string, issues: Issues): DocumentEnvelope | null {

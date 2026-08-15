@@ -58,9 +58,9 @@ QuickHull и снятие ограничения не дают продукто�
 
 **Статус:** принято.
 
-Ребро принадлежит топологии многогранника и производится из валидированных граней;
-построение создано пользователем и хранится отдельно. Изменение одного поля не изменило
-бы грани и было бы ложным редактированием геометрии. Интерфейс не предлагает смену
+Ребро принадлежит топологии многогранника и производится из граней выпуклой оболочки
+(D-030); построение создано пользователем и хранится отдельно. Изменение одного поля не
+изменило бы грани и было бы ложным редактированием геометрии. Интерфейс не предлагает смену
 происхождения или удаление топологического ребра.
 
 ## D-007. Отрезок, вектор и продолженная прямая
@@ -129,7 +129,7 @@ QuickHull и снятие ограничения не дают продукто�
 
 **Статус:** принято и реализовано.
 
-Рёбра производятся только из валидированных граней; пользовательские построения и
+Рёбра производятся только из граней выпуклой оболочки; пользовательские построения и
 style overrides хранятся отдельно. «Центр грани» допускается только для треугольника,
 параллелограмма и точно распознанного правильного многоугольника. Произвольное среднее
 вершин не называется математическим центром.
@@ -547,6 +547,29 @@ httpOnly-cookie непрозрачным случайным токеном, от
 
 Отсюда же следует, что проверки адреса нет — и она не нужна: подтверждать нечего, раз адрес
 ничего не открывает и никого не опознаёт.
+
+## D-030. Topology is derived from the vertices and never stored
+
+**Status:** accepted.
+
+A figure is its vertices. Which of them share a face is recomputed by the exact convex
+hull on every change; the scene keeps no list of faces, templates declare none, and
+nothing in the interface can author one.
+
+For a closed convex polyhedron — the whole supported domain (D-001) — a stored list of
+faces carries no information. It can only repeat what the coordinates already say, or
+contradict them, and the contradiction used to cost the entire figure: moving one vertex
+of a template made a face non-planar, validation of the declared faces failed, and since
+edges come from validated faces (D-006), the drawing lost every face and every edge at
+once, leaving labelled points in mid-air.
+
+A vertex that lands inside the body, inside a face, or on top of another vertex is now a
+remark about that vertex: the surface is built from the rest, and the figure stays on
+screen. An error remains only where there is no surface at all — an unreadable
+coordinate, fewer than four vertices, or vertices that all share one plane or one line.
+
+Faces written in documents of the older format are still read, compared with the hull
+once on import and reported as a warning when they disagree. They are not written back.
 
 ## Отложено до нового продуктового запроса
 

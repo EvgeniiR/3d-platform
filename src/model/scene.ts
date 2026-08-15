@@ -92,7 +92,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], edgeStyles: [], faces: null };
+  return { title, template: null, points: [], segments: [], edgeStyles: [] };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -151,12 +151,10 @@ export function sceneFromTemplate(
     };
   });
 
-  const faces = built.faces.length > 0 ? built.faces.map((face) => face.map((index) => points[index].id)) : null;
-
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [], faces },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [] },
   };
 }
 
@@ -220,16 +218,11 @@ export function rebuildFromTemplate(
 
   // Свежая вершина получает имя и идентификатор старой: имя берём старое намеренно —
   // если вершину переименовали, возвращать ей шаблонное имя было бы той же потерей работы.
-  const idMap = new Map<string, string>();
-  for (const [index, vertex] of freshVertices.entries()) idMap.set(vertex.id, oldVertices[index].id);
-  const mapId = (id: string) => idMap.get(id) ?? id;
-
   const vertices: ScenePoint[] = freshVertices.map((vertex, index) => ({
     ...vertex,
     id: oldVertices[index].id,
     name: oldVertices[index].name,
   }));
-  const faces = fresh.faces ? fresh.faces.map((face) => face.map(mapId)) : null;
 
   // Что не пережило пересборку — то роняет и зависящее от себя, и так до конца цепочки.
   const alive = new Set(vertices.map((p) => p.id));
@@ -262,7 +255,6 @@ export function rebuildFromTemplate(
           const [a, b] = style.key.split('|');
           return alive.has(a) && alive.has(b);
         }),
-        faces,
       },
       dropped: {
         points: oldExtras.length - extras.length,
@@ -480,18 +472,21 @@ export function pointName(scene: Scene, id: string): string {
   return findPoint(scene, id)?.name ?? '?';
 }
 
-/** Добавление отрезка без дублей (порядок концов не важен). */
+/**
+ * Добавление отрезка без дублей (порядок концов не важен).
+ *
+ * Рёбра многогранника приходят снаружи: сцена сама их не знает, они выводятся из
+ * вершин. Провести отрезок по ребру нельзя — он уже нарисован как ребро.
+ */
 export function withSegment(
   scene: Scene,
+  edges: ReadonlySet<string>,
   a: string,
   b: string,
   kind: Segment['kind'] = 'drawn',
 ): Scene {
   if (a === b) return scene;
-  const topology = (scene.faces ?? []).some((face) => face.some((id, index) =>
-    canonicalEdgeKey(id, face[(index + 1) % face.length]) === canonicalEdgeKey(a, b),
-  ));
-  if (topology) return scene;
+  if (edges.has(canonicalEdgeKey(a, b))) return scene;
   const exists = scene.segments.find((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
   // Происхождение существующей линии неизменно: повторное проведение ребра не
   // превращает его в пользовательское построение и наоборот.
@@ -500,7 +495,7 @@ export function withSegment(
   return { ...scene, segments: [...scene.segments, segment] };
 }
 
-/** Удаление точки вместе с отрезками, гранями и производными точками, которые на неё ссылались. */
+/** Удаление точки вместе с отрезками и производными точками, которые на неё ссылались. */
 export function withoutPoint(scene: Scene, id: string): Scene {
   const dependants = new Set<string>([id]);
   let grown = true;
@@ -515,16 +510,11 @@ export function withoutPoint(scene: Scene, id: string): Scene {
       }
     }
   }
-  // Убрали вершину — прежний список граней описывает уже другую фигуру. Оставить от него
-  // уцелевшие грани нельзя: получился бы огрызок куба, по которому дальше считались бы
-  // сечения и плоскости. Поэтому грани отдаём оболочке, как и при добавлении вершины.
-  const removedVertex = scene.points.some((p) => dependants.has(p.id) && p.role === 'vertex');
   return {
     ...scene,
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
-    faces: removedVertex || !scene.faces ? null : scene.faces,
   };
 }
 
@@ -589,12 +579,10 @@ export function edgeName(scene: Scene, a: string, b: string): string {
 /**
  * «ребре» или «отрезке» — ребром называем только то, что и правда ребро многогранника.
  * Диагональ грани, диагональ куба и любой проведённый отрезок ребром звать нельзя.
+ * Список рёбер приходит снаружи: его знает геометрия фигуры, а не сцена.
  */
-export function lineWord(scene: Scene, a: string, b: string): string {
-  const topology = (scene.faces ?? []).some((face) => face.some((id, index) =>
-    canonicalEdgeKey(id, face[(index + 1) % face.length]) === canonicalEdgeKey(a, b),
-  ));
-  if (topology) return 'ребре';
+export function lineWord(scene: Scene, edges: ReadonlySet<string>, a: string, b: string): string {
+  if (edges.has(canonicalEdgeKey(a, b))) return 'ребре';
   const segment = scene.segments.find(
     (s) => (s.a === a && s.b === b) || (s.a === b && s.b === a),
   );
@@ -614,14 +602,14 @@ export function faceEdges(scene: Scene, refs: readonly string[]): { along: strin
 }
 
 /** Читаемое описание способа задания точки — показывается в таблице. */
-export function describeDefinition(scene: Scene, def: PointDef): string {
+export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def: PointDef): string {
   switch (def.kind) {
     case 'coords':
       return 'координаты';
     case 'midpoint':
       return `середина ${pointName(scene, def.a)}${pointName(scene, def.b)}`;
     case 'ratio':
-      return `на ${lineWord(scene, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
+      return `на ${lineWord(scene, edges, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
     case 'face-center':
       return `центр грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
     case 'on-face': {

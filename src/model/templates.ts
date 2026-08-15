@@ -24,11 +24,14 @@ export type ParamDef =
   | { key: string; label: string; kind: 'expr'; default: string; hint?: string }
   | { key: string; label: string; kind: 'choice'; default: string; options: { value: string; label: string }[] };
 
+/**
+ * A template supplies vertices and nothing else. Which of them share a face, and
+ * which pairs are edges, is worked out from the coordinates by the convex hull —
+ * the same way as for a figure typed in by hand.
+ */
 export interface BuiltFigure {
   names: string[];
   positions: V3[];
-  edges: [number, number][];
-  faces: number[][];
 }
 
 export interface BuildContext {
@@ -108,43 +111,13 @@ function shiftToOrigin(points: V3[], mode: string, base: V3[]): V3[] {
   return points.map((p) => vSub(p, center));
 }
 
-function prismEdgesAndFaces(n: number): { edges: [number, number][]; faces: number[][] } {
-  const edges: [number, number][] = [];
-  const faces: number[][] = [];
-  for (let k = 0; k < n; k += 1) {
-    const next = (k + 1) % n;
-    edges.push([k, next]);
-    edges.push([n + k, n + next]);
-    edges.push([k, n + k]);
-    faces.push([k, next, n + next, n + k]);
-  }
-  faces.push(Array.from({ length: n }, (_, k) => k));
-  faces.push(Array.from({ length: n }, (_, k) => n + (n - 1 - k)));
-  return { edges, faces };
-}
-
-function pyramidEdgesAndFaces(n: number): { edges: [number, number][]; faces: number[][] } {
-  const apex = n;
-  const edges: [number, number][] = [];
-  const faces: number[][] = [];
-  for (let k = 0; k < n; k += 1) {
-    const next = (k + 1) % n;
-    edges.push([k, next]);
-    edges.push([k, apex]);
-    faces.push([k, next, apex]);
-  }
-  faces.push(Array.from({ length: n }, (_, k) => n - 1 - k));
-  return { edges, faces };
-}
-
 function boxFigure(a: Rad, b: Rad, c: Rad): BuiltFigure {
   const o = zero();
   const base: V3[] = [v3(o, o, o), v3(a, o, o), v3(a, b, o), v3(o, b, o)];
   const top = base.map((p) => vAdd(p, v3(o, o, c)));
   const positions = [...base, ...top];
   const names = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
-  const { edges, faces } = prismEdgesAndFaces(4);
-  return { names, positions, edges, faces };
+  return { names, positions };
 }
 
 export const TEMPLATES: TemplateDef[] = [
@@ -195,8 +168,7 @@ export const TEMPLATES: TemplateDef[] = [
         ...LETTERS.slice(0, n),
         ...LETTERS.slice(0, n).map((letter) => `${letter}1`),
       ];
-      const { edges, faces } = prismEdgesAndFaces(n);
-      return { names, positions, edges, faces };
+      return { names, positions };
     },
   },
   {
@@ -217,8 +189,7 @@ export const TEMPLATES: TemplateDef[] = [
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), h));
       const positions = shiftToOrigin([...base, apex], ctx.choice('origin'), base);
       const names = [...LETTERS.slice(0, n), 'S'];
-      const { edges, faces } = pyramidEdgesAndFaces(n);
-      return { names, positions, edges, faces };
+      return { names, positions };
     },
   },
   {
@@ -232,24 +203,7 @@ export const TEMPLATES: TemplateDef[] = [
       // Высота правильного тетраэдра: h = a√6/3.
       const height = radMul(a, radMul(radSqrtInt(6), ONE_THIRD));
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), height));
-      return {
-        names: ['A', 'B', 'C', 'D'],
-        positions: [...base, apex],
-        edges: [
-          [0, 1],
-          [1, 2],
-          [2, 0],
-          [0, 3],
-          [1, 3],
-          [2, 3],
-        ],
-        faces: [
-          [0, 2, 1],
-          [0, 1, 3],
-          [1, 2, 3],
-          [2, 0, 3],
-        ],
-      };
+      return { names: ['A', 'B', 'C', 'D'], positions: [...base, apex] };
     },
   },
   {
@@ -270,34 +224,7 @@ export const TEMPLATES: TemplateDef[] = [
         v3(o, o, r),
         v3(o, o, radNeg(r)),
       ];
-      return {
-        names: ['A', 'B', 'C', 'D', 'S', 'S1'],
-        positions,
-        edges: [
-          [0, 1],
-          [1, 2],
-          [2, 3],
-          [3, 0],
-          [0, 4],
-          [1, 4],
-          [2, 4],
-          [3, 4],
-          [0, 5],
-          [1, 5],
-          [2, 5],
-          [3, 5],
-        ],
-        faces: [
-          [0, 1, 4],
-          [1, 2, 4],
-          [2, 3, 4],
-          [3, 0, 4],
-          [1, 0, 5],
-          [2, 1, 5],
-          [3, 2, 5],
-          [0, 3, 5],
-        ],
-      };
+      return { names: ['A', 'B', 'C', 'D', 'S', 'S1'], positions };
     },
   },
   {
@@ -305,7 +232,7 @@ export const TEMPLATES: TemplateDef[] = [
     title: 'Пустая сцена',
     note: 'Ввести координаты вершин вручную',
     params: [],
-    build: () => ({ names: [], positions: [], edges: [], faces: [] }),
+    build: () => ({ names: [], positions: [] }),
   },
 ];
 

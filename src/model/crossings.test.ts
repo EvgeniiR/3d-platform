@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFigure } from './figure';
+import { computeFigure, topologyEdgeKeys } from './figure';
 import { collectCrossings } from './crossings';
 import { addPoint, resolveScene, sceneFromTemplate, withSegment } from './scene';
 import type { Scene } from './types';
@@ -16,6 +16,12 @@ function named(scene: Scene, name: string): string {
   return point.id;
 }
 
+/** Рёбра фигуры: провести отрезок по ребру нельзя, и построения об этом спрашивают. */
+function edgesOf(scene: Scene): Set<string> {
+  const resolved = resolveScene(scene);
+  return topologyEdgeKeys(computeFigure(scene, resolved).faces);
+}
+
 /** Кандидаты по всем отрезкам сцены. */
 function crossingsOf(scene: Scene) {
   const resolved = resolveScene(scene);
@@ -25,8 +31,10 @@ function crossingsOf(scene: Scene) {
 describe('сбор точек пересечения', () => {
   it('находит пересечение двух диагоналей грани', () => {
     const base = cube();
+    const edges = edgesOf(base);
     const withDiagonals = withSegment(
-      withSegment(base, named(base, 'A'), named(base, 'B1')),
+      withSegment(base, edges, named(base, 'A'), named(base, 'B1')),
+      edges,
       named(base, 'B'),
       named(base, 'A1'),
     );
@@ -46,8 +54,10 @@ describe('сбор точек пересечения', () => {
 
   it('не считает находкой общий конец двух отрезков', () => {
     const base = cube();
+    const edges = edgesOf(base);
     const withTwo = withSegment(
-      withSegment(base, named(base, 'A'), named(base, 'B1')),
+      withSegment(base, edges, named(base, 'A'), named(base, 'B1')),
+      edges,
       named(base, 'A'),
       named(base, 'C'),
     );
@@ -62,7 +72,7 @@ describe('сбор точек пересечения', () => {
     // Отрезок из точки над основанием вниз наискось — встречает плоскость основания.
     const above = addPoint(base, { name: 'P', role: 'aux', def: { kind: 'coords', x: '1', y: '1', z: '4' } });
     const below = addPoint(above.scene, { name: 'Q', role: 'aux', def: { kind: 'coords', x: '3', y: '1', z: '-2' } });
-    const scene = withSegment(below.scene, above.id, below.id);
+    const scene = withSegment(below.scene, edgesOf(below.scene), above.id, below.id);
 
     const map = crossingsOf(scene);
     const segment = scene.segments.find((s) => s.a === above.id && s.b === below.id);

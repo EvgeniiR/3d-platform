@@ -1,14 +1,19 @@
 /**
- * Грани многогранника по набору вершин — точная выпуклая оболочка.
+ * Faces of a polyhedron from its vertices — an exact convex hull.
  *
- * Нужна, когда фигура набрана вручную в таблице координат: чтобы затенить грани
- * и строить сечения, надо знать, какие вершины лежат в одной плоскости.
- * Все проверки «с какой стороны от плоскости» ведутся в точной арифметике,
- * поэтому вершины, лежащие в одной плоскости, распознаются без всяких epsilon.
+ * This is the only source of topology in the app: a figure is a set of vertices,
+ * and which of them share a face is a fact derived from their coordinates, never
+ * declared. Every "which side of the plane" test runs in exact arithmetic, so
+ * vertices lying in one plane are recognised without any epsilon.
+ *
+ * A vertex may sit on the surface without being a corner of a face — dragged into
+ * the middle of a face, for instance. Such a vertex is reported separately and left
+ * out of the contour: woven into the polygon by angle it would fold the face over
+ * itself and draw an edge running into nowhere.
  */
 
-import { radSign } from '../math/rad';
-import { type V3, vApprox, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
+import { type Rad, radCmp, radMul, radSign, radSub } from '../math/rad';
+import { type V3, vCentroid, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 
 export interface HullInput {
   id: string;
@@ -16,29 +21,41 @@ export interface HullInput {
 }
 
 export interface HullResult {
-  /** Грани: списки id вершин в порядке обхода, нормаль наружу. */
+  /** Faces: vertex ids in contour order, normal pointing outwards. */
   faces: string[][];
-  /** Почему грани не удалось построить (все точки в одной плоскости и т. п.). */
+  /** Vertices lying strictly inside a face: on the surface, but not corners of it. */
+  onFace: string[];
+  /** Vertices that share a position with an earlier one, and the vertex they meet. */
+  coincident: { id: string; with: string }[];
+  /** Why the faces could not be built (all vertices in one plane and so on). */
   warning: string | null;
 }
 
 const MAX_VERTICES = 40;
 
+interface Facet {
+  indices: number[];
+  normal: V3;
+}
+
 export function convexHullFaces(points: readonly HullInput[]): HullResult {
   const unique: HullInput[] = [];
+  const coincident: { id: string; with: string }[] = [];
   for (const p of points) {
-    if (!unique.some((q) => vEq(q.position, p.position))) unique.push(p);
+    const twin = unique.find((q) => vEq(q.position, p.position));
+    if (twin) coincident.push({ id: p.id, with: twin.id });
+    else unique.push(p);
   }
 
   if (unique.length < 4) {
-    return { faces: [], warning: 'Для объёмной фигуры нужно не меньше четырёх вершин' };
+    return failed('Для объёмной фигуры нужно не меньше четырёх вершин', coincident);
   }
   if (unique.length > MAX_VERTICES) {
-    return { faces: [], warning: `Автоматический подбор граней работает до ${MAX_VERTICES} вершин` };
+    return failed(`Автоматический подбор граней работает до ${MAX_VERTICES} вершин`, coincident);
   }
 
   const n = unique.length;
-  const found: { key: string; indices: number[] }[] = [];
+  const found: Facet[] = [];
   const seen = new Set<string>();
 
   for (let i = 0; i < n; i += 1) {
@@ -68,92 +85,112 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
         const key = onPlane.join(',');
         if (seen.has(key)) continue;
         seen.add(key);
-        found.push({ key, indices: onPlane });
+        found.push({ indices: onPlane, normal });
       }
     }
   }
 
   if (found.length === 0) {
-    return { faces: [], warning: 'Вершины лежат в одной плоскости — объёмной фигуры нет' };
+    return failed('Вершины лежат на одной прямой — объёмной фигуры нет', coincident);
+  }
+  // A flat set is caught here rather than by counting faces: one supporting plane
+  // holding every vertex is exactly what "a figure without volume" means.
+  if (found.some((facet) => facet.indices.length === n)) {
+    return failed('Вершины лежат в одной плоскости — объёмной фигуры нет', coincident);
   }
 
-  const centre = averageApprox(unique.map((p) => p.position));
-  const faces = found
-    .filter((face) => face.indices.length >= 3)
-    .map((face) => orderFace(face.indices, unique, centre))
-    .filter((face): face is string[] => face !== null);
+  const centre = vCentroid(unique.map((p) => p.position));
+  const faces: string[][] = [];
+  const inside: string[] = [];
+  for (const facet of found) {
+    if (facet.indices.length < 3) continue;
+    const polygon = facetPolygon(facet, unique, centre);
+    if (!polygon) continue;
+    faces.push(polygon.ids);
+    inside.push(...polygon.inside);
+  }
 
-  return { faces, warning: null };
+  const corners = new Set(faces.flat());
+  return {
+    faces,
+    onFace: [...new Set(inside)].filter((id) => !corners.has(id)),
+    coincident,
+    warning: null,
+  };
 }
 
-function averageApprox(positions: readonly V3[]): [number, number, number] {
-  const sum: [number, number, number] = [0, 0, 0];
-  for (const p of positions) {
-    const [x, y, z] = vApprox(p);
-    sum[0] += x;
-    sum[1] += y;
-    sum[2] += z;
-  }
-  const k = positions.length || 1;
-  return [sum[0] / k, sum[1] / k, sum[2] / k];
+function failed(warning: string, coincident: { id: string; with: string }[]): HullResult {
+  return { faces: [], onFace: [], coincident, warning };
+}
+
+interface PlanePoint {
+  index: number;
+  x: Rad;
+  y: Rad;
 }
 
 /**
- * Упорядочивание вершин грани по обходу и разворот нормали наружу.
- * Порядок ищется по углу вокруг центра грани — здесь достаточно приближённых
- * чисел: у выпуклого многоугольника углы вершин заметно различаются.
+ * Contour of one face and the vertices that fell inside it.
+ *
+ * The coplanar vertices are laid out in a plane basis and walked with Andrew's
+ * monotone chain. A vertex on a side of the contour stays a corner: the figure
+ * really does have a vertex there, and the edge is split in two by it. Only what
+ * lies strictly inside drops out.
  */
-function orderFace(indices: number[], points: readonly HullInput[], centre: [number, number, number]): string[] | null {
-  const coords = indices.map((i) => vApprox(points[i].position));
-  const faceCentre = averageApprox(indices.map((i) => points[i].position));
-
-  const first = sub(coords[0], faceCentre);
-  const firstLength = length(first);
-  if (firstLength === 0) return null;
-  const u = scale(first, 1 / firstLength);
-
-  let normal: [number, number, number] | null = null;
-  for (let i = 1; i < coords.length && !normal; i += 1) {
-    const candidate = cross(u, sub(coords[i], faceCentre));
-    if (length(candidate) > 1e-9) normal = scale(candidate, 1 / length(candidate));
+function facetPolygon(
+  facet: Facet,
+  points: readonly HullInput[],
+  centre: V3,
+): { ids: string[]; inside: string[] } | null {
+  const origin = points[facet.indices[0]].position;
+  let u: V3 | null = null;
+  for (const index of facet.indices) {
+    const leg = vSub(points[index].position, origin);
+    if (!vIsZero(leg)) {
+      u = leg;
+      break;
+    }
   }
-  if (!normal) return null;
+  if (!u) return null;
+  // (u, w, normal) is right-handed: u × w = |u|²·normal, so a counter-clockwise walk
+  // in this basis yields the facet normal, and facing outwards is decided by one sign.
+  const w = vCross(facet.normal, u);
 
-  const w = cross(normal, u);
-  const withAngles = indices.map((index, position) => {
-    const d = sub(coords[position], faceCentre);
-    return { index, angle: Math.atan2(dot(d, w), dot(d, u)) };
+  const plane: PlanePoint[] = facet.indices.map((index) => {
+    const leg = vSub(points[index].position, origin);
+    return { index, x: vDot(leg, u), y: vDot(leg, w) };
   });
-  withAngles.sort((a, b) => a.angle - b.angle);
+  plane.sort((a, b) => radCmp(a.x, b.x) || radCmp(a.y, b.y));
 
-  // Нормаль должна смотреть от центра фигуры наружу.
-  const outward = sub(faceCentre, centre);
-  const ordered = withAngles.map((t) => t.index);
-  const a = sub(vApprox(points[ordered[1]].position), vApprox(points[ordered[0]].position));
-  const b = sub(vApprox(points[ordered[2]].position), vApprox(points[ordered[0]].position));
-  if (dot(cross(a, b), outward) < 0) ordered.reverse();
+  const lower = chain(plane);
+  const upper = chain([...plane].reverse());
+  const loop = [...lower.slice(0, -1), ...upper.slice(0, -1)];
+  if (loop.length < 3) return null;
 
-  return ordered.map((index) => points[index].id);
+  const outward = radSign(vDot(facet.normal, vSub(origin, centre))) >= 0;
+  const ordered = outward ? loop : [...loop].reverse();
+  const corners = new Set(ordered.map((p) => p.index));
+  return {
+    ids: ordered.map((p) => points[p.index].id),
+    inside: facet.indices.filter((index) => !corners.has(index)).map((index) => points[index].id),
+  };
 }
 
-type Vec = [number, number, number];
-
-function sub(a: Vec, b: Vec): Vec {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+function chain(list: readonly PlanePoint[]): PlanePoint[] {
+  const out: PlanePoint[] = [];
+  for (const point of list) {
+    while (out.length >= 2 && turn(out[out.length - 2], out[out.length - 1], point) < 0) out.pop();
+    out.push(point);
+  }
+  return out;
 }
 
-function cross(a: Vec, b: Vec): Vec {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-
-function dot(a: Vec, b: Vec): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function length(a: Vec): number {
-  return Math.hypot(a[0], a[1], a[2]);
-}
-
-function scale(a: Vec, k: number): Vec {
-  return [a[0] * k, a[1] * k, a[2] * k];
+/** Sign of the turn a → b → c in the plane basis; zero means the three are in line. */
+function turn(a: PlanePoint, b: PlanePoint, c: PlanePoint): -1 | 0 | 1 {
+  return radSign(
+    radSub(
+      radMul(radSub(b.x, a.x), radSub(c.y, a.y)),
+      radMul(radSub(b.y, a.y), radSub(c.x, a.x)),
+    ),
+  );
 }
