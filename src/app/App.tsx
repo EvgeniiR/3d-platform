@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
-import { dimensionalPlain, GLOBAL_SCALE } from '../math/dimension';
+import { dimensionalPlain, hasLabel } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
 import { radIsZero } from '../math/rad';
 import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
@@ -43,6 +43,7 @@ import {
   DeleteSceneModal,
   ExportModal,
   HelpModal,
+  IncomingShareStatusModal,
   ReplaceDocumentModal,
   SaveSceneModal,
   ScenesModal,
@@ -55,23 +56,77 @@ import { TaskPanel } from '../ui/TaskPanel';
 import { ToolRail } from '../ui/ToolRail';
 import { Button, Popover, Segmented, Switch, TextInput } from '../ui/atoms';
 import {
-  decodeDocumentFromHash,
+  describeIssues,
   downloadJson,
-  encodeDocumentToUrl,
+  DocumentImportError,
   readDocumentFile,
   type DocumentArchive,
 } from './persist';
+import {
+  assessEmbeddedLink,
+  canPublishOnline,
+  consumeShareHash,
+  initialIncomingShareState,
+  isMeaningfulDocument,
+  readShare,
+  shareRecord,
+  shareUrlById,
+  shareUrlEmbedded,
+  stateFromShareApplyFailure,
+  stateFromShareFetch,
+  type IncomingShareState,
+  type ShareKind,
+} from './share';
 import { canRedo, canUndo, createInitialState, reducer, toDocumentState, type CenterView } from './store';
+import { useCloud } from './useCloud';
+import { describeSaveState, type LocalStage } from './saveState';
+import { AccountButton, AccountModal } from '../ui/Account';
+import { ShareModal, type ShareOutcome } from '../ui/Modals';
+import { LONG_LINK_LIMIT } from './share';
+import { sceneDisplayTitle } from '../model/scene';
 import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
 import type { StatementReference } from './document';
 import {
+  accountPersistenceScope,
   cleanSceneTitle,
+  copyEnvelopeToAccount,
   createSceneRepository,
   RevisionConflictError,
   SceneTitleConflictError,
+  type PersistenceScope,
+  type DocumentDurability,
+  type DurableKind,
+  type SceneRepository,
   type SceneOverwriteToken,
 } from './repository';
 import { resolveStatementReference } from '../tasks/statement';
+import { useAuth, type AuthState } from '../auth/useAuth';
+
+/**
+ * Стоит ли ровно эта запись в очереди отправки.
+ *
+ * `documentDurability` называет `queued` и запись, ждущую отправки, и запись, которую
+ * облако не подтверждало и уже не подтвердит: после расхождения местная правка остаётся
+ * на устройстве, подтверждённой для строки становится облачная ветка, а очередь пуста.
+ * Верхняя строка обязана различать эти два состояния, поэтому спрашивает очередь прямо.
+ */
+async function isQueuedRevision(
+  repository: SceneRepository,
+  kind: DurableKind,
+  documentId: string,
+  revision: number,
+): Promise<boolean> {
+  const wanted = kind === 'draft' ? 'put-draft' : 'put';
+  const operations = await repository.pendingOperations(Number.MAX_SAFE_INTEGER);
+  return operations.some((operation) => {
+    // Удаление не несёт ревизии, поэтому отсеивается раньше сравнения вида операции:
+    // после сужения по `wanted` его в союзе уже нет.
+    if (operation.operation === 'delete') return false;
+    return operation.operation === wanted
+      && operation.documentId === documentId
+      && operation.envelope.revision === revision;
+  });
+}
 
 /**
  * Координаты, записанные не рациональным числом: √3, (1+√5)/2 и подобные.
@@ -211,26 +266,66 @@ type SaveRequest = {
   returnToScenes: boolean;
 };
 
+type PendingDocument = {
+  document: DocumentState;
+  named: boolean;
+  fromShare?: boolean;
+  incomingTitle?: string;
+  currentTitle?: string;
+};
+
 type PersistenceModal =
   | { kind: 'scenes' }
   | { kind: 'save'; request: SaveRequest }
   | { kind: 'delete'; scene: DocumentEnvelope }
   | { kind: 'export' }
+  | { kind: 'share' }
+  | { kind: 'account' }
   | null;
 
+async function listAllScenes(repository: SceneRepository | null): Promise<DocumentEnvelope[]> {
+  if (!repository) return [];
+  const items: DocumentEnvelope[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await repository.listScenes(cursor, 50);
+    items.push(...page.items);
+    cursor = page.cursor;
+  } while (cursor);
+  return items;
+}
+
 export function App(): ReactNode {
+  const auth = useAuth();
+  if (auth.status === 'loading') {
+    return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
+  }
+  const scope = auth.status === 'signed-in' && auth.user
+    ? accountPersistenceScope(auth.user.uid)
+    : 'device';
+  // Remount по ключу синхронно переключает всю документную сессию вместе с Auth:
+  // reducer прежнего аккаунта не остаётся на экране, пока грузится новый кэш.
+  return <ScopedApp key={scope} auth={auth} scope={scope} />;
+}
+
+function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
-  const repository = useMemo(() => createSceneRepository(), []);
+  const repository = useMemo(() => createSceneRepository(scope), [scope]);
+  const deviceRepository = useMemo(() => scope === 'device' ? null : createSceneRepository('device'), [scope]);
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving');
+  const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');
   const [quotaWarning, setQuotaWarning] = useState(false);
   const [namedRevision, setNamedRevision] = useState<number | null>(null);
+  const [durability, setDurability] = useState<DocumentDurability | null>(null);
+  const [queuedRevision, setQueuedRevision] = useState(false);
   const [scenes, setScenes] = useState<DocumentEnvelope[]>([]);
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
+  const [deviceDraft, setDeviceDraft] = useState<DocumentEnvelope | null>(null);
+  const [deviceScenes, setDeviceScenes] = useState<DocumentEnvelope[]>([]);
   const [sceneCursor, setSceneCursor] = useState<string | null>(null);
-  const [pendingDocument, setPendingDocument] = useState<{ document: DocumentState; named: boolean } | null>(null);
+  const [pendingDocument, setPendingDocument] = useState<PendingDocument | null>(null);
   // На компактном рабочем месте колонки — взаимоисключающие створки поверх сцены.
   // Открытыми им стартовать незачем: первым учитель должен увидеть чертёж.
   const [compactShell, setCompactShell] = useState(isCompactShell);
@@ -248,11 +343,12 @@ export function App(): ReactNode {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
   // не должно успеть затереть намерение открыть входящую ссылку.
-  const incomingShare = useRef<DocumentState | null>(decodeDocumentFromHash(location.hash));
-  const [incompatibleDraft, setIncompatibleDraft] = useState(false);
-  const [incompatibleShare, setIncompatibleShare] = useState(
-    location.hash.includes('#s=') && incomingShare.current === null,
+  const incomingShare = useRef(readShare(location.hash));
+  const [incomingShareState, setIncomingShareState] = useState<IncomingShareState>(() =>
+    initialIncomingShareState(incomingShare.current),
   );
+  const acceptingShare = useRef(false);
+  const [incompatibleDraft, setIncompatibleDraft] = useState(false);
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1400px)');
@@ -269,17 +365,89 @@ export function App(): ReactNode {
   }, []);
 
   const refreshLibrary = useCallback(async () => {
-    const [page, recent] = await Promise.all([repository.listScenes(null, 50), repository.listRecovery(5)]);
-    setScenes(page.items);
+    const [page, recent, localDeviceScenes, localDeviceDraft] = await Promise.all([
+      repository.listScenes(null, 50),
+      repository.listRecovery(5),
+      listAllScenes(deviceRepository),
+      deviceRepository?.getDraft() ?? Promise.resolve(null),
+    ]);
+    const durableScenes = await Promise.all(page.items.map(async (item) => {
+      const value = await repository.documentDurability('scene', item.documentId, item.revision);
+      const sync = value?.location === 'device' ? 'local'
+        : value?.location === 'synced' ? 'synced'
+          : value?.location === 'failed' ? 'failed' : 'pending';
+      return { ...item, sync } as DocumentEnvelope;
+    }));
+    setScenes(durableScenes);
     setSceneCursor(page.cursor);
     setRecovery(recent);
-  }, [repository]);
+    setDeviceScenes(localDeviceScenes);
+    // Сохранение именованной сцены обновляет и черновик того же документа, поэтому
+    // «На этом устройстве» показывало одну работу двумя неотличимыми карточками — с двумя
+    // кнопками «Добавить в аккаунт», то есть предлагало перенести её дважды и получить
+    // «Название (2)». Отдельной строкой черновик остаётся только когда несёт то, чего в
+    // именованной сцене ещё нет: правку поверх сохранённой или работу без имени вовсе.
+    const coveredByNamed = localDeviceDraft !== null
+      && localDeviceScenes.some((item) => item.documentId === localDeviceDraft.documentId
+        && item.revision >= localDeviceDraft.revision);
+    setDeviceDraft(coveredByNamed ? null : localDeviceDraft);
+  }, [deviceRepository, repository]);
+
+  const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });
+
+  const listRejectedOperations = useCallback(
+    () => repository.listRejectedOperations(),
+    [repository],
+  );
+  /**
+   * «Отправить заново» ставит в очередь текущую местную копию — и сразу запускает обмен:
+   * учитель нажал кнопку ради отправки, а не ради записи в очередь.
+   */
+  const retryRejectedOperation = useCallback(async (id: number): Promise<void> => {
+    await repository.retryRejectedOperation(id);
+    await refreshLibrary();
+    cloud.refresh();
+  }, [cloud.refresh, refreshLibrary, repository]);
+
+  // Верхняя строка спрашивает repository о конкретной записи открытой ревизии.
+  // Глобальный CloudStatus сюда не подмешивается: чужая сцена в очереди не меняет
+  // судьбу текущей задачи.
+  useEffect(() => {
+    let active = true;
+    if (saveStatus !== 'saved') {
+      setDurability(null);
+      return () => { active = false; };
+    }
+    const kind = namedRevision === state.revision ? 'scene' : 'draft';
+    void (async () => {
+      const value = await repository.documentDurability(kind, state.documentId, state.revision);
+      // Очередь спрашиваем только там, где ответ что-то меняет: `queued` — единственное
+      // состояние, у которого «ждёт сеть» и «уже не уедет» выглядят одинаково.
+      const queued = value?.location === 'queued'
+        ? await isQueuedRevision(repository, kind, state.documentId, state.revision)
+        : false;
+      if (!active) return;
+      setDurability(value);
+      setQueuedRevision(queued);
+    })().catch(() => {
+      if (active) {
+        setDurability(null);
+        setQueuedRevision(false);
+      }
+    });
+    return () => { active = false; };
+  }, [cloud.status, namedRevision, repository, saveStatus, state.documentId, state.revision]);
 
   // Локальный черновик имеет приоритет над hash. Hash остаётся immutable import snapshot.
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
+        // Для account-namespace сначала принимаем облачный кэш и лишь затем выбираем
+        // документ. Auth уже гидратирован снаружи, поэтому device или чужой uid не могут
+        // выиграть эту стартовую гонку.
+        if (cloud.sync) await cloud.sync.run({ replaceRemoteDraft: true });
+        if (!active) return;
         const draft = await repository.getDraft();
         if (!active) return;
         if (draft?.incompatible) {
@@ -292,11 +460,6 @@ export function App(): ReactNode {
           dispatch({ type: 'apply-document', document: draft.payload });
           setNamedRevision(named?.revision ?? null);
           setSaveStatus('saved');
-          const shared = incomingShare.current;
-          if (shared) setPendingDocument({ document: shared, named: false });
-        } else {
-          const shared = incomingShare.current;
-          if (shared) setPendingDocument({ document: shared, named: false });
         }
         await refreshLibrary();
       } catch {
@@ -306,23 +469,65 @@ export function App(): ReactNode {
       }
     })();
     return () => { active = false; };
-  }, [refreshLibrary, repository]);
+  }, [cloud.sync, refreshLibrary, repository]);
+
+  /**
+   * Пришла ссылка.
+   *
+   * Получатель всегда получает **независимую копию**: новый documentId и происхождение
+   * «share». Иначе его сцена оказалась бы тем же документом, что и у автора, и при
+   * сохранении спорила бы с ней за одно место в хранилище.
+   *
+   * Открытые окна закрываются: сейчас будет предложено заменить работу, и оставленный
+   * поверх «Поделиться» перекрыл бы этот вопрос.
+   */
+  const fetchShare = cloud.fetchShare;
+  const openSharedById = useCallback(async (shareId: string) => {
+    if (!cloud.available) {
+      setIncomingShareState({ kind: 'unavailable-client', shareId });
+      return;
+    }
+    if (!cloud.online) {
+      setIncomingShareState({ kind: 'offline', shareId });
+      return;
+    }
+    setIncomingShareState({ kind: 'loading', shareId });
+    try {
+      const outcome = await fetchShare(shareId);
+      setIncomingShareState(stateFromShareFetch(shareId, outcome));
+    } catch {
+      setIncomingShareState({ kind: navigator.onLine === false ? 'offline' : 'temporary-error', shareId });
+    }
+  }, [cloud.available, cloud.online, fetchShare]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const shared = incomingShare.current;
+    if (shared?.kind === 'id') void openSharedById(shared.shareId);
+  }, [hydrated, openSharedById]);
 
   // Переход на ссылку в уже открытой вкладке меняет только hash и не перезагружает SPA.
   // Такой снимок обрабатываем тем же подтверждаемым импортом, что и входящий URL при старте.
   useEffect(() => {
     const onHashChange = () => {
-      if (!location.hash.includes('#s=')) {
-        setIncompatibleShare(false);
+      const shared = readShare(location.hash);
+      incomingShare.current = shared;
+      acceptingShare.current = false;
+      setPendingDocument((current) => current?.fromShare ? null : current);
+      if (!shared) {
+        setIncomingShareState({ kind: 'idle' });
         return;
       }
-      const shared = decodeDocumentFromHash(location.hash);
-      setIncompatibleShare(shared === null);
-      if (shared) setPendingDocument({ document: shared, named: false });
+      if (shared.kind === 'broken') {
+        setIncomingShareState({ kind: 'invalid', errors: shared.errors });
+        return;
+      }
+      if (shared.kind === 'embedded') setIncomingShareState(initialIncomingShareState(shared));
+      else void openSharedById(shared.shareId);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [openSharedById]);
 
   // Отмена с клавиатуры. В полях ввода не перехватываем: там нужен родной откат браузера.
   useEffect(() => {
@@ -350,17 +555,20 @@ export function App(): ReactNode {
 
   // Авточерновик не обновляет именованную сцену.
   useEffect(() => {
-    if (!hydrated || saveStatus === 'unavailable') return undefined;
+    // Готовая входящая ссылка решается первой. Иначе таймер чистой стартовой сцены,
+    // поставленный в тот же commit, мог перезаписать только что принятую копию.
+    if (!hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return undefined;
     setSaveStatus('saving');
     const timer = setTimeout(() => {
       void repository.saveDraft(toDocumentState(state)).then(async () => {
         setSaveStatus('saved');
         const usage = await repository.storageUsage();
         setQuotaWarning(usage?.warning ?? false);
+        if (cloud.sync) cloud.refresh();
       }).catch(() => setSaveStatus('unavailable'));
     }, 300);
     return () => clearTimeout(timer);
-  }, [hydrated, repository, state.revision]);
+  }, [cloud.refresh, cloud.sync, hydrated, incomingShareState.kind, repository, state.revision]);
 
   useEffect(() => {
     if (saveStatus !== 'unavailable') return undefined;
@@ -426,9 +634,9 @@ export function App(): ReactNode {
         name: p.name,
         role: p.role,
         xyz: at(p.id),
-        coords: state.symbolicScale
+        coords: hasLabel(state.scale)
           ? `(${[p.position.x, p.position.y, p.position.z]
-              .map((coordinate) => dimensionalPlain(radToPlain(coordinate), 1, GLOBAL_SCALE))
+              .map((coordinate) => dimensionalPlain(radToPlain(coordinate), 1, state.scale))
               .join('; ')})`
           : vecToPlain(p.position),
       })),
@@ -438,7 +646,7 @@ export function App(): ReactNode {
         corners: face.positions.map((position) => vApprox(position)),
       })),
     };
-  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.symbolicScale]);
+  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -478,13 +686,13 @@ export function App(): ReactNode {
       const exact = vLen(leg);
       if (exact) {
         const text = radToPlain(exact);
-        return state.symbolicScale ? dimensionalPlain(text, 1, GLOBAL_SCALE) : text;
+        return dimensionalPlain(text, 1, state.scale);
       }
       const [dx, dy, dz] = vApprox(leg);
       const text = `≈ ${formatNumber(Math.hypot(dx, dy, dz))}`;
-      return state.symbolicScale ? dimensionalPlain(text, 1, GLOBAL_SCALE) : text;
+      return dimensionalPlain(text, 1, state.scale);
     },
-    [resolved, state.symbolicScale],
+    [resolved, state.scale],
   );
 
   /**
@@ -507,15 +715,15 @@ export function App(): ReactNode {
   // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
   const projectionText = useMemo(() => {
     const labels = projectionBase ? projectionLabels(geometry, projectionBase) : null;
-    if (!labels || !state.symbolicScale) return labels;
+    if (!labels || !hasLabel(state.scale)) return labels;
     return {
       ...labels,
       heightOf(id: string) {
         const value = labels.heightOf(id);
-        return value === null ? null : dimensionalPlain(value, 1, GLOBAL_SCALE);
+        return value === null ? null : dimensionalPlain(value, 1, state.scale);
       },
     };
-  }, [geometry, projectionBase, state.symbolicScale]);
+  }, [geometry, projectionBase, state.scale]);
 
   const baseOptions = useMemo(() => {
     const nameOf = (id: string) => resolved.byId.get(id)?.name ?? '?';
@@ -669,9 +877,9 @@ export function App(): ReactNode {
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
       allPoints: points,
-      scale: state.symbolicScale ? GLOBAL_SCALE : null,
+      scale: state.scale,
     });
-  }, [state.solved, state.dragging, state.slots, state.taskKind, state.symbolicScale, points, geometry, sectionBlocked]);
+  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked]);
   lastOutcome.current = outcome;
 
   const solution = outcome?.ok ? outcome.solution : null;
@@ -885,34 +1093,90 @@ export function App(): ReactNode {
     return sceneStatus(null, 'Выберите, что хотите построить или найти — фигуру слева или задачу справа');
   })();
 
-  const replaceDocument = async (document: DocumentState, named: boolean): Promise<void> => {
+  const replaceDocument = async (
+    document: DocumentState,
+    named: boolean,
+    preserveCurrent = true,
+  ): Promise<boolean> => {
     try {
-      // Сначала доводим текущий React snapshot до draft, затем одна IDB-транзакция
-      // переносит его в recovery и ставит новый draft.
-      await repository.saveDraft(toDocumentState(state));
-      await repository.replaceDraft(document);
+      if (preserveCurrent) {
+        // Meaningful работа сначала доводится до draft, затем атомарно уходит в recovery.
+        await repository.saveDraft(toDocumentState(state));
+        await repository.replaceDraft(document);
+      } else {
+        // Чистый стартовый autosave не является работой и не засоряет recovery.
+        await repository.saveDraft(document);
+      }
       dispatch({ type: 'apply-document', document });
       setNamedRevision(named ? document.revision : null);
       setSaveStatus('saved');
       await refreshLibrary();
+      return true;
     } catch (error) {
       setSaveStatus('unavailable');
       dispatch({
         type: 'set-message',
         message: error instanceof Error ? error.message : 'Не удалось заменить текущую работу',
       });
+      return false;
     }
   };
 
   const requestDocument = (document: DocumentState, named = false): void => {
-    const dirty = namedRevision === null ? state.revision > 1 : state.revision !== namedRevision;
-    if (dirty || location.hash.includes('#s=')) setPendingDocument({ document, named });
-    else void replaceDocument(document, named);
+    if (isMeaningfulDocument(toDocumentState(state))) setPendingDocument({ document, named });
+    else void replaceDocument(document, named, false);
   };
+
+  const finishIncomingShare = (): void => {
+    consumeShareHash();
+    incomingShare.current = null;
+    acceptingShare.current = false;
+    setIncomingShareState({ kind: 'idle' });
+    setPendingDocument((current) => current?.fromShare ? null : current);
+  };
+
+  const acceptIncomingShare = async (
+    document: DocumentState,
+    title: string,
+    preserveCurrent: boolean,
+  ): Promise<void> => {
+    const copy = copyDocument(document, 'share');
+    if (await replaceDocument(copy, false, preserveCurrent)) finishIncomingShare();
+    else {
+      acceptingShare.current = false;
+      setPendingDocument((current) => current?.fromShare ? null : current);
+      setIncomingShareState(stateFromShareApplyFailure(document, title));
+    }
+  };
+
+  useEffect(() => {
+    if (!hydrated || incomingShareState.kind !== 'ready' || acceptingShare.current) return;
+    const current = toDocumentState(state);
+    const incomingTitle = incomingShareState.title || sceneDisplayTitle(incomingShareState.document.scene);
+    if (isMeaningfulDocument(current)) {
+      acceptingShare.current = true;
+      setPersistenceModal(null);
+      setPendingDocument({
+        document: incomingShareState.document,
+        named: false,
+        fromShare: true,
+        incomingTitle,
+        currentTitle: sceneDisplayTitle(current.scene),
+      });
+      return;
+    }
+    acceptingShare.current = true;
+    void acceptIncomingShare(incomingShareState.document, incomingTitle, false);
+  }, [hydrated, incomingShareState]);
 
   const openFile = async (file: File) => {
     try {
       const imported = await readDocumentFile(file);
+      // Замечания не мешают открыть файл, но и молчать о них нельзя: это ровно те места,
+      // где написанное руками разошлось с тем, что площадка умеет.
+      if (imported.warnings.length > 0) {
+        dispatch({ type: 'set-message', message: `Файл открыт с замечаниями — ${describeIssues(imported.warnings)}` });
+      }
       if (imported.kind === 'document') {
         setPersistenceModal(null);
         requestDocument(imported.document);
@@ -946,17 +1210,37 @@ export function App(): ReactNode {
         message: `Импортировано сцен: ${imported.archive.scenes.length}${renamed > 0 ? `; переименовано: ${renamed}` : ''}`,
       });
     } catch (error) {
-      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось импортировать файл' });
+      const message = error instanceof DocumentImportError
+        ? `Файл не открыт. ${describeIssues(error.issues)}`
+        : error instanceof Error ? error.message : 'Не удалось импортировать файл';
+      dispatch({ type: 'set-message', message });
     }
   };
 
-  const copyLink = async () => {
-    const url = encodeDocumentToUrl(toDocumentState(state));
+  /** Выбранный пользователем тип определяет действие; callback ничего не подменяет. */
+  const createShareLink = async (kind: ShareKind): Promise<ShareOutcome> => {
+    const document = toDocumentState(state);
+    if (kind === 'embedded') {
+      const url = shareUrlEmbedded(document);
+      const assessment = assessEmbeddedLink(url, LONG_LINK_LIMIT);
+      if (assessment.kind === 'too-long') return { ok: false, ...assessment };
+      return { ok: true, link: { kind: 'embedded', url } };
+    }
+    if (!cloud.publishShare || !cloud.online) {
+      return { ok: false, kind: 'error', message: 'Онлайн-публикация сейчас недоступна. Проверьте вход и сеть.' };
+    }
     try {
-      await navigator.clipboard.writeText(url);
-      dispatch({ type: 'set-message', message: 'Ссылка на задачу скопирована' });
-    } catch {
-      dispatch({ type: 'set-message', message: 'Не удалось скопировать ссылку. Экспортируйте текущую сцену' });
+      const record = shareRecord(document, sceneDisplayTitle(document.scene));
+      await cloud.publishShare(record);
+      return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
+    } catch (error) {
+      return {
+        ok: false,
+        kind: 'error',
+        message: error instanceof Error
+          ? `Не удалось опубликовать снимок: ${error.message}`
+          : 'Не удалось опубликовать снимок',
+      };
     }
   };
 
@@ -969,9 +1253,12 @@ export function App(): ReactNode {
       const savingDocument = copy
         ? copyDocument(document, 'user')
         : { ...document, provenance: { ...document.provenance, source: 'user' as const } };
+      // Пустое название — не название, а «пока не введено»: диалогу предлагаем то же,
+      // что человек видит в заголовке, иначе он получит «Без названия».
+      const suggested = sceneDisplayTitle(savingDocument.scene);
       const initialTitle = copy
-        ? await repository.suggestUniqueSceneTitle(savingDocument.scene.title, undefined, true)
-        : cleanSceneTitle(savingDocument.scene.title);
+        ? await repository.suggestUniqueSceneTitle(suggested, undefined, true)
+        : cleanSceneTitle(suggested);
       setPersistenceModal({
         kind: 'save',
         request: {
@@ -1020,6 +1307,7 @@ export function App(): ReactNode {
       }
       if (navigator.storage?.persist) void navigator.storage.persist();
       await refreshLibrary();
+      cloud.refresh();
       setPersistenceModal(null);
       if (request.sourceDocumentId === state.documentId) {
         dispatch({ type: 'apply-document', document: saved.payload });
@@ -1045,10 +1333,68 @@ export function App(): ReactNode {
     }
   };
 
+  /** Основное сохранение: первый раз просит имя, открытая именованная задача обновляется сразу. */
+  const saveCurrent = async (): Promise<void> => {
+    const document = toDocumentState(state);
+    if (namedRevision === null || !cleanSceneTitle(document.scene.title)) {
+      await openSaveDialog(document, false);
+      return;
+    }
+    const request: SaveRequest = {
+      document: { ...document, provenance: { ...document.provenance, source: 'user' } },
+      sourceDocumentId: document.documentId,
+      copy: false,
+      initialTitle: cleanSceneTitle(document.scene.title),
+      returnToScenes: false,
+    };
+    const result = await saveFromDialog(request, request.initialTitle);
+    if (result.kind === 'conflict') {
+      // Обычное обновление остаётся одношаговым; вопрос появляется только при попытке
+      // занять имя другой задачи, потому что молча удалить её нельзя.
+      setPersistenceModal({ kind: 'save', request });
+    } else if (result.kind === 'error') {
+      dispatch({ type: 'set-message', message: result.message });
+    }
+  };
+
+  const saveShortcut = useRef<{ run: () => Promise<void>; modalOpen: boolean }>({
+    run: saveCurrent,
+    modalOpen: persistenceModal !== null,
+  });
+  saveShortcut.current = { run: saveCurrent, modalOpen: persistenceModal !== null };
+
+  useEffect(() => {
+    const onSaveShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      if (!saveShortcut.current.modalOpen) void saveShortcut.current.run();
+    };
+    window.addEventListener('keydown', onSaveShortcut);
+    return () => window.removeEventListener('keydown', onSaveShortcut);
+  }, []);
+
+  const addDeviceToAccount = async (source: DocumentEnvelope): Promise<void> => {
+    try {
+      const saved = await copyEnvelopeToAccount(source, repository, sceneDisplayTitle(source.payload.scene));
+      await refreshLibrary();
+      cloud.refresh();
+      dispatch({ type: 'set-message', message: `Задача «${saved.title}» добавлена в аккаунт; оригинал остался на устройстве` });
+    } catch (error) {
+      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось добавить задачу в аккаунт' });
+    }
+  };
+
   const loadMore = async (): Promise<void> => {
     if (!sceneCursor) return;
     const page = await repository.listScenes(sceneCursor, 50);
-    setScenes((current) => [...current, ...page.items]);
+    const items = await Promise.all(page.items.map(async (item) => {
+      const value = await repository.documentDurability('scene', item.documentId, item.revision);
+      const sync = value?.location === 'device' ? 'local'
+        : value?.location === 'synced' ? 'synced'
+          : value?.location === 'failed' ? 'failed' : 'pending';
+      return { ...item, sync } as DocumentEnvelope;
+    }));
+    setScenes((current) => [...current, ...items]);
     setSceneCursor(page.cursor);
   };
 
@@ -1110,25 +1456,64 @@ export function App(): ReactNode {
   const applyDisplayPreset = (flags: ViewportFlags): void => {
     dispatch({ type: 'set-flags', flags });
   };
-  const saveLabel = saveStatus === 'saving'
-    ? 'Сохраняем…'
-    : saveStatus === 'unavailable'
-      ? 'Автосохранение недоступно'
-      : namedRevision !== null && namedRevision !== state.revision
-        ? 'Есть несохранённые изменения'
-        : namedRevision !== null
-          ? 'Сцена сохранена'
-          : 'Черновик сохранён';
-  const saveTitle = namedRevision !== null && namedRevision !== state.revision
-    ? 'Черновик сохранён локально, но изменения ещё не записаны в именованную сцену'
-    : saveLabel;
+  if (!hydrated) {
+    return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
+  }
+  // Две независимые вещи: что сохранено и докуда доехало. Решение — в чистой функции.
+  const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision });
+  const onlineShareAvailable = canPublishOnline(cloud.publishShare !== null, cloud.online);
+  const onlineShareUnavailableReason = onlineShareAvailable
+    ? null
+    : !cloud.available
+      ? 'в этой сборке нет облака; нужна веб-версия с входом в аккаунт'
+      : auth.status !== 'signed-in'
+        ? 'войдите в аккаунт'
+        : !cloud.online
+          ? 'нет сети'
+          : 'публикация снимков сейчас недоступна';
+  const shareStatus = incomingShareState.kind === 'idle' || incomingShareState.kind === 'ready'
+    ? null
+    : incomingShareState;
 
   return (
     <div className={`app${presentationMode ? ' app--presentation' : ''}`}>
+      {shareStatus ? (
+        <IncomingShareStatusModal
+          state={shareStatus}
+          onRetry={() => {
+            if (shareStatus.kind === 'apply-error') {
+              acceptingShare.current = true;
+              void acceptIncomingShare(
+                shareStatus.document,
+                shareStatus.title,
+                isMeaningfulDocument(toDocumentState(state)),
+              );
+            } else if ('shareId' in shareStatus && shareStatus.shareId) {
+              void openSharedById(shareStatus.shareId);
+            }
+          }}
+          onClear={finishIncomingShare}
+        />
+      ) : null}
       {pendingDocument ? (
         <ReplaceDocumentModal
-          onConfirm={() => void replaceDocument(pendingDocument.document, pendingDocument.named)}
-          onClose={() => setPendingDocument(null)}
+          fromShare={pendingDocument.fromShare}
+          incomingTitle={pendingDocument.incomingTitle}
+          currentTitle={pendingDocument.currentTitle}
+          onConfirm={() => {
+            if (pendingDocument.fromShare) {
+              void acceptIncomingShare(
+                pendingDocument.document,
+                pendingDocument.incomingTitle ?? sceneDisplayTitle(pendingDocument.document.scene),
+                true,
+              );
+            }
+            else void replaceDocument(pendingDocument.document, pendingDocument.named);
+          }}
+          onClose={() => {
+            if (pendingDocument.fromShare) finishIncomingShare();
+            else setPendingDocument(null);
+          }}
         />
       ) : null}
       {persistenceModal?.kind === 'delete' ? (
@@ -1139,6 +1524,7 @@ export function App(): ReactNode {
             void repository.deleteScene(deleting.documentId).then(async () => {
               if (deleting.documentId === state.documentId) setNamedRevision(null);
               await refreshLibrary();
+              cloud.refresh();
             }).catch((error: unknown) => {
               dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось удалить сцену' });
             });
@@ -1158,9 +1544,30 @@ export function App(): ReactNode {
       ) : null}
       {persistenceModal?.kind === 'export' ? (
         <ExportModal
-          onCurrent={() => downloadJson(toDocumentState(state), state.scene.title || 'сцена')}
+          onCurrent={() => downloadJson(toDocumentState(state), sceneDisplayTitle(state.scene))}
           onAll={() => void exportArchive()}
-          onShare={() => void copyLink()}
+          onClose={() => setPersistenceModal(null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'share' ? (
+        <ShareModal
+          title={sceneDisplayTitle(state.scene)}
+          onlineAvailable={onlineShareAvailable}
+          onlineUnavailableReason={onlineShareUnavailableReason}
+          onCreate={createShareLink}
+          onExport={() => downloadJson(toDocumentState(state), sceneDisplayTitle(state.scene))}
+          onClose={() => setPersistenceModal(null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'account' ? (
+        <AccountModal
+          auth={cloud.auth}
+          cloudStatus={cloud.status}
+          online={cloud.online}
+          onSync={cloud.refresh}
+          listPublishedShares={cloud.listPublishedShares}
+          listRejectedOperations={listRejectedOperations}
+          retryRejectedOperation={retryRejectedOperation}
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
@@ -1179,6 +1586,7 @@ export function App(): ReactNode {
               value={state.scene.title}
               onChange={(title) => dispatch({ type: 'set-scene-title', title })}
               ariaLabel="Название задачи"
+              placeholder={sceneDisplayTitle(state.scene)}
             />
           </div>
           {/* История относится к открытому документу, поэтому стоит рядом с его
@@ -1217,17 +1625,27 @@ export function App(): ReactNode {
 
         <div className="topbar__actions">
           <div className="topbar__save">
-            <Button onClick={() => void openSaveDialog(toDocumentState(state), false)}>Сохранить</Button>
-            <span className={`save-status save-status--${saveStatus}`} role="status" title={saveTitle}>
-              {saveLabel}
+            <Button variant="primary" onClick={() => void saveCurrent()}>
+              {namedRevision === null ? 'Добавить в мои задачи' : 'Сохранить изменения'}
+            </Button>
+            <Button onClick={() => setPersistenceModal({ kind: 'share' })} title="Отдать копию сцены ссылкой">
+              Поделиться
+            </Button>
+            <span className="save-status" role="status">
+              {saveView.retryable ? (
+                <button type="button" className={`save-status__line save-status__retry save-status__line--${saveView.tone}`} onClick={cloud.refresh}>
+                  {saveView.label}
+                </button>
+              ) : <span className={`save-status__line save-status__line--${saveView.tone}`}>{saveView.label}</span>}
+              <span className="save-status__detail">{saveView.detail}</span>
             </span>
           </div>
           <div className="topbar__library">
-            <Button onClick={() => setPersistenceModal({ kind: 'scenes' })}>Сцены</Button>
+            <Button onClick={() => setPersistenceModal({ kind: 'scenes' })}>Задачи</Button>
             <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
               Новая задача
             </Button>
-            {saveStatus === 'unavailable' ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
+            {saveView.offerExport ? <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button> : null}
             {/* Показ убирает всю обвязку целиком, а не что-то в чертеже, поэтому стоит
                 рядом с остальными действиями над окном, а не в полосе над холстом:
                 там он отнимал у неё ширину и ломал ленту на две строки. Выход из
@@ -1237,6 +1655,7 @@ export function App(): ReactNode {
                 Режим показа
               </Button>
             )}
+            <AccountButton auth={cloud.auth} onOpen={() => setPersistenceModal({ kind: 'account' })} />
             <Button variant="ghost" onClick={() => setHelpOpen(true)}>
               Справка
             </Button>
@@ -1249,15 +1668,10 @@ export function App(): ReactNode {
           {state.message}
         </div>
       ) : null}
-      {incompatibleShare ? (
-        <div className="storage-warning" role="status" aria-live="polite">
-          Ссылка несовместима с форматом документа v4.
-        </div>
-      ) : null}
       {incompatibleDraft ? (
         <div className="storage-warning" role="status" aria-live="polite">
           Локальный черновик записан в прежнем формате и не открыт. Он сохранён — выгрузить его можно
-          в разделе «Сцены».
+          в разделе «Мои задачи».
         </div>
       ) : null}
       {quotaWarning ? (
@@ -1420,7 +1834,7 @@ export function App(): ReactNode {
                 faceSnap={state.faceSnap}
                 onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
                 dashedAvailable={geometry.analysis.capabilities.visibility}
-                symbolicScale={state.symbolicScale}
+                scale={state.scale}
                 onPickPoint={(id) => {
                   if (statementPickActive) {
                     setPickedStatementReference({ kind: 'point', pointId: id });
@@ -1709,13 +2123,19 @@ export function App(): ReactNode {
       {persistenceModal?.kind === 'scenes' ? (
         <ScenesModal
           current={toDocumentState(state)}
+          currentNamed={namedRevision !== null}
+          currentStatus={saveView.label}
           scenes={scenes}
           recovery={recovery}
+          deviceDraft={deviceDraft}
+          deviceScenes={deviceScenes}
           hasMore={sceneCursor !== null}
           onLoadMore={() => void loadMore()}
           onClose={() => setPersistenceModal(null)}
           onOpen={(document) => { setPersistenceModal(null); requestDocument(document, true); }}
           onCopy={(document) => void openSaveDialog(document, true, true)}
+          onSaveCurrent={() => { setPersistenceModal(null); void saveCurrent(); }}
+          onAddDevice={(envelope) => void addDeviceToAccount(envelope)}
           onDelete={(scene) => setPersistenceModal({ kind: 'delete', scene })}
           onPickTask={(task) => {
             const next = reducer(state, { type: 'load-library-task', task });

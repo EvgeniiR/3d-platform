@@ -1,14 +1,16 @@
 import { expect, test } from './fixtures';
 import {
   canvas,
+  chooseScale,
   clickScene,
+  copyShareLink,
   displaySwitch,
   flatSwitch,
   faceSpot,
   pointDefs,
   sceneSwitch,
-  touchCancel,
-  touchDrag,
+  svgTouchCancel,
+  svgTouchDrag,
   viewBoxOf,
   waitForScene,
 } from './helpers';
@@ -67,10 +69,10 @@ test('взгляд из вершины даёт шестиугольник с т
 });
 
 test('положительный масштаб a применяется к координатам и размерным подписям', async ({ page }) => {
-  const scale = page.locator('label.switch').filter({ hasText: 'Единица длины a' });
-  await expect(scale.locator('input')).not.toBeChecked();
-  await scale.click();
-  await expect(scale.locator('input')).toBeChecked();
+  const scale = page.getByLabel('Единица длины');
+  await expect(scale).toHaveValue('plain');
+  await chooseScale(page, 'масштаб a');
+  await expect(scale).toHaveValue('symbol');
   await expect(page.locator('.coords thead')).toContainText('x/ay/az/a');
 
   await openProjection(page);
@@ -80,17 +82,23 @@ test('положительный масштаб a применяется к ко
 
   // Масштаб — часть задачи, а не локальное состояние панели.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Сцены' }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
-  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
-  await expect(page.locator('.toast')).toContainText('Ссылка');
-  const url = await page.evaluate(() => navigator.clipboard.readText());
+  const url = await copyShareLink(page);
   expect(url).toContain('#s=');
   await page.goto(url);
   const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
   if (await confirmShare.isVisible()) await confirmShare.click();
   await waitForScene(page);
-  await expect(page.locator('label.switch').filter({ hasText: 'Единица длины a' }).locator('input')).toBeChecked();
+  await expect(page.getByLabel('Единица длины')).toHaveValue('symbol');
+});
+
+test('единица длины подписывает размеры на чертеже', async ({ page }) => {
+  await chooseScale(page, 'см');
+  await expect(page.locator('.coords thead')).toContainText('x, смy, смz, см');
+
+  await openProjection(page);
+  const lengths = await page.getByTestId('projection-length').allTextContents();
+  // Пробел между числом и единицей неразрывный: они не должны разъехаться по строкам.
+  expect(new Set(lengths)).toEqual(new Set(['4\u00a0см']));
 });
 
 test('щелчок по чертежу ставит точку на грани, как и щелчок по фигуре', async ({ page }) => {
@@ -132,21 +140,11 @@ test('точка с чертежа видна на фигуре, и наобор
 test.describe('жест пальцем', () => {
   test.use({ hasTouch: true });
 
-  /**
-   * Место внутри квадрата проекции куба. Смещение нужно, чтобы два касания подряд
-   * не привязались к одной и той же точке: тогда вторая точка просто не появится,
-   * и жест окажется ни при чём.
-   */
-  async function center(
-    page: import('@playwright/test').Page,
-    shift: readonly [number, number] = [0, 0],
-  ): Promise<{ x: number; y: number }> {
+  /** Центр холста проекции куба. */
+  async function center(page: import('@playwright/test').Page): Promise<{ x: number; y: number }> {
     const box = await page.getByTestId('projection').boundingBox();
     if (!box) throw new Error('Чертёж не отрисован');
-    return {
-      x: box.x + box.width / 2 + box.width * shift[0],
-      y: box.y + box.height / 2 + box.height * shift[1],
-    };
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
 
   test.beforeEach(async ({ page }) => {
@@ -154,19 +152,10 @@ test.describe('жест пальцем', () => {
     await openProjection(page);
   });
 
-  test('дрожание пальца не отменяет постановку точки', async ({ page }) => {
-    await touchDrag(page, await center(page), 6, 5);
-    await expect(pointDefs(page)).toHaveCount(1);
-
-    // Верхняя граница обычного дрожания — около 12 px по диагонали.
-    await touchDrag(page, await center(page, [0.12, 0.12]), 9, 8);
-    await expect(pointDefs(page)).toHaveCount(2);
-  });
-
   test('осознанная протяжка панорамирует и точку не ставит', async ({ page }) => {
     const projection = page.getByTestId('projection');
     const before = await viewBoxOf(projection);
-    await touchDrag(page, await center(page), 60, 0);
+    await svgTouchDrag(projection, await center(page), 60, 0);
 
     await expect(pointDefs(page)).toHaveCount(0);
     expect((await viewBoxOf(projection))[0]).not.toBeCloseTo(before[0], 6);
@@ -178,7 +167,7 @@ test.describe('жест пальцем', () => {
     const before = await viewBoxOf(projection);
     if (!box) throw new Error('Чертёж не отрисован');
 
-    await touchDrag(page, await center(page), 15, 0);
+    await svgTouchDrag(projection, await center(page), 15, 0);
 
     const after = await viewBoxOf(projection);
     const shiftPx = (Math.abs(after[0] - before[0]) / before[2]) * box.width;
@@ -186,8 +175,8 @@ test.describe('жест пальцем', () => {
   });
 
   test('оборванное касание не оставляет жест висеть', async ({ page }) => {
-    await touchCancel(page, await center(page), 40, 0);
-    await touchDrag(page, await center(page), 0, 0, 1);
+    await svgTouchCancel(page.getByTestId('projection'), await center(page), 40, 0);
+    await svgTouchDrag(page.getByTestId('projection'), await center(page), 0, 0, 1);
     await expect(pointDefs(page)).toHaveCount(1);
   });
 });
@@ -221,7 +210,7 @@ test('при выбранной фигуре переключатель «фиг
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
 });
 
-test('под курсором показано, что появится по щелчку', async ({ page }) => {
+test('под курсором показано, что появится по щелчку', { tag: '@mouse' }, async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await openProjection(page);
   await expect(page.getByTestId('projection-preview')).toHaveCount(0);

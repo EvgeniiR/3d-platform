@@ -19,5 +19,15 @@
     "noEmit": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "e2e", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "scripts"]
+  "include": [
+    "src",
+    "server",
+    "e2e",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "playwright.cloud.config.ts",
+    "tsup.config.ts",
+    "scripts"
+  ]
 }

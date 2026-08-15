@@ -12,6 +12,10 @@ const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((pat
  */
 export default defineConfig({
   testDir: 'e2e',
+  // Cloud UI проверяется отдельной сборкой `playwright.cloud.config.ts`.
+  // В обычной offline-сборке облака намеренно нет, поэтому этот spec
+  // не должен случайно превращать полный штатный regression в ложное падение.
+  testIgnore: 'cloud.spec.ts',
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -48,6 +52,9 @@ export default defineConfig({
        */
       name: 'board',
       testMatch: /(board|targets|layout|net|projection|drag)\.spec\.ts$/,
+      // У доски нет hover; мышиные preview/drag проверки остаются в desktop,
+      // а здесь проверяются coarse-pointer и touch сценарии.
+      grepInvert: /@mouse/,
       use: {
         ...devices['Desktop Chrome'],
         // Окно то же, что и у десктопного проекта: разница между ними — только
@@ -62,9 +69,18 @@ export default defineConfig({
   // Проверяется собранный бандл, а не dev-сервер: встраивание всего в один файл
   // само по себе способно что-нибудь сломать, и ловить это надо здесь.
   webServer: {
-    command: 'npm run build && npm run preview -- --host 127.0.0.1',
+    /*
+     * Сборка для проверок делается с выключенным облаком — независимо от того, лежит ли
+     * у разработчика .env.local. Иначе один и тот же прогон означал бы разное на разных
+     * машинах: с флагом появляется вход и строка синхронизации, без него — нет.
+     * Здесь проверяется поведение по умолчанию: самодостаточная офлайновая площадка.
+     * Облачный слой проверяется модульно, поддельным бэкендом (src/app/cloud.test.ts).
+     */
+    command: 'VITE_CLOUD_ENABLED= npm run build && npm run preview -- --host 127.0.0.1',
     url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
+    // Нельзя переиспользовать preview, собранный с `.env.local`: тогда offline-suite
+    // незаметно начинает проверять другой продуктовый режим.
+    reuseExistingServer: false,
     timeout: 180_000,
   },
 });

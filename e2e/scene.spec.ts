@@ -7,6 +7,7 @@ import {
   addPointByCoords,
   clickScene,
   closeDisplayMenu,
+  copyShareLink,
   displaySwitch,
   faceSpots,
   previewAt,
@@ -214,7 +215,7 @@ test('«Новая задача» оставляет предыдущую раб
   if (await confirmShare.isVisible()) await confirmShare.click();
   await expect(pointDefs(page)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Сцены' }).click();
+  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
   await page.getByRole('button', { name: 'Недавние замены' }).click();
   await page.getByRole('button', { name: 'Вернуть предыдущую работу' }).click();
   const confirmRecovery = page.getByRole('button', { name: 'Открыть сцену' });
@@ -231,12 +232,9 @@ test('ссылка восстанавливает точки на гранях �
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const originalUrl = page.url();
-  await page.getByRole('button', { name: 'Сцены' }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
-  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
-  await expect(page.locator('.toast')).toContainText('Ссылка');
+  const url = await copyShareLink(page);
+  // Адрес рабочей вкладки ссылка не трогает.
   expect(page.url()).toBe(originalUrl);
-  const url = await page.evaluate(() => navigator.clipboard.readText());
   expect(url).toContain('#s=');
 
   await page.goto(url);
@@ -249,9 +247,11 @@ test('ссылка восстанавливает точки на гранях �
     return (JSON.parse(new TextDecoder().decode(bytes)) as { format?: string }).format;
   });
   expect(sharedFormat).toBe('stereometry-document');
-  const confirmLink = page.getByRole('button', { name: 'Открыть сцену' });
-  await expect(confirmLink).toBeVisible();
-  await confirmLink.click();
+  const linkDialog = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });
+  await expect(linkDialog).toBeVisible();
+  await linkDialog.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(linkDialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
   await waitForScene(page);
   await openExtraPoints(page);
 

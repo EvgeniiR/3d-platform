@@ -1,112 +1,247 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createInitialState, toDocumentState } from './store';
-import { decodeDocumentFromHash, encodeDocumentToUrl, validateDocumentState } from './persist';
-import { DEFAULT_PRESENTATION } from './document';
+import { parseArchive, parseDocument, validateDocumentState } from './persist';
+import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 
-describe('share snapshot', () => {
-  afterEach(() => vi.unstubAllGlobals());
+function base() {
+  return toDocumentState(createInitialState());
+}
 
-  it('кодируется без изменения документа и читается как независимый import', () => {
-    vi.stubGlobal('location', { origin: 'https://school.example', pathname: '/geometry/' });
-    const document = toDocumentState(createInitialState());
-    const url = encodeDocumentToUrl(document);
-    const decoded = decodeDocumentFromHash(new URL(url).hash);
+/** Минимальный документ в короткой записи — то, что реально пишут руками или моделью. */
+function authored(extra: Record<string, unknown> = {}) {
+  return {
+    format: DOCUMENT_FORMAT,
+    version: DOCUMENT_VERSION,
+    scene: { template: { id: 'cube', params: { a: '4' } } },
+    taskKind: 'angle-lines',
+    slots: { l1: ['A', 'C1'], l2: ['B', 'D'] },
+    statement: 'В кубе {figure} с ребром {param:a} найдите угол между {field:l1} и {field:l2}.',
+    ...extra,
+  };
+}
 
-    expect(decoded).not.toBeNull();
-    expect(decoded?.documentId).not.toBe(document.documentId);
-    expect(decoded?.scene).toEqual(document.scene);
-    expect(decoded?.provenance.source).toBe('share');
+function errorPaths(raw: unknown): string[] {
+  const parsed = parseDocument(raw);
+  return parsed.ok ? [] : parsed.errors.map((issue) => issue.path);
+}
+
+describe('короткая запись документа', () => {
+  it('строит вершины по заготовке, раздаёт id по именам и собирает условие из строки', () => {
+    const parsed = parseDocument(authored());
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const { document } = parsed;
+    expect(document.scene.points.map((point) => point.id)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
+    expect(document.slots.l1).toEqual(['A', 'C1']);
+    expect(document.documentId).not.toBe('');
+    expect(document.revision).toBe(1);
+    expect(document.statement.mode).toBe('scene');
+    // Плейсхолдеры стали типизированными ссылками, а не остались текстом.
+    const nodes = document.statement.mode === 'scene' ? document.statement.nodes : [];
+    expect(nodes.filter((node) => node.kind === 'reference')).toHaveLength(4);
   });
 
-  it('читает share с точками на грани и построением', () => {
-    vi.stubGlobal('location', { origin: 'https://school.example', pathname: '/geometry/' });
-    const document = toDocumentState(createInitialState());
-    const face = document.scene.faces![0];
-    const withWork = {
-      ...document,
+  it('добавляет точки к заготовке, не переписывая её вершины', () => {
+    const parsed = parseDocument(authored({
       scene: {
-        ...document.scene,
-        points: [...document.scene.points, { id: 'M', name: 'M', role: 'aux' as const, def: { kind: 'on-face' as const, refs: face, u: '1/4', v: '1/4' } }],
-        segments: [{ id: 'd', a: face[0], b: 'M', kind: 'drawn' as const }],
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' } }],
+        segments: [{ a: 'A', b: 'M' }],
       },
-    };
-    const decoded = decodeDocumentFromHash(new URL(encodeDocumentToUrl(withWork)).hash);
-    expect(decoded?.scene.points.at(-1)?.def.kind).toBe('on-face');
-    expect(decoded?.scene.segments).toHaveLength(1);
+      slots: { l1: ['A', 'M'], l2: ['B', 'B1'] },
+      statement: 'Точка {point:M} — середина ребра {line:C,C1}.',
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.points).toHaveLength(9);
+    expect(parsed.document.scene.points.at(-1)).toMatchObject({ id: 'M', role: 'aux' });
+    // Id отрезка выводится из концов — писать его в документе не нужно.
+    expect(parsed.document.scene.segments[0].id).toBe('s:A|M');
   });
 
-  it('проверяет структуру связанных токенов и сохраняет сломанные ссылки для ремонта', () => {
-    const document = toDocumentState(createInitialState());
-    const sceneStatement = {
-      ...document,
-      statement: {
-        mode: 'scene' as const,
-        edited: true,
-        nodes: [
-          { id: 'text', kind: 'text' as const, text: 'Точка ' },
-          { id: 'point', kind: 'reference' as const, reference: { kind: 'point' as const, pointId: 'deleted' } },
-        ],
-      },
-    };
-    const validated = validateDocumentState(sceneStatement);
-    expect(validated?.statement.mode === 'scene' ? validated.statement.nodes : null).toEqual(sceneStatement.statement.nodes);
-    expect(validateDocumentState({ ...sceneStatement, statement: { ...sceneStatement.statement, nodes: [{ id: 'x', kind: 'reference', reference: { kind: 'unknown' } }] } })).toBeNull();
+  it('не даёт задать точки дважды', () => {
+    expect(errorPaths(authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, points: [], extraPoints: [] },
+    }))).toEqual(['scene.extraPoints']);
   });
 });
 
-describe('подготовка показа в документе v4', () => {
-  it('переживает круговой рейс через ссылку', () => {
-    vi.stubGlobal('location', { origin: 'https://school.example', pathname: '/geometry/' });
-    const base = toDocumentState(createInitialState());
-    const prepared = {
-      ...base,
-      presentation: {
-        centerView: 'projection' as const,
-        withFigure: false,
-        projectionBase: { kind: 'vertex' as const, id: base.scene.points[0].id },
-        flags: { labels: true, axes: false, grid: false, faces: true, coords: true, dashed: false },
-        netLengths: false,
-        projectionLengths: false,
-        projectionHeights: true,
-        answerHidden: true,
+describe('строгая проверка задачи', () => {
+  it('не подменяет незнакомый тип задачи молча', () => {
+    expect(errorPaths(authored({ taskKind: 'circle-area' }))).toEqual(['taskKind']);
+  });
+
+  it('ловит повторяющиеся идентификаторы точек', () => {
+    const document = base();
+    const points = [...document.scene.points, { ...document.scene.points[0], name: 'Z' }];
+    expect(errorPaths({ ...document, scene: { ...document.scene, points } })[0]).toContain('points[8].id');
+  });
+
+  it('ловит ссылку определения на несуществующую точку', () => {
+    const document = base();
+    const points = [
+      ...document.scene.points,
+      { id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'нет-такой' } },
+    ];
+    expect(errorPaths({ ...document, scene: { ...document.scene, points } })).toHaveLength(1);
+  });
+
+  it('ловит отрезок на несуществующую точку и ребро, выданное за построение', () => {
+    expect(errorPaths(authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, segments: [{ a: 'A', b: 'Q' }] },
+    }))).toHaveLength(1);
+    expect(errorPaths(authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, segments: [{ a: 'A', b: 'B', kind: 'edge' }] },
+    }))).toEqual(['scene.segments[0].kind']);
+  });
+
+  it('ловит переполненное и чужое поле задачи', () => {
+    expect(errorPaths(authored({ slots: { l1: ['A', 'B', 'C'], l2: ['B', 'D'] } }))).toEqual(['slots.l1']);
+    expect(errorPaths(authored({ slots: { plane: ['A', 'B', 'C'] } }))).toEqual(['slots.plane']);
+    expect(errorPaths(authored({ slots: { l1: ['A', 'нет'] } }))).toEqual(['slots.l1']);
+  });
+
+  it('ловит вырожденную грань', () => {
+    const document = base();
+    const faces = [[document.scene.points[0].id, document.scene.points[1].id]];
+    expect(errorPaths({ ...document, scene: { ...document.scene, faces } })).toEqual(['scene.faces[0]']);
+  });
+
+  /**
+   * Незаконченное выражение площадка создаёт сама: поле подсвечено красным, пока учитель
+   * его дописывает. Отвергать такой документ значило бы терять черновик при перезагрузке.
+   */
+  it('незаконченное выражение — замечание, а не потеря работы', () => {
+    const document = base();
+    const points = document.scene.points.map((point, index) =>
+      index === 0 ? { ...point, def: { kind: 'coords', x: '2+', y: '0', z: '0' } } : point,
+    );
+    const parsed = parseDocument({ ...document, scene: { ...document.scene, points } });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.warnings.map((issue) => issue.path)).toEqual(['scene.points[0].def.x']);
+    expect(parsed.document.scene.points[0].def).toMatchObject({ x: '2+' });
+  });
+
+  it('отвергает документ другой версии целиком', () => {
+    expect(validateDocumentState({ ...base(), version: 4 })).toBeNull();
+  });
+});
+
+describe('языконезависимая запись', () => {
+  it('приводит запятую и русское имя функции к общей форме', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'coords', x: '2,5', y: 'корень(3)', z: '−1' } }],
       },
-    };
-
-    const decoded = decodeDocumentFromHash(new URL(encodeDocumentToUrl(prepared)).hash);
-    expect(decoded?.presentation).toEqual(prepared.presentation);
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.points.at(-1)?.def).toMatchObject({ x: '2.5', y: 'sqrt(3)', z: '-1' });
   });
 
-  it('документ прежнего формата отвергается целиком', () => {
-    const base = toDocumentState(createInitialState());
-    expect(validateDocumentState({ ...base, version: 3 })).toBeNull();
+  it('название по умолчанию в документ не попадает', () => {
+    expect(base().scene.title).toBe('');
+  });
+});
+
+describe('величина и контракт результата', () => {
+  it('читает три вида величины и отвергает чужую единицу', () => {
+    expect(parseDocument(authored()).ok && validateDocumentState(authored())?.scale).toEqual({ kind: 'plain' });
+    expect(validateDocumentState(authored({ scale: { kind: 'symbol' } }))?.scale).toEqual({ kind: 'symbol', symbol: 'a' });
+    expect(validateDocumentState(authored({ scale: { kind: 'unit', unit: 'cm' } }))?.scale).toEqual({ kind: 'unit', unit: 'cm' });
+    expect(errorPaths(authored({ scale: { kind: 'unit', unit: 'см' } }))).toEqual(['scale.unit']);
   });
 
+  it('не переносит oracle задачника и видимость ответа в документ', () => {
+    const document = validateDocumentState(authored({ expected: '\\varphi = 90^\\circ' }));
+    expect(document).not.toBeNull();
+    expect(document).not.toHaveProperty('expected');
+    expect(document?.presentation).not.toHaveProperty('answerHidden');
+    expect(JSON.stringify(base())).not.toContain('expected');
+    expect(JSON.stringify(base())).not.toContain('answerHidden');
+  });
+});
+
+describe('подготовка показа', () => {
   it('испорченные поля показа заменяются значениями по умолчанию, а задача остаётся', () => {
-    const base = toDocumentState(createInitialState());
-    const broken = validateDocumentState({
-      ...base,
+    const parsed = parseDocument({
+      ...base(),
       presentation: {
         centerView: 'галерея',
         withFigure: 'да',
         projectionBase: { kind: 'face', ids: ['A', 'A'] },
         flags: { coords: 'нет', grid: false },
-        answerHidden: false,
       },
     });
 
-    expect(broken).not.toBeNull();
-    expect(broken?.presentation.centerView).toBe('figure');
-    expect(broken?.presentation.withFigure).toBe(true);
-    expect(broken?.presentation.projectionBase).toBeNull();
-    // Испорченный переключатель берёт значение по умолчанию, целый — сохраняется.
-    expect(broken?.presentation.flags.coords).toBe(false);
-    expect(broken?.presentation.flags.grid).toBe(false);
-    expect(broken?.presentation.answerHidden).toBe(false);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.centerView).toBe('figure');
+    expect(parsed.document.presentation.withFigure).toBe(true);
+    expect(parsed.document.presentation.projectionBase).toBeNull();
+    expect(parsed.document.presentation.flags.coords).toBe(false);
+    expect(parsed.document.presentation.flags.grid).toBe(false);
+    // О каждой починке сказано — это не повод потерять задачу, но и не повод молчать.
+    expect(parsed.warnings.length).toBeGreaterThanOrEqual(4);
   });
 
   it('документ без блока показа читается со значениями по умолчанию', () => {
-    const { presentation: _presentation, ...withoutPresentation } = toDocumentState(createInitialState());
-    const validated = validateDocumentState(withoutPresentation);
-    expect(validated?.presentation).toEqual(DEFAULT_PRESENTATION);
+    const { presentation: _presentation, ...withoutPresentation } = base();
+    expect(validateDocumentState(withoutPresentation)?.presentation).toEqual(DEFAULT_PRESENTATION);
+  });
+});
+
+describe('условие', () => {
+  it('ссылка на удалённую точку читается с замечанием и остаётся для ремонта', () => {
+    const parsed = parseDocument({
+      ...base(),
+      statement: {
+        mode: 'scene',
+        edited: true,
+        nodes: [
+          { id: 'text', kind: 'text', text: 'Точка ' },
+          { id: 'point', kind: 'reference', reference: { kind: 'point', pointId: 'deleted' } },
+        ],
+      },
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.warnings).toHaveLength(1);
+    const nodes = parsed.document.statement.mode === 'scene' ? parsed.document.statement.nodes : [];
+    expect(nodes).toHaveLength(2);
+  });
+
+  it('неизвестный вид ссылки — ошибка', () => {
+    expect(validateDocumentState({
+      ...base(),
+      statement: { mode: 'scene', edited: true, nodes: [{ id: 'x', kind: 'reference', reference: { kind: 'unknown' } }] },
+    })).toBeNull();
+  });
+});
+
+describe('архив', () => {
+  it('читается без ключа draft', () => {
+    const parsed = parseArchive({
+      format: 'stereometry-archive',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      scenes: [],
+    });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.ok && parsed.archive.draft).toBeNull();
+  });
+
+  it('сообщает, в какой именно сцене архива ошибка', () => {
+    const parsed = parseArchive({
+      format: 'stereometry-archive',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      scenes: [{ envelope: 'stereometry-envelope', version: 1, createdAt: 'x', updatedAt: 'x', payload: { format: DOCUMENT_FORMAT, version: DOCUMENT_VERSION } }],
+    });
+    expect(parsed.ok).toBe(false);
+    expect(!parsed.ok && parsed.errors[0].path).toContain('scenes[0].payload');
   });
 });

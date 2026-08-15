@@ -43,8 +43,8 @@ import {
   vectorTex,
 } from './helpers';
 import { getTaskSpec, type Cue, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
-import type { PositiveScale } from '../math/dimension';
-import { applyPositiveScale } from './dimensions';
+import type { MeasureScale } from '../math/dimension';
+import { applyMeasureScale } from './dimensions';
 
 export interface SolveInput {
   slots: Record<string, Pt[]>;
@@ -54,8 +54,8 @@ export interface SolveInput {
   surfaceError?: string | null;
   /** Все точки сцены — по ним подписываются вершины сечения. */
   allPoints?: Pt[];
-  /** Единственный положительный глобальный масштаб; координаты — его коэффициенты. */
-  scale?: PositiveScale | null;
+  /** Величина, в которой записаны длины сцены; координаты — её безразмерные коэффициенты. */
+  scale?: MeasureScale | null;
 }
 
 export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
@@ -110,7 +110,7 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
       return { ok: false, error: 'Этот тип задачи пока не поддерживается' };
   }
   if (!outcome.ok || !input.scale) return outcome;
-  return { ok: true, solution: applyPositiveScale(outcome.solution, kind, input.scale) };
+  return { ok: true, solution: applyMeasureScale(outcome.solution, kind, input.scale) };
 }
 
 // ─────────────────────────── общие части решения ───────────────────────────

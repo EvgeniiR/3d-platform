@@ -11,7 +11,6 @@ import {
   emptyScene,
   findPoint,
   findPointAt,
-  newId,
   resolveScene,
   sameDefinition,
   rebuildFromTemplate,
@@ -41,6 +40,8 @@ import {
   type StatementState,
   type StatementNode,
 } from './document';
+import { canonicalDocument } from './persist';
+import { PLAIN_SCALE, sameScale, type MeasureScale } from '../math/dimension';
 import { createSceneStatement, statementReferences, statementText } from '../tasks/statement';
 
 /**
@@ -60,7 +61,7 @@ export interface Snapshot {
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   statement: StatementState;
-  symbolicScale: boolean;
+  scale: MeasureScale;
   figureEdited: boolean;
 }
 
@@ -119,8 +120,8 @@ export interface AppState {
   projectionLengths: boolean;
   /** Подписывать ли расстояния от точек до плоскости чертежа. */
   projectionHeights: boolean;
-  /** Все введённые координаты и размеры — коэффициенты одного положительного масштаба a. */
-  symbolicScale: boolean;
+  /** Величина, в которой записаны все длины сцены: просто числа, масштаб a или единица длины. */
+  scale: MeasureScale;
   /** Выбранный в редакторе отрезок; это состояние интерфейса, оно не сохраняется. */
   selectedSegmentId: string | null;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
@@ -177,7 +178,6 @@ export type Action =
   | { type: 'set-active-step'; id: string | null }
   | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null }
   | { type: 'toggle-hide-answer' }
-  | { type: 'set-answer-hidden'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-flags'; flags: ViewportFlags }
   | { type: 'set-center-view'; view: CenterView }
@@ -186,7 +186,7 @@ export type Action =
   | { type: 'set-projection-base'; base: ProjectionBase | null }
   | { type: 'set-projection-lengths'; value: boolean }
   | { type: 'set-projection-heights'; value: boolean }
-  | { type: 'set-symbolic-scale'; value: boolean }
+  | { type: 'set-scale'; scale: MeasureScale }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-document'; document: DocumentState }
@@ -221,7 +221,6 @@ function styleSegment(
     },
   };
 }
-
 function emptySlots(kind: TaskKind): Record<string, string[]> {
   const slots: Record<string, string[]> = {};
   for (const slot of getTaskSpec(kind).slots) slots[slot.key] = [];
@@ -263,7 +262,7 @@ export function createInitialState(): AppState {
     solutionStale: false,
     revealed: 0,
     activeStepId: null,
-    hideAnswer: DEFAULT_PRESENTATION.answerHidden,
+    hideAnswer: true,
     faceSnap: true,
     dragAxis: 'plane',
     flags: DEFAULT_PRESENTATION.flags,
@@ -273,7 +272,7 @@ export function createInitialState(): AppState {
     projectionBase: DEFAULT_PRESENTATION.projectionBase,
     projectionLengths: DEFAULT_PRESENTATION.projectionLengths,
     projectionHeights: DEFAULT_PRESENTATION.projectionHeights,
-    symbolicScale: false,
+    scale: PLAIN_SCALE,
     selectedSegmentId: null,
     refitToken: 0,
     message: null,
@@ -457,7 +456,11 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, options);
   if (!built.ok) return { ...state, templateError: built.error };
 
-  const { scene, dropped } = built.rebuilt;
+  const { scene, dropped, keptIdentity } = built.rebuilt;
+  // Работа поверх фигуры сохраняется, только если фигура осталась прежней. Другая
+  // заготовка или другое число сторон основания — уже другая фигура, и условие,
+  // собранное про прежние вершины, к ней не относится, как бы ни совпали буквы.
+  const keepWork = options.keepWork && keptIdentity;
   const parts: string[] = [];
   if (dropped.points > 0) {
     parts.push(`${dropped.points} ${plural(dropped.points, 'точка', 'точки', 'точек')}`);
@@ -467,7 +470,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   }
 
   // Условие задачи держится на тех же точках: пережившие остаются на местах.
-  const slots = options.keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
+  const slots = keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
   const next: AppState = {
     ...state,
     scene,
@@ -482,8 +485,8 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     revealed: 0,
     activeStepId: null,
     statement: state.statement,
-    libraryTaskId: options.keepWork ? state.libraryTaskId : null,
-    provenance: options.keepWork ? state.provenance : { source: 'new', templateId: state.templateId, libraryTaskId: null },
+    libraryTaskId: keepWork ? state.libraryTaskId : null,
+    provenance: keepWork ? state.provenance : { source: 'new', templateId: state.templateId, libraryTaskId: null },
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     // Кадр подбирается заново только для другой фигуры: правка размера не должна
@@ -493,7 +496,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     figureEdited: false,
     message: parts.length > 0 ? `Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт` : null,
   };
-  return options.keepWork ? next : { ...next, statement: createSceneStatement(next) };
+  return keepWork ? next : { ...next, statement: createSceneStatement(next) };
 }
 
 /** Что пропадёт, если собрать фигуру по этим параметрам. `null` — значения не читаются. */
@@ -878,10 +881,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: null,
       };
 
-    // Видимость ответа готовится заранее и решением не переопределяется: учитель мог
-    // выбрать её до показа классу, и «Решить» не имеет права это решение отменить.
     case 'solve':
-      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null };
+      // Каждый новый расчёт начинается безопасно: ответ открывается только отдельной
+      // кнопкой уже в готовом решении и не наследует состояние прошлого показа.
+      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null, hideAnswer: true };
 
     case 'reveal-next':
       // Раскрытый шаг сразу становится подсвеченным: класс смотрит именно на него.
@@ -910,9 +913,6 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'toggle-hide-answer':
       return { ...state, hideAnswer: !state.hideAnswer };
 
-    case 'set-answer-hidden':
-      return state.hideAnswer === action.value ? state : { ...state, hideAnswer: action.value };
-
     case 'set-flag':
       return { ...state, flags: { ...state.flags, [action.key]: action.value } };
 
@@ -939,10 +939,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-projection-heights':
       return { ...state, projectionHeights: action.value };
 
-    // Единица длины меняет запись ответа, а не задачу: решение пересчитывается на месте,
+    // Величина меняет запись ответа, а не задачу: решение пересчитывается на месте,
     // а раскрытые шаги переносятся на новый список по их устойчивым id.
-    case 'set-symbolic-scale':
-      return action.value === state.symbolicScale ? state : { ...state, symbolicScale: action.value };
+    case 'set-scale':
+      return sameScale(action.scale, state.scale) ? state : { ...state, scale: action.scale };
 
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);
@@ -963,13 +963,14 @@ function baseReducer(state: AppState, action: Action): AppState {
         slots,
         activeSlot: firstIncompleteSlot(action.task.kind, slots),
         statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
-        symbolicScale: false,
+        scale: PLAIN_SCALE,
         provenance: { source: 'library', templateId: action.task.template.id, libraryTaskId: action.task.id },
         libraryTaskId: action.task.id,
         solved: false,
         solutionStale: false,
         revealed: 0,
         activeStepId: null,
+        hideAnswer: true,
         mode: 'select',
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
@@ -995,6 +996,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         solutionStale: false,
         revealed: 0,
         activeStepId: null,
+        hideAnswer: true,
         statement: { mode: 'plain', text: '', edited: false },
         provenance: { source: 'import', templateId: scene.template?.id ?? null, libraryTaskId: null },
         libraryTaskId: null,
@@ -1106,7 +1108,7 @@ function snapshot(state: AppState): Snapshot {
     taskKind: state.taskKind,
     slots: state.slots,
     statement: state.statement,
-    symbolicScale: state.symbolicScale,
+    scale: state.scale,
     figureEdited: state.figureEdited,
   };
 }
@@ -1157,8 +1159,6 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-base',
   'set-projection-lengths',
   'set-projection-heights',
-  'toggle-hide-answer',
-  'set-answer-hidden',
 ]);
 
 /**
@@ -1216,12 +1216,12 @@ export function reducer(state: AppState, action: Action): AppState {
     next.taskKind !== state.taskKind ||
     next.slots !== state.slots ||
     next.statement !== state.statement ||
-    next.symbolicScale !== state.symbolicScale ||
+    next.scale !== state.scale ||
     next.figureEdited !== state.figureEdited;
   const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
   if (!documentChanged) return revised;
 
-  // Единица длины `a` сюда не входит: она меняет запись ответа, а не саму задачу,
+  // Величина сюда не входит: она меняет запись ответа, а не саму задачу,
   // и решение пересчитывается синхронно, не устаревая.
   const invalidatesSolution =
     next.scene !== state.scene || next.taskKind !== state.taskKind || next.slots !== state.slots;
@@ -1272,7 +1272,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     slots: entry.slots,
     activeSlot: firstIncompleteSlot(entry.taskKind, entry.slots),
     statement: entry.statement,
-    symbolicScale: entry.symbolicScale,
+    scale: entry.scale,
     figureEdited: entry.figureEdited,
     history,
     lastEdit: null,
@@ -1295,8 +1295,14 @@ export function canRedo(state: AppState): boolean {
   return state.history.future.length > 0;
 }
 
+/**
+ * Проекция состояния в документ.
+ *
+ * Записанное отличается от набранного только приведением выражений к языконезависимой
+ * записи: «2,5» в поле остаётся тем, что видит учитель, а в файл уходит «2.5».
+ */
 export function toDocumentState(state: AppState): DocumentState {
-  return {
+  return canonicalDocument({
     format: DOCUMENT_FORMAT,
     version: DOCUMENT_VERSION,
     documentId: state.documentId,
@@ -1305,10 +1311,9 @@ export function toDocumentState(state: AppState): DocumentState {
     taskKind: state.taskKind,
     slots: state.slots,
     statement: state.statement,
-    symbolicScale: state.symbolicScale,
+    scale: state.scale,
     provenance: state.provenance,
     figureEdited: state.figureEdited,
-    // Имя поля в состоянии историческое: `hideAnswer` — это и есть `answerHidden` документа.
     presentation: {
       centerView: state.centerView,
       withFigure: state.withFigure,
@@ -1317,18 +1322,18 @@ export function toDocumentState(state: AppState): DocumentState {
       netLengths: state.netLengths,
       projectionLengths: state.projectionLengths,
       projectionHeights: state.projectionHeights,
-      answerHidden: state.hideAnswer,
     },
-  };
+  });
 }
 
+/**
+ * Документ приходит уже проверенным: `parseDocument` не пропускает ни чужого поля
+ * задачи, ни ссылки на несуществующую точку. Поэтому здесь нет ни фильтров, ни
+ * молчаливых подмен — они прятали бы ошибку, о которой пользователю уже сказали.
+ */
 export function applyDocumentState(state: AppState, document: DocumentState): AppState {
-  const kind = getTaskSpec(document.taskKind) ? document.taskKind : state.taskKind;
-  const existing = new Set(document.scene.points.map((p) => p.id));
-  const slots = { ...emptySlots(kind) };
-  for (const [key, ids] of Object.entries(document.slots ?? {})) {
-    if (key in slots) slots[key] = ids.filter((id) => existing.has(id));
-  }
+  const kind = document.taskKind;
+  const slots = { ...emptySlots(kind), ...document.slots };
   return {
     ...state,
     documentId: document.documentId,
@@ -1340,21 +1345,22 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     slots,
     activeSlot: firstIncompleteSlot(kind, slots),
     statement: document.statement,
-    symbolicScale: document.symbolicScale,
+    scale: document.scale,
     provenance: document.provenance,
     libraryTaskId: document.provenance.libraryTaskId,
     solved: false,
     solutionStale: false,
     revealed: 0,
     activeStepId: null,
+    hideAnswer: true,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     refitToken: state.refitToken + 1,
     figureEdited: document.figureEdited,
     selectedSegmentId: null,
     message: null,
-    // Подготовленный показ: какой чертёж открыт, что на нём включено и скрыт ли ответ.
-    // Раскрытие решения сюда не входит — это состояние идущего урока, а не его подготовки.
+    // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
+    // раскрытие сюда не входят — это состояние идущего урока.
     ...presentationOf(document),
   };
 }
@@ -1369,7 +1375,6 @@ function presentationOf(document: DocumentState): Pick<
   | 'netLengths'
   | 'projectionLengths'
   | 'projectionHeights'
-  | 'hideAnswer'
 > {
   const presentation = document.presentation ?? DEFAULT_PRESENTATION;
   return {
@@ -1380,9 +1385,5 @@ function presentationOf(document: DocumentState): Pick<
     netLengths: presentation.netLengths,
     projectionLengths: presentation.projectionLengths,
     projectionHeights: presentation.projectionHeights,
-    hideAnswer: presentation.answerHidden,
   };
 }
-
-/** Идентификатор для новых объектов, вынесен для тестов. */
-export const nextId = newId;

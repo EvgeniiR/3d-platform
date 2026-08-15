@@ -19,7 +19,9 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # Matches the server build target (tsup: node24) and the deploy workflow.
+          # Checking on an older runtime than we ship is checking the wrong thing.
+          node-version: 24
           cache: npm
 
       - name: Install dependencies

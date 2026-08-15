@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickScene, displaySwitch, openExtraPoints, pointDefs, SPOT, waitForScene } from './helpers';
+import { clickScene, copyShareLink, displaySwitch, openExtraPoints, pointDefs, SPOT, waitForScene } from './helpers';
 
 /**
  * Оформление линий. Проверяется на развёртке: в SVG цвет и толщина видны прямо
@@ -10,6 +10,31 @@ import { clickScene, displaySwitch, openExtraPoints, pointDefs, SPOT, waitForSce
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+});
+
+test('глобальное предупреждение остаётся поверх открытого окна', async ({ page }) => {
+  // Проверяем настоящее quota-warning из repository-контракта. URL с повреждённой
+  // ссылкой теперь закономерно открывает отдельный fail-closed link flow, а не этот banner.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.storage, 'estimate', {
+      configurable: true,
+      value: async () => ({ usage: 81, quota: 100 }),
+    });
+  });
+  await page.reload();
+  await waitForScene(page);
+
+  const warning = page.locator('.storage-warning');
+  await expect(warning).toBeVisible();
+  await page.getByRole('button', { name: 'Справка' }).click();
+  await expect(page.getByRole('dialog', { name: 'Как работать с площадкой' })).toBeVisible();
+
+  const warningIsOnTop = await warning.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    const topmost = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    return topmost === node || node.contains(topmost);
+  });
+  expect(warningIsOnTop).toBe(true);
 });
 
 /** Проводит диагональ грани и открывает её единый инспектор. */
@@ -118,16 +143,15 @@ test('оформление переживает ссылку на задачу',
   await page.getByRole('button', { name: 'Жирная', exact: true }).click();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Сцены' }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
-  await page.getByRole('button', { name: 'Скопировать ссылку' }).click();
-  await expect(page.locator('.toast')).toContainText('Ссылка');
-  const url = await page.evaluate(() => navigator.clipboard.readText());
+  const url = await copyShareLink(page);
   expect(url).toContain('#s=');
 
   await page.goto(url);
-  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
-  if (await confirmShare.isVisible()) await confirmShare.click();
+  const linkDialog = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });
+  await expect(linkDialog).toBeVisible();
+  await linkDialog.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(linkDialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
   await waitForScene(page);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const line = page.locator('.net-drawn').first();

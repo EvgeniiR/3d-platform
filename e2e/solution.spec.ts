@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { waitForScene } from './helpers';
+import { chooseScale, waitForScene } from './helpers';
 
 /**
  * Показ решения классом. Проверяется то, чего не видит модуль: что раскрытые шаги
@@ -38,7 +38,7 @@ test('единица длины пересчитывает решение, не 
   const answer = page.locator('.answer__value');
   await expect(answer).toBeVisible();
 
-  await page.locator('label.switch').filter({ hasText: 'Единица длины a' }).click();
+  await chooseScale(page, 'масштаб a');
 
   // Решение осталось на экране и уже в новых единицах.
   await expect(page.locator('.solution__question')).toHaveCount(1);
@@ -53,13 +53,13 @@ test('единица длины пересчитывает решение, не 
 });
 
 test('выключение единицы длины возвращает исходное решение', async ({ page }) => {
-  await page.locator('label.switch').filter({ hasText: 'Единица длины a' }).click();
+  await chooseScale(page, 'масштаб a');
   await solveAngleLines(page);
   await page.getByRole('button', { name: 'Показать все шаги' }).click();
   const withScale = await page.locator('.step__title').allTextContents();
   expect(withScale[0]).toBe('Нормировка масштаба');
 
-  await page.locator('label.switch').filter({ hasText: 'Единица длины a' }).click();
+  await chooseScale(page, 'без единицы');
 
   await expect(page.locator('.solution__question')).toHaveCount(1);
   const plain = await page.locator('.step__title').allTextContents();

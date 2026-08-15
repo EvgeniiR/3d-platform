@@ -8,6 +8,7 @@
 
 import { type ReactNode, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
 import { surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
+import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
   type DragAxis,
@@ -90,7 +91,7 @@ export interface ScenePanelProps {
   onCancelSegment: () => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
   /** Единица длины a включена — координатные поля показывают коэффициент, не число. */
-  symbolicScale: boolean;
+  scale: MeasureScale;
 }
 
 /**
@@ -327,7 +328,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               <SegmentEndForm
                 onSubmit={props.onFinishSegmentAt}
                 onCancel={props.onCancelSegment}
-                symbolicScale={props.symbolicScale}
+                scale={props.scale}
               />
             ) : (
               <>
@@ -362,11 +363,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 function SegmentEndForm({
   onSubmit,
   onCancel,
-  symbolicScale,
+  scale,
 }: {
   onSubmit: (x: string, y: string, z: string) => void;
   onCancel: () => void;
-  symbolicScale: boolean;
+  scale: MeasureScale;
 }): ReactNode {
   const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
   const invalid = (['x', 'y', 'z'] as const).filter((axis) => !tryParseExact(coords[axis]).ok);
@@ -386,8 +387,8 @@ function SegmentEndForm({
           value={coords[axis]}
           onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
           onEnter={submit}
-          placeholder={symbolicScale ? `${axis}/a` : axis}
-          ariaLabel={symbolicScale ? `Координата ${axis}/a второго конца отрезка` : `Координата ${axis} второго конца отрезка`}
+          placeholder={measuredLabel(axis, scale)}
+          ariaLabel={`Координата ${measuredLabel(axis, scale)} второго конца отрезка`}
           mono
           width="70px"
           invalid={!tryParseExact(coords[axis]).ok}

@@ -87,7 +87,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-const states: [string, (page: Page) => Promise<void>][] = [
+const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] = [
   ['начальный экран', async () => {}],
   [
     'режим постановки точек',
@@ -105,14 +105,30 @@ const states: [string, (page: Page) => Promise<void>][] = [
       await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
     },
   ],
+  [
+    'окно шеринга',
+    async (page) => {
+      await page.getByRole('button', { name: 'Поделиться' }).click();
+      await expect(page.getByRole('dialog', { name: 'Поделиться сценой' })).toBeVisible();
+    },
+    4,
+  ],
+  [
+    'ошибка входящей ссылки',
+    async (page) => {
+      await page.goto('/#s=bm90LWpzb24');
+      await expect(page.getByRole('dialog', { name: 'Открытие задачи из ссылки' })).toBeVisible();
+    },
+    0,
+  ],
 ];
 
-for (const [name, prepare] of states) {
+for (const [name, prepare, minimumCount = 10] of states) {
   test(`цели не мельче зоны касания: ${name}`, async ({ page }) => {
     await prepare(page);
     const target = await minimumTarget(page);
     const found = await targets(page);
-    expect(found.length).toBeGreaterThan(10);
+    expect(found.length).toBeGreaterThan(minimumCount);
 
     const small = found.filter((item) => item.width < target - 0.5 || item.height < target - 0.5);
     expect(small.map((item) => `${item.label}: ${Math.round(item.width)}×${Math.round(item.height)}`)).toEqual([]);

@@ -4,8 +4,9 @@ import {
   flatSwitch,
   faceSpot,
   pointDefs,
-  touchCancel,
-  touchDrag,
+  svgTouchCancel,
+  svgTouchDrag,
+  svgTouchJitterAtPolygon,
   viewBoxOf,
   waitForScene,
 } from './helpers';
@@ -21,11 +22,23 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-/** Середина грани развёртки — по её многоугольнику, а не по долям канваса. */
+/** Внутренняя точка грани — среднее её вершин. У наклонного выпуклого многоугольника
+ * центр bbox может лежать на границе. */
 async function faceCenter(page: import('@playwright/test').Page, index: number): Promise<[number, number]> {
-  const box = await page.getByTestId('net-face').nth(index).boundingBox();
-  if (!box) throw new Error(`Грань развёртки ${index} не отрисована`);
-  return [box.x + box.width / 2, box.y + box.height / 2];
+  return page.getByTestId('net-face').nth(index).evaluate((element) => {
+    const face = element as SVGPolygonElement;
+    const matrix = face.getScreenCTM();
+    if (!matrix || face.points.numberOfItems === 0) throw new Error('Грань развёртки не отрисована');
+    let x = 0;
+    let y = 0;
+    for (let point = 0; point < face.points.numberOfItems; point += 1) {
+      x += face.points.getItem(point).x;
+      y += face.points.getItem(point).y;
+    }
+    const screen = new DOMPoint(x / face.points.numberOfItems, y / face.points.numberOfItems)
+      .matrixTransform(matrix);
+    return [screen.x, screen.y] as [number, number];
+  });
 }
 
 test('у куба развёртка из шести граней с подписанными длинами', async ({ page }) => {
@@ -80,7 +93,7 @@ test('точка с развёртки видна на фигуре, и наоб
   expect(await page.getByTestId('net-name').count()).toBeGreaterThan(before);
 });
 
-test('под курсором показано, что появится по щелчку', async ({ page }) => {
+test('под курсором показано, что появится по щелчку', { tag: '@mouse' }, async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-preview')).toHaveCount(0);
@@ -102,13 +115,11 @@ test.describe('жест пальцем', () => {
   });
 
   test('дрожание пальца не отменяет постановку точки', async ({ page }) => {
-    const [x, y] = await faceCenter(page, 0);
-    await touchDrag(page, { x, y }, 6, 5);
+    await svgTouchJitterAtPolygon(page.getByTestId('net-face').nth(0), 6, 5);
     await expect(pointDefs(page)).toHaveCount(1);
 
     // Верхняя граница обычного дрожания — около 12 px по диагонали.
-    const [x2, y2] = await faceCenter(page, 1);
-    await touchDrag(page, { x: x2, y: y2 }, 9, 8);
+    await svgTouchJitterAtPolygon(page.getByTestId('net-face').nth(1), 9, 8);
     await expect(pointDefs(page)).toHaveCount(2);
   });
 
@@ -116,7 +127,7 @@ test.describe('жест пальцем', () => {
     const net = page.getByTestId('net');
     const before = await viewBoxOf(net);
     const [x, y] = await faceCenter(page, 0);
-    await touchDrag(page, { x, y }, 60, 0);
+    await svgTouchDrag(net, { x, y }, 60, 0);
 
     await expect(pointDefs(page)).toHaveCount(0);
     const after = await viewBoxOf(net);
@@ -131,7 +142,7 @@ test.describe('жест пальцем', () => {
 
     const [x, y] = await faceCenter(page, 0);
     // Порог касания — 14 px; переходим его ровно на пиксель.
-    await touchDrag(page, { x, y }, 15, 0);
+    await svgTouchDrag(net, { x, y }, 15, 0);
 
     const after = await viewBoxOf(net);
     // Сдвиг кадра в единицах чертежа, пересчитанный обратно в пиксели экрана.
@@ -141,16 +152,16 @@ test.describe('жест пальцем', () => {
 
   test('оборванное касание не оставляет жест висеть', async ({ page }) => {
     const [x, y] = await faceCenter(page, 0);
-    await touchCancel(page, { x, y }, 40, 0);
+    await svgTouchCancel(page.getByTestId('net'), { x, y }, 40, 0);
 
     // Незакрытый жест перевёл бы следующий тап в панораму, и точка бы не появилась.
     const [x2, y2] = await faceCenter(page, 0);
-    await touchDrag(page, { x: x2, y: y2 }, 0, 0, 1);
+    await svgTouchDrag(page.getByTestId('net'), { x: x2, y: y2 }, 0, 0, 1);
     await expect(pointDefs(page)).toHaveCount(1);
   });
 });
 
-test('мышь ставит точку и после небольшого сдвига', async ({ page }) => {
+test('мышь ставит точку и после небольшого сдвига', { tag: '@mouse' }, async ({ page }) => {
   await page.getByRole('button', { name: 'Ставить точки' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 

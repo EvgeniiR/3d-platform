@@ -715,16 +715,266 @@ kbd {
  * ряд кнопок на вторую строку — иначе панель растёт и весь чертёж уезжает вниз.
  */
 .save-status {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-width: 0;
   flex: 0 1 auto;
   padding: 0 4px;
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
-  line-height: var(--target);
+  line-height: 1.25;
+}
+
+.save-status__line {
+  display: block;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.save-status__retry {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.save-status__detail {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--fs-secondary) - 1px);
+  color: var(--text-secondary);
+}
+
+.save-status__line--warn {
+  color: var(--warning, #8a5a00);
+  font-weight: 600;
+}
+
+.save-status__line--danger {
+  color: var(--danger, #a72222);
+  font-weight: 700;
+}
+
+/* Значок синхронизации в списке сцен: спокойный, читается издалека, не спорит с названием. */
+.sync-badge {
+  justify-self: start;
+  padding: 1px 8px;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-secondary) - 1px);
+  white-space: nowrap;
+}
+
+.sync-badge--synced {
+  border-color: #3f8f4f;
+  color: #2f6d3b;
+}
+
+.sync-badge--pending {
+  border-color: #b98a17;
+  color: #8a5a00;
+}
+
+.sync-badge--failed {
+  border-color: var(--danger, #a72222);
+  color: var(--danger, #a72222);
+  font-weight: 600;
+}
+
+.account__status {
+  margin: 8px 0;
+  color: var(--text-secondary);
+}
+
+.account__status--pending {
+  color: #8a5a00;
+  font-weight: 600;
+}
+
+/* Три провайдера входа равноправны: одинаковый вид, одна полоса, перенос по ширине. */
+.account__providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+
+.account__providers .btn {
+  min-height: var(--target);
+  flex: 1 1 auto;
+}
+
+.rejected-operations {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.rejected-operations h3 {
+  margin: 0 0 6px;
+}
+
+.rejected-operations__list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rejected-operation {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--danger, #a72222);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.rejected-operation__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rejected-operation__body strong {
+  overflow-wrap: anywhere;
+}
+
+.rejected-operation__body span {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.rejected-operation__reason {
+  color: var(--danger, #a72222);
+  overflow-wrap: anywhere;
+}
+
+.rejected-operation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rejected-operation__actions .btn {
+  min-height: var(--target);
+}
+
+/* Подтверждение необратимой публикации: отдельный блок, а не строка мелким шрифтом. */
+.share-publish-confirm {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--danger, #a72222);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.share-publish-confirm p {
+  margin: 0 0 10px;
+}
+
+.share-publish-confirm__title {
+  font-weight: 600;
+  color: var(--danger, #a72222);
+}
+
+.share-publish-confirm .btn {
+  min-height: var(--target);
+}
+
+.published-shares {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.published-shares h3 {
+  margin: 0 0 6px;
+}
+
+.published-shares__error {
+  padding: 10px 12px;
+  border: 1px solid var(--danger, #a72222);
+  border-radius: var(--radius-sm);
+  color: var(--danger, #a72222);
+}
+
+.published-shares__error p {
+  margin: 0 0 8px;
+}
+
+.published-shares__list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.published-share {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.published-share__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.published-share__body strong {
+  overflow-wrap: anywhere;
+}
+
+.published-share__body span {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.published-share__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.published-share__actions .btn,
+.published-shares__error .btn {
+  min-height: var(--target);
+}
+
+@media (max-width: 720px) {
+  .published-share,
+  .rejected-operation {
+    grid-template-columns: 1fr;
+  }
+
+  .published-share__actions,
+  .rejected-operation__actions {
+    justify-content: flex-start;
+    justify-items: start;
+  }
 }
 
 /* Отмена и возврат: с подписями — на проекторе один значок не читается. */
@@ -737,13 +987,15 @@ kbd {
   min-height: var(--target);
 }
 
-.save-status--unavailable,
 .storage-warning {
   color: var(--danger, #a72222);
   font-weight: 700;
 }
 
 .storage-warning {
+  position: relative;
+  /* Системное предупреждение должно оставаться читаемым поверх открытых окон. */
+  z-index: 110;
   padding: 8px 20px;
   background: #fff3d6;
   border-bottom: 1px solid #e1bd62;
@@ -756,6 +1008,36 @@ kbd {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.library-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.library-tabs button {
+  min-height: var(--target);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.library-tabs button.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.device-library {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .scenes-modal__search {
@@ -1050,6 +1332,12 @@ kbd {
 .segmented__item.is-active {
   background: var(--accent);
   color: #fff;
+}
+
+.segmented__item:disabled {
+  cursor: not-allowed;
+  color: var(--text-disabled);
+  background: var(--panel-soft);
 }
 
 .callout {
@@ -2957,6 +3245,39 @@ kbd {
   line-height: 1.45;
 }
 
+.share-method {
+  display: grid;
+  gap: 10px;
+}
+
+.share-method .segmented {
+  display: flex;
+  width: 100%;
+}
+
+.share-method .segmented__item {
+  flex: 1 1 0;
+  min-height: var(--target);
+  padding: 8px 14px;
+  font-size: var(--fs-body);
+}
+
+.share-method__description,
+.share-method__unavailable {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+}
+
+.share-method__description {
+  color: var(--text-secondary);
+}
+
+.share-method__unavailable {
+  color: var(--text-disabled);
+  font-weight: 650;
+}
+
 .field-error {
   margin: 8px 0 0;
   color: var(--danger, #a72222);
@@ -3107,6 +3428,50 @@ kbd {
  * прокрутка и фокус живы, а сцена не размонтируется вместе с контекстом WebGL.
  */
 @media (max-width: 1400px) {
+  /*
+   * На ноутбуке верхняя панель отдаёт место действиям. Название площадки уходит
+   * первым: оно ничего не делает, а «Поделиться» и «Режим показа» нажимают.
+   * Перенос ряда здесь по-прежнему запрещён — он растит панель и опускает чертёж.
+   */
+  .topbar {
+    gap: 8px;
+  }
+
+  .topbar__brand {
+    display: none;
+  }
+
+  .topbar__history,
+  .topbar__save,
+  .topbar__library {
+    padding-left: 8px;
+  }
+
+  .topbar__scene {
+    flex: 0 1 200px;
+  }
+
+  .topbar .btn {
+    padding-inline: 6px;
+    font-size: var(--fs-secondary);
+  }
+
+  .save-status {
+    width: 150px;
+    min-width: 0;
+    flex: 0 1 150px;
+  }
+
+  .save-status__detail {
+    display: none;
+  }
+
+  .save-status__line {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -3247,11 +3612,18 @@ kbd {
 
   .topbar__actions {
     flex-wrap: wrap;
+    width: 100%;
   }
 
   /* Действия над окном переносятся и внутри группы: иначе их общая ширина
      становится минимальной шириной страницы и растягивает раскладку на телефоне. */
   .topbar__library {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .topbar__save {
+    flex: 1 1 100%;
     flex-wrap: wrap;
     row-gap: 6px;
   }

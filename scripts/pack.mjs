@@ -12,13 +12,19 @@
  */
 import { gzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSelfContained, kb, tagBlock } from './lib/html.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const sourcePath = resolve(root, 'dist/index.html');
-const targetPath = resolve(root, 'dist/app.html');
+const requestedOutDir = process.argv[2] ?? 'dist';
+const outDir = resolve(root, requestedOutDir);
+const relativeOutDir = relative(root, outDir);
+if (!relativeOutDir || relativeOutDir.startsWith('..') || isAbsolute(relativeOutDir)) {
+  throw new Error('Каталог сборки должен находиться внутри проекта');
+}
+const sourcePath = resolve(outDir, 'index.html');
+const targetPath = resolve(outDir, 'app.html');
 
 const source = readFileSync(sourcePath, 'utf8');
 const style = tagBlock(source, /<style[^>]*>/, '</style>');
@@ -68,4 +74,4 @@ assertSelfContained(page);
 writeFileSync(targetPath, page);
 
 const saved = Math.round((1 - page.length / source.length) * 100);
-console.log(`dist/app.html: ${kb(source.length)} → ${kb(page.length)} (−${saved} %), распаковка при запуске`);
+console.log(`${relativeOutDir}/app.html: ${kb(source.length)} → ${kb(page.length)} (−${saved} %), распаковка при запуске`);
