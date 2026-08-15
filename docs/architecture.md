@@ -551,4 +551,28 @@ DOM-подписи 3D-сцены после проекции разводятс�
 и все правила для доски остались бы непроверенными; `isMobile` совпадение даёт, но меняет
 layout viewport и искажает проверки раскладки. Поэтому медиа эмулируется через CDP
 (`useCoarsePointer`), и делает это автоматическая фикстура `e2e/fixtures.ts` — руками
-в каждом спеке однажды забудешь.
+в каждом спеке однажды забудешь. Та же фикстура собирает консоль и необработанные
+исключения страницы и прикладывает их к упавшему тесту: почему страница перестала
+отвечать, видно только изнутри неё.
+
+### What the browser suite waits for
+
+A browser test never waits a number of milliseconds. The scene answers a gesture in
+animation frames — drag frames are collected and dispatched once per frame, the drawing
+is painted from `requestAnimationFrame` — so tests wait for those frames (`nextFrames`),
+and everything else waits for the state it is about: a label that must appear, a draft
+that must reach IndexedDB (`waitForSavedTitle`). A fixed sleep is calibrated to one
+machine: on a slower one it is a race, on a faster one it is wasted time, and it never
+says what it stands for. CI fails the build when `waitForTimeout` reappears in `e2e/`.
+
+The same reasoning applies to the layout: text width is a property of the machine, not
+of the product, and the same labels measure wider in another system font. So the check
+of the 1280 layout repeats itself with extra letter spacing — the page must not scroll
+horizontally with text noticeably wider than the designer's font gives.
+
+In CI the suite runs in four shards, one worker each; the browser is Playwright's own
+Chromium, not the one that happens to ship with the runner image, so an update of that
+image cannot change what the checks mean. A test rescued by a retry fails the build
+(`failOnFlakyTests`); the per-test budget there is wider than locally, because the runner
+is several times slower and a budget is a measure of the machine, not a property of the
+product.

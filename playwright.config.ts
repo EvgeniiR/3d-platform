@@ -1,7 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
 
+/*
+ * Which browser runs the suite.
+ *
+ * In CI the answer is Playwright's own Chromium — `undefined` executablePath — because
+ * a browser that arrives with the runner image changes underneath the checks without
+ * anyone deciding to change it, and the download the workflow already caches would then
+ * never be used. On a developer machine that download is usually absent, and the system
+ * Chrome standing next to the sandbox is what makes the suite runnable at all;
+ * PLAYWRIGHT_CHROMIUM overrides both.
+ */
 const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM || (process.env.CI ? undefined : systemChromium);
 
 /**
  * Браузерные проверки того, что нельзя проверить модулем: попадание луча по грани,
@@ -19,13 +30,28 @@ export default defineConfig({
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // A test rescued by a retry is a test nobody looked at. The suite is green or it is
+  // not; a second attempt is there to name what was flaky, not to hide it.
+  failOnFlakyTests: !!process.env.CI,
+  /*
+   * Бюджет теста — не свойство продукта, а мера машины.
+   *
+   * Тридцать секунд отмерены на рабочем ноутбуке; на runner'е тот же сценарий идёт
+   * вчетверо дольше — программный WebGL, общий процессор, — и половина сценариев
+   * упиралась в бюджет, сообщая об этом случайной строкой, на которой их прервали.
+   * Здесь важно не то, за сколько прошёл сценарий, а прошёл ли он; за временем
+   * прогона следят шарды и отсутствие фиксированных пауз в e2e/.
+   */
+  timeout: process.env.CI ? 90_000 : 30_000,
   workers: 1,
   use: {
     // Явный IPv4 loopback работает и в изолированном окружении; `localhost`
     // мог разрешиться в ::1 и заставлял каждый прогон запрашивать эскалацию.
     baseURL: 'http://127.0.0.1:4173',
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    // Трасса пишется на повторной попытке: у падения в CI повтор есть всегда, а на
+    // первой попытке она удваивала выгружаемый архив — и он переставал скачиваться.
+    trace: 'on-first-retry',
   },
   projects: [
     {
@@ -36,8 +62,7 @@ export default defineConfig({
         // чертёж рядом. Поведение на узких экранах проверяет e2e/layout.spec.ts,
         // который сам задаёт нужный размер окна.
         viewport: { width: 1680, height: 1000 },
-        // В песочнице Chromium уже лежит рядом; в CI подхватится штатный.
-        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
+        launchOptions: { executablePath },
       },
     },
     {
@@ -62,7 +87,7 @@ export default defineConfig({
         // сместившуюся геометрию сцены. Узкие раскладки задаёт сам layout.spec.ts.
         viewport: { width: 1680, height: 1000 },
         hasTouch: true,
-        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
+        launchOptions: { executablePath },
       },
     },
   ],

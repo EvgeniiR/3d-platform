@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { SPOT, canvas, clickScene, pointDefs, waitForScene } from './helpers';
 
 /**
@@ -69,11 +69,13 @@ test('любой режим складывает фигуру обратно', a
 test('на середине раскрытия грани держатся друг за друга', async ({ page }) => {
   await openFold(page);
   await slider(page).fill('50');
-  await page.waitForTimeout(200);
 
   // Подписи вершин едут вместе с гранями и дублируются: у куба вершина попадает
-  // на развёртку трижды, поэтому подписей заметно больше восьми.
-  const names = await page.locator('.viewport-labels .scene-label__name').allTextContents();
-  expect(names.filter((name) => name === 'A').length).toBeGreaterThan(1);
+  // на развёртку трижды, поэтому подписей заметно больше восьми. Ждём саму подпись,
+  // а не время: раскрытие доезжает до подписей за кадр, а кадр бывает и медленным.
+  await expect
+    .poll(async () => (await page.locator('.viewport-labels .scene-label__name').allTextContents())
+      .filter((name) => name === 'A').length)
+    .toBeGreaterThan(1);
   await expect(canvas(page)).toBeVisible();
 });

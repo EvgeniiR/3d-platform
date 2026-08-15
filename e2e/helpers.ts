@@ -67,13 +67,38 @@ export function flatSwitch(page: Page, label: string, panel: '.net-panel' | '.pr
   return page.locator(panel).locator('label.switch').filter({ hasText: label });
 }
 
-/** Щелчок по сцене в долях от размеров канваса. */
-export async function clickScene(page: Page, [fx, fy]: readonly [number, number]): Promise<void> {
+/**
+ * Wait for the frames the answer to a scene gesture is drawn in.
+ *
+ * The scene answers a pointer event in animation frames, not in milliseconds: drag
+ * moves are collected and dispatched once per frame, and the drawing itself is painted
+ * from `requestAnimationFrame`. Waiting for the frames waits exactly as long as they
+ * take — a few milliseconds here, much longer on a loaded CI runner with software
+ * rendering — instead of a fixed sleep that is either wasted or too short.
+ */
+export async function nextFrames(page: Page, count = 2): Promise<void> {
+  await page.evaluate(
+    (frames) => new Promise<void>((resolve) => {
+      let left = frames;
+      const step = () => (left -= 1) > 0 ? requestAnimationFrame(step) : resolve();
+      requestAnimationFrame(step);
+    }),
+    count,
+  );
+}
+
+/** Размеры холста — по ним доли превращаются в экранные точки. */
+async function canvasBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
+  return box;
+}
+
+/** Щелчок по сцене в долях от размеров канваса. */
+export async function clickScene(page: Page, [fx, fy]: readonly [number, number]): Promise<void> {
+  const box = await canvasBox(page);
   await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
-  // Состояние обновляется синхронно, но кадр рисуется в requestAnimationFrame.
-  await page.waitForTimeout(120);
+  await nextFrames(page);
 }
 
 /**
@@ -81,13 +106,22 @@ export async function clickScene(page: Page, [fx, fy]: readonly [number, number]
  * Требует режима, в котором подсветка вообще работает: «Ставить точки» или
  * «Строить отрезки».
  */
-export async function previewAt(page: Page, [fx, fy]: readonly [number, number]): Promise<string | null> {
-  const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
-  await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
-  await page.waitForTimeout(80);
+export async function previewAt(
+  page: Page,
+  [fx, fy]: readonly [number, number],
+  box?: { x: number; y: number; width: number; height: number },
+): Promise<string | null> {
+  const at = box ?? (await canvasBox(page));
+  await page.mouse.move(at.x + at.width * fx, at.y + at.height * fy);
   const preview = page.locator('.viewport-labels .scene-label--preview');
-  return (await preview.count()) === 0 ? null : await preview.first().textContent();
+  // Пустой ответ — законный: над этим местом сцена не обещает ничего. Поэтому его
+  // нельзя ждать таймаутом, и вместо ожидания даётся второй кадр: если подпись
+  // должна была появиться, она появится в нём.
+  for (const frames of [2, 3]) {
+    await nextFrames(page, frames);
+    if ((await preview.count()) > 0) return await preview.first().textContent();
+  }
+  return null;
 }
 
 /** Сетка проб по холсту — по ней ищут место с нужным поведением. */
@@ -103,18 +137,20 @@ const PROBES: [number, number][] = [0.58, 0.5, 0.66, 0.42].flatMap((fy) =>
  * Поэтому места спрашиваем у самой сцены: ведём указателем по пробам и берём те,
  * над которыми она обещает точку на грани. Требует режима «Ставить точки».
  */
-export async function faceSpots(page: Page): Promise<[number, number][]> {
+export async function faceSpots(page: Page, limit = PROBES.length): Promise<[number, number][]> {
+  const box = await canvasBox(page);
   const found: [number, number][] = [];
   for (const probe of PROBES) {
     // «… по AB, … по AD» — обещание точки на грани, а не на ребре и не поверх вершины.
-    if (/ по /.test((await previewAt(page, probe)) ?? '')) found.push(probe);
+    if (/ по /.test((await previewAt(page, probe, box)) ?? '')) found.push(probe);
+    if (found.length >= limit) break;
   }
   return found;
 }
 
-/** Первое такое место. */
+/** Первое такое место: перебор останавливается на нём, остальные пробы не нужны. */
 export async function faceSpot(page: Page): Promise<[number, number]> {
-  const [first] = await faceSpots(page);
+  const [first] = await faceSpots(page, 1);
   if (!first) throw new Error('Свободного места на грани не нашлось');
   return first;
 }
@@ -140,14 +176,36 @@ export async function waitForScene(page: Page): Promise<void> {
   await expect(page.locator('.coords tbody tr')).toHaveCount(8);
 }
 
+/**
+ * Wait until the work in progress is written to the draft the platform reopens.
+ *
+ * Saving is debounced, so a test that navigates away right after typing can outrun the
+ * write. What it has to wait for is the draft on disk — the thing the next page load
+ * will read — and not a guessed number of milliseconds.
+ */
+export async function waitForSavedTitle(page: Page, title: string): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => new Promise<string>((resolve) => {
+      const opening = indexedDB.open('stereometry-documents-scoped');
+      opening.onerror = () => resolve('');
+      opening.onsuccess = () => {
+        const db = opening.result;
+        if (!db.objectStoreNames.contains('draft')) return resolve('');
+        const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
+        rows.onerror = () => resolve('');
+        rows.onsuccess = () => resolve(JSON.stringify(rows.result));
+      };
+    })), { message: `черновик с названием «${title}»` })
+    .toContain(title);
+}
+
 /** Перетаскивание по сцене: доли канваса, как и у щелчка. */
 export async function dragScene(
   page: Page,
   [fromX, fromY]: readonly [number, number],
   [toX, toY]: readonly [number, number],
 ): Promise<void> {
-  const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  const box = await canvasBox(page);
   await page.mouse.move(box.x + box.width * fromX, box.y + box.height * fromY);
   await page.mouse.down();
   // Несколько шагов: первый уходит на порог, отличающий перетаскивание от щелчка.
@@ -158,7 +216,8 @@ export async function dragScene(
     );
   }
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  // Последний кадр переноса накоплен и ещё не разослан: ждём его и отрисовку.
+  await nextFrames(page, 3);
 }
 
 /**
@@ -204,7 +263,7 @@ export async function touchDrag(
     await send('touchMove', from.x + (dx * step) / steps, from.y + (dy * step) / steps);
   }
   await send('touchEnd', from.x + dx, from.y + dy);
-  await page.waitForTimeout(200);
+  await nextFrames(page, 3);
 }
 
 async function svgPointerPath(
@@ -231,7 +290,7 @@ async function svgPointerPath(
     for (const point of input.points.slice(1)) emit('pointermove', point, 1);
     emit(input.end, input.points[input.points.length - 1], 0);
   }, { points, end });
-  await target.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+  await nextFrames(target.page(), 3);
 }
 
 /** SVG pointer handlers without the flaky CDP touch hit-test path. */

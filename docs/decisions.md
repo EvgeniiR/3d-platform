@@ -571,6 +571,31 @@ coordinate, fewer than four vertices, or vertices that all share one plane or on
 Faces written in documents of the older format are still read, compared with the hull
 once on import and reported as a warning when they disagree. They are not written back.
 
+## D-031. A check may not depend on the machine it runs on
+
+**Status:** accepted.
+
+Everything a browser test measures is the product; everything the machine contributes is
+noise, and the suite says so in its own mechanics rather than in a comment.
+
+A test waits for the state it is about — an animation frame the scene answers in, a label
+that appears, a draft that reaches IndexedDB — never for a number of milliseconds. A sleep
+is measured on the machine that wrote it, so it is dead time on a faster one and a race on
+a slower one; CI fails the build when `waitForTimeout` reappears in `e2e/`. Layout is
+checked with extra letter spacing as well, because the width of a word is a property of
+the installed font and not of the page. The browser is the one Playwright downloads, not
+the one that arrives with the runner image, so an image update cannot change what the
+checks mean.
+
+What is allowed to differ is the budget, and only the budget: a runner several times
+slower gets more seconds per test. The eight failures this rule was written after were
+mostly that — scenarios that had passed everywhere reported as broken at the line where
+the clock caught them — and the two real defects behind them, a page overflowing sideways
+in a wider font and a save racing a reload, stayed invisible in that noise. Wall time is
+answered by sharding the suite, not by shortening what it waits for; a test rescued by a
+retry counts as a failure (`failOnFlakyTests`), because that is how a red suite became a
+habit.
+
 ## Отложено до нового продуктового запроса
 
 - невыпуклые и незамкнутые поверхности;

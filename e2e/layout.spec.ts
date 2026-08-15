@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, sceneSwitch, waitForScene } from './helpers';
+import { canvas, nextFrames, sceneSwitch, waitForScene } from './helpers';
 
 /**
  * Раскладка. Проверяется то, чего не видит модуль: что рабочий чертёж не сжимается
@@ -12,13 +12,19 @@ async function open(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto('/');
   await waitForScene(page);
-  await page.waitForTimeout(200);
+  await nextFrames(page);
 }
 
 /** Ширина плоского чертежа рядом с фигурой. */
 async function flatWidth(page: Page): Promise<number> {
   const box = await page.getByTestId('net').boundingBox();
   return box?.width ?? 0;
+}
+
+/** Насколько страница шире окна: 0 — горизонтальной прокрутки нет. */
+async function horizontalOverflow(page: Page): Promise<number> {
+  return await page.evaluate(() =>
+    document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 
 test('на 1280 сцена видна первой, а оба чертежа получают рабочую ширину', async ({ page }) => {
@@ -32,11 +38,20 @@ test('на 1280 сцена видна первой, а оба чертежа п�
   expect(scene?.width ?? 0).toBeGreaterThanOrEqual(380);
   expect(await flatWidth(page)).toBeGreaterThanOrEqual(380);
 
-  const overflow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+  expect(await horizontalOverflow(page)).toBe(0);
+
+  /*
+   * То же самое с текстом заметно шире расчётного.
+   *
+   * Ширину подписей задаёт системный шрифт, а он у каждой машины свой: те же слова
+   * на runner'е меряются шире, чем на рабочем ноутбуке, и страница, помещавшаяся
+   * впритык, получала горизонтальную прокрутку — на чужой машине, где её никто не
+   * видел. Разрядка добавляет ту же ширину, но одинаково везде, поэтому запас
+   * проверяется здесь, а не выясняется в чужом CI.
+   */
+  await page.addStyleTag({ content: 'body, button, input, select, textarea { letter-spacing: 1px; }' });
+  await nextFrames(page);
+  expect(await horizontalOverflow(page), 'страница с широким шрифтом').toBe(0);
 });
 
 test('порог 1400 не меняет процесс скачком', async ({ page }) => {
@@ -157,7 +172,7 @@ test('смена режима не сдвигает чертёж', async ({ page
 
   for (const mode of ['Ставить точки', 'Двигать точки', 'Выбор объектов']) {
     await page.getByRole('button', { name: mode }).click();
-    await page.waitForTimeout(120);
+    await nextFrames(page);
     const after = await canvas(page).boundingBox();
     expect(after?.y, mode).toBeCloseTo(before?.y ?? 0, 0);
   }
@@ -195,7 +210,6 @@ test('совсем узкому центру достаётся один чер�
   // Телефон: центру не хватает ширины даже на стопку из двух чертежей.
   await open(page, 360, 1000);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await page.waitForTimeout(200);
 
   // Ширины не хватает даже на стопку: остаётся тот чертёж, который выбран лентой.
   await expect(page.getByTestId('net')).toBeVisible();
@@ -204,7 +218,6 @@ test('совсем узкому центру достаётся один чер�
 
   // Сама настройка при этом не тронута — на широком экране фигура возвращается.
   await page.setViewportSize({ width: 1680, height: 1000 });
-  await page.waitForTimeout(300);
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByTestId('net')).toBeVisible();
 });

@@ -154,9 +154,16 @@ kbd {
 
 /* ───────────────────────────── каркас ───────────────────────────── */
 
+/* The single column is pinned to the window: `minmax(0, 1fr)` instead of the implicit
+   `auto`. An auto column takes the widest intrinsic minimum of its rows, so the top bar,
+   which is one non-wrapping row of controls, could make the whole page wider than the
+   window and give it a horizontal scrollbar. Text width is not ours to predict — the
+   same labels measure differently in every system font — so the frame holds the window
+   width and rows shrink inside it, as their own rules already allow. */
 .app {
   height: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 

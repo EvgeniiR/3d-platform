@@ -7,6 +7,7 @@ import {
   clickScene,
   dragScene,
   findPointSpot,
+  nextFrames,
   openExtraPoints,
   pointDefs,
   vertexInputs,
@@ -150,7 +151,7 @@ test('снос за край канваса не даёт разрывного �
     if (step % 10 === 0) samples.push(await coordNumbers(page));
   }
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await nextFrames(page, 3);
 
   // Куб занимает четыре единицы. Даже уехав за канвас, точка остаётся в разумных пределах.
   const final = finite(await coordNumbers(page));
@@ -213,12 +214,13 @@ test('Escape посреди жеста возвращает точку на ме
   for (let step = 1; step <= 6; step += 1) {
     await page.mouse.move(box.x + box.width * spot[0] + step * 10, box.y + box.height * spot[1] + step * 6);
   }
-  await page.waitForTimeout(120);
+  // Перенос отдаёт накопленный кадр раз в анимационный кадр — его и ждём.
+  await nextFrames(page, 3);
   expect(await coordValues(page)).not.toEqual(before);
 
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await nextFrames(page, 3);
 
   expect(await coordValues(page)).toEqual(before);
   await expect(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();

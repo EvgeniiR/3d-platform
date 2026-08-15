@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { clickScene, SPOT, waitForScene } from './helpers';
 
 test.beforeEach(async ({ page }) => {
