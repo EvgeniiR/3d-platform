@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { clickScene, SPOT, waitForSavedDraft, waitForScene } from './helpers';
+import { clickScene, SPOT, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -52,7 +52,7 @@ test('учитель вставляет точку в цельный текст,
   // состояния для этого не годится: она говорит о версии, которая уже записана, и
   // правку, до записи не дошедшую, застаёт словами «Только на устройстве».
   await waitForSavedDraft(page, '"name":"P"');
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await waitForStoredWork(page);
 
   await page.reload();
   await waitForScene(page);
@@ -169,7 +169,7 @@ test('многострочный текст, plain-text paste и кирилли�
   const expected = 'Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка\nПятая строка — ёж';
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
   await waitForSavedDraft(page, 'Пятая строка — ёж');
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);

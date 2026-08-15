@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { displaySwitch, waitForSavedDraft, waitForScene } from './helpers';
+import { displaySwitch, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -324,11 +324,14 @@ test('состояние сохранения различает чернови�
   await expect(status).toHaveText('Только на устройстве');
 
   await saveCurrent(page, 'Именованная');
-  await expect(status).toHaveText('Только на устройстве');
+  await waitForStoredWork(page);
+  await expect(page.locator('.save-status__detail')).toContainText('добавлена в мои задачи');
 
   await page.getByLabel('Название задачи').fill('Именованная — правка');
-  await expect(status).toHaveText('Только на устройстве');
+  await waitForStoredWork(page);
 
+  // Правка поверх сохранённой задачи — снова черновик, и версия на экране не та,
+  // которую добавили в мои задачи.
   await expect(page.locator('.save-status__detail')).toContainText('черновик');
 });
 

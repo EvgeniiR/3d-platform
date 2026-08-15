@@ -432,8 +432,16 @@ describe('сохранение и восстановление', () => {
     const edited = reducer(state, { type: 'set-scene-title', title: 'Урок о кубе — правка' });
     expect(edited.revision).not.toBe(state.revision);
 
-    const after = reducer(edited, { type: 'apply-saved', document: saving, base: state.revision });
+    // Сохранение прибавляет к своей ревизии единицу ровно так же, как правка, — номер
+    // на экране обязан оказаться больше обоих, иначе он сойдётся с сохранённым.
+    const savedRevision = state.revision + 1;
+    const after = reducer(edited, {
+      type: 'apply-saved',
+      document: { ...saving, revision: savedRevision },
+      base: state.revision,
+    });
     expect(after.scene.title).toBe('Урок о кубе — правка');
+    expect(after.revision).toBeGreaterThan(savedRevision);
     // История правок тоже остаётся: отменять набранное всё ещё есть чем.
     expect(after.history.past.length).toBe(edited.history.past.length);
   });

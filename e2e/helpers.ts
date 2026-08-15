@@ -186,19 +186,41 @@ export async function waitForScene(page: Page): Promise<void> {
  * of what was just typed.
  */
 export async function waitForSavedDraft(page: Page, fragment: string): Promise<void> {
+  await expect.poll(() => readDraft(page), { message: `черновик с «${fragment}»` }).toContain(fragment);
+}
+
+/** Черновик на диске одной строкой — по ней узнают и содержимое, и записанную ревизию. */
+async function readDraft(page: Page): Promise<string> {
+  return await page.evaluate(() => new Promise<string>((resolve) => {
+    const opening = indexedDB.open('stereometry-documents-scoped');
+    opening.onerror = () => resolve('');
+    opening.onsuccess = () => {
+      const db = opening.result;
+      if (!db.objectStoreNames.contains('draft')) return resolve('');
+      const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
+      rows.onerror = () => resolve('');
+      rows.onsuccess = () => { const value = JSON.stringify(rows.result); db.close(); resolve(value); };
+    };
+  }));
+}
+
+/**
+ * Wait until the platform reports the work as stored, and say what diverged if it does not.
+ *
+ * «Сохраняем на устройстве…» means one of two different things: a write in flight, or a
+ * screen whose revision the stored draft does not have. The words are the same, so a
+ * failure on someone else's machine cannot be told apart from the text alone — the poll
+ * therefore carries the revision on screen and the revision on disk with it.
+ */
+export async function waitForStoredWork(page: Page): Promise<void> {
   await expect
-    .poll(() => page.evaluate(() => new Promise<string>((resolve) => {
-      const opening = indexedDB.open('stereometry-documents-scoped');
-      opening.onerror = () => resolve('');
-      opening.onsuccess = () => {
-        const db = opening.result;
-        if (!db.objectStoreNames.contains('draft')) return resolve('');
-        const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
-        rows.onerror = () => resolve('');
-        rows.onsuccess = () => resolve(JSON.stringify(rows.result));
-      };
-    })), { message: `черновик с «${fragment}»` })
-    .toContain(fragment);
+    .poll(async () => {
+      const status = ((await page.locator('.save-status').textContent()) ?? '').replace(/\s+/g, ' ');
+      const onScreen = await page.locator('.save-status').getAttribute('data-revision');
+      const stored = /"revision":(\d+)/.exec(await readDraft(page))?.[1] ?? '—';
+      return `на экране ${onScreen}, в черновике ${stored}: ${status}`;
+    }, { message: 'работа записана' })
+    .toContain('Только на устройстве');
 }
 
 /** Перетаскивание по сцене: доли канваса, как и у щелчка. */

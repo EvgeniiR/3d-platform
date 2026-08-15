@@ -1034,7 +1034,15 @@ function baseReducer(state: AppState, action: Action): AppState {
      * называет её черновиком, пока её не сохранят снова.
      */
     case 'apply-saved':
-      return state.revision === action.base ? applyDocumentState(state, action.document) : state;
+      if (state.revision === action.base) return applyDocumentState(state, action.document);
+      /*
+       * Экранная версия разошлась с сохранённой, и номер ей нужен свой: сохранение
+       * прибавляет единицу к той ревизии, с которой начиналось, — ровно столько же
+       * прибавляет набранная в это время правка. Совпавший номер строка состояния
+       * прочитала бы как «эта версия и есть сохранённая» и назвала бы набранное
+       * сохранённым. Номер больше обоих не совпадёт ни с чем.
+       */
+      return { ...state, revision: Math.max(state.revision, action.document.revision) + 1 };
 
     case 'set-statement-mode':
       if (action.mode === state.statement.mode) return state;
@@ -1217,10 +1225,10 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 
   const next = baseReducer(state, action);
-  // Прошлое теряет смысл только там, где задача действительно сменилась. Отклонённое
-  // `apply-saved` не меняет ничего — и историю отмены не трогает.
   if (RESET_HISTORY.has(action.type)) {
-    return next === state ? state : { ...next, history: EMPTY_HISTORY, lastEdit: null };
+    // Прошлое теряет смысл там, где задачу заменили. Отклонённое `apply-saved` ничего
+    // не заменило — набранное на экране осталось, и отменять его по-прежнему есть чем.
+    return next.scene === state.scene ? next : { ...next, history: EMPTY_HISTORY, lastEdit: null };
   }
 
   // Подготовка показа сохраняется вместе с задачей, поэтому меняет ревизию — иначе
