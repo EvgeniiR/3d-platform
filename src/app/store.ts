@@ -191,6 +191,11 @@ export type Action =
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-document'; document: DocumentState }
+  /**
+   * Результат сохранения, вернувшийся к той же задаче: `base` — ревизия, с которой
+   * сохранение начиналось.
+   */
+  | { type: 'apply-saved'; document: DocumentState; base: number }
   | { type: 'set-statement-mode'; mode: StatementState['mode'] }
   | { type: 'set-plain-statement'; text: string }
   | { type: 'set-scene-statement'; nodes: StatementNode[] }
@@ -1020,6 +1025,17 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'apply-document':
       return applyDocumentState(state, action.document);
 
+    /*
+     * Сохранение записало ту версию, которую взяло. Если учитель за это время что-то
+     * набрал, набранное остаётся на экране: сохранение идёт через диск и сеть, за это
+     * время успевают дописать название, и молча заменять экран сохранённой версией
+     * значит терять работу — вместе с историей отмены, которую замена обнуляет.
+     * Экранная версия при этом впереди сохранённой, и строка состояния честно
+     * называет её черновиком, пока её не сохранят снова.
+     */
+    case 'apply-saved':
+      return state.revision === action.base ? applyDocumentState(state, action.document) : state;
+
     case 'set-statement-mode':
       if (action.mode === state.statement.mode) return state;
       if (action.mode === 'plain') {
@@ -1117,7 +1133,9 @@ function remember(history: History, entry: Snapshot): History {
 }
 
 /** Действия, после которых прошлое теряет смысл: это не правка, а другая задача. */
-const RESET_HISTORY = new Set<Action['type']>(['apply-document', 'load-library-task', 'load-scene', 'reset-figure']);
+const RESET_HISTORY = new Set<Action['type']>([
+  'apply-document', 'apply-saved', 'load-library-task', 'load-scene', 'reset-figure',
+]);
 
 /** Ключ правки: подряд идущие изменения одного поля складываются в один шаг отмены. */
 function editKey(action: Action): string | null {
@@ -1199,7 +1217,11 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 
   const next = baseReducer(state, action);
-  if (RESET_HISTORY.has(action.type)) return { ...next, history: EMPTY_HISTORY, lastEdit: null };
+  // Прошлое теряет смысл только там, где задача действительно сменилась. Отклонённое
+  // `apply-saved` не меняет ничего — и историю отмены не трогает.
+  if (RESET_HISTORY.has(action.type)) {
+    return next === state ? state : { ...next, history: EMPTY_HISTORY, lastEdit: null };
+  }
 
   // Подготовка показа сохраняется вместе с задачей, поэтому меняет ревизию — иначе
   // автосохранение её не заметит. Но переключить «сетку» — не то же самое, что решить

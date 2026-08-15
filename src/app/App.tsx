@@ -268,6 +268,11 @@ const DISPLAY_PRESETS: {
 type SaveRequest = {
   document: DocumentState;
   sourceDocumentId: string;
+  /**
+   * Ревизия на экране в тот момент, когда сохранение взяло свою версию. У копии своя
+   * нумерация с единицы, поэтому спросить об этом сам сохраняемый документ нельзя.
+   */
+  sourceRevision: number;
   copy: boolean;
   initialTitle: string;
   returnToScenes: boolean;
@@ -324,6 +329,14 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');
   const [quotaWarning, setQuotaWarning] = useState(false);
+  /**
+   * Счётчик поводов переписать черновик, у которых нет своей ревизии.
+   *
+   * Черновик пишет одно место — автосохранение ниже, — и пишет оно то, что на экране
+   * сейчас. Сохранение задачи под именем не пишет черновик само: иначе оно записывало бы
+   * версию, взятую до своих ожиданий, поверх того, что учитель набрал за это время.
+   */
+  const [draftToken, setDraftToken] = useState(0);
   const [namedRevision, setNamedRevision] = useState<number | null>(null);
   const [durability, setDurability] = useState<DocumentDurability | null>(null);
   const [queuedRevision, setQueuedRevision] = useState(false);
@@ -577,7 +590,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       }).catch(() => setSaveStatus('unavailable'));
     }, 300);
     return () => clearTimeout(timer);
-  }, [cloud.refresh, cloud.sync, hydrated, incomingShareState.kind, repository, state.revision]);
+  }, [cloud.refresh, cloud.sync, draftToken, hydrated, incomingShareState.kind, repository, state.revision]);
 
   useEffect(() => {
     if (saveStatus !== 'unavailable') return undefined;
@@ -1288,6 +1301,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         request: {
           document: savingDocument,
           sourceDocumentId: document.documentId,
+          sourceRevision: document.revision,
           copy,
           initialTitle,
           returnToScenes,
@@ -1334,10 +1348,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       cloud.refresh();
       setPersistenceModal(null);
       if (request.sourceDocumentId === state.documentId) {
-        dispatch({ type: 'apply-document', document: saved.payload });
+        // Экран сохранение не забирает: `apply-saved` заменит его сохранённой версией,
+        // только если с начала записи там ничего не набрали. Черновик дописывает
+        // автосохранение — тем, что на экране в итоге осталось, и статус зеленеет
+        // после этой записи, а не до неё.
+        dispatch({ type: 'apply-saved', document: saved.payload, base: request.sourceRevision });
         setNamedRevision(saved.revision);
-        setSaveStatus('saved');
-        await repository.saveDraft(saved.payload);
+        setDraftToken((token) => token + 1);
       } else {
         requestDocument(saved.payload, true);
       }
@@ -1367,6 +1384,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const request: SaveRequest = {
       document: { ...document, provenance: { ...document.provenance, source: 'user' } },
       sourceDocumentId: document.documentId,
+      sourceRevision: document.revision,
       copy: false,
       initialTitle: cleanSceneTitle(document.scene.title),
       returnToScenes: false,
