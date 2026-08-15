@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { displaySwitch, waitForSavedTitle, waitForScene } from './helpers';
+import { displaySwitch, waitForSavedDraft, waitForScene } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -35,7 +35,7 @@ test('именованная сцена создаётся, обновляетс
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // Запись асинхронна: перезагружаться можно, только когда правка уже в черновике,
   // который эта перезагрузка и прочитает.
-  await waitForSavedTitle(page, 'Урок о кубе — обновлён');
+  await waitForSavedDraft(page, 'Урок о кубе — обновлён');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Урок о кубе — обновлён');
@@ -56,7 +56,7 @@ test('Ctrl/Cmd+S повторяет главное сохранение без �
   await page.keyboard.press('Control+S');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.save-status__detail')).toContainText('добавлена в мои задачи');
-  await waitForSavedTitle(page, 'Горячая клавиша — правка');
+  await waitForSavedDraft(page, 'Горячая клавиша — правка');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Горячая клавиша — правка');
@@ -140,6 +140,10 @@ test('авточерновик восстанавливается, не пере
   await page.getByLabel('Название задачи').fill('Сохранённая версия');
   await saveCurrent(page);
   await page.getByLabel('Название задачи').fill('Изменения в черновике');
+  // Строка состояния говорит о сохранности той версии, которую уже записали, и правку,
+  // ещё не дошедшую до записи, она застаёт словами «Только на устройстве» — то есть
+  // перезагружаться по ней рано. Ждём сам черновик, который эта перезагрузка прочитает.
+  await waitForSavedDraft(page, 'Изменения в черновике');
   await expect(page.locator('.save-status')).toContainText('Только на устройстве');
   await page.reload();
   await waitForScene(page);
@@ -353,7 +357,7 @@ test('чистая стартовая задача автоматически п
 test('meaningful работа остаётся до решения, подтверждение показывает оба названия и сохраняет recovery', async ({ page }) => {
   const url = await embeddedLink(page, 'Задача из ссылки');
   await page.getByLabel('Название задачи').fill('Текущая подготовка');
-  await waitForSavedTitle(page, 'Текущая подготовка');
+  await waitForSavedDraft(page, 'Текущая подготовка');
 
   await page.goto(url);
   const dialog = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });
@@ -372,7 +376,7 @@ test('meaningful работа остаётся до решения, подтве
 test('осознанное «Оставить текущую» сохраняет работу и потребляет hash', async ({ page }) => {
   const url = await embeddedLink(page, 'Ненужная ссылка');
   await page.getByLabel('Название задачи').fill('Оставленная работа');
-  await waitForSavedTitle(page, 'Оставленная работа');
+  await waitForSavedDraft(page, 'Оставленная работа');
 
   await page.goto(url);
   const dialog = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });

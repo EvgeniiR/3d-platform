@@ -180,10 +180,12 @@ export async function waitForScene(page: Page): Promise<void> {
  * Wait until the work in progress is written to the draft the platform reopens.
  *
  * Saving is debounced, so a test that navigates away right after typing can outrun the
- * write. What it has to wait for is the draft on disk — the thing the next page load
- * will read — and not a guessed number of milliseconds.
+ * write. The status line is no help here: it describes the version already stored, so
+ * between an edit and the write it still reads "saved". What a test has to wait for is
+ * the draft on disk — the thing the next page load will read — recognised by a fragment
+ * of what was just typed.
  */
-export async function waitForSavedTitle(page: Page, title: string): Promise<void> {
+export async function waitForSavedDraft(page: Page, fragment: string): Promise<void> {
   await expect
     .poll(() => page.evaluate(() => new Promise<string>((resolve) => {
       const opening = indexedDB.open('stereometry-documents-scoped');
@@ -195,8 +197,8 @@ export async function waitForSavedTitle(page: Page, title: string): Promise<void
         rows.onerror = () => resolve('');
         rows.onsuccess = () => resolve(JSON.stringify(rows.result));
       };
-    })), { message: `черновик с названием «${title}»` })
-    .toContain(title);
+    })), { message: `черновик с «${fragment}»` })
+    .toContain(fragment);
 }
 
 /** Перетаскивание по сцене: доли канваса, как и у щелчка. */
