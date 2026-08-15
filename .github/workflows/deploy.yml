@@ -29,6 +29,11 @@ jobs:
 
   deploy:
     needs: checks
+    # No deploy until this variable exists. The DEPLOY_* secrets are not created yet, and
+    # without the guard every push to main would end red — and a branch that is red "as it
+    # should be" stops meaning anything within a week. Turn deployment on by setting the
+    # repository variable DEPLOY_ENABLED=true.
+    if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
