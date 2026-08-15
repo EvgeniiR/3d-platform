@@ -96,6 +96,10 @@ test('совпадающее имя предупреждает и перезап
   const copyDialog = page.getByRole('dialog', { name: 'Сохранить копию' });
   await copyDialog.getByLabel('Название сцены').fill('Вторая сцена');
   await copyDialog.getByRole('button', { name: 'Сохранить копию' }).click();
+  // Копия открывается под своим названием, и оно приезжает в поле само. Написать
+  // следующее название раньше этого момента — значит написать его на то, что вот-вот
+  // будет перезаписано: поле снова покажет «Вторая сцена», а конфликта имён не выйдет.
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Вторая сцена');
 
   await page.getByLabel('Название задачи').fill('  первая СЦЕНА  ');
   await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click();
