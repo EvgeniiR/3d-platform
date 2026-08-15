@@ -1,19 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { radFromInt, radToNumber } from '../math/rad';
-import { computeFigure, isPlanarFace } from './figure';
+import { radToNumber } from '../math/rad';
+import { computeFigure, topologyEdgeKeys } from './figure';
 import { addPoint, allocateId, describeDefinition, idFromName, resolveScene, sceneFromTemplate, segmentId, withSegment, withoutPoint } from './scene';
 import type { Scene } from './types';
 
-/** Куб с ребром 2: вершины A…H, грани заданы шаблоном. */
+/** Куб с ребром 2: вершины A…H, грани выводятся из координат. */
 function cube(): Scene {
   const built = sceneFromTemplate('cube', { a: '2' });
   if (!built.ok) throw new Error(built.error);
   return built.scene;
 }
 
+function facesOf(scene: Scene) {
+  return computeFigure(scene, resolveScene(scene)).faces;
+}
+
+function edgesOf(scene: Scene): Set<string> {
+  return topologyEdgeKeys(facesOf(scene));
+}
+
+/** Вершины первой грани фигуры по обходу. */
 function faceIds(scene: Scene): string[] {
-  if (!scene.faces || scene.faces.length === 0) throw new Error('у куба должны быть грани');
-  return scene.faces[0];
+  const faces = facesOf(scene);
+  if (faces.length === 0) throw new Error('у куба должны быть грани');
+  return faces[0].ids;
 }
 
 describe('точка на грани', () => {
@@ -94,7 +104,7 @@ describe('точка на грани', () => {
   it('описывается по-русски', () => {
     const base = cube();
     const face = faceIds(base);
-    const text = describeDefinition(base, { kind: 'on-face', refs: face, u: '1/4', v: '1/2' });
+    const text = describeDefinition(base, edgesOf(base), { kind: 'on-face', refs: face, u: '1/4', v: '1/2' });
     // Доли названы рёбрами базиса, а не буквами: от первой вершины ко второй и к последней.
     const [first, second] = face;
     const last = face[face.length - 1];
@@ -107,19 +117,22 @@ describe('точка на грани', () => {
   it('точка на ребре описывается отношением и говорит, от какого конца', () => {
     const base = cube();
     const [a, b] = base.points;
-    const text = describeDefinition(base, { kind: 'ratio', a: a.id, b: b.id, m: '1', n: '3' });
+    const text = describeDefinition(base, edgesOf(base), { kind: 'ratio', a: a.id, b: b.id, m: '1', n: '3' });
     expect(text).toBe(`на ребре ${a.name}${b.name}, 1 : 3 от ${a.name}`);
   });
 });
 
 describe('грани после правки фигуры', () => {
-  it('удаление вершины отдаёт грани оболочке, а не оставляет огрызок', () => {
+  it('удаление вершины оставляет фигуру целой, а не огрызок куба', () => {
     const base = cube();
-    expect(base.faces).toHaveLength(6);
+    expect(facesOf(base)).toHaveLength(6);
 
     const trimmed = withoutPoint(base, base.points[0].id);
-    // Оставить уцелевшие грани нельзя: три грани прежнего куба — это уже другая фигура.
-    expect(trimmed.faces).toBeNull();
+    const geometry = computeFigure(trimmed, resolveScene(trimmed));
+    // Семь вершин куба без угла — это призма со срезанным углом: пять граней от куба
+    // и треугольник на месте среза.
+    expect(geometry.analysis.status).toBe('valid');
+    expect(geometry.faces).toHaveLength(7);
   });
 
   it('удаление вспомогательной точки грани не трогает', () => {
@@ -129,112 +142,8 @@ describe('грани после правки фигуры', () => {
       role: 'aux',
       def: { kind: 'midpoint', a: base.points[0].id, b: base.points[1].id },
     });
-    expect(withoutPoint(scene, id).faces).toEqual(base.faces);
-  });
-});
-
-describe('плоскость грани', () => {
-  /** Куб, у которого вершину увели вверх — грань перестала быть плоской. */
-  function bentCube(): { scene: Scene; face: string[] } {
-    const base = cube();
-    const face = faceIds(base);
-    const moved = base.points.map((p) =>
-      p.id === face[1] ? { ...p, def: { kind: 'coords' as const, x: '2', y: '0', z: '1' } } : p,
-    );
-    return { scene: { ...base, points: moved }, face };
-  }
-
-  it('у целого куба все грани плоские', () => {
-    const scene = cube();
-    const resolved = resolveScene(scene);
-    const geometry = computeFigure(scene, resolved);
-    expect(geometry.faces.every((f) => isPlanarFace(f.positions))).toBe(true);
-    expect(geometry.analysis.status).toBe('valid');
-  });
-
-  it('вершина, уведённая из плоскости, ломает ровно свои грани', () => {
-    const { scene } = bentCube();
-    const geometry = computeFigure(scene, resolveScene(scene));
-    expect(geometry.faces).toHaveLength(0);
-    expect(geometry.analysis.status).toBe('invalid');
-    expect(geometry.analysis.issues.some((issue) => issue.code === 'non-planar-face')).toBe(true);
-  });
-
-  it('проверка точная: смещение на √2 − 1,41… ловится, а не тонет в epsilon', () => {
-    const base = cube();
-    const face = faceIds(base);
-    const moved = base.points.map((p) =>
-      // Разница с нулём здесь порядка 10⁻³, но важно, что проверка сравнивает с нулём точно.
-      p.id === face[1] ? { ...p, def: { kind: 'coords' as const, x: '2', y: '0', z: '1/1000' } } : p,
-    );
-    const scene: Scene = { ...base, points: moved };
-    const geometry = computeFigure(scene, resolveScene(scene));
-    expect(geometry.analysis.status).toBe('invalid');
-  });
-
-  it('треугольная грань плоская всегда', () => {
-    expect(
-      isPlanarFace([
-        { x: radFromInt(0), y: radFromInt(0), z: radFromInt(0) },
-        { x: radFromInt(1), y: radFromInt(0), z: radFromInt(0) },
-        { x: radFromInt(0), y: radFromInt(1), z: radFromInt(7) },
-      ]),
-    ).toBe(true);
-  });
-
-  it('незамкнутая поверхность не попадает в геометрические алгоритмы', () => {
-    const base = cube();
-    const scene: Scene = { ...base, faces: base.faces!.slice(1) };
-    const geometry = computeFigure(scene, resolveScene(scene));
-
-    expect(geometry.analysis.status).toBe('invalid');
-    expect(geometry.analysis.issues.some((issue) => issue.code === 'open-surface')).toBe(true);
-    expect(geometry.analysis.capabilities.sections).toBe(false);
-    expect(geometry.faces).toEqual([]);
-  });
-
-  it('явно заданные грани отделены от граней встроенной заготовки', () => {
-    const base = cube();
-    const scene: Scene = { ...base, template: null };
-    const geometry = computeFigure(scene, resolveScene(scene));
-
-    expect(geometry.analysis.status).toBe('valid');
-    expect(geometry.facesSource).toBe('declared');
-    expect(geometry.analysis.notice).toContain('проверены');
-  });
-
-  it('ручная оболочка сообщает о вершине внутри тела, но остаётся корректной', () => {
-    const base = cube();
-    const scene: Scene = {
-      ...base,
-      template: null,
-      faces: null,
-      points: [
-        ...base.points,
-        { id: 'inside', name: 'O', role: 'vertex', def: { kind: 'coords', x: '1', y: '1', z: '1' } },
-      ],
-    };
-    const geometry = computeFigure(scene, resolveScene(scene));
-
-    expect(geometry.analysis.status).toBe('valid');
-    expect(geometry.facesSource).toBe('hull');
-    expect(geometry.analysis.notice).toContain('выпуклая оболочка');
-    expect(geometry.analysis.issues.some((issue) => issue.code === 'interior-vertex')).toBe(true);
-  });
-
-  it('явные грани не могут молча оставить заявленную вершину внутри тела', () => {
-    const base = cube();
-    const scene: Scene = {
-      ...base,
-      points: [
-        ...base.points,
-        { id: 'inside', name: 'O', role: 'vertex', def: { kind: 'coords', x: '1', y: '1', z: '1' } },
-      ],
-    };
-    const geometry = computeFigure(scene, resolveScene(scene));
-
-    expect(geometry.analysis.status).toBe('invalid');
-    expect(geometry.analysis.issues.some((issue) => issue.code === 'interior-vertex')).toBe(true);
+    const trimmed = withoutPoint(scene, id);
+    expect(facesOf(trimmed).map((face) => face.ids)).toEqual(facesOf(base).map((face) => face.ids));
   });
 });
 
@@ -244,7 +153,6 @@ describe('идентификаторы точек', () => {
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     expect(built.scene.points.map((point) => point.id)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
-    expect(built.scene.faces?.[0]).toEqual(['A', 'B', 'B1', 'A1']);
   });
 
   /**
@@ -274,7 +182,7 @@ describe('идентификаторы точек', () => {
   it('id отрезка не зависит от порядка концов', () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     if (!built.ok) return;
-    const scene = withSegment(built.scene, 'C1', 'A');
+    const scene = withSegment(built.scene, edgesOf(built.scene), 'C1', 'A');
     expect(scene.segments[0].id).toBe(segmentId('A', 'C1'));
     expect(segmentId('A', 'C1')).toBe(segmentId('C1', 'A'));
   });

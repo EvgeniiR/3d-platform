@@ -17,7 +17,14 @@ import {
   type ProjectionBase,
 } from '../geometry/project';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
-import { capabilityError, computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints } from '../model/figure';
+import {
+  capabilityError,
+  computeFigure,
+  faceBoundaryEdges,
+  slotsToPoints,
+  toSolvePoints,
+  topologyEdgeKeys,
+} from '../model/figure';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
@@ -152,7 +159,7 @@ function parseBaseKey(value: string): ProjectionBase | null {
  * Короткая подпись призрака: что появится по щелчку. Название грани не пишем —
  * она и так под курсором, а длинная подпись перекрывала бы чертёж.
  */
-function previewLabel(scene: Scene, spot: FaceSpot): string {
+function previewLabel(scene: Scene, edges: ReadonlySet<string>, spot: FaceSpot): string {
   if (spot.kind === 'existing') return pointName(scene, spot.id);
   const def = spot.def;
   if (def.kind === 'on-face') {
@@ -160,7 +167,7 @@ function previewLabel(scene: Scene, spot: FaceSpot): string {
     return `${def.u} по ${along}, ${def.v} по ${across}`;
   }
   if (def.kind === 'ratio') return `${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n}`;
-  return describeDefinition(scene, def);
+  return describeDefinition(scene, edges, def);
 }
 
 function sceneStatus(
@@ -550,6 +557,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   const resolved = useMemo(() => resolveScene(state.scene), [state.scene]);
   const geometry = useMemo(() => computeFigure(state.scene, resolved), [state.scene, resolved]);
+  // Рёбра многогранника: и подписи, и построения спрашивают об одном и том же наборе.
+  const topologyEdges = useMemo(() => topologyEdgeKeys(geometry.faces), [geometry.faces]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
 
@@ -794,9 +803,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         { snap: state.faceSnap },
       );
       if (!placement) return null;
-      return { at: [...placement.at], label: previewLabel(state.scene, placement.spot) };
+      return { at: [...placement.at], label: previewLabel(state.scene, topologyEdges, placement.spot) };
     },
-    [state.faceSnap, state.scene],
+    [state.faceSnap, state.scene, topologyEdges],
   );
 
   const previewSegment = useCallback(
@@ -817,9 +826,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         { snap: state.faceSnap },
       );
       if (!placement) return null;
-      return { at: [...placement.at], label: previewLabel(state.scene, placement.spot) };
+      return { at: [...placement.at], label: previewLabel(state.scene, topologyEdges, placement.spot) };
     },
-    [crossings, resolved, segmentBetween, state.faceSnap, state.scene],
+    [crossings, resolved, segmentBetween, state.faceSnap, state.scene, topologyEdges],
   );
 
   // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
@@ -1019,6 +1028,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const allSlotsFilled = spec.slots.every((slot) => (state.slots[slot.key]?.length ?? 0) >= slot.count);
   const nameOf = (id: string) => points.find((p) => p.id === id)?.name ?? '?';
 
+  /**
+   * Разбор фигуры стоит в полосе выше подсказки режима.
+   *
+   * Предупреждение о вершине рождается ровно в тот момент, когда её двигают, и
+   * относится к тому, что происходит на чертеже прямо сейчас; подсказка режима
+   * повторяется постоянно и никуда не денется. Раньше такое предупреждение жило
+   * только в левой панели ниже таблицы координат — то есть за сгибом, и учитель
+   * узнавал о нём, лишь пролистав панель.
+   */
+  const figureWarning = geometry.analysis.issues.find((issue) => issue.severity === 'warning') ?? null;
+  const figureBroken = resolved.errors.length > 0 || geometry.analysis.status === 'invalid';
+
   const status: ReactNode = (() => {
     if (resolved.errors.length > 0) {
       return sceneStatus(
@@ -1032,6 +1053,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     }
     if (statementPickActive) {
       return sceneStatus('Условие', 'Выберите на чертеже точку, ребро, отрезок или грань для вставки', 'action');
+    }
+    if (figureWarning) {
+      return sceneStatus('Фигура', figureWarning.message, 'warning');
     }
     if (state.mode === 'points') {
       return sceneStatus(
@@ -1716,7 +1740,14 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             </button>
           </div>
           <div className="column__scroll">
-            <FigurePanel state={state} resolved={resolved} figureAnalysis={geometry.analysis} faces={geometry.faces} dispatch={dispatch} />
+            <FigurePanel
+              state={state}
+              resolved={resolved}
+              figureAnalysis={geometry.analysis}
+              faces={geometry.faces}
+              edges={topologyEdges}
+              dispatch={dispatch}
+            />
           </div>
         </aside>
         <button
@@ -1963,6 +1994,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   status
                 )}
                 </span>
+
+                {/* Путь назад стоит рядом с причиной, а не за сгибом левой панели:
+                    сломать фигуру можно одним движением мыши, и ответ на вопрос
+                    «как вернуть» должен быть виден там же, где сказано, что случилось. */}
+                {(figureBroken || figureWarning) && !sceneReport.unfolded && !sceneReport.freeze && canUndo(state) ? (
+                  <span className="center-status__action">
+                    <Button
+                      size="sm"
+                      onClick={() => dispatch({ type: 'undo' })}
+                      title="Отменить последнее изменение (Ctrl+Z)"
+                    >
+                      Вернуть как было
+                    </Button>
+                  </span>
+                ) : null}
 
                 {/* Что рисовать на чертеже, настраивают раз в урок. Постоянной полосы
                     это не заслуживает — кнопка со списком стоит здесь же, в подсказке.

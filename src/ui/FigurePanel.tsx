@@ -46,10 +46,12 @@ export interface FigurePanelProps {
   resolved: ResolvedScene;
   figureAnalysis: FigureAnalysis;
   faces: readonly FigureFace[];
+  /** Рёбра многогранника: по ним подписи отличают ребро от проведённого отрезка. */
+  edges: ReadonlySet<string>;
   dispatch: (action: Action) => void;
 }
 
-export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }: FigurePanelProps): ReactNode {
+export function FigurePanel({ state, resolved, figureAnalysis, faces, edges, dispatch }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
@@ -254,13 +256,6 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
         {figureAnalysis.issues.length > 0 ? (
           <Callout kind={figureAnalysis.status === 'invalid' ? 'error' : 'warning'}>
             {figureAnalysis.issues.map((issue) => <div key={`${issue.code}:${issue.message}`}>{issue.message}</div>)}
-            {scene.faces && figureAnalysis.status === 'invalid' ? (
-              <div className="callout__action">
-                <Button size="sm" onClick={() => dispatch({ type: 'recompute-faces' })}>
-                  Построить выпуклую оболочку
-                </Button>
-              </div>
-            ) : null}
           </Callout>
         ) : null}
       </Section>
@@ -300,7 +295,7 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, dispatch }
                   {point.name}
                 </span>
                 <span className="point-list__def" data-testid="point-def">
-                  {describeDefinition(scene, point.def)}
+                  {describeDefinition(scene, edges, point.def)}
                 </span>
                 <span className="point-list__error">
                   {resolved.byId.get(point.id)?.error ?? (offFace(point.def, resolved) ? 'вне грани' : '')}

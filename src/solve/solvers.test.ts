@@ -192,8 +192,9 @@ describe('шаблоны фигур', () => {
     const { scene } = figureOf('cube', { a: '4' });
     expect(scene.points.map((p) => p.name)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
     expect(scene.segments).toHaveLength(0);
-    expect(scene.faces).toHaveLength(6);
-    expect(faceBoundaryEdges(computeFigure(scene, resolveScene(scene)).faces)).toHaveLength(12);
+    const geometry = computeFigure(scene, resolveScene(scene));
+    expect(geometry.faces).toHaveLength(6);
+    expect(faceBoundaryEdges(geometry.faces)).toHaveLength(12);
   });
 
   it('правильная шестиугольная призма получает точные координаты с √3', () => {
@@ -254,8 +255,7 @@ describe('сечения', () => {
     const built = sceneFromTemplate('cube', { a: edge });
     if (!built.ok) throw new Error(built.error);
     const resolved = resolveScene(built.scene);
-    const byId = new Map(resolved.valid.map((p) => [p.id, p.position]));
-    const faces = (built.scene.faces ?? []).map((face) => face.map((id) => byId.get(id)!));
+    const faces = computeFigure(built.scene, resolved).faces.map((face) => face.positions);
     const named = resolved.valid.map((p) => ({ id: p.id, name: p.name, position: p.position }));
     return { faces, points: named, byName: new Map(named.map((p) => [p.name, p])) };
   }

@@ -5,6 +5,7 @@ import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
 import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
+import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import {
   addPoint,
   definitionRefs,
@@ -195,7 +196,6 @@ export type Action =
   | { type: 'set-scene-statement'; nodes: StatementNode[] }
   | { type: 'replace-statement-reference'; id: string; reference: StatementReference }
   | { type: 'set-scene-title'; title: string }
-  | { type: 'recompute-faces' }
   | { type: 'set-message'; message: string | null }
   | { type: 'drag-start'; id: string }
   | { type: 'drag-move'; id: string; at: [number, number, number] }
@@ -347,6 +347,15 @@ function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
   };
 }
 
+/**
+ * Рёбра многогранника для сцены: их знает не сцена, а её геометрия, поэтому
+ * спрашивать приходится в момент действия. Щелчок — не кадр анимации, и оболочка
+ * школьной фигуры считается за доли миллисекунды.
+ */
+function edgesOf(scene: Scene): Set<string> {
+  return topologyEdgeKeys(computeFigure(scene, resolveScene(scene)).faces);
+}
+
 /** Общая для точек, отрезков и граней логика построения по двум щелчкам. */
 function continueSegment(state: AppState, scene: Scene, id: string, created = false): AppState {
   const createdNow = created ? [id] : [];
@@ -362,7 +371,7 @@ function continueSegment(state: AppState, scene: Scene, id: string, created = fa
   if (state.pendingSegmentStart === id) return cancelPendingSegment(state, scene);
   return {
     ...state,
-    scene: withSegment(scene, state.pendingSegmentStart, id, 'drawn'),
+    scene: withSegment(scene, edgesOf(scene), state.pendingSegmentStart, id, 'drawn'),
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     message: null,
@@ -415,7 +424,6 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
       for (const ref of definitionRefs(point.def)) used.add(ref);
     }
   }
-  for (const face of state.scene.faces ?? []) for (const id of face) used.add(id);
   for (const slot of Object.values(state.slots)) for (const id of slot) used.add(id);
   for (const reference of statementReferences(state.statement)) {
       if (reference.kind === 'point') used.add(reference.pointId);
@@ -592,8 +600,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         role: 'vertex',
         def: { kind: 'coords', x: '0', y: '0', z: '0' },
       });
-      // Ручное добавление вершины ломает соответствие шаблону — грани пересчитываются по оболочке.
-      return { ...state, scene: { ...added.scene, faces: null }, figureEdited: markEdited(state, 'vertex') };
+      return { ...state, scene: added.scene, figureEdited: markEdited(state, 'vertex') };
     }
 
     case 'remove-point': {
@@ -764,7 +771,7 @@ function baseReducer(state: AppState, action: Action): AppState {
           };
       return {
         ...state,
-        scene: withSegment(target.scene, state.pendingSegmentStart, target.id, 'drawn'),
+        scene: withSegment(target.scene, edgesOf(target.scene), state.pendingSegmentStart, target.id, 'drawn'),
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
         message: existing ? `Отрезок проведён к точке ${existing.name}` : null,
@@ -775,7 +782,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return cancelPendingSegment(state);
 
     case 'add-segment':
-      return { ...state, scene: withSegment(state.scene, action.a, action.b, 'drawn') };
+      return { ...state, scene: withSegment(state.scene, edgesOf(state.scene), action.a, action.b, 'drawn') };
 
     case 'remove-segment':
       if (state.scene.segments.find((segment) => segment.id === action.id)?.kind === 'edge') {
@@ -1050,16 +1057,6 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-scene-title':
       return { ...state, scene: { ...state.scene, title: action.title } };
-
-    case 'recompute-faces': {
-      if (!state.scene.faces) return state;
-      // Грани шаблона больше не описывают фигуру — отдаём их выпуклой оболочке.
-      return {
-        ...state,
-        scene: { ...state.scene, faces: null },
-        message: 'Грани пересчитаны по вершинам',
-      };
-    }
 
     case 'set-message':
       return { ...state, message: action.message };

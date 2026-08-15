@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, toDocumentState } from './store';
-import { parseArchive, parseDocument, validateDocumentState } from './persist';
+import { parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 
 function base() {
@@ -109,6 +109,25 @@ describe('строгая проверка задачи', () => {
   });
 
   /**
+   * Грани прежнего формата ничего не задают: фигура строится по вершинам. Файл с ними
+   * читается, а поле просто исчезает — отвергнуть чужую задачу из-за него значило бы
+   * потерять её целиком.
+   */
+  it('грани из файла не сохраняются обратно и разбор молчит', () => {
+    const document = base();
+    const ids = document.scene.points.map((point) => point.id);
+    const faces = [[ids[0], ids[1], ids[2], ids[3]]];
+
+    const parsed = parseDocument({ ...document, scene: { ...document.scene, faces } });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // Разбор идёт и на сервере, и при чтении хранилища: сверять там грани с оболочкой
+    // некому и незачем — замечание живёт на импорте файла.
+    expect(parsed.warnings).toEqual([]);
+    expect('faces' in parsed.document.scene).toBe(false);
+  });
+
+  /**
    * Незаконченное выражение площадка создаёт сама: поле подсвечено красным, пока учитель
    * его дописывает. Отвергать такой документ значило бы терять черновик при перезагрузке.
    */
@@ -126,6 +145,43 @@ describe('строгая проверка задачи', () => {
 
   it('отвергает документ другой версии целиком', () => {
     expect(validateDocumentState({ ...base(), version: 4 })).toBeNull();
+  });
+});
+
+describe('импорт файла', () => {
+  function file(value: unknown): File {
+    return new File([JSON.stringify(value)], 'scene.json', { type: 'application/json' });
+  }
+
+  it('грани, разошедшиеся с оболочкой, становятся замечанием', async () => {
+    const document = base();
+    const ids = document.scene.points.map((point) => point.id);
+    const faces = [[ids[0], ids[1], ids[2], ids[3]]];
+
+    const imported = await readDocumentFile(file({ ...document, scene: { ...document.scene, faces } }));
+    expect(imported.kind).toBe('document');
+    expect(imported.warnings.map((issue) => issue.path)).toEqual(['scene.faces']);
+    expect(imported.warnings[0].message).toContain('не совпадают');
+  });
+
+  it('грани, совпавшие с оболочкой, проходят молча', async () => {
+    const document = base();
+    const faces = [
+      ['A', 'B', 'B1', 'A1'],
+      ['B', 'C', 'C1', 'B1'],
+      ['C', 'D', 'D1', 'C1'],
+      ['D', 'A', 'A1', 'D1'],
+      ['A', 'B', 'C', 'D'],
+      ['A1', 'B1', 'C1', 'D1'],
+    ];
+    const imported = await readDocumentFile(file({ ...document, scene: { ...document.scene, faces } }));
+    expect(imported.warnings).toEqual([]);
+  });
+
+  it('файл без граней читается как прежде', async () => {
+    const imported = await readDocumentFile(file(base()));
+    expect(imported.kind).toBe('document');
+    expect(imported.warnings).toEqual([]);
   });
 });
 
