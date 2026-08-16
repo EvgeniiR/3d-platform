@@ -12,6 +12,7 @@ import {
   radSqrt,
   radSqrtRat,
   radSub,
+  radSum,
   radToNumber,
 } from './rad';
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
@@ -53,6 +54,36 @@ describe('точные числа с корнями', () => {
   it('делит на двучлен через сопряжённое', () => {
     const value = radDiv(RAD_ONE, radAdd(RAD_ONE, sqrt(2)));
     expect(radToPlain(value!)).toBe('−1+√2');
+  });
+
+  it('divides by a sum of three and more radicals', () => {
+    // 1 + √2 + √3 lives in ℚ(√2, √3): the quotient is exact, only wider to write.
+    const divisor = radSum(RAD_ONE, sqrt(2), sqrt(3));
+    const quotient = radDiv(RAD_ONE, divisor);
+    expect(quotient).not.toBeNull();
+    expect(radEq(radMul(quotient!, divisor), RAD_ONE)).toBe(true);
+  });
+
+  it('flips dependent radicals together', () => {
+    // √15 is not independent here: √6·√10 = 2√15, so a conjugation that flips the
+    // first two must flip it as well, or the norm never turns rational.
+    const divisor = radSum(RAD_ONE, sqrt(6), sqrt(10), sqrt(15));
+    const quotient = radDiv(sqrt(2), divisor);
+    expect(quotient).not.toBeNull();
+    expect(radEq(radMul(quotient!, divisor), sqrt(2))).toBe(true);
+  });
+
+  it('divides by a sum with a rational and three radical terms', () => {
+    const divisor = radSum(int(2), radMul(int(3), sqrt(2)), sqrt(5), radMul(int(-1), sqrt(7)));
+    const dividend = radSum(sqrt(3), int(1));
+    const quotient = radDiv(dividend, divisor);
+    expect(quotient).not.toBeNull();
+    expect(radEq(radMul(quotient!, divisor), dividend)).toBe(true);
+  });
+
+  it('refuses a divisor wider than the platform computes', () => {
+    const divisor = radSum(RAD_ONE, sqrt(2), sqrt(3), sqrt(5), sqrt(7), sqrt(11));
+    expect(radDiv(RAD_ONE, divisor)).toBeNull();
   });
 
   it('точно определяет равенство нулю', () => {

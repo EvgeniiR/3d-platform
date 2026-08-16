@@ -49,6 +49,14 @@ Scene с точными определениями
 вида Σ cᵢ√rᵢ. Координаты модели, векторы, произведения и семантические предикаты по
 возможности остаются точными.
 
+That set is a field, division included, and `radDiv` writes the quotient out for divisors
+of up to four independent radicals: one and two are cleared by the conjugate, wider ones
+by multiplying through every conjugate at once — their product is the rational field norm.
+Radicals are not independent by default (√6 = √2·√3), so the radicands are compared
+multiplicatively before the sign patterns are chosen. Beyond four generators the answer
+would run to dozens of terms nobody reads, and the division says it did not compute rather
+than suggesting the number lies outside the set.
+
 Не вся экранная геометрия обязана принадлежать этому классу чисел:
 
 - камера и Three.js работают с `number`;
