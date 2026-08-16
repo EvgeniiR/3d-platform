@@ -367,3 +367,76 @@ describe('устойчивые имена шагов', () => {
     }
   });
 });
+
+
+describe('сечение круглого тела', () => {
+  const O = P('O', '0', '0', '0');
+  const O1 = P('O1', '0', '0', '5');
+  const M = P('M', '3', '0', '2');
+  const N = P('N', '0', '3', '2');
+  const K = P('K', '-3', '0', '2');
+
+  /** Цилиндр радиуса 2 высотой 5 вдоль оси z — как у заготовки. */
+  const cylinder = {
+    id: 'b:cylinder:O|O1:expr(2)',
+    label: 'цилиндр OO₁',
+    geometry: {
+      kind: 'cylinder' as const,
+      base: O.position,
+      top: O1.position,
+      radiusSq: parseExact('4'),
+    },
+  };
+
+  it('перпендикулярно оси даёт круг, и площадь остаётся с π', () => {
+    const result = solve('section', {
+      slots: { plane: [M, N, K] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // π не заменяется десятичной дробью, но приближение стоит рядом.
+    expect(result.solution.answerTex).toBe('S = 4\\pi \\approx 12,5664');
+    expect(result.solution.cues.some((cue) => cue.kind === 'circle')).toBe(true);
+  });
+
+  it('осевое сечение цилиндра — прямоугольник без π', () => {
+    const result = solve('section', {
+      slots: { plane: [O, O1, M] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Прямоугольник 2r × h = 4 × 5.
+    expect(result.solution.answerTex).toBe('S = 20');
+  });
+
+  it('наклонная плоскость отказывает и называет причину', () => {
+    const tilted = P('T', '3', '0', '4');
+    const result = solve('section', {
+      slots: { plane: [M, N, tilted] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('эллипс');
+  });
+
+  it('без выбора тела сечётся многогранник, как и прежде', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    const faces = computeFigure(built.scene, resolved).faces.map((face) => face.positions);
+    const result = solve('section', {
+      slots: { plane: [B, D, A1] },
+      faces,
+      // Тело в сцене есть, но предмет не выбран — значит режем многогранник.
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.question).toContain('Сечение плоскостью');
+  });
+});

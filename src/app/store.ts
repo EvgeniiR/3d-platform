@@ -185,6 +185,7 @@ export type Action =
   | { type: 'slot-add-point'; key: string; id: string }
   | { type: 'slot-remove-point'; key: string; index: number }
   | { type: 'restart-slot'; key: string }
+  | { type: 'set-slot-target'; key: string; value: string }
   | { type: 'clear-slots' }
   | { type: 'solve' }
   | { type: 'reveal-next'; stepIds: readonly string[] }
@@ -929,6 +930,16 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: false,
         revealed: 0,
         activeStepId: null,
+      };
+    }
+
+    case 'set-slot-target': {
+      const spec = getTaskSpec(state.taskKind).slots.find((slot) => slot.key === action.key);
+      if (!spec?.target) return state;
+      return {
+        ...state,
+        slots: { ...state.slots, [action.key]: [action.value] },
+        solved: false,
       };
     }
 

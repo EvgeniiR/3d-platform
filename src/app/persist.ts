@@ -27,7 +27,7 @@ import { getTemplate } from '../model/templates';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
-import { TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
+import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
@@ -844,6 +844,7 @@ function parseSlots(
   path: string,
   kind: TaskKind,
   ids: ReadonlySet<string>,
+  bodyIds: ReadonlySet<string>,
   issues: Issues,
 ): Record<string, string[]> | null {
   const specs = getTaskSpec(kind).slots;
@@ -863,6 +864,16 @@ function parseSlots(
       continue;
     }
     const list = value as string[];
+    // Слот выбора тела хранит не точки: там либо `figure`, либо идентификатор тела.
+    if (spec.target) {
+      const wrong = list.filter((value) => value !== FIGURE_TARGET && !bodyIds.has(value));
+      if (wrong.length > 0) {
+        issues.error(`${path}.${key}`, `в сцене нет тела: ${wrong.join(', ')}`);
+        continue;
+      }
+      slots[key] = [...list];
+      continue;
+    }
     if (list.length > spec.count) {
       issues.error(`${path}.${key}`, `в поле «${spec.label}» нужно ${spec.count} точек, указано ${list.length}`);
       continue;
@@ -1009,7 +1020,8 @@ export function parseDocument(input: unknown): ParseOutcome {
   }
   const taskKind = raw.taskKind as TaskKind;
 
-  const slots = parseSlots(raw.slots, 'slots', taskKind, ids, issues);
+  const bodyIds = new Set(scene.bodies.map((body) => body.id));
+  const slots = parseSlots(raw.slots, 'slots', taskKind, ids, bodyIds, issues);
   const statement = raw.statement === undefined
     ? ({ mode: 'plain', text: '', edited: false } as StatementState)
     : parseStatement(raw.statement, 'statement', scene, issues);

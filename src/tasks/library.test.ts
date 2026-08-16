@@ -27,6 +27,9 @@ describe('задачник', () => {
 
     const spec = getTaskSpec(task.kind);
     for (const slot of spec.slots) {
+      // Слот выбора тела заполнять нечем: точек он не хранит, а без значения означает
+      // сам многогранник — именно то, что и сечёт всякая задача задачника.
+      if (slot.target) continue;
       expect(slots[slot.key]?.length ?? 0).toBe(slot.count);
     }
 

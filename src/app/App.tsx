@@ -6,6 +6,8 @@ import { dimensionalPlain, hasLabel } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
 import { radIsZero, radToNumber } from '../math/rad';
 import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
+import { projectedCircle } from '../geometry/circle';
+import type { Pt2 } from '../geometry/vec';
 import { footOnPlane } from '../geometry/section';
 import { unfoldFigure } from '../geometry/unfold';
 import {
@@ -46,7 +48,7 @@ import type { ViewportFlags } from '../scene/view';
 import type { FacePickHit, FacePreview, RenderFigure, RenderSolid } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { reconcileProgress } from '../solve/steps';
-import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
 import {
   DeleteSceneModal,
@@ -587,7 +589,24 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
   const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
   const bodies = useMemo(() => resolveBodies(state.scene, resolved), [state.scene, resolved]);
+  /** Тела для задачи: подпись из условия, геометрия — для решателя сечения. */
+  const solveBodies = useMemo(
+    () => bodies.flatMap((body) => (body.geometry
+      ? [{
+          id: body.id,
+          label: resolveStatementReference(state, { kind: 'body', bodyId: body.id }).text,
+          geometry: body.geometry,
+        }]
+      : [])),
+    [bodies, state],
+  );
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
+  /**
+   * Что сечёт задача сейчас. Запрет на сечение принадлежит многограннику, и к телу он
+   * отношения не имеет: у сцены с одним цилиндром многогранника нет вовсе, а цилиндр
+   * при этом секётся прекрасно.
+   */
+  const sectionTarget = (state.slots.target ?? [])[0] ?? FIGURE_TARGET;
 
   // Авточерновик не обновляет именованную сцену.
   useEffect(() => {
@@ -944,14 +963,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     if (!state.solved) return null;
     if (state.dragging) return lastOutcome.current;
     const { slots } = slotsToPoints(state.slots, points);
+    const targets: Record<string, string> = {};
+    for (const slot of getTaskSpec(state.taskKind).slots) {
+      if (slot.target) targets[state.taskKind] = (state.slots[slot.key] ?? [])[0] ?? FIGURE_TARGET;
+    }
     return solve(state.taskKind, {
       slots,
+      targets,
+      bodies: solveBodies,
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
       allPoints: points,
       scale: state.scale,
     });
-  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked]);
+  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked, solveBodies]);
   lastOutcome.current = outcome;
 
   const solution = outcome?.ok ? outcome.solution : null;
@@ -1017,7 +1042,29 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     for (const [index, cue] of cues.entries()) {
       const id = `cue-${index}`;
       const color = cssColor(PALETTE.cue[cue.color]);
-      if (cue.kind === 'point') {
+      if (cue.kind === 'circle') {
+        // Круг решения на плоском чертеже — эллипс, как и всякая окружность.
+        const radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
+        const ellipse = projectedCircle(
+          vApprox(cue.center),
+          vApprox(cue.normal),
+          radius,
+          (at) => spaceToFlat(projection, at),
+        );
+        if (ellipse) {
+          const steps = 96;
+          const points: Pt2[] = [];
+          for (let step = 0; step < steps; step += 1) {
+            const t = (2 * Math.PI * step) / steps;
+            const x = ellipse.rx * Math.cos(t);
+            const y = ellipse.ry * Math.sin(t);
+            const cos = Math.cos(ellipse.angle);
+            const sin = Math.sin(ellipse.angle);
+            points.push([ellipse.center[0] + x * cos - y * sin, ellipse.center[1] + x * sin + y * cos]);
+          }
+          shapes.push({ id, kind: 'polygon', at: points, color });
+        }
+      } else if (cue.kind === 'point') {
         shapes.push({ id, kind: 'point', at: flat([cue.at]), color });
       } else if (cue.kind === 'vector') {
         shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color });
@@ -2212,8 +2259,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 state={state}
                 points={points}
                 outcome={outcome}
-                solveBlocked={state.taskKind === 'section' ? sectionBlocked : null}
+                solveBlocked={state.taskKind === 'section' && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
+                bodies={solveBodies}
                 sceneHoverPointId={sceneHoverPointId}
                 onStatementReferenceFocus={setStatementReference}
                 statementPickActive={statementPickActive}

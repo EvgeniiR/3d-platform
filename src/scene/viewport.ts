@@ -43,6 +43,7 @@ import {
   type Eye,
   type Occluders,
 } from '../geometry/visible';
+import { radToNumber } from '../math/rad';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
@@ -1326,6 +1327,19 @@ export class Viewport {
         mesh.renderOrder = 11;
         this.cuesGroup.add(mesh);
         if (cue.label) this.cuesGroup.add(this.label(cue.label, at, 'cue', cue.color));
+        break;
+      }
+      case 'circle': {
+        // Круг сечения: та же ломаная, что и у окружности грани, но поверх всего —
+        // это результат решения, и его не должно закрывать тело, которое он рассекает.
+        const radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
+        const path = circlePath(vApprox(cue.center), vApprox(cue.normal), radius);
+        if (path.length >= 3) {
+          const spans = pathSpans(path).map(([from, to]) =>
+            [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const);
+          this.cuesGroup.add(this.fatSegments(spans, color, 3.6, false, true));
+        }
+        if (cue.label) this.cuesGroup.add(this.label(cue.label, toVector(cue.center), 'cue', cue.color));
         break;
       }
       case 'segment': {

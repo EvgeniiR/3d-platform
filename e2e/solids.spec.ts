@@ -124,6 +124,31 @@ test('щелчок по телу вставляет его в условие', a
   await expect(statement).toContainText('шар с центром M');
 });
 
+test('сечение цилиндра плоскостью даёт круг с π в ответе', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+
+  await openSection(page, 'Дополнительные точки');
+  for (const [x, y] of [['3', '0'], ['0', '3'], ['-3', '0']] as const) {
+    await page.getByLabel('Способ задания точки').selectOption('coords');
+    await page.getByLabel('Координата x новой точки').fill(x);
+    await page.getByLabel('Координата y новой точки').fill(y);
+    await page.getByLabel('Координата z новой точки').fill('2');
+    await page.getByRole('button', { name: 'Добавить точку' }).click();
+  }
+
+  await page.getByLabel('Тип задачи').selectOption('section');
+  await page.getByLabel('Что сечём').selectOption({ index: 1 });
+  for (const name of ['M', 'N', 'K']) {
+    await page.getByLabel('Добавить точку: Секущая плоскость').selectOption({ label: name });
+  }
+  await page.getByRole('button', { name: 'Решить' }).click();
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
+
+  // Круг радиуса 2: πR² = 4π. π остаётся в ответе, десятичное приближение — рядом.
+  await expect(page.locator('.answer__value')).toContainText('12,5664');
+  await expect(page.locator('.column--right')).toContainText('Сечение цилиндра перпендикулярно оси');
+});
+
 test('тело переживает ссылку', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openSection(page, 'Круглые тела');

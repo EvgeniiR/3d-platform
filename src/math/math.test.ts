@@ -16,7 +16,7 @@ import {
   radToNumber,
 } from './rad';
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
-import { angleAnswer, degMin, formatNumber, planeEquationTex, radToPlain, radToTex, rootValue } from './format';
+import { angleAnswer, degMin, exactValue, formatNumber, piAnswer, piValue, piValueTex, planeEquationTex, radToPlain, radToTex, rootValue } from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
 
 const int = radFromInt;
@@ -108,6 +108,26 @@ describe('точные числа с корнями', () => {
 
   it('возвращает null, если корень не выражается точно', () => {
     expect(radSqrt(radAdd(int(1), sqrt(2)))).toBeNull();
+  });
+});
+
+describe('answers that carry π', () => {
+  it('writes the coefficient exactly and the decimal beside it', () => {
+    // Площадь круга радиуса 2: 4π, и «≈12,5664» стоит рядом, а не вместо.
+    expect(piAnswer(piValue(exactValue(int(4))))).toBe('4\\pi \\approx 12,5664');
+  });
+
+  it('does not write the one in front of π', () => {
+    expect(piValueTex(piValue(exactValue(RAD_ONE)))).toBe('\\pi');
+  });
+
+  it('keeps a root in the factor', () => {
+    // Такой множитель приходит от боковой поверхности конуса: π·r·l.
+    expect(piValueTex(piValue(rootValue(int(8))))).toBe('2\\sqrt{2}\\pi');
+  });
+
+  it('without π falls back to the ordinary answer', () => {
+    expect(piAnswer(piValue(exactValue(int(4)), false))).toBe('4');
   });
 });
 

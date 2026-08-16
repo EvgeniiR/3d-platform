@@ -1,6 +1,7 @@
 /** Типы задач, шаги решения и подсказки для 3D-сцены. */
 
 import type { Plane } from '../geometry/section';
+import type { Rad } from '../math/rad';
 import type { V3 } from '../math/vec3';
 
 export interface Pt {
@@ -24,6 +25,8 @@ export type Cue =
   | { kind: 'line'; through: V3; direction: V3; color: CueColor; label?: string }
   | { kind: 'plane'; plane: Plane; outline?: V3[]; color: CueColor; label?: string }
   | { kind: 'polygon'; points: V3[]; color: CueColor; label?: string; filled?: boolean }
+  /** Круг сечения круглого тела: центр, плоскость и квадрат радиуса — как всюду. */
+  | { kind: 'circle'; center: V3; normal: V3; radiusSq: Rad; color: CueColor; label?: string }
   | { kind: 'angle'; at: V3; toward1: V3; toward2: V3; color: CueColor; label?: string };
 
 export interface SolutionStep {
@@ -71,6 +74,9 @@ export type TaskKind =
 
 export type TaskGroup = 'angles' | 'distances' | 'planes' | 'sections';
 
+/** Значение слота выбора тела, означающее сам многогранник. */
+export const FIGURE_TARGET = 'figure';
+
 export interface SlotSpec {
   key: string;
   label: string;
@@ -82,6 +88,12 @@ export interface SlotSpec {
    * например, вершин треугольника, у которых тоже count = 3.
    */
   plane?: boolean;
+  /**
+   * Слот выбирает **тело**, а не точки: значение — либо `figure` (многогранник), либо
+   * идентификатор круглого тела. Отдельный признак нужен потому, что всё остальное
+   * в полях задачи — идентификаторы точек, и разбор документа проверяет их по сцене.
+   */
+  target?: boolean;
   /** Подсказка под слотом. */
   hint?: string;
 }
@@ -213,7 +225,10 @@ export const TASK_SPECS: TaskSpec[] = [
     group: 'sections',
     method: 'Плоскость задаётся тремя точками; строится многоугольник сечения и его площадь.',
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\sum\\overrightarrow{P_0P_i}\\times\\overrightarrow{P_0P_{i+1}}\\right|',
-    slots: [threePointPlane('plane', 'Секущая плоскость')],
+    slots: [
+      { key: 'target', label: 'Что сечём', count: 1, target: true },
+      threePointPlane('plane', 'Секущая плоскость'),
+    ],
   },
 ];
 

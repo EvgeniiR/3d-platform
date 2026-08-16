@@ -3,7 +3,7 @@
  * дробь с общим знаменателем, корень в числителе, ответ вида arccos(√2/3) ≈ 61°53′.
  */
 
-import { type Rad, radDiv, radEq, radFromInt, radIsZero, radNeg, radSign, radSqrt, radToNumber } from './rad';
+import { type Rad, radDiv, radEq, radFromInt, radIsOne, radIsZero, radMul, radNeg, radSign, radSqrt, radToNumber } from './rad';
 import { bigAbs, bigGcd, bigLcm, type Rat, rat, ratIsZero, ratToNumber } from './rational';
 import { cosDeg, sinDeg } from './parse';
 import type { V3 } from './vec3';
@@ -175,6 +175,58 @@ export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
 export function lengthAnswer(value: RootValue): string {
   if (value.exact && !needsApprox(value.exact)) return value.tex;
   return `${value.tex} \\approx ${formatNumber(value.approx)}`;
+}
+
+/**
+ * Ответ, в котором есть π: площадь круга, объём и поверхность круглого тела.
+ *
+ * π не принадлежит множеству Σcᵢ√rᵢ и никогда не будет: это не корень. Но и приближать
+ * его нельзя — в ключе ЕГЭ написано «16π см³», а «≈50,2655» на этом месте было бы тем
+ * самым приближением вместо математики. Поэтому π живёт не в числе, а в его записи:
+ * множитель остаётся точным, а π стоит рядом с ним отдельным сомножителем.
+ *
+ * Это не второй независимый параметр и D-004 не затрагивает: π — константа, известная
+ * заранее, а не неизвестная, по которой ветвится ответ.
+ */
+export interface PiValue {
+  /** Множитель при π. Сам может быть корнем: у боковой поверхности конуса это r·l. */
+  factor: RootValue;
+  /** Есть ли π вообще — тогда та же запись годится и для ответа без него. */
+  pi: boolean;
+}
+
+/**
+ * Точное число в оболочке `RootValue` — когда корня нет вовсе.
+ *
+ * Нужно там, где величина уже точна и извлекать из неё ничего не надо: площадь круга
+ * равна π·R², и множителем при π стоит сам R², а не его корень.
+ */
+export function exactValue(value: Rad): RootValue {
+  return { exact: value, tex: radToTex(value), approx: radToNumber(value), underRoot: radMul(value, value) };
+}
+
+export function piValue(factor: RootValue, pi = true): PiValue {
+  return { factor, pi };
+}
+
+export function piValueTex(value: PiValue): string {
+  if (!value.pi) return value.factor.tex;
+  // Единица при π не пишется: «π», а не «1π».
+  const factor = value.factor.exact && radIsOne(value.factor.exact) ? '' : value.factor.tex;
+  return `${factor}\\pi`;
+}
+
+export function piValueApprox(value: PiValue): number {
+  return value.pi ? value.factor.approx * Math.PI : value.factor.approx;
+}
+
+/**
+ * Ответ с π всегда получает и приближение: точная запись «16π» отвечает на вопрос,
+ * а десятичная — на тот, который задают следом.
+ */
+export function piAnswer(value: PiValue): string {
+  if (!value.pi) return lengthAnswer(value.factor);
+  return `${piValueTex(value)} \\approx ${formatNumber(piValueApprox(value))}`;
 }
 
 /**
