@@ -3,14 +3,16 @@
  *
  * Развёртка отвечает на вопрос «что лежит на поверхности», а выносной чертёж —
  * на другой, тот самый, которым решают половину задач: «как фигура выглядит, если
- * посмотреть вдоль нужного направления». База выбирается двумя способами:
+ * посмотреть вдоль нужного направления». База выбирается тремя способами:
  *
  * - **грань** — взгляд перпендикулярно ей, снаружи. Грань видна в истинную величину,
  *   остальная фигура падает на её плоскость. Это «вид на грань», «спроецируем на
  *   плоскость основания»;
  * - **вершина** — взгляд из вершины в центр фигуры. У куба взгляд из A вдоль
  *   диагонали AC₁ даёт правильный шестиугольник, и шестиугольное сечение перестаёт
- *   быть загадкой.
+ *   быть загадкой;
+ * - **круглое тело** — ни грани, ни вершины у него нет, поэтому база своя: поперёк оси
+ *   (цилиндр встаёт прямоугольником, конус треугольником — так их и рисуют) и вдоль оси.
  *
  * Проекция — не движение: длины и углы она сохраняет только у того, что параллельно
  * плоскости чертежа. Поэтому модуль отвечает лишь за раскладку, а решает, что можно
@@ -45,10 +47,19 @@ import {
   type Vec,
 } from './vec';
 
-/** Относительно чего строится чертёж. */
+/**
+ * Относительно чего строится чертёж.
+ *
+ * У многогранника база — грань (взгляд перпендикулярно ей снаружи) или вершина (взгляд
+ * из неё в центр). У круглого тела нет ни того, ни другого, а два вида, которыми его
+ * чертят, — вдоль оси и поперёк неё: цилиндр поперёк даёт прямоугольник, вдоль — круг,
+ * конус поперёк — треугольник. У шара оба вида одинаковы, и предлагается один.
+ */
 export type ProjectionBase =
   | { kind: 'face'; ids: readonly string[] }
-  | { kind: 'vertex'; id: string };
+  | { kind: 'vertex'; id: string }
+  | { kind: 'body-axis'; id: string }
+  | { kind: 'body-side'; id: string };
 
 /** Фигура, как её видит чертёж. Совпадает по форме с `RenderFigure` — лишних сборок нет. */
 export interface ProjectionInput {
@@ -164,6 +175,11 @@ export interface Projection {
  */
 const UPRIGHT_MIN = 1e-6;
 
+/** Вектор, заведомо не коллинеарный оси: с ним взгляд поперёк неё всегда определён. */
+function pickAside(axis: Vec): Vec {
+  return Math.abs(axis[2]) < 0.9 ? WORLD_Z : WORLD_X;
+}
+
 const WORLD_Z: Vec = [0, 0, 1];
 const WORLD_X: Vec = [1, 0, 0];
 const WORLD_Y: Vec = [0, 1, 0];
@@ -212,8 +228,32 @@ type Setup =
   | { ok: true; view: Vec; origin: Vec; hint: Vec | null; baseFace: number | null }
   | { ok: false; warning: string };
 
+/** Ось тела и её начало; у шара оси нет, и взгляд на него выбирается произвольно. */
+function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
+  if (solid.kind === 'sphere') return { origin: solid.center, direction: [0, 0, 1] };
+  const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+  const direction = unit(sub(far, solid.base));
+  return direction ? { origin: solid.base, direction } : null;
+}
+
 /** Направление взгляда и начало отсчёта по выбранной базе. */
 function setupOf(input: ProjectionInput, base: ProjectionBase, center: Vec): Setup {
+  if (base.kind === 'body-axis' || base.kind === 'body-side') {
+    const body = input.bodies.find((item) => item.id === base.id);
+    if (!body) return { ok: false, warning: 'Тело для чертежа не найдено' };
+    const axis = bodyAxisOf(body.solid);
+    if (!axis) return { ok: false, warning: 'У тела нет высоты — смотреть не на что' };
+    if (base.kind === 'body-axis') {
+      // Взгляд вдоль оси: тело видно основанием, как «вид сверху».
+      return { ok: true, view: scale(axis.direction, -1), origin: axis.origin, hint: null, baseFace: null };
+    }
+    // Поперёк оси: направление взгляда любое перпендикулярное ей, а вертикалью чертежа
+    // становится сама ось — так цилиндр встаёт прямоугольником, как в учебнике.
+    const across = unit(reject(pickAside(axis.direction), axis.direction));
+    if (!across) return { ok: false, warning: 'Направление взгляда на тело не определено' };
+    return { ok: true, view: across, origin: axis.origin, hint: null, baseFace: null };
+  }
+
   if (base.kind === 'vertex') {
     const vertex = input.points.find((point) => point.id === base.id);
     if (!vertex) return { ok: false, warning: 'Вершина для чертежа не найдена' };
@@ -264,15 +304,10 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     bounds: { min: [0, 0], max: [0, 0] },
     warning: null,
   };
-  if (input.faces.length === 0) {
-    // Круглое тело граней не имеет вовсе, и это не пустая фигура: чертёж такого тела
-    // строится отдельной работой, а сказать про отсутствующие грани было бы неправдой.
-    return {
-      ...blank,
-      warning: input.bodies.length > 0
-        ? 'Выносной чертёж круглого тела пока не строится'
-        : 'Чертёж появится, когда у фигуры будут грани',
-    };
+  // Граней может не быть вовсе: сцена с одним цилиндром — это не пустая фигура, и её
+  // чертёж строится по телу. Пустой она становится, когда нет и тел.
+  if (input.faces.length === 0 && input.bodies.length === 0) {
+    return { ...blank, warning: 'Чертёж появится, когда у фигуры будут грани' };
   }
 
   const center = figureCenter(input);
@@ -586,7 +621,12 @@ export function hitAt(projection: Projection, at: Pt2): { ids: string[]; at: Vec
  * почти любой задачи, и она же чаще всего нужна в истинную величину.
  */
 export function defaultBase(input: ProjectionInput): ProjectionBase | null {
-  if (input.faces.length === 0) return null;
+  // Нет граней, но есть тело — чертим его, и вид поперёк оси: так цилиндр встаёт
+  // прямоугольником, а конус треугольником, то есть так, как их и рисуют.
+  if (input.faces.length === 0) {
+    const body = input.bodies[0];
+    return body ? { kind: 'body-side', id: body.id } : null;
+  }
 
   const centre = figureCenter(input);
   let best = 0;
@@ -605,6 +645,9 @@ export function defaultBase(input: ProjectionInput): ProjectionBase | null {
 /** Есть ли ещё в фигуре то, относительно чего построен чертёж. */
 export function baseExists(input: ProjectionInput, base: ProjectionBase): boolean {
   if (base.kind === 'vertex') return input.points.some((point) => point.id === base.id);
+  if (base.kind === 'body-axis' || base.kind === 'body-side') {
+    return input.bodies.some((body) => body.id === base.id);
+  }
   const wanted = [...base.ids].sort().join('|');
   return input.faces.some((face) => [...face.ids].sort().join('|') === wanted);
 }

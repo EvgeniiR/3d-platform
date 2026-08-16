@@ -79,12 +79,19 @@ test('шар внутри куба закрыт им и на сцене, и на
   await expect(page.getByTestId('projection-body-arc')).toHaveCount(0);
 });
 
-test('выносной чертёж круглого тела называет настоящую причину', async ({ page }) => {
+test('выносной чертёж строится по самому телу: поперёк оси и вдоль неё', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
 
-  // Не «нужен замкнутый выпуклый многогранник»: у цилиндра его нет и быть не должно.
-  await expect(page.locator('.proj-panel')).toContainText('Выносной чертёж круглого тела пока не строится');
+  // База у тела своя: грани и вершины у него нет, а два вида — есть.
+  const base = page.locator('.proj-panel select').first();
+  await expect(base.locator('option')).toHaveText([
+    'цилиндр OO₁: поперёк оси',
+    'цилиндр OO₁: вдоль оси',
+  ]);
+  // Поперёк оси цилиндр — прямоугольник: две образующие и два основания с ребра.
+  await expect(page.getByTestId('projection-body')).toHaveCount(1);
+  await expect(page.locator('.proj-empty')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.locator('.net-panel')).toContainText('Развёртка круглого тела пока не строится');

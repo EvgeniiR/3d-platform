@@ -156,7 +156,19 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
 function parseBaseKey(value: string): ProjectionBase | null {
   if (value.startsWith('v:')) return { kind: 'vertex', id: value.slice(2) };
   if (value.startsWith('f:')) return { kind: 'face', ids: value.slice(2).split(',') };
+  if (value.startsWith('ba:')) return { kind: 'body-axis', id: value.slice(3) };
+  if (value.startsWith('bs:')) return { kind: 'body-side', id: value.slice(3) };
   return null;
+}
+
+/** Тот же ключ в обратную сторону — им список видов помечает выбранный. */
+function baseKeyOf(base: ProjectionBase): string {
+  switch (base.kind) {
+    case 'vertex': return `v:${base.id}`;
+    case 'body-axis': return `ba:${base.id}`;
+    case 'body-side': return `bs:${base.id}`;
+    default: return `f:${base.ids.join(',')}`;
+  }
 }
 
 /**
@@ -827,14 +839,14 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       ...figure.points
         .filter((point) => point.role === 'vertex')
         .map((point) => ({ value: `v:${point.id}`, label: point.name, group: 'Вершины' })),
+      ...solveBodies.flatMap((body) => [
+        { value: `bs:${body.id}`, label: `${body.label}: поперёк оси`, group: 'Круглые тела' },
+        { value: `ba:${body.id}`, label: `${body.label}: вдоль оси`, group: 'Круглые тела' },
+      ]),
     ];
-  }, [figure, resolved]);
+  }, [figure, resolved, solveBodies]);
 
-  const baseKey = projectionBase
-    ? projectionBase.kind === 'vertex'
-      ? `v:${projectionBase.id}`
-      : `f:${projectionBase.ids.join(',')}`
-    : '';
+  const baseKey = projectionBase ? baseKeyOf(projectionBase) : '';
 
   // Что можно двигать мышью: карта готовых ограничений для сцены.
   const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {

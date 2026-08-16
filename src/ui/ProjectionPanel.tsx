@@ -114,7 +114,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   /** Кадр, в который вписывается весь чертёж. */
   const fitted = useMemo<ViewBox | null>(() => {
-    if (projection.faces.length === 0) return null;
+    if (projection.faces.length === 0 && projection.bodies.length === 0) return null;
     const { min, max } = projection.bounds;
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
@@ -377,7 +377,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     </>
   );
 
-  if (projection.faces.length === 0) {
+  // Пусто, когда рисовать нечего вовсе. У сцены с одним круглым телом граней нет,
+  // но чертёж есть — его очерк, — и прятать его за сообщением было бы неправдой.
+  if (projection.faces.length === 0 && projection.bodies.length === 0) {
     return (
       <div className="proj-panel">
         <p className="proj-empty">

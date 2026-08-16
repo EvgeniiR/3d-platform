@@ -953,6 +953,9 @@ function parseProjectionBase(value: unknown, path: string, issues: Issues): Proj
     return null;
   }
   if (value.kind === 'vertex' && isString(value.id) && value.id !== '') return { kind: 'vertex', id: value.id };
+  if ((value.kind === 'body-axis' || value.kind === 'body-side') && isString(value.id) && value.id !== '') {
+    return { kind: value.kind, id: value.id };
+  }
   if (value.kind === 'face') {
     const ids = Array.isArray(value.ids) ? value.ids.filter(isString) : [];
     if (ids.length >= 3 && new Set(ids).size === ids.length) return { kind: 'face', ids };
