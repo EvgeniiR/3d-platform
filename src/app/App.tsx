@@ -5,8 +5,9 @@ import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../ma
 import { dimensionalPlain, hasLabel } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
 import { radIsZero, radToNumber } from '../math/rad';
-import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
+import { vApprox, vDot, vLen, vLenSq, vSub, type V3 } from '../math/vec3';
 import { projectedCircle } from '../geometry/circle';
+import { unfoldSolid, type NetSolid, type SolidNet } from '../geometry/solidNet';
 import type { Pt2 } from '../geometry/vec';
 import { footOnPlane } from '../geometry/section';
 import { unfoldFigure } from '../geometry/unfold';
@@ -27,7 +28,7 @@ import {
   toSolvePoints,
   topologyEdgeKeys,
 } from '../model/figure';
-import { resolveBodies } from '../model/bodies';
+import { resolveBodies, type ResolvedBody } from '../model/bodies';
 import { resolveCircles } from '../model/circles';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
@@ -159,6 +160,28 @@ function parseBaseKey(value: string): ProjectionBase | null {
   if (value.startsWith('ba:')) return { kind: 'body-axis', id: value.slice(3) };
   if (value.startsWith('bs:')) return { kind: 'body-side', id: value.slice(3) };
   return null;
+}
+
+/** Тело в числах, как его видит развёртка; null — геометрии нет вовсе. */
+function netSolidOf(body: ResolvedBody): NetSolid | null {
+  if (!body.geometry) return null;
+  const radius = Math.sqrt(Math.max(0, radToNumber(body.geometry.radiusSq)));
+  if (body.geometry.kind === 'sphere') return { kind: 'sphere', radius };
+  const far = body.geometry.kind === 'cylinder' ? body.geometry.top : body.geometry.apex;
+  const height = Math.sqrt(radToNumber(vLenSq(vSub(far, body.geometry.base))));
+  return { kind: body.geometry.kind, radius, height };
+}
+
+/** Та же развёртка, сдвинутая по листу вправо. */
+function shiftNet(net: SolidNet, dx: number): SolidNet {
+  const move = (at: readonly [number, number]): [number, number] => [at[0] + dx, at[1]];
+  return {
+    rects: net.rects.map((rect) => ({ ...rect, at: move(rect.at) })),
+    sectors: net.sectors.map((sector) => ({ ...sector, center: move(sector.center) })),
+    circles: net.circles.map((circle) => ({ ...circle, center: move(circle.center) })),
+    measures: net.measures.map((measure) => ({ ...measure, at: move(measure.at) })),
+    bounds: { min: move(net.bounds.min), max: move(net.bounds.max) },
+  };
 }
 
 /** Тот же ключ в обратную сторону — им список видов помечает выбранный. */
@@ -753,14 +776,36 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         })),
       );
     // Сцена без многогранника, но с круглым телом — не «недоступная операция»:
-    // говорить про замкнутый выпуклый многогранник там, где стоит конус, значит
-    // назвать неверную причину. Развёртка круглого тела — отдельная работа.
+    // разворачивать нечего только тогда, когда нет и тел.
+    // Предупреждение «нет граней» здесь неуместно: разворачивается тело, а не они.
     if (geometry.faces.length === 0 && state.scene.bodies.length > 0) {
-      return { ...built, warning: 'Развёртка круглого тела пока не строится' };
+      return { ...built, warning: null };
     }
     const blocked = capabilityError(geometry.analysis, 'unfolding');
     return blocked ? { ...built, warning: blocked } : built;
   }, [geometry.faces, geometry.analysis, state.scene.bodies]);
+
+  /**
+   * Развёртки круглых тел. Они кладутся справа от развёртки многогранника: лист один,
+   * и «развернуть цилиндр, вписанный в призму» — это две выкройки рядом, а не выбор
+   * между ними.
+   */
+  const solidNets = useMemo(() => {
+    const nets: { id: string; net: SolidNet; color: number }[] = [];
+    let right = geometry.faces.length > 0 ? unfolding.bounds.max[0] : null;
+    for (const body of bodies) {
+      const solid = netSolidOf(body);
+      if (!solid) continue;
+      const outcome = unfoldSolid(solid);
+      if (!outcome.ok) continue;
+      const gap = Math.max(solid.radius, 1) * 0.6;
+      const offset = right === null ? 0 : right + gap - outcome.net.bounds.min[0];
+      const net = offset === 0 ? outcome.net : shiftNet(outcome.net, offset);
+      nets.push({ id: body.id, net, color: segmentColor('drawn', body.color) });
+      right = net.bounds.max[0];
+    }
+    return nets;
+  }, [bodies, geometry.faces.length, unfolding]);
 
   /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
   const cornersOf = useCallback(
@@ -2049,6 +2094,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             {flatPanel === 'net' ? (
               <NetPanel
                 unfolding={unfolding}
+                solidNets={solidNets}
                 figure={figure}
                 mode={state.mode}
                 referencePickActive={statementPickActive}

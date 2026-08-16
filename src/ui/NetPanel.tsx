@@ -27,6 +27,7 @@ import {
 import type { InteractionMode } from '../app/store';
 import type { StatementReference } from '../app/document';
 import { cssColor, PALETTE } from '../scene/palette';
+import type { NetMeasure, SolidNet } from '../geometry/solidNet';
 import type { RenderFigure } from '../scene/viewport';
 import {
   advanceGesture,
@@ -42,6 +43,8 @@ import { useNativePointerStream } from './nativePointer';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
+  /** Развёртки круглых тел: у них нет граней, и раскладываются они по-своему. */
+  solidNets: readonly { id: string; net: SolidNet; color: number }[];
   figure: RenderFigure;
   showLabels: boolean;
   showLengths: boolean;
@@ -60,6 +63,50 @@ interface ViewBox {
   y: number;
   w: number;
   h: number;
+}
+
+/**
+ * Кадр вокруг всего листа: развёртка многогранника и развёртки круглых тел рядом с ней.
+ * Тела уже разложены со своим сдвигом, поэтому здесь остаётся объединить границы.
+ */
+function boundsWithSolids(
+  unfolding: Unfolding,
+  solids: readonly { net: SolidNet }[],
+): { min: Pt2; max: Pt2 } {
+  let [minX, minY] = unfolding.faces.length > 0 ? unfolding.bounds.min : [Infinity, Infinity];
+  let [maxX, maxY] = unfolding.faces.length > 0 ? unfolding.bounds.max : [-Infinity, -Infinity];
+  for (const { net } of solids) {
+    minX = Math.min(minX, net.bounds.min[0]);
+    minY = Math.min(minY, net.bounds.min[1]);
+    maxX = Math.max(maxX, net.bounds.max[0]);
+    maxY = Math.max(maxY, net.bounds.max[1]);
+  }
+  return { min: [minX, minY], max: [maxX, maxY] };
+}
+
+/** Подписи развёртки круглого тела — символами, как в учебнике. */
+const MEASURE_LABEL: Record<NetMeasure['key'], string> = {
+  circumference: '2πr',
+  height: 'h',
+  slant: 'l',
+  angle: 'α',
+};
+
+/**
+ * Сектор как путь SVG. Дуга рисуется настоящей дугой, а не ломаной: развёртку
+ * увеличивают, и гранёная дуга выдала бы себя на первом же приближении.
+ */
+function sectorPath(sector: SolidNet['sectors'][number]): string {
+  const at = (angle: number): Pt2 => toSvg([
+    sector.center[0] + sector.radius * Math.cos(angle),
+    sector.center[1] + sector.radius * Math.sin(angle),
+  ]);
+  const [sx, sy] = at(sector.from);
+  const [ex, ey] = at(sector.to);
+  const [cx, cy] = toSvg(sector.center);
+  const large = sector.to - sector.from > Math.PI ? 1 : 0;
+  // Ось Y перевёрнута, поэтому обход против часовой в математике идёт по часовой здесь.
+  return `M ${cx} ${cy} L ${sx} ${sy} A ${sector.radius} ${sector.radius} 0 ${large} 0 ${ex} ${ey} Z`;
 }
 
 /** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
@@ -85,14 +132,14 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   /** Кадр, в который вписывается вся развёртка. */
   const fitted = useMemo<ViewBox | null>(() => {
-    if (unfolding.faces.length === 0) return null;
-    const { min, max } = unfolding.bounds;
+    if (unfolding.faces.length === 0 && props.solidNets.length === 0) return null;
+    const { min, max } = boundsWithSolids(unfolding, props.solidNets);
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
     const pad = Math.max(w, h) * 0.08;
     // Верх кадра — это максимальный y развёртки, потому что ось перевёрнута.
     return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
-  }, [unfolding]);
+  }, [unfolding, props.solidNets]);
 
   // Фигуру поменяли — показываем развёртку целиком. Масштаб, выставленный руками,
   // при этом теряется намеренно: развёртка другая, и старый кадр к ней не относится.
@@ -114,8 +161,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         count += 1;
       }
     }
-    return count > 0 ? total / count : 1;
-  }, [unfolding]);
+    if (count > 0) return total / count;
+    // Граней нет — мерой служит сам лист развёртки тела: подписи должны быть соразмерны
+    // тому, что подписывают, а не единице, оставшейся от пустого многогранника.
+    const box = boundsWithSolids(unfolding, props.solidNets);
+    const size = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]);
+    return Number.isFinite(size) && size > 0 ? size / 4 : 1;
+  }, [unfolding, props.solidNets]);
 
   /**
    * Окружности граней. Развёртка грани — движение, поэтому окружность остаётся
@@ -321,7 +373,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     leave: () => setPreview(null),
   });
 
-  if (unfolding.faces.length === 0) {
+  if (unfolding.faces.length === 0 && props.solidNets.length === 0) {
     return (
       <div className="net-panel">
         <p className="net-empty">
@@ -379,6 +431,72 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               stroke={cssColor(PALETTE.edge)}
               vectorEffect="non-scaling-stroke"
             />
+          ))}
+        </g>
+
+        {/* Развёртка круглого тела: боковая поверхность и основания. */}
+        <g>
+          {props.solidNets.map(({ id, net, color }) => (
+            <g key={id} data-testid="net-solid">
+              {net.rects.map((rect, index) => (
+                <rect
+                  key={`${id}-rect-${index}`}
+                  className="net-drawn"
+                  data-testid="net-solid-rect"
+                  x={rect.at[0]}
+                  y={-(rect.at[1] + rect.height)}
+                  width={rect.width}
+                  height={rect.height}
+                  fill={cssColor(PALETTE.face)}
+                  fillOpacity={0.22}
+                  stroke={cssColor(color)}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {net.sectors.map((sector, index) => (
+                <path
+                  key={`${id}-sector-${index}`}
+                  className="net-drawn"
+                  data-testid="net-solid-sector"
+                  d={sectorPath(sector)}
+                  fill={cssColor(PALETTE.face)}
+                  fillOpacity={0.22}
+                  stroke={cssColor(color)}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {net.circles.map((circle, index) => (
+                <circle
+                  key={`${id}-circle-${index}`}
+                  className="net-drawn"
+                  data-testid="net-solid-circle"
+                  cx={toSvg(circle.center)[0]}
+                  cy={toSvg(circle.center)[1]}
+                  r={circle.radius}
+                  fill={cssColor(PALETTE.face)}
+                  fillOpacity={0.22}
+                  stroke={cssColor(color)}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {props.showLengths
+                ? net.measures.map((measure) => (
+                    <text
+                      key={`${id}-${measure.key}`}
+                      className="net-length"
+                      data-testid="net-solid-measure"
+                      x={toSvg(measure.at)[0]}
+                      y={toSvg(measure.at)[1]}
+                      fontSize={font * 0.72}
+                      strokeWidth={halo}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                    >
+                      {MEASURE_LABEL[measure.key]}
+                    </text>
+                  ))
+                : null}
+            </g>
           ))}
         </g>
 

@@ -93,8 +93,11 @@ test('выносной чертёж строится по самому телу:
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
   await expect(page.locator('.proj-empty')).toHaveCount(0);
 
+  // Развёртка цилиндра — прямоугольник и два основания, а не отказ.
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await expect(page.locator('.net-panel')).toContainText('Развёртка круглого тела пока не строится');
+  await expect(page.getByTestId('net-solid-rect')).toHaveCount(1);
+  await expect(page.getByTestId('net-solid-circle')).toHaveCount(2);
+  await expect(page.locator('.net-empty')).toHaveCount(0);
 });
 
 test('условие сцены с телом начинается с самого тела', async ({ page }) => {
