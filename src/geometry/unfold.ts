@@ -628,6 +628,51 @@ export function surfaceSegments(
   return result;
 }
 
+/** Окружность грани, положенная на развёртку. */
+export interface SurfaceCircle {
+  id: string;
+  face: number;
+  at: Pt2;
+  radius: number;
+}
+
+/**
+ * Куда попадают окружности граней.
+ *
+ * Развёртка грани — движение, поэтому окружность остаётся окружностью того же радиуса:
+ * в плоскость переносится только центр. Отсюда и один источник для обоих показов —
+ * плоского чертежа, который рисует её `<circle>`, и складывания, которое ведёт её
+ * ломаной вместе с гранью.
+ */
+export function surfaceCircles(
+  unfolding: Unfolding,
+  circles: readonly { id: string; faceIds: readonly string[]; center: Vec; radius: number }[],
+): SurfaceCircle[] {
+  const key = (ids: readonly string[]) => [...ids].sort().join('|');
+  const byFace = new Map(unfolding.faces.map((face, index) => [key(face.ids), index]));
+  const result: SurfaceCircle[] = [];
+  for (const circle of circles) {
+    const index = byFace.get(key(circle.faceIds));
+    if (index === undefined || circle.radius <= 0) continue;
+    const middle = spaceToFlat(unfolding.faces[index], circle.center, circle.radius * 1e-6 + 1e-7);
+    if (middle) result.push({ id: circle.id, face: index, at: middle, radius: circle.radius });
+  }
+  return result;
+}
+
+/** Замкнутая ломаная по окружности в координатах развёртки её грани. */
+export function surfaceCircleRing(circle: SurfaceCircle, segments = 96): Pt2[] {
+  const ring: Pt2[] = [];
+  for (let step = 0; step < segments; step += 1) {
+    const angle = (2 * Math.PI * step) / segments;
+    ring.push([
+      circle.at[0] + circle.radius * Math.cos(angle),
+      circle.at[1] + circle.radius * Math.sin(angle),
+    ]);
+  }
+  return ring;
+}
+
 /** Лежит ли точка внутри выпуклого многоугольника развёртки (граница — своя). */
 export function insideFlat(polygon: readonly Pt2[], at: Pt2): boolean {
   if (polygon.length < 3) return false;

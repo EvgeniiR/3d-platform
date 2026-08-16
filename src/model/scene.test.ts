@@ -77,6 +77,56 @@ describe('точка на грани', () => {
     }
   });
 
+  it('resolves the centres of both circles of a square face', () => {
+    // On a square all three centres coincide, so the check is that they are computed
+    // at all and land where the centre of the face is.
+    const base = cube();
+    const face = faceIds(base);
+    const { scene, id: inId } = addPoint(base, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'face-incenter', refs: face },
+    });
+    const { scene: both, id: outId } = addPoint(scene, {
+      name: 'N',
+      role: 'aux',
+      def: { kind: 'face-circumcenter', refs: face },
+    });
+
+    const resolved = resolveScene(both);
+    expect(resolved.errors).toHaveLength(0);
+    const inside = resolved.byId.get(inId)?.position;
+    const around = resolved.byId.get(outId)?.position;
+    if (!inside || !around) throw new Error('точки не вычислились');
+    for (const axis of ['x', 'y', 'z'] as const) {
+      expect(radToNumber(inside[axis])).toBeCloseTo(radToNumber(around[axis]), 12);
+    }
+    expect(describeDefinition(both, new Set(), both.points[both.points.length - 1].def))
+      .toContain('центр описанной окружности грани');
+  });
+
+  it('says which circle a face does not have', () => {
+    // A face of a 2×2×4 box is a rectangle: it has a circumcircle and no incircle.
+    const built = sceneFromTemplate('box', { a: '2', b: '2', c: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const side = facesOf(built.scene).find((face) => {
+      const heights = face.ids.map((id) => radToNumber(
+        resolveScene(built.scene).byId.get(id)?.position?.z ?? { terms: [] },
+      ));
+      return Math.max(...heights) !== Math.min(...heights);
+    });
+    if (!side) throw new Error('у коробки должна быть боковая грань');
+
+    const { scene } = addPoint(built.scene, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'face-incenter', refs: side.ids },
+    });
+    const resolved = resolveScene(scene);
+    expect(resolved.errors).toHaveLength(1);
+    expect(resolved.errors[0].message).toContain('Вписанная окружность не построена');
+  });
+
   it('жалуется, когда вершин грани меньше трёх', () => {
     const base = cube();
     const { scene } = addPoint(base, {

@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, us
 import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
 import { dimensionalPlain, hasLabel } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
-import { radIsZero } from '../math/rad';
+import { radIsZero, radToNumber } from '../math/rad';
 import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
 import { footOnPlane } from '../geometry/section';
 import { unfoldFigure } from '../geometry/unfold';
@@ -25,6 +25,7 @@ import {
   toSolvePoints,
   topologyEdgeKeys,
 } from '../model/figure';
+import { resolveCircles } from '../model/circles';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
@@ -583,6 +584,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Рёбра многогранника: и подписи, и построения спрашивают об одном и том же наборе.
   const topologyEdges = useMemo(() => topologyEdgeKeys(geometry.faces), [geometry.faces]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
+  const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
 
   // Авточерновик не обновляет именованную сцену.
@@ -678,8 +680,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         ids: face.ids,
         corners: face.positions.map((position) => vApprox(position)),
       })),
+      circles: circles.flatMap((circle) => {
+        if (!circle.geometry) return [];
+        const radius = Math.sqrt(Math.max(0, radToNumber(circle.geometry.radiusSq)));
+        return radius <= 0 ? [] : [{
+          id: circle.id,
+          faceIds: circle.refs,
+          center: vApprox(circle.geometry.center),
+          normal: vApprox(circle.geometry.normal),
+          radius,
+          color: segmentColor('drawn', circle.color),
+          bold: circle.bold,
+        }];
+      }),
     };
-  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
+  }, [circles, geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -1783,6 +1798,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             <FigurePanel
               state={state}
               resolved={resolved}
+              circles={circles}
               figureAnalysis={geometry.analysis}
               faces={geometry.faces}
               edges={topologyEdges}
@@ -1980,7 +1996,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
                 }
                 labels={projectionText}
-                styles={flatStyles(figure.segments)}
+                styles={flatStyles(figure.segments, figure.circles)}
                 overlay={projectionOverlay}
                 mode={state.mode}
                 referencePickActive={statementPickActive}

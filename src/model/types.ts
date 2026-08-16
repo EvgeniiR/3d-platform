@@ -16,6 +16,15 @@ export type PointDef =
       definition: 'triangle-medians' | 'parallelogram-diagonals' | 'regular-polygon-symmetry';
     }
   /**
+   * Centre of the circle inscribed in a face, or of the one through its vertices.
+   *
+   * Kept apart from 'face-center' on purpose: that one names a single point in three
+   * ways, while these are two other points — for a scalene triangle all three stand
+   * apart, and it is these two that answer «основание высоты конуса».
+   */
+  | { kind: 'face-incenter'; refs: string[] }
+  | { kind: 'face-circumcenter'; refs: string[] }
+  /**
    * Точка на грани: P = A + u·(B−A) + v·(D−A), где A, B и D — первая, вторая
    * и последняя вершины грани, то есть два ребра, выходящие из одного угла.
    * `refs` — все вершины грани по кругу, как в гранях, найденных оболочкой.
@@ -62,6 +71,23 @@ export interface Segment {
   bold?: boolean;
 }
 
+/**
+ * A circle drawn on a face of the figure.
+ *
+ * Like every construction in the scene it is stored by what it means, not by where it
+ * ended up: the vertices of its face and which of the two circles it is. Resizing the
+ * figure moves the circle with it instead of leaving a ring of stale numbers behind.
+ */
+export interface SceneCircle {
+  id: string;
+  kind: 'face-incircle' | 'face-circumcircle';
+  /** Вершины грани по обходу — как в `on-face` и в гранях, найденных оболочкой. */
+  refs: string[];
+  /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */
+  color?: SegmentColor;
+  bold?: boolean;
+}
+
 export interface EdgeStyleOverride {
   /** Канонический ключ `minId|maxId`; само ребро получается только из граней оболочки. */
   key: string;
@@ -80,6 +106,7 @@ export interface Scene {
   template: TemplateState | null;
   points: ScenePoint[];
   segments: Segment[];
+  circles: SceneCircle[];
   edgeStyles: EdgeStyleOverride[];
 }
 

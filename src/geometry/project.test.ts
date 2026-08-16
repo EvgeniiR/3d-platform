@@ -44,6 +44,7 @@ function templateFigure(id: string, params: Record<string, string> = {}): Projec
       ids: [...face.ids],
       corners: face.positions.map((position) => vApprox(position) as Vec),
     })),
+    circles: [],
   };
 }
 
@@ -290,7 +291,7 @@ describe('выбор базы', () => {
   });
 
   it('без граней чертёж честно говорит, что рисовать нечего', () => {
-    const projection = project({ points: [], segments: [], faces: [] }, { kind: 'vertex', id: 'x' });
+    const projection = project({ points: [], segments: [], faces: [], circles: [] }, { kind: 'vertex', id: 'x' });
     expect(projection.warning).toBe('Чертёж появится, когда у фигуры будут грани');
   });
 });

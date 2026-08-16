@@ -6,8 +6,9 @@ import { rat, ratSign, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { planeFromPoints } from '../geometry/section';
+import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
-import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
+import type { PointDef, ResolvedPoint, ResolvedScene, Scene, SceneCircle, ScenePoint, Segment } from './types';
 
 /**
  * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
@@ -56,6 +57,39 @@ export function segmentId(a: string, b: string): string {
   return `s:${canonicalEdgeKey(a, b)}`;
 }
 
+/**
+ * Id окружности выводится из того, что она такое: какая из двух и по какой грани.
+ * Одна грань несёт не больше одной вписанной и одной описанной, поэтому вторая такая
+ * же — это та же самая, а порядок обхода вершин на её имя не влияет.
+ */
+export function circleId(kind: SceneCircle['kind'], refs: readonly string[]): string {
+  const mark = kind === 'face-incircle' ? 'in' : 'out';
+  return `c:${mark}:${[...refs].sort().join('|')}`;
+}
+
+export function withCircle(scene: Scene, kind: SceneCircle['kind'], refs: readonly string[]): Scene {
+  const id = circleId(kind, refs);
+  if (scene.circles.some((circle) => circle.id === id)) return scene;
+  return { ...scene, circles: [...scene.circles, { id, kind, refs: [...refs] }] };
+}
+
+export function withoutCircle(scene: Scene, id: string): Scene {
+  return { ...scene, circles: scene.circles.filter((circle) => circle.id !== id) };
+}
+
+export function updateCircle(scene: Scene, id: string, patch: Partial<SceneCircle>): Scene {
+  return { ...scene, circles: scene.circles.map((circle) => (circle.id === id ? { ...circle, ...patch } : circle)) };
+}
+
+/** Читаемое описание окружности — «вписанная окружность грани ABCD». */
+export function describeCircle(
+  scene: Scene,
+  circle: Pick<SceneCircle, 'kind' | 'refs'>,
+): string {
+  const face = circle.refs.map((ref) => pointName(scene, ref)).join('');
+  return `${circle.kind === 'face-incircle' ? 'вписанная' : 'описанная'} окружность грани ${face}`;
+}
+
 /** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
 const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 
@@ -92,7 +126,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], edgeStyles: [] };
+  return { title, template: null, points: [], segments: [], circles: [], edgeStyles: [] };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -154,7 +188,7 @@ export function sceneFromTemplate(
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [] },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], edgeStyles: [] },
   };
 }
 
@@ -251,6 +285,7 @@ export function rebuildFromTemplate(
         title: scene.title,
         points: [...vertices, ...extras],
         segments: drawn,
+        circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
         edgeStyles: scene.edgeStyles.filter((style) => {
           const [a, b] = style.key.split('|');
           return alive.has(a) && alive.has(b);
@@ -354,6 +389,22 @@ export function resolveScene(scene: Scene): ResolvedScene {
           }
           if (positions.length === 0) return { position: null, error: 'Не выбраны точки' };
           return { position: vCentroid(positions), error: null };
+        }
+        case 'face-incenter':
+        case 'face-circumcenter': {
+          const positions: V3[] = [];
+          for (const refId of def.refs) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            positions.push(r.position);
+          }
+          const inscribed = def.kind === 'face-incenter';
+          const outcome = inscribed ? faceIncircle(positions) : faceCircumcircle(positions);
+          // The reason is the whole point of these definitions: a face without such a
+          // circle must say so, not receive a point that merely looks like the answer.
+          if (outcome.ok) return { position: outcome.circle.center, error: null };
+          const circle = inscribed ? 'Вписанная' : 'Описанная';
+          return { position: null, error: `${circle} окружность не построена: ${outcome.reason}` };
         }
         case 'on-face': {
           if (def.refs.length < 3) return { position: null, error: 'Для точки на грани нужны три вершины' };
@@ -514,6 +565,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     ...scene,
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
+    circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
   };
 }
@@ -527,6 +579,8 @@ export function definitionRefs(def: PointDef): string[] {
     case 'ratio':
       return [def.a, def.b];
     case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
       return def.refs;
     case 'on-face':
       return def.refs;
@@ -552,6 +606,9 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'ratio' && a.a === b.a && a.b === b.b && a.m === b.m && a.n === b.n;
     case 'face-center':
       return b.kind === 'face-center' && a.definition === b.definition && sameRefs(a.refs, b.refs);
+    case 'face-incenter':
+    case 'face-circumcenter':
+      return b.kind === a.kind && sameRefs(a.refs, b.refs);
     case 'on-face':
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
     case 'on-line':
@@ -612,6 +669,10 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
       return `на ${lineWord(scene, edges, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
     case 'face-center':
       return `центр грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    case 'face-incenter':
+      return `центр вписанной окружности грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    case 'face-circumcenter':
+      return `центр описанной окружности грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
     case 'on-face': {
       // Числа те же, что в формуле P = A + u·(B−A) + v·(D−A), но названы рёбра:
       // «1/4 по AB» понятнее, чем «u = 1/4», а знать порядок вершин грани для этого не нужно.

@@ -18,12 +18,15 @@ import {
   sceneFromTemplate,
   suggestAuxName,
   suggestVertexName,
+  updateCircle,
   updatePoint,
+  withCircle,
   withSegment,
+  withoutCircle,
   withoutPoint,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { PointDef, Scene, Segment } from '../model/types';
+import type { PointDef, Scene, SceneCircle, Segment } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
 import { getTaskSpec, type TaskKind } from '../solve/types';
 import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
@@ -148,6 +151,10 @@ export type Action =
   | { type: 'add-vertex' }
   | { type: 'remove-point'; id: string }
   | { type: 'add-derived-point'; def: PointDef; name?: string }
+  | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
+  | { type: 'remove-circle'; id: string }
+  | { type: 'set-circle-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-circle-bold'; id: string }
   | { type: 'set-point-param'; id: string; key: 'u' | 'v' | 'm' | 'n' | 't'; value: string }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
@@ -642,6 +649,35 @@ function baseReducer(state: AppState, action: Action): AppState {
       const name = action.name ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
       return { ...state, scene: added.scene, message: null };
+    }
+
+    case 'add-face-circle': {
+      // Окружность и её центр появляются вместе одним шагом: учителю нужны обе вещи —
+      // точка как основание высоты и окружность как то, что видно на чертеже, — а
+      // удаляются они по отдельности.
+      const withDrawn = withCircle(state.scene, action.kind, action.refs);
+      if (withDrawn === state.scene) return { ...state, message: 'Эта окружность уже построена' };
+      const def: PointDef = {
+        kind: action.kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter',
+        refs: [...action.refs],
+      };
+      const twin = findPointAt(withDrawn, def);
+      const scene = twin
+        ? withDrawn
+        : addPoint(withDrawn, { name: suggestAuxName(withDrawn), role: 'aux', def }).scene;
+      return { ...state, scene, message: null };
+    }
+
+    case 'remove-circle':
+      return { ...state, scene: withoutCircle(state.scene, action.id), message: null };
+
+    case 'set-circle-color':
+      return { ...state, scene: updateCircle(state.scene, action.id, { color: action.color }) };
+
+    case 'toggle-circle-bold': {
+      const circle = state.scene.circles.find((item) => item.id === action.id);
+      if (!circle) return state;
+      return { ...state, scene: updateCircle(state.scene, action.id, { bold: !circle.bold }) };
     }
 
     case 'set-point-param': {

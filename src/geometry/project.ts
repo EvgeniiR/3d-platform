@@ -25,6 +25,7 @@
  * Модуль намеренно не знает ни про three.js, ни про React — только числа.
  */
 
+import { projectedCircle, type Ellipse } from './circle';
 import { insideFlat } from './unfold';
 import { edgeKey, frontFaces, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
 import {
@@ -59,6 +60,13 @@ export interface ProjectionInput {
     b: Vec;
   }[];
   faces: readonly { ids: readonly string[]; corners: readonly Vec[] }[];
+  circles: readonly {
+    id: string;
+    faceIds: readonly string[];
+    center: Vec;
+    normal: Vec;
+    radius: number;
+  }[];
 }
 
 export interface ProjectedPoint {
@@ -102,6 +110,16 @@ export interface ProjectedFace {
   trueShape: boolean;
 }
 
+/**
+ * Окружность на чертеже — эллипс: параллельная проекция круга есть эллипс точно, а не
+ * приблизительно. Видимость достаётся ей от грани целиком, как и в 3D-сцене.
+ */
+export interface ProjectedCircle {
+  id: string;
+  ellipse: Ellipse;
+  hidden: boolean;
+}
+
 export interface Projection {
   base: ProjectionBase;
   /** Внутренняя точка выпуклого тела, общая для нормалей и заслонения. */
@@ -113,6 +131,7 @@ export interface Projection {
   points: ProjectedPoint[];
   edges: ProjectedEdge[];
   faces: ProjectedFace[];
+  circles: ProjectedCircle[];
   /** Номер базовой грани в `faces`, если чертёж строится относительно грани. */
   baseFace: number | null;
   bounds: { min: Pt2; max: Pt2 };
@@ -219,6 +238,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     points: [],
     edges: [],
     faces: [],
+    circles: [],
     baseFace: null,
     bounds: { min: [0, 0], max: [0, 0] },
     warning: null,
@@ -281,10 +301,31 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     points,
     edges: projectEdges(input, faces, center, view, flat, span),
     faces,
+    circles: projectCircles(input, faces, flat),
     baseFace: setup.baseFace,
     bounds: { min: [minX, minY], max: [maxX, maxY] },
     warning: null,
   };
+}
+
+/**
+ * Окружности граней на чертеже. Грань, обращённая к зрителю, показывает свою окружность
+ * целиком: у выпуклого тела всё, что лежит в её плоскости, либо видно, либо закрыто.
+ */
+function projectCircles(
+  input: ProjectionInput,
+  faces: readonly ProjectedFace[],
+  flat: (at: Vec) => Pt2,
+): ProjectedCircle[] {
+  const key = (ids: readonly string[]) => [...ids].sort().join('|');
+  const front = new Map(faces.map((face) => [key(face.ids), face.front]));
+  const projected: ProjectedCircle[] = [];
+  for (const circle of input.circles) {
+    const ellipse = projectedCircle(circle.center, circle.normal, circle.radius, flat);
+    if (!ellipse) continue;
+    projected.push({ id: circle.id, ellipse, hidden: front.get(key(circle.faceIds)) === false });
+  }
+  return projected;
 }
 
 /** Спроецированный кусок произвольной пространственной линии. */

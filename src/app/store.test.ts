@@ -707,6 +707,61 @@ describe('точки не двоятся в одном месте', () => {
   });
 });
 
+describe('circles of a face', () => {
+  function withCircle(): AppState {
+    const start = createInitialState();
+    return reducer(start, { type: 'add-face-circle', kind: 'face-incircle', refs: faceIdsOf(start)[0] });
+  }
+
+  it('builds the circle and its centre in one step of history', () => {
+    const state = withCircle();
+    expect(state.scene.circles).toHaveLength(1);
+    expect(state.scene.points.filter((point) => point.def.kind === 'face-incenter')).toHaveLength(1);
+
+    // Один шаг: отмена убирает обе вещи разом.
+    const undone = reducer(state, { type: 'undo' });
+    expect(undone.scene.circles).toHaveLength(0);
+    expect(undone.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
+  });
+
+  it('does not build the same circle twice', () => {
+    const state = withCircle();
+    const again = reducer(state, {
+      type: 'add-face-circle',
+      kind: 'face-incircle',
+      // Тот же круг по той же грани, только вершины перечислены с другого угла.
+      refs: [...faceIdsOf(state)[0]].reverse(),
+    });
+    expect(again.scene.circles).toHaveLength(1);
+    expect(again.message).toContain('уже построена');
+  });
+
+  it('lets the centre outlive the circle it came from', () => {
+    const state = withCircle();
+    const removed = reducer(state, { type: 'remove-circle', id: state.scene.circles[0].id });
+    expect(removed.scene.circles).toHaveLength(0);
+    expect(removed.scene.points.filter((point) => point.def.kind === 'face-incenter')).toHaveLength(1);
+  });
+
+  it('drops a circle whose face lost a vertex', () => {
+    const state = withCircle();
+    const face = state.scene.circles[0].refs;
+    const cut = reducer(state, { type: 'remove-point', id: face[0] });
+    expect(cut.scene.circles).toHaveLength(0);
+  });
+
+  it('carries circles and their style through the document', () => {
+    const state = reducer(withCircle(), {
+      type: 'set-circle-color',
+      id: 'c:in:A|B|C|D',
+      color: 'red',
+    });
+    const document = toDocumentState(state);
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(document)));
+    expect(parsed?.scene.circles).toEqual(state.scene.circles);
+  });
+});
+
 describe('щелчок по грани в условии задачи', () => {
   it('заполняет слот плоскости', () => {
     const start = run(createInitialState(), { type: 'set-task-kind', kind: 'angle-planes' });

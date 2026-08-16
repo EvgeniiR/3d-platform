@@ -60,6 +60,59 @@ describe('короткая запись документа', () => {
     expect(parsed.document.scene.segments[0].id).toBe('s:A|M');
   });
 
+  it('reads the circles of a face and refuses two of a kind', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        circles: [
+          { kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'], color: 'red' },
+          { kind: 'face-circumcircle', refs: ['A', 'B', 'C', 'D'] },
+        ],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.circles).toEqual([
+      { id: 'c:in:A|B|C|D', kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'], color: 'red' },
+      { id: 'c:out:A|B|C|D', kind: 'face-circumcircle', refs: ['A', 'B', 'C', 'D'] },
+    ]);
+
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        circles: [
+          { kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] },
+          { kind: 'face-incircle', refs: ['D', 'C', 'B', 'A'] },
+        ],
+      },
+    }))).toEqual(['scene.circles[1]']);
+  });
+
+  it('reads the two circle centres of a face', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [
+          { name: 'O', def: { kind: 'face-incenter', refs: ['A', 'B', 'C', 'D'] } },
+          { name: 'P', def: { kind: 'face-circumcenter', refs: ['A', 'B', 'C', 'D'] } },
+        ],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.points.at(-2)?.def).toEqual({ kind: 'face-incenter', refs: ['A', 'B', 'C', 'D'] });
+    expect(parsed.document.scene.points.at(-1)?.def).toEqual({ kind: 'face-circumcenter', refs: ['A', 'B', 'C', 'D'] });
+  });
+
+  it('still needs a whole face for a circle centre', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'O', def: { kind: 'face-incenter', refs: ['A', 'B'] } }],
+      },
+    }))).toEqual(['scene.extraPoints[0].def.refs']);
+  });
+
   it('не даёт задать точки дважды', () => {
     expect(errorPaths(authored({
       scene: { template: { id: 'cube', params: { a: '4' } }, points: [], extraPoints: [] },
@@ -145,6 +198,17 @@ describe('строгая проверка задачи', () => {
 
   it('отвергает документ другой версии целиком', () => {
     expect(validateDocumentState({ ...base(), version: 4 })).toBeNull();
+  });
+
+  it('opens a version 6 document by migrating it, circles and all', () => {
+    // v6 знал сцену без окружностей. Такой документ сохранён у живого пользователя,
+    // и «формат вырос» — не причина перестать его открывать.
+    const older = { ...base(), version: 6, scene: { ...base().scene, circles: undefined } };
+    const parsed = parseDocument(older);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
+    expect(parsed.document.scene.circles).toEqual([]);
   });
 });
 

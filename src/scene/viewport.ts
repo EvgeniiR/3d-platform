@@ -24,10 +24,14 @@ import type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
 import {
   foldTransforms,
   placeAt,
+  surfaceCircleRing,
+  type Pt2,
+  type SurfaceCircle,
   type SurfaceMark,
   type SurfaceSegment,
   type Unfolding,
 } from '../geometry/unfold';
+import { circlePath, pathSpans } from '../geometry/circle';
 import { centroid, type Vec } from '../geometry/vec';
 import {
   edgeKey,
@@ -73,10 +77,29 @@ export interface RenderFace {
   corners: [number, number, number][];
 }
 
+/**
+ * Окружность на грани, уже разложенная в замкнутую ломаную.
+ *
+ * Видимость ей достаётся от грани целиком: у выпуклого тела всё, что лежит в плоскости
+ * обращённой к зрителю грани, видно, а всё остальное закрыто телом. Резать дугу на
+ * куски, как произвольный отрезок, не нужно — отсюда и `faceIds` вместо геометрии.
+ */
+export interface RenderCircle {
+  id: string;
+  faceIds: string[];
+  center: [number, number, number];
+  /** Нормаль плоскости окружности — по ней строится и ломаная, и эллипс проекции. */
+  normal: [number, number, number];
+  radius: number;
+  color: number;
+  bold?: boolean;
+}
+
 export interface RenderFigure {
   points: RenderPoint[];
   segments: RenderSegment[];
   faces: RenderFace[];
+  circles: RenderCircle[];
 }
 
 /** Что появится по щелчку: место и словесное описание — «середина AB», «центр ABCD». */
@@ -121,6 +144,7 @@ export interface ViewportCallbacks {
 export interface FoldSurface {
   marks: readonly SurfaceMark[];
   segments: readonly SurfaceSegment[];
+  circles: readonly SurfaceCircle[];
 }
 
 export interface FoldState {
@@ -145,9 +169,12 @@ interface FoldBuffers {
   edgePairs: { face: number; a: number; b: number }[];
   edgePositions: Float32Array;
   drawnPositions: Float32Array;
+  rings: { circle: SurfaceCircle; ring: Pt2[] }[];
+  ringPositions: Float32Array;
   mesh: THREE.Mesh;
   edges: THREE.LineSegments;
   drawn: THREE.LineSegments;
+  circles: THREE.LineSegments;
 }
 
 
@@ -186,7 +213,7 @@ interface DragSession {
   moved: boolean;
 }
 
-const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
+const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [] };
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -255,6 +282,13 @@ export class Viewport {
   }[] = [];
   /** Стороны многоугольников решения разделяются на видимые и закрытые части. */
   private readonly cueLines: { from: Vec; to: Vec; solid: LineSegments2; dashed: LineSegments2 }[] = [];
+  /** Окружности граней: ломаная целиком либо сплошная, либо штриховая. */
+  private readonly circleLines: {
+    faceKey: string;
+    spans: [Vec, Vec][];
+    solid: LineSegments2;
+    dashed: LineSegments2;
+  }[] = [];
   /** Откуда смотрели, когда последний раз считали видимость рёбер. */
   private dashedFrom: THREE.Vector3 | null = null;
   private selectedIds: string[] = [];
@@ -675,6 +709,21 @@ export class Viewport {
       }
     }
 
+    this.circleLines.length = 0;
+    for (const circle of this.figure.circles) {
+      const path = circlePath(circle.center, circle.normal, circle.radius);
+      if (path.length < 3) continue;
+      const spans = pathSpans(path);
+      const width = 3.4 * (circle.bold ? 1.85 : 1);
+      const toPair = ([from, to]: readonly [Vec, Vec]) =>
+        [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const;
+      const solid = this.fatSegments(spans.map(toPair), circle.color, width);
+      const dashed = this.fatSegments(spans.map(toPair), circle.color, width, true, false, 1.2);
+      this.edgesGroup.add(solid);
+      this.edgesGroup.add(dashed);
+      this.circleLines.push({ faceKey: faceKey(circle.faceIds), spans, solid, dashed });
+    }
+
     const vertexRadius = Math.max(this.unit * 0.017, 0.02);
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
@@ -771,7 +820,7 @@ export class Viewport {
    * обращённости граней, а произвольные линии режутся по границам заслонения.
    */
   private applyDashed(): void {
-    if (this.lines.length === 0 && this.cueLines.length === 0) return;
+    if (this.lines.length === 0 && this.cueLines.length === 0 && this.circleLines.length === 0) return;
 
     if (!this.flags.dashed) {
       for (const line of this.lines) {
@@ -782,6 +831,10 @@ export class Viewport {
       for (const line of this.cueLines) {
         this.setLineSegments(line.solid, [[line.from, line.to]]);
         line.dashed.visible = false;
+      }
+      for (const circle of this.circleLines) {
+        this.setLineSegments(circle.solid, circle.spans);
+        circle.dashed.visible = false;
       }
       this.dashedFrom = null;
       return;
@@ -827,6 +880,15 @@ export class Viewport {
         line.dashed,
         spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
       );
+    }
+
+    // Окружность целиком лежит в плоскости своей грани, а у выпуклого тела обращённая
+    // грань видна вся: значит и окружность либо вся видна, либо вся закрыта.
+    const frontKeys = new Set(faces.filter((_, index) => front[index]).map((face) => faceKey(face.ids)));
+    for (const circle of this.circleLines) {
+      const shown = faces.length === 0 || frontKeys.has(circle.faceKey);
+      this.setLineSegments(circle.solid, shown ? circle.spans : []);
+      this.setLineSegments(circle.dashed, shown ? [] : circle.spans);
     }
   }
 
@@ -994,7 +1056,19 @@ export class Viewport {
     );
     drawn.frustumCulled = false;
 
-    this.foldGroup.add(mesh, edges, drawn);
+    // Окружность едет вместе со своей гранью: кольцо считается один раз в координатах
+    // развёртки, а складывание переносит его точки тем же движением, что и грань.
+    const rings = surface.circles.map((circle) => ({ circle, ring: surfaceCircleRing(circle) }));
+    const ringPositions = new Float32Array(rings.reduce((total, item) => total + item.ring.length * 6, 0));
+    const ringGeometry = new THREE.BufferGeometry();
+    ringGeometry.setAttribute('position', new THREE.BufferAttribute(ringPositions, 3));
+    const circles = new THREE.LineSegments(
+      ringGeometry,
+      new THREE.LineBasicMaterial({ color: PALETTE.drawn }),
+    );
+    circles.frustumCulled = false;
+
+    this.foldGroup.add(mesh, edges, drawn, circles);
 
     // Подпись на каждую пару «грань + точка»: при раскрытии вершина A видна трижды,
     // при складывании три буквы съезжаются в одну — этим движение и объясняет,
@@ -1022,9 +1096,12 @@ export class Viewport {
       edgePairs,
       edgePositions,
       drawnPositions,
+      rings,
+      ringPositions,
       mesh,
       edges,
       drawn,
+      circles,
     };
     this.foldGroup.visible = true;
   }
@@ -1062,6 +1139,16 @@ export class Viewport {
       fold.drawnPositions.set(placeAt(placements[segment.face], segment.b), index * 6 + 3);
     }
     fold.drawn.geometry.attributes.position.needsUpdate = true;
+
+    let ringAt = 0;
+    for (const { circle, ring } of fold.rings) {
+      for (let index = 0; index < ring.length; index += 1) {
+        fold.ringPositions.set(placeAt(placements[circle.face], ring[index]), ringAt);
+        fold.ringPositions.set(placeAt(placements[circle.face], ring[(index + 1) % ring.length]), ringAt + 3);
+        ringAt += 6;
+      }
+    }
+    fold.circles.geometry.attributes.position.needsUpdate = true;
 
     for (const [index, mark] of fold.surface.marks.entries()) {
       const label = this.foldLabels[index];

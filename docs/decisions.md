@@ -112,8 +112,8 @@ QuickHull и снятие ограничения не дают продукто�
 запрашивает название и получает новый UUID. Имена пользовательских сцен уникальны без учёта регистра;
 перезапись совпадения подтверждается и выполняется атомарно, а импорт и миграция сохраняют
 все совпавшие работы с числовыми суффиксами. Замена документа оставляет recovery.
-Совместимость с прежними версиями документа не поддерживается: сохраняемых
-пользовательских документов ещё не было. Облачный слой поверх этого контракта — D-022.
+Документ прежней версии поднимается до текущей при чтении — шагами миграции в
+`parseDocument`, см. дополнение к D-019. Облачный слой поверх этого контракта — D-022.
 
 ## D-012. Условие не является входом решателя
 
@@ -132,7 +132,8 @@ QuickHull и снятие ограничения не дают продукто�
 Рёбра производятся только из граней выпуклой оболочки; пользовательские построения и
 style overrides хранятся отдельно. «Центр грани» допускается только для треугольника,
 параллелограмма и точно распознанного правильного многоугольника. Произвольное среднее
-вершин не называется математическим центром.
+вершин не называется математическим центром. Центры вписанной и описанной окружностей
+грани — другие точки и живут отдельными определениями (D-033).
 
 ## D-014. Связанное с фигурой условие состоит из токенов
 
@@ -260,7 +261,7 @@ style overrides хранятся отдельно. «Центр грани» д�
 а глобальные «Сцены» и подготовка показа не конкурируют с текущим действием одинаковыми
 синими кнопками.
 
-## D-019. Формат v6: читаемые идентификаторы и говорящая проверка
+## D-019. Формат документа: читаемые идентификаторы и говорящая проверка
 
 **Статус:** принято и реализовано.
 
@@ -285,6 +286,14 @@ style overrides хранятся отдельно. «Центр грани» д�
 заданной заготовке, условие строкой с плейсхолдерами). При записи приложение заполняет всё.
 В v6 из runtime-контракта удалены oracle `expected` и видимость ответа. Миграции с v5 и
 более ранних версий нет: сохранённых пользовательских документов не существовало.
+
+**Дополнение (v7).** Теперь они существуют, и это меняет вывод, а не рассуждение: формат
+вырос до v7 вместе с окружностями сцены, и с v6 написана первая настоящая миграция.
+«Сохранённых документов нет» было основанием отказа от миграций; основание исчезло, и
+сохранённый учителем урок не перестаёт открываться из-за того, что в сцене появилось поле.
+Миграция переписывает сырой JSON до разбора и живёт одним списком шагов в `persist.ts`;
+дальше версия растёт с каждым расширением сцены. Запись формата, для которого шага нет,
+по-прежнему не открывается, остаётся видимой с пометкой и выгружается файлом.
 
 ## D-020. Величина длины вместо переключателя «масштаб a»
 
@@ -616,6 +625,51 @@ habit.
 Статус зеленеет после этой записи. Экранная версия при этом может быть впереди
 сохранённой сцены: строка состояния честно называет её черновиком, пока её не сохранят
 снова.
+
+## D-033. Circles of a face are two more points, not another name for the centre
+
+**Status:** accepted and implemented.
+
+The centre of D-013 is one point justified three ways — medians, diagonals, symmetry.
+The incentre and the circumcentre are two *other* points, and on a scalene triangle all
+three stand apart. Offering the existing centre as the answer to «где основание высоты
+конуса» would be a plausible wrong number, so they are separate definitions
+(`face-incenter`, `face-circumcenter`) rather than two more values of `definition`.
+
+Existence is decided exactly and reported in words. Every triangle has both circles; a
+quadrilateral has a circumcircle only when its vertices are concyclic and an incircle
+only when a circle can touch all four sides. Both predicates are exact — the squared
+distances are compared cross-multiplied, so the check needs no division at all — and a
+face that has no such circle says which one it lacks instead of receiving a point.
+
+Expressibility is decided separately from existence, and only the incentre has the
+problem: it divides the vertices in the ratio of the side *lengths*, and a length is a
+square root that Σcᵢ√rᵢ does not always contain (√(4+2√2) does not unnest). Then the
+point does not exist in the exact model, and that is said plainly. The circumcentre is a
+rational function of the coordinates and needs no lengths, so it survives faces the
+incentre cannot. Equilateral, isosceles and right-angled school triangles are unaffected.
+
+The radius is carried squared. r² stays inside the exact numbers even where r does not,
+so a circle never fails to exist because its radius is unwriteable; the square root is
+taken at the presentation border, which is also where `≈` appears.
+
+These points do not join the click snapping of a face. Near the centre of a scalene
+triangle three candidate nodes would stand within a few pixels of each other, and a
+click there would stop being a choice; they are created from the figure panel, where the
+face is named and the radius is shown next to it.
+
+The circle itself is a construction of the same rank as a segment: stored by meaning
+(`kind` and the vertices of its face), styled with the same colours, and drawn by all
+three drawings. Building one creates its centre in the same history step — the teacher's
+two questions, «где основание высоты» and «что видно на чертеже», are one action — while
+deleting them stays separate: a centre outlives the circle it came from.
+
+Its visibility costs nothing to compute. The circle lies in the plane of a face of a
+convex body, so it is visible exactly when that face is turned toward the viewer; unlike
+an arbitrary segment it never needs splitting into visible and hidden spans. On the net
+it stays a circle of the same radius, because unfolding a face is an isometry. On the
+orthographic drawing it becomes an ellipse — a parallel projection of a circle is an
+ellipse exactly — whose axes come from two conjugate semi-diameters by Rytz.
 
 ## Отложено до нового продуктового запроса
 

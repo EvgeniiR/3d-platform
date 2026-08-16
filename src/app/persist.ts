@@ -22,9 +22,9 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, canonicalEdgeKey, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { allocateId, canonicalEdgeKey, circleId, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { getTemplate } from '../model/templates';
-import type { EdgeStyleOverride, PointDef, Scene, ScenePoint, Segment } from '../model/types';
+import type { EdgeStyleOverride, PointDef, Scene, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import { TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
@@ -129,13 +129,16 @@ function ratioPart(value: unknown, path: string, issues: Issues): string | null 
 
 // ───────────────────────────── точки и определения ─────────────────────────────
 
+/** Список вершин грани: и определения точек, и окружности читают его одинаково. */
+function refsOf(raw: unknown, path: string, least: number, issues: Issues): string[] | null {
+  if (!Array.isArray(raw) || !raw.every(isString)) return issues.error(path, 'нужен список имён точек');
+  if (raw.length < least) return issues.error(path, `нужно не менее ${least} точек`);
+  return raw as string[];
+}
+
 function parsePointDef(value: unknown, path: string, issues: Issues): PointDef | null {
   if (!isRecord(value)) return issues.error(path, 'нужен объект с полем kind');
-  const refs = (raw: unknown, at: string, least: number): string[] | null => {
-    if (!Array.isArray(raw) || !raw.every(isString)) return issues.error(at, 'нужен список имён точек');
-    if (raw.length < least) return issues.error(at, `нужно не менее ${least} точек`);
-    return raw as string[];
-  };
+  const refs = (raw: unknown, at: string, least: number) => refsOf(raw, at, least, issues);
 
   switch (value.kind) {
     case 'coords': {
@@ -163,6 +166,11 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
         return issues.error(`${path}.definition`, 'неизвестный способ построения центра грани');
       }
       return list ? { kind: 'face-center', refs: list, definition: value.definition } : null;
+    }
+    case 'face-incenter':
+    case 'face-circumcenter': {
+      const list = refs(value.refs, `${path}.refs`, 3);
+      return list ? { kind: value.kind, refs: list } : null;
     }
     case 'on-face': {
       const list = refs(value.refs, `${path}.refs`, 3);
@@ -196,6 +204,8 @@ function defRefs(def: PointDef): string[] {
     case 'midpoint': return [def.a, def.b];
     case 'ratio': return [def.a, def.b];
     case 'face-center': return def.refs;
+    case 'face-incenter': return def.refs;
+    case 'face-circumcenter': return def.refs;
     case 'on-face': return def.refs;
     case 'on-line': return [def.a, def.b];
     case 'cross-lines': return [def.a, def.b, def.c, def.d];
@@ -386,6 +396,55 @@ function parseSegments(
   return segments;
 }
 
+function parseCircles(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  issues: Issues,
+): SceneCircle[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список окружностей');
+    return [];
+  }
+  const circles: SceneCircle[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект окружности');
+      continue;
+    }
+    if (item.kind !== 'face-incircle' && item.kind !== 'face-circumcircle') {
+      issues.error(`${at}.kind`, `неизвестный вид окружности «${String(item.kind)}»`);
+      continue;
+    }
+    const refs = refsOf(item.refs, `${at}.refs`, 3, issues);
+    if (!refs) continue;
+    for (const ref of refs) {
+      if (!ids.has(ref)) issues.error(`${at}.refs`, `точка «${ref}» в сцене не найдена`);
+    }
+    if (item.color !== undefined && !isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
+      continue;
+    }
+    const id = circleId(item.kind, refs);
+    if (seen.has(id)) {
+      issues.error(at, 'такая окружность у этой грани уже есть');
+      continue;
+    }
+    seen.add(id);
+    circles.push({
+      id,
+      kind: item.kind,
+      refs,
+      ...(item.bold === true ? { bold: true } : {}),
+      ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+    });
+  }
+  return circles;
+}
+
 function parseFaces(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): string[][] | null {
   if (raw === undefined || raw === null) return null;
   if (!Array.isArray(raw)) {
@@ -514,6 +573,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   // двух точек или ссылка на несуществующую вершину — это ошибка написавшего файл.
   // Сверка с оболочкой стоит дороже и живёт на импорте файла (`readDocumentFile`).
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
+  const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, 'название должно быть строкой');
@@ -524,6 +584,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     template,
     points,
     segments,
+    circles,
     edgeStyles,
   };
 }
@@ -766,16 +827,46 @@ function parseProjectionBase(value: unknown, path: string, issues: Issues): Proj
 
 // ───────────────────────────── документ целиком ─────────────────────────────
 
-export function parseDocument(raw: unknown): ParseOutcome {
+/**
+ * Documents of an older version, brought up to the current one before validation.
+ *
+ * There was no migration while no user document existed (D-019); one exists now, and a
+ * saved lesson may not stop opening because the format grew a field. Each step is a
+ * plain rewrite of the raw JSON — never of an already parsed document, which cannot
+ * describe a shape the current types no longer have — and the chain runs until the
+ * version is the current one or no step is known.
+ */
+const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
+  // v7 gave the scene circles. A document that predates them simply has none, and
+  // `parseCircles` reads an absent list as empty — the step only moves the number.
+  6: (raw) => ({ ...raw, version: 7 }),
+};
+
+function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
+  let current = raw;
+  const seen = new Set<number>();
+  while (current.version !== DOCUMENT_VERSION) {
+    const version = current.version;
+    if (typeof version !== 'number' || seen.has(version)) return null;
+    seen.add(version);
+    const step = MIGRATIONS[version];
+    if (!step) return null;
+    current = step(current);
+  }
+  return current;
+}
+
+export function parseDocument(input: unknown): ParseOutcome {
   const issues = new Issues();
-  if (!isRecord(raw)) return { ok: false, errors: [{ path: '', message: 'нужен объект документа' }] };
-  if (raw.format !== DOCUMENT_FORMAT) {
+  if (!isRecord(input)) return { ok: false, errors: [{ path: '', message: 'нужен объект документа' }] };
+  if (input.format !== DOCUMENT_FORMAT) {
     return { ok: false, errors: [{ path: 'format', message: `нужен формат ${DOCUMENT_FORMAT}` }] };
   }
-  if (raw.version !== DOCUMENT_VERSION) {
+  const raw = migrate(input);
+  if (!raw) {
     return {
       ok: false,
-      errors: [{ path: 'version', message: `документ версии ${String(raw.version)}; эта площадка открывает версию ${DOCUMENT_VERSION}` }],
+      errors: [{ path: 'version', message: `документ версии ${String(input.version)}; эта площадка открывает версию ${DOCUMENT_VERSION}` }],
     };
   }
 

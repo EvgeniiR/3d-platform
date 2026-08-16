@@ -426,6 +426,33 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           )}
         </g>
 
+        {/* Проекция окружности — эллипс; его оси уже нашла раскладка чертежа. */}
+        <g>
+          {projection.circles.map((circle) => {
+            const style = props.styles.get(circle.id);
+            const hidden = circle.hidden && props.dashed;
+            const center = toSvg(circle.ellipse.center);
+            // Ось Y перевёрнута, поэтому вместе с ней переворачивается и наклон.
+            const degrees = (-circle.ellipse.angle * 180) / Math.PI;
+            return (
+              <ellipse
+                key={circle.id}
+                className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                data-testid={hidden ? 'projection-circle-hidden' : 'projection-circle'}
+                cx={0}
+                cy={0}
+                rx={circle.ellipse.rx}
+                ry={circle.ellipse.ry}
+                transform={`translate(${center[0]} ${center[1]}) rotate(${degrees})`}
+                fill="none"
+                stroke={style?.color}
+                strokeWidth={style?.bold ? 4.5 : undefined}
+                vectorEffect="non-scaling-stroke"
+              />
+            );
+          })}
+        </g>
+
         <g>
           {projection.edges.map((edge) => {
             const sourceStyle = props.styles.get(edge.sourceId);

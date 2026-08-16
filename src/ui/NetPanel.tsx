@@ -17,6 +17,7 @@ import {
   faceAt,
   flatToSpace,
   spaceToFlat,
+  surfaceCircles,
   surfaceMarks,
   surfaceSegments,
   type Pt2,
@@ -115,6 +116,23 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     }
     return count > 0 ? total / count : 1;
   }, [unfolding]);
+
+  /**
+   * Окружности граней. Развёртка грани — движение, поэтому окружность остаётся
+   * окружностью того же радиуса: переносится только центр.
+   */
+  const circles = useMemo(() => {
+    const style = new Map(figure.circles.map((circle) => [circle.id, circle]));
+    return surfaceCircles(
+      unfolding,
+      figure.circles.map((circle) => ({
+        id: circle.id,
+        faceIds: circle.faceIds,
+        center: circle.center as Vec,
+        radius: circle.radius,
+      })),
+    ).map((circle) => ({ ...circle, style: style.get(circle.id) }));
+  }, [figure.circles, unfolding]);
 
   /**
    * Линии чертежа. Ребро, попавшее на развёртку дважды, — это сгиб: две грани легли
@@ -359,6 +377,23 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               x2={toSvg(line.b)[0]}
               y2={toSvg(line.b)[1]}
               stroke={cssColor(PALETTE.edge)}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </g>
+
+        <g>
+          {circles.map((circle) => (
+            <circle
+              key={circle.id}
+              className="net-drawn"
+              data-testid="net-circle"
+              cx={toSvg(circle.at)[0]}
+              cy={toSvg(circle.at)[1]}
+              r={circle.radius}
+              fill="none"
+              stroke={circle.style ? cssColor(circle.style.color) : undefined}
+              strokeWidth={circle.style?.bold ? 4.5 : undefined}
               vectorEffect="non-scaling-stroke"
             />
           ))}

@@ -7,7 +7,7 @@
  */
 
 import { type ReactNode, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
-import { surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
+import { surfaceCircles, surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
@@ -219,6 +219,15 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         props.figure.segments
           .filter((segment) => segment.kind === 'drawn')
           .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec })),
+      ),
+      circles: surfaceCircles(
+        props.unfolding,
+        props.figure.circles.map((circle) => ({
+          id: circle.id,
+          faceIds: circle.faceIds,
+          center: circle.center as Vec,
+          radius: circle.radius,
+        })),
       ),
     }),
     [props.unfolding, props.figure],

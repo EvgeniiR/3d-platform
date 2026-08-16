@@ -30,7 +30,7 @@ function vertex(name: string, x: string, y: string, z: string): ScenePoint {
 }
 
 function sceneOf(points: ScenePoint[]): Scene {
-  return { title: '', template: null, points, segments: [], edgeStyles: [] };
+  return { title: '', template: null, points, segments: [], circles: [], edgeStyles: [] };
 }
 
 /** Плоская ли грань: смешанное произведение равно нулю точно, без epsilon. */

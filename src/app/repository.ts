@@ -8,9 +8,17 @@ import { validateDocumentState } from './persist';
  * есть. Молча применить её нельзя — получится задача, которой пользователь не сохранял.
  * Удалить тоже нельзя: это его работа. Поэтому запись возвращается с пометкой.
  */
+/**
+ * Storage outlives the format, so every record is read through the parser rather than
+ * trusted. What comes back is the parsed document, not the stored bytes: a record of an
+ * older version is migrated on the way in (`parseDocument`), and handing the caller the
+ * raw payload would hand it the shape the current app no longer speaks. A record the
+ * parser cannot read at all stays visible and marked, to be exported as a file.
+ */
 function checkFormat(envelope: DocumentEnvelope | null): DocumentEnvelope | null {
   if (!envelope) return null;
-  return validateDocumentState(envelope.payload) ? envelope : { ...envelope, incompatible: true };
+  const document = validateDocumentState(envelope.payload);
+  return document ? { ...envelope, payload: document } : { ...envelope, incompatible: true };
 }
 
 export interface ScenePage {
