@@ -281,12 +281,27 @@ function request<T>(value: IDBRequest<T>): Promise<T> {
   });
 }
 
-function transactionDone(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error ?? new Error('Транзакция IndexedDB отменена'));
-    transaction.onerror = () => reject(transaction.error ?? new Error('Ошибка транзакции IndexedDB'));
+/**
+ * Транзакция, к концу которой можно присоединиться.
+ *
+ * Обработчики ставятся сразу при создании транзакции, а не после чтений: браузер
+ * завершает транзакцию сам, как только у неё не осталось запросов, и обработчик,
+ * поставленный после этого, не вызовется никогда. Обещание тогда не исполняется вовсе —
+ * запись на диске есть, а код, который её ждёт, стоит навсегда. Поэтому создание
+ * транзакции и ожидание её конца — одно действие.
+ */
+function openTransaction(
+  db: IDBDatabase,
+  stores: string | string[],
+  mode: IDBTransactionMode,
+): { tx: IDBTransaction; done: Promise<void> } {
+  const tx = db.transaction(stores, mode);
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Транзакция IndexedDB отменена'));
+    tx.onerror = () => reject(tx.error ?? new Error('Ошибка транзакции IndexedDB'));
   });
+  return { tx, done };
 }
 
 /**
@@ -387,7 +402,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
   async saveDraft(document: DocumentState): Promise<DocumentEnvelope> {
     const db = await this.open();
     const stores = isAccountPersistenceScope(this.scope) ? ['draft', 'outbox'] : ['draft'];
-    const tx = db.transaction(stores, 'readwrite');
+    const { tx, done } = openTransaction(db, stores, 'readwrite');
     const store = tx.objectStore('draft');
     const current = await request(store.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     const envelope = envelopeDocument(document, current?.value);
@@ -395,14 +410,14 @@ export class IndexedDbSceneRepository implements SceneRepository {
     if (isAccountPersistenceScope(this.scope)) {
       await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, envelope);
     }
-    await transactionDone(tx);
+    await done;
     return envelope;
   }
 
   async replaceDraft(document: DocumentState): Promise<DocumentEnvelope> {
     const db = await this.open();
     const stores = isAccountPersistenceScope(this.scope) ? ['draft', 'recovery', 'outbox'] : ['draft', 'recovery'];
-    const tx = db.transaction(stores, 'readwrite');
+    const { tx, done } = openTransaction(db, stores, 'readwrite');
     const drafts = tx.objectStore('draft');
     const recovery = tx.objectStore('recovery');
     const current = await request(drafts.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
@@ -426,7 +441,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     if (isAccountPersistenceScope(this.scope)) {
       await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, envelope);
     }
-    await transactionDone(tx);
+    await done;
     return envelope;
   }
 
@@ -465,7 +480,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
       ? document
       : { ...document, scene: { ...document.scene, title } };
     const db = await this.open();
-    const tx = db.transaction(['scenes', 'outbox'], 'readwrite');
+    const { tx, done } = openTransaction(db, ['scenes', 'outbox'], 'readwrite');
     const scenes = tx.objectStore('scenes');
     const current = await request(scenes.get([this.scope, document.documentId]) as IDBRequest<StoredScene | undefined>);
     const match = await request(scenes.index('scopeTitleKey').get([this.scope, sceneTitleKey(title)]) as IDBRequest<StoredScene | undefined>);
@@ -487,18 +502,18 @@ export class IndexedDbSceneRepository implements SceneRepository {
     // next upload must present, and losing it would turn the upload into a blind overwrite.
     scenes.put(toStoredScene(this.scope, envelope, current?.synced));
     if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'put', documentId: envelope.documentId, envelope, createdAt: envelope.updatedAt });
-    await transactionDone(tx);
+    await done;
     return envelope;
   }
 
   async deleteScene(documentId: string): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction(['scenes', 'outbox'], 'readwrite');
+    const { tx, done } = openTransaction(db, ['scenes', 'outbox'], 'readwrite');
     const scenes = tx.objectStore('scenes');
     const current = await request(scenes.get([this.scope, documentId]) as IDBRequest<StoredScene | undefined>);
     scenes.delete([this.scope, documentId]);
     if (isAccountPersistenceScope(this.scope)) tx.objectStore('outbox').add({ scope: this.scope, operation: 'delete', documentId, seq: current?.synced?.seq ?? null, createdAt: new Date().toISOString() });
-    await transactionDone(tx);
+    await done;
   }
 
   async pendingOperations(limit = 50): Promise<OutboxOperation[]> {
@@ -510,23 +525,23 @@ export class IndexedDbSceneRepository implements SceneRepository {
 
   async completeOperation(id: number): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('outbox', 'readwrite');
+    const { tx, done } = openTransaction(db, 'outbox', 'readwrite');
     tx.objectStore('outbox').delete(id);
-    await transactionDone(tx);
+    await done;
   }
 
   async markOperationFailed(id: number, error: string): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('outbox', 'readwrite');
+    const { tx, done } = openTransaction(db, 'outbox', 'readwrite');
     const store = tx.objectStore('outbox');
     const operation = await request(store.get(id) as IDBRequest<StoredOutbox | undefined>);
     if (operation && operation.scope === this.scope) store.put({ ...operation, lastError: error });
-    await transactionDone(tx);
+    await done;
   }
 
   async rejectOperation(id: number, reason: string): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction(['outbox', 'rejected'], 'readwrite');
+    const { tx, done } = openTransaction(db, ['outbox', 'rejected'], 'readwrite');
     const outbox = tx.objectStore('outbox');
     const operation = await request(outbox.get(id) as IDBRequest<StoredOutbox | undefined>);
     if (operation && operation.scope === this.scope) {
@@ -535,7 +550,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
       outbox.delete(id);
       tx.objectStore('rejected').add(toRejectedEntry(this.scope, operation, reason));
     }
-    await transactionDone(tx);
+    await done;
   }
 
   async listRejectedOperations(): Promise<RejectedOperation[]> {
@@ -550,11 +565,11 @@ export class IndexedDbSceneRepository implements SceneRepository {
 
   async retryRejectedOperation(id: number): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction(['rejected', 'outbox', 'scenes', 'draft'], 'readwrite');
+    const { tx, done } = openTransaction(db, ['rejected', 'outbox', 'scenes', 'draft'], 'readwrite');
     const rejected = tx.objectStore('rejected');
     const entry = await request(rejected.get(id) as IDBRequest<StoredRejected | undefined>);
     if (!entry || entry.scope !== this.scope) {
-      await transactionDone(tx);
+      await done;
       return;
     }
     rejected.delete(id);
@@ -569,7 +584,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
       // запись из списка всё равно уходит — она больше ни о чём не говорит.
       if (scene) tx.objectStore('outbox').add({ scope: this.scope, operation: 'put', documentId: scene.documentId, envelope: fromStoredScene(scene), createdAt: new Date().toISOString() });
     }
-    await transactionDone(tx);
+    await done;
   }
 
   async pendingDocumentIds(): Promise<Set<string>> {
@@ -579,28 +594,28 @@ export class IndexedDbSceneRepository implements SceneRepository {
 
   async acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('scenes', 'readwrite');
+    const { tx, done } = openTransaction(db, 'scenes', 'readwrite');
     tx.objectStore('scenes').put(toStoredScene(this.scope, envelope, {
       documentId: envelope.documentId,
       revision: envelope.revision,
       seq,
     }));
-    await transactionDone(tx);
+    await done;
   }
 
   async removeRemoteScene(documentId: string): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('scenes', 'readwrite');
+    const { tx, done } = openTransaction(db, 'scenes', 'readwrite');
     tx.objectStore('scenes').delete([this.scope, documentId]);
-    await transactionDone(tx);
+    await done;
   }
 
   async acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('draft', 'readwrite');
+    const { tx, done } = openTransaction(db, 'draft', 'readwrite');
     const synced: CloudSyncPoint = { documentId: envelope.documentId, revision: envelope.revision, seq };
     tx.objectStore('draft').put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced } satisfies StoredDraft);
-    await transactionDone(tx);
+    await done;
   }
 
   async preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void> {
@@ -614,14 +629,14 @@ export class IndexedDbSceneRepository implements SceneRepository {
   /** Recovery — общая полка на пять записей: удалённая ветка draft и сцены равноценны. */
   private async preserveRecovery(envelope: DocumentEnvelope): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('recovery', 'readwrite');
+    const { tx, done } = openTransaction(db, 'recovery', 'readwrite');
     const store = tx.objectStore('recovery');
     store.put({ ...envelope, scope: this.scope, source: 'recovery', recoveryId: `${envelope.updatedAt}:${envelope.documentId}:${envelope.revision}` } satisfies StoredRecovery);
     const all = (await request(store.getAll() as IDBRequest<StoredRecovery[]>))
       .filter((item) => item.scope === this.scope)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     for (const extra of all.slice(5)) store.delete([this.scope, extra.recoveryId]);
-    await transactionDone(tx);
+    await done;
   }
 
   async draftSyncedPoint(): Promise<CloudSyncPoint | null> {
@@ -633,11 +648,11 @@ export class IndexedDbSceneRepository implements SceneRepository {
 
   async markDraftSynced(point: CloudSyncPoint): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('draft', 'readwrite');
+    const { tx, done } = openTransaction(db, 'draft', 'readwrite');
     const store = tx.objectStore('draft');
     const draft = await request(store.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     if (draft) store.put({ ...draft, synced: point });
-    await transactionDone(tx);
+    await done;
   }
 
   async syncedPoint(documentId: string): Promise<CloudSyncPoint | null> {
@@ -649,11 +664,11 @@ export class IndexedDbSceneRepository implements SceneRepository {
 
   async markSynced(point: CloudSyncPoint): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('scenes', 'readwrite');
+    const { tx, done } = openTransaction(db, 'scenes', 'readwrite');
     const store = tx.objectStore('scenes');
     const scene = await request(store.get([this.scope, point.documentId]) as IDBRequest<StoredScene | undefined>);
     if (scene) store.put({ ...scene, synced: point });
-    await transactionDone(tx);
+    await done;
   }
 
   async cloudCursor(): Promise<number> {
@@ -665,9 +680,9 @@ export class IndexedDbSceneRepository implements SceneRepository {
 
   async setCloudCursor(seq: number): Promise<void> {
     const db = await this.open();
-    const tx = db.transaction('sync', 'readwrite');
+    const { tx, done } = openTransaction(db, 'sync', 'readwrite');
     tx.objectStore('sync').put({ scope: this.scope, seq } satisfies StoredCursor);
-    await transactionDone(tx);
+    await done;
   }
 
   async documentDurability(kind: DurableKind, documentId: string, revision: number): Promise<DocumentDurability | null> {

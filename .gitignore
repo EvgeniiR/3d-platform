@@ -12,3 +12,9 @@ src/vendor/katex-inlined.css
 # Отчёты браузерных тестов: пишутся только при падении
 playwright-report/
 test-results/
+
+# Throwaway files of a manual check: a screenshot taken to look at something once,
+# a one-off script run from the repo root. They are deleted after the check — this
+# line is what keeps the ones that are not from being committed by accident.
+*.tmp.*
+tmp-*

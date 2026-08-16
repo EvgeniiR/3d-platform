@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { waitForScene } from './helpers';
 
 async function openAccount(page: Page): Promise<ReturnType<Page['getByRole']>> {

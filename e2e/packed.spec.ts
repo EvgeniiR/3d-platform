@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { ON_FACE_SNAPPED, SPOT, clickScene, openExtraPoints, pointDefs, waitForScene } from './helpers';
 
 /**

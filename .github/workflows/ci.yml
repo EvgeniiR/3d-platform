@@ -27,17 +27,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Браузер тяжёлый, а меняется только вместе с версией Playwright.
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
       - name: Typecheck
         run: npm run typecheck
 
@@ -49,16 +38,62 @@ jobs:
       - name: Build
         run: npm run build
 
+      # A fixed sleep is how the suite got calibrated to one machine: it is either
+      # wasted time or a race, and it never says what it is waiting for. Browser tests
+      # wait for an observable state instead — see `nextFrames` in e2e/helpers.ts.
+      - name: No fixed waits in browser tests
+        run: |
+          if grep -rn 'waitForTimeout' e2e/; then
+            echo '::error::e2e must wait for an observable state, not for milliseconds (see nextFrames in e2e/helpers.ts)'
+            exit 1
+          fi
+
+  # Браузерный набор идёт шардами: сорок минут на попытку превращали любой разбор
+  # падения в дневную работу, а те же тесты в четырёх машинах занимают около десяти
+  # при том же счёте оплаченных минут. Внутри шарда по-прежнему один worker: сцена
+  # и без того делит с ним процессор.
+  browser:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Браузер тяжёлый, а меняется только вместе с версией Playwright.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # Этот Chromium и запускается: playwright.config.ts в CI не берёт браузер из
+      # образа runner'а, поэтому проверки не меняются вместе с чужим обновлением.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
       - name: Browser tests
-        run: npm run test:e2e
+        run: npm exec playwright test -- --shard=${{ matrix.shard }}/4
 
       # Скриншоты и трассы сохраняются только при падении — забираем их лишь тогда.
+      # Один только отчёт: приложения из test-results он и так копирует в себя.
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          name: playwright-report-shard-${{ matrix.shard }}
+          path: playwright-report/
           retention-days: 7

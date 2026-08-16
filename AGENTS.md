@@ -78,3 +78,8 @@ task library — because the audience is Russian school teachers.
 - Сцена рисуется на канвасе асинхронно. Перед скриншотом дожидайтесь
   `page.waitForSelector('.viewport canvas')`, а не фиксированного `waitForTimeout` —
   иначе есть риск заскриншотить пустой кадр до первого рендера.
+- Never add `waitForTimeout` to `e2e/`: CI fails the build when one appears. Wait for
+  what the sleep would have stood for — the animation frames the scene answers in
+  (`nextFrames`), an assertion that retries itself, or `expect.poll` over the state that
+  has to change. A sleep is calibrated to the machine that wrote it and turns into a race
+  on any slower one.

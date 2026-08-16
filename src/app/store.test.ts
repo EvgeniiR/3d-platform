@@ -425,6 +425,35 @@ describe('сохранение и восстановление', () => {
     expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
+  it('оставляет на экране правку, набранную пока шло сохранение', () => {
+    const state = reducer(createInitialState(), { type: 'set-scene-title', title: 'Урок о кубе' });
+    // Сохранение началось с этой версии, а пока оно шло, название дописали.
+    const saving = toDocumentState(state);
+    const edited = reducer(state, { type: 'set-scene-title', title: 'Урок о кубе — правка' });
+    expect(edited.revision).not.toBe(state.revision);
+
+    // Сохранение прибавляет к своей ревизии единицу ровно так же, как правка, — номер
+    // на экране обязан оказаться больше обоих, иначе он сойдётся с сохранённым.
+    const savedRevision = state.revision + 1;
+    const after = reducer(edited, {
+      type: 'apply-saved',
+      document: { ...saving, revision: savedRevision },
+      base: state.revision,
+    });
+    expect(after.scene.title).toBe('Урок о кубе — правка');
+    expect(after.revision).toBeGreaterThan(savedRevision);
+    // История правок тоже остаётся: отменять набранное всё ещё есть чем.
+    expect(after.history.past.length).toBe(edited.history.past.length);
+  });
+
+  it('принимает сохранённую версию, когда с начала записи ничего не набрали', () => {
+    const state = reducer(createInitialState(), { type: 'set-scene-title', title: 'Урок о кубе' });
+    const saved = { ...toDocumentState(state), revision: state.revision + 1 };
+    const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision });
+    expect(after.revision).toBe(saved.revision);
+    expect(after.scene.title).toBe('Урок о кубе');
+  });
+
   it('сохраняет и возвращает точки на гранях', () => {
     const placed = run(createInitialState(), { type: 'set-mode', mode: 'points' });
     const state = reducer(placed, clickFace(placed, faceQuarterSpot(placed)));

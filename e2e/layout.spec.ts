@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, sceneSwitch, waitForScene } from './helpers';
+import { canvas, nextFrames, sceneSwitch, waitForScene } from './helpers';
 
 /**
  * Раскладка. Проверяется то, чего не видит модуль: что рабочий чертёж не сжимается
@@ -12,13 +12,50 @@ async function open(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto('/');
   await waitForScene(page);
-  await page.waitForTimeout(200);
+  await nextFrames(page);
 }
 
 /** Ширина плоского чертежа рядом с фигурой. */
 async function flatWidth(page: Page): Promise<number> {
   const box = await page.getByTestId('net').boundingBox();
   return box?.width ?? 0;
+}
+
+/** Насколько страница шире окна: 0 — горизонтальной прокрутки нет. */
+async function horizontalOverflow(page: Page): Promise<number> {
+  return await page.evaluate(() =>
+    document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+/**
+ * Текст заметно шире расчётного — но одинаково на любой машине.
+ *
+ * Ширину подписей задаёт системный шрифт, а он у каждой машины свой: те же слова
+ * на runner'е меряются шире, чем на рабочем ноутбуке, и раскладка, сходившаяся
+ * впритык, ломалась там, где её никто не видел. Разрядка добавляет ту же ширину,
+ * но предсказуемо, поэтому запас проверяется здесь, а не выясняется в чужом CI.
+ */
+const WIDE_TEXT = 'body, button, input, select, textarea { letter-spacing: 1px; }';
+
+/** Пары групп верхней панели, наехавшие друг на друга. */
+async function topbarOverlaps(page: Page): Promise<string[]> {
+  return await page.evaluate(() => {
+    const boxes = ['.topbar__brand', '.topbar__scene', '.topbar__history', '.topbar__save', '.topbar__library']
+      .map((selector) => ({ selector, box: document.querySelector(selector)?.getBoundingClientRect() }))
+      .filter((group): group is { selector: string; box: DOMRect } => group.box !== undefined);
+
+    const hits: string[] = [];
+    for (let first = 0; first < boxes.length; first += 1) {
+      for (let second = first + 1; second < boxes.length; second += 1) {
+        const a = boxes[first].box;
+        const b = boxes[second].box;
+        if (a.right > b.left + 0.5 && b.right > a.left + 0.5 && a.bottom > b.top + 0.5 && b.bottom > a.top + 0.5) {
+          hits.push(`${boxes[first].selector} × ${boxes[second].selector}`);
+        }
+      }
+    }
+    return hits;
+  });
 }
 
 test('на 1280 сцена видна первой, а оба чертежа получают рабочую ширину', async ({ page }) => {
@@ -32,11 +69,31 @@ test('на 1280 сцена видна первой, а оба чертежа п�
   expect(scene?.width ?? 0).toBeGreaterThanOrEqual(380);
   expect(await flatWidth(page)).toBeGreaterThanOrEqual(380);
 
-  const overflow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+  expect(await horizontalOverflow(page)).toBe(0);
+
+  // То же самое с текстом заметно шире расчётного.
+  await page.addStyleTag({ content: WIDE_TEXT });
+  await nextFrames(page);
+  expect(await horizontalOverflow(page), 'страница с широким шрифтом').toBe(0);
+});
+
+/*
+ * Страница шире окна не становится, поэтому ряду, которому не хватило места, деться
+ * некуда: не сжавшись, он наезжает на соседа и прячет кнопку под кнопкой. Нажатие
+ * тогда достаётся не тому, и никакой ошибки при этом не видно — проверяется именно то,
+ * что группы верхней панели не пересекаются.
+ */
+test('верхняя панель не прячет кнопку под кнопкой', async ({ page }) => {
+  // 1680 — рабочее место за ПК, 1440 — ноутбук: здесь название площадки ещё на экране,
+  // и ряд самый тесный. Ниже 1400 название убрано, а с 1180 ряд переносится.
+  for (const width of [1680, 1440]) {
+    await open(page, width, 1000);
+    expect(await topbarOverlaps(page), `${width}px`).toEqual([]);
+
+    await page.addStyleTag({ content: WIDE_TEXT });
+    await nextFrames(page);
+    expect(await topbarOverlaps(page), `${width}px, широкий шрифт`).toEqual([]);
+  }
 });
 
 test('порог 1400 не меняет процесс скачком', async ({ page }) => {
@@ -157,7 +214,7 @@ test('смена режима не сдвигает чертёж', async ({ page
 
   for (const mode of ['Ставить точки', 'Двигать точки', 'Выбор объектов']) {
     await page.getByRole('button', { name: mode }).click();
-    await page.waitForTimeout(120);
+    await nextFrames(page);
     const after = await canvas(page).boundingBox();
     expect(after?.y, mode).toBeCloseTo(before?.y ?? 0, 0);
   }
@@ -195,7 +252,6 @@ test('совсем узкому центру достаётся один чер�
   // Телефон: центру не хватает ширины даже на стопку из двух чертежей.
   await open(page, 360, 1000);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await page.waitForTimeout(200);
 
   // Ширины не хватает даже на стопку: остаётся тот чертёж, который выбран лентой.
   await expect(page.getByTestId('net')).toBeVisible();
@@ -204,7 +260,6 @@ test('совсем узкому центру достаётся один чер�
 
   // Сама настройка при этом не тронута — на широком экране фигура возвращается.
   await page.setViewportSize({ width: 1680, height: 1000 });
-  await page.waitForTimeout(300);
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByTestId('net')).toBeVisible();
 });

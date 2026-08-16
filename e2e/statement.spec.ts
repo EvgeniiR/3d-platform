@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { clickScene, SPOT, waitForScene } from './helpers';
+import { expect, test } from './fixtures';
+import { clickScene, SPOT, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -48,7 +48,11 @@ test('учитель вставляет точку в цельный текст,
 
   await page.getByRole('textbox', { name: 'Имя вершины A', exact: true }).fill('P');
   await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true })).toHaveText('P');
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  // Перезагрузка прочитает черновик, поэтому переименование должно быть в нём. Строка
+  // состояния для этого не годится: она говорит о версии, которая уже записана, и
+  // правку, до записи не дошедшую, застаёт словами «Только на устройстве».
+  await waitForSavedDraft(page, '"name":"P"');
+  await waitForStoredWork(page);
 
   await page.reload();
   await waitForScene(page);
@@ -164,7 +168,8 @@ test('многострочный текст, plain-text paste и кирилли�
 
   const expected = 'Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка\nПятая строка — ёж';
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await waitForSavedDraft(page, 'Пятая строка — ёж');
+  await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
