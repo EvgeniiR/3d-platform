@@ -215,10 +215,17 @@ async function readDraft(page: Page): Promise<string> {
 export async function waitForStoredWork(page: Page): Promise<void> {
   await expect
     .poll(async () => {
-      const status = ((await page.locator('.save-status').textContent()) ?? '').replace(/\s+/g, ' ');
-      const onScreen = await page.locator('.save-status').getAttribute('data-revision');
-      const stored = /"revision":(\d+)/.exec(await readDraft(page))?.[1] ?? '—';
-      return `на экране ${onScreen}, в черновике ${stored}: ${status}`;
+      const element = page.locator('.save-status');
+      const status = ((await element.textContent()) ?? '').replace(/\s+/g, ' ');
+      const [revision, documentId, stage] = await Promise.all([
+        element.getAttribute('data-revision'),
+        element.getAttribute('data-document'),
+        element.getAttribute('data-stage'),
+      ]);
+      const draft = await readDraft(page);
+      const stored = /"revision":(\d+)/.exec(draft)?.[1] ?? '—';
+      const sameDocument = documentId !== null && draft.includes(documentId);
+      return `экран ${revision}/${stage}, черновик ${stored}${sameDocument ? '' : ' (другой документ)'}: ${status}`;
     }, { message: 'работа записана' })
     .toContain('Только на устройстве');
 }

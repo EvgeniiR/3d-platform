@@ -1673,10 +1673,17 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             <Button onClick={() => setPersistenceModal({ kind: 'share' })} title="Отдать копию сцены ссылкой">
               Поделиться
             </Button>
-            {/* Какая версия сейчас на экране. Подпись говорит о сохранности именно
-                этой ревизии, и, когда она расходится с записанной, по одному тексту
-                этого не видно — ни в отчёте упавшей проверки, ни в чужом CI. */}
-            <span className="save-status" role="status" data-revision={state.revision}>
+            {/* Какая версия сейчас на экране и в каком она состоянии. «Сохраняем на
+                устройстве…» говорится о двух разных вещах — идущей записи и версии,
+                которой нет в записанном черновике, — и по одному тексту их не различить
+                ни в отчёте упавшей проверки, ни в чужом CI. */}
+            <span
+              className="save-status"
+              role="status"
+              data-revision={state.revision}
+              data-document={state.documentId}
+              data-stage={saveStatus}
+            >
               {saveView.retryable ? (
                 <button type="button" className={`save-status__line save-status__retry save-status__line--${saveView.tone}`} onClick={cloud.refresh}>
                   {saveView.label}
