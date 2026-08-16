@@ -88,6 +88,38 @@ describe('короткая запись документа', () => {
     }))).toEqual(['scene.circles[1]']);
   });
 
+  it('reads a round solid and names it by its whole definition', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [
+          { name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '0' } },
+          { name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '6' } },
+        ],
+        bodies: [
+          { kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] } },
+          { kind: 'cylinder', base: 'O', top: 'S', radius: { kind: 'expr', value: '2,5' } },
+        ],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.bodies.map((body) => body.id)).toEqual([
+      'b:cone:O|S:in(A|B|C|D)',
+      // Запятая приводится к общей записи на границе документа, как и всякое выражение.
+      'b:cylinder:O|S:expr(2.5)',
+    ]);
+  });
+
+  it('refuses a solid standing on a point that is not there', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [{ kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '2' } }],
+      },
+    }))).toEqual(['scene.bodies[0].center']);
+  });
+
   it('reads the two circle centres of a face', () => {
     const parsed = parseDocument(authored({
       scene: {

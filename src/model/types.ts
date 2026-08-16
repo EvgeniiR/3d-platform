@@ -88,6 +88,66 @@ export interface SceneCircle {
   bold?: boolean;
 }
 
+/**
+ * Радиус круглого тела. Как и всё в сцене, он задан смыслом, а не числом: «радиус
+ * вписанной окружности основания» переживает изменение размеров пирамиды, а
+ * записанное вместо него число — нет.
+ */
+export type BodyRadius =
+  /** Выражение: `2`, `5/2`, `√3`. */
+  | { kind: 'expr'; value: string }
+  /** Расстояние между двумя точками — так задаётся шар, описанный около многогранника. */
+  | { kind: 'to-point'; from: string; to: string }
+  /** Радиус вписанной или описанной окружности грани — так вписывают конус и цилиндр. */
+  | { kind: 'face-incircle'; refs: string[] }
+  | { kind: 'face-circumcircle'; refs: string[] };
+
+/**
+ * Круглое тело: цилиндр, конус или шар.
+ *
+ * Оно не описывается списком граней и потому живёт рядом с многогранником, а не внутри
+ * него. Ось и центр задаются точками сцены: тогда «конус, вписанный в пирамиду» — это
+ * вершина S, центр вписанной окружности основания и её же радиус, то есть ровно то, что
+ * сказано в условии задачи.
+ */
+export type SceneBody =
+  | {
+      id: string;
+      kind: 'cylinder';
+      /** Центры оснований. */
+      base: string;
+      top: string;
+      radius: BodyRadius;
+      color?: SegmentColor;
+      bold?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'cone';
+      base: string;
+      apex: string;
+      radius: BodyRadius;
+      color?: SegmentColor;
+      bold?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'sphere';
+      center: string;
+      radius: BodyRadius;
+      color?: SegmentColor;
+      bold?: boolean;
+    };
+
+/**
+ * Тело до того, как получило имя. Условный тип распределяется по вариантам —
+ * обычный `Omit` схлопнул бы размеченное объединение в один объект без различающего
+ * поля, и `body.kind` перестал бы сужать тип.
+ */
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
+
+export type NewBody = WithoutId<SceneBody>;
+
 export interface EdgeStyleOverride {
   /** Канонический ключ `minId|maxId`; само ребро получается только из граней оболочки. */
   key: string;
@@ -107,6 +167,8 @@ export interface Scene {
   points: ScenePoint[];
   segments: Segment[];
   circles: SceneCircle[];
+  /** Круглые тела рядом с многогранником: он остаётся телом вершин, они — своим. */
+  bodies: SceneBody[];
   edgeStyles: EdgeStyleOverride[];
 }
 

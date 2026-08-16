@@ -762,6 +762,66 @@ describe('circles of a face', () => {
   });
 });
 
+describe('round solids', () => {
+  /** Ось будущего тела: две точки над центром нижней грани куба. */
+  function withAxis(): { state: AppState; base: string; top: string } {
+    const first = reducer(createInitialState(), {
+      type: 'add-derived-point',
+      name: 'O',
+      def: { kind: 'coords', x: '2', y: '2', z: '0' },
+    });
+    const second = reducer(first, {
+      type: 'add-derived-point',
+      name: 'S',
+      def: { kind: 'coords', x: '2', y: '2', z: '6' },
+    });
+    return { state: second, base: 'O', top: 'S' };
+  }
+
+  it('adds a solid and refuses the very same one twice', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '2' } },
+    });
+    expect(added.scene.bodies).toHaveLength(1);
+
+    const again = reducer(added, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '2' } },
+    });
+    expect(again.scene.bodies).toHaveLength(1);
+    expect(again.message).toContain('уже построено');
+
+    // Другой радиус на той же оси — другое тело, а не то же самое.
+    const wider = reducer(added, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '3' } },
+    });
+    expect(wider.scene.bodies).toHaveLength(2);
+  });
+
+  it('drops a solid when the point its axis stands on is removed', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cylinder', base, top, radius: { kind: 'expr', value: '2' } },
+    });
+    const cut = reducer(added, { type: 'remove-point', id: base });
+    expect(cut.scene.bodies).toHaveLength(0);
+  });
+
+  it('carries solids through the document', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'sphere', center: base, radius: { kind: 'to-point', from: base, to: top } },
+    });
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(added))));
+    expect(parsed?.scene.bodies).toEqual(added.scene.bodies);
+  });
+});
+
 describe('щелчок по грани в условии задачи', () => {
   it('заполняет слот плоскости', () => {
     const start = run(createInitialState(), { type: 'set-task-kind', kind: 'angle-planes' });

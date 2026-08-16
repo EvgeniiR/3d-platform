@@ -25,6 +25,7 @@ import {
   toSolvePoints,
   topologyEdgeKeys,
 } from '../model/figure';
+import { resolveBodies } from '../model/bodies';
 import { resolveCircles } from '../model/circles';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
@@ -585,6 +586,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const topologyEdges = useMemo(() => topologyEdgeKeys(geometry.faces), [geometry.faces]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
   const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
+  const bodies = useMemo(() => resolveBodies(state.scene, resolved), [state.scene, resolved]);
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
 
   // Авточерновик не обновляет именованную сцену.
@@ -1799,6 +1801,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               state={state}
               resolved={resolved}
               circles={circles}
+              bodies={bodies}
               figureAnalysis={geometry.analysis}
               faces={geometry.faces}
               edges={topologyEdges}

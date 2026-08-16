@@ -22,9 +22,9 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, canonicalEdgeKey, circleId, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { allocateId, bodyId, canonicalEdgeKey, circleId, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { getTemplate } from '../model/templates';
-import type { EdgeStyleOverride, PointDef, Scene, SceneCircle, ScenePoint, Segment } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import { TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
@@ -445,6 +445,108 @@ function parseCircles(
   return circles;
 }
 
+/** Радиус тела: выражение, расстояние между точками или радиус окружности грани. */
+function parseBodyRadius(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  issues: Issues,
+): BodyRadius | null {
+  if (!isRecord(raw)) return issues.error(path, 'нужен объект радиуса');
+  switch (raw.kind) {
+    case 'expr': {
+      const value = expression(raw.value, `${path}.value`, issues);
+      return value === null ? null : { kind: 'expr', value };
+    }
+    case 'to-point': {
+      if (!isString(raw.from) || !isString(raw.to)) return issues.error(path, 'нужны точки from и to');
+      for (const ref of [raw.from, raw.to]) {
+        if (!ids.has(ref)) issues.error(path, `точка «${ref}» в сцене не найдена`);
+      }
+      return { kind: 'to-point', from: raw.from, to: raw.to };
+    }
+    case 'face-incircle':
+    case 'face-circumcircle': {
+      const refs = refsOf(raw.refs, `${path}.refs`, 3, issues);
+      if (!refs) return null;
+      for (const ref of refs) {
+        if (!ids.has(ref)) issues.error(`${path}.refs`, `точка «${ref}» в сцене не найдена`);
+      }
+      return { kind: raw.kind, refs };
+    }
+    default:
+      return issues.error(`${path}.kind`, `неизвестный способ задания радиуса «${String(raw.kind)}»`);
+  }
+}
+
+function parseBodies(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  issues: Issues,
+): SceneBody[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список круглых тел');
+    return [];
+  }
+  const bodies: SceneBody[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект тела');
+      continue;
+    }
+    if (item.kind !== 'cylinder' && item.kind !== 'cone' && item.kind !== 'sphere') {
+      issues.error(`${at}.kind`, `неизвестное круглое тело «${String(item.kind)}»`);
+      continue;
+    }
+    if (item.color !== undefined && !isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
+      continue;
+    }
+    const radius = parseBodyRadius(item.radius, `${at}.radius`, ids, issues);
+    if (!radius) continue;
+
+    const anchor = (key: string): string | null => {
+      const value = item[key];
+      if (!isString(value)) return issues.error(`${at}.${key}`, 'нужен идентификатор точки');
+      if (!ids.has(value)) issues.error(`${at}.${key}`, `точка «${value}» в сцене не найдена`);
+      return value;
+    };
+
+    const style = {
+      ...(item.bold === true ? { bold: true as const } : {}),
+      ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+    };
+
+    let body: NewBody | null = null;
+    if (item.kind === 'sphere') {
+      const center = anchor('center');
+      if (center) body = { kind: 'sphere', center, radius, ...style };
+    } else if (item.kind === 'cylinder') {
+      const base = anchor('base');
+      const top = anchor('top');
+      if (base && top) body = { kind: 'cylinder', base, top, radius, ...style };
+    } else {
+      const base = anchor('base');
+      const apex = anchor('apex');
+      if (base && apex) body = { kind: 'cone', base, apex, radius, ...style };
+    }
+    if (!body) continue;
+
+    const id = bodyId(body);
+    if (seen.has(id)) {
+      issues.error(at, 'такое тело в сцене уже есть');
+      continue;
+    }
+    seen.add(id);
+    bodies.push({ ...body, id } as SceneBody);
+  }
+  return bodies;
+}
+
 function parseFaces(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): string[][] | null {
   if (raw === undefined || raw === null) return null;
   if (!Array.isArray(raw)) {
@@ -574,6 +676,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   // Сверка с оболочкой стоит дороже и живёт на импорте файла (`readDocumentFile`).
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
+  const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, 'название должно быть строкой');
@@ -585,6 +688,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     points,
     segments,
     circles,
+    bodies,
     edgeStyles,
   };
 }
@@ -837,9 +941,12 @@ function parseProjectionBase(value: unknown, path: string, issues: Issues): Proj
  * version is the current one or no step is known.
  */
 const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
-  // v7 gave the scene circles. A document that predates them simply has none, and
-  // `parseCircles` reads an absent list as empty — the step only moves the number.
+  // v7 gave the scene circles, v8 round solids. A document that predates either simply
+  // has none, and their parsers read an absent list as empty — the steps only move the
+  // number. They are still written out one by one: the next addition will not be free,
+  // and the shape of the chain is what makes it cheap when it comes.
   6: (raw) => ({ ...raw, version: 7 }),
+  7: (raw) => ({ ...raw, version: 8 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

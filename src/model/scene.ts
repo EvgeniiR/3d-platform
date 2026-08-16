@@ -8,7 +8,8 @@ import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { planeFromPoints } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
-import type { PointDef, ResolvedPoint, ResolvedScene, Scene, SceneCircle, ScenePoint, Segment } from './types';
+import { bodyRefs } from './bodies';
+import type { BodyRadius, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from './types';
 
 /**
  * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
@@ -90,6 +91,86 @@ export function describeCircle(
   return `${circle.kind === 'face-incircle' ? 'вписанная' : 'описанная'} окружность грани ${face}`;
 }
 
+/**
+ * Id круглого тела выводится из его определения целиком, а не из одних опорных точек:
+ * вписанный и описанный цилиндры призмы стоят на одной оси и различаются только
+ * радиусом. Поэтому радиус входит в имя, и повторное построение того же тела —
+ * это то же тело, а не второе такое же.
+ */
+export function bodyId(body: NewBody): string {
+  const anchors = body.kind === 'sphere'
+    ? body.center
+    : body.kind === 'cylinder'
+      ? `${body.base}|${body.top}`
+      : `${body.base}|${body.apex}`;
+  return `b:${body.kind}:${anchors}:${radiusKey(body.radius)}`;
+}
+
+function radiusKey(radius: BodyRadius): string {
+  switch (radius.kind) {
+    case 'expr':
+      return `expr(${radius.value})`;
+    case 'to-point':
+      return `to(${radius.from}|${radius.to})`;
+    case 'face-incircle':
+      return `in(${[...radius.refs].sort().join('|')})`;
+    default:
+      return `out(${[...radius.refs].sort().join('|')})`;
+  }
+}
+
+export function withBody(scene: Scene, body: NewBody): Scene {
+  const id = bodyId(body);
+  if (scene.bodies.some((item) => item.id === id)) return scene;
+  return { ...scene, bodies: [...scene.bodies, { ...body, id } as SceneBody] };
+}
+
+export function withoutBody(scene: Scene, id: string): Scene {
+  return { ...scene, bodies: scene.bodies.filter((body) => body.id !== id) };
+}
+
+export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>): Scene {
+  return {
+    ...scene,
+    bodies: scene.bodies.map((body) => (body.id === id ? ({ ...body, ...patch } as SceneBody) : body)),
+  };
+}
+
+const BODY_WORD: Record<SceneBody['kind'], string> = {
+  cylinder: 'цилиндр',
+  cone: 'конус',
+  sphere: 'шар',
+};
+
+/** Читаемое описание тела — «конус с вершиной S и основанием в O, радиус r ABCD». */
+export function describeBody(scene: Scene, body: SceneBody): string {
+  const name = (id: string) => pointName(scene, id);
+  const radius = describeRadius(scene, body.radius);
+  if (body.kind === 'sphere') return `шар с центром ${name(body.center)}, радиус ${radius}`;
+  if (body.kind === 'cylinder') {
+    return `цилиндр с основаниями ${name(body.base)} и ${name(body.top)}, радиус ${radius}`;
+  }
+  return `конус с вершиной ${name(body.apex)} и основанием ${name(body.base)}, радиус ${radius}`;
+}
+
+export function bodyWord(kind: SceneBody['kind']): string {
+  return BODY_WORD[kind];
+}
+
+function describeRadius(scene: Scene, radius: BodyRadius): string {
+  const face = (refs: readonly string[]) => refs.map((ref) => pointName(scene, ref)).join('');
+  switch (radius.kind) {
+    case 'expr':
+      return radius.value;
+    case 'to-point':
+      return `${pointName(scene, radius.from)}${pointName(scene, radius.to)}`;
+    case 'face-incircle':
+      return `вписанной окружности грани ${face(radius.refs)}`;
+    default:
+      return `описанной окружности грани ${face(radius.refs)}`;
+  }
+}
+
 /** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
 const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 
@@ -126,7 +207,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], circles: [], edgeStyles: [] };
+  return { title, template: null, points: [], segments: [], circles: [], bodies: [], edgeStyles: [] };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -188,7 +269,7 @@ export function sceneFromTemplate(
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], edgeStyles: [] },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies: [], edgeStyles: [] },
   };
 }
 
@@ -286,6 +367,7 @@ export function rebuildFromTemplate(
         points: [...vertices, ...extras],
         segments: drawn,
         circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+        bodies: scene.bodies.filter((body) => bodyRefs(body).every((ref) => alive.has(ref))),
         edgeStyles: scene.edgeStyles.filter((style) => {
           const [a, b] = style.key.split('|');
           return alive.has(a) && alive.has(b);
@@ -566,6 +648,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
     circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
+    bodies: scene.bodies.filter((body) => bodyRefs(body).every((ref) => !dependants.has(ref))),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
   };
 }

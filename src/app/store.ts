@@ -18,15 +18,18 @@ import {
   sceneFromTemplate,
   suggestAuxName,
   suggestVertexName,
+  updateBody,
   updateCircle,
   updatePoint,
+  withBody,
   withCircle,
   withSegment,
+  withoutBody,
   withoutCircle,
   withoutPoint,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { PointDef, Scene, SceneCircle, Segment } from '../model/types';
+import type { NewBody, PointDef, Scene, SceneCircle, Segment } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
 import { getTaskSpec, type TaskKind } from '../solve/types';
 import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
@@ -153,6 +156,10 @@ export type Action =
   | { type: 'add-derived-point'; def: PointDef; name?: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
+  | { type: 'add-body'; body: NewBody }
+  | { type: 'remove-body'; id: string }
+  | { type: 'set-body-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-body-bold'; id: string }
   | { type: 'set-circle-color'; id: string; color: SegmentColor }
   | { type: 'toggle-circle-bold'; id: string }
   | { type: 'set-point-param'; id: string; key: 'u' | 'v' | 'm' | 'n' | 't'; value: string }
@@ -670,6 +677,24 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'remove-circle':
       return { ...state, scene: withoutCircle(state.scene, action.id), message: null };
+
+    case 'add-body': {
+      const scene = withBody(state.scene, action.body);
+      if (scene === state.scene) return { ...state, message: 'Такое тело уже построено' };
+      return { ...state, scene, message: null };
+    }
+
+    case 'remove-body':
+      return { ...state, scene: withoutBody(state.scene, action.id), message: null };
+
+    case 'set-body-color':
+      return { ...state, scene: updateBody(state.scene, action.id, { color: action.color }) };
+
+    case 'toggle-body-bold': {
+      const body = state.scene.bodies.find((item) => item.id === action.id);
+      if (!body) return state;
+      return { ...state, scene: updateBody(state.scene, action.id, { bold: !body.bold }) };
+    }
 
     case 'set-circle-color':
       return { ...state, scene: updateCircle(state.scene, action.id, { color: action.color }) };
