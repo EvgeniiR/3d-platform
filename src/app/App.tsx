@@ -721,9 +721,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           corners: face.positions.map((position) => vApprox(position) as Vec),
         })),
       );
+    // Сцена без многогранника, но с круглым телом — не «недоступная операция»:
+    // говорить про замкнутый выпуклый многогранник там, где стоит конус, значит
+    // назвать неверную причину. Развёртка круглого тела — отдельная работа.
+    if (geometry.faces.length === 0 && state.scene.bodies.length > 0) {
+      return { ...built, warning: 'Развёртка круглого тела пока не строится' };
+    }
     const blocked = capabilityError(geometry.analysis, 'unfolding');
     return blocked ? { ...built, warning: blocked } : built;
-  }, [geometry.faces, geometry.analysis]);
+  }, [geometry.faces, geometry.analysis, state.scene.bodies]);
 
   /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
   const cornersOf = useCallback(
@@ -770,9 +776,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   const projection = useMemo(() => {
     const built = project(figure, projectionBase ?? { kind: 'face', ids: [] });
+    // То же, что и у развёртки: у сцены с одним круглым телом причина другая, и
+    // `project` называет её сам.
+    if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
     const blocked = capabilityError(geometry.analysis, 'projection');
     return blocked ? { ...built, warning: blocked } : built;
-  }, [figure, projectionBase, geometry.analysis]);
+  }, [figure, projectionBase, geometry.analysis, geometry.faces.length]);
 
   // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
   // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
@@ -2012,7 +2021,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
                 }
                 labels={projectionText}
-                styles={flatStyles(figure.segments, figure.circles)}
+                styles={flatStyles(figure.segments, [...figure.circles, ...figure.bodies])}
                 overlay={projectionOverlay}
                 mode={state.mode}
                 referencePickActive={statementPickActive}

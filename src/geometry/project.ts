@@ -25,9 +25,10 @@
  * Модуль намеренно не знает ни про three.js, ни про React — только числа.
  */
 
-import { projectedCircle, type Ellipse } from './circle';
+import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
+import { occludedBySolid, solidCircles, solidSilhouette, type Solid } from './quadric';
 import { insideFlat } from './unfold';
-import { edgeKey, frontFaces, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
+import { edgeKey, frontFaces, occluded, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
 import {
   add,
   centroid,
@@ -38,6 +39,7 @@ import {
   scale,
   sub,
   unit,
+  type Eye,
   type Frame,
   type Pt2,
   type Vec,
@@ -67,6 +69,7 @@ export interface ProjectionInput {
     normal: Vec;
     radius: number;
   }[];
+  bodies: readonly { id: string; solid: Solid }[];
 }
 
 export interface ProjectedPoint {
@@ -120,6 +123,19 @@ export interface ProjectedCircle {
   hidden: boolean;
 }
 
+/**
+ * Круглое тело на чертеже: очерк, зависящий от взгляда, и куски окружностей оснований.
+ * Дальняя половина основания закрыта самим телом, поэтому окружность приходит кусками,
+ * а не целой фигурой.
+ */
+export interface ProjectedBody {
+  id: string;
+  /** Образующие силуэта — они и есть край тела, поэтому видимы всегда. */
+  segments: [Pt2, Pt2][];
+  /** Куски окружностей: оснований и, у шара, самого силуэта. */
+  arcs: { at: Pt2[]; hidden: boolean }[];
+}
+
 export interface Projection {
   base: ProjectionBase;
   /** Внутренняя точка выпуклого тела, общая для нормалей и заслонения. */
@@ -132,6 +148,9 @@ export interface Projection {
   edges: ProjectedEdge[];
   faces: ProjectedFace[];
   circles: ProjectedCircle[];
+  bodies: ProjectedBody[];
+  /** Тела как их видит правило видимости: их же спрашивают о заслонении. */
+  solids: Solid[];
   /** Номер базовой грани в `faces`, если чертёж строится относительно грани. */
   baseFace: number | null;
   bounds: { min: Pt2; max: Pt2 };
@@ -239,12 +258,21 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     edges: [],
     faces: [],
     circles: [],
+    bodies: [],
+    solids: [],
     baseFace: null,
     bounds: { min: [0, 0], max: [0, 0] },
     warning: null,
   };
   if (input.faces.length === 0) {
-    return { ...blank, warning: 'Чертёж появится, когда у фигуры будут грани' };
+    // Круглое тело граней не имеет вовсе, и это не пустая фигура: чертёж такого тела
+    // строится отдельной работой, а сказать про отсутствующие грани было бы неправдой.
+    return {
+      ...blank,
+      warning: input.bodies.length > 0
+        ? 'Выносной чертёж круглого тела пока не строится'
+        : 'Чертёж появится, когда у фигуры будут грани',
+    };
   }
 
   const center = figureCenter(input);
@@ -268,6 +296,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
 
   // Обращённость к зрителю считает общее правило: по нему же штрихуются рёбра
   // в 3D-сцене, и разойтись два чертежа не могут.
+  const solids = input.bodies.map((body) => body.solid);
   const front = frontFaces(input.faces, center, { kind: 'parallel', direction: view });
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
@@ -299,9 +328,11 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     frame,
     view,
     points,
-    edges: projectEdges(input, faces, center, view, flat, span),
+    edges: projectEdges(input, faces, center, view, solids, flat, span),
     faces,
     circles: projectCircles(input, faces, flat),
+    bodies: projectBodies(input, center, view, solids, flat),
+    solids,
     baseFace: setup.baseFace,
     bounds: { min: [minX, minY], max: [maxX, maxY] },
     warning: null,
@@ -328,6 +359,65 @@ function projectCircles(
   return projected;
 }
 
+/**
+ * Круглые тела на чертеже.
+ *
+ * Очерк тела — это его край, поэтому образующие силуэта видны всегда. Окружности же
+ * закрыты наполовину самим телом: дальняя половина основания цилиндра уходит за него.
+ * Разделить их аналитически нечем — граница проходит там, где окружность касается
+ * силуэта, — поэтому окружность идёт ломаной, и каждый её кусок спрашивает у общего
+ * правила видимости, видно ли его. Это та же численная классификация, которой уже
+ * пользуется произвольный отрезок, и другого правила здесь не заводится.
+ */
+function projectBodies(
+  input: ProjectionInput,
+  centre: Vec,
+  view: Vec,
+  solids: readonly Solid[],
+  flat: (at: Vec) => Pt2,
+): ProjectedBody[] {
+  const eye: Eye = { kind: 'parallel', direction: view };
+  const others = (solid: Solid) => solids.filter((other) => other !== solid);
+
+  return input.bodies.map((body) => {
+    const outline = solidSilhouette(body.solid, eye);
+    const arcs: { at: Pt2[]; hidden: boolean }[] = [];
+
+    for (const circle of [...solidCircles(body.solid), ...outline.circles]) {
+      const path = circlePath(circle.center, circle.normal, circle.radius, CIRCLE_STEPS);
+      let piece: Vec[] = [];
+      let hidden: boolean | null = null;
+      for (let index = 0; index <= path.length; index += 1) {
+        const at = path[index % path.length];
+        const next = path[(index + 1) % path.length];
+        const middle = arcMidpoint(circle.center, circle.radius, at, next);
+        const covered = occludedBySolid(body.solid, eye, middle)
+          || others(body.solid).some((other) => occludedBySolid(other, eye, middle))
+          || occluded({ faces: input.faces, centre, solids: [] }, eye, middle);
+        if (hidden === null || covered === hidden) {
+          if (hidden === null) hidden = covered;
+          piece.push(at);
+          continue;
+        }
+        piece.push(at);
+        arcs.push({ at: piece.map(flat), hidden });
+        piece = [at];
+        hidden = covered;
+      }
+      if (hidden !== null && piece.length > 1) arcs.push({ at: piece.map(flat), hidden });
+    }
+
+    return {
+      id: body.id,
+      segments: outline.segments.map(([from, to]) => [flat(from), flat(to)] as [Pt2, Pt2]),
+      arcs,
+    };
+  });
+}
+
+/** Звеньев в окружности тела: достаточно, чтобы граница видимости не была видна на глаз. */
+const CIRCLE_STEPS = 120;
+
 /** Спроецированный кусок произвольной пространственной линии. */
 export interface ProjectedVisibilitySpan {
   a: Pt2;
@@ -346,8 +436,7 @@ export function projectVisibilitySpans(
   to: Vec,
 ): ProjectedVisibilitySpan[] {
   return splitByVisibility(
-    projection.faces,
-    projection.centre,
+    { faces: projection.faces, centre: projection.centre, solids: projection.solids },
     { kind: 'parallel', direction: projection.view },
     from,
     to,
@@ -370,6 +459,7 @@ function projectEdges(
   faces: readonly ProjectedFace[],
   centre: Vec,
   view: Vec,
+  solids: readonly Solid[],
   flat: (at: Vec) => Pt2,
   span: number,
 ): ProjectedEdge[] {
@@ -390,8 +480,7 @@ function projectEdges(
             hidden: !visible.has(edgeKey(segment.aId, segment.bId)),
           }]
         : splitByVisibility(
-            input.faces,
-            centre,
+            { faces: input.faces, centre, solids },
             { kind: 'parallel', direction: view },
             segment.a,
             segment.b,

@@ -58,6 +58,38 @@ test('шар строится по точке сцены и остаётся в�
   await expect(page.locator('.point-list__error').filter({ hasText: /./ })).toHaveCount(0);
 });
 
+test('шар внутри куба закрыт им и на сцене, и на выносном чертеже', async ({ page }) => {
+  await openSection(page, 'Дополнительные точки');
+  await page.getByLabel('Способ задания точки').selectOption('coords');
+  for (const [axis, value] of [['x', '2'], ['y', '2'], ['z', '2']] as const) {
+    await page.getByLabel(`Координата ${axis} новой точки`).fill(value);
+  }
+  await page.getByRole('button', { name: 'Добавить точку' }).click();
+
+  await openSection(page, 'Круглые тела');
+  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Центр').selectOption({ label: 'M' });
+  await page.getByLabel('Радиус тела').fill('2');
+  await page.getByRole('button', { name: 'Построить тело' }).click();
+
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  await expect(page.getByTestId('projection-body')).toHaveCount(1);
+  // Шар внутри тела: его очерк закрыт гранями куба, а закрытое рисуется пунктиром.
+  await expect(page.getByTestId('projection-body-hidden')).toHaveCount(1);
+  await expect(page.getByTestId('projection-body-arc')).toHaveCount(0);
+});
+
+test('выносной чертёж круглого тела называет настоящую причину', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+
+  // Не «нужен замкнутый выпуклый многогранник»: у цилиндра его нет и быть не должно.
+  await expect(page.locator('.proj-panel')).toContainText('Выносной чертёж круглого тела пока не строится');
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.locator('.net-panel')).toContainText('Развёртка круглого тела пока не строится');
+});
+
 test('тело переживает ссылку', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openSection(page, 'Круглые тела');

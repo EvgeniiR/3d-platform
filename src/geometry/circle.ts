@@ -15,7 +15,7 @@
  * The module knows about neither three.js nor React, only numbers.
  */
 
-import { add, cross, EPS, scale, unit, type Pt2, type Vec } from './vec';
+import { add, cross, EPS, scale, sub, unit, type Pt2, type Vec } from './vec';
 
 /** Два орта плоскости окружности. Какие именно — неважно: окружность симметрична. */
 export function circleFrame(normal: Vec): { u: Vec; w: Vec } | null {
@@ -45,6 +45,20 @@ export function circlePath(center: Vec, normal: Vec, radius: number, segments = 
     ));
   }
   return points;
+}
+
+/**
+ * Середина дуги между двумя точками окружности.
+ *
+ * Пробовать середину хорды нельзя: она лежит внутри окружности, а значит — внутри
+ * тела, на поверхности которого окружность нарисована, и любой её кусок оказался бы
+ * «закрытым». Точка на самой окружности попадает на поверхность, где правило видимости
+ * и различает ближнюю сторону от дальней.
+ */
+export function arcMidpoint(center: Vec, radius: number, from: Vec, to: Vec): Vec {
+  const chord: Vec = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2];
+  const outward = unit(sub(chord, center));
+  return outward ? add(center, scale(outward, radius)) : chord;
 }
 
 /** Ломаная как пары соседних точек — в таком виде её принимают толстые линии сцены. */

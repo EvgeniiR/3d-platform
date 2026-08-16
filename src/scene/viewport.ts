@@ -31,8 +31,9 @@ import {
   type SurfaceSegment,
   type Unfolding,
 } from '../geometry/unfold';
-import { circlePath, pathSpans } from '../geometry/circle';
-import { centroid, sub, type Vec } from '../geometry/vec';
+import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
+import { centroid, type Vec } from '../geometry/vec';
+import { occludedBySolid, solidCircles, solidSilhouette } from '../geometry/quadric';
 import {
   edgeKey,
   frontFaces,
@@ -40,6 +41,7 @@ import {
   splitByVisibility,
   visibleEdgeKeys,
   type Eye,
+  type Occluders,
 } from '../geometry/visible';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
@@ -300,6 +302,16 @@ export class Viewport {
   }[] = [];
   /** Стороны многоугольников решения разделяются на видимые и закрытые части. */
   private readonly cueLines: { from: Vec; to: Vec; solid: LineSegments2; dashed: LineSegments2 }[] = [];
+  /**
+   * Очерк круглых тел. Он зависит от того, откуда смотрят, поэтому пересчитывается
+   * вместе со штриховкой, а не собирается один раз с фигурой.
+   */
+  private readonly bodyOutlines: {
+    body: RenderBody;
+    solid: LineSegments2;
+    dashed: LineSegments2;
+  }[] = [];
+
   /** Окружности граней: ломаная целиком либо сплошная, либо штриховая. */
   private readonly circleLines: {
     faceKey: string;
@@ -735,18 +747,19 @@ export class Viewport {
     }
 
     this.clear(this.bodiesGroup);
+    this.bodyOutlines.length = 0;
     for (const body of this.figure.bodies) {
       const mesh = solidMesh(body.solid);
       if (mesh) this.bodiesGroup.add(mesh);
-      // Основания рисуются линией поверх поверхности: у цилиндра и конуса именно они
-      // читаются как чертёж, а полупрозрачный меш только даёт телу объём.
-      for (const circle of solidRims(body.solid)) {
-        const path = circlePath(circle.center, circle.normal, circle.radius);
-        if (path.length < 3) continue;
-        const spans = pathSpans(path).map(([from, to]) =>
-          [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const);
-        this.bodiesGroup.add(this.fatSegments(spans, body.color, 3.4 * (body.bold ? 1.85 : 1)));
-      }
+      // Очерк — основания плюс образующие силуэта — рисуется линиями поверх поверхности:
+      // именно он читается как чертёж, а полупрозрачный меш только даёт телу объём.
+      // Сами куски назначает `applyDashed`, когда известно, откуда смотрят.
+      const width = 3.4 * (body.bold ? 1.85 : 1);
+      const solid = this.fatSegments([], body.color, width);
+      const dashed = this.fatSegments([], body.color, width, true, false, 1.2);
+      this.bodiesGroup.add(solid);
+      this.bodiesGroup.add(dashed);
+      this.bodyOutlines.push({ body, solid, dashed });
     }
 
     this.circleLines.length = 0;
@@ -860,7 +873,12 @@ export class Viewport {
    * обращённости граней, а произвольные линии режутся по границам заслонения.
    */
   private applyDashed(): void {
-    if (this.lines.length === 0 && this.cueLines.length === 0 && this.circleLines.length === 0) return;
+    if (
+      this.lines.length === 0
+      && this.cueLines.length === 0
+      && this.circleLines.length === 0
+      && this.bodyOutlines.length === 0
+    ) return;
 
     if (!this.flags.dashed) {
       for (const line of this.lines) {
@@ -876,6 +894,9 @@ export class Viewport {
         this.setLineSegments(circle.solid, circle.spans);
         circle.dashed.visible = false;
       }
+      // Очерк тела зависит от камеры и без штриховки: пунктира не будет, но сам он
+      // обязан стоять на месте, поэтому считается тем же кодом.
+      this.updateBodyOutlines(false);
       this.dashedFrom = null;
       return;
     }
@@ -887,17 +908,21 @@ export class Viewport {
     const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
     const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
     const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
+    const solids = this.figure.bodies.map((body) => body.solid);
+    const scene: Occluders = { faces, centre, solids };
     const front = frontFaces(faces, centre, eye);
     const visible = visibleEdgeKeys(faces, front);
 
     for (const line of this.lines) {
       const { segment } = line;
-      if (segment.kind === 'edge') {
+      // Ребро самого многогранника решается обращённостью его граней, но круглое тело
+      // рядом может закрыть и его — тогда ребро режется общим правилом, как построение.
+      if (segment.kind === 'edge' && solids.length === 0) {
         const shown = faces.length === 0 || visible.has(edgeKey(segment.aId, segment.bId));
         this.setLineSegments(line.solid, shown ? [[line.from, line.to]] : []);
         this.setLineSegments(line.dashed, shown ? [] : [[line.from, line.to]]);
       } else {
-        const spans = splitByVisibility(faces, centre, eye, line.from, line.to);
+        const spans = splitByVisibility(scene, eye, line.from, line.to);
         this.setLineSegments(
           line.solid,
           spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]),
@@ -907,11 +932,11 @@ export class Viewport {
           spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
         );
       }
-      if (line.arrow) line.arrow.material.opacity = occluded(faces, centre, eye, segment.b) ? 0.45 : 1;
+      if (line.arrow) line.arrow.material.opacity = occluded(scene, eye, segment.b) ? 0.45 : 1;
     }
 
     for (const line of this.cueLines) {
-      const spans = splitByVisibility(faces, centre, eye, line.from, line.to);
+      const spans = splitByVisibility(scene, eye, line.from, line.to);
       this.setLineSegments(
         line.solid,
         spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]),
@@ -926,9 +951,52 @@ export class Viewport {
     // грань видна вся: значит и окружность либо вся видна, либо вся закрыта.
     const frontKeys = new Set(faces.filter((_, index) => front[index]).map((face) => faceKey(face.ids)));
     for (const circle of this.circleLines) {
-      const shown = faces.length === 0 || frontKeys.has(circle.faceKey);
+      const shown = (faces.length === 0 || frontKeys.has(circle.faceKey))
+        && !solids.some((solid) => occludedBySolid(solid, eye, circle.spans[0][0]));
       this.setLineSegments(circle.solid, shown ? circle.spans : []);
       this.setLineSegments(circle.dashed, shown ? [] : circle.spans);
+    }
+
+    this.updateBodyOutlines(true);
+  }
+
+  /**
+   * Очерк круглых тел под текущую камеру.
+   *
+   * Образующие силуэта — это край тела, они видны всегда. Окружности оснований телом
+   * закрыты наполовину, и разделить их аналитически нечем: граница проходит там, где
+   * окружность касается силуэта. Поэтому окружность идёт ломаной, и каждый её кусок
+   * спрашивает общее правило видимости — то же самое, что режет произвольный отрезок.
+   */
+  private updateBodyOutlines(dashed: boolean): void {
+    if (this.bodyOutlines.length === 0) return;
+    const eyeAt = this.camera.position;
+    const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
+    const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
+    const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
+    const solids = this.figure.bodies.map((body) => body.solid);
+
+    for (const outline of this.bodyOutlines) {
+      const own = outline.body.solid;
+      const others = solids.filter((solid) => solid !== own);
+      const scene: Occluders = { faces, centre, solids: others };
+      const visible: [Vec, Vec][] = [];
+      const covered: [Vec, Vec][] = [];
+
+      const silhouette = solidSilhouette(own, eye);
+      for (const [from, to] of silhouette.segments) visible.push([from, to]);
+
+      for (const circle of [...solidCircles(own), ...silhouette.circles]) {
+        const path = circlePath(circle.center, circle.normal, circle.radius);
+        for (const [from, to] of pathSpans(path)) {
+          const middle = arcMidpoint(circle.center, circle.radius, from, to);
+          const hidden = occludedBySolid(own, eye, middle) || occluded(scene, eye, middle);
+          (hidden ? covered : visible).push([from, to]);
+        }
+      }
+
+      this.setLineSegments(outline.solid, dashed ? visible : [...visible, ...covered]);
+      this.setLineSegments(outline.dashed, dashed ? covered : []);
     }
   }
 
@@ -2194,19 +2262,6 @@ function solidExtent(solid: RenderSolid): Vec[] {
     [x - r, y - r, z - r] as Vec,
     [x + r, y + r, z + r] as Vec,
   ]);
-}
-
-/** Окружности, принадлежащие самому телу: два основания у цилиндра, одно у конуса. */
-function solidRims(solid: RenderSolid): { center: Vec; normal: Vec; radius: number }[] {
-  const axis = solidAxis(solid);
-  if (!axis) return [];
-  const normal = sub(axis.to, axis.from);
-  return solid.kind === 'cylinder'
-    ? [
-        { center: axis.from, normal, radius: solid.radius },
-        { center: axis.to, normal, radius: solid.radius },
-      ]
-    : [{ center: axis.from, normal, radius: solid.radius }];
 }
 
 /**

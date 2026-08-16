@@ -426,6 +426,45 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           )}
         </g>
 
+        {/* Круглое тело: образующие силуэта и куски окружностей оснований. */}
+        <g>
+          {projection.bodies.map((body) => {
+            const style = props.styles.get(body.id);
+            return (
+              <g key={body.id} data-testid="projection-body">
+                {body.segments.map((segment, index) => (
+                  <line
+                    key={`${body.id}-${index}`}
+                    className="proj-drawn"
+                    x1={toSvg(segment[0])[0]}
+                    y1={toSvg(segment[0])[1]}
+                    x2={toSvg(segment[1])[0]}
+                    y2={toSvg(segment[1])[1]}
+                    stroke={style?.color}
+                    strokeWidth={style?.bold ? 4.5 : undefined}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {body.arcs.map((arc, index) => {
+                  const hidden = arc.hidden && props.dashed;
+                  return (
+                    <polyline
+                      key={`${body.id}-arc-${index}`}
+                      className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                      data-testid={hidden ? 'projection-body-hidden' : 'projection-body-arc'}
+                      points={arc.at.map((at) => toSvg(at).join(',')).join(' ')}
+                      fill="none"
+                      stroke={style?.color}
+                      strokeWidth={style?.bold ? 4.5 : undefined}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                })}
+              </g>
+            );
+          })}
+        </g>
+
         {/* Проекция окружности — эллипс; его оси уже нашла раскладка чертежа. */}
         <g>
           {projection.circles.map((circle) => {
