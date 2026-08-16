@@ -137,6 +137,8 @@ export interface ViewportCallbacks {
   onPickPoint(id: string): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number]): void;
   onPickFace(pointIds: string[], hit: FacePickHit): void;
+  /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
+  onPickBody(id: string): void;
   onHoverPoint(id: string | null): void;
   /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
   onDragStart(id: string): void;
@@ -328,7 +330,7 @@ export class Viewport {
   private hoveredSegmentId: string | null = null;
   private hoveredFaceKey: string | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
-  private pickOrder: readonly PickKind[] = ['point', 'segment', 'face'];
+  private pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
   private sceneRadius = 5;
   private sceneCentre = new THREE.Vector3();
   /** Клетка и масштаб, под которые построены сетка с осями. */
@@ -750,7 +752,19 @@ export class Viewport {
     this.bodyOutlines.length = 0;
     for (const body of this.figure.bodies) {
       const mesh = solidMesh(body.solid);
-      if (mesh) this.bodiesGroup.add(mesh);
+      if (mesh) {
+        this.bodiesGroup.add(mesh);
+        // Отдельный невидимый меш для луча: у видимого выключена запись глубины и
+        // включена прозрачность, а пикеру нужна только форма.
+        const picker = new THREE.Mesh(
+          mesh.geometry.clone(),
+          new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
+        );
+        picker.position.copy(mesh.position);
+        picker.quaternion.copy(mesh.quaternion);
+        picker.userData = { kind: 'body', id: body.id };
+        this.pickGroup.add(picker);
+      }
       // Очерк — основания плюс образующие силуэта — рисуется линиями поверх поверхности:
       // именно он читается как чертёж, а полупрозрачный меш только даёт телу объём.
       // Сами куски назначает `applyDashed`, когда известно, откуда смотрят.
@@ -1735,6 +1749,7 @@ export class Viewport {
     // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
+    else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id);
     else if (hit.kind === 'segment') {
       this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at);
     }
@@ -2090,6 +2105,7 @@ export class Viewport {
     | { kind: 'point'; id: string }
     | { kind: 'segment'; pointIds: string[]; segmentId: string; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
+    | { kind: 'body'; id: string }
     | null {
     // Пока фигура раскрыта, на экране её преобразованная копия, а пикеры остались
     // от сложенной. Щёлкать по ним нельзя: попадёшь не туда, куда целился.
@@ -2121,6 +2137,7 @@ export class Viewport {
       const hit = near.find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
+      if (kind === 'body') return { kind: 'body', id: hit.object.userData.id as string };
       if (kind === 'segment') {
         return {
           kind: 'segment',

@@ -7,7 +7,7 @@ import {
 } from '../app/document';
 import { getTemplate } from '../model/templates';
 import { getTaskSpec } from '../solve/types';
-import { statementParts, type StatementPart } from '../tasks/statement';
+import { resolveStatementReference, statementParts, type StatementPart } from '../tasks/statement';
 import { Button, Callout, Segmented } from './atoms';
 import { ConfirmModal } from './Modals';
 
@@ -23,6 +23,7 @@ const REFERENCE_TYPE_LABEL: Record<StatementReference['kind'], string> = {
   point: 'точка',
   line: 'прямая',
   face: 'грань',
+  body: 'тело',
   parameter: 'параметр',
   taskField: 'данные задачи',
 };
@@ -81,6 +82,14 @@ export function referenceOptions(state: AppState, faces: readonly { ids: readonl
       label: `${parameter.label} (${state.scene.template.params[parameter.key]})`,
       group: 'Параметры фигуры',
       reference: { kind: 'parameter', key: parameter.key },
+    });
+  }
+  for (const body of state.scene.bodies) {
+    options.push({
+      key: `body:${body.id}`,
+      label: resolveStatementReference(state, { kind: 'body', bodyId: body.id }).text,
+      group: 'Круглые тела',
+      reference: { kind: 'body', bodyId: body.id },
     });
   }
   options.push({ key: 'figure', label: 'Обозначение фигуры', group: 'Фигура', reference: { kind: 'figure' } });

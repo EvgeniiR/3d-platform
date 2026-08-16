@@ -701,7 +701,13 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
  * иначе сохранённая работа перестала бы открываться. Ссылка остаётся видимой ошибкой
  * в редакторе условия — там её и чинят (D-012).
  */
-function parseStatementReference(value: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): StatementReference | null {
+function parseStatementReference(
+  value: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  bodies: ReadonlySet<string>,
+  issues: Issues,
+): StatementReference | null {
   if (!isRecord(value)) return issues.error(path, 'нужен объект ссылки');
   const known = (id: string, at: string): boolean => {
     if (!ids.has(id)) issues.warn(at, `ссылка на точку «${id}», которой нет в сцене — её нужно заменить или удалить`);
@@ -724,6 +730,14 @@ function parseStatementReference(value: unknown, path: string, ids: ReadonlySet<
       if (new Set(refs).size !== refs.length) return issues.error(path, 'точка входит в грань дважды');
       return refs.every((id) => known(id, path)) ? { kind: 'face', refs: [...refs] } : null;
     }
+    case 'body':
+      if (!isString(value.bodyId) || value.bodyId === '') return issues.error(path, 'нужен bodyId');
+      // Как и у точки: исчезнувшее тело — состояние, которое площадка создаёт сама,
+      // поэтому замечание, а не отказ открыть документ (D-012).
+      if (!bodies.has(value.bodyId)) {
+        issues.warn(path, `ссылка на тело «${value.bodyId}», которого нет в сцене — его нужно заменить или удалить`);
+      }
+      return { kind: 'body', bodyId: value.bodyId };
     case 'parameter':
       if (!isString(value.key) || value.key === '') return issues.error(path, 'нужен ключ параметра');
       return { kind: 'parameter', key: value.key };
@@ -735,7 +749,13 @@ function parseStatementReference(value: unknown, path: string, ids: ReadonlySet<
   }
 }
 
-function parseStatementNodes(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): StatementNode[] | null {
+function parseStatementNodes(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  bodies: ReadonlySet<string>,
+  issues: Issues,
+): StatementNode[] | null {
   if (!Array.isArray(raw)) return issues.error(path, 'нужен список узлов условия');
   const nodes: StatementNode[] = [];
   const used = new Set<string>();
@@ -765,7 +785,7 @@ function parseStatementNodes(raw: unknown, path: string, ids: ReadonlySet<string
       continue;
     }
     if (item.kind === 'reference') {
-      const reference = parseStatementReference(item.reference, `${at}.reference`, ids, issues);
+      const reference = parseStatementReference(item.reference, `${at}.reference`, ids, bodies, issues);
       if (reference) nodes.push({ id, kind: 'reference', reference });
       continue;
     }
@@ -777,6 +797,7 @@ function parseStatementNodes(raw: unknown, path: string, ids: ReadonlySet<string
 
 function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues): StatementState | null {
   const ids = new Set(scene.points.map((point) => point.id));
+  const bodies = new Set(scene.bodies.map((body) => body.id));
 
   // Короткая запись: строка с плейсхолдерами — та же, что в задачнике.
   if (isString(raw)) {
@@ -793,7 +814,7 @@ function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues
     return { mode: 'plain', text: raw.text, edited };
   }
   if (raw.mode === 'scene') {
-    const nodes = parseStatementNodes(raw.nodes, `${path}.nodes`, ids, issues);
+    const nodes = parseStatementNodes(raw.nodes, `${path}.nodes`, ids, bodies, issues);
     return nodes ? { mode: 'scene', nodes, edited } : null;
   }
   return issues.error(`${path}.mode`, 'условие бывает plain или scene');

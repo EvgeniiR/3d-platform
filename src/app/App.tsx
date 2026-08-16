@@ -1969,6 +1969,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     setStatementPickActive(false);
                   } else dispatch({ type: 'pick-face', ids, hit });
                 }}
+                onPickBody={(id) => {
+                  if (!statementPickActive) return;
+                  setPickedStatementReference({ kind: 'body', bodyId: id });
+                  setStatementPickActive(false);
+                }}
                 segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
                 onPreviewFace={previewFace}
                 onPreviewSegment={previewSegment}

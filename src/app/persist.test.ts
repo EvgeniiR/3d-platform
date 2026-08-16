@@ -120,6 +120,35 @@ describe('короткая запись документа', () => {
     }))).toEqual(['scene.bodies[0].center']);
   });
 
+  it('reads a statement that names a round solid', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '2' } }],
+        bodies: [{ kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '2' } }],
+      },
+      statement: 'В куб {figure} вписан {body:b:sphere:O:expr(2)}. Найдите угол между {field:l1} и {field:l2}.',
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const nodes = parsed.document.statement.mode === 'scene' ? parsed.document.statement.nodes : [];
+    expect(nodes.filter((node) => node.kind === 'reference' && node.reference.kind === 'body')).toHaveLength(1);
+  });
+
+  it('keeps a statement whose solid is gone, as a remark', () => {
+    const parsed = parseDocument(authored({
+      statement: {
+        mode: 'scene',
+        nodes: [{ kind: 'reference', reference: { kind: 'body', bodyId: 'b:sphere:O:expr(2)' } }],
+      },
+    }));
+    // Исчезнувшее тело — состояние, которое площадка создаёт сама: документ обязан
+    // открыться, а ссылка остаётся видимой ошибкой в редакторе (D-012).
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.warnings.some((issue) => issue.message.includes('которого нет в сцене'))).toBe(true);
+  });
+
   it('reads the two circle centres of a face', () => {
     const parsed = parseDocument(authored({
       scene: {

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { canvas, copyShareLink, waitForScene } from './helpers';
+import { canvas, clickScene, copyShareLink, waitForScene } from './helpers';
 
 /**
  * Круглые тела: цилиндр, конус и шар.
@@ -88,6 +88,40 @@ test('выносной чертёж круглого тела называет �
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.locator('.net-panel')).toContainText('Развёртка круглого тела пока не строится');
+});
+
+test('условие сцены с телом начинается с самого тела', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+
+  // Не «фигура не задана»: фигура задана, она просто не многогранник.
+  const statement = page.locator('.statement-editor');
+  await expect(statement).toContainText('конус с вершиной S');
+  await expect(statement).not.toContainText('фигура не задана');
+});
+
+test('щелчок по телу вставляет его в условие', async ({ page }) => {
+  // Куб с вписанным шаром: стартовое условие говорит про многогранник и шара не
+  // называет — значит появившийся текст может прийти только от щелчка.
+  await openSection(page, 'Дополнительные точки');
+  await page.getByLabel('Способ задания точки').selectOption('coords');
+  for (const [axis, value] of [['x', '2'], ['y', '2'], ['z', '2']] as const) {
+    await page.getByLabel(`Координата ${axis} новой точки`).fill(value);
+  }
+  await page.getByRole('button', { name: 'Добавить точку' }).click();
+  await openSection(page, 'Круглые тела');
+  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Центр').selectOption({ label: 'M' });
+  await page.getByLabel('Радиус тела').fill('2');
+  await page.getByRole('button', { name: 'Построить тело' }).click();
+
+  const statement = page.locator('.statement-editor');
+  await expect(statement).not.toContainText('шар с центром M');
+
+  await page.getByRole('button', { name: 'Вставить объект' }).click();
+  await page.getByRole('button', { name: /на чертеже/ }).first().click();
+  await clickScene(page, [0.5, 0.5]);
+
+  await expect(statement).toContainText('шар с центром M');
 });
 
 test('тело переживает ссылку', async ({ page }) => {

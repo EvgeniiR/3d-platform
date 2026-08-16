@@ -58,6 +58,38 @@ export function resolveStatementReference(
         type: reference.kind,
       };
     }
+    case 'body': {
+      const body = state.scene.bodies.find((item) => item.id === reference.bodyId);
+      if (!body) {
+        return {
+          text: 'удалённое тело',
+          label: 'Тело больше не существует',
+          valid: false,
+          broken: true,
+          pointIds: [],
+          type: reference.kind,
+        };
+      }
+      const at = (id: string) => displayPointName(byId.get(id)?.name ?? '?');
+      const text = body.kind === 'cylinder'
+        ? `цилиндр ${at(body.base)}${at(body.top)}`
+        : body.kind === 'cone'
+          ? `конус с вершиной ${at(body.apex)}`
+          : `шар с центром ${at(body.center)}`;
+      const anchors = body.kind === 'sphere'
+        ? [body.center]
+        : body.kind === 'cylinder'
+          ? [body.base, body.top]
+          : [body.base, body.apex];
+      return {
+        text,
+        label: text.charAt(0).toUpperCase() + text.slice(1),
+        valid: true,
+        broken: false,
+        pointIds: anchors,
+        type: reference.kind,
+      };
+    }
     case 'point': {
       const point = byId.get(reference.pointId);
       return {
@@ -150,12 +182,20 @@ function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
 
 /** Стартовая формулировка — редактируемое условие, а не отдельный автоматический режим. */
 export function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
-  const chunks: TemplateChunk[] = ['Для фигуры ', { kind: 'figure' }];
+  // Сцена без многогранника начинается со своего тела: «фигура не задана» там было бы
+  // не подсказкой, а неправдой — фигура задана, она просто не многогранник.
+  const solid = state.scene.points.some((point) => point.role === 'vertex')
+    ? null
+    : state.scene.bodies[0];
+  const chunks: TemplateChunk[] = solid
+    ? ['Дан ', { kind: 'body', bodyId: solid.id }]
+    : ['Для фигуры ', { kind: 'figure' }];
   const parameters = getTemplate(state.scene.template?.id ?? '')?.params.filter(
     (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
   ) ?? [];
   if (parameters.length > 0) {
-    chunks.push(' с параметрами ');
+    // У тела предлог уже израсходован — «конус с вершиной S с параметрами» спотыкается.
+    chunks.push(solid ? ', ' : ' с параметрами ');
     parameters.forEach((parameter, index) => {
       chunks.push(`${parameter.label} = `, { kind: 'parameter', key: parameter.key });
       if (index < parameters.length - 1) chunks.push(', ');

@@ -34,6 +34,8 @@ export type StatementReference =
   | { kind: 'point'; pointId: string }
   | { kind: 'line'; a: string; b: string }
   | { kind: 'face'; refs: string[] }
+  /** Круглое тело сцены: цилиндр, конус или шар. */
+  | { kind: 'body'; bodyId: string }
   | { kind: 'parameter'; key: string }
   | { kind: 'taskField'; key: string };
 

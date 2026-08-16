@@ -77,6 +77,7 @@ export interface ScenePanelProps {
   onHoverPoint: (id: string | null) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number]) => void;
   onPickFace: (ids: string[], hit: FacePickHit) => void;
+  onPickBody: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
@@ -128,6 +129,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickPoint: (id) => latest.current.onPickPoint(id),
       onPickSegment: (ids, at) => latest.current.onPickSegment(ids, at),
       onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
+      onPickBody: (id) => latest.current.onPickBody(id),
       onHoverPoint: (id) => {
         setFocused(id);
         latest.current.onHoverPoint(id);

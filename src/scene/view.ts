@@ -23,4 +23,8 @@ export type StandardView = 'iso' | 'top' | 'front' | 'side';
 /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
 export type DragAxis = 'plane' | 'vertical';
 
-export type PickKind = 'point' | 'segment' | 'face';
+/**
+ * Что перехватывает щелчок. Круглое тело стоит последним: точка, ребро и грань на нём
+ * или рядом с ним должны выигрывать — тело крупное и иначе съело бы всё под собой.
+ */
+export type PickKind = 'point' | 'segment' | 'face' | 'body';
