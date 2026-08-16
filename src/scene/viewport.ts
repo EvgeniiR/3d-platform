@@ -32,7 +32,7 @@ import {
   type Unfolding,
 } from '../geometry/unfold';
 import { circlePath, pathSpans } from '../geometry/circle';
-import { centroid, type Vec } from '../geometry/vec';
+import { centroid, sub, type Vec } from '../geometry/vec';
 import {
   edgeKey,
   frontFaces,
@@ -95,11 +95,28 @@ export interface RenderCircle {
   bold?: boolean;
 }
 
+/**
+ * Круглое тело в числах. Форма та же, какой её видит геометрия видимости: одна запись
+ * на оба применения, чтобы отрисовка и заслонение не разошлись в понимании тела.
+ */
+export type RenderSolid =
+  | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
+  | { kind: 'cone'; base: Vec; apex: Vec; radius: number }
+  | { kind: 'sphere'; center: Vec; radius: number };
+
+export interface RenderBody {
+  id: string;
+  solid: RenderSolid;
+  color: number;
+  bold?: boolean;
+}
+
 export interface RenderFigure {
   points: RenderPoint[];
   segments: RenderSegment[];
   faces: RenderFace[];
   circles: RenderCircle[];
+  bodies: RenderBody[];
 }
 
 /** Что появится по щелчку: место и словесное описание — «середина AB», «центр ABCD». */
@@ -213,7 +230,7 @@ interface DragSession {
   moved: boolean;
 }
 
-const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [] };
+const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], bodies: [] };
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -225,6 +242,7 @@ export class Viewport {
   private readonly gridGroup = new THREE.Group();
   private readonly axesGroup = new THREE.Group();
   private readonly facesGroup = new THREE.Group();
+  private readonly bodiesGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
   private readonly segmentSelectionGroup = new THREE.Group();
   /** Подсветка того, над чем сейчас курсор: отдельно от выбора в инспекторе. */
@@ -351,6 +369,7 @@ export class Viewport {
       this.gridGroup,
       this.axesGroup,
       this.facesGroup,
+      this.bodiesGroup,
       this.edgesGroup,
       this.faceHoverGroup,
       this.segmentSelectionGroup,
@@ -394,6 +413,7 @@ export class Viewport {
       this.gridGroup,
       this.axesGroup,
       this.facesGroup,
+      this.bodiesGroup,
       this.edgesGroup,
       this.faceHoverGroup,
       this.segmentSelectionGroup,
@@ -558,6 +578,11 @@ export class Viewport {
   private updateBounds(): void {
     const box = new THREE.Box3();
     for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
+    // Круглое тело в кадр входит целиком, а не одной своей осью: у сцены с единственным
+    // шаром иначе не было бы размера вовсе, и камера встала бы вплотную к его центру.
+    for (const body of this.figure.bodies) {
+      for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
+    }
     if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(4, 4, 4));
     box.expandByPoint(new THREE.Vector3(0, 0, 0));
     this.sceneCentre = box.getCenter(new THREE.Vector3());
@@ -706,6 +731,21 @@ export class Viewport {
         this.pickGroup.add(this.segmentPicker(tail, beyond, segment));
       } else {
         this.pickGroup.add(this.segmentPicker(from, to, segment));
+      }
+    }
+
+    this.clear(this.bodiesGroup);
+    for (const body of this.figure.bodies) {
+      const mesh = solidMesh(body.solid);
+      if (mesh) this.bodiesGroup.add(mesh);
+      // Основания рисуются линией поверх поверхности: у цилиндра и конуса именно они
+      // читаются как чертёж, а полупрозрачный меш только даёт телу объём.
+      for (const circle of solidRims(body.solid)) {
+        const path = circlePath(circle.center, circle.normal, circle.radius);
+        if (path.length < 3) continue;
+        const spans = pathSpans(path).map(([from, to]) =>
+          [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const);
+        this.bodiesGroup.add(this.fatSegments(spans, body.color, 3.4 * (body.bold ? 1.85 : 1)));
       }
     }
 
@@ -973,7 +1013,7 @@ export class Viewport {
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
-    for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    for (const group of [this.facesGroup, this.bodiesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
     this.pickGroup.visible = false;
@@ -987,6 +1027,7 @@ export class Viewport {
     this.foldGroup.visible = false;
 
     this.facesGroup.visible = this.flags.faces;
+    this.bodiesGroup.visible = true;
     this.labelsGroup.visible = this.flags.labels;
     for (const group of [this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = true;
@@ -2132,6 +2173,78 @@ export class Viewport {
 }
 
 // ───────────────────────────── вспомогательные ─────────────────────────────
+
+/** Ось тела: от чего к чему оно тянется. У шара оси нет, и в кадр он входит радиусом. */
+function solidAxis(solid: RenderSolid): { from: Vec; to: Vec } | null {
+  if (solid.kind === 'sphere') return null;
+  return solid.kind === 'cylinder'
+    ? { from: solid.base, to: solid.top }
+    : { from: solid.base, to: solid.apex };
+}
+
+/** Точки, которых хватает, чтобы тело целиком попало в кадр. */
+function solidExtent(solid: RenderSolid): Vec[] {
+  const r = solid.radius;
+  if (solid.kind === 'sphere') {
+    const [x, y, z] = solid.center;
+    return [[x - r, y - r, z - r], [x + r, y + r, z + r]];
+  }
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  return [axis.from, axis.to].flatMap(([x, y, z]) => [
+    [x - r, y - r, z - r] as Vec,
+    [x + r, y + r, z + r] as Vec,
+  ]);
+}
+
+/** Окружности, принадлежащие самому телу: два основания у цилиндра, одно у конуса. */
+function solidRims(solid: RenderSolid): { center: Vec; normal: Vec; radius: number }[] {
+  const axis = solidAxis(solid);
+  if (!axis) return [];
+  const normal = sub(axis.to, axis.from);
+  return solid.kind === 'cylinder'
+    ? [
+        { center: axis.from, normal, radius: solid.radius },
+        { center: axis.to, normal, radius: solid.radius },
+      ]
+    : [{ center: axis.from, normal, radius: solid.radius }];
+}
+
+/**
+ * Полупрозрачное тело. Прозрачность здесь не оформление, а условие задачи: шар,
+ * вписанный в куб, должен быть виден вместе с кубом, а не вместо него.
+ */
+function solidMesh(solid: RenderSolid): THREE.Mesh | null {
+  const material = new THREE.MeshStandardMaterial({
+    color: PALETTE.face,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    roughness: 0.85,
+    metalness: 0,
+    depthWrite: false,
+  });
+
+  if (solid.kind === 'sphere') {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(solid.radius, 48, 32), material);
+    mesh.position.set(...solid.center);
+    return mesh;
+  }
+
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  const direction = new THREE.Vector3(...axis.to).sub(new THREE.Vector3(...axis.from));
+  const height = direction.length();
+  if (height < 1e-9 || solid.radius <= 0) return null;
+
+  const geometry = solid.kind === 'cylinder'
+    ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, true)
+    : new THREE.ConeGeometry(solid.radius, height, 64, 1, true);
+  const mesh = new THREE.Mesh(geometry, material);
+  // Оба тела three.js строит вдоль оси Y от середины: поворачиваем ось на место
+  // и ставим середину между концами.
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+  mesh.position.set(...axis.from).addScaledVector(direction, 0.5);
+  return mesh;
+}
 
 function toVector(value: V3): THREE.Vector3 {
   const [x, y, z] = vApprox(value);

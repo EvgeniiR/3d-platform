@@ -11,6 +11,8 @@ import { RAD_ZERO, type Rad, radAdd, radFromRat, radMul, radNeg, radSign, radSqr
 import { cosDeg, sinDeg } from '../math/parse';
 import { rat } from '../math/rational';
 import { type V3, v3, vAdd, vCentroid, vSub } from '../math/vec3';
+import { radToPlain } from '../math/format';
+import type { NewBody } from './types';
 
 /** √n для небольшого целого n. */
 function radSqrtInt(n: number): Rad {
@@ -25,13 +27,31 @@ export type ParamDef =
   | { key: string; label: string; kind: 'choice'; default: string; options: { value: string; label: string }[] };
 
 /**
- * A template supplies vertices and nothing else. Which of them share a face, and
- * which pairs are edges, is worked out from the coordinates by the convex hull —
- * the same way as for a figure typed in by hand.
+ * A point a template supplies. Vertices go into the convex hull and become the
+ * polyhedron; auxiliary ones do not — the centre of a cylinder's base is not a vertex
+ * of anything, and letting it into the hull would invent a figure that is not there.
+ */
+export interface BuiltPoint {
+  name: string;
+  position: V3;
+  role: 'vertex' | 'aux';
+}
+
+/**
+ * A template supplies points and, for a round solid, the body standing on them. Which
+ * vertices share a face, and which pairs are edges, is still worked out from the
+ * coordinates by the convex hull — the same way as for a figure typed in by hand.
+ *
+ * Bodies here refer to their points by name; names become identifiers when the scene is
+ * built, and `sceneFromTemplate` rewrites the references then.
  */
 export interface BuiltFigure {
-  names: string[];
-  positions: V3[];
+  points: BuiltPoint[];
+  bodies?: NewBody[];
+}
+
+function vertices(names: readonly string[], positions: readonly V3[]): BuiltPoint[] {
+  return positions.map((position, index) => ({ name: names[index], position, role: 'vertex' as const }));
 }
 
 export interface BuildContext {
@@ -115,9 +135,21 @@ function boxFigure(a: Rad, b: Rad, c: Rad): BuiltFigure {
   const o = zero();
   const base: V3[] = [v3(o, o, o), v3(a, o, o), v3(a, b, o), v3(o, b, o)];
   const top = base.map((p) => vAdd(p, v3(o, o, c)));
-  const positions = [...base, ...top];
   const names = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
-  return { names, positions };
+  return { points: vertices(names, [...base, ...top]) };
+}
+
+/**
+ * Круглое тело как заготовка: точки оси и стоящее на них тело.
+ *
+ * Многогранника в такой сцене нет вовсе, и это не недосмотр: у цилиндра нет вершин,
+ * и выдумывать их ради непустой оболочки значило бы нарисовать фигуру, которой нет.
+ */
+function roundFigure(names: readonly string[], positions: readonly V3[], body: NewBody): BuiltFigure {
+  return {
+    points: positions.map((position, index) => ({ name: names[index], position, role: 'aux' as const })),
+    bodies: [body],
+  };
 }
 
 export const TEMPLATES: TemplateDef[] = [
@@ -168,7 +200,7 @@ export const TEMPLATES: TemplateDef[] = [
         ...LETTERS.slice(0, n),
         ...LETTERS.slice(0, n).map((letter) => `${letter}1`),
       ];
-      return { names, positions };
+      return { points: vertices(names, positions) };
     },
   },
   {
@@ -189,7 +221,7 @@ export const TEMPLATES: TemplateDef[] = [
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), h));
       const positions = shiftToOrigin([...base, apex], ctx.choice('origin'), base);
       const names = [...LETTERS.slice(0, n), 'S'];
-      return { names, positions };
+      return { points: vertices(names, positions) };
     },
   },
   {
@@ -203,7 +235,7 @@ export const TEMPLATES: TemplateDef[] = [
       // Высота правильного тетраэдра: h = a√6/3.
       const height = radMul(a, radMul(radSqrtInt(6), ONE_THIRD));
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), height));
-      return { names: ['A', 'B', 'C', 'D'], positions: [...base, apex] };
+      return { points: vertices(['A', 'B', 'C', 'D'], [...base, apex]) };
     },
   },
   {
@@ -224,7 +256,57 @@ export const TEMPLATES: TemplateDef[] = [
         v3(o, o, r),
         v3(o, o, radNeg(r)),
       ];
-      return { names: ['A', 'B', 'C', 'D', 'S', 'S1'], positions };
+      return { points: vertices(['A', 'B', 'C', 'D', 'S', 'S1'], positions) };
+    },
+  },
+  {
+    id: 'cylinder',
+    title: 'Цилиндр',
+    note: 'Основания с центрами O и O₁, радиус r',
+    params: [
+      { key: 'r', label: 'Радиус основания', kind: 'expr', default: '2' },
+      { key: 'h', label: 'Высота', kind: 'expr', default: '5' },
+    ],
+    build: (ctx) => {
+      const r = requirePositive(ctx.value('r'), 'Радиус основания');
+      const h = requirePositive(ctx.value('h'), 'Высота');
+      return roundFigure(
+        ['O', 'O1'],
+        [v3(zero(), zero(), zero()), v3(zero(), zero(), h)],
+        { kind: 'cylinder', base: 'O', top: 'O1', radius: { kind: 'expr', value: radToPlain(r) } },
+      );
+    },
+  },
+  {
+    id: 'cone',
+    title: 'Конус',
+    note: 'Основание с центром O, вершина S, радиус r',
+    params: [
+      { key: 'r', label: 'Радиус основания', kind: 'expr', default: '2' },
+      { key: 'h', label: 'Высота', kind: 'expr', default: '5' },
+    ],
+    build: (ctx) => {
+      const r = requirePositive(ctx.value('r'), 'Радиус основания');
+      const h = requirePositive(ctx.value('h'), 'Высота');
+      return roundFigure(
+        ['O', 'S'],
+        [v3(zero(), zero(), zero()), v3(zero(), zero(), h)],
+        { kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'expr', value: radToPlain(r) } },
+      );
+    },
+  },
+  {
+    id: 'sphere',
+    title: 'Шар',
+    note: 'Центр O, радиус R',
+    params: [{ key: 'r', label: 'Радиус', kind: 'expr', default: '3' }],
+    build: (ctx) => {
+      const r = requirePositive(ctx.value('r'), 'Радиус');
+      return roundFigure(
+        ['O'],
+        [v3(zero(), zero(), zero())],
+        { kind: 'sphere', center: 'O', radius: { kind: 'expr', value: radToPlain(r) } },
+      );
     },
   },
   {
@@ -232,7 +314,7 @@ export const TEMPLATES: TemplateDef[] = [
     title: 'Пустая сцена',
     note: 'Ввести координаты вершин вручную',
     params: [],
-    build: () => ({ names: [], positions: [] }),
+    build: () => ({ points: [] }),
   },
 ];
 

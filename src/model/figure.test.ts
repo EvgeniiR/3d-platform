@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { radIsZero } from '../math/rad';
 import { type V3, vCross, vIsZero, vSub, vTriple } from '../math/vec3';
 import { TEMPLATES, defaultParams } from './templates';
+import { bodyRefs } from './bodies';
 import { computeFigure, describeFacesMismatch, faceBoundaryEdges, type FigureFace } from './figure';
 import { resolveScene, sceneFromTemplate } from './scene';
 import type { Scene, ScenePoint } from './types';
@@ -61,13 +62,31 @@ function isClosed(faces: readonly FigureFace[]): boolean {
 
 describe('фигура строится по вершинам', () => {
   it('у каждой заготовки грани совпадают с выпуклой оболочкой её вершин', () => {
-    for (const template of TEMPLATES.filter((item) => item.id !== 'empty')) {
+    for (const template of TEMPLATES) {
       const built = sceneFromTemplate(template.id, defaultParams(template));
       if (!built.ok) throw new Error(built.error);
+      // Заготовка круглого тела вершин не даёт вовсе: у цилиндра их нет, и сверять
+      // с оболочкой тут нечего. Пустая сцена — тоже.
+      if (built.scene.points.every((point) => point.role !== 'vertex')) continue;
       const geometry = figureOf(built.scene);
       expect(geometry.analysis.status, template.id).toBe('valid');
       expect(geometry.faces.every((face) => isPlanar(face.positions)), template.id).toBe(true);
       expect(isClosed(geometry.faces), template.id).toBe(true);
+    }
+  });
+
+  it('a round solid template gives the body and no vertices to hull', () => {
+    for (const id of ['cylinder', 'cone', 'sphere']) {
+      const template = TEMPLATES.find((item) => item.id === id);
+      if (!template) throw new Error(`нет заготовки ${id}`);
+      const built = sceneFromTemplate(id, defaultParams(template));
+      if (!built.ok) throw new Error(built.error);
+
+      expect(built.scene.bodies, id).toHaveLength(1);
+      expect(built.scene.points.some((point) => point.role === 'vertex'), id).toBe(false);
+      // Тело ссылается на точки заготовки по их настоящим идентификаторам.
+      const ids = new Set(built.scene.points.map((point) => point.id));
+      expect(bodyRefs(built.scene.bodies[0]).every((ref) => ids.has(ref)), id).toBe(true);
     }
   });
 

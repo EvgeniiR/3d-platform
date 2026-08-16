@@ -17,7 +17,7 @@ import { radMul, radSign, type Rad } from '../math/rad';
 import { ExprError, parseExact } from '../math/parse';
 import { vEq, vLenSq, vSub, type V3 } from '../math/vec3';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
-import type { BodyRadius, ResolvedScene, Scene, SceneBody } from './types';
+import type { BodyRadius, NewBody, ResolvedScene, Scene, SceneBody } from './types';
 
 export type BodyGeometry =
   | { kind: 'cylinder'; base: V3; top: V3; radiusSq: Rad }
@@ -111,6 +111,29 @@ export function bodyRefs(body: SceneBody): string[] {
   return body.kind === 'cylinder'
     ? [body.base, body.top, ...radius]
     : [body.base, body.apex, ...radius];
+}
+
+/**
+ * То же тело, но с переименованными ссылками. Нужно там, где точки получают
+ * идентификаторы позже самого тела: заготовка называет их именами.
+ */
+export function mapBodyRefs<T extends NewBody | SceneBody>(body: T, map: (ref: string) => string): T {
+  const radius = mapRadiusRefs(body.radius, map);
+  if (body.kind === 'sphere') return { ...body, center: map(body.center), radius };
+  return body.kind === 'cylinder'
+    ? { ...body, base: map(body.base), top: map(body.top), radius }
+    : { ...body, base: map(body.base), apex: map(body.apex), radius };
+}
+
+function mapRadiusRefs(radius: BodyRadius, map: (ref: string) => string): BodyRadius {
+  switch (radius.kind) {
+    case 'expr':
+      return radius;
+    case 'to-point':
+      return { ...radius, from: map(radius.from), to: map(radius.to) };
+    default:
+      return { ...radius, refs: radius.refs.map(map) };
+  }
 }
 
 function radiusRefs(radius: BodyRadius): string[] {

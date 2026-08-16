@@ -8,7 +8,7 @@ import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { planeFromPoints } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
-import { bodyRefs } from './bodies';
+import { bodyRefs, mapBodyRefs } from './bodies';
 import type { BodyRadius, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from './types';
 
 /**
@@ -250,26 +250,34 @@ export function sceneFromTemplate(
   }
 
   const used = new Set<string>();
-  const points: ScenePoint[] = built.positions.map((position, index) => {
-    const id = allocateId(built.names[index], used);
+  const byName = new Map<string, string>();
+  const points: ScenePoint[] = built.points.map((point) => {
+    const id = allocateId(point.name, used);
     used.add(id);
+    byName.set(point.name, id);
     return {
       id,
-      name: built.names[index],
-      role: 'vertex' as const,
+      name: point.name,
+      role: point.role,
       def: {
         kind: 'coords' as const,
-        x: radToPlain(position.x),
-        y: radToPlain(position.y),
-        z: radToPlain(position.z),
+        x: radToPlain(point.position.x),
+        y: radToPlain(point.position.y),
+        z: radToPlain(point.position.z),
       },
     };
+  });
+
+  // Заготовка называет точки тела именами; идентификаторы им раздали только что.
+  const bodies = (built.bodies ?? []).map((body) => {
+    const named = mapBodyRefs(body, (ref) => byName.get(ref) ?? ref);
+    return { ...named, id: bodyId(named) } as SceneBody;
   });
 
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies: [], edgeStyles: [] },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies, edgeStyles: [] },
   };
 }
 

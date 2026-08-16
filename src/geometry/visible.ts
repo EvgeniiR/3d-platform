@@ -13,10 +13,9 @@
  * и выпуклую; неподдерживаемая топология до вычисления видимости не доходит.
  */
 
-import { centroid, cross, dot, EPS, length, scale, sub, unit, type Vec } from './vec';
+import { centroid, cross, dot, EPS, length, scale, sub, unit, type Eye, type Vec } from './vec';
 
-/** Откуда смотрим: параллельно (выносной чертёж) или из точки (камера сцены). */
-export type Eye = { kind: 'parallel'; direction: Vec } | { kind: 'point'; at: Vec };
+export type { Eye };
 
 /** Грань, как её видит правило видимости: вершины по кругу и их координаты. */
 export interface VisibleFace {

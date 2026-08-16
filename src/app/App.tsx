@@ -43,7 +43,7 @@ import {
 import type { PointDef, Scene } from '../model/types';
 import { cssColor, PALETTE, segmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
-import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
+import type { FacePickHit, FacePreview, RenderFigure, RenderSolid } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { reconcileProgress } from '../solve/steps';
 import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
@@ -695,8 +695,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           bold: circle.bold,
         }];
       }),
+      bodies: bodies.flatMap((body) => {
+        if (!body.geometry) return [];
+        const radius = Math.sqrt(Math.max(0, radToNumber(body.geometry.radiusSq)));
+        if (radius <= 0) return [];
+        const shape = body.geometry;
+        const solid: RenderSolid =
+          shape.kind === 'sphere'
+            ? { kind: 'sphere', center: vApprox(shape.center), radius }
+            : shape.kind === 'cylinder'
+              ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
+              : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
+        return [{ id: body.id, solid, color: segmentColor('drawn', body.color), bold: body.bold }];
+      }),
     };
-  }, [circles, geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
+  }, [bodies, circles, geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
