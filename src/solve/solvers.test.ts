@@ -413,6 +413,27 @@ describe('сечение круглого тела', () => {
     expect(result.solution.answerTex).toBe('S = 20');
   });
 
+  it('чертёж показывает и сечение соседнего тела, но приглушённым', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    const faces = computeFigure(built.scene, resolved).faces.map((face) => face.positions);
+
+    // Режем многогранник, а цилиндр стоит рядом и той же плоскостью тоже рассечён.
+    const result = solve('section', {
+      slots: { plane: [M, N, K] },
+      faces,
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const circle = result.solution.cues.find((cue) => cue.kind === 'circle');
+    expect(circle).toBeDefined();
+    // Контекст, а не результат: у него свой приглушённый цвет.
+    expect(circle?.color).toBe('aux');
+    expect(result.solution.cues.some((cue) => cue.kind === 'polygon' && cue.color === 'result')).toBe(true);
+  });
+
   it('наклонная плоскость отказывает и называет причину', () => {
     const tilted = P('T', '3', '0', '4');
     const result = solve('section', {

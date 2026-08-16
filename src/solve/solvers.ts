@@ -1187,6 +1187,7 @@ function solveSection(input: SolveInput): SolveOutcome {
       answerTex: `S = ${lengthAnswer(area)}`,
       cues: [
         { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' },
+        ...otherSections(input, plane, null),
         { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ],
       warnings: [
@@ -1201,6 +1202,41 @@ function nameForPoint(point: V3, all: Pt[] | undefined): string | null {
   if (!all) return null;
   const found = all.find((p) => vEq(p.position, point));
   return found ? escapeName(found.name) : null;
+}
+
+/**
+ * Сечения всего остального, что рассекла та же плоскость.
+ *
+ * Ответ у задачи один и относится к выбранному телу (D-034), но чертёж обязан показывать
+ * то, что есть: плоскость, прошедшая через куб с вписанным шаром, рассекает оба, и рисовать
+ * только один из них значило бы показать половину картины. Поэтому остальные сечения
+ * приходят приглушённым цветом — они контекст, а не результат.
+ */
+function otherSections(input: SolveInput, plane: Plane, exceptId: string | null): Cue[] {
+  const cues: Cue[] = [];
+
+  if (exceptId !== null && input.faces && input.faces.length > 0) {
+    const outcome = crossSection(input.faces, plane);
+    if (outcome.ok && outcome.section.polygon.length >= 3) {
+      cues.push({ kind: 'polygon', points: outcome.section.polygon, color: 'aux' });
+    }
+  }
+
+  for (const body of input.bodies ?? []) {
+    if (body.id === exceptId) continue;
+    const cut = solidSection(body.geometry, plane);
+    if (!cut.ok) continue;
+    cues.push(cut.section.kind === 'circle'
+      ? {
+          kind: 'circle',
+          center: cut.section.center,
+          normal: cut.section.normal,
+          radiusSq: cut.section.radiusSq,
+          color: 'aux',
+        }
+      : { kind: 'polygon', points: cut.section.polygon, color: 'aux' });
+  }
+  return cues;
 }
 
 /**
@@ -1248,7 +1284,11 @@ function solveBodySection(
         question: `Сечение: ${body.label}`,
         steps,
         answerTex: `S = ${piAnswer(area)}`,
-        cues: [planeCue, { kind: 'circle', center, normal, radiusSq, color: 'result' }],
+        cues: [
+          planeCue,
+          ...otherSections(input, plane, body.id),
+          { kind: 'circle', center, normal, radiusSq, color: 'result' },
+        ],
         warnings: [cut.note],
       },
     };
@@ -1277,7 +1317,11 @@ function solveBodySection(
       question: `Сечение: ${body.label}`,
       steps,
       answerTex: `S = ${lengthAnswer(area)}`,
-      cues: [planeCue, { kind: 'polygon', points: polygon, color: 'result', filled: true }],
+      cues: [
+        planeCue,
+        ...otherSections(input, plane, body.id),
+        { kind: 'polygon', points: polygon, color: 'result', filled: true },
+      ],
       warnings: [cut.note],
     },
   };
