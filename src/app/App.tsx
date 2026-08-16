@@ -337,6 +337,16 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * версию, взятую до своих ожиданий, поверх того, что учитель набрал за это время.
    */
   const [draftToken, setDraftToken] = useState(0);
+  /**
+   * Сколько записей уже закончилось.
+   *
+   * Про сохранность строка состояния спрашивает хранилище, и спросить надо заново после
+   * каждой записи. Одного `saveStatus` для этого мало: он и до записи, и после неё
+   * бывает одним и тем же значением, а повторно поставленное значение React считает
+   * отсутствием изменения — вопрос не задаётся, и на экране остаётся прежний ответ
+   * «не знаю», то есть «Сохраняем на устройстве…» над уже записанной работой.
+   */
+  const [storedToken, setStoredToken] = useState(0);
   const [namedRevision, setNamedRevision] = useState<number | null>(null);
   const [durability, setDurability] = useState<DocumentDurability | null>(null);
   const [queuedRevision, setQueuedRevision] = useState(false);
@@ -456,7 +466,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       }
     });
     return () => { active = false; };
-  }, [cloud.status, namedRevision, repository, saveStatus, state.documentId, state.revision]);
+  }, [cloud.status, namedRevision, repository, saveStatus, state.documentId, state.revision, storedToken]);
 
   // Локальный черновик имеет приоритет над hash. Hash остаётся immutable import snapshot.
   useEffect(() => {
@@ -584,6 +594,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const timer = setTimeout(() => {
       void repository.saveDraft(toDocumentState(state)).then(async () => {
         setSaveStatus('saved');
+        setStoredToken((token) => token + 1);
         const usage = await repository.storageUsage();
         setQuotaWarning(usage?.warning ?? false);
         if (cloud.sync) cloud.refresh();
@@ -1147,6 +1158,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       dispatch({ type: 'apply-document', document });
       setNamedRevision(named ? document.revision : null);
       setSaveStatus('saved');
+      setStoredToken((token) => token + 1);
       await refreshLibrary();
       return true;
     } catch (error) {
