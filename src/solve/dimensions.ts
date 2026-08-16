@@ -16,6 +16,8 @@ const RESULT_DIMENSION: Partial<Record<TaskKind, DimensionPower>> = {
   'distance-skew-lines': 1,
   'triangle-area': 2,
   'tetrahedron-volume': 3,
+  'solid-volume': 3,
+  'solid-surface-area': 2,
   section: 2,
 };
 
@@ -25,6 +27,8 @@ const RESULT_NAME: Partial<Record<TaskKind, string>> = {
   'distance-skew-lines': 'd',
   'triangle-area': 'S',
   'tetrahedron-volume': 'V',
+  'solid-volume': 'V',
+  'solid-surface-area': 'S',
   section: 'S',
 };
 

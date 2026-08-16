@@ -820,6 +820,65 @@ describe('round solids', () => {
     const parsed = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(added))));
     expect(parsed?.scene.bodies).toEqual(added.scene.bodies);
   });
+
+  it('keeps a surface point and body identity when a template is resized', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const placing = reducer(cylinder, { type: 'set-mode', mode: 'points' });
+    const placed = reducer(placing, {
+      type: 'pick-body-surface',
+      def: { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' },
+    });
+    const point = placed.scene.points.find((item) => item.def.kind === 'on-body');
+    expect(point).toBeDefined();
+
+    const resized = reducer(placed, { type: 'set-template-param', key: 'r', value: '3' });
+    expect(resized.scene.bodies[0].id).toBe(bodyId);
+    expect(resized.scene.points.some((item) => item.id === point?.id)).toBe(true);
+    const at = point ? resolveScene(resized.scene).byId.get(point.id)?.position : null;
+    expect(at ? vApprox(at) : null).toEqual([0, 3, 2.5]);
+  });
+
+  it('removes surface points and task targets with their body', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cylinder', base, top, radius: { kind: 'expr', value: '2' } },
+    });
+    const bodyId = added.scene.bodies[0].id;
+    const withPoint = reducer(reducer(added, { type: 'set-mode', mode: 'points' }), {
+      type: 'pick-body-surface',
+      def: { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' },
+    });
+    const tasked = reducer(reducer(withPoint, { type: 'set-task-kind', kind: 'solid-volume' }), {
+      type: 'set-slot-target', key: 'body', value: bodyId,
+    });
+    const removed = reducer(tasked, { type: 'remove-body', id: bodyId });
+    expect(removed.scene.points.some((item) => item.def.kind === 'on-body')).toBe(false);
+    expect(removed.slots.body).toEqual([]);
+  });
+
+  it('keeps a segment-owned point while a round solid depends on it', () => {
+    const { state, base, top } = withAxis();
+    const endpoint = state.scene.points.find((point) => point.id === base);
+    if (!endpoint) throw new Error('missing body anchor');
+    const segmentId = 'owned-anchor-segment';
+    const prepared: AppState = {
+      ...state,
+      scene: {
+        ...state.scene,
+        points: state.scene.points.map((point) => point.id === base ? { ...point, origin: 'segment' } : point),
+        segments: [...state.scene.segments, { id: segmentId, a: base, b: top, kind: 'drawn' }],
+      },
+    };
+    const withBody = reducer(prepared, {
+      type: 'add-body',
+      body: { kind: 'sphere', center: base, radius: { kind: 'expr', value: '2' } },
+    });
+    const removed = reducer(withBody, { type: 'remove-segment', id: segmentId });
+    expect(removed.scene.points.some((point) => point.id === base)).toBe(true);
+    expect(removed.scene.bodies).toHaveLength(1);
+  });
 });
 
 describe('щелчок по грани в условии задачи', () => {

@@ -135,6 +135,44 @@ describe('короткая запись документа', () => {
     expect(nodes.filter((node) => node.kind === 'reference' && node.reference.kind === 'body')).toHaveLength(1);
   });
 
+  it('validates a body target for a round-solid measurement task', () => {
+    const scene = {
+      template: { id: 'cube', params: { a: '4' } },
+      extraPoints: [{ name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '2' } }],
+      bodies: [{ kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '2' } }],
+    };
+    const bodyId = 'b:sphere:O:expr(2)';
+    const parsed = parseDocument(authored({
+      scene,
+      taskKind: 'solid-volume',
+      slots: { body: [bodyId] },
+      statement: 'Найдите объём {field:body}.',
+    }));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.slots.body).toEqual([bodyId]);
+
+    expect(errorPaths(authored({
+      scene,
+      taskKind: 'solid-volume',
+      slots: { body: ['figure'] },
+    }))).toEqual(['slots.body']);
+  });
+
+  it('requires the complete chart coordinates of a curved body surface', () => {
+    const scene = {
+      template: { id: 'cube', params: { a: '4' } },
+      extraPoints: [
+        { name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '0' } },
+        { name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '6' } },
+        { name: 'M', def: { kind: 'on-body', bodyId: 'body-x', surface: 'side', u: '0', v: '0' } },
+      ],
+      bodies: [{ id: 'body-x', kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'expr', value: '2' } }],
+    };
+    expect(errorPaths(authored({ scene }))).toEqual([
+      'scene.extraPoints[2].def.chart',
+    ]);
+  });
+
   it('keeps a statement whose solid is gone, as a remark', () => {
     const parsed = parseDocument(authored({
       statement: {

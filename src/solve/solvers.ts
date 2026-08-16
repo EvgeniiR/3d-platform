@@ -15,6 +15,7 @@
 import { crossSection, footOnPlane, planeFromPoints, polygonArea, type Plane } from '../geometry/section';
 import type { BodyGeometry } from '../model/bodies';
 import { solidSection } from '../model/solidSection';
+import { measuresOfSolid } from '../model/solidMeasures';
 import { type Rad, radAbs, radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
 import {
   planeEquationTex,
@@ -29,6 +30,7 @@ import {
   piAnswer,
   piValue,
   piValueTex,
+  rootSumValue,
 } from '../math/format';
 import { rat } from '../math/rational';
 import { type V3, vAdd, vCross, vDot, vIsZero, vScale, vSub, vTriple, vCentroid, vEq } from '../math/vec3';
@@ -116,6 +118,12 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     case 'tetrahedron-volume':
       outcome = solveTetrahedronVolume(input);
       break;
+    case 'solid-volume':
+      outcome = solveSolidMeasure(input, 'volume');
+      break;
+    case 'solid-surface-area':
+      outcome = solveSolidMeasure(input, 'surface');
+      break;
     case 'section':
       outcome = solveSection(input);
       break;
@@ -124,6 +132,86 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
   }
   if (!outcome.ok || !input.scale) return outcome;
   return { ok: true, solution: applyMeasureScale(outcome.solution, kind, input.scale) };
+}
+
+// ───────────────────────── round-solid measurements ─────────────────────────
+
+function selectedBody(input: SolveInput, task: 'solid-volume' | 'solid-surface-area') {
+  const target = input.targets?.[task];
+  if (!target) return { ok: false as const, error: 'Выберите круглое тело' };
+  const body = input.bodies?.find((candidate) => candidate.id === target);
+  if (!body) return { ok: false as const, error: 'Выбранное тело больше не существует или не вычисляется' };
+  return { ok: true as const, body };
+}
+
+function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): SolveOutcome {
+  const task = requested === 'volume' ? 'solid-volume' : 'solid-surface-area';
+  const selected = selectedBody(input, task);
+  if (!selected.ok) return selected;
+  const { body } = selected;
+  const measures = measuresOfSolid(body.geometry);
+  const radius = rootValue(measures.radiusSq);
+  const far = body.geometry.kind === 'sphere'
+    ? null
+    : body.geometry.kind === 'cylinder'
+      ? body.geometry.top
+      : body.geometry.apex;
+  const base = body.geometry.kind === 'sphere' ? null : body.geometry.base;
+  const dimensionLines = ['r^2=' + radToTex(measures.radiusSq) + ',\\qquad r=' + radius.tex];
+  if (measures.heightSq) {
+    dimensionLines.push('h^2=' + radToTex(measures.heightSq) + ',\\qquad h=' + rootValue(measures.heightSq).tex);
+  }
+  if (measures.slantSq) {
+    dimensionLines.push('l^2=r^2+h^2=' + radToTex(measures.slantSq) + ',\\qquad l=' + rootValue(measures.slantSq).tex);
+  }
+  const dimensionCues: Cue[] = [
+    { kind: 'body', id: body.id, color: 'result' },
+    ...(base && far ? [{ kind: 'segment' as const, from: base, to: far, color: 'aux' as const, label: 'h' }] : []),
+  ];
+  const dimensions: SolutionStep = {
+    id: 'solid-dimensions-' + body.geometry.kind,
+    title: body.geometry.kind === 'sphere' ? 'Радиус шара' : 'Размеры тела',
+    lines: dimensionLines,
+    note: measures.slantSq
+      ? 'Образующая конуса — гипотенуза прямоугольного треугольника с катетами r и h.'
+      : 'Все размеры получены из точного определения тела в сцене.',
+    cues: dimensionCues,
+  };
+
+  const factor = rootSumValue(requested === 'volume' ? measures.volumeFactor : measures.surfaceFactor);
+  const value = piValue(factor);
+  const kind = body.geometry.kind;
+  const formula = requested === 'volume'
+    ? kind === 'cylinder'
+      ? 'V=\\pi r^2h=' + piValueTex(value)
+      : kind === 'cone'
+        ? 'V=\\dfrac{1}{3}\\pi r^2h=' + piValueTex(value)
+        : 'V=\\dfrac{4}{3}\\pi r^3=' + piValueTex(value)
+    : kind === 'cylinder'
+      ? 'S=2\\pi r^2+2\\pi rh=2\\pi r(r+h)=' + piValueTex(value)
+      : kind === 'cone'
+        ? 'S=\\pi r^2+\\pi rl=\\pi r(r+l)=' + piValueTex(value)
+        : 'S=4\\pi r^2=' + piValueTex(value);
+  const calculation: SolutionStep = {
+    id: 'solid-' + requested + '-' + kind,
+    title: requested === 'volume' ? 'Объём' : 'Полная поверхность',
+    lines: [formula],
+    note: requested === 'surface'
+      ? 'Полная поверхность включает боковую поверхность и все основания тела.'
+      : 'Подставляем точные радиус и высоту; π остаётся в ответе.',
+    cues: dimensionCues,
+  };
+
+  return {
+    ok: true,
+    solution: {
+      question: (requested === 'volume' ? 'Объём' : 'Площадь полной поверхности') + ': ' + body.label,
+      steps: [dimensions, calculation],
+      answerTex: (requested === 'volume' ? 'V' : 'S') + ' = ' + piAnswer(value),
+      cues: dimensionCues,
+      warnings: [],
+    },
+  };
 }
 
 // ─────────────────────────── общие части решения ───────────────────────────
@@ -1179,6 +1267,7 @@ function solveSection(input: SolveInput): SolveOutcome {
   });
 
   const kindName = polygonName(polygon.length);
+  const context = otherSections(input, plane, null);
   return {
     ok: true,
     solution: {
@@ -1187,12 +1276,13 @@ function solveSection(input: SolveInput): SolveOutcome {
       answerTex: `S = ${lengthAnswer(area)}`,
       cues: [
         { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' },
-        ...otherSections(input, plane, null),
+        ...context.cues,
         { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ],
       warnings: [
         `Сечение — ${kindName} (вершин: ${polygon.length}).`,
         ...(warning ? [warning] : []),
+        ...context.warnings,
       ],
     },
   };
@@ -1212,8 +1302,13 @@ function nameForPoint(point: V3, all: Pt[] | undefined): string | null {
  * только один из них значило бы показать половину картины. Поэтому остальные сечения
  * приходят приглушённым цветом — они контекст, а не результат.
  */
-function otherSections(input: SolveInput, plane: Plane, exceptId: string | null): Cue[] {
+function otherSections(
+  input: SolveInput,
+  plane: Plane,
+  exceptId: string | null,
+): { cues: Cue[]; warnings: string[] } {
   const cues: Cue[] = [];
+  const warnings: string[] = [];
 
   if (exceptId !== null && input.faces && input.faces.length > 0) {
     const outcome = crossSection(input.faces, plane);
@@ -1225,7 +1320,12 @@ function otherSections(input: SolveInput, plane: Plane, exceptId: string | null)
   for (const body of input.bodies ?? []) {
     if (body.id === exceptId) continue;
     const cut = solidSection(body.geometry, plane);
-    if (!cut.ok) continue;
+    if (!cut.ok) {
+      if (!cut.reason.includes('не пересекает') && !cut.reason.includes('невырожденного сечения нет') && !cut.reason.includes('вырождается')) {
+        warnings.push(`Дополнительное сечение «${body.label}» не показано: ${cut.reason}.`);
+      }
+      continue;
+    }
     cues.push(cut.section.kind === 'circle'
       ? {
           kind: 'circle',
@@ -1236,7 +1336,7 @@ function otherSections(input: SolveInput, plane: Plane, exceptId: string | null)
         }
       : { kind: 'polygon', points: cut.section.polygon, color: 'aux' });
   }
-  return cues;
+  return { cues, warnings };
 }
 
 /**
@@ -1278,6 +1378,7 @@ function solveBodySection(
       note: 'Площадь круга считается по его радиусу; π остаётся в ответе, а не заменяется десятичной дробью.',
       cues: [{ kind: 'circle', center, normal, radiusSq, color: 'result' }],
     });
+    const context = otherSections(input, plane, body.id);
     return {
       ok: true,
       solution: {
@@ -1286,10 +1387,10 @@ function solveBodySection(
         answerTex: `S = ${piAnswer(area)}`,
         cues: [
           planeCue,
-          ...otherSections(input, plane, body.id),
+          ...context.cues,
           { kind: 'circle', center, normal, radiusSq, color: 'result' },
         ],
-        warnings: [cut.note],
+        warnings: [cut.note, ...context.warnings],
       },
     };
   }
@@ -1311,6 +1412,7 @@ function solveBodySection(
     note: 'Площадь считается тем же разбиением на треугольники, что и у сечения многогранника.',
     cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });
+  const context = otherSections(input, plane, body.id);
   return {
     ok: true,
     solution: {
@@ -1319,10 +1421,10 @@ function solveBodySection(
       answerTex: `S = ${lengthAnswer(area)}`,
       cues: [
         planeCue,
-        ...otherSections(input, plane, body.id),
+        ...context.cues,
         { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ],
-      warnings: [cut.note],
+      warnings: [cut.note, ...context.warnings],
     },
   };
 }

@@ -71,11 +71,19 @@ export function resolveStatementReference(
         };
       }
       const at = (id: string) => displayPointName(byId.get(id)?.name ?? '?');
+      const radius = (() => {
+        switch (body.radius.kind) {
+          case 'expr': return body.radius.value;
+          case 'to-point': return `${at(body.radius.from)}${at(body.radius.to)}`;
+          case 'face-incircle': return `вписанной окружности ${body.radius.refs.map(at).join('')}`;
+          case 'face-circumcircle': return `описанной окружности ${body.radius.refs.map(at).join('')}`;
+        }
+      })();
       const text = body.kind === 'cylinder'
-        ? `цилиндр ${at(body.base)}${at(body.top)}`
+        ? `цилиндр ${at(body.base)}${at(body.top)} радиуса ${radius}`
         : body.kind === 'cone'
-          ? `конус с вершиной ${at(body.apex)}`
-          : `шар с центром ${at(body.center)}`;
+          ? `конус с вершиной ${at(body.apex)}, центром основания ${at(body.base)} и радиусом ${radius}`
+          : `шар с центром ${at(body.center)} и радиусом ${radius}`;
       const anchors = body.kind === 'sphere'
         ? [body.center]
         : body.kind === 'cylinder'
@@ -143,6 +151,25 @@ export function resolveStatementReference(
     case 'taskField': {
       const field = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === reference.key);
       const ids = state.slots[reference.key] ?? [];
+      if (field?.target) {
+        const target = ids[0] ?? (field.target === 'figure-or-body' ? 'figure' : null);
+        if (target === 'figure') {
+          const resolved = resolveStatementReference(state, { kind: 'figure' }, validFaces);
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind };
+        }
+        if (target) {
+          const resolved = resolveStatementReference(state, { kind: 'body', bodyId: target }, validFaces);
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind };
+        }
+        return {
+          text: 'тело не выбрано',
+          label: `${field.label}: не заполнено`,
+          valid: false,
+          broken: false,
+          pointIds: [],
+          type: reference.kind,
+        };
+      }
       const found = names(ids);
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
@@ -171,6 +198,8 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
   'plane-equation': [' составьте уравнение плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
   'triangle-area': [' найдите площадь треугольника ', { kind: 'taskField', key: 'tri' }, '.'],
   'tetrahedron-volume': [' найдите объём тетраэдра ', { kind: 'taskField', key: 'tetra' }, '.'],
+  'solid-volume': [' найдите объём указанного круглого тела: ', { kind: 'taskField', key: 'body' }, '.'],
+  'solid-surface-area': [' найдите площадь полной поверхности указанного круглого тела: ', { kind: 'taskField', key: 'body' }, '.'],
   section: [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.'],
 };
 
@@ -240,4 +269,3 @@ export function statementReferences(statement: StatementState): StatementReferen
     ? statement.nodes.flatMap((node) => node.kind === 'reference' ? [node.reference] : [])
     : [];
 }
-

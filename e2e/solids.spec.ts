@@ -86,8 +86,8 @@ test('выносной чертёж строится по самому телу:
   // База у тела своя: грани и вершины у него нет, а два вида — есть.
   const base = page.locator('.proj-panel select').first();
   await expect(base.locator('option')).toHaveText([
-    'цилиндр OO₁: поперёк оси',
-    'цилиндр OO₁: вдоль оси',
+    'цилиндр OO₁ радиуса 2: поперёк оси',
+    'цилиндр OO₁ радиуса 2: вдоль оси',
   ]);
   // Поперёк оси цилиндр — прямоугольник: две образующие и два основания с ребра.
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
@@ -98,6 +98,58 @@ test('выносной чертёж строится по самому телу:
   await expect(page.getByTestId('net-solid-rect')).toHaveCount(1);
   await expect(page.getByTestId('net-solid-circle')).toHaveCount(2);
   await expect(page.locator('.net-empty')).toHaveCount(0);
+});
+
+test('a round-solid net pairs conventional symbols with exact values', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+
+  await expect(page.getByTestId('net-solid-measure')).toHaveText([
+    '2πr = 4π',
+    'h = 5',
+  ]);
+});
+
+test('surface points can be created on the projection and the net', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openSection(page, 'Дополнительные точки');
+  await page.getByRole('button', { name: 'Ставить точки' }).click();
+
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  const projected = page.getByTestId('projection-body');
+  const projectionBox = await projected.boundingBox();
+  if (!projectionBox) throw new Error('The projected cylinder is not visible');
+  await page.mouse.click(projectionBox.x + projectionBox.width * 0.6, projectionBox.y + projectionBox.height * 0.5);
+  // O and O1 are template anchors; the third entry is the new dependent surface point.
+  await expect(page.getByTestId('point-def')).toHaveCount(3);
+  await expect(page.getByTestId('point-def').filter({ hasText: 'боковой поверхности' })).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.getByTestId('net-point')).toHaveCount(1);
+  const rect = page.getByTestId('net-solid-rect');
+  const netBox = await rect.boundingBox();
+  if (!netBox) throw new Error('The cylinder net is not visible');
+  await page.mouse.click(netBox.x + netBox.width * 0.25, netBox.y + netBox.height * 0.65);
+  await expect(page.getByTestId('point-def')).toHaveCount(4);
+  await expect(page.getByTestId('net-point')).toHaveCount(2);
+});
+
+test('volume and total surface area solve the selected round solid', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+  await page.getByLabel('Тип задачи').selectOption('solid-volume');
+  await page.getByLabel('Круглое тело').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Решить' }).click();
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
+  await expect(page.locator('.answer__value')).toContainText('20,944');
+
+  await page.getByRole('button', { name: 'Изменить' }).click();
+  await page.getByLabel('Тип задачи').selectOption('solid-surface-area');
+  const confirm = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
+  await confirm.getByRole('button', { name: 'Создать новый шаблон' }).click();
+  await page.getByLabel('Круглое тело').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Решить' }).click();
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
+  await expect(page.locator('.answer__value')).toContainText('46,4024');
 });
 
 test('условие сцены с телом начинается с самого тела', async ({ page }) => {
@@ -128,9 +180,12 @@ test('щелчок по телу вставляет его в условие', a
   await expect(statement).not.toContainText('шар с центром M');
 
   await page.getByRole('button', { name: 'Вставить объект' }).click();
-  await page.getByRole('button', { name: /на чертеже/ }).first().click();
-  await clickScene(page, [0.5, 0.5]);
+  await page.getByRole('button', { name: 'Выбрать на фигуре', exact: true }).click();
+  await expect(page.getByText(/Выберите на чертеже.*круглое тело/)).toBeVisible();
+  // Stay away from centre M: point references intentionally have priority over bodies.
+  await clickScene(page, [0.5, 0.38]);
 
+  await expect(page.locator('.statement-token--body')).toHaveCount(1);
   await expect(statement).toContainText('шар с центром M');
 });
 

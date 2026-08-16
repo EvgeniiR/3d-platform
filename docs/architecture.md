@@ -128,8 +128,15 @@ than suggesting the number lies outside the set.
 `src/scene/viewport.ts`, проекция — в `src/geometry/project.ts`.
 
 Переключатель «грани» управляет и отрисовкой, и выбором объектов. Когда грани скрыты,
-их mesh не участвует в raycasting: нельзя поставить точку внутри поверхности, зато
+их mesh не участвует в raycasting: нельзя поставить точку внутри грани, зато
 рёбра, отрезки и вершины можно выбирать насквозь.
+
+Round solids have a separate closed picker because their visible material deliberately
+omits caps. A surface click is stored as `PointDef.on-body`, using rational coordinates
+on a base disk or a rational stereographic chart on a lateral surface or sphere. The
+resolver reconstructs the point from the body's exact axis and radius; a resize therefore
+moves it with the surface. A frame that cannot be normalized in the supported exact
+number field is refused rather than replaced by a floating approximation.
 
 ## Линии и векторы
 
@@ -157,6 +164,12 @@ than suggesting the number lies outside the set.
 (ось, центр, **квадрат** радиуса) выдаёт `resolveBodies`, и она отказывается словами:
 тело без высоты, неположительный радиус, грань без нужной окружности.
 
+Surface points and bodies are one dependency graph. Stable `body-N` identities are
+independent of a body's editable definition. Template rebuild and deletion propagate
+through both point and body dependencies, so no `on-body` point can silently survive the
+body it names. The same surface chart maps to the cylinder or cone net; only straight
+segments that genuinely lie on one developable piece are copied to that sheet.
+
 Вспомогательная точка хранит происхождение, если была создана именно во время
 построения отрезка. При удалении линий такие точки удаляются только если стали
 осиротевшими: заранее существовавшие точки, концы других линий, зависимости и точки
@@ -167,7 +180,7 @@ than suggesting the number lies outside the set.
 
 ## Состояние и сохранение
 
-`DocumentState v8` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
+`DocumentState v9` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
 математическая сцена, structured task fields, режим условия, величина длины (`scale`),
 provenance и признак ручной правки фигуры. Подготовка показа
 (`PresentationState`): выбранный чертёж, «фигура рядом», база выносного чертежа,
@@ -401,7 +414,7 @@ hover, а failed-статус запускает повтор. Глобальн�
 текст и не получают значения из statement-токенов. Наведение, фокус, подсветка и временный
 режим «вставить выбором на чертеже» являются UI-состоянием и в `DocumentState` не входят.
 Выбор ссылки обрабатывают все видимые представления — 3D-сцена, развёртка и проекция —
-с одинаковым приоритетом hit-test: точка, затем линия, затем грань. Он не переключает
+с одинаковым приоритетом hit-test: точка, затем линия, затем круглое тело, затем грань. Он не переключает
 постоянный режим построения и не сбрасывает незавершённый отрезок.
 История документа включает сцену, тип задачи, поля, условие и масштаб; посимвольный ввод
 группируется, а преобразование режима и смена типа отменяются одним шагом.
@@ -415,6 +428,19 @@ hover, а failed-статус запускает повтор. Глобальн�
 Новый тип задачи обычно требует спецификации в `src/solve/types.ts`, решателя в
 `src/solve/solvers.ts` и тестов точного результата. Рендерер не должен повторно решать
 математическую задачу.
+
+Round-solid measurements are shared exact model data, not formulas reimplemented by each
+consumer. `src/model/solidMeasures.ts` represents the factor before pi as a sum of
+positive rational multiples of square roots of exact `Rad` values. This covers cylinder,
+cone and sphere volume and total surface area even when a slant cannot be unnested into
+`Rad`; formatting may keep a nested square root, but it never substitutes an approximate
+measurement. The two task kinds select an existing body, so the same solver covers a
+free, inscribed or circumscribed body according to its stored relative definition.
+
+The net uses the same measurements for labels. Its geometry remains numeric layout, while
+labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l = √29`).
+The polyhedron hinge animation does not claim to fold smooth surfaces: round solids stay
+visible as spatial context, and their separate nets remain on the common sheet.
 
 ## UI
 

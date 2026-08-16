@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  solidNetHit,
+  solidNetPoint,
+  solidNetSegment,
   unfoldSolid,
   type NetCircle,
   type NetRect,
@@ -317,5 +320,44 @@ describe('nets of round solids', () => {
       if (outcome.ok) continue;
       expect(outcome.reason).toMatch(/положительными/);
     }
+  });
+});
+
+describe('round-solid net surface mapping', () => {
+  it('round-trips a point on the cylinder side', () => {
+    const solid = { kind: 'cylinder' as const, radius: 2, height: 5 };
+    const net = netOf(solid);
+    const position = { surface: 'side' as const, chart: 'positive' as const, u: 0.5, v: 0, t: 0.25 };
+    const flat = solidNetPoint(net, solid, position);
+    expect(flat).not.toBeNull();
+    const restored = flat && solidNetHit(net, solid, flat);
+    expect(restored?.surface).toBe('side');
+    expect(restored?.t).toBeCloseTo(0.25, 12);
+    expect(restored?.u).toBeCloseTo(0.5, 12);
+  });
+
+  it('distinguishes both cylinder caps', () => {
+    const solid = { kind: 'cylinder' as const, radius: 2, height: 5 };
+    const net = netOf(solid);
+    expect(solidNetHit(net, solid, net.circles[0].center)?.surface).toBe('base');
+    expect(solidNetHit(net, solid, net.circles[1].center)?.surface).toBe('top');
+  });
+
+  it('maps the cone apex to a canonical side chart', () => {
+    const solid = { kind: 'cone' as const, radius: 2, height: 5 };
+    const net = netOf(solid);
+    expect(solidNetHit(net, solid, net.sectors[0].center)).toEqual({
+      surface: 'side', chart: 'positive', u: 0, v: 0, t: 1,
+    });
+  });
+
+  it('copies only one cone generatrix as a straight surface segment', () => {
+    const solid = { kind: 'cone' as const, radius: 3, height: 1 };
+    const net = netOf(solid);
+    const near = { surface: 'side' as const, chart: 'positive' as const, u: 0, v: 0, t: 0.2 };
+    const far = { ...near, t: 0.8 };
+    const opposite = { ...near, chart: 'negative' as const };
+    expect(solidNetSegment(net, solid, near, far)).not.toBeNull();
+    expect(solidNetSegment(net, solid, near, opposite)).toBeNull();
   });
 });

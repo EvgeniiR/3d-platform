@@ -34,6 +34,34 @@ export interface ResolvedBody {
   error: string | null;
 }
 
+/** Resolve one body against an arbitrary point provider (also used by dependent points). */
+export function resolveBodyGeometry(
+  body: NewBody | SceneBody,
+  at: (id: string) => V3 | string,
+): BodyGeometry | string {
+  const radiusSq = resolveRadius(body.radius, at);
+  if (typeof radiusSq === 'string') return radiusSq;
+  if (radSign(radiusSq) <= 0) return 'Радиус должен быть положительным';
+
+  if (body.kind === 'sphere') {
+    const center = at(body.center);
+    return typeof center === 'string' ? center : { kind: 'sphere', center, radiusSq };
+  }
+
+  const bottom = at(body.base);
+  if (typeof bottom === 'string') return bottom;
+  const other = at(body.kind === 'cylinder' ? body.top : body.apex);
+  if (typeof other === 'string') return other;
+  if (vEq(bottom, other)) {
+    return body.kind === 'cylinder'
+      ? 'Основания цилиндра стоят в одной точке: высоты нет'
+      : 'Вершина конуса совпала с центром основания: высоты нет';
+  }
+  return body.kind === 'cylinder'
+    ? { kind: 'cylinder', base: bottom, top: other, radiusSq }
+    : { kind: 'cone', base: bottom, apex: other, radiusSq };
+}
+
 export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBody[] {
   return scene.bodies.map((body) => {
     const base = { id: body.id, kind: body.kind, color: body.color, bold: body.bold === true };
@@ -46,29 +74,8 @@ export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBo
       return point.position;
     };
 
-    const radiusSq = resolveRadius(body.radius, at);
-    if (typeof radiusSq === 'string') return failed(radiusSq);
-    if (radSign(radiusSq) <= 0) return failed('Радиус должен быть положительным');
-
-    if (body.kind === 'sphere') {
-      const center = at(body.center);
-      if (typeof center === 'string') return failed(center);
-      return { ...base, geometry: { kind: 'sphere', center, radiusSq }, error: null };
-    }
-
-    const bottom = at(body.base);
-    if (typeof bottom === 'string') return failed(bottom);
-    const other = at(body.kind === 'cylinder' ? body.top : body.apex);
-    if (typeof other === 'string') return failed(other);
-    if (vEq(bottom, other)) {
-      return failed(body.kind === 'cylinder'
-        ? 'Основания цилиндра стоят в одной точке: высоты нет'
-        : 'Вершина конуса совпала с центром основания: высоты нет');
-    }
-
-    return body.kind === 'cylinder'
-      ? { ...base, geometry: { kind: 'cylinder', base: bottom, top: other, radiusSq }, error: null }
-      : { ...base, geometry: { kind: 'cone', base: bottom, apex: other, radiusSq }, error: null };
+    const geometry = resolveBodyGeometry(body, at);
+    return typeof geometry === 'string' ? failed(geometry) : { ...base, geometry, error: null };
   });
 }
 

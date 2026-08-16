@@ -35,6 +35,16 @@ export type PointDef =
    * в том числе больше единицы и отрицательный, — так задаётся точка на продолжении.
    */
   | { kind: 'on-line'; a: string; b: string; t: string }
+  /** Exact rational chart coordinates on a round solid's surface. */
+  | {
+      kind: 'on-body';
+      bodyId: string;
+      surface: 'base' | 'top' | 'side' | 'sphere';
+      chart?: 'positive' | 'negative';
+      u: string;
+      v: string;
+      t?: string;
+    }
   /** Точка пересечения прямых AB и CD. */
   | { kind: 'cross-lines'; a: string; b: string; c: string; d: string }
   /** Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость). */

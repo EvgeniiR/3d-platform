@@ -27,7 +27,15 @@ import {
 import type { InteractionMode } from '../app/store';
 import type { StatementReference } from '../app/document';
 import { cssColor, PALETTE } from '../scene/palette';
-import type { NetMeasure, SolidNet } from '../geometry/solidNet';
+import {
+  solidNetHit,
+  solidNetPoint,
+  solidNetSegment,
+  type NetMeasure,
+  type NetSolid,
+  type NetSurfacePosition,
+  type SolidNet,
+} from '../geometry/solidNet';
 import type { RenderFigure } from '../scene/viewport';
 import {
   advanceGesture,
@@ -44,7 +52,23 @@ import { useNativePointerStream } from './nativePointer';
 export interface NetPanelProps {
   unfolding: Unfolding;
   /** Развёртки круглых тел: у них нет граней, и раскладываются они по-своему. */
-  solidNets: readonly { id: string; net: SolidNet; color: number }[];
+  solidNets: readonly {
+    id: string;
+    net: SolidNet;
+    solid: NetSolid;
+    color: number;
+    bold: boolean;
+    labels: Partial<Record<NetMeasure['key'], string>>;
+  }[];
+  bodyPoints: readonly {
+    id: string;
+    name: string;
+    role: 'vertex' | 'aux';
+    bodyId: string;
+    position: NetSurfacePosition;
+  }[];
+  /** Reasons why a body cannot contribute a net, kept visible beside the nets that can. */
+  solidWarnings: readonly string[];
   figure: RenderFigure;
   showLabels: boolean;
   showLengths: boolean;
@@ -54,6 +78,7 @@ export interface NetPanelProps {
   /** Точная длина ребра — «4», «4√2»; null, если через наши радикалы не выражается. */
   lengthOf: (a: string, b: string) => string | null;
   onPickFace: (ids: string[], at: Vec) => void;
+  onPickBody: (id: string, position: NetSurfacePosition) => void;
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
   onLengthsChange: (value: boolean) => void;
 }
@@ -84,7 +109,7 @@ function boundsWithSolids(
   return { min: [minX, minY], max: [maxX, maxY] };
 }
 
-/** Подписи развёртки круглого тела — символами, как в учебнике. */
+/** Conventional symbols remain the fallback for a net without exact model labels. */
 const MEASURE_LABEL: Record<NetMeasure['key'], string> = {
   circumference: '2πr',
   height: 'h',
@@ -222,6 +247,28 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     [figure.points, unfolding],
   );
 
+  const bodyMarks = useMemo(() => props.bodyPoints.flatMap((point) => {
+    const sheet = props.solidNets.find((item) => item.id === point.bodyId);
+    const at = sheet ? solidNetPoint(sheet.net, sheet.solid, point.position) : null;
+    return at ? [{ id: point.id, name: point.name, role: point.role, at }] : [];
+  }), [props.bodyPoints, props.solidNets]);
+  const allMarks = useMemo(() => [...marks, ...bodyMarks], [marks, bodyMarks]);
+
+  const bodyDrawn = useMemo(() => {
+    const points = new Map(props.bodyPoints.map((point) => [point.id, point]));
+    return figure.segments.flatMap((segment) => {
+      if (segment.kind !== 'drawn') return [];
+      const first = points.get(segment.aId);
+      const second = points.get(segment.bId);
+      if (!first || !second || first.bodyId !== second.bodyId || first.position.surface !== second.position.surface) return [];
+      const sheet = props.solidNets.find((item) => item.id === first.bodyId);
+      if (!sheet) return [];
+      const mapped = solidNetSegment(sheet.net, sheet.solid, first.position, second.position);
+      if (!mapped) return [];
+      const [a, b] = mapped;
+      return [{ id: segment.id, a, b }];
+    });
+  }, [figure.segments, props.bodyPoints, props.solidNets]);
   /** Оформление отрезков — то же, что в сцене: цвет и жирность задаются один раз. */
   const styles = useMemo(() => flatStyles(figure.segments), [figure.segments]);
 
@@ -232,6 +279,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       .filter((segment): segment is { id: string; a: Vec; b: Vec } => Boolean(segment.a && segment.b));
     return surfaceSegments(unfolding, segments);
   }, [figure.segments, positions, unfolding]);
+  const allDrawn = useMemo(() => [...drawn, ...bodyDrawn], [drawn, bodyDrawn]);
 
   const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
     const svg = svgRef.current;
@@ -249,14 +297,14 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return { ids: face.ids, space: flatToSpace(face, spot) };
   };
 
-  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): StatementReference | null => {
+  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): StatementReference | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
     const radius = pickRadiusPx(event.pointerType);
 
     let nearestPoint: { id: string; distance: number } | null = null;
-    for (const mark of marks) {
+    for (const mark of allMarks) {
       const screen = svgScreenPoint(svg, toSvg(mark.at));
       if (!screen) continue;
       const distance = Math.hypot(pointer[0] - screen[0], pointer[1] - screen[1]);
@@ -273,7 +321,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       if (distance <= radius) lineCandidates.push({ a, b, distance });
     };
     for (const line of lines) considerLine(line.ids[0], line.ids[1], line.a, line.b);
-    for (const part of drawn) {
+    for (const part of allDrawn) {
       const source = figure.segments.find((segment) => segment.id === baseSegmentId(part.id));
       if (source) considerLine(source.aId, source.bId, part.a, part.b);
     }
@@ -281,12 +329,25 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const nearestLine = lineCandidates[0];
     if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
 
+    const bodyId = event.target instanceof Element
+      ? event.target.closest<SVGGElement>('[data-body-id]')?.dataset.bodyId
+      : undefined;
+    if (bodyId) return { kind: 'body', bodyId };
+
     const spot = at(event);
     const index = spot ? faceAt(unfolding, spot) : null;
     return index === null ? null : { kind: 'face', refs: [...unfolding.faces[index].ids] };
   };
 
   const placing = props.mode === 'points' || props.mode === 'draw';
+
+  const bodyTargetAt = (spot: Pt2) => {
+    for (const sheet of props.solidNets) {
+      const position = solidNetHit(sheet.net, sheet.solid, spot);
+      if (position) return { id: sheet.id, position };
+    }
+    return null;
+  };
 
   const handleMove = (event: PointerEvent): void => {
     const held = drag.current;
@@ -306,6 +367,11 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
     if (!placing) return;
     const spot = at(event);
+    const body = spot ? bodyTargetAt(spot) : null;
+    if (body && spot) {
+      setPreview({ at: spot, label: 'точка на поверхности тела' });
+      return;
+    }
     const target = spot ? targetAt(spot) : null;
     if (!target) {
       setPreview(null);
@@ -334,6 +400,11 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     }
     if (props.mode === 'move') return;
     const spot = at(event);
+    const body = spot ? bodyTargetAt(spot) : null;
+    if (body && placing) {
+      props.onPickBody(body.id, body.position);
+      return;
+    }
     const target = spot ? targetAt(spot) : null;
     if (target) props.onPickFace(target.ids, target.space);
   };
@@ -354,7 +425,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   };
 
   const box = view ?? fitted;
-  useNativePointerStream(svgRef, unfolding.faces.length > 0, {
+  useNativePointerStream(svgRef, unfolding.faces.length > 0 || props.solidNets.length > 0, {
     down: (event) => {
       if (!box || !svgRef.current) return;
       capturePointer(svgRef.current, event);
@@ -377,7 +448,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return (
       <div className="net-panel">
         <p className="net-empty">
-          {unfolding.warning ?? 'Развёртка появится, когда у фигуры будут грани'}
+          {props.solidWarnings[0] ?? unfolding.warning ?? 'Развёртка появится, когда у фигуры будут грани'}
         </p>
       </div>
     );
@@ -390,6 +461,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   return (
     <div className="net-panel">
       {unfolding.warning ? <p className="net-warning">{unfolding.warning}</p> : null}
+      {props.solidWarnings.map((warning) => <p className="net-warning" key={warning}>{warning}</p>)}
 
       {/* Название чертежа не повторяем: его называет вкладка над колонкой. Масштаб
           и подписи стоят поверх холста теми же группами, что и у объёмной сцены. */}
@@ -436,8 +508,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
         {/* Развёртка круглого тела: боковая поверхность и основания. */}
         <g>
-          {props.solidNets.map(({ id, net, color }) => (
-            <g key={id} data-testid="net-solid">
+          {props.solidNets.map(({ id, net, color, bold, labels }) => (
+            <g key={id} data-testid="net-solid" data-body-id={id}>
               {net.rects.map((rect, index) => (
                 <rect
                   key={`${id}-rect-${index}`}
@@ -450,6 +522,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
+                  strokeWidth={bold ? 4.5 : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -462,6 +535,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
+                  strokeWidth={bold ? 4.5 : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -476,6 +550,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
+                  strokeWidth={bold ? 4.5 : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -492,7 +567,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                       textAnchor="middle"
                       dominantBaseline="middle"
                     >
-                      {MEASURE_LABEL[measure.key]}
+                      {labels[measure.key] ?? MEASURE_LABEL[measure.key]}
                     </text>
                   ))
                 : null}
@@ -518,7 +593,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         </g>
 
         <g>
-          {drawn.map((segment) => (
+          {allDrawn.map((segment) => (
             <FlatSegment
               key={segment.id}
               className="net-drawn"
@@ -556,7 +631,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         ) : null}
 
         <g>
-          {marks.map((mark, index) => {
+          {allMarks.map((mark, index) => {
             const spot = toSvg(mark.at);
             return (
               <g key={`${mark.id}-${index}`}>

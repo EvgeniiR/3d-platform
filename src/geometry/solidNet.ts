@@ -52,6 +52,14 @@ export interface SolidNet {
   bounds: { min: Pt2; max: Pt2 };
 }
 
+export interface NetSurfacePosition {
+  surface: 'base' | 'top' | 'side';
+  chart?: 'positive' | 'negative';
+  u: number;
+  v: number;
+  t?: number;
+}
+
 export type SolidNetOutcome = { ok: true; net: SolidNet } | { ok: false; reason: string };
 
 const TAU = 2 * Math.PI;
@@ -221,4 +229,112 @@ export function unfoldSolid(solid: NetSolid): SolidNetOutcome {
         ? cylinderNet(solid.radius, solid.height)
         : coneNet(solid.radius, solid.height),
   };
+}
+
+function circleChart(angle: number): Pick<NetSurfacePosition, 'chart' | 'u' | 'v'> {
+  const x = Math.cos(angle);
+  const y = Math.sin(angle);
+  const negative = 1 + x < 1e-6;
+  return { chart: negative ? 'negative' : 'positive', u: negative ? y / (1 - x) : y / (1 + x), v: 0 };
+}
+
+function chartAngle(chart: NetSurfacePosition['chart'], q: number): number {
+  const den = 1 + q * q;
+  const x = chart === 'negative' ? (q * q - 1) / den : (1 - q * q) / den;
+  const y = (2 * q) / den;
+  const angle = Math.atan2(y, x);
+  return angle < 0 ? angle + TAU : angle;
+}
+
+/** Identify the exact surface represented by a point on a cylinder or cone net. */
+export function solidNetHit(net: SolidNet, solid: NetSolid, at: Pt2): NetSurfacePosition | null {
+  for (let index = 0; index < net.circles.length; index += 1) {
+    const circle = net.circles[index];
+    const x = (at[0] - circle.center[0]) / circle.radius;
+    const y = (at[1] - circle.center[1]) / circle.radius;
+    if (x * x + y * y <= 1 + 1e-9) {
+      return { surface: solid.kind === 'cylinder' && index === 1 ? 'top' : 'base', u: x, v: y };
+    }
+  }
+  if (solid.kind === 'cylinder') {
+    const rect = net.rects[0];
+    if (!rect || at[0] < rect.at[0] || at[0] > rect.at[0] + rect.width || at[1] < rect.at[1] || at[1] > rect.at[1] + rect.height) return null;
+    const angle = ((at[0] - rect.at[0]) / rect.width) * TAU;
+    return { surface: 'side', ...circleChart(angle), t: (at[1] - rect.at[1]) / rect.height };
+  }
+  if (solid.kind === 'cone') {
+    const sector = net.sectors[0];
+    if (!sector) return null;
+    const offset: Pt2 = [at[0] - sector.center[0], at[1] - sector.center[1]];
+    const distance = Math.hypot(...offset);
+    // The apex has no unique angular coordinate, but it is a perfectly valid surface
+    // point. Use the canonical first generatrix instead of asking atan2(0, 0) to choose.
+    if (distance <= 1e-9) {
+      return { surface: 'side', chart: 'positive', u: 0, v: 0, t: 1 };
+    }
+    let angle = Math.atan2(offset[1], offset[0]);
+    while (angle < sector.from) angle += TAU;
+    if (distance > sector.radius + 1e-9 || angle > sector.to + 1e-9) return null;
+    const around = ((angle - sector.from) / (sector.to - sector.from)) * TAU;
+    return { surface: 'side', ...circleChart(around), t: 1 - distance / sector.radius };
+  }
+  return null;
+}
+
+/**
+ * Map a straight surface segment to a net only when unfolding keeps it straight.
+ * A cap is convex, a cylinder needs one generatrix, and a cone needs one ray from
+ * the apex. The rule belongs here rather than in the UI that happens to draw it.
+ */
+export function solidNetSegment(
+  net: SolidNet,
+  solid: NetSolid,
+  first: NetSurfacePosition,
+  second: NetSurfacePosition,
+): [Pt2, Pt2] | null {
+  if (first.surface !== second.surface) return null;
+  const a = solidNetPoint(net, solid, first);
+  const b = solidNetPoint(net, solid, second);
+  if (!a || !b) return null;
+  if (first.surface !== 'side') return [a, b];
+
+  if (solid.kind === 'cylinder') {
+    const width = net.rects[0]?.width ?? 0;
+    const apart = Math.abs(a[0] - b[0]);
+    return Math.min(apart, Math.abs(width - apart)) <= 1e-6 ? [a, b] : null;
+  }
+  if (solid.kind === 'cone') {
+    const center = net.sectors[0]?.center;
+    if (!center) return null;
+    const da: Pt2 = [a[0] - center[0], a[1] - center[1]];
+    const db: Pt2 = [b[0] - center[0], b[1] - center[1]];
+    const cross = da[0] * db[1] - da[1] * db[0];
+    const dot = da[0] * db[0] + da[1] * db[1];
+    return Math.abs(cross) <= 1e-6 && dot >= -1e-6 ? [a, b] : null;
+  }
+  return null;
+}
+
+/** Place a persisted surface position back on the corresponding net piece. */
+export function solidNetPoint(net: SolidNet, solid: NetSolid, point: NetSurfacePosition): Pt2 | null {
+  if (point.surface === 'base' || point.surface === 'top') {
+    const index = point.surface === 'top' ? 1 : 0;
+    const circle = net.circles[index];
+    return circle ? [circle.center[0] + circle.radius * point.u, circle.center[1] + circle.radius * point.v] : null;
+  }
+  const angle = chartAngle(point.chart, point.u);
+  if (solid.kind === 'cylinder') {
+    const rect = net.rects[0];
+    return rect && point.t !== undefined
+      ? [rect.at[0] + rect.width * angle / TAU, rect.at[1] + rect.height * point.t]
+      : null;
+  }
+  if (solid.kind === 'cone') {
+    const sector = net.sectors[0];
+    if (!sector || point.t === undefined) return null;
+    const direction = sector.from + (sector.to - sector.from) * angle / TAU;
+    const distance = sector.radius * (1 - point.t);
+    return [sector.center[0] + distance * Math.cos(direction), sector.center[1] + distance * Math.sin(direction)];
+  }
+  return null;
 }

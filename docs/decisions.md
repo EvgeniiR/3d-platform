@@ -745,6 +745,50 @@ it stays a circle of the same radius, because unfolding a face is an isometry. O
 orthographic drawing it becomes an ellipse — a parallel projection of a circle is an
 ellipse exactly — whose axes come from two conjugate semi-diameters by Rytz.
 
+## D-035. Round-solid solvers select a body, not an embedding theorem
+
+**Status:** accepted and implemented.
+
+Volume and total surface area are two task kinds, each selecting an existing cylinder,
+cone or sphere. They do not split again into “free”, “inscribed” and “circumscribed”
+variants. Those words describe how the body is defined in the scene (D-001): a cone whose
+radius comes from the incircle of its base remains inscribed as the polyhedron changes,
+and the ordinary cone formula must then consume that resolved radius. Duplicating the
+same formula behind three task names would make the relation and the measurement disagree
+eventually.
+
+The exact carrier is wider than a single `Rad` but narrower than a CAS. Every required
+factor before pi is a finite sum of positive rational multiples of square roots of exact
+`Rad` values. That is enough for `2r² + 2rh` and `r² + rl`, including a cone
+whose slant is an exact nested square root that cannot be unnested into `Rad`. The solver
+keeps that root symbolic and places the decimal beside the exact answer; it never replaces
+the answer with the decimal.
+
+No round-solid fixtures are added to the built-in task library by this decision. The
+solver capability is complete, while the order and wording of the first classroom tasks
+remain a teaching choice to make after teacher feedback rather than an accidental product
+decision encoded by implementation order.
+
+## D-036. A point on a round solid is a surface relation
+
+**Status:** accepted and implemented.
+
+A click on a cylinder, cone or sphere creates a dependent point, never a snapshot of the
+raycast coordinates. Base disks use two rational coordinates in a deterministic exact
+frame. Circular directions and sphere directions use two rational stereographic charts;
+this covers the whole surface without storing trigonometric approximations. The point
+therefore remains on the same base, lateral surface or sphere when its body changes.
+
+The body has a stable opaque identity. Its content-derived key is only for duplicate
+detection and legacy import: changing a radius cannot orphan task targets, statement
+references or surface points. Deleting an anchor propagates through bodies and surface
+points as one dependency graph; cyclic definitions do not survive a template rebuild.
+
+The 3D scene and orthographic drawing select the front analytic intersection with the
+solid. A cylinder or cone net maps the same persisted chart to its rectangle, sector or
+base disks. A sphere still refuses a net by Gaussian curvature, so it cannot pretend to
+offer surface interaction on a drawing that does not exist.
+
 ## Отложено до нового продуктового запроса
 
 - невыпуклые и незамкнутые поверхности;

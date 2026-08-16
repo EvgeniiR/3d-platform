@@ -28,7 +28,7 @@
  */
 
 import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
-import { occludedBySolid, solidCircles, solidSilhouette, type Solid } from './quadric';
+import { occludedBySolid, solidCircles, solidSilhouette, solidSpan, type Solid } from './quadric';
 import { insideFlat } from './unfold';
 import { edgeKey, frontFaces, occluded, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
 import {
@@ -145,6 +145,8 @@ export interface ProjectedBody {
   segments: [Pt2, Pt2][];
   /** Куски окружностей: оснований и, у шара, самого силуэта. */
   arcs: { at: Pt2[]; hidden: boolean }[];
+  /** Semantic dimensions that survive this view as visible construction lines. */
+  measures: { kind: 'radius' | 'height'; a: Pt2; b: Pt2 }[];
 }
 
 export interface Projection {
@@ -345,11 +347,16 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     };
   });
 
+  const bodies = projectBodies(input, center, view, solids, flat);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at)]) {
+  const bodyPoints = bodies.flatMap((body) => [
+    ...body.segments.flatMap((segment) => segment),
+    ...body.arcs.flatMap((arc) => arc.at),
+  ]);
+  for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at), ...bodyPoints]) {
     minX = Math.min(minX, at[0]);
     minY = Math.min(minY, at[1]);
     maxX = Math.max(maxX, at[0]);
@@ -366,12 +373,34 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     edges: projectEdges(input, faces, center, view, solids, flat, span),
     faces,
     circles: projectCircles(input, faces, flat),
-    bodies: projectBodies(input, center, view, solids, flat),
+    bodies,
     solids,
     baseFace: setup.baseFace,
     bounds: { min: [minX, minY], max: [maxX, maxY] },
     warning: null,
   };
+}
+
+/** Frontmost point where a drawing-space ray meets a round solid. */
+export function bodyHitAt(projection: Projection, spot: Pt2): { id: string; at: Vec } | null {
+  const onPlane = add(
+    projection.frame.origin,
+    add(scale(projection.frame.ex, spot[0]), scale(projection.frame.ey, spot[1])),
+  );
+  let best: { id: string; at: Vec; depth: number } | null = null;
+  for (let index = 0; index < projection.bodies.length; index += 1) {
+    const span = solidSpan(projection.solids[index], onPlane, projection.view);
+    if (!span) continue;
+    const depth = span[0];
+    if (!best || depth < best.depth) {
+      best = {
+        id: projection.bodies[index].id,
+        at: add(onPlane, scale(projection.view, depth)),
+        depth,
+      };
+    }
+  }
+  return best ? { id: best.id, at: best.at } : null;
 }
 
 /**
@@ -416,9 +445,10 @@ function projectBodies(
 
   return input.bodies.map((body) => {
     const outline = solidSilhouette(body.solid, eye);
+    const ownCircles = solidCircles(body.solid);
     const arcs: { at: Pt2[]; hidden: boolean }[] = [];
 
-    for (const circle of [...solidCircles(body.solid), ...outline.circles]) {
+    for (const circle of [...ownCircles, ...outline.circles]) {
       const path = circlePath(circle.center, circle.normal, circle.radius, CIRCLE_STEPS);
       let piece: Vec[] = [];
       let hidden: boolean | null = null;
@@ -442,10 +472,31 @@ function projectBodies(
       if (hidden !== null && piece.length > 1) arcs.push({ at: piece.map(flat), hidden });
     }
 
+    const measures: ProjectedBody['measures'] = [];
+    const radiusCircle = ownCircles[0] ?? outline.circles[0];
+    if (radiusCircle) {
+      const a = flat(radiusCircle.center);
+      const edge = circlePath(radiusCircle.center, radiusCircle.normal, radiusCircle.radius, 8)
+        .map((point) => ({ point, at: flat(point) }))
+        .sort((first, second) =>
+          Math.hypot(second.at[0] - a[0], second.at[1] - a[1])
+          - Math.hypot(first.at[0] - a[0], first.at[1] - a[1]))[0];
+      if (edge && Math.hypot(edge.at[0] - a[0], edge.at[1] - a[1]) > EPS) {
+        measures.push({ kind: 'radius', a, b: edge.at });
+      }
+    }
+    if (body.solid.kind !== 'sphere') {
+      const far = body.solid.kind === 'cylinder' ? body.solid.top : body.solid.apex;
+      const a = flat(body.solid.base);
+      const b = flat(far);
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) > EPS) measures.push({ kind: 'height', a, b });
+    }
+
     return {
       id: body.id,
       segments: outline.segments.map(([from, to]) => [flat(from), flat(to)] as [Pt2, Pt2]),
       arcs,
+      measures,
     };
   });
 }

@@ -101,7 +101,7 @@ test('объект можно вставить непосредственным 
   await editor.click();
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
-  await expect(page.getByText('Выберите на чертеже точку, ребро, отрезок или грань для вставки')).toBeVisible();
+  await expect(page.getByText('Выберите на чертеже точку, линию, грань или круглое тело для вставки')).toBeVisible();
 
   await clickScene(page, SPOT.topFace);
   await expect(page.locator('.statement-token--face')).toBeVisible();

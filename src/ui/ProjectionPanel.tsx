@@ -13,6 +13,7 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  bodyHitAt,
   hitAt,
   spaceToFlat,
   type Projection,
@@ -57,6 +58,7 @@ export interface ProjectionPanelProps {
   labels: ProjectionLabels | null;
   /** Оформление отрезков — то же, что в сцене и на развёртке. */
   styles: ReadonlyMap<string, FlatStyle>;
+  bodyLabels: ReadonlyMap<string, { radius: string; height?: string }>;
   overlay: readonly ProjectionOverlay[];
   mode: InteractionMode;
   referencePickActive?: boolean;
@@ -71,6 +73,7 @@ export interface ProjectionPanelProps {
   onLengthsChange: (value: boolean) => void;
   onHeightsChange: (value: boolean) => void;
   onPickFace: (ids: string[], at: Vec) => void;
+  onPickBody: (id: string, at: Vec) => void;
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
 }
 
@@ -214,7 +217,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     return [user.x, -user.y];
   };
 
-  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): StatementReference | null => {
+  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): StatementReference | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
@@ -241,7 +244,14 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     }
     if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
 
+    const bodyId = event.target instanceof Element
+      ? event.target.closest<SVGGElement>('[data-body-id]')?.dataset.bodyId
+      : undefined;
+    if (bodyId) return { kind: 'body', bodyId };
+
     const spot = at(event);
+    const body = spot ? bodyHitAt(projection, spot) : null;
+    if (body) return { kind: 'body', bodyId: body.id };
     const target = spot ? hitAt(projection, spot) : null;
     return target ? { kind: 'face', refs: [...target.ids] } : null;
   };
@@ -268,7 +278,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     const spot = at(event);
     const target = spot ? hitAt(projection, spot) : null;
     if (!target) {
-      setPreview(null);
+      const body = spot ? bodyHitAt(projection, spot) : null;
+      setPreview(body ? { at: spaceToFlat(projection, body.at), label: 'точка на поверхности тела' } : null);
       return;
     }
     const shown = props.onPreviewFace(target.ids, target.at);
@@ -289,7 +300,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     if (props.mode === 'move') return;
     const spot = at(event);
     const target = spot ? hitAt(projection, spot) : null;
-    if (target) props.onPickFace(target.ids, target.at);
+    if (target) {
+      props.onPickFace(target.ids, target.at);
+      return;
+    }
+    const body = spot ? bodyHitAt(projection, spot) : null;
+    if (body && placing) props.onPickBody(body.id, body.at);
   };
 
   const zoom = (factor: number, around?: Pt2): void => {
@@ -308,7 +324,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   };
 
   const box = view ?? fitted;
-  useNativePointerStream(svgRef, projection.faces.length > 0, {
+  useNativePointerStream(svgRef, projection.faces.length > 0 || projection.bodies.length > 0, {
     down: (event) => {
       if (!box || !svgRef.current) return;
       capturePointer(svgRef.current, event);
@@ -433,7 +449,29 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           {projection.bodies.map((body) => {
             const style = props.styles.get(body.id);
             return (
-              <g key={body.id} data-testid="projection-body">
+              <g key={body.id} data-testid="projection-body" data-body-id={body.id}>
+                {body.segments.map((segment, index) => (
+                  <line
+                    key={`${body.id}-hit-segment-${index}`}
+                    x1={toSvg(segment[0])[0]}
+                    y1={toSvg(segment[0])[1]}
+                    x2={toSvg(segment[1])[0]}
+                    y2={toSvg(segment[1])[1]}
+                    stroke="transparent"
+                    strokeWidth={20}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {body.arcs.map((arc, index) => (
+                  <polyline
+                    key={`${body.id}-hit-arc-${index}`}
+                    points={arc.at.map((at) => toSvg(at).join(',')).join(' ')}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={20}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
                 {body.segments.map((segment, index) => (
                   <line
                     key={`${body.id}-${index}`}
@@ -587,6 +625,26 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 </text>
               );
             })}
+          </g>
+        ) : null}
+
+        {props.showLengths ? (
+          <g>
+            {projection.bodies.flatMap((body) => body.measures.map((measure, index) => {
+              const label = props.bodyLabels.get(body.id)?.[measure.kind];
+              if (!label) return null;
+              const a = toSvg(measure.a);
+              const b = toSvg(measure.b);
+              const middle: Pt2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+              return (
+                <g key={`${body.id}-${measure.kind}-${index}`} data-testid="projection-body-measure">
+                  <line className="proj-drawn" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} vectorEffect="non-scaling-stroke" />
+                  <text className="proj-length" x={middle[0]} y={middle[1]} fontSize={font * 0.72} strokeWidth={halo} textAnchor="middle" dominantBaseline="middle">
+                    {label}
+                  </text>
+                </g>
+              );
+            }))}
           </g>
         ) : null}
 

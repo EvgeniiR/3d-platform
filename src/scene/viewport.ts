@@ -134,12 +134,16 @@ export interface FacePickHit {
   at: [number, number, number];
 }
 
+export interface BodyPickHit {
+  at: [number, number, number];
+}
+
 export interface ViewportCallbacks {
   onPickPoint(id: string): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number]): void;
   onPickFace(pointIds: string[], hit: FacePickHit): void;
   /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
-  onPickBody(id: string): void;
+  onPickBody(id: string, hit: BodyPickHit): void;
   onHoverPoint(id: string | null): void;
   /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
   onDragStart(id: string): void;
@@ -757,12 +761,8 @@ export class Viewport {
         this.bodiesGroup.add(mesh);
         // Отдельный невидимый меш для луча: у видимого выключена запись глубины и
         // включена прозрачность, а пикеру нужна только форма.
-        const picker = new THREE.Mesh(
-          mesh.geometry.clone(),
-          new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
-        );
-        picker.position.copy(mesh.position);
-        picker.quaternion.copy(mesh.quaternion);
+        const picker = solidPickerMesh(body.solid);
+        if (!picker) continue;
         picker.userData = { kind: 'body', id: body.id };
         this.pickGroup.add(picker);
       }
@@ -1096,7 +1096,9 @@ export class Viewport {
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
-    for (const group of [this.facesGroup, this.bodiesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    // The hinge animation belongs to polyhedron faces. Round solids have their own net
+    // beside it and stay in place as spatial context instead of disappearing mid-fold.
+    for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
     this.pickGroup.visible = false;
@@ -1317,6 +1319,23 @@ export class Viewport {
   private addCue(cue: Cue): void {
     const color = PALETTE.cue[cue.color];
     switch (cue.kind) {
+      case 'body': {
+        const body = this.figure.bodies.find((candidate) => candidate.id === cue.id);
+        if (!body) break;
+        const mesh = solidMesh(body.solid);
+        if (!mesh) break;
+        mesh.material = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.3,
+          side: THREE.DoubleSide,
+          depthTest: false,
+          depthWrite: false,
+        });
+        mesh.renderOrder = 10;
+        this.cuesGroup.add(mesh);
+        break;
+      }
       case 'point': {
         const at = toVector(cue.at);
         const mesh = new THREE.Mesh(
@@ -1763,7 +1782,7 @@ export class Viewport {
     // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
-    else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id);
+    else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id, { at: hit.at });
     else if (hit.kind === 'segment') {
       this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at);
     }
@@ -2119,7 +2138,7 @@ export class Viewport {
     | { kind: 'point'; id: string }
     | { kind: 'segment'; pointIds: string[]; segmentId: string; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
-    | { kind: 'body'; id: string }
+    | { kind: 'body'; id: string; at: [number, number, number] }
     | null {
     // Пока фигура раскрыта, на экране её преобразованная копия, а пикеры остались
     // от сложенной. Щёлкать по ним нельзя: попадёшь не туда, куда целился.
@@ -2148,10 +2167,15 @@ export class Viewport {
     const reach = hits[0].distance + Math.max(this.unit * 0.12, 0.1);
     const near = hits.filter((h) => h.distance <= reach);
     for (const kind of kinds) {
-      const hit = near.find((h) => h.object.userData.kind === kind);
+      // In reference mode a transparent round solid intentionally wins over the face in
+      // front of it. Otherwise an inscribed sphere could be seen but never named.
+      const canReachThroughFace = kind === 'body' && kinds.indexOf('body') < kinds.indexOf('face');
+      const hit = (canReachThroughFace ? hits : near).find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
-      if (kind === 'body') return { kind: 'body', id: hit.object.userData.id as string };
+      if (kind === 'body') {
+        return { kind: 'body', id: hit.object.userData.id as string, at: [hit.point.x, hit.point.y, hit.point.z] };
+      }
       if (kind === 'segment') {
         return {
           kind: 'segment',
@@ -2329,6 +2353,27 @@ function solidMesh(solid: RenderSolid): THREE.Mesh | null {
   // и ставим середину между концами.
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
   mesh.position.set(...axis.from).addScaledVector(direction, 0.5);
+  return mesh;
+}
+
+/** Closed geometry for object selection; circular bases are part of a solid too. */
+function solidPickerMesh(solid: RenderSolid): THREE.Mesh | null {
+  const material = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
+  if (solid.kind === 'sphere') {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(solid.radius, 32, 20), material);
+    mesh.position.set(...solid.center);
+    return mesh;
+  }
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  const direction = new THREE.Vector3(...axis.to).sub(new THREE.Vector3(...axis.from));
+  const height = direction.length();
+  if (height < 1e-9 || solid.radius <= 0) return null;
+  const geometry = solid.kind === 'cylinder'
+    ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 48, 1, false)
+    : new THREE.ConeGeometry(solid.radius, height, 48, 1, false);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  mesh.position.set(...axis.from).addScaledVector(direction, height / 2);
   return mesh;
 }
 

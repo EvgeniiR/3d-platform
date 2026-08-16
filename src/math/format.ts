@@ -3,7 +3,7 @@
  * дробь с общим знаменателем, корень в числителе, ответ вида arccos(√2/3) ≈ 61°53′.
  */
 
-import { type Rad, radDiv, radEq, radFromInt, radIsOne, radIsZero, radMul, radNeg, radSign, radSqrt, radToNumber } from './rad';
+import { type Rad, RAD_ZERO, radAdd, radDiv, radEq, radFromInt, radIsOne, radIsZero, radMul, radMulRat, radNeg, radSign, radSqrt, radToNumber } from './rad';
 import { bigAbs, bigGcd, bigLcm, type Rat, rat, ratIsZero, ratToNumber } from './rational';
 import { cosDeg, sinDeg } from './parse';
 import type { V3 } from './vec3';
@@ -94,23 +94,83 @@ export function segmentNameTex(from: string, to: string): string {
 }
 
 /** Значение квадратного корня: точное, если извлекается, иначе символьное √(…). */
-export interface RootValue {
+export interface DisplayValue {
   exact: Rad | null;
   tex: string;
+  plain: string;
   approx: number;
+  /** Multiplication needs parentheses because the value is a top-level sum. */
+  sum?: boolean;
+}
+
+export interface RootValue extends DisplayValue {
   /** Подкоренное выражение — нужно, когда точный корень не извлекается. */
   underRoot: Rad;
 }
 
 export function rootValue(underRoot: Rad): RootValue {
   const exact = radSqrt(underRoot);
-  if (exact) return { exact, tex: radToTex(exact), approx: radToNumber(exact), underRoot };
+  if (exact) return { exact, tex: radToTex(exact), plain: radToPlain(exact), approx: radToNumber(exact), underRoot };
   return {
     exact: null,
     tex: `\\sqrt{${radToTex(underRoot)}}`,
+    plain: `√(${radToPlain(underRoot)})`,
     approx: Math.sqrt(Math.max(0, radToNumber(underRoot))),
     underRoot,
   };
+}
+
+/** A positive rational multiple of an exact square root. */
+export interface RootSumTerm {
+  coefficient: Rat;
+  radicand: Rad;
+}
+
+/**
+ * Preserve a sum of radicals even when it cannot be flattened into `Rad` itself.
+ * Total surface areas need exactly this shape: for example, a cone contributes
+ * `r^2 + r*l`, and `l` may be an exact nested square root.
+ */
+export function rootSumValue(terms: readonly RootSumTerm[]): DisplayValue {
+  let exact = RAD_ZERO;
+  let allExact = true;
+  let approx = 0;
+  const tex: string[] = [];
+  const plain: string[] = [];
+
+  for (const term of terms) {
+    const root = rootValue(term.radicand);
+    const coefficient = term.coefficient;
+    approx += ratToNumber(coefficient) * root.approx;
+    if (root.exact) {
+      const value = radMulRat(root.exact, coefficient);
+      exact = radAdd(exact, value);
+      tex.push(radToTex(value));
+      plain.push(radToPlain(value));
+      continue;
+    }
+
+    allExact = false;
+    const numerator = coefficient.n === 1n ? '' : coefficient.n.toString();
+    if (coefficient.d === 1n) {
+      tex.push(`${numerator}${root.tex}`);
+      plain.push(`${numerator}${root.plain}`);
+    } else {
+      tex.push(`\\dfrac{${numerator}${root.tex}}{${coefficient.d}}`);
+      plain.push(`${numerator}${root.plain}/${coefficient.d}`);
+    }
+  }
+
+  if (allExact) {
+    return {
+      exact,
+      tex: radToTex(exact),
+      plain: radToPlain(exact),
+      approx: radToNumber(exact),
+      sum: exact.terms.length > 1,
+    };
+  }
+  return { exact: null, tex: tex.join('+'), plain: plain.join('+'), approx, sum: terms.length > 1 };
 }
 
 /** Градусы и минуты: 61,8788° → 61°53′. */
@@ -172,7 +232,7 @@ export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
 }
 
 /** Ответ-длина: точная запись плюс приближение, если ответ иррационален. */
-export function lengthAnswer(value: RootValue): string {
+export function lengthAnswer(value: DisplayValue): string {
   if (value.exact && !needsApprox(value.exact)) return value.tex;
   return `${value.tex} \\approx ${formatNumber(value.approx)}`;
 }
@@ -190,7 +250,7 @@ export function lengthAnswer(value: RootValue): string {
  */
 export interface PiValue {
   /** Множитель при π. Сам может быть корнем: у боковой поверхности конуса это r·l. */
-  factor: RootValue;
+  factor: DisplayValue;
   /** Есть ли π вообще — тогда та же запись годится и для ответа без него. */
   pi: boolean;
 }
@@ -202,17 +262,27 @@ export interface PiValue {
  * равна π·R², и множителем при π стоит сам R², а не его корень.
  */
 export function exactValue(value: Rad): RootValue {
-  return { exact: value, tex: radToTex(value), approx: radToNumber(value), underRoot: radMul(value, value) };
+  return {
+    exact: value,
+    tex: radToTex(value),
+    plain: radToPlain(value),
+    approx: radToNumber(value),
+    underRoot: radMul(value, value),
+  };
 }
 
-export function piValue(factor: RootValue, pi = true): PiValue {
+export function piValue(factor: DisplayValue, pi = true): PiValue {
   return { factor, pi };
 }
 
 export function piValueTex(value: PiValue): string {
   if (!value.pi) return value.factor.tex;
   // Единица при π не пишется: «π», а не «1π».
-  const factor = value.factor.exact && radIsOne(value.factor.exact) ? '' : value.factor.tex;
+  const factor = value.factor.exact && radIsOne(value.factor.exact)
+    ? ''
+    : value.factor.sum
+      ? `\\left(${value.factor.tex}\\right)`
+      : value.factor.tex;
   return `${factor}\\pi`;
 }
 

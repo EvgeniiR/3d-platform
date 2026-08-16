@@ -19,6 +19,7 @@ export type CueColor = 'a' | 'b' | 'result' | 'aux' | 'focus';
 
 /** Что показать в сцене на данном шаге решения. */
 export type Cue =
+  | { kind: 'body'; id: string; color: CueColor }
   | { kind: 'point'; at: V3; label?: string; color: CueColor }
   | { kind: 'segment'; from: V3; to: V3; color: CueColor; dashed?: boolean; label?: string }
   | { kind: 'vector'; from: V3; to: V3; color: CueColor; label?: string }
@@ -70,9 +71,11 @@ export type TaskKind =
   | 'plane-equation'
   | 'triangle-area'
   | 'tetrahedron-volume'
+  | 'solid-volume'
+  | 'solid-surface-area'
   | 'section';
 
-export type TaskGroup = 'angles' | 'distances' | 'planes' | 'sections';
+export type TaskGroup = 'angles' | 'distances' | 'planes' | 'solids' | 'sections';
 
 /** Значение слота выбора тела, означающее сам многогранник. */
 export const FIGURE_TARGET = 'figure';
@@ -93,7 +96,7 @@ export interface SlotSpec {
    * идентификатор круглого тела. Отдельный признак нужен потому, что всё остальное
    * в полях задачи — идентификаторы точек, и разбор документа проверяет их по сцене.
    */
-  target?: boolean;
+  target?: 'figure-or-body' | 'body';
   /** Подсказка под слотом. */
   hint?: string;
 }
@@ -113,6 +116,7 @@ export const TASK_GROUPS: { id: TaskGroup; title: string }[] = [
   { id: 'angles', title: 'Углы' },
   { id: 'distances', title: 'Расстояния' },
   { id: 'planes', title: 'Плоскости, площади, объёмы' },
+  { id: 'solids', title: 'Круглые тела' },
   { id: 'sections', title: 'Сечения' },
 ];
 
@@ -220,13 +224,29 @@ export const TASK_SPECS: TaskSpec[] = [
     slots: [{ key: 'tetra', label: 'Вершины тетраэдра', count: 4 }],
   },
   {
+    kind: 'solid-volume',
+    title: 'Объём круглого тела',
+    group: 'solids',
+    method: 'По радиусу и высоте выбранного цилиндра, конуса или шара.',
+    formulaTex: 'V_{\\text{цил}}=\\pi r^2h,\\quad V_{\\text{кон}}=\\dfrac{1}{3}\\pi r^2h,\\quad V_{\\text{шара}}=\\dfrac{4}{3}\\pi r^3',
+    slots: [{ key: 'body', label: 'Круглое тело', count: 1, target: 'body' }],
+  },
+  {
+    kind: 'solid-surface-area',
+    title: 'Площадь полной поверхности круглого тела',
+    group: 'solids',
+    method: 'Складываем площади основания и боковой поверхности; для конуса сначала находим образующую.',
+    formulaTex: 'S_{\\text{цил}}=2\\pi r(r+h),\\quad S_{\\text{кон}}=\\pi r(r+l),\\quad S_{\\text{шара}}=4\\pi r^2',
+    slots: [{ key: 'body', label: 'Круглое тело', count: 1, target: 'body' }],
+  },
+  {
     kind: 'section',
     title: 'Сечение плоскостью',
     group: 'sections',
     method: 'Плоскость задаётся тремя точками; строится многоугольник сечения и его площадь.',
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\sum\\overrightarrow{P_0P_i}\\times\\overrightarrow{P_0P_{i+1}}\\right|',
     slots: [
-      { key: 'target', label: 'Что сечём', count: 1, target: true },
+      { key: 'target', label: 'Что сечём', count: 1, target: 'figure-or-body' },
       threePointPlane('plane', 'Секущая плоскость'),
     ],
   },

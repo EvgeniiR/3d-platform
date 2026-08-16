@@ -16,7 +16,7 @@ import {
   radToNumber,
 } from './rad';
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
-import { angleAnswer, degMin, exactValue, formatNumber, piAnswer, piValue, piValueTex, planeEquationTex, radToPlain, radToTex, rootValue } from './format';
+import { angleAnswer, degMin, exactValue, formatNumber, piAnswer, piValue, piValueTex, planeEquationTex, radToPlain, radToTex, rootSumValue, rootValue } from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
 
 const int = radFromInt;
@@ -124,6 +124,24 @@ describe('answers that carry π', () => {
   it('keeps a root in the factor', () => {
     // Такой множитель приходит от боковой поверхности конуса: π·r·l.
     expect(piValueTex(piValue(rootValue(int(8))))).toBe('2\\sqrt{2}\\pi');
+  });
+
+  it('groups a sum before multiplying it by pi', () => {
+    const factor = rootSumValue([
+      { coefficient: rat(1n), radicand: int(16) },
+      { coefficient: rat(1n), radicand: int(116) },
+    ]);
+    expect(piValueTex(piValue(factor))).toBe('\\left(4+2\\sqrt{29}\\right)\\pi');
+  });
+
+  it('keeps an exact nested root in a sum', () => {
+    const nested = radAdd(int(5), radMul(int(2), sqrt(2)));
+    const factor = rootSumValue([
+      { coefficient: rat(1n), radicand: int(1) },
+      { coefficient: rat(1n), radicand: nested },
+    ]);
+    expect(factor.exact).toBeNull();
+    expect(piValueTex(piValue(factor))).toBe('\\left(1+\\sqrt{5+2\\sqrt{2}}\\right)\\pi');
   });
 
   it('without π falls back to the ordinary answer', () => {

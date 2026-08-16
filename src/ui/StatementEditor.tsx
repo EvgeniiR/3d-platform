@@ -32,10 +32,10 @@ export function referenceOptions(state: AppState, faces: readonly { ids: readonl
   const nameOf = (id: string) => state.scene.points.find((point) => point.id === id)?.name ?? '?';
   const options: ReferenceOption[] = [];
   for (const field of getTaskSpec(state.taskKind).slots) {
-    const value = (state.slots[field.key] ?? []).map(nameOf).join('');
+    const resolved = resolveStatementReference(state, { kind: 'taskField', key: field.key });
     options.push({
       key: `taskField:${field.key}`,
-      label: `${field.label}${value ? ` (${value})` : ' — не заполнено'}`,
+      label: resolved.label,
       group: 'Данные задачи',
       reference: { kind: 'taskField', key: field.key },
     });

@@ -22,7 +22,7 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, bodyId, canonicalEdgeKey, circleId, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
@@ -183,6 +183,26 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const t = expression(value.t, `${path}.t`, issues);
       return t !== null ? { kind: 'on-line', a: value.a, b: value.b, t } : null;
     }
+    case 'on-body': {
+      if (!isString(value.bodyId)) return issues.error(path, 'нужно имя круглого тела');
+      if (value.surface !== 'base' && value.surface !== 'top' && value.surface !== 'side' && value.surface !== 'sphere') {
+        return issues.error(`${path}.surface`, 'неизвестная поверхность круглого тела');
+      }
+      if (value.chart !== undefined && value.chart !== 'positive' && value.chart !== 'negative') {
+        return issues.error(`${path}.chart`, 'неизвестная карта поверхности');
+      }
+      const u = expression(value.u, `${path}.u`, issues);
+      const v = expression(value.v, `${path}.v`, issues);
+      const t = value.t === undefined ? undefined : expression(value.t, `${path}.t`, issues);
+      if (u === null || v === null || t === null) return null;
+      if ((value.surface === 'side' || value.surface === 'sphere') && value.chart === undefined) {
+        return issues.error(`${path}.chart`, 'для кривой поверхности нужна карта координат');
+      }
+      if (value.surface === 'side' && t === undefined) {
+        return issues.error(`${path}.t`, 'для боковой поверхности нужен параметр высоты');
+      }
+      return { kind: 'on-body', bodyId: value.bodyId, surface: value.surface, chart: value.chart, u, v, t };
+    }
     case 'cross-lines':
       if (!isString(value.a) || !isString(value.b) || !isString(value.c) || !isString(value.d)) {
         return issues.error(path, 'нужны четыре точки двух прямых');
@@ -208,6 +228,7 @@ function defRefs(def: PointDef): string[] {
     case 'face-circumcenter': return def.refs;
     case 'on-face': return def.refs;
     case 'on-line': return [def.a, def.b];
+    case 'on-body': return [];
     case 'cross-lines': return [def.a, def.b, def.c, def.d];
     case 'cross-plane': return [def.a, def.b, ...def.refs];
   }
@@ -491,7 +512,8 @@ function parseBodies(
     return [];
   }
   const bodies: SceneBody[] = [];
-  const seen = new Set<string>();
+  const seenIds = new Set<string>();
+  const seenDefinitions = new Set<string>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -536,12 +558,18 @@ function parseBodies(
     }
     if (!body) continue;
 
-    const id = bodyId(body);
-    if (seen.has(id)) {
+    const id = optionalString(item.id)?.trim() || bodyId(body);
+    if (seenIds.has(id)) {
+      issues.error(`${at}.id`, `id «${id}» повторяется`);
+      continue;
+    }
+    const definition = bodyDefinitionKey(body);
+    if (seenDefinitions.has(definition)) {
       issues.error(at, 'такое тело в сцене уже есть');
       continue;
     }
-    seen.add(id);
+    seenIds.add(id);
+    seenDefinitions.add(definition);
     bodies.push({ ...body, id } as SceneBody);
   }
   return bodies;
@@ -677,6 +705,21 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
+  const bodiesById = new Map(bodies.map((body) => [body.id, body]));
+  for (const point of points) {
+    if (point.def.kind !== 'on-body') continue;
+    const body = bodiesById.get(point.def.bodyId);
+    if (!body) {
+      issues.error(`${path} → ${point.name}`, `определение ссылается на несуществующее тело «${point.def.bodyId}»`);
+      continue;
+    }
+    if (body.kind === 'sphere' ? point.def.surface !== 'sphere' : point.def.surface === 'sphere') {
+      issues.error(`${path} → ${point.name}`, 'вид поверхности не соответствует круглому телу');
+    }
+    if (body.kind === 'cone' && point.def.surface === 'top') {
+      issues.error(`${path} → ${point.name}`, 'у конуса нет верхнего основания');
+    }
+  }
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, 'название должно быть строкой');
@@ -866,7 +909,13 @@ function parseSlots(
     const list = value as string[];
     // Слот выбора тела хранит не точки: там либо `figure`, либо идентификатор тела.
     if (spec.target) {
-      const wrong = list.filter((value) => value !== FIGURE_TARGET && !bodyIds.has(value));
+      if (list.length > spec.count) {
+        issues.error(`${path}.${key}`, `в поле «${spec.label}» нужно ${spec.count} тело, указано ${list.length}`);
+        continue;
+      }
+      const wrong = list.filter((value) =>
+        (value === FIGURE_TARGET && spec.target !== 'figure-or-body')
+        || (value !== FIGURE_TARGET && !bodyIds.has(value)));
       if (wrong.length > 0) {
         issues.error(`${path}.${key}`, `в сцене нет тела: ${wrong.join(', ')}`);
         continue;
@@ -982,6 +1031,9 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // and the shape of the chain is what makes it cheap when it comes.
   6: (raw) => ({ ...raw, version: 7 }),
   7: (raw) => ({ ...raw, version: 8 }),
+  // v9 makes a persisted body id authoritative. Existing v8 documents already wrote
+  // that field, so advancing the version preserves every statement and task target.
+  8: (raw) => ({ ...raw, version: 9 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1111,6 +1163,16 @@ export function canonicalDocument(document: DocumentState): DocumentState {
         return { ...item, def: { ...def, u: canonicalExpression(def.u), v: canonicalExpression(def.v) } };
       case 'on-line':
         return { ...item, def: { ...def, t: canonicalExpression(def.t) } };
+      case 'on-body':
+        return {
+          ...item,
+          def: {
+            ...def,
+            u: canonicalExpression(def.u),
+            v: canonicalExpression(def.v),
+            t: def.t === undefined ? undefined : canonicalExpression(def.t),
+          },
+        };
       default:
         return item;
     }

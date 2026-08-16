@@ -1,7 +1,7 @@
 /** Левая колонка: шаблон многогранника, таблица координат, отрезки, дополнительные точки. */
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { type Rad, radToNumber } from '../math/rad';
+import { type Rad, radSign, radToNumber } from '../math/rad';
 import { formatNumber, radToPlain, rootValue } from '../math/format';
 import { tryParseExact } from '../math/parse';
 import { ratSign } from '../math/rational';
@@ -939,11 +939,12 @@ function BodyList({
   const needed = BODY_ANCHORS[kind];
   const filled = needed.every((anchor) => (anchors[anchor.key] ?? '') !== '');
   const distinct = new Set(needed.map((anchor) => anchors[anchor.key])).size === needed.length;
+  const parsedRadius = radiusKind === 'expr' ? tryParseExact(radiusExpr) : null;
   const radiusReady =
     radiusKind === 'expr'
-      ? tryParseExact(radiusExpr).ok
+      ? Boolean(parsedRadius?.ok && radSign(parsedRadius.value) > 0)
       : radiusKind === 'to-point'
-        ? radiusPoint !== ''
+        ? radiusPoint !== '' && radiusPoint !== anchors[needed[0].key]
         : radiusFace !== '';
 
   const radiusOf = (): BodyRadius | null => {
@@ -1067,7 +1068,7 @@ function BodyList({
           <TextInput
             mono
             value={radiusExpr}
-            invalid={!tryParseExact(radiusExpr).ok}
+            invalid={!parsedRadius?.ok || radSign(parsedRadius.value) <= 0}
             onChange={setRadiusExpr}
             onEnter={add}
             ariaLabel="Радиус тела"
@@ -1096,6 +1097,12 @@ function BodyList({
 
         {filled && !distinct ? (
           <p className="hint hint--tight">Опорные точки тела должны быть разными.</p>
+        ) : null}
+        {radiusKind === 'expr' && parsedRadius?.ok && radSign(parsedRadius.value) <= 0 ? (
+          <p className="hint hint--tight">Радиус должен быть положительным.</p>
+        ) : null}
+        {radiusKind === 'to-point' && radiusPoint !== '' && radiusPoint === anchors[needed[0].key] ? (
+          <p className="hint hint--tight">Точка радиуса не должна совпадать с его началом.</p>
         ) : null}
 
         <Button size="sm" disabled={!filled || !distinct || !radiusReady} onClick={add}>

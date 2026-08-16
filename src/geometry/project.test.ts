@@ -5,6 +5,7 @@ import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { defaultParams, getTemplate } from '../model/templates';
 import {
   baseExists,
+  bodyHitAt,
   defaultBase,
   flatToSpace,
   hitAt,
@@ -294,5 +295,32 @@ describe('выбор базы', () => {
   it('без граней чертёж честно говорит, что рисовать нечего', () => {
     const projection = project({ points: [], segments: [], faces: [], circles: [], bodies: [] }, { kind: 'vertex', id: 'x' });
     expect(projection.warning).toBe('Чертёж появится, когда у фигуры будут грани');
+  });
+});
+
+describe('round-solid projection', () => {
+  const cylinder: ProjectionInput = {
+    points: [
+      { id: 'O', name: 'O', role: 'aux', xyz: [0, 0, 0] },
+      { id: 'O1', name: 'O1', role: 'aux', xyz: [4, 0, 0] },
+    ],
+    segments: [],
+    faces: [],
+    circles: [],
+    bodies: [{ id: 'body-1', solid: { kind: 'cylinder', base: [0, 0, 0], top: [4, 0, 0], radius: 2 } }],
+  };
+
+  it('chooses a radius that remains visible in a side view', () => {
+    const projection = project(cylinder, { kind: 'body-side', id: 'body-1' });
+    const radius = projection.bodies[0].measures.find((measure) => measure.kind === 'radius');
+    expect(radius).toBeDefined();
+    expect(radius && distance2(radius.a, radius.b)).toBeCloseTo(2, 9);
+  });
+
+  it('returns the front analytic surface hit', () => {
+    const projection = project(cylinder, { kind: 'body-side', id: 'body-1' });
+    const hit = bodyHitAt(projection, [2, 0]);
+    expect(hit?.id).toBe('body-1');
+    expect(hit?.at[2]).toBeCloseTo(-2, 9);
   });
 });

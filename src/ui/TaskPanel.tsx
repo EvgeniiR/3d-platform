@@ -45,10 +45,9 @@ export function TaskPanel({
 }: TaskPanelProps): ReactNode {
   const spec = getTaskSpec(state.taskKind);
   const nameOf = (id: string) => points.find((point) => point.id === id)?.name ?? '?';
-  // Слот выбора тела заполнен всегда: без значения он означает многогранник, и
-  // требовать от учителя подтвердить умолчание было бы лишним шагом.
   const ready = spec.slots.every(
-    (field) => field.target || (state.slots[field.key]?.length ?? 0) === field.count,
+    (field) => field.target === 'figure-or-body'
+      || (state.slots[field.key]?.length ?? 0) === field.count,
   );
   const solution = outcome?.ok ? outcome.solution : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
@@ -70,9 +69,10 @@ export function TaskPanel({
 
   const dataSummary = spec.slots.map((field) => {
     if (field.target) {
-      const value = (state.slots[field.key] ?? [])[0] ?? FIGURE_TARGET;
+      const value = (state.slots[field.key] ?? [])[0]
+        ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
       const body = bodies.find((item) => item.id === value);
-      return `${field.label}: ${body ? body.label : 'многогранник'}`;
+      return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? 'многогранник' : 'не выбрано');
     }
     const value = (state.slots[field.key] ?? []).map(nameOf).join('');
     return `${field.label}: ${value || 'не выбрано'}`;
@@ -151,23 +151,36 @@ export function TaskPanel({
               </div>
               <div className="slots">
                 {spec.slots.map((field) => {
-                  // Слот выбора тела — не набор точек, а один ответ на вопрос «что
-                  // сечём»: список, а не чертёж. Без значения он означает многогранник.
                   if (field.target) {
-                    const value = (state.slots[field.key] ?? [])[0] ?? FIGURE_TARGET;
+                    const value = (state.slots[field.key] ?? [])[0]
+                      ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
+                    const options = field.target === 'figure-or-body'
+                      ? [
+                          { value: FIGURE_TARGET, label: 'многогранник' },
+                          ...bodies.map((body) => ({ value: body.id, label: body.label })),
+                        ]
+                      : [
+                          { value: '', label: bodies.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' },
+                          ...bodies.map((body) => ({ value: body.id, label: body.label })),
+                        ];
                     return (
-                      <div className="slot is-full" key={field.key}>
+                      <div className={'slot' + (value ? ' is-full' : '')} key={field.key}>
                         <Field label={field.label}>
                           <Select
                             value={value}
                             onChange={(next) => dispatch({ type: 'set-slot-target', key: field.key, value: next })}
-                            options={[
-                              { value: FIGURE_TARGET, label: 'многогранник' },
-                              ...bodies.map((body) => ({ value: body.id, label: body.label })),
-                            ]}
+                            options={options}
                             ariaLabel={field.label}
                           />
                         </Field>
+                        <Button
+                          size="sm"
+                          active={state.activeSlot === field.key}
+                          disabled={bodies.length === 0}
+                          onClick={() => dispatch({ type: 'set-active-slot', key: state.activeSlot === field.key ? null : field.key })}
+                        >
+                          {state.activeSlot === field.key ? 'Остановить выбор' : 'Выбрать на чертеже'}
+                        </Button>
                       </div>
                     );
                   }

@@ -71,7 +71,8 @@ export function solidSection(body: BodyGeometry, plane: Plane): SolidSection {
     const distanceSq = radDiv(radMul(gap, gap), vLenSq(plane.normal));
     if (distanceSq === null) return { ok: false, reason: 'расстояние до плоскости не выражается точно' };
     const radiusSq = radSub(body.radiusSq, distanceSq);
-    if (radSign(radiusSq) <= 0) return { ok: false, reason: 'плоскость не пересекает шар' };
+    if (radSign(radiusSq) < 0) return { ok: false, reason: 'плоскость не пересекает шар' };
+    if (radIsZero(radiusSq)) return { ok: false, reason: 'плоскость касается шара в одной точке; невырожденного сечения нет' };
     const center = footOnPlane(body.center, plane);
     if (!center) return { ok: false, reason: 'центр сечения не выражается точно' };
     return {
@@ -123,6 +124,10 @@ function crossCut(
       section: { kind: 'circle', center, normal: plane.normal, radiusSq: body.radiusSq },
       note: 'Сечение цилиндра перпендикулярно оси равно его основанию.',
     };
+  }
+
+  if (radIsZero(radSub(t, ONE))) {
+    return { ok: false, reason: 'плоскость проходит через вершину конуса; сечение вырождается в точку' };
   }
 
   // У конуса радиус убывает вдоль оси линейно: r(t) = r·(1 − t), значит r² = r²·(1 − t)².
