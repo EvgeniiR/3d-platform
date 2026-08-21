@@ -3,14 +3,16 @@
  *
  * Развёртка отвечает на вопрос «что лежит на поверхности», а выносной чертёж —
  * на другой, тот самый, которым решают половину задач: «как фигура выглядит, если
- * посмотреть вдоль нужного направления». База выбирается двумя способами:
+ * посмотреть вдоль нужного направления». База выбирается тремя способами:
  *
  * - **грань** — взгляд перпендикулярно ей, снаружи. Грань видна в истинную величину,
  *   остальная фигура падает на её плоскость. Это «вид на грань», «спроецируем на
  *   плоскость основания»;
  * - **вершина** — взгляд из вершины в центр фигуры. У куба взгляд из A вдоль
  *   диагонали AC₁ даёт правильный шестиугольник, и шестиугольное сечение перестаёт
- *   быть загадкой.
+ *   быть загадкой;
+ * - **круглое тело** — ни грани, ни вершины у него нет, поэтому база своя: поперёк оси
+ *   (цилиндр встаёт прямоугольником, конус треугольником — так их и рисуют) и вдоль оси.
  *
  * Проекция — не движение: длины и углы она сохраняет только у того, что параллельно
  * плоскости чертежа. Поэтому модуль отвечает лишь за раскладку, а решает, что можно
@@ -25,8 +27,10 @@
  * Модуль намеренно не знает ни про three.js, ни про React — только числа.
  */
 
+import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
+import { occludedBySolid, solidCircles, solidSilhouette, solidSpan, type Solid } from './quadric';
 import { insideFlat } from './unfold';
-import { edgeKey, frontFaces, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
+import { edgeKey, frontFaces, occluded, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
 import {
   add,
   centroid,
@@ -37,15 +41,25 @@ import {
   scale,
   sub,
   unit,
+  type Eye,
   type Frame,
   type Pt2,
   type Vec,
 } from './vec';
 
-/** Относительно чего строится чертёж. */
+/**
+ * Относительно чего строится чертёж.
+ *
+ * У многогранника база — грань (взгляд перпендикулярно ей снаружи) или вершина (взгляд
+ * из неё в центр). У круглого тела нет ни того, ни другого, а два вида, которыми его
+ * чертят, — вдоль оси и поперёк неё: цилиндр поперёк даёт прямоугольник, вдоль — круг,
+ * конус поперёк — треугольник. У шара оба вида одинаковы, и предлагается один.
+ */
 export type ProjectionBase =
   | { kind: 'face'; ids: readonly string[] }
-  | { kind: 'vertex'; id: string };
+  | { kind: 'vertex'; id: string }
+  | { kind: 'body-axis'; id: string }
+  | { kind: 'body-side'; id: string };
 
 /** Фигура, как её видит чертёж. Совпадает по форме с `RenderFigure` — лишних сборок нет. */
 export interface ProjectionInput {
@@ -59,6 +73,14 @@ export interface ProjectionInput {
     b: Vec;
   }[];
   faces: readonly { ids: readonly string[]; corners: readonly Vec[] }[];
+  circles: readonly {
+    id: string;
+    faceIds: readonly string[];
+    center: Vec;
+    normal: Vec;
+    radius: number;
+  }[];
+  bodies: readonly { id: string; solid: Solid }[];
 }
 
 export interface ProjectedPoint {
@@ -102,6 +124,31 @@ export interface ProjectedFace {
   trueShape: boolean;
 }
 
+/**
+ * Окружность на чертеже — эллипс: параллельная проекция круга есть эллипс точно, а не
+ * приблизительно. Видимость достаётся ей от грани целиком, как и в 3D-сцене.
+ */
+export interface ProjectedCircle {
+  id: string;
+  ellipse: Ellipse;
+  hidden: boolean;
+}
+
+/**
+ * Круглое тело на чертеже: очерк, зависящий от взгляда, и куски окружностей оснований.
+ * Дальняя половина основания закрыта самим телом, поэтому окружность приходит кусками,
+ * а не целой фигурой.
+ */
+export interface ProjectedBody {
+  id: string;
+  /** Образующие силуэта — они и есть край тела, поэтому видимы всегда. */
+  segments: [Pt2, Pt2][];
+  /** Куски окружностей: оснований и, у шара, самого силуэта. */
+  arcs: { at: Pt2[]; hidden: boolean }[];
+  /** Semantic dimensions that survive this view as visible construction lines. */
+  measures: { kind: 'radius' | 'height'; a: Pt2; b: Pt2 }[];
+}
+
 export interface Projection {
   base: ProjectionBase;
   /** Внутренняя точка выпуклого тела, общая для нормалей и заслонения. */
@@ -113,6 +160,10 @@ export interface Projection {
   points: ProjectedPoint[];
   edges: ProjectedEdge[];
   faces: ProjectedFace[];
+  circles: ProjectedCircle[];
+  bodies: ProjectedBody[];
+  /** Тела как их видит правило видимости: их же спрашивают о заслонении. */
+  solids: Solid[];
   /** Номер базовой грани в `faces`, если чертёж строится относительно грани. */
   baseFace: number | null;
   bounds: { min: Pt2; max: Pt2 };
@@ -125,6 +176,11 @@ export interface Projection {
  * вертикали вырождается, и чертёж заваливался бы набок от крошечной погрешности.
  */
 const UPRIGHT_MIN = 1e-6;
+
+/** Вектор, заведомо не коллинеарный оси: с ним взгляд поперёк неё всегда определён. */
+function pickAside(axis: Vec): Vec {
+  return Math.abs(axis[2]) < 0.9 ? WORLD_Z : WORLD_X;
+}
 
 const WORLD_Z: Vec = [0, 0, 1];
 const WORLD_X: Vec = [1, 0, 0];
@@ -174,8 +230,32 @@ type Setup =
   | { ok: true; view: Vec; origin: Vec; hint: Vec | null; baseFace: number | null }
   | { ok: false; warning: string };
 
+/** Ось тела и её начало; у шара оси нет, и взгляд на него выбирается произвольно. */
+function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
+  if (solid.kind === 'sphere') return { origin: solid.center, direction: [0, 0, 1] };
+  const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+  const direction = unit(sub(far, solid.base));
+  return direction ? { origin: solid.base, direction } : null;
+}
+
 /** Направление взгляда и начало отсчёта по выбранной базе. */
 function setupOf(input: ProjectionInput, base: ProjectionBase, center: Vec): Setup {
+  if (base.kind === 'body-axis' || base.kind === 'body-side') {
+    const body = input.bodies.find((item) => item.id === base.id);
+    if (!body) return { ok: false, warning: 'Тело для чертежа не найдено' };
+    const axis = bodyAxisOf(body.solid);
+    if (!axis) return { ok: false, warning: 'У тела нет высоты — смотреть не на что' };
+    if (base.kind === 'body-axis') {
+      // Взгляд вдоль оси: тело видно основанием, как «вид сверху».
+      return { ok: true, view: scale(axis.direction, -1), origin: axis.origin, hint: null, baseFace: null };
+    }
+    // Поперёк оси: направление взгляда любое перпендикулярное ей, а вертикалью чертежа
+    // становится сама ось — так цилиндр встаёт прямоугольником, как в учебнике.
+    const across = unit(reject(pickAside(axis.direction), axis.direction));
+    if (!across) return { ok: false, warning: 'Направление взгляда на тело не определено' };
+    return { ok: true, view: across, origin: axis.origin, hint: null, baseFace: null };
+  }
+
   if (base.kind === 'vertex') {
     const vertex = input.points.find((point) => point.id === base.id);
     if (!vertex) return { ok: false, warning: 'Вершина для чертежа не найдена' };
@@ -219,11 +299,16 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     points: [],
     edges: [],
     faces: [],
+    circles: [],
+    bodies: [],
+    solids: [],
     baseFace: null,
     bounds: { min: [0, 0], max: [0, 0] },
     warning: null,
   };
-  if (input.faces.length === 0) {
+  // Граней может не быть вовсе: сцена с одним цилиндром — это не пустая фигура, и её
+  // чертёж строится по телу. Пустой она становится, когда нет и тел.
+  if (input.faces.length === 0 && input.bodies.length === 0) {
     return { ...blank, warning: 'Чертёж появится, когда у фигуры будут грани' };
   }
 
@@ -248,6 +333,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
 
   // Обращённость к зрителю считает общее правило: по нему же штрихуются рёбра
   // в 3D-сцене, и разойтись два чертежа не могут.
+  const solids = input.bodies.map((body) => body.solid);
   const front = frontFaces(input.faces, center, { kind: 'parallel', direction: view });
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
@@ -261,11 +347,16 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     };
   });
 
+  const bodies = projectBodies(input, center, view, solids, flat);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at)]) {
+  const bodyPoints = bodies.flatMap((body) => [
+    ...body.segments.flatMap((segment) => segment),
+    ...body.arcs.flatMap((arc) => arc.at),
+  ]);
+  for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at), ...bodyPoints]) {
     minX = Math.min(minX, at[0]);
     minY = Math.min(minY, at[1]);
     maxX = Math.max(maxX, at[0]);
@@ -279,13 +370,139 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     frame,
     view,
     points,
-    edges: projectEdges(input, faces, center, view, flat, span),
+    edges: projectEdges(input, faces, center, view, solids, flat, span),
     faces,
+    circles: projectCircles(input, faces, flat),
+    bodies,
+    solids,
     baseFace: setup.baseFace,
     bounds: { min: [minX, minY], max: [maxX, maxY] },
     warning: null,
   };
 }
+
+/** Frontmost point where a drawing-space ray meets a round solid. */
+export function bodyHitAt(projection: Projection, spot: Pt2): { id: string; at: Vec } | null {
+  const onPlane = add(
+    projection.frame.origin,
+    add(scale(projection.frame.ex, spot[0]), scale(projection.frame.ey, spot[1])),
+  );
+  let best: { id: string; at: Vec; depth: number } | null = null;
+  for (let index = 0; index < projection.bodies.length; index += 1) {
+    const span = solidSpan(projection.solids[index], onPlane, projection.view);
+    if (!span) continue;
+    const depth = span[0];
+    if (!best || depth < best.depth) {
+      best = {
+        id: projection.bodies[index].id,
+        at: add(onPlane, scale(projection.view, depth)),
+        depth,
+      };
+    }
+  }
+  return best ? { id: best.id, at: best.at } : null;
+}
+
+/**
+ * Окружности граней на чертеже. Грань, обращённая к зрителю, показывает свою окружность
+ * целиком: у выпуклого тела всё, что лежит в её плоскости, либо видно, либо закрыто.
+ */
+function projectCircles(
+  input: ProjectionInput,
+  faces: readonly ProjectedFace[],
+  flat: (at: Vec) => Pt2,
+): ProjectedCircle[] {
+  const key = (ids: readonly string[]) => [...ids].sort().join('|');
+  const front = new Map(faces.map((face) => [key(face.ids), face.front]));
+  const projected: ProjectedCircle[] = [];
+  for (const circle of input.circles) {
+    const ellipse = projectedCircle(circle.center, circle.normal, circle.radius, flat);
+    if (!ellipse) continue;
+    projected.push({ id: circle.id, ellipse, hidden: front.get(key(circle.faceIds)) === false });
+  }
+  return projected;
+}
+
+/**
+ * Круглые тела на чертеже.
+ *
+ * Очерк тела — это его край, поэтому образующие силуэта видны всегда. Окружности же
+ * закрыты наполовину самим телом: дальняя половина основания цилиндра уходит за него.
+ * Разделить их аналитически нечем — граница проходит там, где окружность касается
+ * силуэта, — поэтому окружность идёт ломаной, и каждый её кусок спрашивает у общего
+ * правила видимости, видно ли его. Это та же численная классификация, которой уже
+ * пользуется произвольный отрезок, и другого правила здесь не заводится.
+ */
+function projectBodies(
+  input: ProjectionInput,
+  centre: Vec,
+  view: Vec,
+  solids: readonly Solid[],
+  flat: (at: Vec) => Pt2,
+): ProjectedBody[] {
+  const eye: Eye = { kind: 'parallel', direction: view };
+  const others = (solid: Solid) => solids.filter((other) => other !== solid);
+
+  return input.bodies.map((body) => {
+    const outline = solidSilhouette(body.solid, eye);
+    const ownCircles = solidCircles(body.solid);
+    const arcs: { at: Pt2[]; hidden: boolean }[] = [];
+
+    for (const circle of [...ownCircles, ...outline.circles]) {
+      const path = circlePath(circle.center, circle.normal, circle.radius, CIRCLE_STEPS);
+      let piece: Vec[] = [];
+      let hidden: boolean | null = null;
+      for (let index = 0; index <= path.length; index += 1) {
+        const at = path[index % path.length];
+        const next = path[(index + 1) % path.length];
+        const middle = arcMidpoint(circle.center, circle.radius, at, next);
+        const covered = occludedBySolid(body.solid, eye, middle)
+          || others(body.solid).some((other) => occludedBySolid(other, eye, middle))
+          || occluded({ faces: input.faces, centre, solids: [] }, eye, middle);
+        if (hidden === null || covered === hidden) {
+          if (hidden === null) hidden = covered;
+          piece.push(at);
+          continue;
+        }
+        piece.push(at);
+        arcs.push({ at: piece.map(flat), hidden });
+        piece = [at];
+        hidden = covered;
+      }
+      if (hidden !== null && piece.length > 1) arcs.push({ at: piece.map(flat), hidden });
+    }
+
+    const measures: ProjectedBody['measures'] = [];
+    const radiusCircle = ownCircles[0] ?? outline.circles[0];
+    if (radiusCircle) {
+      const a = flat(radiusCircle.center);
+      const edge = circlePath(radiusCircle.center, radiusCircle.normal, radiusCircle.radius, 8)
+        .map((point) => ({ point, at: flat(point) }))
+        .sort((first, second) =>
+          Math.hypot(second.at[0] - a[0], second.at[1] - a[1])
+          - Math.hypot(first.at[0] - a[0], first.at[1] - a[1]))[0];
+      if (edge && Math.hypot(edge.at[0] - a[0], edge.at[1] - a[1]) > EPS) {
+        measures.push({ kind: 'radius', a, b: edge.at });
+      }
+    }
+    if (body.solid.kind !== 'sphere') {
+      const far = body.solid.kind === 'cylinder' ? body.solid.top : body.solid.apex;
+      const a = flat(body.solid.base);
+      const b = flat(far);
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) > EPS) measures.push({ kind: 'height', a, b });
+    }
+
+    return {
+      id: body.id,
+      segments: outline.segments.map(([from, to]) => [flat(from), flat(to)] as [Pt2, Pt2]),
+      arcs,
+      measures,
+    };
+  });
+}
+
+/** Звеньев в окружности тела: достаточно, чтобы граница видимости не была видна на глаз. */
+const CIRCLE_STEPS = 120;
 
 /** Спроецированный кусок произвольной пространственной линии. */
 export interface ProjectedVisibilitySpan {
@@ -305,8 +522,7 @@ export function projectVisibilitySpans(
   to: Vec,
 ): ProjectedVisibilitySpan[] {
   return splitByVisibility(
-    projection.faces,
-    projection.centre,
+    { faces: projection.faces, centre: projection.centre, solids: projection.solids },
     { kind: 'parallel', direction: projection.view },
     from,
     to,
@@ -329,6 +545,7 @@ function projectEdges(
   faces: readonly ProjectedFace[],
   centre: Vec,
   view: Vec,
+  solids: readonly Solid[],
   flat: (at: Vec) => Pt2,
   span: number,
 ): ProjectedEdge[] {
@@ -349,8 +566,7 @@ function projectEdges(
             hidden: !visible.has(edgeKey(segment.aId, segment.bId)),
           }]
         : splitByVisibility(
-            input.faces,
-            centre,
+            { faces: input.faces, centre, solids },
             { kind: 'parallel', direction: view },
             segment.a,
             segment.b,
@@ -456,7 +672,12 @@ export function hitAt(projection: Projection, at: Pt2): { ids: string[]; at: Vec
  * почти любой задачи, и она же чаще всего нужна в истинную величину.
  */
 export function defaultBase(input: ProjectionInput): ProjectionBase | null {
-  if (input.faces.length === 0) return null;
+  // Нет граней, но есть тело — чертим его, и вид поперёк оси: так цилиндр встаёт
+  // прямоугольником, а конус треугольником, то есть так, как их и рисуют.
+  if (input.faces.length === 0) {
+    const body = input.bodies[0];
+    return body ? { kind: 'body-side', id: body.id } : null;
+  }
 
   const centre = figureCenter(input);
   let best = 0;
@@ -475,6 +696,9 @@ export function defaultBase(input: ProjectionInput): ProjectionBase | null {
 /** Есть ли ещё в фигуре то, относительно чего построен чертёж. */
 export function baseExists(input: ProjectionInput, base: ProjectionBase): boolean {
   if (base.kind === 'vertex') return input.points.some((point) => point.id === base.id);
+  if (base.kind === 'body-axis' || base.kind === 'body-side') {
+    return input.bodies.some((body) => body.id === base.id);
+  }
   const wanted = [...base.ids].sort().join('|');
   return input.faces.some((face) => [...face.ids].sort().join('|') === wanted);
 }

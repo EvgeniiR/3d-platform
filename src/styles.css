@@ -1538,6 +1538,22 @@ kbd {
   box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 2px var(--text);
 }
 
+/*
+ * Оформление окружности стоит прямо в строке списка: свойств у неё два, и отдельный
+ * инспектор был бы лишним шагом ради них. Цвета при этом идут одной строкой — сетка
+ * `auto-fit` внутри флекса сжимается до одной колонки и растит строку в столбик.
+ */
+.circle-style {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.circle-style .segment-colors {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--target);
+}
+
 .segment-inspector__actions {
   display: grid;
   grid-template-columns: 1fr;

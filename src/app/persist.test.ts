@@ -60,6 +60,158 @@ describe('короткая запись документа', () => {
     expect(parsed.document.scene.segments[0].id).toBe('s:A|M');
   });
 
+  it('reads the circles of a face and refuses two of a kind', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        circles: [
+          { kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'], color: 'red' },
+          { kind: 'face-circumcircle', refs: ['A', 'B', 'C', 'D'] },
+        ],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.circles).toEqual([
+      { id: 'c:in:A|B|C|D', kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'], color: 'red' },
+      { id: 'c:out:A|B|C|D', kind: 'face-circumcircle', refs: ['A', 'B', 'C', 'D'] },
+    ]);
+
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        circles: [
+          { kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] },
+          { kind: 'face-incircle', refs: ['D', 'C', 'B', 'A'] },
+        ],
+      },
+    }))).toEqual(['scene.circles[1]']);
+  });
+
+  it('reads a round solid and names it by its whole definition', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [
+          { name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '0' } },
+          { name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '6' } },
+        ],
+        bodies: [
+          { kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] } },
+          { kind: 'cylinder', base: 'O', top: 'S', radius: { kind: 'expr', value: '2,5' } },
+        ],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.bodies.map((body) => body.id)).toEqual([
+      'b:cone:O|S:in(A|B|C|D)',
+      // Запятая приводится к общей записи на границе документа, как и всякое выражение.
+      'b:cylinder:O|S:expr(2.5)',
+    ]);
+  });
+
+  it('refuses a solid standing on a point that is not there', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [{ kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '2' } }],
+      },
+    }))).toEqual(['scene.bodies[0].center']);
+  });
+
+  it('reads a statement that names a round solid', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '2' } }],
+        bodies: [{ kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '2' } }],
+      },
+      statement: 'В куб {figure} вписан {body:b:sphere:O:expr(2)}. Найдите угол между {field:l1} и {field:l2}.',
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const nodes = parsed.document.statement.mode === 'scene' ? parsed.document.statement.nodes : [];
+    expect(nodes.filter((node) => node.kind === 'reference' && node.reference.kind === 'body')).toHaveLength(1);
+  });
+
+  it('validates a body target for a round-solid measurement task', () => {
+    const scene = {
+      template: { id: 'cube', params: { a: '4' } },
+      extraPoints: [{ name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '2' } }],
+      bodies: [{ kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '2' } }],
+    };
+    const bodyId = 'b:sphere:O:expr(2)';
+    const parsed = parseDocument(authored({
+      scene,
+      taskKind: 'solid-volume',
+      slots: { body: [bodyId] },
+      statement: 'Найдите объём {field:body}.',
+    }));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.slots.body).toEqual([bodyId]);
+
+    expect(errorPaths(authored({
+      scene,
+      taskKind: 'solid-volume',
+      slots: { body: ['figure'] },
+    }))).toEqual(['slots.body']);
+  });
+
+  it('requires the complete chart coordinates of a curved body surface', () => {
+    const scene = {
+      template: { id: 'cube', params: { a: '4' } },
+      extraPoints: [
+        { name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '0' } },
+        { name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '6' } },
+        { name: 'M', def: { kind: 'on-body', bodyId: 'body-x', surface: 'side', u: '0', v: '0' } },
+      ],
+      bodies: [{ id: 'body-x', kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'expr', value: '2' } }],
+    };
+    expect(errorPaths(authored({ scene }))).toEqual([
+      'scene.extraPoints[2].def.chart',
+    ]);
+  });
+
+  it('keeps a statement whose solid is gone, as a remark', () => {
+    const parsed = parseDocument(authored({
+      statement: {
+        mode: 'scene',
+        nodes: [{ kind: 'reference', reference: { kind: 'body', bodyId: 'b:sphere:O:expr(2)' } }],
+      },
+    }));
+    // Исчезнувшее тело — состояние, которое площадка создаёт сама: документ обязан
+    // открыться, а ссылка остаётся видимой ошибкой в редакторе (D-012).
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.warnings.some((issue) => issue.message.includes('которого нет в сцене'))).toBe(true);
+  });
+
+  it('reads the two circle centres of a face', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [
+          { name: 'O', def: { kind: 'face-incenter', refs: ['A', 'B', 'C', 'D'] } },
+          { name: 'P', def: { kind: 'face-circumcenter', refs: ['A', 'B', 'C', 'D'] } },
+        ],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.points.at(-2)?.def).toEqual({ kind: 'face-incenter', refs: ['A', 'B', 'C', 'D'] });
+    expect(parsed.document.scene.points.at(-1)?.def).toEqual({ kind: 'face-circumcenter', refs: ['A', 'B', 'C', 'D'] });
+  });
+
+  it('still needs a whole face for a circle centre', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'O', def: { kind: 'face-incenter', refs: ['A', 'B'] } }],
+      },
+    }))).toEqual(['scene.extraPoints[0].def.refs']);
+  });
+
   it('не даёт задать точки дважды', () => {
     expect(errorPaths(authored({
       scene: { template: { id: 'cube', params: { a: '4' } }, points: [], extraPoints: [] },
@@ -145,6 +297,17 @@ describe('строгая проверка задачи', () => {
 
   it('отвергает документ другой версии целиком', () => {
     expect(validateDocumentState({ ...base(), version: 4 })).toBeNull();
+  });
+
+  it('opens a version 6 document by migrating it, circles and all', () => {
+    // v6 знал сцену без окружностей. Такой документ сохранён у живого пользователя,
+    // и «формат вырос» — не причина перестать его открывать.
+    const older = { ...base(), version: 6, scene: { ...base().scene, circles: undefined } };
+    const parsed = parseDocument(older);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
+    expect(parsed.document.scene.circles).toEqual([]);
   });
 });
 

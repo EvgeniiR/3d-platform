@@ -18,7 +18,7 @@ import {
   type StatementReference,
 } from './document';
 
-const PLACEHOLDER = /\{(figure|field|param|point|line|face)(?::([^}]+))?\}/g;
+const PLACEHOLDER = /\{(figure|body|field|param|point|line|face)(?::([^}]+))?\}/g;
 
 export type CompileOutcome =
   | { ok: true; nodes: StatementNode[] }
@@ -42,6 +42,7 @@ export function compileStatementTemplate(
     let reference: StatementReference | null = null;
 
     if (kind === 'figure') reference = { kind: 'figure' };
+    if (kind === 'body' && value) reference = { kind: 'body', bodyId: value };
     if (kind === 'field' && value) reference = { kind: 'taskField', key: value };
     if (kind === 'param' && value) reference = { kind: 'parameter', key: value };
     if (kind === 'point') {

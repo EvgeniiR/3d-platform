@@ -7,12 +7,13 @@
  */
 
 import { type ReactNode, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
-import { surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
+import { surfaceCircles, surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
   type DragAxis,
   type DragFreezeReason,
+  type BodyPickHit,
   type FacePickHit,
   type FacePreview,
   type PickKind,
@@ -60,6 +61,8 @@ export interface ScenePanelProps {
   mode: InteractionMode;
   /** Временный выбор ссылки для условия не меняет основной режим построения. */
   referencePickActive?: boolean;
+  /** A task target is waiting for a round solid from the drawing. */
+  bodyPickActive?: boolean;
   /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
   draggable: ReadonlyMap<string, DragConstraint>;
   /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
@@ -77,6 +80,7 @@ export interface ScenePanelProps {
   onHoverPoint: (id: string | null) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number]) => void;
   onPickFace: (ids: string[], hit: FacePickHit) => void;
+  onPickBody: (id: string, hit: BodyPickHit) => void;
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
@@ -104,10 +108,11 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   // Щелчок по вершине здесь и так разбирается привязкой грани — «уже есть точка A».
   // Отрезок идёт раньше грани: диагональ, лежащая на грани, важнее самой грани,
   // а отрезок внутри фигуры иначе не поймать вовсе.
-  points: ['segment', 'face'],
-  draw: ['point', 'segment', 'face'],
+  points: ['segment', 'face', 'body'],
+  draw: ['point', 'segment', 'face', 'body'],
   move: ['point'],
 };
+const REFERENCE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'body', 'face'];
 
 export function ScenePanel(props: ScenePanelProps): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -128,6 +133,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickPoint: (id) => latest.current.onPickPoint(id),
       onPickSegment: (ids, at) => latest.current.onPickSegment(ids, at),
       onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
+      onPickBody: (id, hit) => latest.current.onPickBody(id, hit),
       onHoverPoint: (id) => {
         setFocused(id);
         latest.current.onHoverPoint(id);
@@ -172,10 +178,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   }, [props.flags]);
 
   useEffect(() => {
-    viewportRef.current?.setPickOrder(props.referencePickActive ? PICK_ORDER.select : PICK_ORDER[props.mode]);
-    viewportRef.current?.setDragEnabled(!props.referencePickActive && props.mode === 'move');
-    viewportRef.current?.setPreviewEnabled(!props.referencePickActive && (props.mode === 'points' || props.mode === 'draw'));
-  }, [props.mode, props.referencePickActive]);
+    const transientPick = props.referencePickActive || props.bodyPickActive;
+    viewportRef.current?.setPickOrder(props.bodyPickActive ? ['body'] : props.referencePickActive ? REFERENCE_PICK_ORDER : PICK_ORDER[props.mode]);
+    viewportRef.current?.setDragEnabled(!transientPick && props.mode === 'move');
+    viewportRef.current?.setPreviewEnabled(!transientPick && (props.mode === 'points' || props.mode === 'draw'));
+  }, [props.bodyPickActive, props.mode, props.referencePickActive]);
 
   useEffect(() => {
     viewportRef.current?.setPreviewAnchor(props.segmentStart);
@@ -219,6 +226,15 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         props.figure.segments
           .filter((segment) => segment.kind === 'drawn')
           .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec })),
+      ),
+      circles: surfaceCircles(
+        props.unfolding,
+        props.figure.circles.map((circle) => ({
+          id: circle.id,
+          faceIds: circle.faceIds,
+          center: circle.center as Vec,
+          radius: circle.radius,
+        })),
       ),
     }),
     [props.unfolding, props.figure],

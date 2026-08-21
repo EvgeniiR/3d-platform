@@ -3,6 +3,8 @@
 import type { ProjectionBase } from '../geometry/project';
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
+import { bodyTargetToPointDef } from '../model/bodySurface';
+import { bodyRefs, resolveBodies } from '../model/bodies';
 import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
@@ -18,14 +20,20 @@ import {
   sceneFromTemplate,
   suggestAuxName,
   suggestVertexName,
+  updateBody,
+  updateCircle,
   updatePoint,
+  withBody,
+  withCircle,
   withSegment,
+  withoutBody,
+  withoutCircle,
   withoutPoint,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { PointDef, Scene, Segment } from '../model/types';
+import type { NewBody, PointDef, Scene, SceneCircle, Segment } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
-import { getTaskSpec, type TaskKind } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, type TaskKind } from '../solve/types';
 import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import {
@@ -148,6 +156,14 @@ export type Action =
   | { type: 'add-vertex' }
   | { type: 'remove-point'; id: string }
   | { type: 'add-derived-point'; def: PointDef; name?: string }
+  | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
+  | { type: 'remove-circle'; id: string }
+  | { type: 'add-body'; body: NewBody }
+  | { type: 'remove-body'; id: string }
+  | { type: 'set-body-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-body-bold'; id: string }
+  | { type: 'set-circle-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-circle-bold'; id: string }
   | { type: 'set-point-param'; id: string; key: 'u' | 'v' | 'm' | 'n' | 't'; value: string }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
@@ -155,6 +171,7 @@ export type Action =
   | { type: 'pick-point'; id: string }
   | { type: 'pick-segment'; ids: [string, string]; at?: [number, number, number]; crossings?: readonly SegmentCrossing[] }
   | { type: 'pick-face'; ids: string[]; hit: FacePickHit }
+  | { type: 'pick-body-surface'; def: Extract<PointDef, { kind: 'on-body' }> }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'cancel-segment' }
   | { type: 'add-segment'; a: string; b: string }
@@ -171,6 +188,7 @@ export type Action =
   | { type: 'slot-add-point'; key: string; id: string }
   | { type: 'slot-remove-point'; key: string; index: number }
   | { type: 'restart-slot'; key: string }
+  | { type: 'set-slot-target'; key: string; value: string }
   | { type: 'clear-slots' }
   | { type: 'solve' }
   | { type: 'reveal-next'; stepIds: readonly string[] }
@@ -232,12 +250,14 @@ function emptySlots(kind: TaskKind): Record<string, string[]> {
   return slots;
 }
 
-function firstSlotKey(kind: TaskKind): string {
-  return getTaskSpec(kind).slots[0]?.key ?? '';
+function firstSlotKey(kind: TaskKind): string | null {
+  return getTaskSpec(kind).slots.find((slot) => !slot.target)?.key ?? null;
 }
 
 function firstIncompleteSlot(kind: TaskKind, slots: Record<string, string[]>): string | null {
-  return getTaskSpec(kind).slots.find((slot) => (slots[slot.key]?.length ?? 0) < slot.count)?.key ?? null;
+  return getTaskSpec(kind).slots.find(
+    (slot) => !slot.target && (slots[slot.key]?.length ?? 0) < slot.count,
+  )?.key ?? null;
 }
 
 export function createInitialState(): AppState {
@@ -399,9 +419,17 @@ function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
 }
 
 function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, string[]> {
-  const existing = new Set(scene.points.map((p) => p.id));
+  const points = new Set(scene.points.map((point) => point.id));
+  const bodies = new Set(scene.bodies.map((body) => body.id));
   const slots: Record<string, string[]> = {};
-  for (const [key, ids] of Object.entries(state.slots)) slots[key] = ids.filter((id) => existing.has(id));
+  for (const spec of getTaskSpec(state.taskKind).slots) {
+    const values = state.slots[spec.key] ?? [];
+    slots[spec.key] = spec.target
+      ? values.filter((value) => value === FIGURE_TARGET
+        ? spec.target === 'figure-or-body'
+        : bodies.has(value))
+      : values.filter((id) => points.has(id));
+  }
   return slots;
 }
 
@@ -429,6 +457,8 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
       for (const ref of definitionRefs(point.def)) used.add(ref);
     }
   }
+  for (const circle of state.scene.circles) for (const ref of circle.refs) used.add(ref);
+  for (const body of state.scene.bodies) for (const ref of bodyRefs(body)) used.add(ref);
   for (const slot of Object.values(state.slots)) for (const id of slot) used.add(id);
   for (const reference of statementReferences(state.statement)) {
       if (reference.kind === 'point') used.add(reference.pointId);
@@ -527,9 +557,11 @@ export function rebuildLoss(
 ): RebuildLoss | null {
   const built = rebuildFromTemplate(state.scene, templateId, params, { keepWork: true });
   if (!built.ok) return null;
-  const kept = new Set(built.rebuilt.scene.points.map((p) => p.id));
+  const keptSlots = dropMissingFromSlots(state, built.rebuilt.scene);
   let slots = 0;
-  for (const ids of Object.values(state.slots)) slots += ids.filter((id) => !kept.has(id)).length;
+  for (const [key, ids] of Object.entries(state.slots)) {
+    slots += Math.max(0, ids.length - (keptSlots[key]?.length ?? 0));
+  }
   return { ...built.rebuilt.dropped, slots };
 }
 
@@ -642,6 +674,74 @@ function baseReducer(state: AppState, action: Action): AppState {
       const name = action.name ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
       return { ...state, scene: added.scene, message: null };
+    }
+
+    case 'add-face-circle': {
+      // Окружность и её центр появляются вместе одним шагом: учителю нужны обе вещи —
+      // точка как основание высоты и окружность как то, что видно на чертеже, — а
+      // удаляются они по отдельности.
+      const withDrawn = withCircle(state.scene, action.kind, action.refs);
+      if (withDrawn === state.scene) return { ...state, message: 'Эта окружность уже построена' };
+      const def: PointDef = {
+        kind: action.kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter',
+        refs: [...action.refs],
+      };
+      const twin = findPointAt(withDrawn, def);
+      const scene = twin
+        ? withDrawn
+        : addPoint(withDrawn, { name: suggestAuxName(withDrawn), role: 'aux', def }).scene;
+      return { ...state, scene, message: null };
+    }
+
+    case 'remove-circle':
+      return { ...state, scene: withoutCircle(state.scene, action.id), message: null };
+
+    case 'add-body': {
+      const scene = withBody(state.scene, action.body);
+      if (scene === state.scene) return { ...state, message: 'Такое тело уже построено' };
+      return { ...state, scene, message: null };
+    }
+
+    case 'remove-body': {
+      let scene = withoutBody(state.scene, action.id);
+      const surfacePoints = state.scene.points.filter(
+        (point) => point.def.kind === 'on-body' && point.def.bodyId === action.id,
+      );
+      for (const point of surfacePoints) scene = withoutPoint(scene, point.id);
+      const slots = dropMissingFromSlots(state, scene);
+      const changedTask = Object.entries(state.slots).some(([key, values]) => {
+        const next = slots[key] ?? [];
+        return values.length !== next.length || values.some((value, at) => value !== next[at]);
+      });
+      return {
+        ...state,
+        scene,
+        slots,
+        solved: changedTask ? false : state.solved,
+        revealed: changedTask ? 0 : state.revealed,
+        activeStepId: changedTask ? null : state.activeStepId,
+        message: surfacePoints.length === 0
+          ? null
+          : `Вместе с телом удалены ${surfacePoints.length} ${plural(surfacePoints.length, 'точка', 'точки', 'точек')} на его поверхности`,
+      };
+    }
+
+    case 'set-body-color':
+      return { ...state, scene: updateBody(state.scene, action.id, { color: action.color }) };
+
+    case 'toggle-body-bold': {
+      const body = state.scene.bodies.find((item) => item.id === action.id);
+      if (!body) return state;
+      return { ...state, scene: updateBody(state.scene, action.id, { bold: !body.bold }) };
+    }
+
+    case 'set-circle-color':
+      return { ...state, scene: updateCircle(state.scene, action.id, { color: action.color }) };
+
+    case 'toggle-circle-bold': {
+      const circle = state.scene.circles.find((item) => item.id === action.id);
+      if (!circle) return state;
+      return { ...state, scene: updateCircle(state.scene, action.id, { bold: !circle.bold }) };
     }
 
     case 'set-point-param': {
@@ -758,6 +858,29 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case 'pick-body-surface': {
+      if (state.mode !== 'points' && state.mode !== 'draw') return state;
+      const existing = findPointAt(state.scene, action.def);
+      const placed = existing
+        ? { scene: state.scene, id: existing.id, created: false }
+        : {
+            ...addPoint(state.scene, {
+              name: suggestAuxName(state.scene),
+              role: 'aux',
+              def: action.def,
+              origin: state.mode === 'draw' ? 'segment' : undefined,
+            }),
+            created: true,
+          };
+      if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
+      const name = placed.scene.points.find((point) => point.id === placed.id)?.name ?? '';
+      return {
+        ...state,
+        scene: placed.scene,
+        message: placed.created ? null : `Здесь уже есть точка ${name}`,
+      };
+    }
+
     case 'finish-segment-at': {
       if (state.pendingSegmentStart === null) return state;
       const def: PointDef = { kind: 'coords', x: action.x, y: action.y, z: action.z };
@@ -865,6 +988,20 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         slots: { ...state.slots, [action.key]: ids },
         activeSlot: action.key,
+        solved: false,
+        revealed: 0,
+        activeStepId: null,
+      };
+    }
+
+    case 'set-slot-target': {
+      const spec = getTaskSpec(state.taskKind).slots.find((slot) => slot.key === action.key);
+      if (!spec?.target) return state;
+      const slots = { ...state.slots, [action.key]: action.value ? [action.value] : [] };
+      return {
+        ...state,
+        slots,
+        activeSlot: firstIncompleteSlot(state.taskKind, slots),
         solved: false,
         revealed: 0,
         activeStepId: null,
@@ -1098,7 +1235,14 @@ function baseReducer(state: AppState, action: Action): AppState {
         if (!position) return state;
         refs.push(vApprox(position));
       }
-      const def = dragToDef(point.def, action.at, { refs, snap: state.faceSnap });
+      let def: PointDef | null;
+      if (point.def.kind === 'on-body') {
+        const surfaceDef = point.def;
+        const body = resolveBodies(state.scene, resolved).find((item) => item.id === surfaceDef.bodyId);
+        def = body?.geometry ? bodyTargetToPointDef(surfaceDef, body.geometry, action.at) : null;
+      } else {
+        def = dragToDef(point.def, action.at, { refs, snap: state.faceSnap });
+      }
       // Привязка делает большинство кадров пустыми — тогда состояние не трогаем вовсе,
       // и React не перерисовывает сцену зря.
       if (!def || sameDefinition(def, point.def)) return state;

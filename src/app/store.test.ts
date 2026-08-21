@@ -707,6 +707,180 @@ describe('точки не двоятся в одном месте', () => {
   });
 });
 
+describe('circles of a face', () => {
+  function withCircle(): AppState {
+    const start = createInitialState();
+    return reducer(start, { type: 'add-face-circle', kind: 'face-incircle', refs: faceIdsOf(start)[0] });
+  }
+
+  it('builds the circle and its centre in one step of history', () => {
+    const state = withCircle();
+    expect(state.scene.circles).toHaveLength(1);
+    expect(state.scene.points.filter((point) => point.def.kind === 'face-incenter')).toHaveLength(1);
+
+    // Один шаг: отмена убирает обе вещи разом.
+    const undone = reducer(state, { type: 'undo' });
+    expect(undone.scene.circles).toHaveLength(0);
+    expect(undone.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
+  });
+
+  it('does not build the same circle twice', () => {
+    const state = withCircle();
+    const again = reducer(state, {
+      type: 'add-face-circle',
+      kind: 'face-incircle',
+      // Тот же круг по той же грани, только вершины перечислены с другого угла.
+      refs: [...faceIdsOf(state)[0]].reverse(),
+    });
+    expect(again.scene.circles).toHaveLength(1);
+    expect(again.message).toContain('уже построена');
+  });
+
+  it('lets the centre outlive the circle it came from', () => {
+    const state = withCircle();
+    const removed = reducer(state, { type: 'remove-circle', id: state.scene.circles[0].id });
+    expect(removed.scene.circles).toHaveLength(0);
+    expect(removed.scene.points.filter((point) => point.def.kind === 'face-incenter')).toHaveLength(1);
+  });
+
+  it('drops a circle whose face lost a vertex', () => {
+    const state = withCircle();
+    const face = state.scene.circles[0].refs;
+    const cut = reducer(state, { type: 'remove-point', id: face[0] });
+    expect(cut.scene.circles).toHaveLength(0);
+  });
+
+  it('carries circles and their style through the document', () => {
+    const state = reducer(withCircle(), {
+      type: 'set-circle-color',
+      id: 'c:in:A|B|C|D',
+      color: 'red',
+    });
+    const document = toDocumentState(state);
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(document)));
+    expect(parsed?.scene.circles).toEqual(state.scene.circles);
+  });
+});
+
+describe('round solids', () => {
+  /** Ось будущего тела: две точки над центром нижней грани куба. */
+  function withAxis(): { state: AppState; base: string; top: string } {
+    const first = reducer(createInitialState(), {
+      type: 'add-derived-point',
+      name: 'O',
+      def: { kind: 'coords', x: '2', y: '2', z: '0' },
+    });
+    const second = reducer(first, {
+      type: 'add-derived-point',
+      name: 'S',
+      def: { kind: 'coords', x: '2', y: '2', z: '6' },
+    });
+    return { state: second, base: 'O', top: 'S' };
+  }
+
+  it('adds a solid and refuses the very same one twice', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '2' } },
+    });
+    expect(added.scene.bodies).toHaveLength(1);
+
+    const again = reducer(added, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '2' } },
+    });
+    expect(again.scene.bodies).toHaveLength(1);
+    expect(again.message).toContain('уже построено');
+
+    // Другой радиус на той же оси — другое тело, а не то же самое.
+    const wider = reducer(added, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '3' } },
+    });
+    expect(wider.scene.bodies).toHaveLength(2);
+  });
+
+  it('drops a solid when the point its axis stands on is removed', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cylinder', base, top, radius: { kind: 'expr', value: '2' } },
+    });
+    const cut = reducer(added, { type: 'remove-point', id: base });
+    expect(cut.scene.bodies).toHaveLength(0);
+  });
+
+  it('carries solids through the document', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'sphere', center: base, radius: { kind: 'to-point', from: base, to: top } },
+    });
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(added))));
+    expect(parsed?.scene.bodies).toEqual(added.scene.bodies);
+  });
+
+  it('keeps a surface point and body identity when a template is resized', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const placing = reducer(cylinder, { type: 'set-mode', mode: 'points' });
+    const placed = reducer(placing, {
+      type: 'pick-body-surface',
+      def: { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' },
+    });
+    const point = placed.scene.points.find((item) => item.def.kind === 'on-body');
+    expect(point).toBeDefined();
+
+    const resized = reducer(placed, { type: 'set-template-param', key: 'r', value: '3' });
+    expect(resized.scene.bodies[0].id).toBe(bodyId);
+    expect(resized.scene.points.some((item) => item.id === point?.id)).toBe(true);
+    const at = point ? resolveScene(resized.scene).byId.get(point.id)?.position : null;
+    expect(at ? vApprox(at) : null).toEqual([0, 3, 2.5]);
+  });
+
+  it('removes surface points and task targets with their body', () => {
+    const { state, base, top } = withAxis();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cylinder', base, top, radius: { kind: 'expr', value: '2' } },
+    });
+    const bodyId = added.scene.bodies[0].id;
+    const withPoint = reducer(reducer(added, { type: 'set-mode', mode: 'points' }), {
+      type: 'pick-body-surface',
+      def: { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' },
+    });
+    const tasked = reducer(reducer(withPoint, { type: 'set-task-kind', kind: 'solid-volume' }), {
+      type: 'set-slot-target', key: 'body', value: bodyId,
+    });
+    const removed = reducer(tasked, { type: 'remove-body', id: bodyId });
+    expect(removed.scene.points.some((item) => item.def.kind === 'on-body')).toBe(false);
+    expect(removed.slots.body).toEqual([]);
+  });
+
+  it('keeps a segment-owned point while a round solid depends on it', () => {
+    const { state, base, top } = withAxis();
+    const endpoint = state.scene.points.find((point) => point.id === base);
+    if (!endpoint) throw new Error('missing body anchor');
+    const segmentId = 'owned-anchor-segment';
+    const prepared: AppState = {
+      ...state,
+      scene: {
+        ...state.scene,
+        points: state.scene.points.map((point) => point.id === base ? { ...point, origin: 'segment' } : point),
+        segments: [...state.scene.segments, { id: segmentId, a: base, b: top, kind: 'drawn' }],
+      },
+    };
+    const withBody = reducer(prepared, {
+      type: 'add-body',
+      body: { kind: 'sphere', center: base, radius: { kind: 'expr', value: '2' } },
+    });
+    const removed = reducer(withBody, { type: 'remove-segment', id: segmentId });
+    expect(removed.scene.points.some((point) => point.id === base)).toBe(true);
+    expect(removed.scene.bodies).toHaveLength(1);
+  });
+});
+
 describe('щелчок по грани в условии задачи', () => {
   it('заполняет слот плоскости', () => {
     const start = run(createInitialState(), { type: 'set-task-kind', kind: 'angle-planes' });

@@ -34,16 +34,25 @@ export function screenSegmentDistance(point: Pt2, from: Pt2, to: Pt2): number {
   return Math.hypot(point[0] - (from[0] + dx * t), point[1] - (from[1] + dy * t));
 }
 
-/** Оформление по отрезкам фигуры. Ключ — идентификатор отрезка в модели. */
+/**
+ * Оформление построений фигуры. Ключ — идентификатор объекта в модели, и окружности
+ * стоят в том же справочнике, что отрезки: оба чертежа спрашивают об оформлении
+ * одинаково, а красная жирная линия остаётся красной жирной везде.
+ */
 export function flatStyles(
   segments: readonly { id: string; color: number; bold?: boolean; arrow?: boolean }[],
+  circles: readonly { id: string; color: number; bold?: boolean }[] = [],
 ): Map<string, FlatStyle> {
-  return new Map(
-    segments.map((segment) => [
+  return new Map([
+    ...segments.map((segment): [string, FlatStyle] => [
       segment.id,
       { color: cssColor(segment.color), bold: segment.bold, arrow: segment.arrow },
     ]),
-  );
+    ...circles.map((circle): [string, FlatStyle] => [
+      circle.id,
+      { color: cssColor(circle.color), bold: circle.bold },
+    ]),
+  ]);
 }
 
 /**

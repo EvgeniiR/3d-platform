@@ -147,6 +147,33 @@ test('центр выбирается только по настоящей ва�
   expect(labels.some((label) => label.includes('пересечение диагоналей'))).toBe(true);
 });
 
+test('the incentre of a face is offered with its radius and named as itself', async ({ page }) => {
+  await page.getByLabel('Способ задания точки').selectOption('face-incenter');
+  const faces = page.getByLabel('Грань для центра');
+  // Cube of edge 4: every face is a square, and its inscribed circle has radius 2.
+  const labels = await faces.locator('option').allTextContents();
+  expect(labels.some((label) => label.includes('r = 2'))).toBe(true);
+
+  await faces.selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Добавить точку' }).click();
+
+  await expect(pointDefs(page).first()).toHaveText(/^центр вписанной окружности грани [A-Z0-9]+$/);
+  await expect(page.locator('.coords__error')).toHaveCount(0);
+});
+
+test('a face with no inscribed circle says so instead of offering one', async ({ page }) => {
+  // Ребро 4×3×5: каждая грань — прямоугольник, в который окружность не вписывается,
+  // а описанная около него есть.
+  await page.getByLabel('Шаблон многогранника').selectOption('box');
+  await page.getByLabel('Способ задания точки').selectOption('face-incenter');
+
+  await expect(page.getByLabel('Грань для центра').locator('option')).toHaveCount(1);
+  await expect(page.locator('.derived-form .hint').first()).toContainText('вписать окружность');
+
+  await page.getByLabel('Способ задания точки').selectOption('face-circumcenter');
+  await expect(page.getByLabel('Грань для центра').locator('option')).not.toHaveCount(1);
+});
+
 test('отрезок от точки на грани до точки, заданной координатами', async ({ page }) => {
   await page.getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.rightFace);

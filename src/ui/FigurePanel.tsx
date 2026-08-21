@@ -1,16 +1,20 @@
 /** Левая колонка: шаблон многогранника, таблица координат, отрезки, дополнительные точки. */
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { radToNumber } from '../math/rad';
+import { type Rad, radSign, radToNumber } from '../math/rad';
+import { formatNumber, radToPlain, rootValue } from '../math/format';
 import { tryParseExact } from '../math/parse';
 import { ratSign } from '../math/rational';
-import { vApprox } from '../math/vec3';
+import { vApprox, type V3 } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
-import { describeDefinition, edgeName, faceEdges, parseRatioPart, pointName } from '../model/scene';
+import type { ResolvedBody } from '../model/bodies';
+import type { ResolvedCircle } from '../model/circles';
+import { bodyWord, describeBody, describeCircle, describeDefinition, edgeName, faceEdges, parseRatioPart, pointName } from '../model/scene';
 import type { FigureAnalysis, FigureFace } from '../model/figure';
 import { recognizeFaceCenter } from '../model/faceCenter';
+import { faceCircumcircle, faceIncircle } from '../model/faceCircles';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { PointDef, ResolvedScene, Scene, ScenePoint, Segment } from '../model/types';
+import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
 import { measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, unitLabel, type LengthUnit } from '../i18n/locale';
@@ -18,7 +22,39 @@ import { cssColor, PALETTE, SEGMENT_COLORS, segmentColor } from '../scene/palett
 import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 
-type DerivedKind = 'coords' | 'midpoint' | 'ratio' | 'face-center';
+type DerivedKind = 'coords' | 'midpoint' | 'ratio' | FaceKind;
+
+/**
+ * Three points a face can give, and they are three different points: the centre of
+ * D-013 coincides with the other two only on a regular face. Each answers for itself
+ * whether the face it is asked about has it.
+ */
+type FaceKind = 'face-center' | 'face-incenter' | 'face-circumcenter';
+
+const FACE_KINDS: readonly FaceKind[] = ['face-center', 'face-incenter', 'face-circumcenter'];
+
+function isFaceKind(kind: DerivedKind): kind is FaceKind {
+  return (FACE_KINDS as readonly string[]).includes(kind);
+}
+
+type FaceSupport = { supported: true; label: string } | { supported: false; reason: string };
+
+/** Радиус обычным текстом: точный, когда корень извлекается, иначе «≈». */
+function radiusText(radiusSq: Rad): string {
+  const value = rootValue(radiusSq);
+  return value.exact ? radToPlain(value.exact) : `≈ ${formatNumber(value.approx)}`;
+}
+
+function faceSupport(kind: FaceKind, positions: readonly V3[]): FaceSupport {
+  if (kind === 'face-center') {
+    const support = recognizeFaceCenter(positions);
+    return support.supported ? { supported: true, label: support.label } : { supported: false, reason: support.reason };
+  }
+  const outcome = kind === 'face-incenter' ? faceIncircle(positions) : faceCircumcircle(positions);
+  if (!outcome.ok) return { supported: false, reason: outcome.reason };
+  const letter = kind === 'face-incenter' ? 'r' : 'R';
+  return { supported: true, label: `${letter} = ${radiusText(outcome.circle.radiusSq)}` };
+}
 
 /**
  * Выбор величины одним списком. Прежде это был переключатель «Единица длины a»: он
@@ -44,6 +80,10 @@ function scaleFromOption(value: string): MeasureScale {
 export interface FigurePanelProps {
   state: AppState;
   resolved: ResolvedScene;
+  /** Разрешённые окружности сцены: считает их App, панель их только показывает. */
+  circles: readonly ResolvedCircle[];
+  /** То же для круглых тел. */
+  bodies: readonly ResolvedBody[];
   figureAnalysis: FigureAnalysis;
   faces: readonly FigureFace[];
   /** Рёбра многогранника: по ним подписи отличают ребро от проведённого отрезка. */
@@ -51,7 +91,7 @@ export interface FigurePanelProps {
   dispatch: (action: Action) => void;
 }
 
-export function FigurePanel({ state, resolved, figureAnalysis, faces, edges, dispatch }: FigurePanelProps): ReactNode {
+export function FigurePanel({ state, resolved, circles, bodies, figureAnalysis, faces, edges, dispatch }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
@@ -279,6 +319,24 @@ export function FigurePanel({ state, resolved, figureAnalysis, faces, edges, dis
         }
       >
         <SegmentList state={state} dispatch={dispatch} />
+      </Section>
+
+      <Section
+        title="Окружности"
+        collapsible
+        defaultOpen={scene.circles.length > 0}
+        hint="Вписанная и описанная окружности грани. Строятся точно: грань, у которой такой окружности нет, об этом говорит."
+      >
+        <CircleList scene={scene} faces={faces} circles={circles} dispatch={dispatch} />
+      </Section>
+
+      <Section
+        title="Круглые тела"
+        collapsible
+        defaultOpen={scene.bodies.length > 0}
+        hint="Цилиндр, конус и шар стоят рядом с многогранником. Ось и центр задаются точками сцены, поэтому вписанное тело остаётся вписанным при изменении размеров."
+      >
+        <BodyList scene={scene} faces={faces} bodies={bodies} dispatch={dispatch} />
       </Section>
 
       <Section
@@ -695,6 +753,366 @@ function SegmentInspector({
   );
 }
 
+/**
+ * Окружности грани: список построенных и форма для новой.
+ *
+ * Построение создаёт окружность и её центр одним шагом истории — учителю нужны обе
+ * вещи, — а удаляются они порознь: центр остаётся точкой среди точек.
+ */
+function CircleList({
+  scene,
+  faces,
+  circles,
+  dispatch,
+}: {
+  scene: Scene;
+  faces: readonly FigureFace[];
+  circles: readonly ResolvedCircle[];
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const [kind, setKind] = useState<SceneCircle['kind']>('face-incircle');
+  const [faceKey, setFaceKey] = useState('');
+
+  const choices = useMemo(
+    () => faces.map((face) => ({ face, support: faceSupport(centreKindOf(kind), face.positions) })),
+    [faces, kind],
+  );
+  const supported = choices.filter((choice) => choice.support.supported);
+  const chosen = supported.find((choice) => choice.face.ids.join('|') === faceKey);
+  const nameOfFace = (ids: readonly string[]) =>
+    ids.map((id) => scene.points.find((point) => point.id === id)?.name ?? '?').join('');
+
+  return (
+    <>
+      {circles.length > 0 ? (
+        <ul className="point-list">
+          {circles.map((circle) => (
+            <li key={circle.id} data-testid="circle-row">
+              <span className="point-list__def" data-testid="circle-def">
+                {describeCircle(scene, circle)}
+              </span>
+              <span className="point-list__error">{circle.error ?? ''}</span>
+              <IconButton
+                label="×"
+                variant="danger"
+                title={`Удалить окружность грани ${nameOfFace(circle.refs)}`}
+                onClick={() => dispatch({ type: 'remove-circle', id: circle.id })}
+              />
+              <div className="point-list__edit circle-style">
+                <div className="segment-colors">
+                  {SEGMENT_COLORS.map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      className={`segment-color${(circle.color ?? 'default') === option.key ? ' is-active' : ''}`}
+                      style={{ background: cssColor(segmentColor('drawn', option.key)) }}
+                      onClick={() => dispatch({ type: 'set-circle-color', id: circle.id, color: option.key })}
+                      title={option.label}
+                      aria-label={`Цвет ${option.label} для окружности грани ${nameOfFace(circle.refs)}`}
+                      aria-pressed={(circle.color ?? 'default') === option.key}
+                    />
+                  ))}
+                </div>
+                <Segmented
+                  value={circle.bold ? 'bold' : 'normal'}
+                  onChange={(value) => {
+                    if ((value === 'bold') !== circle.bold) {
+                      dispatch({ type: 'toggle-circle-bold', id: circle.id });
+                    }
+                  }}
+                  options={[
+                    { value: 'normal', label: 'Обычная' },
+                    { value: 'bold', label: 'Жирная' },
+                  ]}
+                  ariaLabel={`Толщина окружности грани ${nameOfFace(circle.refs)}`}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="derived-form">
+        <Field label="Новая окружность">
+          <Select
+            value={kind}
+            onChange={(next) => {
+              // Грань, у которой есть описанная окружность, не обязана иметь вписанную.
+              setKind(next as SceneCircle['kind']);
+              setFaceKey('');
+            }}
+            options={[
+              { value: 'face-incircle', label: 'вписанная в грань' },
+              { value: 'face-circumcircle', label: 'описанная около грани' },
+            ]}
+            ariaLabel="Вид окружности"
+          />
+        </Field>
+        <Select
+          value={faceKey}
+          onChange={setFaceKey}
+          options={[
+            { value: '', label: '— выберите грань —' },
+            ...supported.map(({ face, support }) => ({
+              value: face.ids.join('|'),
+              label: `${nameOfFace(face.ids)} — ${support.supported ? support.label : ''}`,
+            })),
+          ]}
+          ariaLabel="Грань для окружности"
+        />
+        {choices.filter((choice) => !choice.support.supported).map(({ face, support }) => (
+          <p className="hint hint--tight" key={face.ids.join('|')}>
+            {nameOfFace(face.ids)}: {support.supported ? '' : support.reason}
+          </p>
+        ))}
+        <Button
+          size="sm"
+          disabled={!chosen}
+          onClick={() => {
+            if (!chosen) return;
+            dispatch({ type: 'add-face-circle', kind, refs: [...chosen.face.ids] });
+            setFaceKey('');
+          }}
+        >
+          Построить окружность
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Какой центр отвечает за существование этой окружности. */
+function centreKindOf(kind: SceneCircle['kind']): FaceKind {
+  return kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter';
+}
+
+type RadiusKind = BodyRadius['kind'];
+
+const BODY_ANCHORS: Record<SceneBody['kind'], { key: string; label: string }[]> = {
+  cylinder: [
+    { key: 'base', label: 'Центр нижнего основания' },
+    { key: 'top', label: 'Центр верхнего основания' },
+  ],
+  cone: [
+    { key: 'base', label: 'Центр основания' },
+    { key: 'apex', label: 'Вершина' },
+  ],
+  sphere: [{ key: 'center', label: 'Центр' }],
+};
+
+/**
+ * Круглые тела: список построенных и форма для нового.
+ *
+ * Радиус здесь такое же определение, как и всё остальное в сцене: «радиус вписанной
+ * окружности основания» переживает изменение размеров пирамиды, а вписанное в неё число
+ * — нет. Поэтому вид радиуса выбирается наравне с видом тела.
+ */
+function BodyList({
+  scene,
+  faces,
+  bodies,
+  dispatch,
+}: {
+  scene: Scene;
+  faces: readonly FigureFace[];
+  bodies: readonly ResolvedBody[];
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const [kind, setKind] = useState<SceneBody['kind']>('cylinder');
+  const [anchors, setAnchors] = useState<Record<string, string>>({});
+  const [radiusKind, setRadiusKind] = useState<RadiusKind>('expr');
+  const [radiusExpr, setRadiusExpr] = useState('2');
+  const [radiusPoint, setRadiusPoint] = useState('');
+  const [radiusFace, setRadiusFace] = useState('');
+
+  const pointOptions = useMemo(
+    () => [{ value: '', label: '— точка —' }, ...scene.points.map((point) => ({ value: point.id, label: point.name }))],
+    [scene.points],
+  );
+  const faceChoices = useMemo(() => {
+    if (radiusKind !== 'face-incircle' && radiusKind !== 'face-circumcircle') return [];
+    return faces
+      .map((face) => ({ face, support: faceSupport(centreKindOf(radiusKind), face.positions) }))
+      .filter((choice) => choice.support.supported);
+  }, [faces, radiusKind]);
+
+  const needed = BODY_ANCHORS[kind];
+  const filled = needed.every((anchor) => (anchors[anchor.key] ?? '') !== '');
+  const distinct = new Set(needed.map((anchor) => anchors[anchor.key])).size === needed.length;
+  const parsedRadius = radiusKind === 'expr' ? tryParseExact(radiusExpr) : null;
+  const radiusReady =
+    radiusKind === 'expr'
+      ? Boolean(parsedRadius?.ok && radSign(parsedRadius.value) > 0)
+      : radiusKind === 'to-point'
+        ? radiusPoint !== '' && radiusPoint !== anchors[needed[0].key]
+        : radiusFace !== '';
+
+  const radiusOf = (): BodyRadius | null => {
+    if (radiusKind === 'expr') return { kind: 'expr', value: radiusExpr };
+    if (radiusKind === 'to-point') {
+      // Отсчёт всегда от собственной опорной точки тела: «радиус шара равен OA».
+      const from = anchors[needed[0].key];
+      return from && radiusPoint ? { kind: 'to-point', from, to: radiusPoint } : null;
+    }
+    const face = faceChoices.find((choice) => choice.face.ids.join('|') === radiusFace);
+    return face ? { kind: radiusKind, refs: [...face.face.ids] } : null;
+  };
+
+  const add = () => {
+    const radius = radiusOf();
+    if (!radius || !filled || !distinct) return;
+    const body: NewBody | null =
+      kind === 'sphere'
+        ? { kind: 'sphere', center: anchors.center, radius }
+        : kind === 'cylinder'
+          ? { kind: 'cylinder', base: anchors.base, top: anchors.top, radius }
+          : { kind: 'cone', base: anchors.base, apex: anchors.apex, radius };
+    if (body) dispatch({ type: 'add-body', body });
+  };
+
+  return (
+    <>
+      {bodies.length > 0 ? (
+        <ul className="point-list">
+          {bodies.map((resolved) => {
+            const body = scene.bodies.find((item) => item.id === resolved.id);
+            if (!body) return null;
+            return (
+              <li key={resolved.id} data-testid="body-row">
+                <span className="point-list__def" data-testid="body-def">{describeBody(scene, body)}</span>
+                <span className="point-list__error">{resolved.error ?? ''}</span>
+                <IconButton
+                  label="×"
+                  variant="danger"
+                  title={`Удалить ${bodyWord(body.kind)}`}
+                  onClick={() => dispatch({ type: 'remove-body', id: resolved.id })}
+                />
+                <div className="point-list__edit circle-style">
+                  <div className="segment-colors">
+                    {SEGMENT_COLORS.map((option) => (
+                      <button
+                        key={option.key}
+                        type="button"
+                        className={`segment-color${(body.color ?? 'default') === option.key ? ' is-active' : ''}`}
+                        style={{ background: cssColor(segmentColor('drawn', option.key)) }}
+                        onClick={() => dispatch({ type: 'set-body-color', id: resolved.id, color: option.key })}
+                        title={option.label}
+                        aria-label={`Цвет ${option.label} для ${bodyWord(body.kind)}`}
+                        aria-pressed={(body.color ?? 'default') === option.key}
+                      />
+                    ))}
+                  </div>
+                  <Segmented
+                    value={body.bold ? 'bold' : 'normal'}
+                    onChange={(value) => {
+                      if ((value === 'bold') !== Boolean(body.bold)) {
+                        dispatch({ type: 'toggle-body-bold', id: resolved.id });
+                      }
+                    }}
+                    options={[
+                      { value: 'normal', label: 'Обычная' },
+                      { value: 'bold', label: 'Жирная' },
+                    ]}
+                    ariaLabel={`Толщина линий: ${bodyWord(body.kind)}`}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      <div className="derived-form">
+        <Field label="Новое тело">
+          <Select
+            value={kind}
+            onChange={(next) => {
+              setKind(next as SceneBody['kind']);
+              setAnchors({});
+            }}
+            options={[
+              { value: 'cylinder', label: 'цилиндр' },
+              { value: 'cone', label: 'конус' },
+              { value: 'sphere', label: 'шар' },
+            ]}
+            ariaLabel="Вид круглого тела"
+          />
+        </Field>
+
+        {needed.map((anchor) => (
+          <Field key={anchor.key} label={anchor.label}>
+            <Select
+              value={anchors[anchor.key] ?? ''}
+              onChange={(value) => setAnchors((prev) => ({ ...prev, [anchor.key]: value }))}
+              options={pointOptions}
+              ariaLabel={anchor.label}
+            />
+          </Field>
+        ))}
+
+        <Field label="Радиус">
+          <Select
+            value={radiusKind}
+            onChange={(value) => setRadiusKind(value as RadiusKind)}
+            options={[
+              { value: 'expr', label: 'числом или выражением' },
+              { value: 'to-point', label: 'расстоянием до точки' },
+              { value: 'face-incircle', label: 'вписанной окружностью грани' },
+              { value: 'face-circumcircle', label: 'описанной окружностью грани' },
+            ]}
+            ariaLabel="Способ задания радиуса"
+          />
+        </Field>
+
+        {radiusKind === 'expr' ? (
+          <TextInput
+            mono
+            value={radiusExpr}
+            invalid={!parsedRadius?.ok || radSign(parsedRadius.value) <= 0}
+            onChange={setRadiusExpr}
+            onEnter={add}
+            ariaLabel="Радиус тела"
+          />
+        ) : radiusKind === 'to-point' ? (
+          <Select
+            value={radiusPoint}
+            onChange={setRadiusPoint}
+            options={pointOptions}
+            ariaLabel="Точка на поверхности"
+          />
+        ) : (
+          <Select
+            value={radiusFace}
+            onChange={setRadiusFace}
+            options={[
+              { value: '', label: '— выберите грань —' },
+              ...faceChoices.map(({ face, support }) => ({
+                value: face.ids.join('|'),
+                label: `${face.ids.map((id) => pointName(scene, id)).join('')} — ${support.supported ? support.label : ''}`,
+              })),
+            ]}
+            ariaLabel="Грань для радиуса"
+          />
+        )}
+
+        {filled && !distinct ? (
+          <p className="hint hint--tight">Опорные точки тела должны быть разными.</p>
+        ) : null}
+        {radiusKind === 'expr' && parsedRadius?.ok && radSign(parsedRadius.value) <= 0 ? (
+          <p className="hint hint--tight">Радиус должен быть положительным.</p>
+        ) : null}
+        {radiusKind === 'to-point' && radiusPoint !== '' && radiusPoint === anchors[needed[0].key] ? (
+          <p className="hint hint--tight">Точка радиуса не должна совпадать с его началом.</p>
+        ) : null}
+
+        <Button size="sm" disabled={!filled || !distinct || !radiusReady} onClick={add}>
+          Построить тело
+        </Button>
+      </div>
+    </>
+  );
+}
+
 function DerivedPointForm({
   scene,
   faces,
@@ -721,8 +1139,8 @@ function DerivedPointForm({
 
   const coordsValid = (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
   const faceChoices = useMemo(
-    () => faces.map((face) => ({ face, support: recognizeFaceCenter(face.positions) })),
-    [faces],
+    () => (isFaceKind(kind) ? faces.map((face) => ({ face, support: faceSupport(kind, face.positions) })) : []),
+    [faces, kind],
   );
   const supportedFaces = faceChoices.filter((choice) => choice.support.supported);
   const selectedFace = supportedFaces.find((choice) => choice.face.ids.join('|') === faceKey);
@@ -734,7 +1152,7 @@ function DerivedPointForm({
   const canAdd =
     kind === 'coords'
       ? coordsValid
-      : kind === 'face-center'
+      : isFaceKind(kind)
         ? selectedFace !== undefined
         : kind === 'ratio'
           ? endpointsValid && ratioError === null
@@ -745,9 +1163,14 @@ function DerivedPointForm({
     if (kind === 'coords') def = { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
     else if (kind === 'midpoint') def = { kind: 'midpoint', a: first, b: second };
     else if (kind === 'ratio') def = { kind: 'ratio', a: first, b: second, m, n };
-    else if (selectedFace?.support.supported) {
-      def = { kind: 'face-center', refs: [...selectedFace.face.ids], definition: selectedFace.support.definition };
-    } else return;
+    else if (!selectedFace) return;
+    else if (kind === 'face-center') {
+      const support = recognizeFaceCenter(selectedFace.face.positions);
+      if (!support.supported) return;
+      def = { kind: 'face-center', refs: [...selectedFace.face.ids], definition: support.definition };
+    } else {
+      def = { kind, refs: [...selectedFace.face.ids] };
+    }
     dispatch({ type: 'add-derived-point', def });
     setFirst('');
     setSecond('');
@@ -760,12 +1183,19 @@ function DerivedPointForm({
       <Field label="Новая точка">
         <Select
           value={kind}
-          onChange={setKind}
+          onChange={(next) => {
+            // A face that has a centre need not have an incircle, so the chosen face
+            // does not carry over: leaving it would offer a face the new kind refuses.
+            setKind(next);
+            setFaceKey('');
+          }}
           options={[
             { value: 'coords', label: 'по координатам' },
             { value: 'midpoint', label: 'середина отрезка' },
             { value: 'ratio', label: 'делит отрезок в отношении' },
             { value: 'face-center', label: 'центр грани' },
+            { value: 'face-incenter', label: 'центр вписанной окружности грани' },
+            { value: 'face-circumcenter', label: 'центр описанной окружности грани' },
           ]}
           ariaLabel="Способ задания точки"
         />
@@ -787,7 +1217,7 @@ function DerivedPointForm({
             />
           ))}
         </div>
-      ) : kind === 'face-center' ? (
+      ) : isFaceKind(kind) ? (
         <>
           <Select
             value={faceKey}

@@ -165,6 +165,13 @@ export async function openExtraPoints(page: Page): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
+/** Раздел окружностей открыт: сам он открывается только когда окружности уже есть. */
+export async function openCircles(page: Page): Promise<void> {
+  const toggle = page.getByRole('button', { name: 'Окружности', exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 /** Описания дополнительных точек — по ним видно, каким способом задана каждая. */
 export function pointDefs(page: Page): Locator {
   return page.getByTestId('point-def');

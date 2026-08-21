@@ -49,6 +49,14 @@ Scene с точными определениями
 вида Σ cᵢ√rᵢ. Координаты модели, векторы, произведения и семантические предикаты по
 возможности остаются точными.
 
+That set is a field, division included, and `radDiv` writes the quotient out for divisors
+of up to four independent radicals: one and two are cleared by the conjugate, wider ones
+by multiplying through every conjugate at once — their product is the rational field norm.
+Radicals are not independent by default (√6 = √2·√3), so the radicands are compared
+multiplicatively before the sign patterns are chosen. Beyond four generators the answer
+would run to dozens of terms nobody reads, and the division says it did not compute rather
+than suggesting the number lies outside the set.
+
 Не вся экранная геометрия обязана принадлежать этому классу чисел:
 
 - камера и Three.js работают с `number`;
@@ -95,19 +103,40 @@ Scene с точными определениями
 
 Правила видимости общие для 3D-сцены и выносной проекции.
 
-- Видимость ребра выпуклого тела определяется обращённостью его инцидентных граней.
+- Заслоняющее в сцене — это многогранник и круглые тела вместе (`Occluders`).
+- Видимость ребра выпуклого тела определяется обращённостью его инцидентных граней;
+  при наличии круглых тел ребро режется общим правилом, потому что шар закрывает и ребро.
 - Произвольный отрезок разделяется в точных местах возможной смены заслонения, после
   чего каждый интервал классифицируется отдельно.
 - Проверка произвольной точки использует пересечение луча с полупространствами
   выпуклого тела.
 - Пунктир включён по умолчанию, но может быть отключён как оформление.
 
+- Развёртка круглого тела считается своим модулем (`geometry/solidNet.ts`): у него нет
+  граней, которые можно вести деревом смежности, зато боковая поверхность цилиндра и
+  конуса развёртывается. Сфера отказывает: её кривизна не равна нулю, и по теореме Гаусса
+  никакой её кусок не совпадает с куском плоскости.
+- Выносной чертёж круглого тела строится по нему самому: базой служит взгляд поперёк оси
+  (цилиндр встаёт прямоугольником, конус треугольником) или вдоль неё, потому что ни
+  грани, ни вершины у тела нет.
+- Круглое тело отвечает на те же вопросы квадратными уравнениями
+  (`src/geometry/quadric.ts`): луч против сферы, цилиндра и конуса, граница тени и очерк.
+- Очерк тела: образующие силуэта видны всегда, окружности оснований делятся на куски,
+  и проба берётся на самой окружности — середина хорды лежит внутри тела.
+
 Геометрическое правило находится в `src/geometry/visible.ts`; Three.js применяет его в
 `src/scene/viewport.ts`, проекция — в `src/geometry/project.ts`.
 
 Переключатель «грани» управляет и отрисовкой, и выбором объектов. Когда грани скрыты,
-их mesh не участвует в raycasting: нельзя поставить точку внутри поверхности, зато
+их mesh не участвует в raycasting: нельзя поставить точку внутри грани, зато
 рёбра, отрезки и вершины можно выбирать насквозь.
+
+Round solids have a separate closed picker because their visible material deliberately
+omits caps. A surface click is stored as `PointDef.on-body`, using rational coordinates
+on a base disk or a rational stereographic chart on a lateral surface or sphere. The
+resolver reconstructs the point from the body's exact axis and radius; a resize therefore
+moves it with the surface. A frame that cannot be normalized in the supported exact
+number field is refused rather than replaced by a floating approximation.
 
 ## Линии и векторы
 
@@ -120,6 +149,27 @@ Scene с точными определениями
 `b` превращает линию в направленный вектор `a → b`; обращение вектора меняет концы
 местами. Вектор и продолженная прямая взаимоисключающие: у прямой нет конечной стрелки.
 
+Окружность грани (`Scene.circles`) — построение того же ранга, что отрезок: в сцене лежит
+её смысл — какая из двух и по какой грани, — а геометрию (центр, плоскость и **квадрат**
+радиуса) выдаёт `resolveCircles`. Квадрат потому, что r² остаётся в точных числах и там,
+где сам r не выражается; корень берётся на границе представления, там же появляется «≈».
+Видимость окружность получает от своей грани целиком: она лежит в её плоскости, а у
+выпуклого тела обращённая грань видна вся. На развёртке окружность остаётся окружностью
+(развёртка грани — движение), на выносном чертеже становится эллипсом — параллельная
+проекция круга есть эллипс точно, и его оси даёт `geometry/circle.ts`.
+
+Круглое тело (`Scene.bodies`) — второй род тела рядом с многогранником, а не построение
+на нём (D-001). В сцене лежит определение: опорные точки оси или центра и определение
+радиуса — выражение, расстояние между точками или радиус окружности грани. Геометрию
+(ось, центр, **квадрат** радиуса) выдаёт `resolveBodies`, и она отказывается словами:
+тело без высоты, неположительный радиус, грань без нужной окружности.
+
+Surface points and bodies are one dependency graph. Stable `body-N` identities are
+independent of a body's editable definition. Template rebuild and deletion propagate
+through both point and body dependencies, so no `on-body` point can silently survive the
+body it names. The same surface chart maps to the cylinder or cone net; only straight
+segments that genuinely lie on one developable piece are copied to that sheet.
+
 Вспомогательная точка хранит происхождение, если была создана именно во время
 построения отрезка. При удалении линий такие точки удаляются только если стали
 осиротевшими: заранее существовавшие точки, концы других линий, зависимости и точки
@@ -130,7 +180,7 @@ Scene с точными определениями
 
 ## Состояние и сохранение
 
-`DocumentState v6` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
+`DocumentState v9` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
 математическая сцена, structured task fields, режим условия, величина длины (`scale`),
 provenance и признак ручной правки фигуры. Подготовка показа
 (`PresentationState`): выбранный чертёж, «фигура рядом», база выносного чертежа,
@@ -194,7 +244,7 @@ provenance и признак ручной правки фигуры. Подго�
 ревизии (`device / queued / synced / failed`) и служит единственным источником верхнего
 статуса и значка задачи; глобальный `CloudStatus` показывает только общую активность в аккаунте.
 
-JSON v6, архив и ссылка проходят строгую проверку в `src/app/persist.ts`, и она **говорит,
+JSON v8, архив и ссылка проходят строгую проверку в `src/app/persist.ts`, и она **говорит,
 что не так**: `parseDocument` возвращает список находок с путём до места. Задача проверяется
 целиком — дубль id, висячая ссылка в определении, чужое или переполненное поле задачи,
 вырожденная грань, незнакомый тип задачи, неразбираемое выражение отвергают документ. Прежде
@@ -210,10 +260,17 @@ JSON v6, архив и ссылка проходят строгую провер
 один на оба (`src/app/statementSource.ts`). Приложение при записи заполняет всё всегда;
 короткая запись существует для того, кто пишет документ руками или порождает его моделью.
 
-Предыдущие версии документа не мигрируют. Поэтому проверка стоит и на границе чтения
-хранилища (`checkFormat` в `src/app/repository.ts`): хранилище живёт дольше формата, и
-запись прежней версии нельзя ни применить молча, ни удалить. Она возвращается с пометкой
-`incompatible`, остаётся видимой в списке сцен и доступна для выгрузки файлом.
+Предыдущая версия документа поднимается до текущей списком шагов миграции в
+`parseDocument`; шаг переписывает сырой JSON до разбора, а не уже разобранный документ,
+который формы прежней версии описать не умеет. Шагов пока два, v6 → v7 и v7 → v8:
+в v7 у сцены появились окружности, в v8 — круглые тела, а документ без них просто не
+имеет ни одного.
+Поэтому проверка стоит и на границе чтения хранилища (`checkFormat` в
+`src/app/repository.ts`): хранилище живёт дольше формата, и запись прежней версии нельзя
+ни применить молча, ни удалить. Оттуда всегда возвращается разобранный документ, а не
+сохранённые байты, — мигрированная запись иначе попала бы в интерфейс в старой форме.
+Запись, для которой шага нет, помечается `incompatible`, остаётся видимой в списке сцен
+и доступна для выгрузки файлом.
 
 ## Локальное и облачное хранение
 
@@ -357,7 +414,7 @@ hover, а failed-статус запускает повтор. Глобальн�
 текст и не получают значения из statement-токенов. Наведение, фокус, подсветка и временный
 режим «вставить выбором на чертеже» являются UI-состоянием и в `DocumentState` не входят.
 Выбор ссылки обрабатывают все видимые представления — 3D-сцена, развёртка и проекция —
-с одинаковым приоритетом hit-test: точка, затем линия, затем грань. Он не переключает
+с одинаковым приоритетом hit-test: точка, затем линия, затем круглое тело, затем грань. Он не переключает
 постоянный режим построения и не сбрасывает незавершённый отрезок.
 История документа включает сцену, тип задачи, поля, условие и масштаб; посимвольный ввод
 группируется, а преобразование режима и смена типа отменяются одним шагом.
@@ -371,6 +428,19 @@ hover, а failed-статус запускает повтор. Глобальн�
 Новый тип задачи обычно требует спецификации в `src/solve/types.ts`, решателя в
 `src/solve/solvers.ts` и тестов точного результата. Рендерер не должен повторно решать
 математическую задачу.
+
+Round-solid measurements are shared exact model data, not formulas reimplemented by each
+consumer. `src/model/solidMeasures.ts` represents the factor before pi as a sum of
+positive rational multiples of square roots of exact `Rad` values. This covers cylinder,
+cone and sphere volume and total surface area even when a slant cannot be unnested into
+`Rad`; formatting may keep a nested square root, but it never substitutes an approximate
+measurement. The two task kinds select an existing body, so the same solver covers a
+free, inscribed or circumscribed body according to its stored relative definition.
+
+The net uses the same measurements for labels. Its geometry remains numeric layout, while
+labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l = √29`).
+The polyhedron hinge animation does not claim to fold smooth surfaces: round solids stay
+visible as spatial context, and their separate nets remain on the common sheet.
 
 ## UI
 

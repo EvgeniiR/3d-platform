@@ -13,10 +13,24 @@
  * и выпуклую; неподдерживаемая топология до вычисления видимости не доходит.
  */
 
-import { centroid, cross, dot, EPS, length, scale, sub, unit, type Vec } from './vec';
+import { occludedBySolid, silhouetteCuts, type Solid } from './quadric';
+import { centroid, cross, dot, EPS, length, scale, sub, unit, type Eye, type Vec } from './vec';
 
-/** Откуда смотрим: параллельно (выносной чертёж) или из точки (камера сцены). */
-export type Eye = { kind: 'parallel'; direction: Vec } | { kind: 'point'; at: Vec };
+export type { Eye };
+
+/**
+ * Всё, что в сцене способно заслонять: выпуклый многогранник и круглые тела рядом с ним.
+ *
+ * Собрано в одну запись, потому что вопрос «видно ли это» задаётся сцене целиком.
+ * Считать заслонение отдельно по многограннику и отдельно по шару значило бы получить
+ * два ответа там, где нужен один, и разойтись между 3D-сценой и выносным чертежом.
+ */
+export interface Occluders {
+  faces: readonly VisibleFace[];
+  /** Внутренняя точка многогранника: по ней грани разворачиваются наружу. */
+  centre: Vec;
+  solids: readonly Solid[];
+}
 
 /** Грань, как её видит правило видимости: вершины по кругу и их координаты. */
 export interface VisibleFace {
@@ -102,7 +116,14 @@ export function visibleEdgeKeys(
  * него остался непустой кусок до самой точки, тело стоит перед ней. Сам конец пути
  * исключён: точка на обращённой к нам грани касается тела только в себе и видна.
  */
-export function occluded(
+export function occluded(scene: Occluders, eye: Eye, at: Vec): boolean {
+  for (const solid of scene.solids) {
+    if (occludedBySolid(solid, eye, at)) return true;
+  }
+  return occludedByFaces(scene.faces, scene.centre, eye, at);
+}
+
+function occludedByFaces(
   faces: readonly VisibleFace[],
   centre: Vec,
   eye: Eye,
@@ -178,15 +199,15 @@ function along(from: Vec, direction: Vec, t: number): Vec {
  * лишние разрезы затем склеятся, зато не приходится отдельно восстанавливать силуэт.
  */
 export function splitByVisibility(
-  faces: readonly VisibleFace[],
-  centre: Vec,
+  scene: Occluders,
   eye: Eye,
   from: Vec,
   to: Vec,
 ): VisibilitySpan[] {
+  const { faces, centre } = scene;
   const direction = sub(to, from);
   if (length(direction) < EPS) return [];
-  if (faces.length === 0) return [{ from, to, hidden: false }];
+  if (faces.length === 0 && scene.solids.length === 0) return [{ from, to, hidden: false }];
 
   const cuts = [0, 1];
   const addPlaneCut = (normal: Vec | null, point: Vec) => {
@@ -216,6 +237,13 @@ export function splitByVisibility(
     }
   }
 
+  // Круглое тело добавляет свои места смены заслонения: поверхность и границу тени.
+  for (const solid of scene.solids) {
+    for (const t of silhouetteCuts(solid, eye, from, direction)) {
+      if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);
+    }
+  }
+
   cuts.sort((a, b) => a - b);
   const unique = cuts.filter((value, index) => index === 0 || value - cuts[index - 1] > 1e-8);
   const spans: VisibilitySpan[] = [];
@@ -223,7 +251,7 @@ export function splitByVisibility(
     const start = unique[index];
     const end = unique[index + 1];
     if (end - start < 1e-8) continue;
-    const hidden = occluded(faces, centre, eye, along(from, direction, (start + end) / 2));
+    const hidden = occluded(scene, eye, along(from, direction, (start + end) / 2));
     const previous = spans[spans.length - 1];
     if (previous?.hidden === hidden) {
       previous.to = along(from, direction, end);

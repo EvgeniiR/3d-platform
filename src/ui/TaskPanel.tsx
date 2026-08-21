@@ -5,9 +5,9 @@ import type { Action, AppState } from '../app/store';
 import type { StatementReference } from '../app/document';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolveOutcome, TaskKind } from '../solve/types';
-import { TASK_GROUPS, TASK_SPECS, getTaskSpec } from '../solve/types';
+import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec } from '../solve/types';
 import { statementParts } from '../tasks/statement';
-import { Button, Callout, Chip, Formula, Section } from './atoms';
+import { Button, Callout, Chip, Field, Formula, Section, Select } from './atoms';
 import { ConfirmModal } from './Modals';
 import { StatementEditor, StatementView } from './StatementEditor';
 
@@ -17,6 +17,8 @@ export interface TaskPanelProps {
   outcome: SolveOutcome | null;
   solveBlocked: string | null;
   faces: readonly { ids: readonly string[] }[];
+  /** Круглые тела сцены — из них выбирается предмет сечения. */
+  bodies: readonly { id: string; label: string }[];
   sceneHoverPointId: string | null;
   onStatementReferenceFocus: (reference: StatementReference | null) => void;
   statementPickActive: boolean;
@@ -32,6 +34,7 @@ export function TaskPanel({
   outcome,
   solveBlocked,
   faces,
+  bodies,
   sceneHoverPointId,
   onStatementReferenceFocus,
   statementPickActive,
@@ -42,7 +45,10 @@ export function TaskPanel({
 }: TaskPanelProps): ReactNode {
   const spec = getTaskSpec(state.taskKind);
   const nameOf = (id: string) => points.find((point) => point.id === id)?.name ?? '?';
-  const ready = spec.slots.every((field) => (state.slots[field.key]?.length ?? 0) === field.count);
+  const ready = spec.slots.every(
+    (field) => field.target === 'figure-or-body'
+      || (state.slots[field.key]?.length ?? 0) === field.count,
+  );
   const solution = outcome?.ok ? outcome.solution : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
   const hasTaskData = Object.values(state.slots).some((ids) => ids.length > 0);
@@ -62,6 +68,12 @@ export function TaskPanel({
   };
 
   const dataSummary = spec.slots.map((field) => {
+    if (field.target) {
+      const value = (state.slots[field.key] ?? [])[0]
+        ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
+      const body = bodies.find((item) => item.id === value);
+      return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? 'многогранник' : 'не выбрано');
+    }
     const value = (state.slots[field.key] ?? []).map(nameOf).join('');
     return `${field.label}: ${value || 'не выбрано'}`;
   }).join('; ');
@@ -139,6 +151,39 @@ export function TaskPanel({
               </div>
               <div className="slots">
                 {spec.slots.map((field) => {
+                  if (field.target) {
+                    const value = (state.slots[field.key] ?? [])[0]
+                      ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
+                    const options = field.target === 'figure-or-body'
+                      ? [
+                          { value: FIGURE_TARGET, label: 'многогранник' },
+                          ...bodies.map((body) => ({ value: body.id, label: body.label })),
+                        ]
+                      : [
+                          { value: '', label: bodies.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' },
+                          ...bodies.map((body) => ({ value: body.id, label: body.label })),
+                        ];
+                    return (
+                      <div className={'slot' + (value ? ' is-full' : '')} key={field.key}>
+                        <Field label={field.label}>
+                          <Select
+                            value={value}
+                            onChange={(next) => dispatch({ type: 'set-slot-target', key: field.key, value: next })}
+                            options={options}
+                            ariaLabel={field.label}
+                          />
+                        </Field>
+                        <Button
+                          size="sm"
+                          active={state.activeSlot === field.key}
+                          disabled={bodies.length === 0}
+                          onClick={() => dispatch({ type: 'set-active-slot', key: state.activeSlot === field.key ? null : field.key })}
+                        >
+                          {state.activeSlot === field.key ? 'Остановить выбор' : 'Выбрать на чертеже'}
+                        </Button>
+                      </div>
+                    );
+                  }
                   const chosen = state.slots[field.key] ?? [];
                   const isActive = state.activeSlot === field.key;
                   const isFull = chosen.length === field.count;

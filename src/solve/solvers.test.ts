@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { radToPlain } from '../math/format';
-import { SYMBOL_SCALE } from '../math/dimension';
+import { SYMBOL_SCALE, type MeasureScale } from '../math/dimension';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { solve } from './solvers';
@@ -365,5 +365,160 @@ describe('устойчивые имена шагов', () => {
       expect(lost, kind).toEqual([]);
       expect(added.every((id) => id === 'scale-normalization' || id === 'scale-restore'), kind).toBe(true);
     }
+  });
+});
+
+
+describe('сечение круглого тела', () => {
+  const O = P('O', '0', '0', '0');
+  const O1 = P('O1', '0', '0', '5');
+  const M = P('M', '3', '0', '2');
+  const N = P('N', '0', '3', '2');
+  const K = P('K', '-3', '0', '2');
+
+  /** Цилиндр радиуса 2 высотой 5 вдоль оси z — как у заготовки. */
+  const cylinder = {
+    id: 'b:cylinder:O|O1:expr(2)',
+    label: 'цилиндр OO₁',
+    geometry: {
+      kind: 'cylinder' as const,
+      base: O.position,
+      top: O1.position,
+      radiusSq: parseExact('4'),
+    },
+  };
+
+  it('перпендикулярно оси даёт круг, и площадь остаётся с π', () => {
+    const result = solve('section', {
+      slots: { plane: [M, N, K] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // π не заменяется десятичной дробью, но приближение стоит рядом.
+    expect(result.solution.answerTex).toBe('S = 4\\pi \\approx 12,5664');
+    expect(result.solution.cues.some((cue) => cue.kind === 'circle')).toBe(true);
+  });
+
+  it('осевое сечение цилиндра — прямоугольник без π', () => {
+    const result = solve('section', {
+      slots: { plane: [O, O1, M] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Прямоугольник 2r × h = 4 × 5.
+    expect(result.solution.answerTex).toBe('S = 20');
+  });
+
+  it('чертёж показывает и сечение соседнего тела, но приглушённым', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    const faces = computeFigure(built.scene, resolved).faces.map((face) => face.positions);
+
+    // Режем многогранник, а цилиндр стоит рядом и той же плоскостью тоже рассечён.
+    const result = solve('section', {
+      slots: { plane: [M, N, K] },
+      faces,
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const circle = result.solution.cues.find((cue) => cue.kind === 'circle');
+    expect(circle).toBeDefined();
+    // Контекст, а не результат: у него свой приглушённый цвет.
+    expect(circle?.color).toBe('aux');
+    expect(result.solution.cues.some((cue) => cue.kind === 'polygon' && cue.color === 'result')).toBe(true);
+  });
+
+  it('наклонная плоскость отказывает и называет причину', () => {
+    const tilted = P('T', '3', '0', '4');
+    const result = solve('section', {
+      slots: { plane: [M, N, tilted] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('эллипс');
+  });
+
+  it('без выбора тела сечётся многогранник, как и прежде', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    const faces = computeFigure(built.scene, resolved).faces.map((face) => face.positions);
+    const result = solve('section', {
+      slots: { plane: [B, D, A1] },
+      faces,
+      // Тело в сцене есть, но предмет не выбран — значит режем многогранник.
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.question).toContain('Сечение плоскостью');
+  });
+});
+
+describe('round-solid measurements', () => {
+  const O = P('O', '0', '0', '0');
+  const O1 = P('O1', '0', '0', '5');
+  const bodies = [
+    {
+      id: 'cylinder',
+      label: 'цилиндр OO₁',
+      geometry: { kind: 'cylinder' as const, base: O.position, top: O1.position, radiusSq: parseExact('4') },
+    },
+    {
+      id: 'cone',
+      label: 'конус с вершиной O₁',
+      geometry: { kind: 'cone' as const, base: O.position, apex: O1.position, radiusSq: parseExact('4') },
+    },
+    {
+      id: 'sphere',
+      label: 'шар с центром O',
+      geometry: { kind: 'sphere' as const, center: O.position, radiusSq: parseExact('4') },
+    },
+  ];
+
+  const measure = (kind: 'solid-volume' | 'solid-surface-area', id: string, scale?: MeasureScale) =>
+    solve(kind, { slots: { body: [] }, targets: { [kind]: id }, bodies, scale });
+
+  it('keeps pi exact in cylinder, cone, and sphere volumes', () => {
+    const expected = new Map([
+      ['cylinder', 'V = 20\\pi \\approx 62,8319'],
+      ['cone', 'V = \\dfrac{20}{3}\\pi \\approx 20,944'],
+      ['sphere', 'V = \\dfrac{32}{3}\\pi \\approx 33,5103'],
+    ]);
+    for (const [id, answerTex] of expected) {
+      const result = measure('solid-volume', id);
+      expect(result.ok, id).toBe(true);
+      if (result.ok) expect(result.solution.answerTex).toBe(answerTex);
+    }
+  });
+
+  it('includes every base in total surface area and derives the cone slant', () => {
+    const cylinder = measure('solid-surface-area', 'cylinder');
+    const cone = measure('solid-surface-area', 'cone');
+    const sphere = measure('solid-surface-area', 'sphere');
+    expect(cylinder.ok && cylinder.solution.answerTex).toBe('S = 28\\pi \\approx 87,9646');
+    expect(cone.ok && cone.solution.answerTex).toBe('S = \\left(4+2\\sqrt{29}\\right)\\pi \\approx 46,4024');
+    expect(sphere.ok && sphere.solution.answerTex).toBe('S = 16\\pi \\approx 50,2655');
+    if (cone.ok) expect(cone.solution.steps[0].lines).toContain('l^2=r^2+h^2=29,\\qquad l=\\sqrt{29}');
+  });
+
+  it('applies cubic and square dimensions to the two answers', () => {
+    const volume = measure('solid-volume', 'cylinder', SYMBOL_SCALE);
+    const surface = measure('solid-surface-area', 'cylinder', SYMBOL_SCALE);
+    expect(volume.ok && volume.solution.answerTex).toBe('V = 20\\pi\\,a^{3} \\approx 62,8319\\,a^{3}');
+    expect(surface.ok && surface.solution.answerTex).toBe('S = 28\\pi\\,a^{2} \\approx 87,9646\\,a^{2}');
+  });
+
+  it('requires a selected, resolved round solid', () => {
+    const missing = solve('solid-volume', { slots: { body: [] }, bodies });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error).toContain('Выберите');
   });
 });

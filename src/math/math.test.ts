@@ -12,10 +12,11 @@ import {
   radSqrt,
   radSqrtRat,
   radSub,
+  radSum,
   radToNumber,
 } from './rad';
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
-import { angleAnswer, degMin, formatNumber, planeEquationTex, radToPlain, radToTex, rootValue } from './format';
+import { angleAnswer, degMin, exactValue, formatNumber, piAnswer, piValue, piValueTex, planeEquationTex, radToPlain, radToTex, rootSumValue, rootValue } from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
 
 const int = radFromInt;
@@ -55,6 +56,36 @@ describe('точные числа с корнями', () => {
     expect(radToPlain(value!)).toBe('−1+√2');
   });
 
+  it('divides by a sum of three and more radicals', () => {
+    // 1 + √2 + √3 lives in ℚ(√2, √3): the quotient is exact, only wider to write.
+    const divisor = radSum(RAD_ONE, sqrt(2), sqrt(3));
+    const quotient = radDiv(RAD_ONE, divisor);
+    expect(quotient).not.toBeNull();
+    expect(radEq(radMul(quotient!, divisor), RAD_ONE)).toBe(true);
+  });
+
+  it('flips dependent radicals together', () => {
+    // √15 is not independent here: √6·√10 = 2√15, so a conjugation that flips the
+    // first two must flip it as well, or the norm never turns rational.
+    const divisor = radSum(RAD_ONE, sqrt(6), sqrt(10), sqrt(15));
+    const quotient = radDiv(sqrt(2), divisor);
+    expect(quotient).not.toBeNull();
+    expect(radEq(radMul(quotient!, divisor), sqrt(2))).toBe(true);
+  });
+
+  it('divides by a sum with a rational and three radical terms', () => {
+    const divisor = radSum(int(2), radMul(int(3), sqrt(2)), sqrt(5), radMul(int(-1), sqrt(7)));
+    const dividend = radSum(sqrt(3), int(1));
+    const quotient = radDiv(dividend, divisor);
+    expect(quotient).not.toBeNull();
+    expect(radEq(radMul(quotient!, divisor), dividend)).toBe(true);
+  });
+
+  it('refuses a divisor wider than the platform computes', () => {
+    const divisor = radSum(RAD_ONE, sqrt(2), sqrt(3), sqrt(5), sqrt(7), sqrt(11));
+    expect(radDiv(RAD_ONE, divisor)).toBeNull();
+  });
+
   it('точно определяет равенство нулю', () => {
     const zero = radSub(radMul(sqrt(2), sqrt(3)), sqrt(6));
     expect(radIsZero(zero)).toBe(true);
@@ -77,6 +108,44 @@ describe('точные числа с корнями', () => {
 
   it('возвращает null, если корень не выражается точно', () => {
     expect(radSqrt(radAdd(int(1), sqrt(2)))).toBeNull();
+  });
+});
+
+describe('answers that carry π', () => {
+  it('writes the coefficient exactly and the decimal beside it', () => {
+    // Площадь круга радиуса 2: 4π, и «≈12,5664» стоит рядом, а не вместо.
+    expect(piAnswer(piValue(exactValue(int(4))))).toBe('4\\pi \\approx 12,5664');
+  });
+
+  it('does not write the one in front of π', () => {
+    expect(piValueTex(piValue(exactValue(RAD_ONE)))).toBe('\\pi');
+  });
+
+  it('keeps a root in the factor', () => {
+    // Такой множитель приходит от боковой поверхности конуса: π·r·l.
+    expect(piValueTex(piValue(rootValue(int(8))))).toBe('2\\sqrt{2}\\pi');
+  });
+
+  it('groups a sum before multiplying it by pi', () => {
+    const factor = rootSumValue([
+      { coefficient: rat(1n), radicand: int(16) },
+      { coefficient: rat(1n), radicand: int(116) },
+    ]);
+    expect(piValueTex(piValue(factor))).toBe('\\left(4+2\\sqrt{29}\\right)\\pi');
+  });
+
+  it('keeps an exact nested root in a sum', () => {
+    const nested = radAdd(int(5), radMul(int(2), sqrt(2)));
+    const factor = rootSumValue([
+      { coefficient: rat(1n), radicand: int(1) },
+      { coefficient: rat(1n), radicand: nested },
+    ]);
+    expect(factor.exact).toBeNull();
+    expect(piValueTex(piValue(factor))).toBe('\\left(1+\\sqrt{5+2\\sqrt{2}}\\right)\\pi');
+  });
+
+  it('without π falls back to the ordinary answer', () => {
+    expect(piAnswer(piValue(exactValue(int(4)), false))).toBe('4');
   });
 });
 

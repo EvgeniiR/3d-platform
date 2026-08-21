@@ -4,17 +4,36 @@
 Менять их следует только после явного пересмотра продуктовой области. Текущее состояние
 архитектуры описано в [architecture.md](architecture.md).
 
-## D-001. Только выпуклые многогранники
+## D-001. Выпуклые многогранники и круглые тела рядом с ними
 
 **Статус:** принято.
 
-Платформа поддерживает замкнутые выпуклые тела. Набор вершин без топологии однозначно
+Многогранник платформы — замкнутое выпуклое тело. Набор вершин без топологии однозначно
 задаёт выпуклую оболочку, но не произвольное невыпуклое тело. Полная поддержка
 невыпуклости потребовала бы редактора ориентированной поверхности, триангуляции,
 сечений с несколькими контурами и другого алгоритма скрытых линий.
 
 Для школьных задач это не нужно в обозримом будущем. Неподдерживаемая поверхность
 блокируется до вычислений вместо показа неверного результата.
+
+**Дополнение: цилиндр, конус и шар.** Они — целый слой программы 10–11 классов, и списком
+граней не описываются вовсе. Поэтому они не ещё одна заготовка, а второй род тела, живущий
+**рядом** с многогранником: сцена держит список тел (`Scene.bodies`), а многогранник
+остаётся телом своих вершин. Список, а не одно поле, потому что главные школьные сюжеты —
+шар, вписанный в куб; конус, вписанный в пирамиду; цилиндр в призме — это два тела в одной
+сцене. Числом тела не ограничены: предел задумывался как страховка от комбинаторики
+видимости, а она оказалась линейной по числу тел — заслоняющее перебирается списком
+(D-005). Запрет отнял бы работающие сцены и не дал бы взамен ничего.
+
+Тело задаётся точками сцены и определением радиуса, а не числами: ось цилиндра — два
+центра оснований, конус — центр основания и вершина, шар — центр. Радиус тоже определение —
+выражение, расстояние между двумя точками или радиус вписанной либо описанной окружности
+грани (D-033). Отсюда «конус, вписанный в пирамиду» записывается ровно так, как читается в
+условии: вершина S, центр вписанной окружности основания, её же радиус, — и остаётся
+вписанным, когда у пирамиды меняют размеры. Числовой радиус этого не пережил бы.
+
+Радиус хранится квадратом по той же причине, что и у окружности грани: r² остаётся в
+точных числах там, где сам r не выражается.
 
 ## D-002. Не более 40 вершин ручной фигуры
 
@@ -44,6 +63,38 @@ QuickHull и снятие ограничения не дают продукто�
 Полный CAS с несколькими независимыми параметрами, условиями на их знаки и ветвлением
 формул не входит в scope.
 
+## D-034. Сечение круглого тела и π в ответе
+
+**Статус:** принято и реализовано.
+
+Школьная программа спрашивает у круглого тела два сечения: перпендикулярно оси и осевое.
+Первое — круг, второе — прямоугольник у цилиндра, треугольник у конуса и большой круг у
+шара; у шара третьего случая нет вовсе, любая плоскость режет его по кругу. Наклонная
+плоскость даёт эллипс, параболу или гиперболу — таких примитивов у площадки нет, а
+нарисовать их окружностью значило бы выдать приближение за математику. Поэтому наклонное
+сечение блокируется с объяснением, а не приближается.
+
+Одна плоскость может рассечь и многогранник, и тело сразу. Чертёж показывает всё, что
+рассечено, а **задача отвечает про выбранное тело**: у неё поле «что сечём», и без
+значения оно означает многогранник — то есть всё, что было раньше, продолжает работать
+без единой правки. Две площади в одном ответе сломали бы модель «один ответ, одни шаги,
+одно раскрытие» (D-024), а молчаливый счёт только многогранника выдал бы число, не
+отвечающее нарисованному.
+
+Запрет на сечение принадлежит многограннику и к телу не относится: у сцены с одним
+цилиндром многогранника нет вовсе, а цилиндр при этом секётся прекрасно.
+
+**π в ответе.** Площадь круга — πR², и «≈50,2655» вместо «16π» было бы тем же приближением
+вместо математики: в ключе ЕГЭ написано именно «16π». π не принадлежит множеству Σcᵢ√rᵢ и
+принадлежать не может — это не корень. Поэтому π живёт не в числе, а в его записи:
+множитель остаётся точным, π стоит рядом отдельным сомножителем, а десятичное приближение
+дописывается следом, как и всюду. D-004 это не задевает: π — константа, известная заранее,
+а не второй независимый параметр, по которому ветвится ответ.
+
+Точность у осевого сечения кончается на вершинах, а не на площади: вершины требуют корня
+из отношения квадратов, и он извлекается не всегда. Рисуются и подписываются именно
+вершины, поэтому при неизвлекаемом корне сечение отказывает.
+
 ## D-005. Единая видимость сцены и проекции
 
 **Статус:** реализовано и принято.
@@ -53,6 +104,24 @@ QuickHull и снятие ограничения не дают продукто�
 правило, чтобы два чертежа не расходились.
 
 Пунктир включён по умолчанию как традиционное оформление стереометрического чертежа.
+
+**Дополнение: круглые тела заслоняют наравне с многогранником.** Вопрос «видно ли это»
+задаётся сцене целиком, поэтому заслоняющее собрано в одну запись `Occluders`:
+многогранник и круглые тела рядом с ним. Считать заслонение отдельно значило бы получить
+два ответа там, где нужен один. Круглое тело — квадрика, и те же вопросы становятся
+квадратными уравнениями (`geometry/quadric.ts`), но форма ответов та же, и правило
+по-прежнему одно на оба чертежа.
+
+Ребро многогранника обычно решается обращённостью его граней — но только пока рядом нет
+круглого тела: шар вполне закрывает ребро куба, поэтому при наличии тел ребро режется
+общим правилом, как построение.
+
+Очерк круглого тела делится иначе, чем отрезок. Образующие силуэта — это край тела, они
+видны всегда. Окружности оснований закрыты телом наполовину, и граница проходит там, где
+окружность касается силуэта; аналитически её не выделить, поэтому окружность идёт ломаной,
+и каждый кусок спрашивает то же правило видимости. Проба берётся **на самой окружности**,
+а не в середине хорды: середина хорды лежит внутри тела, и любой кусок оказался бы
+закрытым.
 
 ## D-006. Ребро и построение не преобразуются друг в друга
 
@@ -112,8 +181,8 @@ QuickHull и снятие ограничения не дают продукто�
 запрашивает название и получает новый UUID. Имена пользовательских сцен уникальны без учёта регистра;
 перезапись совпадения подтверждается и выполняется атомарно, а импорт и миграция сохраняют
 все совпавшие работы с числовыми суффиксами. Замена документа оставляет recovery.
-Совместимость с прежними версиями документа не поддерживается: сохраняемых
-пользовательских документов ещё не было. Облачный слой поверх этого контракта — D-022.
+Документ прежней версии поднимается до текущей при чтении — шагами миграции в
+`parseDocument`, см. дополнение к D-019. Облачный слой поверх этого контракта — D-022.
 
 ## D-012. Условие не является входом решателя
 
@@ -132,7 +201,8 @@ QuickHull и снятие ограничения не дают продукто�
 Рёбра производятся только из граней выпуклой оболочки; пользовательские построения и
 style overrides хранятся отдельно. «Центр грани» допускается только для треугольника,
 параллелограмма и точно распознанного правильного многоугольника. Произвольное среднее
-вершин не называется математическим центром.
+вершин не называется математическим центром. Центры вписанной и описанной окружностей
+грани — другие точки и живут отдельными определениями (D-033).
 
 ## D-014. Связанное с фигурой условие состоит из токенов
 
@@ -140,8 +210,13 @@ style overrides хранятся отдельно. «Центр грани» д�
 
 В режиме «Связанное с фигурой» условие остаётся цельным редактируемым текстом, а переменная
 хранит устойчивую предметную ссылку, не подпись и не специальную последовательность
-символов внутри строки. Поддерживаются фигура, точка, прямая по двум концам, настоящая
-валидированная грань, параметр заготовки и поле задачи.
+символов внутри строки. Поддерживаются фигура, круглое тело, точка, прямая по двум концам,
+настоящая валидированная грань, параметр заготовки и поле задачи.
+
+Круглое тело названо своим определением — «цилиндр OO₁», «конус с вершиной S», «шар с
+центром O», — и указывается щелчком по самому телу наравне с точкой, ребром и гранью.
+Сцена без многогранника начинает условие со своего тела: «фигура не задана» было бы там
+не подсказкой, а неправдой — фигура задана, она просто не многогранник.
 
 Подписи ссылок синхронизируются со сценой и подсвечивают соответствующие объекты. Потеря
 объекта делает токен явно недоступным: программа не заменяет его догадкой. Преобразование
@@ -260,7 +335,7 @@ style overrides хранятся отдельно. «Центр грани» д�
 а глобальные «Сцены» и подготовка показа не конкурируют с текущим действием одинаковыми
 синими кнопками.
 
-## D-019. Формат v6: читаемые идентификаторы и говорящая проверка
+## D-019. Формат документа: читаемые идентификаторы и говорящая проверка
 
 **Статус:** принято и реализовано.
 
@@ -285,6 +360,14 @@ style overrides хранятся отдельно. «Центр грани» д�
 заданной заготовке, условие строкой с плейсхолдерами). При записи приложение заполняет всё.
 В v6 из runtime-контракта удалены oracle `expected` и видимость ответа. Миграции с v5 и
 более ранних версий нет: сохранённых пользовательских документов не существовало.
+
+**Дополнение (v7).** Теперь они существуют, и это меняет вывод, а не рассуждение: формат
+вырос до v7 вместе с окружностями сцены, и с v6 написана первая настоящая миграция.
+«Сохранённых документов нет» было основанием отказа от миграций; основание исчезло, и
+сохранённый учителем урок не перестаёт открываться из-за того, что в сцене появилось поле.
+Миграция переписывает сырой JSON до разбора и живёт одним списком шагов в `persist.ts`;
+дальше версия растёт с каждым расширением сцены. Запись формата, для которого шага нет,
+по-прежнему не открывается, остаётся видимой с пометкой и выгружается файлом.
 
 ## D-020. Величина длины вместо переключателя «масштаб a»
 
@@ -616,6 +699,95 @@ habit.
 Статус зеленеет после этой записи. Экранная версия при этом может быть впереди
 сохранённой сцены: строка состояния честно называет её черновиком, пока её не сохранят
 снова.
+
+## D-033. Circles of a face are two more points, not another name for the centre
+
+**Status:** accepted and implemented.
+
+The centre of D-013 is one point justified three ways — medians, diagonals, symmetry.
+The incentre and the circumcentre are two *other* points, and on a scalene triangle all
+three stand apart. Offering the existing centre as the answer to «где основание высоты
+конуса» would be a plausible wrong number, so they are separate definitions
+(`face-incenter`, `face-circumcenter`) rather than two more values of `definition`.
+
+Existence is decided exactly and reported in words. Every triangle has both circles; a
+quadrilateral has a circumcircle only when its vertices are concyclic and an incircle
+only when a circle can touch all four sides. Both predicates are exact — the squared
+distances are compared cross-multiplied, so the check needs no division at all — and a
+face that has no such circle says which one it lacks instead of receiving a point.
+
+Expressibility is decided separately from existence, and only the incentre has the
+problem: it divides the vertices in the ratio of the side *lengths*, and a length is a
+square root that Σcᵢ√rᵢ does not always contain (√(4+2√2) does not unnest). Then the
+point does not exist in the exact model, and that is said plainly. The circumcentre is a
+rational function of the coordinates and needs no lengths, so it survives faces the
+incentre cannot. Equilateral, isosceles and right-angled school triangles are unaffected.
+
+The radius is carried squared. r² stays inside the exact numbers even where r does not,
+so a circle never fails to exist because its radius is unwriteable; the square root is
+taken at the presentation border, which is also where `≈` appears.
+
+These points do not join the click snapping of a face. Near the centre of a scalene
+triangle three candidate nodes would stand within a few pixels of each other, and a
+click there would stop being a choice; they are created from the figure panel, where the
+face is named and the radius is shown next to it.
+
+The circle itself is a construction of the same rank as a segment: stored by meaning
+(`kind` and the vertices of its face), styled with the same colours, and drawn by all
+three drawings. Building one creates its centre in the same history step — the teacher's
+two questions, «где основание высоты» and «что видно на чертеже», are one action — while
+deleting them stays separate: a centre outlives the circle it came from.
+
+Its visibility costs nothing to compute. The circle lies in the plane of a face of a
+convex body, so it is visible exactly when that face is turned toward the viewer; unlike
+an arbitrary segment it never needs splitting into visible and hidden spans. On the net
+it stays a circle of the same radius, because unfolding a face is an isometry. On the
+orthographic drawing it becomes an ellipse — a parallel projection of a circle is an
+ellipse exactly — whose axes come from two conjugate semi-diameters by Rytz.
+
+## D-035. Round-solid solvers select a body, not an embedding theorem
+
+**Status:** accepted and implemented.
+
+Volume and total surface area are two task kinds, each selecting an existing cylinder,
+cone or sphere. They do not split again into “free”, “inscribed” and “circumscribed”
+variants. Those words describe how the body is defined in the scene (D-001): a cone whose
+radius comes from the incircle of its base remains inscribed as the polyhedron changes,
+and the ordinary cone formula must then consume that resolved radius. Duplicating the
+same formula behind three task names would make the relation and the measurement disagree
+eventually.
+
+The exact carrier is wider than a single `Rad` but narrower than a CAS. Every required
+factor before pi is a finite sum of positive rational multiples of square roots of exact
+`Rad` values. That is enough for `2r² + 2rh` and `r² + rl`, including a cone
+whose slant is an exact nested square root that cannot be unnested into `Rad`. The solver
+keeps that root symbolic and places the decimal beside the exact answer; it never replaces
+the answer with the decimal.
+
+No round-solid fixtures are added to the built-in task library by this decision. The
+solver capability is complete, while the order and wording of the first classroom tasks
+remain a teaching choice to make after teacher feedback rather than an accidental product
+decision encoded by implementation order.
+
+## D-036. A point on a round solid is a surface relation
+
+**Status:** accepted and implemented.
+
+A click on a cylinder, cone or sphere creates a dependent point, never a snapshot of the
+raycast coordinates. Base disks use two rational coordinates in a deterministic exact
+frame. Circular directions and sphere directions use two rational stereographic charts;
+this covers the whole surface without storing trigonometric approximations. The point
+therefore remains on the same base, lateral surface or sphere when its body changes.
+
+The body has a stable opaque identity. Its content-derived key is only for duplicate
+detection and legacy import: changing a radius cannot orphan task targets, statement
+references or surface points. Deleting an anchor propagates through bodies and surface
+points as one dependency graph; cyclic definitions do not survive a template rebuild.
+
+The 3D scene and orthographic drawing select the front analytic intersection with the
+solid. A cylinder or cone net maps the same persisted chart to its rectangle, sector or
+base disks. A sphere still refuses a net by Gaussian curvature, so it cannot pretend to
+offer surface interaction on a drawing that does not exist.
 
 ## Отложено до нового продуктового запроса
 

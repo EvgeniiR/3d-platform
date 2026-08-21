@@ -6,7 +6,7 @@ import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 6 as const;
+export const DOCUMENT_VERSION = 9 as const;
 
 /** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
 export type CenterView = 'figure' | 'net' | 'projection';
@@ -34,6 +34,8 @@ export type StatementReference =
   | { kind: 'point'; pointId: string }
   | { kind: 'line'; a: string; b: string }
   | { kind: 'face'; refs: string[] }
+  /** Круглое тело сцены: цилиндр, конус или шар. */
+  | { kind: 'body'; bodyId: string }
   | { kind: 'parameter'; key: string }
   | { kind: 'taskField'; key: string };
 

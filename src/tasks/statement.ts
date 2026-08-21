@@ -58,6 +58,46 @@ export function resolveStatementReference(
         type: reference.kind,
       };
     }
+    case 'body': {
+      const body = state.scene.bodies.find((item) => item.id === reference.bodyId);
+      if (!body) {
+        return {
+          text: 'удалённое тело',
+          label: 'Тело больше не существует',
+          valid: false,
+          broken: true,
+          pointIds: [],
+          type: reference.kind,
+        };
+      }
+      const at = (id: string) => displayPointName(byId.get(id)?.name ?? '?');
+      const radius = (() => {
+        switch (body.radius.kind) {
+          case 'expr': return body.radius.value;
+          case 'to-point': return `${at(body.radius.from)}${at(body.radius.to)}`;
+          case 'face-incircle': return `вписанной окружности ${body.radius.refs.map(at).join('')}`;
+          case 'face-circumcircle': return `описанной окружности ${body.radius.refs.map(at).join('')}`;
+        }
+      })();
+      const text = body.kind === 'cylinder'
+        ? `цилиндр ${at(body.base)}${at(body.top)} радиуса ${radius}`
+        : body.kind === 'cone'
+          ? `конус с вершиной ${at(body.apex)}, центром основания ${at(body.base)} и радиусом ${radius}`
+          : `шар с центром ${at(body.center)} и радиусом ${radius}`;
+      const anchors = body.kind === 'sphere'
+        ? [body.center]
+        : body.kind === 'cylinder'
+          ? [body.base, body.top]
+          : [body.base, body.apex];
+      return {
+        text,
+        label: text.charAt(0).toUpperCase() + text.slice(1),
+        valid: true,
+        broken: false,
+        pointIds: anchors,
+        type: reference.kind,
+      };
+    }
     case 'point': {
       const point = byId.get(reference.pointId);
       return {
@@ -111,6 +151,25 @@ export function resolveStatementReference(
     case 'taskField': {
       const field = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === reference.key);
       const ids = state.slots[reference.key] ?? [];
+      if (field?.target) {
+        const target = ids[0] ?? (field.target === 'figure-or-body' ? 'figure' : null);
+        if (target === 'figure') {
+          const resolved = resolveStatementReference(state, { kind: 'figure' }, validFaces);
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind };
+        }
+        if (target) {
+          const resolved = resolveStatementReference(state, { kind: 'body', bodyId: target }, validFaces);
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind };
+        }
+        return {
+          text: 'тело не выбрано',
+          label: `${field.label}: не заполнено`,
+          valid: false,
+          broken: false,
+          pointIds: [],
+          type: reference.kind,
+        };
+      }
       const found = names(ids);
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
@@ -139,6 +198,8 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
   'plane-equation': [' составьте уравнение плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
   'triangle-area': [' найдите площадь треугольника ', { kind: 'taskField', key: 'tri' }, '.'],
   'tetrahedron-volume': [' найдите объём тетраэдра ', { kind: 'taskField', key: 'tetra' }, '.'],
+  'solid-volume': [' найдите объём указанного круглого тела: ', { kind: 'taskField', key: 'body' }, '.'],
+  'solid-surface-area': [' найдите площадь полной поверхности указанного круглого тела: ', { kind: 'taskField', key: 'body' }, '.'],
   section: [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.'],
 };
 
@@ -150,12 +211,20 @@ function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
 
 /** Стартовая формулировка — редактируемое условие, а не отдельный автоматический режим. */
 export function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
-  const chunks: TemplateChunk[] = ['Для фигуры ', { kind: 'figure' }];
+  // Сцена без многогранника начинается со своего тела: «фигура не задана» там было бы
+  // не подсказкой, а неправдой — фигура задана, она просто не многогранник.
+  const solid = state.scene.points.some((point) => point.role === 'vertex')
+    ? null
+    : state.scene.bodies[0];
+  const chunks: TemplateChunk[] = solid
+    ? ['Дан ', { kind: 'body', bodyId: solid.id }]
+    : ['Для фигуры ', { kind: 'figure' }];
   const parameters = getTemplate(state.scene.template?.id ?? '')?.params.filter(
     (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
   ) ?? [];
   if (parameters.length > 0) {
-    chunks.push(' с параметрами ');
+    // У тела предлог уже израсходован — «конус с вершиной S с параметрами» спотыкается.
+    chunks.push(solid ? ', ' : ' с параметрами ');
     parameters.forEach((parameter, index) => {
       chunks.push(`${parameter.label} = `, { kind: 'parameter', key: parameter.key });
       if (index < parameters.length - 1) chunks.push(', ');
@@ -200,4 +269,3 @@ export function statementReferences(statement: StatementState): StatementReferen
     ? statement.nodes.flatMap((node) => node.kind === 'reference' ? [node.reference] : [])
     : [];
 }
-

@@ -65,6 +65,9 @@ export function projectionPlaneOf(geometry: FigureGeometry, base: ProjectionBase
     return vIsZero(normal) ? null : { point: point.position, normal };
   }
 
+  // Плоскость чертежа по телу подписывать нечем: у него нет ни грани, ни вершины,
+  // от которых считались бы истинные величины.
+  if (base.kind !== 'face') return null;
   const wanted = [...base.ids].sort().join('|');
   const face = geometry.faces.find((candidate) => [...candidate.ids].sort().join('|') === wanted);
   if (!face) return null;

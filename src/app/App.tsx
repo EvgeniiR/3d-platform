@@ -1,11 +1,15 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { formatNumber, radIsSimpleRational, radToPlain, vecToPlain } from '../math/format';
-import { dimensionalPlain, hasLabel } from '../math/dimension';
+import { formatNumber, radIsSimpleRational, radToPlain, rootSumValue, rootValue, vecToPlain } from '../math/format';
+import { dimensionalPlain, hasLabel, type MeasureScale } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
-import { radIsZero } from '../math/rad';
-import { vApprox, vDot, vLen, vSub, type V3 } from '../math/vec3';
+import { radDiv, radIsZero, radToNumber } from '../math/rad';
+import { rat } from '../math/rational';
+import { vApprox, vDot, vLen, vLenSq, vSub, type V3 } from '../math/vec3';
+import { projectedCircle } from '../geometry/circle';
+import { unfoldSolid, type NetMeasure, type NetSolid, type SolidNet } from '../geometry/solidNet';
+import type { Pt2 } from '../geometry/vec';
 import { footOnPlane } from '../geometry/section';
 import { unfoldFigure } from '../geometry/unfold';
 import {
@@ -25,13 +29,18 @@ import {
   toSolvePoints,
   topologyEdgeKeys,
 } from '../model/figure';
+import { resolveBodies, type BodyGeometry } from '../model/bodies';
+import { bodyClickToPointDef } from '../model/bodySurface';
+import { measuresOfSolid } from '../model/solidMeasures';
+import { resolveCircles } from '../model/circles';
 import { collectCrossings } from '../model/crossings';
-import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
+import { decimalString, faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
 import { projectionLabels, projectionPlaneOf } from '../model/projection';
 import {
   definitionRefs,
   canonicalEdgeKey,
+  describeBody,
   describeDefinition,
   edgeName,
   faceEdges,
@@ -41,10 +50,10 @@ import {
 import type { PointDef, Scene } from '../model/types';
 import { cssColor, PALETTE, segmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
-import type { FacePickHit, FacePreview, RenderFigure } from '../scene/viewport';
+import type { FacePickHit, FacePreview, RenderFigure, RenderSolid } from '../scene/viewport';
 import { solve } from '../solve/solvers';
 import { reconcileProgress } from '../solve/steps';
-import { getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, type Cue, type SolveOutcome } from '../solve/types';
 import { FigurePanel } from '../ui/FigurePanel';
 import {
   DeleteSceneModal,
@@ -152,7 +161,80 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
 function parseBaseKey(value: string): ProjectionBase | null {
   if (value.startsWith('v:')) return { kind: 'vertex', id: value.slice(2) };
   if (value.startsWith('f:')) return { kind: 'face', ids: value.slice(2).split(',') };
+  if (value.startsWith('ba:')) return { kind: 'body-axis', id: value.slice(3) };
+  if (value.startsWith('bs:')) return { kind: 'body-side', id: value.slice(3) };
   return null;
+}
+
+/** The same exact body converted to the numeric geometry used for net layout. */
+function netSolidOf(body: BodyGeometry): NetSolid {
+  const radius = Math.sqrt(Math.max(0, radToNumber(body.radiusSq)));
+  if (body.kind === 'sphere') return { kind: 'sphere', radius };
+  const far = body.kind === 'cylinder' ? body.top : body.apex;
+  const height = Math.sqrt(radToNumber(vLenSq(vSub(far, body.base))));
+  return { kind: body.kind, radius, height };
+}
+
+function piPlain(factor: string): string {
+  return factor === '1' ? 'π' : `${factor}π`;
+}
+
+/** Exact values beside the conventional symbols on a round-solid net. */
+function solidNetMeasureLabels(
+  body: BodyGeometry,
+  scale: MeasureScale,
+): Partial<Record<NetMeasure['key'], string>> {
+  const measures = measuresOfSolid(body);
+  const circumferenceFactor = rootSumValue([{ coefficient: rat(2n), radicand: measures.radiusSq }]);
+  const circumference = dimensionalPlain(piPlain(circumferenceFactor.plain), 1, scale);
+  const labels: Partial<Record<NetMeasure['key'], string>> = {
+    circumference: `2πr = ${circumference}`,
+  };
+  if (measures.heightSq) {
+    labels.height = `h = ${dimensionalPlain(rootValue(measures.heightSq).plain, 1, scale)}`;
+  }
+  if (measures.slantSq) {
+    labels.slant = `l = ${dimensionalPlain(rootValue(measures.slantSq).plain, 1, scale)}`;
+    const ratio = radDiv(measures.radiusSq, measures.slantSq);
+    if (ratio) {
+      const angleFactor = rootSumValue([{ coefficient: rat(2n), radicand: ratio }]);
+      labels.angle = `α = ${piPlain(angleFactor.plain)}`;
+    }
+  }
+  return labels;
+}
+
+function solidProjectionLabels(body: BodyGeometry, scale: MeasureScale): { radius: string; height?: string } {
+  const measures = measuresOfSolid(body);
+  const radius = dimensionalPlain(rootValue(measures.radiusSq).plain, 1, scale);
+  return {
+    radius: `r = ${radius}`,
+    ...(measures.heightSq
+      ? { height: `h = ${dimensionalPlain(rootValue(measures.heightSq).plain, 1, scale)}` }
+      : {}),
+  };
+}
+
+/** Та же развёртка, сдвинутая по листу вправо. */
+function shiftNet(net: SolidNet, dx: number): SolidNet {
+  const move = (at: readonly [number, number]): [number, number] => [at[0] + dx, at[1]];
+  return {
+    rects: net.rects.map((rect) => ({ ...rect, at: move(rect.at) })),
+    sectors: net.sectors.map((sector) => ({ ...sector, center: move(sector.center) })),
+    circles: net.circles.map((circle) => ({ ...circle, center: move(circle.center) })),
+    measures: net.measures.map((measure) => ({ ...measure, at: move(measure.at) })),
+    bounds: { min: move(net.bounds.min), max: move(net.bounds.max) },
+  };
+}
+
+/** Тот же ключ в обратную сторону — им список видов помечает выбранный. */
+function baseKeyOf(base: ProjectionBase): string {
+  switch (base.kind) {
+    case 'vertex': return `v:${base.id}`;
+    case 'body-axis': return `ba:${base.id}`;
+    case 'body-side': return `bs:${base.id}`;
+    default: return `f:${base.ids.join(',')}`;
+  }
 }
 
 /**
@@ -583,7 +665,27 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Рёбра многогранника: и подписи, и построения спрашивают об одном и том же наборе.
   const topologyEdges = useMemo(() => topologyEdgeKeys(geometry.faces), [geometry.faces]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
+  const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
+  const bodies = useMemo(() => resolveBodies(state.scene, resolved), [state.scene, resolved]);
+  /** Тела для задачи: подпись из условия, геометрия — для решателя сечения. */
+  const solveBodies = useMemo(
+    () => bodies.flatMap((body) => (body.geometry
+      ? [{
+          id: body.id,
+          kind: body.kind,
+          label: resolveStatementReference(state, { kind: 'body', bodyId: body.id }).text,
+          geometry: body.geometry,
+        }]
+      : [])),
+    [bodies, state],
+  );
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
+  /**
+   * Что сечёт задача сейчас. Запрет на сечение принадлежит многограннику, и к телу он
+   * отношения не имеет: у сцены с одним цилиндром многогранника нет вовсе, а цилиндр
+   * при этом секётся прекрасно.
+   */
+  const sectionTarget = (state.slots.target ?? [])[0] ?? FIGURE_TARGET;
 
   // Авточерновик не обновляет именованную сцену.
   useEffect(() => {
@@ -678,8 +780,34 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         ids: face.ids,
         corners: face.positions.map((position) => vApprox(position)),
       })),
+      circles: circles.flatMap((circle) => {
+        if (!circle.geometry) return [];
+        const radius = Math.sqrt(Math.max(0, radToNumber(circle.geometry.radiusSq)));
+        return radius <= 0 ? [] : [{
+          id: circle.id,
+          faceIds: circle.refs,
+          center: vApprox(circle.geometry.center),
+          normal: vApprox(circle.geometry.normal),
+          radius,
+          color: segmentColor('drawn', circle.color),
+          bold: circle.bold,
+        }];
+      }),
+      bodies: bodies.flatMap((body) => {
+        if (!body.geometry) return [];
+        const radius = Math.sqrt(Math.max(0, radToNumber(body.geometry.radiusSq)));
+        if (radius <= 0) return [];
+        const shape = body.geometry;
+        const solid: RenderSolid =
+          shape.kind === 'sphere'
+            ? { kind: 'sphere', center: vApprox(shape.center), radius }
+            : shape.kind === 'cylinder'
+              ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
+              : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
+        return [{ id: body.id, solid, color: segmentColor('drawn', body.color), bold: body.bold }];
+      }),
     };
-  }, [geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
+  }, [bodies, circles, geometry, state.scene.edgeStyles, state.scene.segments, state.scale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -691,9 +819,84 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           corners: face.positions.map((position) => vApprox(position) as Vec),
         })),
       );
+    // Сцена без многогранника, но с круглым телом — не «недоступная операция»:
+    // разворачивать нечего только тогда, когда нет и тел.
+    // Предупреждение «нет граней» здесь неуместно: разворачивается тело, а не они.
+    if (geometry.faces.length === 0 && state.scene.bodies.length > 0) {
+      return { ...built, warning: null };
+    }
     const blocked = capabilityError(geometry.analysis, 'unfolding');
     return blocked ? { ...built, warning: blocked } : built;
-  }, [geometry.faces, geometry.analysis]);
+  }, [geometry.faces, geometry.analysis, state.scene.bodies]);
+
+  /**
+   * Развёртки круглых тел. Они кладутся справа от развёртки многогранника: лист один,
+   * и «развернуть цилиндр, вписанный в призму» — это две выкройки рядом, а не выбор
+   * между ними.
+   */
+  const solidNetSheet = useMemo(() => {
+    const nets: {
+      id: string;
+      net: SolidNet;
+      solid: NetSolid;
+      color: number;
+      bold: boolean;
+      labels: Partial<Record<NetMeasure['key'], string>>;
+    }[] = [];
+    const warnings: string[] = [];
+    let right = geometry.faces.length > 0 ? unfolding.bounds.max[0] : null;
+    for (const body of bodies) {
+      if (!body.geometry) continue;
+      const solid = netSolidOf(body.geometry);
+      const outcome = unfoldSolid(solid);
+      if (!outcome.ok) {
+        const source = state.scene.bodies.find((candidate) => candidate.id === body.id);
+        const label = source ? describeBody(state.scene, source) : body.kind;
+        warnings.push(`${label}: ${outcome.reason}`);
+        continue;
+      }
+      const gap = Math.max(solid.radius, 1) * 0.6;
+      const offset = right === null ? 0 : right + gap - outcome.net.bounds.min[0];
+      const net = offset === 0 ? outcome.net : shiftNet(outcome.net, offset);
+      nets.push({
+        id: body.id,
+        net,
+        solid,
+        color: segmentColor('drawn', body.color),
+        bold: body.bold,
+        labels: solidNetMeasureLabels(body.geometry, state.scale),
+      });
+      right = net.bounds.max[0];
+    }
+    return { nets, warnings };
+  }, [bodies, geometry.faces.length, state.scale, state.scene, unfolding]);
+
+  const projectionBodyLabels = useMemo(
+    () => new Map(bodies.flatMap((body) => body.geometry
+      ? [[body.id, solidProjectionLabels(body.geometry, state.scale)] as const]
+      : [])),
+    [bodies, state.scale],
+  );
+
+  const netBodyPoints = useMemo(() => state.scene.points.flatMap((point) => {
+    if (point.def.kind !== 'on-body' || point.def.surface === 'sphere') return [];
+    const parsed = [point.def.u, point.def.v, point.def.t ?? '0'].map(tryParseExact);
+    if (parsed.some((value) => !value.ok)) return [];
+    const [u, v, t] = parsed.map((value) => value.ok ? radToNumber(value.value) : 0);
+    return [{
+      id: point.id,
+      name: point.name,
+      role: point.role,
+      bodyId: point.def.bodyId,
+      position: {
+        surface: point.def.surface,
+        chart: point.def.chart,
+        u,
+        v,
+        ...(point.def.t === undefined ? {} : { t }),
+      },
+    }];
+  }), [state.scene.points]);
 
   /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
   const cornersOf = useCallback(
@@ -740,9 +943,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   const projection = useMemo(() => {
     const built = project(figure, projectionBase ?? { kind: 'face', ids: [] });
+    // То же, что и у развёртки: у сцены с одним круглым телом причина другая, и
+    // `project` называет её сам.
+    if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
     const blocked = capabilityError(geometry.analysis, 'projection');
     return blocked ? { ...built, warning: blocked } : built;
-  }, [figure, projectionBase, geometry.analysis]);
+  }, [figure, projectionBase, geometry.analysis, geometry.faces.length]);
 
   // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
   // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
@@ -769,14 +975,16 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       ...figure.points
         .filter((point) => point.role === 'vertex')
         .map((point) => ({ value: `v:${point.id}`, label: point.name, group: 'Вершины' })),
+      ...solveBodies.flatMap((body) => body.kind === 'sphere'
+        ? [{ value: `bs:${body.id}`, label: `${body.label}: вид шара`, group: 'Круглые тела' }]
+        : [
+            { value: `bs:${body.id}`, label: `${body.label}: поперёк оси`, group: 'Круглые тела' },
+            { value: `ba:${body.id}`, label: `${body.label}: вдоль оси`, group: 'Круглые тела' },
+          ]),
     ];
-  }, [figure, resolved]);
+  }, [figure, resolved, solveBodies]);
 
-  const baseKey = projectionBase
-    ? projectionBase.kind === 'vertex'
-      ? `v:${projectionBase.id}`
-      : `f:${projectionBase.ids.join(',')}`
-    : '';
+  const baseKey = projectionBase ? baseKeyOf(projectionBase) : '';
 
   // Что можно двигать мышью: карта готовых ограничений для сцены.
   const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {
@@ -905,14 +1113,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     if (!state.solved) return null;
     if (state.dragging) return lastOutcome.current;
     const { slots } = slotsToPoints(state.slots, points);
+    const targets: Record<string, string> = {};
+    for (const slot of getTaskSpec(state.taskKind).slots) {
+      if (slot.target) targets[state.taskKind] = (state.slots[slot.key] ?? [])[0] ?? FIGURE_TARGET;
+    }
     return solve(state.taskKind, {
       slots,
+      targets,
+      bodies: solveBodies,
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
       allPoints: points,
       scale: state.scale,
     });
-  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked]);
+  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked, solveBodies]);
   lastOutcome.current = outcome;
 
   const solution = outcome?.ok ? outcome.solution : null;
@@ -958,6 +1172,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   /** Тап или наведение на переменную показывают тот же объект непосредственно на фигуре. */
   const statementCues = useMemo<Cue[]>(() => {
     if (!statementReferenceResolved?.valid || !statementReference) return [];
+    const bodyId = statementReference.kind === 'body'
+      ? statementReference.bodyId
+      : statementReference.kind === 'taskField'
+        ? (state.slots[statementReference.key] ?? []).find((value) => state.scene.bodies.some((body) => body.id === value))
+        : undefined;
+    if (bodyId) return [{ kind: 'body', id: bodyId, color: 'focus' }];
     const positions = statementReferenceResolved.pointIds
       .map((id) => geometry.points.find((point) => point.id === id)?.position)
       .filter((position): position is V3 => position !== undefined);
@@ -968,7 +1188,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       return [{ kind: 'polygon', points: positions, color: 'focus', filled: true }];
     }
     return [];
-  }, [geometry.points, statementReference, statementReferenceResolved]);
+  }, [geometry.points, state.scene.bodies, state.slots, statementReference, statementReferenceResolved]);
 
   /** Решение видно и на чертеже: сечение, векторы и отмеченные точки падают на него. */
   const projectionOverlay = useMemo<ProjectionOverlay[]>(() => {
@@ -978,7 +1198,29 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     for (const [index, cue] of cues.entries()) {
       const id = `cue-${index}`;
       const color = cssColor(PALETTE.cue[cue.color]);
-      if (cue.kind === 'point') {
+      if (cue.kind === 'circle') {
+        // Круг решения на плоском чертеже — эллипс, как и всякая окружность.
+        const radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
+        const ellipse = projectedCircle(
+          vApprox(cue.center),
+          vApprox(cue.normal),
+          radius,
+          (at) => spaceToFlat(projection, at),
+        );
+        if (ellipse) {
+          const steps = 96;
+          const points: Pt2[] = [];
+          for (let step = 0; step < steps; step += 1) {
+            const t = (2 * Math.PI * step) / steps;
+            const x = ellipse.rx * Math.cos(t);
+            const y = ellipse.ry * Math.sin(t);
+            const cos = Math.cos(ellipse.angle);
+            const sin = Math.sin(ellipse.angle);
+            points.push([ellipse.center[0] + x * cos - y * sin, ellipse.center[1] + x * sin + y * cos]);
+          }
+          shapes.push({ id, kind: 'polygon', at: points, color });
+        }
+      } else if (cue.kind === 'point') {
         shapes.push({ id, kind: 'point', at: flat([cue.at]), color });
       } else if (cue.kind === 'vector') {
         shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color });
@@ -1049,7 +1291,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   const spec = getTaskSpec(state.taskKind);
   const activeSlotSpec = spec.slots.find((slot) => slot.key === state.activeSlot);
-  const allSlotsFilled = spec.slots.every((slot) => (state.slots[slot.key]?.length ?? 0) >= slot.count);
+  const bodyTargetPickActive = Boolean(activeSlotSpec?.target);
+  const allSlotsFilled = spec.slots.every(
+    (slot) => slot.target === 'figure-or-body'
+      || (state.slots[slot.key]?.length ?? 0) >= slot.count,
+  );
   const nameOf = (id: string) => points.find((p) => p.id === id)?.name ?? '?';
 
   /**
@@ -1076,7 +1322,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       return sceneStatus('Ошибка', geometry.analysis.issues[0]?.message, 'error');
     }
     if (statementPickActive) {
-      return sceneStatus('Условие', 'Выберите на чертеже точку, ребро, отрезок или грань для вставки', 'action');
+      return sceneStatus('Условие', 'Выберите на чертеже точку, линию, грань или круглое тело для вставки', 'action');
+    }
+    if (bodyTargetPickActive) {
+      return sceneStatus('Тело', 'Выберите круглое тело на любом видимом чертеже', 'action');
     }
     if (figureWarning) {
       return sceneStatus('Фигура', figureWarning.message, 'warning');
@@ -1783,6 +2032,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             <FigurePanel
               state={state}
               resolved={resolved}
+              circles={circles}
+              bodies={bodies}
               figureAnalysis={geometry.analysis}
               faces={geometry.faces}
               edges={topologyEdges}
@@ -1898,6 +2149,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 refitToken={state.refitToken}
                 mode={state.mode}
                 referencePickActive={statementPickActive}
+                bodyPickActive={bodyTargetPickActive}
                 draggable={draggable}
                 dragAxis={state.dragAxis}
                 onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
@@ -1928,6 +2180,23 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     setStatementPickActive(false);
                   } else dispatch({ type: 'pick-face', ids, hit });
                 }}
+                onPickBody={(id, hit) => {
+                  if (statementPickActive) {
+                    setPickedStatementReference({ kind: 'body', bodyId: id });
+                    setStatementPickActive(false);
+                    return;
+                  }
+                  if (bodyTargetPickActive && activeSlotSpec) {
+                    dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: id });
+                    return;
+                  }
+                  if (state.mode === 'points' || state.mode === 'draw') {
+                    const geometry = bodies.find((body) => body.id === id)?.geometry;
+                    const def = geometry ? bodyClickToPointDef(id, geometry, hit.at) : null;
+                    if (def) dispatch({ type: 'pick-body-surface', def });
+                    else dispatch({ type: 'set-message', message: 'Точку на этой поверхности нельзя задать точно' });
+                  }
+                }}
                 segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
                 onPreviewFace={previewFace}
                 onPreviewSegment={previewSegment}
@@ -1944,12 +2213,19 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             {flatPanel === 'net' ? (
               <NetPanel
                 unfolding={unfolding}
+                solidNets={solidNetSheet.nets}
+                bodyPoints={netBodyPoints}
+                solidWarnings={solidNetSheet.warnings}
                 figure={figure}
                 mode={state.mode}
-                referencePickActive={statementPickActive}
+                referencePickActive={statementPickActive || bodyTargetPickActive}
                 onPickReference={(reference) => {
-                  setPickedStatementReference(reference);
-                  setStatementPickActive(false);
+                  if (statementPickActive) {
+                    setPickedStatementReference(reference);
+                    setStatementPickActive(false);
+                  } else if (bodyTargetPickActive && activeSlotSpec && reference.kind === 'body') {
+                    dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: reference.bodyId });
+                  }
                 }}
                 showLabels={state.flags.labels}
                 showLengths={state.netLengths}
@@ -1963,6 +2239,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   const corners = cornersOf(ids);
                   if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
                 }}
+                onPickBody={(id, position) => dispatch({
+                  type: 'pick-body-surface',
+                  def: {
+                    kind: 'on-body',
+                    bodyId: id,
+                    surface: position.surface,
+                    chart: position.chart,
+                    u: decimalString(position.u),
+                    v: decimalString(position.v),
+                    ...(position.t === undefined ? {} : { t: decimalString(position.t) }),
+                  },
+                })}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
                   return corners ? previewFace(ids, { corners, at: [...at] }) : null;
@@ -1980,13 +2268,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
                 }
                 labels={projectionText}
-                styles={flatStyles(figure.segments)}
+                styles={flatStyles(figure.segments, [...figure.circles, ...figure.bodies])}
+                bodyLabels={projectionBodyLabels}
                 overlay={projectionOverlay}
                 mode={state.mode}
-                referencePickActive={statementPickActive}
+                referencePickActive={statementPickActive || bodyTargetPickActive}
                 onPickReference={(reference) => {
-                  setPickedStatementReference(reference);
-                  setStatementPickActive(false);
+                  if (statementPickActive) {
+                    setPickedStatementReference(reference);
+                    setStatementPickActive(false);
+                  } else if (bodyTargetPickActive && activeSlotSpec && reference.kind === 'body') {
+                    dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: reference.bodyId });
+                  }
                 }}
                 showLabels={state.flags.labels}
                 showLengths={state.projectionLengths}
@@ -2003,6 +2296,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   }
                   const corners = cornersOf(ids);
                   if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
+                }}
+                onPickBody={(id, at) => {
+                  if (state.mode !== 'points' && state.mode !== 'draw') return;
+                  const geometry = bodies.find((body) => body.id === id)?.geometry;
+                  const def = geometry ? bodyClickToPointDef(id, geometry, [...at]) : null;
+                  if (def) dispatch({ type: 'pick-body-surface', def });
                 }}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
@@ -2166,8 +2465,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 state={state}
                 points={points}
                 outcome={outcome}
-                solveBlocked={state.taskKind === 'section' ? sectionBlocked : null}
+                solveBlocked={state.taskKind === 'section' && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
+                bodies={solveBodies}
                 sceneHoverPointId={sceneHoverPointId}
                 onStatementReferenceFocus={setStatementReference}
                 statementPickActive={statementPickActive}

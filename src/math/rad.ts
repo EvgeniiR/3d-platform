@@ -18,6 +18,7 @@ import {
   RAT_ZERO,
   type Rat,
   bigAbs,
+  bigGcd,
   bigISqrt,
   rat,
   ratAdd,
@@ -146,12 +147,21 @@ export function radSquare(a: Rad): Rad {
 }
 
 /**
- * Точное деление. Возвращает null, если результат не выражается точно в этом
- * множестве (делитель из трёх и более радикалов) — вызывающая сторона тогда
- * переходит на приближённое значение.
+ * Exact division.
  *
- * Один радикал:  a / (c√r) = a·√r / (c·r).
- * Два радикала:  домножаем на сопряжённое, знаменатель становится рациональным.
+ * The set is a field — every sum of radicals with squarefree radicands lives in some
+ * ℚ(√q₁,…,√q_k), and a field is closed under division — so a quotient is expressible
+ * whenever the divisor is not zero. What varies is the price of writing it down.
+ *
+ * One radical:  a / (c√r) = a·√r / (c·r).
+ * Two radicals: multiply by the conjugate; the denominator turns rational.
+ * More:         multiply by every conjugate at once. The product over all 2^k sign
+ *               patterns of the generators is the field norm, and a norm is rational
+ *               by construction, so the same trick scales — it only costs 2^k terms.
+ *
+ * `null` therefore means "wider than the platform is willing to compute", not "outside
+ * the numbers": beyond `MAX_GENERATORS` independent radicals the answer would be a sum
+ * of dozens of terms nobody reads, and no school figure produces one.
  */
 export function radDiv(a: Rad, b: Rad): Rad | null {
   if (radIsZero(b)) throw new Error('Деление на нуль');
@@ -173,7 +183,134 @@ export function radDiv(a: Rad, b: Rad): Rad | null {
     return radMulRat(radMul(a, conjugate), ratDiv(RAT_ONE, denRat));
   }
 
-  return null;
+  const signs = radicalSigns(b);
+  if (signs === null) return null;
+
+  // Every conjugate but the identity one; their product times b is the norm.
+  let cofactor = RAD_ONE;
+  for (let pattern = 1; pattern < 1 << signs.generators; pattern += 1) {
+    cofactor = radMul(cofactor, conjugate(b, signs, pattern));
+  }
+  const norm = radAsRat(radMul(b, cofactor));
+  if (norm === null || ratIsZero(norm)) return null;
+  return radMulRat(radMul(a, cofactor), ratDiv(RAT_ONE, norm));
+}
+
+/**
+ * Above this many independent radicals a quotient stops being an answer and becomes a
+ * page: k generators mean 2^k conjugates and up to 2^k terms in the result.
+ */
+const MAX_GENERATORS = 4;
+
+/**
+ * How each radical of the sum reacts to a sign flip of the generators.
+ *
+ * `√r ↦ ±√r` cannot be chosen radical by radical: √6 = √2·√3 must flip exactly when one
+ * of the two does. So the radicands are first written multiplicatively — modulo squares
+ * they form a vector space over F₂ — and a few of them are picked as generators; the
+ * rest follow as products. `expansion[r]` is that product, as a bitmask of generators,
+ * and the sign of √r under a pattern is the parity of their overlap.
+ */
+interface RadicalSigns {
+  generators: number;
+  expansion: Map<bigint, number>;
+}
+
+function conjugate(a: Rad, signs: RadicalSigns, pattern: number): Rad {
+  return {
+    terms: a.terms.map((t) => {
+      const overlap = (signs.expansion.get(t.r) ?? 0) & pattern;
+      return popcountIsOdd(overlap) ? { r: t.r, c: ratNeg(t.c) } : t;
+    }),
+  };
+}
+
+function popcountIsOdd(mask: number): boolean {
+  let bits = 0;
+  for (let value = mask; value !== 0; value >>= 1) bits ^= value & 1;
+  return bits === 1;
+}
+
+function radicalSigns(a: Rad): RadicalSigns | null {
+  const radicands = a.terms.map((t) => t.r).filter((r) => r !== 1n);
+  const base = coprimeBase(radicands);
+  if (base === null) return null;
+
+  // Reduced row echelon form over F₂. Every row is a combination of chosen generators
+  // (`comb`) whose radicands multiply to `vec` — that is the invariant kept below.
+  const rows: { vec: number; pivot: number; comb: number }[] = [];
+  const expansion = new Map<bigint, number>();
+  let generators = 0;
+
+  for (const r of radicands) {
+    if (expansion.has(r)) continue;
+    let vec = 0;
+    for (const [index, factor] of base.entries()) {
+      if (r % factor === 0n) vec |= 1 << index;
+    }
+    let comb = 0;
+    for (const row of rows) {
+      if ((vec & (1 << row.pivot)) !== 0) {
+        vec ^= row.vec;
+        comb ^= row.comb;
+      }
+    }
+    if (vec === 0) {
+      expansion.set(r, comb);
+      continue;
+    }
+    if (generators === MAX_GENERATORS) return null;
+    const index = generators;
+    generators += 1;
+    expansion.set(r, 1 << index);
+    const pivot = lowestBit(vec);
+    const added = { vec, pivot, comb: comb ^ (1 << index) };
+    for (const row of rows) {
+      if ((row.vec & (1 << pivot)) !== 0) {
+        row.vec ^= added.vec;
+        row.comb ^= added.comb;
+      }
+    }
+    rows.push(added);
+  }
+
+  return { generators, expansion };
+}
+
+function lowestBit(mask: number): number {
+  let bit = 0;
+  for (let value = mask; (value & 1) === 0; value >>= 1) bit += 1;
+  return bit;
+}
+
+/**
+ * Pairwise coprime factors that every radicand is a product of.
+ *
+ * Full prime factorisation is not needed and would be the expensive part: what the
+ * sign patterns require is only that different radicands are told apart, and that any
+ * shared part is shared as one piece. Squarefree inputs make the split clean — a common
+ * divisor never repeats, so each piece stays squarefree and coprime to its neighbours.
+ */
+function coprimeBase(values: readonly bigint[]): bigint[] | null {
+  let base: bigint[] = [];
+  for (const value of values) {
+    let rest = value;
+    const next: bigint[] = [];
+    for (const factor of base) {
+      const common = bigGcd(factor, rest);
+      if (common === 1n) {
+        next.push(factor);
+        continue;
+      }
+      if (common !== factor) next.push(factor / common);
+      next.push(common);
+      rest /= common;
+    }
+    if (rest > 1n) next.push(rest);
+    base = next;
+    if (base.length > 30) return null;
+  }
+  return base;
 }
 
 /** Приближённое значение с плавающей точкой (для 3D-сцены и для «≈» в ответе). */

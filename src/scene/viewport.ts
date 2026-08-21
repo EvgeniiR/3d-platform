@@ -24,11 +24,16 @@ import type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
 import {
   foldTransforms,
   placeAt,
+  surfaceCircleRing,
+  type Pt2,
+  type SurfaceCircle,
   type SurfaceMark,
   type SurfaceSegment,
   type Unfolding,
 } from '../geometry/unfold';
+import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
 import { centroid, type Vec } from '../geometry/vec';
+import { occludedBySolid, solidCircles, solidSilhouette } from '../geometry/quadric';
 import {
   edgeKey,
   frontFaces,
@@ -36,7 +41,9 @@ import {
   splitByVisibility,
   visibleEdgeKeys,
   type Eye,
+  type Occluders,
 } from '../geometry/visible';
+import { radToNumber } from '../math/rad';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
@@ -73,10 +80,46 @@ export interface RenderFace {
   corners: [number, number, number][];
 }
 
+/**
+ * Окружность на грани, уже разложенная в замкнутую ломаную.
+ *
+ * Видимость ей достаётся от грани целиком: у выпуклого тела всё, что лежит в плоскости
+ * обращённой к зрителю грани, видно, а всё остальное закрыто телом. Резать дугу на
+ * куски, как произвольный отрезок, не нужно — отсюда и `faceIds` вместо геометрии.
+ */
+export interface RenderCircle {
+  id: string;
+  faceIds: string[];
+  center: [number, number, number];
+  /** Нормаль плоскости окружности — по ней строится и ломаная, и эллипс проекции. */
+  normal: [number, number, number];
+  radius: number;
+  color: number;
+  bold?: boolean;
+}
+
+/**
+ * Круглое тело в числах. Форма та же, какой её видит геометрия видимости: одна запись
+ * на оба применения, чтобы отрисовка и заслонение не разошлись в понимании тела.
+ */
+export type RenderSolid =
+  | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
+  | { kind: 'cone'; base: Vec; apex: Vec; radius: number }
+  | { kind: 'sphere'; center: Vec; radius: number };
+
+export interface RenderBody {
+  id: string;
+  solid: RenderSolid;
+  color: number;
+  bold?: boolean;
+}
+
 export interface RenderFigure {
   points: RenderPoint[];
   segments: RenderSegment[];
   faces: RenderFace[];
+  circles: RenderCircle[];
+  bodies: RenderBody[];
 }
 
 /** Что появится по щелчку: место и словесное описание — «середина AB», «центр ABCD». */
@@ -91,10 +134,16 @@ export interface FacePickHit {
   at: [number, number, number];
 }
 
+export interface BodyPickHit {
+  at: [number, number, number];
+}
+
 export interface ViewportCallbacks {
   onPickPoint(id: string): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number]): void;
   onPickFace(pointIds: string[], hit: FacePickHit): void;
+  /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
+  onPickBody(id: string, hit: BodyPickHit): void;
   onHoverPoint(id: string | null): void;
   /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
   onDragStart(id: string): void;
@@ -121,6 +170,7 @@ export interface ViewportCallbacks {
 export interface FoldSurface {
   marks: readonly SurfaceMark[];
   segments: readonly SurfaceSegment[];
+  circles: readonly SurfaceCircle[];
 }
 
 export interface FoldState {
@@ -145,9 +195,12 @@ interface FoldBuffers {
   edgePairs: { face: number; a: number; b: number }[];
   edgePositions: Float32Array;
   drawnPositions: Float32Array;
+  rings: { circle: SurfaceCircle; ring: Pt2[] }[];
+  ringPositions: Float32Array;
   mesh: THREE.Mesh;
   edges: THREE.LineSegments;
   drawn: THREE.LineSegments;
+  circles: THREE.LineSegments;
 }
 
 
@@ -186,7 +239,7 @@ interface DragSession {
   moved: boolean;
 }
 
-const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [] };
+const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], bodies: [] };
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -198,6 +251,7 @@ export class Viewport {
   private readonly gridGroup = new THREE.Group();
   private readonly axesGroup = new THREE.Group();
   private readonly facesGroup = new THREE.Group();
+  private readonly bodiesGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
   private readonly segmentSelectionGroup = new THREE.Group();
   /** Подсветка того, над чем сейчас курсор: отдельно от выбора в инспекторе. */
@@ -255,6 +309,23 @@ export class Viewport {
   }[] = [];
   /** Стороны многоугольников решения разделяются на видимые и закрытые части. */
   private readonly cueLines: { from: Vec; to: Vec; solid: LineSegments2; dashed: LineSegments2 }[] = [];
+  /**
+   * Очерк круглых тел. Он зависит от того, откуда смотрят, поэтому пересчитывается
+   * вместе со штриховкой, а не собирается один раз с фигурой.
+   */
+  private readonly bodyOutlines: {
+    body: RenderBody;
+    solid: LineSegments2;
+    dashed: LineSegments2;
+  }[] = [];
+
+  /** Окружности граней: ломаная целиком либо сплошная, либо штриховая. */
+  private readonly circleLines: {
+    faceKey: string;
+    spans: [Vec, Vec][];
+    solid: LineSegments2;
+    dashed: LineSegments2;
+  }[] = [];
   /** Откуда смотрели, когда последний раз считали видимость рёбер. */
   private dashedFrom: THREE.Vector3 | null = null;
   private selectedIds: string[] = [];
@@ -264,7 +335,7 @@ export class Viewport {
   private hoveredSegmentId: string | null = null;
   private hoveredFaceKey: string | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
-  private pickOrder: readonly PickKind[] = ['point', 'segment', 'face'];
+  private pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
   private sceneRadius = 5;
   private sceneCentre = new THREE.Vector3();
   /** Клетка и масштаб, под которые построены сетка с осями. */
@@ -317,6 +388,7 @@ export class Viewport {
       this.gridGroup,
       this.axesGroup,
       this.facesGroup,
+      this.bodiesGroup,
       this.edgesGroup,
       this.faceHoverGroup,
       this.segmentSelectionGroup,
@@ -360,6 +432,7 @@ export class Viewport {
       this.gridGroup,
       this.axesGroup,
       this.facesGroup,
+      this.bodiesGroup,
       this.edgesGroup,
       this.faceHoverGroup,
       this.segmentSelectionGroup,
@@ -524,6 +597,11 @@ export class Viewport {
   private updateBounds(): void {
     const box = new THREE.Box3();
     for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
+    // Круглое тело в кадр входит целиком, а не одной своей осью: у сцены с единственным
+    // шаром иначе не было бы размера вовсе, и камера встала бы вплотную к его центру.
+    for (const body of this.figure.bodies) {
+      for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
+    }
     if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(4, 4, 4));
     box.expandByPoint(new THREE.Vector3(0, 0, 0));
     this.sceneCentre = box.getCenter(new THREE.Vector3());
@@ -675,6 +753,45 @@ export class Viewport {
       }
     }
 
+    this.clear(this.bodiesGroup);
+    this.bodyOutlines.length = 0;
+    for (const body of this.figure.bodies) {
+      const mesh = solidMesh(body.solid);
+      if (mesh) {
+        this.bodiesGroup.add(mesh);
+        // Отдельный невидимый меш для луча: у видимого выключена запись глубины и
+        // включена прозрачность, а пикеру нужна только форма.
+        const picker = solidPickerMesh(body.solid);
+        if (!picker) continue;
+        picker.userData = { kind: 'body', id: body.id };
+        this.pickGroup.add(picker);
+      }
+      // Очерк — основания плюс образующие силуэта — рисуется линиями поверх поверхности:
+      // именно он читается как чертёж, а полупрозрачный меш только даёт телу объём.
+      // Сами куски назначает `applyDashed`, когда известно, откуда смотрят.
+      const width = 3.4 * (body.bold ? 1.85 : 1);
+      const solid = this.fatSegments([], body.color, width);
+      const dashed = this.fatSegments([], body.color, width, true, false, 1.2);
+      this.bodiesGroup.add(solid);
+      this.bodiesGroup.add(dashed);
+      this.bodyOutlines.push({ body, solid, dashed });
+    }
+
+    this.circleLines.length = 0;
+    for (const circle of this.figure.circles) {
+      const path = circlePath(circle.center, circle.normal, circle.radius);
+      if (path.length < 3) continue;
+      const spans = pathSpans(path);
+      const width = 3.4 * (circle.bold ? 1.85 : 1);
+      const toPair = ([from, to]: readonly [Vec, Vec]) =>
+        [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const;
+      const solid = this.fatSegments(spans.map(toPair), circle.color, width);
+      const dashed = this.fatSegments(spans.map(toPair), circle.color, width, true, false, 1.2);
+      this.edgesGroup.add(solid);
+      this.edgesGroup.add(dashed);
+      this.circleLines.push({ faceKey: faceKey(circle.faceIds), spans, solid, dashed });
+    }
+
     const vertexRadius = Math.max(this.unit * 0.017, 0.02);
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
@@ -771,7 +888,12 @@ export class Viewport {
    * обращённости граней, а произвольные линии режутся по границам заслонения.
    */
   private applyDashed(): void {
-    if (this.lines.length === 0 && this.cueLines.length === 0) return;
+    if (
+      this.lines.length === 0
+      && this.cueLines.length === 0
+      && this.circleLines.length === 0
+      && this.bodyOutlines.length === 0
+    ) return;
 
     if (!this.flags.dashed) {
       for (const line of this.lines) {
@@ -783,6 +905,13 @@ export class Viewport {
         this.setLineSegments(line.solid, [[line.from, line.to]]);
         line.dashed.visible = false;
       }
+      for (const circle of this.circleLines) {
+        this.setLineSegments(circle.solid, circle.spans);
+        circle.dashed.visible = false;
+      }
+      // Очерк тела зависит от камеры и без штриховки: пунктира не будет, но сам он
+      // обязан стоять на месте, поэтому считается тем же кодом.
+      this.updateBodyOutlines(false);
       this.dashedFrom = null;
       return;
     }
@@ -794,17 +923,21 @@ export class Viewport {
     const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
     const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
     const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
+    const solids = this.figure.bodies.map((body) => body.solid);
+    const scene: Occluders = { faces, centre, solids };
     const front = frontFaces(faces, centre, eye);
     const visible = visibleEdgeKeys(faces, front);
 
     for (const line of this.lines) {
       const { segment } = line;
-      if (segment.kind === 'edge') {
+      // Ребро самого многогранника решается обращённостью его граней, но круглое тело
+      // рядом может закрыть и его — тогда ребро режется общим правилом, как построение.
+      if (segment.kind === 'edge' && solids.length === 0) {
         const shown = faces.length === 0 || visible.has(edgeKey(segment.aId, segment.bId));
         this.setLineSegments(line.solid, shown ? [[line.from, line.to]] : []);
         this.setLineSegments(line.dashed, shown ? [] : [[line.from, line.to]]);
       } else {
-        const spans = splitByVisibility(faces, centre, eye, line.from, line.to);
+        const spans = splitByVisibility(scene, eye, line.from, line.to);
         this.setLineSegments(
           line.solid,
           spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]),
@@ -814,11 +947,11 @@ export class Viewport {
           spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
         );
       }
-      if (line.arrow) line.arrow.material.opacity = occluded(faces, centre, eye, segment.b) ? 0.45 : 1;
+      if (line.arrow) line.arrow.material.opacity = occluded(scene, eye, segment.b) ? 0.45 : 1;
     }
 
     for (const line of this.cueLines) {
-      const spans = splitByVisibility(faces, centre, eye, line.from, line.to);
+      const spans = splitByVisibility(scene, eye, line.from, line.to);
       this.setLineSegments(
         line.solid,
         spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]),
@@ -827,6 +960,58 @@ export class Viewport {
         line.dashed,
         spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
       );
+    }
+
+    // Окружность целиком лежит в плоскости своей грани, а у выпуклого тела обращённая
+    // грань видна вся: значит и окружность либо вся видна, либо вся закрыта.
+    const frontKeys = new Set(faces.filter((_, index) => front[index]).map((face) => faceKey(face.ids)));
+    for (const circle of this.circleLines) {
+      const shown = (faces.length === 0 || frontKeys.has(circle.faceKey))
+        && !solids.some((solid) => occludedBySolid(solid, eye, circle.spans[0][0]));
+      this.setLineSegments(circle.solid, shown ? circle.spans : []);
+      this.setLineSegments(circle.dashed, shown ? [] : circle.spans);
+    }
+
+    this.updateBodyOutlines(true);
+  }
+
+  /**
+   * Очерк круглых тел под текущую камеру.
+   *
+   * Образующие силуэта — это край тела, они видны всегда. Окружности оснований телом
+   * закрыты наполовину, и разделить их аналитически нечем: граница проходит там, где
+   * окружность касается силуэта. Поэтому окружность идёт ломаной, и каждый её кусок
+   * спрашивает общее правило видимости — то же самое, что режет произвольный отрезок.
+   */
+  private updateBodyOutlines(dashed: boolean): void {
+    if (this.bodyOutlines.length === 0) return;
+    const eyeAt = this.camera.position;
+    const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
+    const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
+    const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
+    const solids = this.figure.bodies.map((body) => body.solid);
+
+    for (const outline of this.bodyOutlines) {
+      const own = outline.body.solid;
+      const others = solids.filter((solid) => solid !== own);
+      const scene: Occluders = { faces, centre, solids: others };
+      const visible: [Vec, Vec][] = [];
+      const covered: [Vec, Vec][] = [];
+
+      const silhouette = solidSilhouette(own, eye);
+      for (const [from, to] of silhouette.segments) visible.push([from, to]);
+
+      for (const circle of [...solidCircles(own), ...silhouette.circles]) {
+        const path = circlePath(circle.center, circle.normal, circle.radius);
+        for (const [from, to] of pathSpans(path)) {
+          const middle = arcMidpoint(circle.center, circle.radius, from, to);
+          const hidden = occludedBySolid(own, eye, middle) || occluded(scene, eye, middle);
+          (hidden ? covered : visible).push([from, to]);
+        }
+      }
+
+      this.setLineSegments(outline.solid, dashed ? visible : [...visible, ...covered]);
+      this.setLineSegments(outline.dashed, dashed ? covered : []);
     }
   }
 
@@ -911,6 +1096,8 @@ export class Viewport {
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
+    // The hinge animation belongs to polyhedron faces. Round solids have their own net
+    // beside it and stay in place as spatial context instead of disappearing mid-fold.
     for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
@@ -925,6 +1112,7 @@ export class Viewport {
     this.foldGroup.visible = false;
 
     this.facesGroup.visible = this.flags.faces;
+    this.bodiesGroup.visible = true;
     this.labelsGroup.visible = this.flags.labels;
     for (const group of [this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = true;
@@ -994,7 +1182,19 @@ export class Viewport {
     );
     drawn.frustumCulled = false;
 
-    this.foldGroup.add(mesh, edges, drawn);
+    // Окружность едет вместе со своей гранью: кольцо считается один раз в координатах
+    // развёртки, а складывание переносит его точки тем же движением, что и грань.
+    const rings = surface.circles.map((circle) => ({ circle, ring: surfaceCircleRing(circle) }));
+    const ringPositions = new Float32Array(rings.reduce((total, item) => total + item.ring.length * 6, 0));
+    const ringGeometry = new THREE.BufferGeometry();
+    ringGeometry.setAttribute('position', new THREE.BufferAttribute(ringPositions, 3));
+    const circles = new THREE.LineSegments(
+      ringGeometry,
+      new THREE.LineBasicMaterial({ color: PALETTE.drawn }),
+    );
+    circles.frustumCulled = false;
+
+    this.foldGroup.add(mesh, edges, drawn, circles);
 
     // Подпись на каждую пару «грань + точка»: при раскрытии вершина A видна трижды,
     // при складывании три буквы съезжаются в одну — этим движение и объясняет,
@@ -1022,9 +1222,12 @@ export class Viewport {
       edgePairs,
       edgePositions,
       drawnPositions,
+      rings,
+      ringPositions,
       mesh,
       edges,
       drawn,
+      circles,
     };
     this.foldGroup.visible = true;
   }
@@ -1062,6 +1265,16 @@ export class Viewport {
       fold.drawnPositions.set(placeAt(placements[segment.face], segment.b), index * 6 + 3);
     }
     fold.drawn.geometry.attributes.position.needsUpdate = true;
+
+    let ringAt = 0;
+    for (const { circle, ring } of fold.rings) {
+      for (let index = 0; index < ring.length; index += 1) {
+        fold.ringPositions.set(placeAt(placements[circle.face], ring[index]), ringAt);
+        fold.ringPositions.set(placeAt(placements[circle.face], ring[(index + 1) % ring.length]), ringAt + 3);
+        ringAt += 6;
+      }
+    }
+    fold.circles.geometry.attributes.position.needsUpdate = true;
 
     for (const [index, mark] of fold.surface.marks.entries()) {
       const label = this.foldLabels[index];
@@ -1106,6 +1319,23 @@ export class Viewport {
   private addCue(cue: Cue): void {
     const color = PALETTE.cue[cue.color];
     switch (cue.kind) {
+      case 'body': {
+        const body = this.figure.bodies.find((candidate) => candidate.id === cue.id);
+        if (!body) break;
+        const mesh = solidMesh(body.solid);
+        if (!mesh) break;
+        mesh.material = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.3,
+          side: THREE.DoubleSide,
+          depthTest: false,
+          depthWrite: false,
+        });
+        mesh.renderOrder = 10;
+        this.cuesGroup.add(mesh);
+        break;
+      }
       case 'point': {
         const at = toVector(cue.at);
         const mesh = new THREE.Mesh(
@@ -1116,6 +1346,19 @@ export class Viewport {
         mesh.renderOrder = 11;
         this.cuesGroup.add(mesh);
         if (cue.label) this.cuesGroup.add(this.label(cue.label, at, 'cue', cue.color));
+        break;
+      }
+      case 'circle': {
+        // Круг сечения: та же ломаная, что и у окружности грани, но поверх всего —
+        // это результат решения, и его не должно закрывать тело, которое он рассекает.
+        const radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
+        const path = circlePath(vApprox(cue.center), vApprox(cue.normal), radius);
+        if (path.length >= 3) {
+          const spans = pathSpans(path).map(([from, to]) =>
+            [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const);
+          this.cuesGroup.add(this.fatSegments(spans, color, 3.6, false, true));
+        }
+        if (cue.label) this.cuesGroup.add(this.label(cue.label, toVector(cue.center), 'cue', cue.color));
         break;
       }
       case 'segment': {
@@ -1539,6 +1782,7 @@ export class Viewport {
     // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
+    else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id, { at: hit.at });
     else if (hit.kind === 'segment') {
       this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at);
     }
@@ -1894,6 +2138,7 @@ export class Viewport {
     | { kind: 'point'; id: string }
     | { kind: 'segment'; pointIds: string[]; segmentId: string; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
+    | { kind: 'body'; id: string; at: [number, number, number] }
     | null {
     // Пока фигура раскрыта, на экране её преобразованная копия, а пикеры остались
     // от сложенной. Щёлкать по ним нельзя: попадёшь не туда, куда целился.
@@ -1922,9 +2167,15 @@ export class Viewport {
     const reach = hits[0].distance + Math.max(this.unit * 0.12, 0.1);
     const near = hits.filter((h) => h.distance <= reach);
     for (const kind of kinds) {
-      const hit = near.find((h) => h.object.userData.kind === kind);
+      // In reference mode a transparent round solid intentionally wins over the face in
+      // front of it. Otherwise an inscribed sphere could be seen but never named.
+      const canReachThroughFace = kind === 'body' && kinds.indexOf('body') < kinds.indexOf('face');
+      const hit = (canReachThroughFace ? hits : near).find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
+      if (kind === 'body') {
+        return { kind: 'body', id: hit.object.userData.id as string, at: [hit.point.x, hit.point.y, hit.point.z] };
+      }
       if (kind === 'segment') {
         return {
           kind: 'segment',
@@ -2045,6 +2296,86 @@ export class Viewport {
 }
 
 // ───────────────────────────── вспомогательные ─────────────────────────────
+
+/** Ось тела: от чего к чему оно тянется. У шара оси нет, и в кадр он входит радиусом. */
+function solidAxis(solid: RenderSolid): { from: Vec; to: Vec } | null {
+  if (solid.kind === 'sphere') return null;
+  return solid.kind === 'cylinder'
+    ? { from: solid.base, to: solid.top }
+    : { from: solid.base, to: solid.apex };
+}
+
+/** Точки, которых хватает, чтобы тело целиком попало в кадр. */
+function solidExtent(solid: RenderSolid): Vec[] {
+  const r = solid.radius;
+  if (solid.kind === 'sphere') {
+    const [x, y, z] = solid.center;
+    return [[x - r, y - r, z - r], [x + r, y + r, z + r]];
+  }
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  return [axis.from, axis.to].flatMap(([x, y, z]) => [
+    [x - r, y - r, z - r] as Vec,
+    [x + r, y + r, z + r] as Vec,
+  ]);
+}
+
+/**
+ * Полупрозрачное тело. Прозрачность здесь не оформление, а условие задачи: шар,
+ * вписанный в куб, должен быть виден вместе с кубом, а не вместо него.
+ */
+function solidMesh(solid: RenderSolid): THREE.Mesh | null {
+  const material = new THREE.MeshStandardMaterial({
+    color: PALETTE.face,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    roughness: 0.85,
+    metalness: 0,
+    depthWrite: false,
+  });
+
+  if (solid.kind === 'sphere') {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(solid.radius, 48, 32), material);
+    mesh.position.set(...solid.center);
+    return mesh;
+  }
+
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  const direction = new THREE.Vector3(...axis.to).sub(new THREE.Vector3(...axis.from));
+  const height = direction.length();
+  if (height < 1e-9 || solid.radius <= 0) return null;
+
+  const geometry = solid.kind === 'cylinder'
+    ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, true)
+    : new THREE.ConeGeometry(solid.radius, height, 64, 1, true);
+  const mesh = new THREE.Mesh(geometry, material);
+  // Оба тела three.js строит вдоль оси Y от середины: поворачиваем ось на место
+  // и ставим середину между концами.
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+  mesh.position.set(...axis.from).addScaledVector(direction, 0.5);
+  return mesh;
+}
+
+/** Closed geometry for object selection; circular bases are part of a solid too. */
+function solidPickerMesh(solid: RenderSolid): THREE.Mesh | null {
+  const material = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
+  if (solid.kind === 'sphere') {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(solid.radius, 32, 20), material);
+    mesh.position.set(...solid.center);
+    return mesh;
+  }
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  const direction = new THREE.Vector3(...axis.to).sub(new THREE.Vector3(...axis.from));
+  const height = direction.length();
+  if (height < 1e-9 || solid.radius <= 0) return null;
+  const geometry = solid.kind === 'cylinder'
+    ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 48, 1, false)
+    : new THREE.ConeGeometry(solid.radius, height, 48, 1, false);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  mesh.position.set(...axis.from).addScaledVector(direction, height / 2);
+  return mesh;
+}
 
 function toVector(value: V3): THREE.Vector3 {
   const [x, y, z] = vApprox(value);

@@ -6,8 +6,11 @@ import { rat, ratSign, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { planeFromPoints } from '../geometry/section';
+import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
-import type { PointDef, ResolvedPoint, ResolvedScene, Scene, ScenePoint, Segment } from './types';
+import { bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
+import { pointOnBody } from './bodySurface';
+import type { BodyRadius, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from './types';
 
 /**
  * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
@@ -56,6 +59,135 @@ export function segmentId(a: string, b: string): string {
   return `s:${canonicalEdgeKey(a, b)}`;
 }
 
+/**
+ * Id окружности выводится из того, что она такое: какая из двух и по какой грани.
+ * Одна грань несёт не больше одной вписанной и одной описанной, поэтому вторая такая
+ * же — это та же самая, а порядок обхода вершин на её имя не влияет.
+ */
+export function circleId(kind: SceneCircle['kind'], refs: readonly string[]): string {
+  const mark = kind === 'face-incircle' ? 'in' : 'out';
+  return `c:${mark}:${[...refs].sort().join('|')}`;
+}
+
+export function withCircle(scene: Scene, kind: SceneCircle['kind'], refs: readonly string[]): Scene {
+  const id = circleId(kind, refs);
+  if (scene.circles.some((circle) => circle.id === id)) return scene;
+  return { ...scene, circles: [...scene.circles, { id, kind, refs: [...refs] }] };
+}
+
+export function withoutCircle(scene: Scene, id: string): Scene {
+  return { ...scene, circles: scene.circles.filter((circle) => circle.id !== id) };
+}
+
+export function updateCircle(scene: Scene, id: string, patch: Partial<SceneCircle>): Scene {
+  return { ...scene, circles: scene.circles.map((circle) => (circle.id === id ? { ...circle, ...patch } : circle)) };
+}
+
+/** Читаемое описание окружности — «вписанная окружность грани ABCD». */
+export function describeCircle(
+  scene: Scene,
+  circle: Pick<SceneCircle, 'kind' | 'refs'>,
+): string {
+  const face = circle.refs.map((ref) => pointName(scene, ref)).join('');
+  return `${circle.kind === 'face-incircle' ? 'вписанная' : 'описанная'} окружность грани ${face}`;
+}
+
+/**
+ * Id круглого тела выводится из его определения целиком, а не из одних опорных точек:
+ * вписанный и описанный цилиндры призмы стоят на одной оси и различаются только
+ * радиусом. Поэтому радиус входит в имя, и повторное построение того же тела —
+ * это то же тело, а не второе такое же.
+ */
+export function bodyDefinitionKey(body: NewBody): string {
+  const anchors = body.kind === 'sphere'
+    ? body.center
+    : body.kind === 'cylinder'
+      ? `${body.base}|${body.top}`
+      : `${body.base}|${body.apex}`;
+  return `b:${body.kind}:${anchors}:${radiusKey(body.radius)}`;
+}
+
+/**
+ * Legacy documents used the definition key itself as the body identity. Keep the
+ * function as the compatibility boundary, but never recompute an existing body's id
+ * after its definition changes.
+ */
+export function bodyId(body: NewBody): string {
+  return bodyDefinitionKey(body);
+}
+
+function radiusKey(radius: BodyRadius): string {
+  switch (radius.kind) {
+    case 'expr':
+      return `expr(${radius.value})`;
+    case 'to-point':
+      return `to(${radius.from}|${radius.to})`;
+    case 'face-incircle':
+      return `in(${[...radius.refs].sort().join('|')})`;
+    default:
+      return `out(${[...radius.refs].sort().join('|')})`;
+  }
+}
+
+export function withBody(scene: Scene, body: NewBody): Scene {
+  const definition = bodyDefinitionKey(body);
+  if (scene.bodies.some((item) => bodyDefinitionKey(item) === definition)) return scene;
+  const used = new Set(scene.bodies.map((item) => item.id));
+  let index = scene.bodies.length + 1;
+  let id = `body-${index}`;
+  while (used.has(id)) {
+    index += 1;
+    id = `body-${index}`;
+  }
+  return { ...scene, bodies: [...scene.bodies, { ...body, id } as SceneBody] };
+}
+
+export function withoutBody(scene: Scene, id: string): Scene {
+  return { ...scene, bodies: scene.bodies.filter((body) => body.id !== id) };
+}
+
+export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>): Scene {
+  return {
+    ...scene,
+    bodies: scene.bodies.map((body) => (body.id === id ? ({ ...body, ...patch } as SceneBody) : body)),
+  };
+}
+
+const BODY_WORD: Record<SceneBody['kind'], string> = {
+  cylinder: 'цилиндр',
+  cone: 'конус',
+  sphere: 'шар',
+};
+
+/** Читаемое описание тела — «конус с вершиной S и основанием в O, радиус r ABCD». */
+export function describeBody(scene: Scene, body: SceneBody): string {
+  const name = (id: string) => pointName(scene, id);
+  const radius = describeRadius(scene, body.radius);
+  if (body.kind === 'sphere') return `шар с центром ${name(body.center)}, радиус ${radius}`;
+  if (body.kind === 'cylinder') {
+    return `цилиндр с основаниями ${name(body.base)} и ${name(body.top)}, радиус ${radius}`;
+  }
+  return `конус с вершиной ${name(body.apex)} и основанием ${name(body.base)}, радиус ${radius}`;
+}
+
+export function bodyWord(kind: SceneBody['kind']): string {
+  return BODY_WORD[kind];
+}
+
+function describeRadius(scene: Scene, radius: BodyRadius): string {
+  const face = (refs: readonly string[]) => refs.map((ref) => pointName(scene, ref)).join('');
+  switch (radius.kind) {
+    case 'expr':
+      return radius.value;
+    case 'to-point':
+      return `${pointName(scene, radius.from)}${pointName(scene, radius.to)}`;
+    case 'face-incircle':
+      return `вписанной окружности грани ${face(radius.refs)}`;
+    default:
+      return `описанной окружности грани ${face(radius.refs)}`;
+  }
+}
+
 /** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
 const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 
@@ -92,7 +224,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], edgeStyles: [] };
+  return { title, template: null, points: [], segments: [], circles: [], bodies: [], edgeStyles: [] };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -135,26 +267,34 @@ export function sceneFromTemplate(
   }
 
   const used = new Set<string>();
-  const points: ScenePoint[] = built.positions.map((position, index) => {
-    const id = allocateId(built.names[index], used);
+  const byName = new Map<string, string>();
+  const points: ScenePoint[] = built.points.map((point) => {
+    const id = allocateId(point.name, used);
     used.add(id);
+    byName.set(point.name, id);
     return {
       id,
-      name: built.names[index],
-      role: 'vertex' as const,
+      name: point.name,
+      role: point.role,
       def: {
         kind: 'coords' as const,
-        x: radToPlain(position.x),
-        y: radToPlain(position.y),
-        z: radToPlain(position.z),
+        x: radToPlain(point.position.x),
+        y: radToPlain(point.position.y),
+        z: radToPlain(point.position.z),
       },
     };
+  });
+
+  // Заготовка называет точки тела именами; идентификаторы им раздали только что.
+  const bodies = (built.bodies ?? []).map((body, index) => {
+    const named = mapBodyRefs(body, (ref) => byName.get(ref) ?? ref);
+    return { ...named, id: `body-${index + 1}` } as SceneBody;
   });
 
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], edgeStyles: [] },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies, edgeStyles: [] },
   };
 }
 
@@ -196,16 +336,22 @@ export function rebuildFromTemplate(
   const built = sceneFromTemplate(templateId, params);
   if (!built.ok) return built;
 
-  const oldVertices = scene.points.filter((p) => p.role === 'vertex');
-  const oldExtras = scene.points.filter((p) => p.role !== 'vertex');
+  const previousTemplate = scene.template
+    ? sceneFromTemplate(scene.template.id, scene.template.params)
+    : null;
+  const previousTemplatePoints = previousTemplate?.ok ? previousTemplate.scene.points.length : 0;
+  const previousTemplateBodies = previousTemplate?.ok ? previousTemplate.scene.bodies.length : 0;
+  const oldAnchors = scene.points.slice(0, previousTemplatePoints);
+  const oldExtras = scene.points.slice(previousTemplatePoints);
   const oldDrawn = scene.segments.filter((s) => s.kind === 'drawn');
 
   const fresh = built.scene;
-  const freshVertices = fresh.points.filter((p) => p.role === 'vertex');
   const sameFigure =
-    options.keepWork && scene.template?.id === templateId && freshVertices.length === oldVertices.length;
+    options.keepWork
+    && scene.template?.id === templateId
+    && oldAnchors.length === fresh.points.length;
 
-  if (!sameFigure || oldVertices.length === 0) {
+  if (!sameFigure) {
     return {
       ok: true,
       rebuilt: {
@@ -216,23 +362,51 @@ export function rebuildFromTemplate(
     };
   }
 
-  // Свежая вершина получает имя и идентификатор старой: имя берём старое намеренно —
-  // если вершину переименовали, возвращать ей шаблонное имя было бы той же потерей работы.
-  const vertices: ScenePoint[] = freshVertices.map((vertex, index) => ({
-    ...vertex,
-    id: oldVertices[index].id,
-    name: oldVertices[index].name,
-  }));
+  // Template anchors include both hull vertices and semantic points such as O, O1 and S
+  // of a round solid. They keep identity and an edited name while their coordinates come
+  // from the new parameters.
+  const anchorId = new Map<string, string>();
+  const anchors: ScenePoint[] = fresh.points.map((point, index) => {
+    const previous = oldAnchors[index];
+    anchorId.set(point.id, previous.id);
+    return {
+      ...point,
+      id: previous.id,
+      name: previous.name,
+    };
+  });
 
-  // Что не пережило пересборку — то роняет и зависящее от себя, и так до конца цепочки.
-  const alive = new Set(vertices.map((p) => p.id));
+  const templateBodies = fresh.bodies.map((body, index) => {
+    const mapped = mapBodyRefs(body, (ref) => anchorId.get(ref) ?? ref);
+    const previous = scene.bodies[index];
+    return previous && index < previousTemplateBodies && previous.kind === mapped.kind
+      ? ({ ...mapped, id: previous.id } as SceneBody)
+      : mapped;
+  });
+  const bodyCandidates = [...templateBodies, ...scene.bodies.slice(previousTemplateBodies)];
+
+  // Points and bodies form one dependency graph. Iteration keeps every acyclic chain,
+  // including a body based on a surface point of another body, while a circular
+  // body -> point -> same body definition is dropped instead of becoming stale.
+  const alive = new Set(anchors.map((p) => p.id));
+  const aliveBodies = new Set<string>();
   const extras: ScenePoint[] = [];
   let grown = true;
   while (grown) {
     grown = false;
+    for (const body of bodyCandidates) {
+      if (aliveBodies.has(body.id)) continue;
+      if (bodyRefs(body).every((ref) => alive.has(ref))) {
+        aliveBodies.add(body.id);
+        grown = true;
+      }
+    }
     for (const point of oldExtras) {
       if (alive.has(point.id)) continue;
-      if (definitionRefs(point.def).every((ref) => alive.has(ref))) {
+      const ready = point.def.kind === 'on-body'
+        ? aliveBodies.has(point.def.bodyId)
+        : definitionRefs(point.def).every((ref) => alive.has(ref));
+      if (ready) {
         alive.add(point.id);
         extras.push(point);
         grown = true;
@@ -241,6 +415,7 @@ export function rebuildFromTemplate(
   }
 
   const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
+  const extraBodies = scene.bodies.slice(previousTemplateBodies).filter((body) => aliveBodies.has(body.id));
 
   return {
     ok: true,
@@ -249,8 +424,10 @@ export function rebuildFromTemplate(
         ...fresh,
         // Название сцены учитель мог поправить под свою задачу — это тоже работа.
         title: scene.title,
-        points: [...vertices, ...extras],
+        points: [...anchors, ...extras],
         segments: drawn,
+        circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+        bodies: [...templateBodies, ...extraBodies],
         edgeStyles: scene.edgeStyles.filter((style) => {
           const [a, b] = style.key.split('|');
           return alive.has(a) && alive.has(b);
@@ -355,6 +532,22 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (positions.length === 0) return { position: null, error: 'Не выбраны точки' };
           return { position: vCentroid(positions), error: null };
         }
+        case 'face-incenter':
+        case 'face-circumcenter': {
+          const positions: V3[] = [];
+          for (const refId of def.refs) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            positions.push(r.position);
+          }
+          const inscribed = def.kind === 'face-incenter';
+          const outcome = inscribed ? faceIncircle(positions) : faceCircumcircle(positions);
+          // The reason is the whole point of these definitions: a face without such a
+          // circle must say so, not receive a point that merely looks like the answer.
+          if (outcome.ok) return { position: outcome.circle.center, error: null };
+          const circle = inscribed ? 'Вписанная' : 'Описанная';
+          return { position: null, error: `${circle} окружность не построена: ${outcome.reason}` };
+        }
         case 'on-face': {
           if (def.refs.length < 3) return { position: null, error: 'Для точки на грани нужны три вершины' };
           // Базис — два ребра, выходящие из первой вершины грани; ровно так же
@@ -384,6 +577,19 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (vIsZero(direction)) return { position: null, error: 'Концы прямой совпадают' };
           const t = parseExact(def.t);
           return { position: vAdd(a.position, vScale(direction, t)), error: null };
+        }
+        case 'on-body': {
+          const body = scene.bodies.find((item) => item.id === def.bodyId);
+          if (!body) return { position: null, error: 'Тело, на котором стояла точка, удалено' };
+          const geometry = resolveBodyGeometry(body, (id) => {
+            const result = dependency(id);
+            return 'error' in result ? result.error : result.position;
+          });
+          if (typeof geometry === 'string') return { position: null, error: geometry };
+          const position = pointOnBody(geometry, def);
+          return typeof position === 'string'
+            ? { position: null, error: position }
+            : { position, error: null };
         }
         case 'cross-lines': {
           const ends = [def.a, def.b, def.c, def.d].map(dependency);
@@ -498,13 +704,22 @@ export function withSegment(
 /** Удаление точки вместе с отрезками и производными точками, которые на неё ссылались. */
 export function withoutPoint(scene: Scene, id: string): Scene {
   const dependants = new Set<string>([id]);
+  const removedBodies = new Set<string>();
   let grown = true;
   while (grown) {
     grown = false;
+    for (const body of scene.bodies) {
+      if (removedBodies.has(body.id)) continue;
+      if (bodyRefs(body).some((ref) => dependants.has(ref))) {
+        removedBodies.add(body.id);
+        grown = true;
+      }
+    }
     for (const p of scene.points) {
       if (dependants.has(p.id)) continue;
       const refs = definitionRefs(p.def);
-      if (refs.some((ref) => dependants.has(ref))) {
+      if (refs.some((ref) => dependants.has(ref)) ||
+        (p.def.kind === 'on-body' && removedBodies.has(p.def.bodyId))) {
         dependants.add(p.id);
         grown = true;
       }
@@ -514,6 +729,8 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     ...scene,
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
+    circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
+    bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
   };
 }
@@ -527,11 +744,15 @@ export function definitionRefs(def: PointDef): string[] {
     case 'ratio':
       return [def.a, def.b];
     case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
       return def.refs;
     case 'on-face':
       return def.refs;
     case 'on-line':
       return [def.a, def.b];
+    case 'on-body':
+      return [];
     case 'cross-lines':
       return [def.a, def.b, def.c, def.d];
     case 'cross-plane':
@@ -552,10 +773,16 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'ratio' && a.a === b.a && a.b === b.b && a.m === b.m && a.n === b.n;
     case 'face-center':
       return b.kind === 'face-center' && a.definition === b.definition && sameRefs(a.refs, b.refs);
+    case 'face-incenter':
+    case 'face-circumcenter':
+      return b.kind === a.kind && sameRefs(a.refs, b.refs);
     case 'on-face':
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
     case 'on-line':
       return b.kind === 'on-line' && a.a === b.a && a.b === b.b && a.t === b.t;
+    case 'on-body':
+      return b.kind === 'on-body' && a.bodyId === b.bodyId && a.surface === b.surface &&
+        a.chart === b.chart && a.u === b.u && a.v === b.v && a.t === b.t;
     case 'cross-lines':
       return (
         b.kind === 'cross-lines' &&
@@ -612,6 +839,10 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
       return `на ${lineWord(scene, edges, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
     case 'face-center':
       return `центр грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    case 'face-incenter':
+      return `центр вписанной окружности грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
+    case 'face-circumcenter':
+      return `центр описанной окружности грани ${def.refs.map((r) => pointName(scene, r)).join('')}`;
     case 'on-face': {
       // Числа те же, что в формуле P = A + u·(B−A) + v·(D−A), но названы рёбра:
       // «1/4 по AB» понятнее, чем «u = 1/4», а знать порядок вершин грани для этого не нужно.
@@ -621,6 +852,17 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
     case 'on-line': {
       const line = edgeName(scene, def.a, def.b);
       return `на прямой ${line}, ${pointName(scene, def.a)}P = ${def.t}·${line}`;
+    }
+    case 'on-body': {
+      const body = scene.bodies.find((item) => item.id === def.bodyId);
+      const surface = def.surface === 'base'
+        ? 'нижнем основании'
+        : def.surface === 'top'
+          ? 'верхнем основании'
+          : def.surface === 'sphere'
+            ? 'сфере'
+            : 'боковой поверхности';
+      return `на ${surface} ${body ? describeBody(scene, body) : 'удалённого тела'}`;
     }
     case 'cross-lines':
       return `пересечение ${edgeName(scene, def.a, def.b)} и ${edgeName(scene, def.c, def.d)}`;

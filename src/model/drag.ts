@@ -78,6 +78,8 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'ratio':
     case 'on-line':
       return refs.length === 2 ? { kind: 'line', from: refs[0], to: refs[1] } : null;
+    case 'on-body':
+      return { kind: 'space', origin: at };
     default:
       return null;
   }
@@ -85,7 +87,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
 
 export function isDraggable(def: PointDef): boolean {
   return (
-    def.kind === 'coords' || def.kind === 'on-face' || def.kind === 'ratio' || def.kind === 'on-line'
+    def.kind === 'coords' || def.kind === 'on-face' || def.kind === 'ratio' || def.kind === 'on-line' || def.kind === 'on-body'
   );
 }
 
