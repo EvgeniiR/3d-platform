@@ -27,4 +27,4 @@ export type DragAxis = 'plane' | 'vertical';
  * Что перехватывает щелчок. Круглое тело стоит последним: точка, ребро и грань на нём
  * или рядом с ним должны выигрывать — тело крупное и иначе съело бы всё под собой.
  */
-export type PickKind = 'point' | 'segment' | 'face' | 'body';
+export type PickKind = 'point' | 'segment' | 'circle' | 'face' | 'body';

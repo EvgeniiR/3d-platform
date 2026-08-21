@@ -40,6 +40,30 @@ describe('ссылка на сцену', () => {
     expect(incoming.document.documentId).toBe(document.documentId);
   });
 
+  it('preserves hidden constructions in an embedded link', () => {
+    atLocation();
+    const start = createInitialState();
+    const a = start.scene.points.find((point) => point.name === 'A');
+    const c = start.scene.points.find((point) => point.name === 'C');
+    if (!a || !c) throw new Error('The cube endpoints are missing');
+    const withPoint = reducer(start, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: a.id, b: c.id },
+    });
+    const point = withPoint.scene.points.at(-1);
+    if (!point) throw new Error('The midpoint was not created');
+    const hidden = reducer(withPoint, {
+      type: 'set-object-hidden',
+      object: { kind: 'point', id: point.id },
+      hidden: true,
+    });
+
+    const incoming = readShare(new URL(shareUrlEmbedded(toDocumentState(hidden))).hash);
+    expect(incoming?.kind).toBe('embedded');
+    if (incoming?.kind !== 'embedded') return;
+    expect(incoming.document.scene.points.find((candidate) => candidate.id === point.id)?.hidden).toBe(true);
+  });
+
   it('ссылка на облачный снимок несёт только идентификатор', () => {
     atLocation();
     const record = shareRecord(toDocumentState(createInitialState()), 'Куб');

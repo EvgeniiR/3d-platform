@@ -6,6 +6,8 @@ import {
   type StatementState,
 } from '../app/document';
 import type { AppState } from '../app/store';
+import { displayName } from '../math/format';
+import { faceRefsForDisplay } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import type { TaskKind } from '../solve/types';
 import { getTaskSpec } from '../solve/types';
@@ -22,10 +24,6 @@ export interface ResolvedStatementReference {
 export type StatementPart =
   | { id: string; kind: 'text'; text: string }
   | ({ id: string; kind: 'reference'; reference: StatementReference } & ResolvedStatementReference);
-
-function displayPointName(name: string): string {
-  return name.replace(/1/g, '₁').replace(/2/g, '₂').replace(/3/g, '₃');
-}
 
 function sameFace(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
@@ -44,13 +42,13 @@ export function resolveStatementReference(
 ): ResolvedStatementReference {
   const byId = new Map(state.scene.points.map((point) => [point.id, point]));
   const names = (ids: readonly string[]) => ids.map((id) => byId.get(id)).filter((point) => point !== undefined);
-  const displayNames = (ids: readonly string[]) => names(ids).map((point) => displayPointName(point.name));
+  const displayNames = (ids: readonly string[]) => names(ids).map((point) => displayName(point.name));
 
   switch (reference.kind) {
     case 'figure': {
       const vertices = state.scene.points.filter((point) => point.role === 'vertex');
       return {
-        text: vertices.length > 0 ? vertices.map((point) => displayPointName(point.name)).join('') : 'фигура не задана',
+        text: vertices.length > 0 ? vertices.map((point) => displayName(point.name)).join('') : 'фигура не задана',
         label: 'Обозначение фигуры',
         valid: vertices.length > 0,
         broken: vertices.length === 0,
@@ -70,7 +68,7 @@ export function resolveStatementReference(
           type: reference.kind,
         };
       }
-      const at = (id: string) => displayPointName(byId.get(id)?.name ?? '?');
+      const at = (id: string) => displayName(byId.get(id)?.name ?? '?');
       const radius = (() => {
         switch (body.radius.kind) {
           case 'expr': return body.radius.value;
@@ -101,8 +99,8 @@ export function resolveStatementReference(
     case 'point': {
       const point = byId.get(reference.pointId);
       return {
-        text: point ? displayPointName(point.name) : 'удалённая точка',
-        label: point ? `Точка ${displayPointName(point.name)}` : 'Точка больше не существует',
+        text: point ? displayName(point.name) : 'удалённая точка',
+        label: point ? `Точка ${displayName(point.name)}` : 'Точка больше не существует',
         valid: point !== undefined,
         broken: point === undefined,
         pointIds: point ? [point.id] : [],
@@ -125,9 +123,10 @@ export function resolveStatementReference(
       const found = names(reference.refs);
       const topologicallyValid = validFaces === undefined || validFaces.some((face) => sameFace(reference.refs, face));
       const valid = found.length === reference.refs.length && reference.refs.length >= 3 && topologicallyValid;
+      const shownRefs = faceRefsForDisplay(state.scene, reference.refs);
       return {
-        text: valid ? displayNames(reference.refs).join('') : 'грань недоступна',
-        label: valid ? `Грань ${displayNames(reference.refs).join('')}` : 'Эта грань больше не является гранью фигуры',
+        text: valid ? displayNames(shownRefs).join('') : 'грань недоступна',
+        label: valid ? `Грань ${displayNames(shownRefs).join('')}` : 'Эта грань больше не является гранью фигуры',
         valid,
         broken: !valid,
         pointIds: found.map((point) => point.id),
@@ -174,8 +173,8 @@ export function resolveStatementReference(
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
       return {
-        text: found.length > 0 ? found.map((point) => displayPointName(point.name)).join('') : 'объект не выбран',
-        label: field ? `${field.label}: ${valid ? found.map((point) => displayPointName(point.name)).join('') : 'не заполнено'}` : 'Поле задачи больше не существует',
+        text: found.length > 0 ? found.map((point) => displayName(point.name)).join('') : 'объект не выбран',
+        label: field ? `${field.label}: ${valid ? found.map((point) => displayName(point.name)).join('') : 'не заполнено'}` : 'Поле задачи больше не существует',
         valid,
         broken,
         pointIds: found.map((point) => point.id),
@@ -219,19 +218,43 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
   const chunks: TemplateChunk[] = solid
     ? ['Дан ', { kind: 'body', bodyId: solid.id }]
     : ['Для фигуры ', { kind: 'figure' }];
-  const parameters = getTemplate(state.scene.template?.id ?? '')?.params.filter(
-    (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
-  ) ?? [];
+  // У тела размеры уже названы в нём самом — «шар с центром O и радиусом 5»; повторять их
+  // отдельным списком значит писать радиус дважды и разрывать фразу на «, Радиус = 5 найдите».
+  const parameters = solid
+    ? []
+    : getTemplate(state.scene.template?.id ?? '')?.params.filter(
+      (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
+    ) ?? [];
   if (parameters.length > 0) {
-    // У тела предлог уже израсходован — «конус с вершиной S с параметрами» спотыкается.
-    chunks.push(solid ? ', ' : ' с параметрами ');
+    chunks.push(' с параметрами ');
     parameters.forEach((parameter, index) => {
       chunks.push(`${parameter.label} = `, { kind: 'parameter', key: parameter.key });
       if (index < parameters.length - 1) chunks.push(', ');
     });
   }
+  if (solid) chunks.push(',');
   chunks.push(...TASK_CLAUSES[kind]);
   return nodesFromChunks(chunks);
+}
+
+/**
+ * Вернуть поле задачи в текст условия.
+ *
+ * Плейсхолдер убирают из предложения, и место, где он стоял, обратно не восстановить:
+ * фраза вокруг него с тех пор могла быть переписана. Поэтому поле возвращается отдельным
+ * предложением в конце — оно снова названо, а формулировку учитель правит как обычный текст.
+ */
+export function statementWithTaskFieldMention(
+  nodes: readonly StatementNode[],
+  key: string,
+  label: string,
+): StatementNode[] {
+  return [
+    ...nodes,
+    statementTextNode(` ${label}: `),
+    statementReferenceNode({ kind: 'taskField', key }),
+    statementTextNode('.'),
+  ];
 }
 
 export function createSceneStatement(state: AppState, kind: TaskKind = state.taskKind): StatementState {

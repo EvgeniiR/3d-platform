@@ -1,6 +1,19 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, displaySwitch, findPointSpot, touchDrag, vertexInputs, waitForScene } from './helpers';
+import {
+  canvas,
+  displaySwitch,
+  findPointSpot,
+  nextFrames,
+  openFigureEditor,
+  openObjectCatalog,
+  pointDefs,
+  touchDrag,
+  touchFinger,
+  useCoarsePointer,
+  vertexInputs,
+  waitForScene,
+} from './helpers';
 
 /**
  * Площадкой пользуются с интерактивной доски и без клавиатуры, поэтому здесь
@@ -17,17 +30,18 @@ async function dragByFinger(page: Page, from: { x: number; y: number }, dx: numb
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openFigureEditor(page);
 });
 
-test('отрезки расположены перед дополнительными точками', async ({ page }) => {
-  const titles = await page
-    .locator('.column--left .section__title, .column--left .section__toggle')
-    .allTextContents();
-  // Порядок разделов — от фигуры к тому, что на ней строят: сначала само тело и его
-  // вершины, потом построения поверх них.
-  expect(titles).toEqual([
-    'Многогранник', 'Вершины', 'Отрезки', 'Окружности', 'Круглые тела', 'Дополнительные точки',
-  ]);
+test('the left column starts as a compact overview', async ({ page }) => {
+  // «Назад» подписано местом, куда возвращает, поэтому берётся позицией в шапке.
+  await page.locator('.column--left .context-panel__head .btn').first().click();
+  await expect(page.locator('.column--left [data-figure-route]').first())
+    .toHaveAttribute('data-figure-route', 'overview');
+  // Фигура, объекты сцены, величина размеров и подсказка для чистой сцены.
+  await expect(page.locator('.column--left .overview-card')).toHaveCount(4);
+  await expect(page.locator('.column--left .coords')).toHaveCount(0);
+  await expect(page.locator('.column--left')).toContainText('Объекты и построения');
 });
 
 test('переключатель показывает координаты у каждой точки', async ({ page }) => {
@@ -47,7 +61,7 @@ test('наведение показывает координаты в углу �
   const readout = page.getByTestId('point-readout');
   await expect(readout).toBeHidden();
 
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   await findPointSpot(page, 'A');
 
   await expect(readout).toContainText('A');
@@ -55,7 +69,7 @@ test('наведение показывает координаты в углу �
 });
 
 test('точку можно взять пальцем, а координаты видно и после отпускания', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   await page.getByRole('button', { name: 'вверх и вниз' }).click();
 
   const spot = await findPointSpot(page, 'A');
@@ -76,7 +90,7 @@ test('точку можно взять пальцем, а координаты �
 });
 
 test('палец берёт вершину, промахнувшись мимо неё на полтора десятка пикселей', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
@@ -101,7 +115,7 @@ test('палец берёт вершину, промахнувшись мимо 
 });
 
 test('снос пальцем за край канваса не даёт разрывного скачка', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
@@ -127,9 +141,8 @@ test('снос пальцем за край канваса не даёт раз�
 });
 
 test('тап пальцем по грани ставит точку, хотя палец и дрожит', async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
-  const toggle = page.getByRole('button', { name: 'Дополнительные точки' });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await openObjectCatalog(page);
 
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
@@ -143,7 +156,7 @@ test('тап пальцем по грани ставит точку, хотя п
 });
 
 test('отменить и вернуть можно кнопками на экране', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const undo = page.getByRole('button', { name: 'Отменить' });
   const redo = page.getByRole('button', { name: 'Вернуть' });
   await expect(undo).toBeDisabled();
@@ -168,4 +181,163 @@ test('отменить и вернуть можно кнопками на экр
   expect(
     await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value)),
   ).not.toEqual(before);
+});
+
+/**
+ * Состояние, в котором площадка встречает учителя. Проверяется целиком, а не по частям:
+ * именно здесь жили две находки из ручного разбора — включённое ожидание данных задачи и
+ * недостроенный многогранник, поданный как авария. Ни один тест на отдельную функцию их
+ * не видел, потому что каждый начинался с «сначала выберите тип задачи».
+ */
+test('первое открытие и перезагрузка дают нейтральное рабочее место', async ({ page }) => {
+  for (const stage of ['первое открытие', 'перезагрузка'] as const) {
+    // Открытие с нуля, а не поверх состояния, оставленного общим beforeEach.
+    if (stage === 'первое открытие') await page.goto('/');
+    else await page.reload();
+    await waitForScene(page);
+    // Инструмент — «Выбрать»: щелчок по чертежу разглядывает объект, а не строит.
+    await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }), stage)
+      .toHaveAttribute('aria-pressed', 'true');
+    // Никто ничего не ждёт от учителя: ни выбора данных задачи, ни исправления фигуры.
+    await expect(page.locator('.capture-bar'), stage).toHaveCount(0);
+    await expect(page.locator('.center-status'), stage).not.toContainText('Ошибка');
+    await expect(page.locator('.center-status'), stage).not.toContainText('Вершин');
+    // Левая колонка — обзор, а не редактор и не список.
+    await expect(page.locator('.column--left [data-figure-route]').first(), stage)
+      .toHaveAttribute('data-figure-route', 'overview');
+    // И решение не показано до того, как его попросят.
+    await expect(page.locator('.answer__value'), stage).toHaveCount(0);
+  }
+});
+
+/**
+ * Меню объекта у интерактивной доски.
+ *
+ * Правой кнопки здесь нет, поэтому то же меню открывает долгое нажатие. Полсекунды не
+ * отмеряются паузой: утверждение о меню повторяет себя само, пока палец держат, и
+ * ждёт ровно столько, сколько на этой машине нужно.
+ */
+
+/** Где на холсте стоит вершина: сцена отвечает сама, в режиме переноса. */
+async function vertexAt(page: Page, name: string): Promise<{ x: number; y: number }> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const spot = await findPointSpot(page, name);
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  return { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] };
+}
+
+test('the visible second-object action builds a pair without a keyboard', async ({ page }) => {
+  await useCoarsePointer(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const a = await findPointSpot(page, 'A');
+  const b = await findPointSpot(page, 'B');
+  const b1 = await findPointSpot(page, 'B1');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Scene canvas has no bounds');
+  const at = (one: readonly [number, number], two: readonly [number, number]) => ({
+    x: box.x + box.width * (one[0] + two[0]) / 2,
+    y: box.y + box.height * (one[1] + two[1]) / 2,
+  });
+  const finger = await touchFinger(page);
+  const tap = async (spot: { x: number; y: number }) => {
+    await finger.down(spot);
+    await finger.up();
+  };
+
+  await tap(at(a, b));
+  const chooseSecond = page.getByRole('button', { name: 'Выбрать второй объект', exact: true });
+  await expect(chooseSecond).toBeVisible();
+  expect((await chooseSecond.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  await chooseSecond.tap();
+  await expect(page.locator('.capture-bar')).toContainText('Второй объект');
+
+  // A miss keeps the first line and the explicit capture alive.
+  await tap({ x: box.x + 12, y: box.y + box.height - 12 });
+  await expect(page.locator('.capture-bar')).toContainText('Выберите другой объект');
+  await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'edge');
+
+  await tap(at(b, b1));
+  const pair = page.locator('.column--left .pair-inspector');
+  await expect(pair).toHaveAttribute('data-inspects', 'pair');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  const question = pair.getByRole('button', { name: 'Найти угол между прямыми' });
+  expect((await question.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  await question.tap();
+  await expect(page.locator('.slot__count')).toHaveText(['2/2', '2/2']);
+});
+
+const objectMenu = (page: Page) => page.getByRole('menu', { name: 'Действия с объектом' });
+
+test('долгое нажатие на вершине открывает меню с её именем', async ({ page }) => {
+  await useCoarsePointer(page);
+  const at = await vertexAt(page, 'A');
+
+  const finger = await touchFinger(page);
+  await finger.down(at);
+  const menu = objectMenu(page);
+  await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
+  await finger.up();
+
+  // То же касание не стало ещё и тапом: меню осталось, а не закрылось следом.
+  await expect(menu).toBeVisible();
+  // И меню знает об объекте то же, что правый щелчок: инспектор открыт на нём же.
+  await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'point');
+
+  // Пункты рассчитаны на палец: при грубом указателе цель не ниже 48 px.
+  const heights = await menu.getByRole('menuitem').evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect().height),
+  );
+  expect(heights.length).toBeGreaterThan(0);
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(48);
+});
+
+test('сдвинутый палец поворачивает сцену и меню не открывает', async ({ page }) => {
+  const at = await vertexAt(page, 'A');
+  const label = () => page
+    .locator('.viewport-labels .scene-label')
+    .filter({ has: page.locator('.scene-label__name', { hasText: /^A$/ }) });
+  const before = await label().boundingBox();
+  if (!before) throw new Error('Не найдена подпись точки A');
+
+  const finger = await touchFinger(page);
+  await finger.down(at);
+  await finger.moveTo({ x: at.x + 70, y: at.y + 20 });
+  // Палец всё ещё на стекле. Удержание пережидается кадрами сцены, а не отмеренной
+  // паузой: сорок пять кадров дольше полусекунды на любой машине, а на медленной —
+  // дольше во столько же раз, во сколько она медленнее.
+  await nextFrames(page, 45);
+  await expect(objectMenu(page)).toHaveCount(0);
+  await finger.up();
+
+  // Сцена повернулась: подпись вершины уехала вместе с камерой.
+  const after = await label().boundingBox();
+  if (!after) throw new Error('Не найдена подпись точки A');
+  expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20);
+  await expect(objectMenu(page)).toHaveCount(0);
+});
+
+test('пункт меню, выбранный касанием, срабатывает', async ({ page }) => {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  // Левая грань, в стороне от вершин и середин рёбер.
+  const at = { x: box.x + box.width * 0.32, y: box.y + box.height * 0.62 };
+
+  const finger = await touchFinger(page);
+  await finger.down(at);
+  const menu = objectMenu(page);
+  await expect(menu.locator('.scene-context-menu__title')).toHaveText(/^Грань /);
+  await finger.up();
+
+  const place = menu.getByRole('menuitem', { name: 'Поставить точку здесь' });
+  await place.tap();
+  await expect(menu).toHaveCount(0);
+
+  // Инструмент не сменился, а точка появилась ровно одна.
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await openObjectCatalog(page);
+  await expect(pointDefs(page)).toHaveCount(1);
 });

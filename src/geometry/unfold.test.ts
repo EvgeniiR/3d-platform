@@ -9,7 +9,9 @@ import {
   placeAt,
   faceAt,
   flatToSpace,
+  oneSurfaceSegmentPerSource,
   polygonArea,
+  surfaceSegments,
   unfoldFigure,
   type Pt2,
   type UnfoldInput,
@@ -167,6 +169,73 @@ describe('развёртка', () => {
     expect(second.faces.find((face) => face.parent === null)?.ids).toEqual(faces[3].ids);
     // Раскладка другая, но длины по-прежнему на месте — проверено выше для обеих.
     expect(second.faces).toHaveLength(6);
+  });
+
+  it('maps drawn segments across a grid of surface positions without changing their length', () => {
+    const unfolding = unfoldFigure(templateFaces('cube', { a: '4' }));
+    const fractions = [0.12, 0.31, 0.58, 0.79];
+
+    for (const [faceIndex, face] of unfolding.faces.entries()) {
+      const origin = face.flat[0];
+      const along = face.flat[1];
+      const across = face.flat[face.flat.length - 1];
+      const point = (u: number, v: number): Pt2 => [
+        origin[0] + u * (along[0] - origin[0]) + v * (across[0] - origin[0]),
+        origin[1] + u * (along[1] - origin[1]) + v * (across[1] - origin[1]),
+      ];
+
+      for (const u of fractions) {
+        for (const v of fractions) {
+          const firstFlat = point(u, v);
+          const secondFlat = point(0.85 * u + 0.07, 0.8 * v + 0.09);
+          const first = flatToSpace(face, firstFlat);
+          const second = flatToSpace(face, secondFlat);
+          const parts = surfaceSegments(unfolding, [{ id: 'drawn-grid', a: first, b: second }]);
+
+          expect(parts, `face=${faceIndex}, u=${u}, v=${v}`).toHaveLength(1);
+          expect(parts[0].sourceId).toBe('drawn-grid');
+          expect(distance2(parts[0].a, parts[0].b)).toBeCloseTo(distance(first, second), 9);
+        }
+      }
+    }
+  });
+
+  it('keeps every seam copy drawn but chooses one copy for the scene-object measurement', () => {
+    const sourceFaces = templateFaces('cube', { a: '4' });
+    const unfolding = unfoldFigure(sourceFaces);
+    const seenEdges = new Set<string>();
+
+    for (const face of sourceFaces) {
+      for (let index = 0; index < face.ids.length; index += 1) {
+        const next = (index + 1) % face.ids.length;
+        const edge = [face.ids[index], face.ids[next]].sort().join('|');
+        if (seenEdges.has(edge)) continue;
+        seenEdges.add(edge);
+
+        const parts = surfaceSegments(unfolding, [{
+          id: `drawn-${edge}`,
+          a: face.corners[index],
+          b: face.corners[next],
+        }]);
+        expect(parts.length, edge).toBeGreaterThan(1);
+        expect(oneSurfaceSegmentPerSource(parts), edge).toHaveLength(1);
+      }
+    }
+  });
+
+  it('cannot select a measurement copy for a segment absent from the sheet', () => {
+    const sourceFaces = templateFaces('cube', { a: '4' });
+    const points = new Map<string, Vec>();
+    for (const face of sourceFaces) {
+      face.ids.forEach((id, index) => points.set(id, face.corners[index]));
+    }
+    const a = points.get('A');
+    const c1 = points.get('C1');
+    if (!a || !c1) throw new Error('Cube body-diagonal endpoints are missing');
+
+    const parts = surfaceSegments(unfoldFigure(sourceFaces), [{ id: 'inside-body', a, b: c1 }]);
+    expect(parts).toEqual([]);
+    expect(oneSurfaceSegmentPerSource(parts)).toEqual([]);
   });
 });
 

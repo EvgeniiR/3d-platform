@@ -1,4 +1,4 @@
-import { parseExact } from '../math/parse';
+import { cosDeg, parseExact, sinDeg } from '../math/parse';
 import {
   radAsRat,
   radDiv,
@@ -32,7 +32,7 @@ import {
 } from '../math/vec3';
 import type { BodyGeometry } from './bodies';
 import type { PointDef } from './types';
-import { decimalString } from './onFace';
+import { decimalString, quarterString } from './onFace';
 
 export type BodyPointDef = Extract<PointDef, { kind: 'on-body' }>;
 
@@ -77,6 +77,32 @@ function circleDirection(chart: BodyPointDef['chart'], q: Rat): { x: Rat; y: Rat
 function diskPoint(center: V3, frame: { first: V3; second: V3 }, r: Rad, u: Rat, v: Rat): V3 | string {
   if (ratCmp(ratAdd(ratMul(u, u), ratMul(v, v)), RAT_ONE) > 0) return 'Точка лежит вне круга основания';
   return vAdd(center, vScale(vAdd(vScaleRat(frame.first, u), vScaleRat(frame.second, v)), r));
+}
+
+/**
+ * Точка окружности основания под заданным углом.
+ *
+ * Нулевое направление берётся у той же рамки, что и карта поверхности тела, поэтому 0° —
+ * ровно та точка, которую ставит кнопка «точка на окружности основания», а 180° — её
+ * противоположная. Иначе у одного и того же места на теле оказалось бы два разных нуля.
+ *
+ * Точно выходит для углов, кратных 15°: `cosDeg` на остальных бросает ошибку, и её текст
+ * доходит до пользователя как есть — точное значение косинуса 20° радикалами не записать.
+ */
+export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees: Rat): V3 | string {
+  if (geometry.kind === 'sphere') return 'У шара нет основания';
+  if (cap === 'top' && geometry.kind === 'cone') return 'У конуса нет верхнего основания';
+  const r = radius(geometry.radiusSq);
+  if (typeof r === 'string') return r;
+  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const frame = bodyFrame(vSub(end, geometry.base));
+  if (typeof frame === 'string') return frame;
+  const center = cap === 'top' ? end : geometry.base;
+  const radial = vAdd(
+    vScale(frame.first, radMul(r, cosDeg(degrees))),
+    vScale(frame.second, radMul(r, sinDeg(degrees))),
+  );
+  return vAdd(center, radial);
 }
 
 export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | string {
@@ -164,13 +190,62 @@ function numberFrame(axis: Number3): { axis: Number3; first: Number3; second: Nu
   return first ? { axis: along, first, second: nCross(along, first) } : null;
 }
 
-/** Convert a raycast hit to the exact rational chart persisted in a point definition. */
+/**
+ * Доли карты, кратные четверти, — та же сетка, на которую ложится щелчок по грани.
+ *
+ * Карта поверхности переводит рациональные доли в рациональные точки: у шара это та самая
+ * пифагорова параметризация, и четверть по карте даёт координату вида 8/17, а не дробь в
+ * десяток цифр. Поэтому привязка здесь не только про «характерные точки»: она и есть
+ * способ получить щелчком точное читаемое значение.
+ *
+ * Полюса шара, его осевые точки и крайние точки окружности основания приходят той же
+ * привязкой сами: у полюса доли (0; 0), у осевой точки (±1; 0) или (0; ±1).
+ */
+function quarter(value: number): number {
+  return Math.round(value * 4) / 4;
+}
+
+/**
+ * Ближайший узел четвертной сетки, не вылезающий из круга основания.
+ *
+ * Округление каждой доли по отдельности может вынести точку за край: (0,71; 0,71) — это
+ * (3/4; 3/4), а её длина уже больше радиуса. Перебор по сетке короткий и отвечает точно.
+ */
+function quarterInDisk(u: number, v: number): { u: number; v: number } {
+  let best: { u: number; v: number } | null = null;
+  let bestDistance = Infinity;
+  for (let qu = -4; qu <= 4; qu += 1) {
+    for (let qv = -4; qv <= 4; qv += 1) {
+      const candidate = { u: qu / 4, v: qv / 4 };
+      if (candidate.u * candidate.u + candidate.v * candidate.v > 1) continue;
+      const distance = (candidate.u - u) ** 2 + (candidate.v - v) ** 2;
+      if (distance < bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+  }
+  return best ?? { u: 0, v: 0 };
+}
+
+/**
+ * Convert a raycast hit to the exact rational chart persisted in a point definition.
+ *
+ * Карта выбирается по полушарию, а не по одной вырожденной точке. Стереографическая
+ * проекция уводит доли в бесконечность у противоположного полюса: пока «отрицательную»
+ * карту брали только вплотную к нему, щелчок по дальней половине давал доли вида 137,4 —
+ * и точная координата от них выходила дробью в десяток цифр. В своём полушарии обе доли
+ * по модулю не больше единицы.
+ */
 export function bodyClickToPointDef(
   bodyId: string,
   geometry: BodyGeometry,
   hit: Number3,
   preferredSurface?: BodyPointDef['surface'],
+  options: { snap?: boolean } = {},
 ): BodyPointDef | null {
+  const snap = options.snap !== false;
+  const chartString = (value: number): string => (snap ? quarterString(quarter(value)) : decimalString(value));
   const approximate = (point: V3): Number3 => [radToNumber(point.x), radToNumber(point.y), radToNumber(point.z)];
   const radiusNumber = Math.sqrt(radToNumber(geometry.radiusSq));
   if (!Number.isFinite(radiusNumber) || radiusNumber <= 0) return null;
@@ -179,11 +254,23 @@ export function bodyClickToPointDef(
     const center = approximate(geometry.center);
     const direction = nUnit(nSub(hit, center));
     if (!direction) return null;
-    const negative = 1 + direction[2] < 1e-5;
+    const negative = direction[2] < 0;
+    const chart = negative ? 'negative' : 'positive';
     const den = negative ? 1 - direction[2] : 1 + direction[2];
+    const u = direction[0] / den;
+    const v = direction[1] / den;
+    if (!snap) {
+      return { kind: 'on-body', bodyId, surface: 'sphere', chart, u: decimalString(u), v: decimalString(v) };
+    }
+    /**
+     * Узел сетки берётся внутри своего полушария (`u² + v² ≤ 1`), а не просто ближайший.
+     * Иначе привязка уводила точку за экватор — в чужую карту, — и повторный щелчок по
+     * ней же брал другую карту, другой узел и другое место: точка потихоньку ползла.
+     */
+    const node = quarterInDisk(u, v);
     return {
-      kind: 'on-body', bodyId, surface: 'sphere', chart: negative ? 'negative' : 'positive',
-      u: decimalString(direction[0] / den), v: decimalString(direction[1] / den),
+      kind: 'on-body', bodyId, surface: 'sphere', chart,
+      u: quarterString(node.u), v: quarterString(node.v),
     };
   }
 
@@ -197,21 +284,23 @@ export function bodyClickToPointDef(
   const rawT = nDot(offset, frame.axis) / height;
   const capTolerance = Math.max(1e-4, radiusNumber * 2e-3 / height);
   const centerAt = (t: number) => nAdd(base, nScale(axis, t));
-  if (preferredSurface === 'base' || (preferredSurface === undefined && Math.abs(rawT) <= capTolerance)) {
-    const radial = nSub(hit, base);
+  const disk = (surface: 'base' | 'top', from: Number3): BodyPointDef => {
+    const radial = nSub(hit, from);
     let u = nDot(radial, frame.first) / radiusNumber;
     let v = nDot(radial, frame.second) / radiusNumber;
     const norm = Math.hypot(u, v);
     if (norm > 1) { u /= norm; v /= norm; }
-    return { kind: 'on-body', bodyId, surface: 'base', u: decimalString(u), v: decimalString(v) };
+    if (!snap) {
+      return { kind: 'on-body', bodyId, surface, u: decimalString(u), v: decimalString(v) };
+    }
+    const node = quarterInDisk(u, v);
+    return { kind: 'on-body', bodyId, surface, u: quarterString(node.u), v: quarterString(node.v) };
+  };
+  if (preferredSurface === 'base' || (preferredSurface === undefined && Math.abs(rawT) <= capTolerance)) {
+    return disk('base', base);
   }
   if (geometry.kind === 'cylinder' && (preferredSurface === 'top' || (preferredSurface === undefined && Math.abs(rawT - 1) <= capTolerance))) {
-    const radial = nSub(hit, end);
-    let u = nDot(radial, frame.first) / radiusNumber;
-    let v = nDot(radial, frame.second) / radiusNumber;
-    const norm = Math.hypot(u, v);
-    if (norm > 1) { u /= norm; v /= norm; }
-    return { kind: 'on-body', bodyId, surface: 'top', u: decimalString(u), v: decimalString(v) };
+    return disk('top', end);
   }
   const t = Math.max(0, Math.min(1, rawT));
   const radial = nSub(hit, centerAt(t));
@@ -225,10 +314,10 @@ export function bodyClickToPointDef(
   }
   const x = nDot(radial, frame.first) / length;
   const y = nDot(radial, frame.second) / length;
-  const negative = 1 + x < 1e-5;
+  const negative = x < 0;
   return {
     kind: 'on-body', bodyId, surface: 'side', chart: negative ? 'negative' : 'positive',
-    u: decimalString(negative ? y / (1 - x) : y / (1 + x)), v: '0', t: decimalString(t),
+    u: chartString(negative ? y / (1 - x) : y / (1 + x)), v: '0', t: chartString(t),
   };
 }
 
@@ -236,6 +325,7 @@ export function bodyTargetToPointDef(
   def: BodyPointDef,
   geometry: BodyGeometry,
   target: Number3,
+  options: { snap?: boolean } = {},
 ): BodyPointDef | null {
-  return bodyClickToPointDef(def.bodyId, geometry, target, def.surface);
+  return bodyClickToPointDef(def.bodyId, geometry, target, def.surface, options);
 }

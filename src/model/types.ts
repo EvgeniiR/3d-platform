@@ -8,6 +8,12 @@ export type PointDef =
   | { kind: 'midpoint'; a: string; b: string }
   /** Точка, делящая AB в отношении m : n, считая от A. */
   | { kind: 'ratio'; a: string; b: string; m: string; n: string }
+  /** A centre whose mathematical meaning is verified from the referenced vertices. */
+  | {
+      kind: 'polyhedron-center';
+      refs: string[];
+      definition: 'center-of-symmetry' | 'regular-tetrahedron-center';
+    }
   /** Однозначно определённый центр настоящей грани многогранника. */
   | {
       kind: 'face-center';
@@ -47,6 +53,26 @@ export type PointDef =
     }
   /** Точка пересечения прямых AB и CD. */
   | { kind: 'cross-lines'; a: string; b: string; c: string; d: string }
+  /**
+   * Основание перпендикуляра из точки на плоскость грани — её проекция.
+   * Считается точно: частное на скалярный квадрат нормали остаётся в наших радикалах.
+   * Этим же определением задаётся точка касания вписанного шара с гранью.
+   */
+  | { kind: 'foot-plane'; point: string; refs: string[] }
+  /** Основание перпендикуляра из точки на прямую AB — её проекция на прямую. */
+  | { kind: 'foot-line'; point: string; a: string; b: string }
+  /** Точка, симметричная данной относительно точки: диаметрально противоположная. */
+  | { kind: 'reflect-point'; point: string; center: string }
+  /** Точка, симметричная данной относительно плоскости грани. */
+  | { kind: 'reflect-plane'; point: string; refs: string[] }
+  /**
+   * Точка окружности основания круглого тела под заданным углом.
+   *
+   * Угол отсчитывается от того же нулевого направления, что и карта поверхности тела,
+   * поэтому 0° — ровно та точка, которую ставит кнопка «точка на окружности основания».
+   * Точен для углов, кратных 15°: у остальных косинус не записывается радикалами.
+   */
+  | { kind: 'rim-angle'; bodyId: string; cap: 'base' | 'top'; angle: string }
   /** Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость). */
   | { kind: 'cross-plane'; a: string; b: string; refs: string[] };
 
@@ -58,6 +84,13 @@ export interface ScenePoint {
   def: PointDef;
   /** Точка появилась как конец построения и удаляется, когда больше ничему не нужна. */
   origin?: 'segment';
+  /**
+   * Taken off every drawing while it stays in the document (D-055).
+   *
+   * Only a construction carries this field. A vertex of the polyhedron never does: the
+   * figure *is* its vertices, so a hidden one would describe a different body.
+   */
+  hidden?: true;
 }
 
 /**
@@ -79,6 +112,8 @@ export interface Segment {
   color?: SegmentColor;
   /** Жирная линия. */
   bold?: boolean;
+  /** Убран с чертежей, но остался в документе (D-055). Только у `kind: 'drawn'`. */
+  hidden?: true;
 }
 
 /**
@@ -96,6 +131,8 @@ export interface SceneCircle {
   /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */
   color?: SegmentColor;
   bold?: boolean;
+  /** Убрана с чертежей, но осталась в документе (D-055). */
+  hidden?: true;
 }
 
 /**
@@ -130,6 +167,8 @@ export type SceneBody =
       radius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
+      /** Убрано с чертежей, но осталось в документе (D-055). */
+      hidden?: true;
     }
   | {
       id: string;
@@ -139,6 +178,8 @@ export type SceneBody =
       radius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
+      /** Убрано с чертежей, но осталось в документе (D-055). */
+      hidden?: true;
     }
   | {
       id: string;
@@ -147,6 +188,8 @@ export type SceneBody =
       radius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
+      /** Убрано с чертежей, но осталось в документе (D-055). */
+      hidden?: true;
     };
 
 /**

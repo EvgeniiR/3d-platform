@@ -1,14 +1,19 @@
 import { expect, test } from './fixtures';
 import {
   clickScene,
+  closeDisplayMenu,
+  displaySwitch,
   flatSwitch,
   faceSpot,
+  findPointSpot,
+  openObjectCatalog,
   pointDefs,
   svgTouchCancel,
   svgTouchDrag,
   svgTouchJitterAtPolygon,
   viewBoxOf,
   waitForScene,
+  SHOWN_NAME_PATTERN,
 } from './helpers';
 
 /**
@@ -20,6 +25,7 @@ import {
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openObjectCatalog(page);
 });
 
 /** Внутренняя точка грани — среднее её вершин. У наклонного выпуклого многоугольника
@@ -60,7 +66,7 @@ test('у куба развёртка из шести граней с подпи�
 });
 
 test('щелчок по развёртке ставит точку на грани, как и щелчок по фигуре', async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   const [x, y] = await faceCenter(page, 0);
@@ -69,11 +75,11 @@ test('щелчок по развёртке ставит точку на гран
   await expect(pointDefs(page)).toHaveCount(1);
   // Середина грани узнаётся отдельно и называется своим именем — та же привязка,
   // что и в 3D: развёртка не заводит своей математики.
-  await expect(pointDefs(page).first()).toHaveText(/^центр грани [A-Z0-9]+$/);
+  await expect(pointDefs(page).first()).toHaveText(new RegExp(`^центр грани ${SHOWN_NAME_PATTERN}$`));
 });
 
 test('точка с развёртки видна на фигуре, и наоборот', async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   // Ставим на развёртке. Подписей в сцене больше, чем точек: там ещё оси и начало
@@ -94,7 +100,7 @@ test('точка с развёртки видна на фигуре, и наоб
 });
 
 test('под курсором показано, что появится по щелчку', { tag: '@mouse' }, async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-preview')).toHaveCount(0);
 
@@ -109,7 +115,7 @@ test.describe('жест пальцем', () => {
   test.use({ hasTouch: true });
 
   test.beforeEach(async ({ page }) => {
-    await page.getByRole('button', { name: 'Ставить точки' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
     await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
     await expect(page.getByTestId('net')).toBeVisible();
   });
@@ -161,8 +167,26 @@ test.describe('жест пальцем', () => {
   });
 });
 
+test('context fit restores the original net frame', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const net = page.getByTestId('net');
+  const fitted = await viewBoxOf(net);
+  await page.getByRole('button', { name: 'Приблизить развёртку' }).click();
+  expect(await viewBoxOf(net)).not.toEqual(fitted);
+
+  const box = await net.boundingBox();
+  if (!box) throw new Error('The net is not rendered');
+  await net.dispatchEvent('contextmenu', {
+    clientX: box.x + 4,
+    clientY: box.y + 4,
+    button: 2,
+  });
+  await page.getByRole('menuitem', { name: 'Вписать развёртку' }).click();
+  await expect.poll(() => viewBoxOf(net)).toEqual(fitted);
+});
+
 test('мышь ставит точку и после небольшого сдвига', { tag: '@mouse' }, async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   const [x, y] = await faceCenter(page, 0);
@@ -180,4 +204,72 @@ test('переключатель длин убирает подписи', async 
 
   await flatSwitch(page, 'длины', '.net-panel').click();
   await expect(page.getByTestId('net-length')).toHaveCount(0);
+});
+
+test('a visible drawn surface segment gets one exact net label', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const a = await findPointSpot(page, 'A');
+  const b1 = await findPointSpot(page, 'B1');
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await clickScene(page, a);
+  await clickScene(page, b1);
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const measurement = page.getByTestId('net-drawn-length');
+  await expect(measurement).toHaveCount(1);
+  await expect(measurement).toHaveText('4√2');
+  await expect(measurement).not.toContainText('≈');
+
+  // Point-name visibility is independent from the sheet's mathematical measurements.
+  await (await displaySwitch(page, 'Названия вершин')).click();
+  await closeDisplayMenu(page);
+  await expect(page.getByTestId('net-name')).toHaveCount(0);
+  await expect(measurement).toHaveText('4√2');
+
+  await flatSwitch(page, 'длины', '.net-panel').click();
+  await expect(measurement).toHaveCount(0);
+  await flatSwitch(page, 'длины', '.net-panel').click();
+  await expect(measurement).toHaveText('4√2');
+
+  await openObjectCatalog(page);
+  await page.getByTestId('visibility-toggle').first().click();
+  await expect(page.getByTestId('net-drawn-length')).toHaveCount(0);
+  await expect(page.locator('.net-drawn')).toHaveCount(0);
+});
+
+test('наведение на строку списка подсвечивает грань и на развёртке', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.locator('.net-svg [data-hovered="true"]')).toHaveCount(0);
+
+  const faces = page.locator('[data-catalog-group="faces"]');
+  await faces.getByRole('button').first().click();
+  await faces.locator('.object-row').first().hover();
+
+  // Подсветка наведения — не выделение: выбранного объекта по-прежнему нет.
+  await expect(page.locator('.net-face[data-hovered="true"]')).toHaveCount(1);
+  await expect(page.locator('.net-svg [data-selected="true"]')).toHaveCount(0);
+
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.net-svg [data-hovered="true"]')).toHaveCount(0);
+});
+
+/**
+ * Развёртка спрашивает о видимости то же, что и сцена: скрытая точка не появляется и
+ * на выкройке — правило одно на все три чертежа.
+ */
+test('скрытая точка пропадает и с развёртки', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await clickScene(page, await faceSpot(page));
+  await openObjectCatalog(page);
+  await expect(pointDefs(page)).toHaveCount(1);
+  const name = ((await page.getByTestId('point-row').locator('strong').textContent()) ?? '').trim();
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.getByTestId('net-name').filter({ hasText: new RegExp(`^${name}$`) })).toHaveCount(1);
+
+  await openObjectCatalog(page);
+  await page.getByTestId('visibility-toggle').first().click();
+  await expect(page.getByTestId('net-name').filter({ hasText: new RegExp(`^${name}$`) })).toHaveCount(0);
+  // Точка при этом никуда не делась: она в каталоге, с пометкой.
+  await expect(page.getByTestId('point-row')).toContainText('не на чертеже');
 });

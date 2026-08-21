@@ -1,5 +1,15 @@
 import { expect, test } from './fixtures';
-import { displaySwitch, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
+import {
+  clickScene,
+  displaySwitch,
+  faceSpot,
+  openFigureEditor,
+  openObjectCatalog,
+  waitForSavedDraft,
+  waitForScene,
+  waitForStoredWork,
+  openTaskFields
+} from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -25,6 +35,26 @@ async function embeddedLink(page: import('@playwright/test').Page, title: string
   return url;
 }
 
+async function createHiddenPoint(page: import('@playwright/test').Page): Promise<string> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await clickScene(page, await faceSpot(page));
+  await openObjectCatalog(page);
+  const row = page.getByTestId('point-row');
+  await expect(row).toHaveCount(1);
+  const name = ((await row.locator('strong').textContent()) ?? '').trim();
+  await page.getByTestId('visibility-toggle').first().click();
+  await expect(row).toContainText('не на чертеже');
+  return name;
+}
+
+async function expectHiddenPoint(page: import('@playwright/test').Page, name: string): Promise<void> {
+  await openObjectCatalog(page);
+  const row = page.getByTestId('point-row').filter({ hasText: name });
+  await expect(row).toContainText('не на чертеже');
+  await expect(page.locator('.viewport-labels .scene-label__name').filter({ hasText: new RegExp(`^${name}$`) }))
+    .toHaveCount(0);
+}
+
 test('именованная сцена создаётся, обновляется и переживает reload', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Урок о кубе');
   await saveCurrent(page);
@@ -39,6 +69,21 @@ test('именованная сцена создаётся, обновляетс
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Урок о кубе — обновлён');
+});
+
+test('the local undo stack survives a reload beside the current draft', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByRole('textbox', { name: 'Имя вершины A', exact: true }).fill('P');
+  await waitForSavedDraft(page, '"name":"P"');
+  await waitForStoredWork(page);
+
+  await page.reload();
+  await waitForScene(page);
+  await openFigureEditor(page);
+  await expect(page.getByRole('textbox', { name: 'Имя вершины P', exact: true })).toHaveValue('P');
+
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByRole('textbox', { name: 'Имя вершины A', exact: true })).toHaveValue('A');
 });
 
 test('Ctrl/Cmd+S повторяет главное сохранение без модального шага для именованной задачи', async ({ page }) => {
@@ -248,7 +293,7 @@ test('подготовленное оформление переживает с�
 
   // Ждать канвас нельзя: фигура рядом выключена — ровно то, что и проверяем.
   await expect(recipient.getByTestId('projection')).toBeVisible();
-  await expect(recipient.locator('.coords tbody tr')).toHaveCount(8);
+  await expect(recipient.locator('.column--left .overview-card__summary').first()).toContainText('вершины: 8');
   await expect(recipient.locator('.viewport canvas')).toHaveCount(0);
 
   // Вернём фигуру рядом — выключатели сцены должны быть в том же положении.
@@ -258,6 +303,8 @@ test('подготовленное оформление переживает с�
 
   // Видимость ответа в документ не входит: любой новый расчёт безопасно начинает
   // со скрытого результата.
+  // The rows of task data are folded while the statement names every field.
+  await openTaskFields(recipient);
   const first = recipient.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
   await first.selectOption({ label: 'B' });
@@ -270,7 +317,41 @@ test('подготовленное оформление переживает с�
   await recipientContext.close();
 });
 
+test('hidden construction survives an embedded link and an exported file', async ({ page, browser }) => {
+  const name = await createHiddenPoint(page);
+
+  const url = await embeddedLink(page, 'Hidden construction handoff');
+  const linkContext = await browser.newContext();
+  const linkRecipient = await linkContext.newPage();
+  await linkRecipient.goto(url);
+  await waitForScene(linkRecipient);
+  await expectHiddenPoint(linkRecipient, name);
+  await linkContext.close();
+
+  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  const exportDialog = page.getByRole('dialog', { name: 'Экспорт файлом' });
+  const downloadEvent = page.waitForEvent('download');
+  await exportDialog.getByRole('button', { name: 'Текущая сцена' }).click();
+  const download = await downloadEvent;
+  const filePath = await download.path();
+  if (!filePath) throw new Error('The exported scene has no local file path');
+
+  const fileContext = await browser.newContext();
+  const fileRecipient = await fileContext.newPage();
+  await fileRecipient.goto('/');
+  await waitForScene(fileRecipient);
+  await fileRecipient.getByRole('button', { name: 'Задачи', exact: true }).click();
+  const chooserEvent = fileRecipient.waitForEvent('filechooser');
+  await fileRecipient.getByRole('button', { name: 'Импорт' }).click();
+  await (await chooserEvent).setFiles(filePath);
+  await expectHiddenPoint(fileRecipient, name);
+  await fileContext.close();
+});
+
 test('повторный расчёт снова скрывает ранее открытый ответ', async ({ page }) => {
+  // The rows of task data are folded while the statement names every field.
+  await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
   await first.selectOption({ label: 'B' });
@@ -281,13 +362,15 @@ test('повторный расчёт снова скрывает ранее о�
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Изменить' }).click();
+  await page.locator('.column--right').getByRole('button', { name: 'Изменить' }).click();
   await page.getByRole('button', { name: 'Решить' }).click();
   await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
 test('ссылка не передаёт раскрытие ответа и не предлагает отдельный переключатель', async ({ page, browser }) => {
+  // The rows of task data are folded while the statement names every field.
+  await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
   await first.selectOption({ label: 'B' });

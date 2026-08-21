@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { radToPlain } from '../math/format';
 import { SYMBOL_SCALE, type MeasureScale } from '../math/dimension';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
-import { computeFigure, faceBoundaryEdges } from '../model/figure';
+import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { computeFigure, faceBoundaryEdges, toSolvePoints } from '../model/figure';
 import { solve } from './solvers';
-import type { Pt } from './types';
+import { TASK_SPECS, type Pt, type SolveOutcome, type TaskKind } from './types';
 
 function P(name: string, x: string, y: string, z: string): Pt {
   return { id: name, name, position: { x: parseExact(x), y: parseExact(y), z: parseExact(z) } };
@@ -179,6 +179,37 @@ describe('один положительный масштаб a', () => {
   });
 });
 
+describe('подписи вершин сечения', () => {
+  it('нумеруются подряд, даже когда часть вершин совпала с точками сцены', () => {
+    // Прежде номер вершины брался из места в обходе, и там, где вершина совпадала с
+    // точкой M, номер выпадал: «P₁, M, P₃, P₄» читается как потерянная вершина.
+    const cube = sceneFromTemplate('cube', { a: '4' });
+    if (!cube.ok) throw new Error(cube.error);
+    const named = addPoint(cube.scene, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'midpoint', a: 'A', b: 'B' },
+    });
+    const resolved = resolveScene(named.scene);
+    const geometry = computeFigure(named.scene, resolved);
+    const points = toSolvePoints(geometry);
+    const plane = ['M', 'C', 'A1'].map((name) => {
+      const point = points.find((candidate) => candidate.name === name);
+      if (!point) throw new Error(`нет точки ${name}`);
+      return point;
+    });
+    const outcome = solve('section', {
+      slots: { plane },
+      faces: geometry.faces.map((face) => face.positions),
+      allPoints: points,
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    const labels = outcome.solution.steps.flatMap((step) => step.lines.join(' ').match(/P_\{(\d+)\}/g) ?? []);
+    const numbers = [...new Set(labels)].map((label) => Number(/\d+/.exec(label)?.[0] ?? 0)).sort((a, b) => a - b);
+    expect(numbers).toEqual(numbers.map((_, index) => index + 1));
+  });
+});
+
 describe('шаблоны фигур', () => {
   function figureOf(templateId: string, params: Record<string, string>) {
     const built = sceneFromTemplate(templateId, params);
@@ -246,7 +277,8 @@ describe('шаблоны фигур', () => {
   it('отклоняет неположительные параметры', () => {
     const built = sceneFromTemplate('cube', { a: '0' });
     expect(built.ok).toBe(false);
-    if (!built.ok) expect(built.error).toContain('положительным');
+    // Сообщение называет поле и требование, не согласуя род с подставленным именем.
+    if (!built.ok) expect(built.error).toBe('Длина ребра: нужно положительное число');
   });
 });
 
@@ -401,6 +433,21 @@ describe('сечение круглого тела', () => {
     expect(result.solution.cues.some((cue) => cue.kind === 'circle')).toBe(true);
   });
 
+  it('shows the exact circle radius before using its square in the area', () => {
+    const result = solve('section', {
+      slots: { plane: [M, N, K] },
+      targets: { section: cylinder.id },
+      bodies: [{ ...cylinder, geometry: { ...cylinder.geometry, radiusSq: parseExact('2') } }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.solution.steps.find((step) => step.id === 'body-section-circle')?.lines.join('\n'))
+      .toContain('R = \\sqrt{2}');
+    expect(result.solution.steps.find((step) => step.id === 'body-section-area')?.lines.join('\n'))
+      .toContain('S = \\pi R^2 = 2\\pi');
+  });
+
   it('осевое сечение цилиндра — прямоугольник без π', () => {
     const result = solve('section', {
       slots: { plane: [O, O1, M] },
@@ -506,6 +553,7 @@ describe('round-solid measurements', () => {
     expect(cylinder.ok && cylinder.solution.answerTex).toBe('S = 28\\pi \\approx 87,9646');
     expect(cone.ok && cone.solution.answerTex).toBe('S = \\left(4+2\\sqrt{29}\\right)\\pi \\approx 46,4024');
     expect(sphere.ok && sphere.solution.answerTex).toBe('S = 16\\pi \\approx 50,2655');
+    if (cylinder.ok) expect(cylinder.solution.steps[0].lines).toContain('r^2=4,\\qquad r=2');
     if (cone.ok) expect(cone.solution.steps[0].lines).toContain('l^2=r^2+h^2=29,\\qquad l=\\sqrt{29}');
   });
 
@@ -520,5 +568,170 @@ describe('round-solid measurements', () => {
     const missing = solve('solid-volume', { slots: { body: [] }, bodies });
     expect(missing.ok).toBe(false);
     if (!missing.ok) expect(missing.error).toContain('Выберите');
+  });
+});
+
+/*
+ * Ни один шаг решения не гасит чертёж.
+ *
+ * Шаг с пустым набором подсказок стирал в сцене всё, что построил предыдущий: учитель
+ * шёл по решению кнопкой «Следующий шаг», доходил до арифметики — «скалярное
+ * произведение», «длины векторов» — и оставался перед классом с пустой фигурой, хотя
+ * говорил ровно про те же векторы. Чертёж шага задаёт решатель, поэтому и правило
+ * проверяется здесь: у каждого шага есть свой предмет разговора, и он назван явно.
+ *
+ * Проверка идёт по корпусу, который обязан покрывать все виды задач и обе ветки тех
+ * решателей, что расходятся: целые и иррациональные коэффициенты, вырожденный
+ * треугольник, круг и многоугольник в сечении, нормировка масштаба `a`.
+ */
+describe('чертёж шага', () => {
+  const prism = sceneFromTemplate('prism', { n: '6', a: '2', h: '5', origin: 'vertex' });
+  if (!prism.ok) throw new Error(prism.error);
+  const prismPoints = toSolvePoints(computeFigure(prism.scene, resolveScene(prism.scene)));
+  const at = (name: string): Pt => {
+    const point = prismPoints.find((candidate) => candidate.name === name);
+    if (!point) throw new Error(`нет точки ${name}`);
+    return point;
+  };
+
+  const cube = sceneFromTemplate('cube', { a: '4' });
+  if (!cube.ok) throw new Error(cube.error);
+  const cubeResolved = resolveScene(cube.scene);
+  const cubePoints = toSolvePoints(computeFigure(cube.scene, cubeResolved));
+  const cubeFaces = computeFigure(cube.scene, cubeResolved).faces.map((face) => face.positions);
+
+  const O = P('O', '0', '0', '0');
+  const O1 = P('O1', '0', '0', '5');
+  const cylinder = {
+    id: 'cylinder',
+    label: 'цилиндр OO₁',
+    geometry: { kind: 'cylinder' as const, base: O.position, top: O1.position, radiusSq: parseExact('4') },
+  };
+
+  const corpus: { name: string; kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
+    { name: 'угол между прямыми', kind: 'angle-lines', input: { slots: { l1: [A, C1], l2: [B, D] } } },
+    { name: 'угол прямой с плоскостью', kind: 'angle-line-plane', input: { slots: { line: [A, A1], plane: [B, D, C1] } } },
+    { name: 'угол между плоскостями', kind: 'angle-planes', input: { slots: { plane1: [A, B, C], plane2: [B, D, C1] } } },
+    { name: 'двугранный угол', kind: 'dihedral-edge', input: { slots: { edge: [A, B], p1: [D], p2: [A1] } } },
+    { name: 'расстояние до плоскости, целые коэффициенты', kind: 'distance-point-plane', input: { slots: { point: [A], plane: [B, D, C1] } } },
+    { name: 'расстояние до плоскости, иррациональная нормаль', kind: 'distance-point-plane', input: { slots: { point: [at('A1')], plane: [at('A'), at('C'), at('D1')] } } },
+    { name: 'расстояние до прямой', kind: 'distance-point-line', input: { slots: { point: [A], line: [B, D] } } },
+    { name: 'расстояние между скрещивающимися', kind: 'distance-skew-lines', input: { slots: { l1: [A, A1], l2: [B, D] } } },
+    { name: 'уравнение плоскости, целые коэффициенты', kind: 'plane-equation', input: { slots: { plane: [B, D, C1] } } },
+    { name: 'уравнение плоскости с корнями', kind: 'plane-equation', input: { slots: { plane: [at('A'), at('C'), at('D1')] } } },
+    { name: 'площадь треугольника', kind: 'triangle-area', input: { slots: { tri: [B, D, C1] } } },
+    { name: 'вырожденный треугольник', kind: 'triangle-area', input: { slots: { tri: [A, B, P('X', '8', '0', '0')] } } },
+    { name: 'объём тетраэдра', kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, D, A1] } } },
+    { name: 'компланарный тетраэдр', kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, C, D] } } },
+    { name: 'объём круглого тела', kind: 'solid-volume', input: { slots: { body: [] }, targets: { 'solid-volume': 'cylinder' }, bodies: [cylinder] } },
+    { name: 'поверхность круглого тела', kind: 'solid-surface-area', input: { slots: { body: [] }, targets: { 'solid-surface-area': 'cylinder' }, bodies: [cylinder] } },
+    { name: 'сечение многогранника', kind: 'section', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
+    {
+      name: 'сечение тела — круг',
+      kind: 'section',
+      input: {
+        slots: { plane: [P('M', '3', '0', '2'), P('N', '0', '3', '2'), P('K', '-3', '0', '2')] },
+        targets: { section: cylinder.id },
+        bodies: [cylinder],
+      },
+    },
+    {
+      name: 'сечение тела — прямоугольник',
+      kind: 'section',
+      input: {
+        slots: { plane: [P('M', '2', '0', '0'), P('N', '-2', '0', '0'), P('K', '2', '0', '5')] },
+        targets: { section: cylinder.id },
+        bodies: [cylinder],
+      },
+    },
+  ];
+
+  const solved = (entry: (typeof corpus)[number], scale?: MeasureScale): SolveOutcome =>
+    solve(entry.kind, scale ? { ...entry.input, scale } : entry.input);
+
+  it('покрывает все виды задач', () => {
+    expect(new Set(corpus.map((entry) => entry.kind))).toEqual(new Set(TASK_SPECS.map((spec) => spec.kind)));
+  });
+
+  it('покрывает все шаги решателей, включая обе ветки расходящихся', () => {
+    const ids = new Set<string>();
+    for (const entry of corpus) {
+      for (const scale of [undefined, SYMBOL_SCALE]) {
+        const outcome = solved(entry, scale);
+        if (outcome.ok) for (const step of outcome.solution.steps) ids.add(step.id);
+      }
+    }
+    // Шаги, которые прежде оставляли чертёж пустым: корпус обязан доходить до каждого,
+    // иначе проверка ниже зелена по недосмотру.
+    for (const id of [
+      'dot-product',
+      'lengths',
+      'dot-and-lengths',
+      'substitute-distance',
+      'distance-via-projection',
+      'cross-product',
+      'distance',
+      'free-term',
+      'check',
+      'plane-equation',
+      'degenerate-cross-product',
+      'scale-normalization',
+    ]) {
+      expect(ids, id).toContain(id);
+    }
+  });
+
+  it('у каждого шага есть свой предмет разговора', () => {
+    for (const entry of corpus) {
+      for (const scale of [undefined, SYMBOL_SCALE]) {
+        const outcome = solved(entry, scale);
+        expect(outcome.ok, entry.name).toBe(true);
+        if (!outcome.ok) continue;
+        const label = scale ? `${entry.name} в масштабе a` : entry.name;
+        for (const step of outcome.solution.steps) {
+          expect(step.cues.length, `${label}: шаг «${step.title}»`).toBeGreaterThan(0);
+        }
+        expect(outcome.solution.cues.length, `${label}: итоговый чертёж`).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
+describe('имя в решении', () => {
+  /**
+   * Один и тот же A₁ читается в двух местах и потому пишется двумя записями: вопрос и
+   * подпись на чертеже — обычный текст, выкладка — формула KaTeX, где подстрочный знак
+   * был бы отдельной буквой в полный рост.
+   */
+  it('в вопросе и подсветке стоит подстрочный индекс, в выкладке — TeX-индекс', () => {
+    const result = solve('angle-lines', { slots: { l1: [A, C1], l2: [B, D] } });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.question).toBe('Угол между прямыми AC₁ и BD');
+    expect(result.solution.cues.some((cue) => 'label' in cue && cue.label === 'AC₁')).toBe(true);
+    const lines = result.solution.steps.flatMap((step) => step.lines).join(' ');
+    expect(lines).toContain('C_{1}');
+    expect(lines).not.toContain('C₁');
+  });
+
+  it('вершины сечения подписаны на чертеже так же, как названы в выкладке', () => {
+    const built = sceneFromTemplate('cube', { a: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const resolved = resolveScene(built.scene);
+    const geometry = computeFigure(built.scene, resolved);
+    const points = toSolvePoints(geometry);
+    const named = (name: string) => {
+      const point = points.find((candidate) => candidate.name === name);
+      if (!point) throw new Error(`нет точки ${name}`);
+      return point;
+    };
+    const outcome = solve('section', {
+      slots: { plane: [named('B'), named('D'), named('A1')] },
+      faces: geometry.faces.map((face) => face.positions),
+      allPoints: points,
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    const step = outcome.solution.steps.find((candidate) => candidate.id === 'section-polygon');
+    expect(step?.lines.join(' ')).toContain('A_{1}');
+    expect(step?.cues.some((cue) => cue.kind === 'point' && cue.label === 'A₁')).toBe(true);
   });
 });

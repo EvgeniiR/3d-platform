@@ -17,7 +17,7 @@ import {
   type AngleFunction,
   type RootValue,
   angleAnswer,
-  degMin,
+  degMinTex,
   escapeName,
   formatNumber,
   needsApprox,
@@ -178,7 +178,7 @@ export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: 
         ? Math.asin(clamp(value.approx))
         : Math.atan(value.approx);
   const degrees = (radians * 180) / Math.PI;
-  return { tex: `\\operatorname{${fn}}\\left(${value.tex}\\right) \\approx ${degMin(degrees)}`, degrees };
+  return { tex: `\\operatorname{${fn}}\\left(${value.tex}\\right) \\approx ${degMinTex(degrees)}`, degrees };
 }
 
 /** Модуль числа с оформлением: |x| = значение. */

@@ -43,6 +43,18 @@ export function footOnPlane(point: V3, plane: Plane): V3 | null {
   return t === null ? null : vSub(point, vScale(plane.normal, t));
 }
 
+/**
+ * Основание перпендикуляра, опущенного из точки на прямую AB, — её проекция на прямую.
+ * null, если частное не выражается через наши радикалы или прямая вырождена в точку.
+ */
+export function footOnLine(point: V3, a: V3, b: V3): V3 | null {
+  const along = vSub(b, a);
+  const lengthSq = vDot(along, along);
+  if (radIsZero(lengthSq)) return null;
+  const t = radDiv(vDot(vSub(point, a), along), lengthSq);
+  return t === null ? null : vAdd(a, vScale(along, t));
+}
+
 function pointKey(p: V3): string {
   return `${radToPlain(p.x)}|${radToPlain(p.y)}|${radToPlain(p.z)}`;
 }

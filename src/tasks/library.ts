@@ -6,8 +6,9 @@
  * и что именно найти. Один щелчок — и на экране готовая задача с чертежом.
  */
 
+import { displayName } from '../math/format';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
+import { addPoint, describeBody, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import type { Scene } from '../model/types';
 import type { TaskKind } from '../solve/types';
 import type { StatementNode } from '../app/document';
@@ -18,7 +19,16 @@ export interface LibraryExtraPoint {
   def:
     | { kind: 'midpoint'; a: string; b: string }
     | { kind: 'ratio'; a: string; b: string; m: string; n: string }
-    | { kind: 'coords'; x: string; y: string; z: string };
+    | { kind: 'coords'; x: string; y: string; z: string }
+    | {
+        kind: 'on-body';
+        bodyId: string;
+        surface: 'base' | 'top' | 'side' | 'sphere';
+        chart?: 'positive' | 'negative';
+        u: string;
+        v: string;
+        t?: string;
+      };
 }
 
 export interface LibraryTask {
@@ -77,7 +87,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     drawn: [['A', 'M']],
     kind: 'angle-lines',
     slots: { l1: ['A', 'M'], l2: ['B', 'B1'] },
-    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70°32′',
+    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}',
   },
   {
     id: 'cube-line-plane',
@@ -92,7 +102,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-line-plane',
     slots: { line: ['A', 'A1'], plane: ['B', 'D', 'C1'] },
-    expected: '\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35°16′',
+    expected: '\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}',
   },
   {
     id: 'cube-planes-angle',
@@ -107,7 +117,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-planes',
     slots: { plane1: ['A', 'B', 'C'], plane2: ['B', 'D', 'C1'] },
-    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54°44′',
+    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54^\\circ44^{\\prime}',
   },
   {
     id: 'cube-dihedral-abc1',
@@ -270,7 +280,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     template: { id: 'tetrahedron', params: { a: '4' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['C'], p2: ['D'] },
-    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70°32′',
+    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}',
   },
   {
     id: 'triangle-area-section',
@@ -286,13 +296,50 @@ const RAW_LIBRARY: LibraryTask[] = [
     slots: { tri: ['B', 'D', 'C1'] },
     expected: 'S = 8\\sqrt{3} \\approx 13,8564',
   },
+  {
+    id: 'cylinder-volume',
+    title: 'Цилиндр: объём по радиусу и высоте',
+    statement: 'Дан {body:body-1}. Найдите его объём.',
+    template: { id: 'cylinder', params: { r: '2', h: '5' } },
+    kind: 'solid-volume',
+    slots: { body: ['body-1'] },
+    expected: 'V = 20\\pi \\approx 62,8319',
+  },
+  {
+    id: 'cone-surface-area',
+    title: 'Конус: площадь полной поверхности',
+    statement: 'Дан {body:body-1}. Найдите площадь его полной поверхности.',
+    template: { id: 'cone', params: { r: '3', h: '4' } },
+    kind: 'solid-surface-area',
+    slots: { body: ['body-1'] },
+    expected: 'S = 24\\pi \\approx 75,3982',
+  },
+  {
+    id: 'sphere-volume',
+    title: 'Шар: объём по радиусу',
+    statement: 'Дан {body:body-1}. Найдите его объём.',
+    template: { id: 'sphere', params: { r: '3' } },
+    kind: 'solid-volume',
+    slots: { body: ['body-1'] },
+    expected: 'V = 36\\pi \\approx 113,0973',
+  },
+  {
+    id: 'cylinder-transverse-section',
+    title: 'Цилиндр: поперечное сечение',
+    statement: 'Дан {body:body-1}. Постройте сечение через точки {field:plane} и найдите его площадь.',
+    template: { id: 'cylinder', params: { r: '2', h: '5' } },
+    extras: [
+      { name: 'M', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' } },
+      { name: 'N', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '1', v: '0', t: '1/2' } },
+      { name: 'K', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'negative', u: '0', v: '0', t: '1/2' } },
+    ],
+    kind: 'section',
+    slots: { target: ['body-1'], plane: ['M', 'N', 'K'] },
+    expected: 'S = 4\\pi \\approx 12,5664',
+  },
 ];
 
 export const LIBRARY: LibraryTask[] = RAW_LIBRARY;
-
-function displayName(name: string): string {
-  return name.replace(/1/g, '₁').replace(/2/g, '₂').replace(/3/g, '₃');
-}
 
 /** Плоский текст нужен карточкам задачника; рабочий документ получает структурированные узлы. */
 export function libraryStatementText(task: LibraryTask): string {
@@ -300,8 +347,12 @@ export function libraryStatementText(task: LibraryTask): string {
   const figure = loaded.ok
     ? loaded.loaded.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
     : 'фигура';
-  return task.statement.replace(/\{(figure|field|param|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
+  return task.statement.replace(/\{(figure|body|field|param|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
     if (kind === 'figure') return figure;
+    if (kind === 'body' && loaded.ok) {
+      const body = loaded.loaded.scene.bodies.find((candidate) => candidate.id === raw);
+      return body ? describeBody(loaded.loaded.scene, body) : 'тело';
+    }
     if (kind === 'field') return (task.slots[raw] ?? []).map(displayName).join('');
     if (kind === 'param') return task.template.params[raw] ?? '?';
     if (kind === 'point') return displayName(raw);
@@ -336,15 +387,17 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     if (def.kind === 'midpoint') {
       const a = resolveName(def.a);
       const b = resolveName(def.b);
-      if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${extra.name}` };
+      if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${displayName(extra.name)}` };
       converted = { kind: 'midpoint' as const, a, b };
     } else if (def.kind === 'ratio') {
       const a = resolveName(def.a);
       const b = resolveName(def.b);
-      if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${extra.name}` };
+      if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${displayName(extra.name)}` };
       converted = { kind: 'ratio' as const, a, b, m: def.m, n: def.n };
-    } else {
+    } else if (def.kind === 'coords') {
       converted = { kind: 'coords' as const, x: def.x, y: def.y, z: def.z };
+    } else {
+      converted = { ...def };
     }
     const added = addPoint(scene, { name: extra.name, role: 'aux', def: converted });
     scene = added.scene;
@@ -361,11 +414,12 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
   }
 
   const slots: Record<string, string[]> = {};
+  const bodyIds = new Set(scene.bodies.map((body) => body.id));
   for (const [key, names] of Object.entries(task.slots)) {
     const ids: string[] = [];
     for (const name of names) {
-      const id = resolveName(name);
-      if (!id) return { ok: false, error: `В задаче не найдена точка ${name}` };
+      const id = resolveName(name) ?? (bodyIds.has(name) ? name : null);
+      if (!id) return { ok: false, error: `В задаче не найден объект ${name}` };
       ids.push(id);
     }
     slots[key] = ids;

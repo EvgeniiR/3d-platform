@@ -16,7 +16,7 @@ import {
   radToNumber,
 } from './rad';
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
-import { angleAnswer, degMin, exactValue, formatNumber, piAnswer, piValue, piValueTex, planeEquationTex, radToPlain, radToTex, rootSumValue, rootValue } from './format';
+import { angleAnswer, degMin, degMinTex, exactValue, formatNumber, piAnswer, piValue, piValueTex, piValuePlain, displayName, escapeName, plainName, planeEquationTex, radIsReadable, radToLabel, radToPlain, radToTex, rootSumValue, rootValue } from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
 
 const int = radFromInt;
@@ -239,6 +239,32 @@ describe('оформление результата', () => {
     expect(degMin(61.8746)).toBe('61°52′');
   });
 
+  it('подпись отдаёт нечитаемую точную дробь в пользу приближения', () => {
+    // Такие дроби приходят от щелчка по поверхности круглого тела: доли записаны
+    // десятичным числом, и точное значение от них честное, но нечитаемое.
+    const ugly = radDiv(int(-180200000), int(63057343))!;
+    expect(radIsReadable(ugly)).toBe(false);
+    expect(radToLabel(ugly)).toBe('≈ −2,8577');
+    // Обычные значения подпись оставляет точными — в том числе дроби и корни.
+    for (const value of [int(4), radDiv(RAD_ONE, int(2))!, sqrt(2)]) {
+      expect(radIsReadable(value)).toBe(true);
+      expect(radToLabel(value)).toBe(radToPlain(value));
+    }
+  });
+
+  it('минуты в LaTeX пишутся командой, а не символом', () => {
+    // KaTeX подставлял под «′» запасной шрифт, и в ответе появлялось «70°32ı».
+    expect(degMinTex(61.8746)).toBe('61^\\circ52^{\\prime}');
+    expect(degMinTex(90)).toBe('90^\\circ');
+  });
+
+  it('дробный множитель при π не путается с делением на π', () => {
+    // «20/3π» читается как 20/(3π) — а это другое число.
+    expect(piValuePlain(piValue(rootSumValue([{ coefficient: rat(20n, 3n), radicand: RAD_ONE }])))).toBe('20π/3');
+    expect(piValuePlain(piValue(exactValue(int(4))))).toBe('4π');
+    expect(piValuePlain(piValue(exactValue(RAD_ONE)))).toBe('π');
+  });
+
   it('оформляет уравнение плоскости', () => {
     expect(planeEquationTex(2n, -1n, 2n, -4n)).toBe('2x-y+2z-4 = 0');
     expect(planeEquationTex(1n, 0n, 0n, 0n)).toBe('x = 0');
@@ -293,5 +319,33 @@ describe('языконезависимая запись выражения', () 
   it('приведённая запись значит ровно то же число', () => {
     expect(radToNumber(parseExact(canonicalExpression('2,5')))).toBeCloseTo(2.5);
     expect(radToNumber(parseExact(canonicalExpression('корень(9)')))).toBeCloseTo(3);
+  });
+});
+
+describe('name notation', () => {
+  it('writes the index of a name as a subscript, whatever the digit', () => {
+    expect(displayName('A1')).toBe('A₁');
+    expect(displayName('P10')).toBe('P₁₀');
+    expect(displayName('M')).toBe('M');
+  });
+
+  it('leaves alone what is not a name with an index', () => {
+    // Иначе «1 : 3» и «2a» превращались бы в подстрочные знаки посреди фразы.
+    expect(displayName('1')).toBe('1');
+    expect(displayName('2a')).toBe('2a');
+    expect(displayName('')).toBe('');
+  });
+
+  it('gives a formula a TeX index rather than a Unicode subscript', () => {
+    expect(escapeName('A1')).toBe('A_{1}');
+    expect(escapeName('P10')).toBe('P_{10}');
+    // Подстрочный знак внутри TeX — отдельная буква, а не индекс: возвращаем его в строй.
+    expect(escapeName(displayName('A1'))).toBe('A_{1}');
+  });
+
+  it('reads a name back to ASCII so that a search matches either spelling', () => {
+    expect(plainName('A₁')).toBe('A1');
+    expect(plainName('Грань AA₁B₁B')).toBe('Грань AA1B1B');
+    expect(plainName(displayName('P10'))).toBe('P10');
   });
 });

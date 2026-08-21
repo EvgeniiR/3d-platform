@@ -2,10 +2,13 @@
 
 import { type ReactNode, useEffect, useState } from 'react';
 import type { Action, AppState } from '../app/store';
+import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
+import { displayName } from '../math/format';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolveOutcome, TaskKind } from '../solve/types';
-import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec } from '../solve/types';
+import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled } from '../solve/types';
+import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { statementParts } from '../tasks/statement';
 import { Button, Callout, Chip, Field, Formula, Section, Select } from './atoms';
 import { ConfirmModal } from './Modals';
@@ -25,6 +28,8 @@ export interface TaskPanelProps {
   pickedStatementReference: StatementReference | null;
   onStartStatementPick: () => void;
   onCancelStatementPick: () => void;
+  /** Presentation exposes the prepared statement and solution, never its authoring form. */
+  readOnly?: boolean;
   dispatch: (action: Action) => void;
 }
 
@@ -41,13 +46,13 @@ export function TaskPanel({
   pickedStatementReference,
   onStartStatementPick,
   onCancelStatementPick,
+  readOnly = false,
   dispatch,
 }: TaskPanelProps): ReactNode {
   const spec = getTaskSpec(state.taskKind);
-  const nameOf = (id: string) => points.find((point) => point.id === id)?.name ?? '?';
+  const nameOf = (id: string) => displayName(points.find((point) => point.id === id)?.name ?? '?');
   const ready = spec.slots.every(
-    (field) => field.target === 'figure-or-body'
-      || (state.slots[field.key]?.length ?? 0) === field.count,
+    (field) => field.target === 'figure-or-body' || slotFilled(field, state.slots[field.key]),
   );
   const solution = outcome?.ok ? outcome.solution : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
@@ -60,14 +65,47 @@ export function TaskPanel({
     if (!state.solved) setEditing(true);
   }, [solution, state.solved]);
 
+  useEffect(() => {
+    if (!readOnly) return;
+    setEditing(false);
+    setPendingKind(null);
+  }, [readOnly]);
+
   const chooseKind = (kind: TaskKind) => {
     if (kind === state.taskKind) return;
-    const filled = Object.values(state.slots).reduce((sum, ids) => sum + ids.length, 0);
-    if (state.statement.edited || filled > 0) setPendingKind(kind);
+    if (taskReplacementConfirmation(state, kind)) setPendingKind(kind);
     else dispatch({ type: 'set-task-kind', kind });
   };
 
-  const dataSummary = spec.slots.map((field) => {
+  // Значения полей уже стоят в тексте условия плейсхолдерами. Перечислять их ещё раз
+  // строкой значит завести третий вид одного и того же; строка остаётся только для полей,
+  // которых условие не называет.
+  const summarySlots = spec.slots.filter((field) => !statementNamesTaskField(state, field.key));
+  const unnamedFields = taskFieldsMissingFromStatement(state);
+
+  /*
+   * The same thought carried into the editing form: two views of one state must not be
+   * two lists of the same fields.
+   *
+   * When a linked statement names every task field, each field already stands in the
+   * sentence as its own placeholder — clicked to arm it, crossed out to clear it, filled
+   * by the very actions the rows below send (D-061). Repeating the rows underneath said
+   * nothing new and pushed «Решить», the main action of the product, past the bottom of
+   * the screen. So the block keeps its heading and gives the rows back on request.
+   *
+   * A field the statement does not name is the one case where the two views genuinely
+   * differ, and this block is where that difference is stated and repaired — so a block
+   * holding any unnamed field never folds. A plain-text statement has no placeholders at
+   * all: there the block is the only surface of the task data and always stays open.
+   *
+   * Folded or unfolded is state of this screen and not of the lesson: it lives in the
+   * component, and so is absent from the document, the undo companion, autosave, the
+   * exported file, and the share link.
+   */
+  const dataFoldable = state.statement.mode === 'scene' && unnamedFields.length === 0;
+  const [dataOpen, setDataOpen] = useState(false);
+  const dataShown = !dataFoldable || dataOpen;
+  const dataSummary = summarySlots.map((field) => {
     if (field.target) {
       const value = (state.slots[field.key] ?? [])[0]
         ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
@@ -82,9 +120,9 @@ export function TaskPanel({
     <div className="panel task-panel">
       {pendingKind ? (
         <ConfirmModal
-          title="Изменить тип задачи?"
-          consequence={`Условие и заполненные данные будут заменены шаблоном «${getTaskSpec(pendingKind).title}». Фигура и построения останутся без изменений.`}
-          confirmLabel="Создать новый шаблон"
+          title={taskReplacementConfirmation(state, pendingKind)?.title ?? 'Изменить тип задачи?'}
+          consequence={taskReplacementConfirmation(state, pendingKind)?.consequence ?? ''}
+          confirmLabel={taskReplacementConfirmation(state, pendingKind)?.confirmLabel ?? 'Создать новый шаблон'}
           onConfirm={() => dispatch({ type: 'set-task-kind', kind: pendingKind })}
           onClose={() => setPendingKind(null)}
         />
@@ -92,13 +130,14 @@ export function TaskPanel({
 
       <Section
         title="Задача"
-        actions={state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>Изменить</Button> : null}
+        actions={!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>Изменить</Button> : null}
       >
-        {state.solved && !editing ? (
+        {readOnly || (state.solved && !editing) ? (
           <div className="task-summary">
             <span className="task-summary__kind">{spec.title}</span>
             <StatementView parts={visibleParts} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} />
-            <p className="task-summary__data">{dataSummary}</p>
+            {dataSummary ? <p className="task-summary__data">{dataSummary}</p> : null}
+            {readOnly && !state.solved ? <Callout kind="info">Решение ещё не подготовлено. Завершите показ, чтобы изменить задачу и решить её.</Callout> : null}
           </div>
         ) : (
           <div className="task-setup">
@@ -108,7 +147,7 @@ export function TaskPanel({
                 className="select select--wide"
                 value={state.taskKind}
                 onChange={(event) => chooseKind(event.target.value as TaskKind)}
-                aria-label="Тип задачи"
+                aria-label="Что найти"
               >
                 {TASK_GROUPS.map((group) => (
                   <optgroup key={group.id} label={group.title}>
@@ -139,18 +178,68 @@ export function TaskPanel({
                 onStartScenePick={onStartStatementPick}
                 onCancelScenePick={onCancelStatementPick}
               />
+              {unnamedFields.length > 0 ? (
+                <Callout kind="info">
+                  Условие не называет: {unnamedFields.map((field) => field.label).join(', ')}. Решение всё равно строится по
+                  этим полям — вернуть их в текст можно в «Данных задачи».
+                </Callout>
+              ) : null}
             </div>
 
             <div className="task-subsection">
               <div className="task-subsection__head">
                 <div>
                   <h3>Данные задачи</h3>
-                  <p className="hint hint--tight">По этим полям строится решение. Выберите поле, затем укажите объекты на чертеже.</p>
+                  <p className="hint hint--tight">
+                    {dataShown
+                      ? 'По этим полям строится решение. Это те же поля, что стоят в условии: щёлкните поле здесь или его место в тексте — и укажите объект на чертеже.'
+                      : 'Все поля задачи стоят в условии: щёлкните поле прямо в тексте — и укажите объект на чертеже.'}
+                  </p>
                 </div>
-                <Button size="sm" variant="ghost" disabled={!hasTaskData} onClick={() => dispatch({ type: 'clear-slots' })}>Очистить данные</Button>
+                <div className="task-subsection__actions">
+                  {/*
+                    «Очистить данные» clears every field at once, so it belongs to the rows
+                    it clears and appears with them. Folded, nothing is lost: each field is
+                    named by the statement and carries its own cross there (D-061), and the
+                    bulk form is one press away. A destructive button standing over rows
+                    that are not on screen would be the same defect in mirror.
+                  */}
+                  {dataShown ? (
+                    <Button size="sm" variant="ghost" disabled={!hasTaskData} onClick={() => dispatch({ type: 'clear-slots' })}>Очистить данные</Button>
+                  ) : null}
+                  {dataFoldable ? (
+                    <Button
+                      size="sm"
+                      ariaExpanded={dataOpen}
+                      ariaControls="task-data-slots"
+                      onClick={() => setDataOpen(!dataOpen)}
+                    >
+                      {dataOpen ? 'Скрыть поля' : 'Показать поля'}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
-              <div className="slots">
+              <div className="slots" id="task-data-slots" hidden={!dataShown}>
                 {spec.slots.map((field) => {
+                  const named = statementNamesTaskField(state, field.key);
+                  /**
+                   * Поле, которого условие не называет, — единственное место, где два вида
+                   * одного состояния расходятся: связанное условие учитель вправе написать
+                   * своими словами (D-012). Расхождение поэтому видно здесь и чинится одной
+                   * кнопкой, а не остаётся молчаливым.
+                   */
+                  const unnamed = state.statement.mode === 'scene' && !named ? (
+                    <p className="slot__unnamed">
+                      <span>Условие не называет это поле</span>
+                      <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'mention-task-field', key: field.key })}>
+                        Вернуть в условие
+                      </Button>
+                    </p>
+                  ) : null;
+                  const focusField = {
+                    onMouseEnter: () => onStatementReferenceFocus({ kind: 'taskField', key: field.key }),
+                    onMouseLeave: () => onStatementReferenceFocus(null),
+                  };
                   if (field.target) {
                     const value = (state.slots[field.key] ?? [])[0]
                       ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
@@ -164,7 +253,7 @@ export function TaskPanel({
                           ...bodies.map((body) => ({ value: body.id, label: body.label })),
                         ];
                     return (
-                      <div className={'slot' + (value ? ' is-full' : '')} key={field.key}>
+                      <div className={'slot' + (value ? ' is-full' : '')} key={field.key} {...focusField}>
                         <Field label={field.label}>
                           <Select
                             value={value}
@@ -181,29 +270,44 @@ export function TaskPanel({
                         >
                           {state.activeSlot === field.key ? 'Остановить выбор' : 'Выбрать на чертеже'}
                         </Button>
+                        {unnamed}
                       </div>
                     );
                   }
                   const chosen = state.slots[field.key] ?? [];
                   const isActive = state.activeSlot === field.key;
-                  const isFull = chosen.length === field.count;
+                  const isFull = slotFilled(field, chosen);
                   return (
                     <div
                       key={field.key}
                       className={`slot${isActive ? ' is-active' : ''}${isFull ? ' is-full' : ''}`}
+                      {...focusField}
                     >
-                      <button
-                        type="button"
-                        className="slot__select"
-                        aria-pressed={isActive}
-                        onClick={() => dispatch(isFull
-                          ? { type: 'restart-slot', key: field.key }
-                          : { type: 'set-active-slot', key: isActive ? null : field.key })}
-                      >
-                        <span className="slot__label">{field.label}</span>
-                        <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>
-                        <span className="slot__action">{isFull ? 'Выбрать заново' : isActive ? 'Остановить выбор' : 'Выбрать на чертеже'}</span>
-                      </button>
+                      <div className="slot__row">
+                        <button
+                          type="button"
+                          className="slot__select"
+                          aria-pressed={isActive}
+                          // Щелчок по строке делает то же, что щелчок по плейсхолдеру в тексте:
+                          // поле начинает ждать объект. Выбранное при этом не пропадает —
+                          // стирает его крестик, и он же стоит у плейсхолдера.
+                          onClick={() => dispatch({ type: 'set-active-slot', key: isActive ? null : field.key })}
+                        >
+                          <span className="slot__label">{field.label}</span>
+                          <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>
+                          <span className="slot__action">{isActive ? 'Остановить выбор' : 'Выбрать на чертеже'}</span>
+                        </button>
+                        {chosen.length > 0 ? (
+                          <button
+                            type="button"
+                            className="slot__clear"
+                            aria-label={`Очистить поле «${field.label}»`}
+                            onClick={() => dispatch({ type: 'restart-slot', key: field.key })}
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </div>
                       <div className="slot__chips">
                         {chosen.map((id, index) => (
                           <Chip
@@ -214,7 +318,7 @@ export function TaskPanel({
                             {nameOf(id)}
                           </Chip>
                         ))}
-                        {chosen.length < field.count ? (
+                        {!isFull ? (
                           <select
                             className="slot__picker"
                             value=""
@@ -228,6 +332,7 @@ export function TaskPanel({
                           </select>
                         ) : null}
                       </div>
+                      {unnamed}
                     </div>
                   );
                 })}

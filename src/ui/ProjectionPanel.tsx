@@ -11,7 +11,7 @@
  * в пространство лучом вдоль взгляда, и дальше её разбирает общий код.
  */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import {
   bodyHitAt,
   hitAt,
@@ -23,6 +23,7 @@ import type { Pt2, Vec } from '../geometry/vec';
 import type { ProjectionLabels } from '../model/projection';
 import type { InteractionMode } from '../app/store';
 import type { StatementReference } from '../app/document';
+import type { SceneObjectSelection } from '../app/selection';
 import { cssColor, PALETTE } from '../scene/palette';
 import {
   advanceGesture,
@@ -35,9 +36,11 @@ import {
 import { Button, Select, Switch } from './atoms';
 import { FlatSegment, screenSegmentDistance, svgScreenPoint, type FlatStyle } from './flat';
 import { useNativePointerStream } from './nativePointer';
+import { useFlatView, type ViewBox } from './flatFrame';
+import { canonicalEdgeKey } from '../model/scene';
 
-/** Подсказка решения, уже переведённая на чертёж. */
-export interface ProjectionOverlay {
+/** A solution or statement cue already translated to the drawing. */
+type ProjectionShapeOverlay = {
   id: string;
   kind: 'point' | 'segment' | 'polygon';
   at: Pt2[];
@@ -47,7 +50,14 @@ export interface ProjectionOverlay {
   /** Линия закрыта телом и зависит от глобального режима «Пунктир». */
   hidden?: boolean;
   filled?: boolean;
-}
+};
+
+export type ProjectionOverlay = ProjectionShapeOverlay | {
+  id: string;
+  kind: 'body';
+  bodyId: string;
+  color: string;
+};
 
 export interface ProjectionPanelProps {
   projection: Projection;
@@ -62,26 +72,33 @@ export interface ProjectionPanelProps {
   overlay: readonly ProjectionOverlay[];
   mode: InteractionMode;
   referencePickActive?: boolean;
+  taskPickActive?: boolean;
   onPickReference?: (reference: StatementReference) => void;
+  selectedObject?: SceneObjectSelection | null;
+  secondarySelectedObject?: SceneObjectSelection | null;
+  onSelectObject?: (selection: SceneObjectSelection, additive: boolean) => void;
+  onPickNothing?: () => void;
+  onContextObject?: (
+    selection: SceneObjectSelection | null,
+    clientX: number,
+    clientY: number,
+    fitView: () => void,
+  ) => void;
   showLabels: boolean;
   showLengths: boolean;
   showHeights: boolean;
   /** Показывать закрытые телом линии пунктиром. */
   dashed: boolean;
-  /** Точная длина отрезка — «4», «4√2»; null, если через наши радикалы не выражается. */
+  /**
+   * Длина линии в краткой записи — «4», «4√2»: та же, что на развёртке, и тем же
+   * `segmentLength`. null — у линии, выродившейся в точку.
+   */
   lengthOf: (a: string, b: string) => string | null;
   onLengthsChange: (value: boolean) => void;
   onHeightsChange: (value: boolean) => void;
   onPickFace: (ids: string[], at: Vec) => void;
   onPickBody: (id: string, at: Vec) => void;
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
-}
-
-interface ViewBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
 }
 
 /** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
@@ -109,14 +126,23 @@ interface Corner {
 }
 
 export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
+  const selectedObjects = [props.selectedObject, props.secondarySelectedObject]
+    .filter((selection): selection is SceneObjectSelection => Boolean(selection));
   const { projection, labels } = props;
   const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState<ViewBox | null>(null);
+  const focusedBodies = useMemo(
+    () => new Set(props.overlay.flatMap((shape) => shape.kind === 'body' ? [shape.bodyId] : [])),
+    [props.overlay],
+  );
   const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
   const drag = useRef<GestureSession<ViewBox> | null>(null);
 
-  /** Кадр, в который вписывается весь чертёж. */
-  const fitted = useMemo<ViewBox | null>(() => {
+  /**
+   * Чертёж в его собственных координатах — запасной кадр на случай, когда холста ещё
+   * нет и мерить нечего. Посадку по холсту считает `useFlatView`: она отводит место
+   * под плавающие кнопки, а доля от размера чертежа о них не знает.
+   */
+  const content = useMemo<ViewBox | null>(() => {
     if (projection.faces.length === 0 && projection.bodies.length === 0) return null;
     const { min, max } = projection.bounds;
     const w = Math.max(max[0] - min[0], 1e-6);
@@ -128,7 +154,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   // Сменили базу или фигуру — показываем чертёж целиком: кадр от прежнего к нему
   // не относится.
-  useEffect(() => setView(fitted), [fitted]);
+  const { box, setBox, fit } = useFlatView(svgRef, content);
 
   /**
    * Единица оформления — размер всего чертежа. У развёртки подписи меряются гранью,
@@ -217,7 +243,10 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     return [user.x, -user.y];
   };
 
-  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): StatementReference | null => {
+  const referenceAt = (
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>,
+    allowBodies = true,
+  ): StatementReference | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
@@ -244,16 +273,41 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     }
     if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
 
-    const bodyId = event.target instanceof Element
+    const bodyId = allowBodies && event.target instanceof Element
       ? event.target.closest<SVGGElement>('[data-body-id]')?.dataset.bodyId
       : undefined;
     if (bodyId) return { kind: 'body', bodyId };
 
     const spot = at(event);
-    const body = spot ? bodyHitAt(projection, spot) : null;
+    const body = allowBodies && spot ? bodyHitAt(projection, spot) : null;
     if (body) return { kind: 'body', bodyId: body.id };
     const target = spot ? hitAt(projection, spot) : null;
     return target ? { kind: 'face', refs: [...target.ids] } : null;
+  };
+
+  const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
+    const circleId = !props.taskPickActive && event.target instanceof Element
+      ? event.target.closest<SVGElement>('[data-circle-id]')?.dataset.circleId
+      : undefined;
+    if (circleId) return { kind: 'circle', id: circleId };
+    const reference = referenceAt(event, !props.taskPickActive);
+    if (!reference) return null;
+    if (reference.kind === 'point') return { kind: 'point', id: reference.pointId };
+    if (reference.kind === 'body') return { kind: 'body', id: reference.bodyId };
+    if (reference.kind === 'face') return { kind: 'face', ids: [...reference.refs] };
+    if (reference.kind !== 'line') return null;
+    const segment = projection.edges.find((candidate) => (
+      (candidate.aId === reference.a && candidate.bId === reference.b)
+      || (candidate.aId === reference.b && candidate.bId === reference.a)
+    ));
+    if (!segment) return null;
+    return segment.kind === 'edge'
+      ? {
+          kind: 'edge',
+          key: canonicalEdgeKey(segment.aId, segment.bId),
+          pointIds: [segment.aId, segment.bId],
+        }
+      : { kind: 'segment', id: segment.sourceId, pointIds: [segment.aId, segment.bId] };
   };
 
   const placing = props.mode === 'points' || props.mode === 'draw';
@@ -265,7 +319,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       if (move.kind === 'below-slop') return;
       const box = svgRef.current?.getBoundingClientRect();
       if (!box) return;
-      setView({
+      setBox({
         ...held.payload,
         x: held.payload.x - (move.dx * held.payload.w) / box.width,
         y: held.payload.y - (move.dy * held.payload.h) / box.height,
@@ -297,6 +351,19 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       if (reference) props.onPickReference?.(reference);
       return;
     }
+    if (props.mode === 'select') {
+      const selection = objectAt(event);
+      if (!selection) {
+        props.onPickNothing?.();
+        return;
+      }
+      props.onSelectObject?.(selection, event.ctrlKey || event.metaKey);
+      if (selection?.kind !== 'face') return;
+      const spot = at(event);
+      const target = spot ? hitAt(projection, spot) : null;
+      if (target) props.onPickFace(target.ids, target.at);
+      return;
+    }
     if (props.mode === 'move') return;
     const spot = at(event);
     const target = spot ? hitAt(projection, spot) : null;
@@ -309,7 +376,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   };
 
   const zoom = (factor: number, around?: Pt2): void => {
-    setView((current) => {
+    setBox((current) => {
       if (!current) return current;
       const center = around ?? [current.x + current.w / 2, current.y + current.h / 2];
       const w = current.w * factor;
@@ -323,9 +390,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     });
   };
 
-  const box = view ?? fitted;
   useNativePointerStream(svgRef, projection.faces.length > 0 || projection.bodies.length > 0, {
     down: (event) => {
+      if (event.button !== 0) return;
       if (!box || !svgRef.current) return;
       capturePointer(svgRef.current, event);
       drag.current = beginGesture(event, box);
@@ -367,7 +434,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить чертёж" title="Отдалить">
             −
           </Button>
-          <Button size="sm" onClick={() => setView(fitted)} title="Показать чертёж целиком">
+          <Button size="sm" onClick={fit} title="Показать чертёж целиком">
             вписать
           </Button>
         </div>
@@ -428,6 +495,20 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         aria-label="Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
         data-testid="projection"
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          props.onContextObject?.(
+            objectAt({
+              clientX: event.clientX,
+              clientY: event.clientY,
+              pointerType: 'mouse',
+              target: event.target,
+            }),
+            event.clientX,
+            event.clientY,
+            fit,
+          );
+        }}
       >
         {/* Обращённые к нам грани дают тело: без заливки чертёж читался бы как каркас. */}
         <g>
@@ -436,6 +517,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
               <polygon
                 key={face.ids.join()}
                 className={index === projection.baseFace ? 'proj-face proj-face--base' : 'proj-face'}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'face'
+                  && [...selection.ids].sort().join('|') === [...face.ids].sort().join('|'))}
                 data-testid="projection-face"
                 points={face.at.map((p) => toSvg(p).join(',')).join(' ')}
                 fill={cssColor(PALETTE.face)}
@@ -449,7 +532,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           {projection.bodies.map((body) => {
             const style = props.styles.get(body.id);
             return (
-              <g key={body.id} data-testid="projection-body" data-body-id={body.id}>
+              <g
+                key={body.id}
+                data-testid="projection-body"
+                data-body-id={body.id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'body' && selection.id === body.id)}
+                data-focused={focusedBodies.has(body.id)}
+              >
                 {body.segments.map((segment, index) => (
                   <line
                     key={`${body.id}-hit-segment-${index}`}
@@ -518,6 +607,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 key={circle.id}
                 className={hidden ? 'proj-hidden' : 'proj-drawn'}
                 data-testid={hidden ? 'projection-circle-hidden' : 'projection-circle'}
+                data-circle-id={circle.id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id)}
                 cx={0}
                 cy={0}
                 rx={circle.ellipse.rx}
@@ -543,6 +634,10 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 data-testid={edge.hidden ? 'projection-hidden' : 'projection-edge'}
                 data-line-a={edge.aId}
                 data-line-b={edge.bId}
+                data-selected={selectedObjects.some((selection) => edge.kind === 'edge'
+                  ? selection.kind === 'edge'
+                    && selection.key === canonicalEdgeKey(edge.aId, edge.bId)
+                  : selection.kind === 'segment' && selection.id === edge.sourceId)}
               >
                 <FlatSegment
                   className={`${edge.kind === 'drawn' ? 'proj-drawn' : 'proj-edge'}${
@@ -650,7 +745,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
         <g>
           {props.overlay.map((shape) =>
-            shape.kind === 'polygon' ? (
+            shape.kind === 'body' ? null : shape.kind === 'polygon' ? (
               <polygon
                 key={shape.id}
                 className="proj-cue"
@@ -692,7 +787,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             const spot = toSvg(mark.at);
             const colour = cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux);
             return (
-              <g key={mark.id}>
+              <g
+                key={mark.id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'point'
+                  && selection.id === mark.pointId)}
+              >
                 {/* Лежит в плоскости чертежа — кружок закрашен; спроецирована — обведён. */}
                 <circle
                   data-point-id={mark.pointId}

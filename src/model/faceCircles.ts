@@ -28,6 +28,8 @@
  */
 
 import { crossLines } from '../geometry/cross';
+import { formatNumber, radToPlain, rootValue } from '../math/format';
+import { recognizeFaceCenter } from './faceCenter';
 import { RAD_ONE, type Rad, radDiv, radEq, radMul, radMulRat, radSign, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { type V3, vAdd, vCross, vDot, vIsZero, vLen, vLenSq, vScale, vSub } from '../math/vec3';
@@ -161,4 +163,36 @@ function bisector(corners: readonly V3[], index: number): V3 | null {
   const lengthAfter = vLen(after);
   if (!lengthBefore || !lengthAfter) return null;
   return vAdd(vScale(before, lengthAfter), vScale(after, lengthBefore));
+}
+
+/**
+ * Three points a face can give, and they are three different points: the centre of
+ * D-013 coincides with the other two only on a regular face. Each answers for itself
+ * whether the face it is asked about has it.
+ */
+export type FaceKind = 'face-center' | 'face-incenter' | 'face-circumcenter';
+
+export type FaceSupport = { supported: true; label: string } | { supported: false; reason: string };
+
+export const FACE_KINDS: readonly FaceKind[] = ['face-center', 'face-incenter', 'face-circumcenter'];
+
+/** Радиус обычным текстом: точный, когда корень извлекается, иначе «≈». */
+function radiusText(radiusSq: Rad): string {
+  const value = rootValue(radiusSq);
+  return value.exact ? radToPlain(value.exact) : `≈ ${formatNumber(value.approx)}`;
+}
+
+/**
+ * Есть ли у этой грани такая точка — и как она называется словами. Один ответ на три
+ * вопроса: центр грани, центр вписанной окружности, центр описанной.
+ */
+export function faceSupport(kind: FaceKind, positions: readonly V3[]): FaceSupport {
+  if (kind === 'face-center') {
+    const support = recognizeFaceCenter(positions);
+    return support.supported ? { supported: true, label: support.label } : { supported: false, reason: support.reason };
+  }
+  const outcome = kind === 'face-incenter' ? faceIncircle(positions) : faceCircumcircle(positions);
+  if (!outcome.ok) return { supported: false, reason: outcome.reason };
+  const letter = kind === 'face-incenter' ? 'r' : 'R';
+  return { supported: true, label: `${letter} = ${radiusText(outcome.circle.radiusSq)}` };
 }

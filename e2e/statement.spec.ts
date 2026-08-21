@@ -1,10 +1,33 @@
 import { expect, test } from './fixtures';
-import { clickScene, SPOT, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
+import {
+  clickScene,
+  findPointSpot,
+  openFigureEditor,
+  SPOT,
+  waitForSavedDraft,
+  waitForScene,
+  waitForStoredWork,
+  openTaskFields
+} from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openFigureEditor(page);
   await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+});
+
+test('visible control labels are their accessible names', async ({ page }) => {
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Поставить точку', exact: true })).toHaveText('Поставить точку');
+  await expect(page.getByRole('combobox', { name: 'Что найти', exact: true })).toBeVisible();
+  const mismatches = await page.locator('.toolrail button').evaluateAll((buttons) => buttons.flatMap((button) => {
+    const visible = button.textContent?.trim() ?? '';
+    const accessible = button.getAttribute('aria-label') ?? '';
+    return accessible.toLocaleLowerCase('ru-RU').includes(visible.toLocaleLowerCase('ru-RU'))
+      ? []
+      : [{ visible, accessible }];
+  }));
+  expect(mismatches).toEqual([]);
 });
 
 test('живые объекты стартового шаблона следуют за параметрами фигуры', async ({ page }) => {
@@ -56,6 +79,7 @@ test('учитель вставляет точку в цельный текст,
 
   await page.reload();
   await waitForScene(page);
+  await openFigureEditor(page);
   await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true })).toHaveText('P');
 
   await page.getByRole('button', { name: 'Удалить вершину P' }).click();
@@ -69,7 +93,7 @@ test('поиск предлагает только настоящие грани
   const group = page.locator('.statement-picker__group').filter({ has: page.getByRole('heading', { name: 'Грани' }) });
   await expect(group.getByRole('option')).toHaveCount(6);
   const labels = await group.getByRole('option').allTextContents();
-  expect(labels.some((label) => label.includes('ABCA1'))).toBe(false);
+  expect(labels.some((label) => label.includes('ABCA₁'))).toBe(false);
 });
 
 test('смена режима и отредактированного типа задачи подтверждается и отменяется', async ({ page }) => {
@@ -86,10 +110,10 @@ test('смена режима и отредактированного типа �
   await expect(page.getByRole('textbox', { name: 'Условие, связанное с фигурой' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Условие, связанное с фигурой' }).fill('Авторское условие');
 
-  await page.getByLabel('Тип задачи').selectOption({ label: 'Расстояние от точки до плоскости' });
+  await page.getByLabel('Что найти').selectOption({ label: 'Расстояние от точки до плоскости' });
   await expect(page.getByRole('dialog', { name: 'Изменить тип задачи?' })).toBeVisible();
   await page.getByRole('button', { name: 'Создать новый шаблон' }).click();
-  await expect(page.getByLabel('Тип задачи')).toHaveValue('distance-point-plane');
+  await expect(page.getByLabel('Что найти')).toHaveValue('distance-point-plane');
   await expect(page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first()).toBeVisible();
 
   await page.getByText('Формула и метод').click();
@@ -108,6 +132,7 @@ test('объект можно вставить непосредственным 
 });
 
 test('решение стартует закрытым и становится устаревшим после изменения данных', async ({ page }) => {
+  await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
   await first.selectOption({ label: 'B' });
@@ -127,7 +152,7 @@ test('решение стартует закрытым и становится �
   await page.keyboard.press('Space');
   await expect(firstStep).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByRole('button', { name: 'Изменить' }).click();
+  await page.locator('.column--right').getByRole('button', { name: 'Изменить' }).click();
   await page.locator('.task-panel').getByRole('button', { name: /Убрать точку .* из поля/ }).first().click();
   await expect(page.getByText('Задача изменилась — решите заново.')).toBeVisible();
   await expect(page.locator('.solution__question')).toHaveCount(0);
@@ -197,7 +222,8 @@ test('picker управляется клавиатурой и не оставл�
   await expect(page.getByText(/Выберите на чертеже.*для вставки/)).toHaveCount(0);
 });
 
-test('готовые данные деактивируются и выбираются заново только явно', async ({ page }) => {
+test('готовые данные деактивируются и очищаются только явно', async ({ page }) => {
+  await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
   await first.selectOption({ label: 'B' });
@@ -211,10 +237,126 @@ test('готовые данные деактивируются и выбираю
   expect(await chips.allTextContents()).toEqual(before);
 
   const firstSlot = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
-  await firstSlot.getByRole('button', { name: /Выбрать заново/ }).click();
+  await firstSlot.getByRole('button', { name: 'Очистить поле «Первая прямая»' }).click();
   await expect(firstSlot.locator('.chip')).toHaveCount(0);
   await page.getByRole('button', { name: /Отменить/ }).click();
   await expect(firstSlot.locator('.chip')).toHaveCount(2);
+});
+
+/**
+ * Условие и данные задачи — два вида одного состояния: плейсхолдер в тексте это то же
+ * поле, что строка в «Данных задачи», и работает он теми же действиями.
+ */
+test('плейсхолдер условия включает выбор на чертеже и предлагает только подходящее', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const vertexA = await findPointSpot(page, 'A');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+
+  const slot = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
+  await page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first().click();
+
+  // Чертёж ждёт объект сразу — отдельной кнопки для этого нажимать не нужно.
+  await expect(page.locator('.capture-bar')).toContainText('Первая прямая');
+  const list = page.getByRole('listbox', { name: 'Объекты для поля «Первая прямая»' });
+  await expect(list).toBeVisible();
+  const groups = await list.locator('.statement-picker__group h4').allTextContents();
+  expect(groups).toEqual(['Точки', 'Прямые']);
+
+  // Щелчок по чертежу и выбор из списка наполняют одно и то же поле.
+  await clickScene(page, vertexA);
+  await expect(slot.locator('.slot__count')).toHaveText('1/2');
+  await expect(page.locator('.statement-token--taskField').first()).toBeVisible();
+
+  // Список остаётся открытым, пока поле не заполнено, и подставляет объект в то же поле.
+  await list.getByRole('option', { name: 'Точка B', exact: true }).click();
+  await expect(slot.locator('.slot__count')).toHaveText('2/2');
+  await expect(list).toHaveCount(0);
+  // Поле осталось полем: список подставил объект в данные, а не подменил плейсхолдер.
+  await expect(page.locator('.statement-token--taskField')).toHaveCount(2);
+});
+
+test('крестик плейсхолдера сначала стирает выбранное и только у пустого поля убирает упоминание', async ({ page }) => {
+  await openTaskFields(page);
+  const first = page.getByLabel('Добавить точку: Первая прямая');
+  await first.selectOption({ label: 'A' });
+  await first.selectOption({ label: 'B' });
+  const slot = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
+  await expect(slot.locator('.slot__count')).toHaveText('2/2');
+
+  // Крестик у места поля в тексте условия — не у строки данных: правило у них одно.
+  const editor = page.locator('.statement-editor');
+  await editor.getByRole('button', { name: 'Очистить поле «Первая прямая»' }).click();
+  await expect(slot.locator('.slot__count')).toHaveText('0/2');
+  await expect(page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first()).toBeVisible();
+
+  await editor.getByRole('button', { name: 'Убрать «объект не выбран» из текста условия' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Не называть это поле в условии?' });
+  await expect(dialog).toContainText('останется в данных задачи');
+  await dialog.getByRole('button', { name: 'Убрать из текста' }).click();
+
+  await expect(slot).toContainText('Условие не называет это поле');
+  await slot.getByRole('button', { name: 'Вернуть в условие' }).click();
+  await expect(slot).not.toContainText('Условие не называет это поле');
+  await expect(page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first()).toBeVisible();
+});
+
+/**
+ * D-062. A linked statement that names every task field is itself the surface of those
+ * fields: same places, same click, same cross. So the block of task data stays folded —
+ * and «Решить» fits on the screen.
+ */
+test('task data stays folded while the statement names every field', async ({ page }) => {
+  // The statement block mentions the task data too, so the block is taken by its own
+  // heading rather than by the words it contains.
+  const data = page.locator('.task-subsection').filter({ has: page.getByRole('heading', { name: 'Данные задачи' }) });
+  await expect(data).toContainText('Все поля задачи стоят в условии');
+  await expect(page.locator('.slot').first()).toBeHidden();
+  // The main action of the product is visible without scrolling the right column.
+  await expect(page.getByRole('button', { name: 'Решить' })).toBeInViewport({ ratio: 1 });
+  // «Очистить данные» acts on rows that are not on screen, so it arrives with them.
+  await expect(data.getByRole('button', { name: 'Очистить данные' })).toHaveCount(0);
+
+  const open = data.getByRole('button', { name: 'Показать поля' });
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+  const target = await open.boundingBox();
+  expect(target?.height ?? 0).toBeGreaterThanOrEqual(40);
+  await open.click();
+  await expect(page.locator('.slot').first()).toBeVisible();
+  await expect(data.getByRole('button', { name: 'Очистить данные' })).toBeVisible();
+
+  await data.getByRole('button', { name: 'Скрыть поля' }).click();
+  await expect(page.locator('.slot').first()).toBeHidden();
+
+  // Unfolding is state of the screen, not of the document: a reload starts folded again.
+  await data.getByRole('button', { name: 'Показать поля' }).click();
+  await expect(page.locator('.slot').first()).toBeVisible();
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.locator('.slot').first()).toBeHidden();
+});
+
+test('the data block never folds where it is the only surface', async ({ page }) => {
+  // The statement block mentions the task data too, so the block is taken by its own
+  // heading rather than by the words it contains.
+  const data = page.locator('.task-subsection').filter({ has: page.getByRole('heading', { name: 'Данные задачи' }) });
+
+  // A linked statement with one field unnamed: the divergence is visible only here.
+  const editor = page.locator('.statement-editor');
+  await editor.getByRole('button', { name: 'Убрать «объект не выбран» из текста условия' }).first().click();
+  await page.getByRole('dialog', { name: 'Не называть это поле в условии?' })
+    .getByRole('button', { name: 'Убрать из текста' }).click();
+
+  await expect(page.locator('.slot').first()).toBeVisible();
+  await expect(page.locator('.slot').filter({ hasText: 'Условие не называет это поле' })).toHaveCount(1);
+  await expect(data.getByRole('button', { name: 'Показать поля' })).toHaveCount(0);
+
+  // Plain text has no places for fields at all, so the block stays the only surface.
+  await page.getByRole('button', { name: 'Обычный текст', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Сделать условие обычным текстом?' })
+    .getByRole('button', { name: 'Заменить связанный текст' }).click();
+  await expect(page.locator('.slot').first()).toBeVisible();
+  await expect(data.getByRole('button', { name: 'Показать поля' })).toHaveCount(0);
+  await expect(data.getByRole('button', { name: 'Очистить данные' })).toBeVisible();
 });
 
 test('ссылки выбираются из развёртки и проекции', async ({ page }) => {
@@ -237,14 +379,14 @@ test('ссылки выбираются из развёртки и проекц�
 });
 
 test('выбор для условия не отменяет начатый отрезок', async ({ page }) => {
-  await page.getByRole('button', { name: 'Строить отрезки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.topFace);
-  await expect(page.getByText(/Начало — точка/)).toBeVisible();
+  await expect(page.getByText(/Отрезок начат в/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
   await clickScene(page, SPOT.rightFace);
   await expect(page.locator('.statement-token--face')).toBeVisible();
-  await expect(page.getByText(/Начало — точка/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Строить отрезки' })).toHaveClass(/is-active/);
+  await expect(page.getByText(/Отрезок начат в/)).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' })).toHaveClass(/is-active/);
 });

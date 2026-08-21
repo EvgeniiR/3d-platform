@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE } from '../math/dimension';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { canonicalEdgeKey, faceRefsForDisplay, resolveScene, sceneFromTemplate } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
+import { statementText } from '../tasks/statement';
 import { parseDocument, validateDocumentState } from './persist';
+import { liveSelection, type SceneObjectSelection } from './selection';
 import {
   createInitialState,
   describeLoss,
   isLossless,
   rebuildLoss,
   reducer,
+  restoreDraftHistory,
   applyDocumentState,
   toDocumentState,
+  toDraftHistoryRecord,
   type Action,
   type AppState,
 } from './store';
@@ -23,8 +27,9 @@ function run(state: AppState, ...actions: Action[]): AppState {
 
 /** Грань куба и координаты её вершин — то, что сцена отдаёт при щелчке. */
 function firstFace(state: AppState): { ids: string[]; corners: [number, number, number][] } {
-  const face = faceIdsOf(state)[0];
-  if (!face) throw new Error('у куба должны быть грани');
+  const raw = faceIdsOf(state)[0];
+  if (!raw) throw new Error('у куба должны быть грани');
+  const face = faceRefsForDisplay(state.scene, raw);
   const resolved = resolveScene(state.scene);
   const corners = face.map((id) => {
     const position = resolved.byId.get(id)?.position;
@@ -43,6 +48,12 @@ function faceIdsOf(state: AppState): string[][] {
 function clickFace(state: AppState, at: [number, number, number]): Action {
   const { ids, corners } = firstFace(state);
   return { type: 'pick-face', ids, hit: { corners, at } };
+}
+
+/** То же место, но через пункт меню «Поставить точку здесь». */
+function placeOnFace(state: AppState, at: [number, number, number]): Action {
+  const { ids, corners } = firstFace(state);
+  return { type: 'place-point-at', hit: { kind: 'face', ids, corners, at } };
 }
 
 /** Середина грани — по ней удобно щёлкать в тестах. */
@@ -183,7 +194,7 @@ describe('состояние площадки', () => {
     };
     const state = reducer(withLegacyEdge, { type: 'remove-segment', id: 'topology' });
     expect(state.scene.segments).toHaveLength(1);
-    expect(state.message).toContain('не может быть удалено');
+    expect(state.message?.text).toContain('не может быть удалено');
   });
 
   it('удаление вершины убирает зависимые точки, отрезки и ссылки в условии', () => {
@@ -215,7 +226,7 @@ describe('состояние площадки', () => {
     const initial = createInitialState();
     const [a, b] = initial.scene.points;
     const state = reducer(initial, { type: 'rename-point', id: b.id, name: a.name });
-    expect(state.message).toContain('занято');
+    expect(state.message?.text).toContain('занято');
     expect(state.scene.points.find((p) => p.id === b.id)?.name).toBe(b.name);
   });
 
@@ -290,6 +301,50 @@ describe('состояние площадки', () => {
   });
 });
 
+describe('task creation from a selected pair', () => {
+  it('fills canonical line slots and rebuilds the linked statement in one undoable action', () => {
+    const start = createInitialState();
+    const byName = new Map(start.scene.points.map((point) => [point.name, point.id]));
+    const selections: SceneObjectSelection[] = [
+      {
+        kind: 'edge',
+        key: canonicalEdgeKey(byName.get('B')!, byName.get('A')!),
+        pointIds: [byName.get('B')!, byName.get('A')!],
+      },
+      {
+        kind: 'edge',
+        key: canonicalEdgeKey(byName.get('D')!, byName.get('C')!),
+        pointIds: [byName.get('D')!, byName.get('C')!],
+      },
+    ];
+    const prepared = reducer(start, { type: 'set-task-from-selection', selections });
+    expect(prepared.taskKind).toBe('angle-lines');
+    expect(prepared.slots).toEqual({
+      l1: [byName.get('A'), byName.get('B')],
+      l2: [byName.get('C'), byName.get('D')],
+    });
+    expect(prepared.activeSlot).toBeNull();
+    expect(prepared.statement).toMatchObject({ mode: 'scene', edited: false });
+    expect(prepared.revision).toBe(start.revision + 1);
+    const undone = reducer(prepared, { type: 'undo' });
+    expect(undone.slots).toEqual(start.slots);
+    expect(undone.statement).toEqual(start.statement);
+  });
+
+  it('accepts either point-face order and fills the existing distance task fields', () => {
+    const start = createInitialState();
+    const face = computeFigure(start.scene, resolveScene(start.scene)).faces[0];
+    const point: SceneObjectSelection = { kind: 'point', id: start.scene.points[0].id };
+    const plane: SceneObjectSelection = { kind: 'face', ids: [...face.ids].reverse() };
+    const direct = reducer(start, { type: 'set-task-from-selection', selections: [point, plane] });
+    const reversed = reducer(start, { type: 'set-task-from-selection', selections: [plane, point] });
+    expect(direct.taskKind).toBe('distance-point-plane');
+    expect(direct.slots).toEqual(reversed.slots);
+    expect(direct.slots.point).toEqual([point.id]);
+    expect(direct.slots.plane).toEqual(faceRefsForDisplay(start.scene, face.ids));
+  });
+});
+
 describe('точки щелчком по грани', () => {
   it('в середине грани ставит её центр', () => {
     const initial = run(createInitialState(), { type: 'set-mode', mode: 'points' });
@@ -324,7 +379,7 @@ describe('точки щелчком по грани', () => {
     const at = faceCentre(initial);
     const state = run(initial, clickFace(initial, at), clickFace(initial, at));
     expect(state.scene.points.filter((p) => p.role === 'aux')).toHaveLength(1);
-    expect(state.message).toContain('уже есть точка');
+    expect(state.message?.text).toContain('уже есть точка');
   });
 
   it('щелчок у вершины отдаёт саму вершину, а не новую точку', () => {
@@ -332,7 +387,7 @@ describe('точки щелчком по грани', () => {
     const { corners } = firstFace(initial);
     const state = reducer(initial, clickFace(initial, corners[0]));
     expect(state.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
-    expect(state.message).toContain('уже есть точка');
+    expect(state.message?.text).toContain('уже есть точка');
   });
 
   it('в режиме отрезков щелчок по грани начинает отрезок', () => {
@@ -362,7 +417,7 @@ describe('точки щелчком по грани', () => {
     const cleared = reducer(finished, { type: 'remove-drawn-segments' });
     expect(cleared.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
     expect(cleared.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
-    expect(cleared.message).toContain('созданных с ними точек: 2');
+    expect(cleared.message?.text).toContain('созданных с ними точек: 2');
 
     // Массовая очистка — одно предметное действие и отменяется целиком.
     const restored = reducer(cleared, { type: 'undo' });
@@ -452,6 +507,15 @@ describe('сохранение и восстановление', () => {
     const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision });
     expect(after.revision).toBe(saved.revision);
     expect(after.scene.title).toBe('Урок о кубе');
+  });
+
+  it('does not create a new revision merely by acknowledging the current saved one', () => {
+    const state = reducer(createInitialState(), { type: 'set-scene-title', title: 'Saved lesson' });
+    const saved = toDocumentState(state);
+    const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision });
+
+    expect(after.revision).toBe(saved.revision);
+    expect(after.history).toBe(state.history);
   });
 
   it('сохраняет и возвращает точки на гранях', () => {
@@ -645,6 +709,22 @@ describe('отмена действия', () => {
     expect(reducer(loaded, { type: 'undo' })).toBe(loaded);
   });
 
+  it('restores the bounded local undo stack only beside the matching draft revision', () => {
+    const start = createInitialState();
+    const edited = reducer(start, { type: 'rename-point', id: start.scene.points[0].id, name: 'X' });
+    const document = toDocumentState(edited);
+    const record = toDraftHistoryRecord(edited);
+    const restored = reducer(createInitialState(), {
+      type: 'apply-document',
+      document,
+      history: restoreDraftHistory(document, record),
+    });
+
+    expect(restored.history.past).toHaveLength(1);
+    expect(reducer(restored, { type: 'undo' }).scene.points[0].name).toBe(start.scene.points[0].name);
+    expect(restoreDraftHistory({ ...document, revision: document.revision + 1 }, record).past).toEqual([]);
+  });
+
   it('отмена возвращает и слоты, потерянные вместе с точкой', () => {
     const start = createInitialState();
     const chosen = run(
@@ -679,7 +759,7 @@ describe('точки не двоятся в одном месте', () => {
       clickFace(state, faceCentre(state)),
     );
     expect(again.scene.points).toHaveLength(9);
-    expect(again.message).toContain('уже есть');
+    expect(again.message?.text).toContain('уже есть');
   });
 
   it('точка по координатам поверх существующей не добавляется', () => {
@@ -690,7 +770,7 @@ describe('точки не двоятся в одном месте', () => {
       def: { kind: 'coords', x: String(centre[0]), y: String(centre[1]), z: String(centre[2]) },
     });
     expect(again.scene.points).toHaveLength(9);
-    expect(again.message).toContain('уже есть');
+    expect(again.message?.text).toContain('уже есть');
   });
 
   it('отрезок в занятое место ведёт к существующей точке', () => {
@@ -733,7 +813,7 @@ describe('circles of a face', () => {
       refs: [...faceIdsOf(state)[0]].reverse(),
     });
     expect(again.scene.circles).toHaveLength(1);
-    expect(again.message).toContain('уже построена');
+    expect(again.message?.text).toContain('уже построена');
   });
 
   it('lets the centre outlive the circle it came from', () => {
@@ -791,7 +871,7 @@ describe('round solids', () => {
       body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '2' } },
     });
     expect(again.scene.bodies).toHaveLength(1);
-    expect(again.message).toContain('уже построено');
+    expect(again.message?.text).toContain('уже построено');
 
     // Другой радиус на той же оси — другое тело, а не то же самое.
     const wider = reducer(added, {
@@ -837,6 +917,41 @@ describe('round solids', () => {
     expect(resized.scene.points.some((item) => item.id === point?.id)).toBe(true);
     const at = point ? resolveScene(resized.scene).byId.get(point.id)?.position : null;
     expect(at ? vApprox(at) : null).toEqual([0, 3, 2.5]);
+  });
+
+  it('builds and removes a complete cylinder axial section as one undoable action', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const built = reducer(cylinder, { type: 'add-axial-section', bodyId });
+
+    expect(built.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(4);
+    expect(built.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(4);
+    expect(reducer(built, { type: 'undo' }).scene).toBe(cylinder.scene);
+
+    const removed = reducer(built, { type: 'remove-axial-section', bodyId });
+    expect(removed.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
+    expect(removed.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(4);
+  });
+
+  it('prepares an exact transverse section and its task in one undoable action', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const prepared = reducer(cylinder, { type: 'prepare-transverse-section', bodyId });
+
+    expect(prepared.taskKind).toBe('section');
+    expect(prepared.slots.target).toEqual([bodyId]);
+    expect(prepared.slots.plane).toHaveLength(3);
+    expect(prepared.activeSlot).toBeNull();
+    expect(prepared.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(3);
+    expect(reducer(prepared, { type: 'undo' }).scene).toBe(cylinder.scene);
+  });
+
+  it('does not choose an arbitrary axial section for a sphere', () => {
+    const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const after = reducer(sphere, { type: 'add-axial-section', bodyId: sphere.scene.bodies[0].id });
+
+    expect(after.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
+    expect(after.message?.text).toContain('нет единственной оси');
   });
 
   it('removes surface points and task targets with their body', () => {
@@ -892,7 +1007,41 @@ describe('щелчок по грани в условии задачи', () => {
     const start = run(createInitialState(), { type: 'set-task-kind', kind: 'triangle-area' });
     const state = reducer(start, clickFace(start, faceCentre(start)));
     expect(state.slots.tri).toHaveLength(0);
-    expect(state.message).toContain('точки');
+    expect(state.message?.text).toContain('точки');
+  });
+
+  it('a plane field takes the face vertices with no click point at all', () => {
+    const start = run(createInitialState(), { type: 'set-task-kind', kind: 'angle-planes' });
+    const { ids } = firstFace(start);
+    const withHit = reducer(start, clickFace(start, faceCentre(start)));
+    const without = reducer(start, { type: 'pick-face', ids });
+    expect(without.slots.plane1).toEqual(withHit.slots.plane1);
+    expect(without.activeSlot).toBe(withHit.activeSlot);
+  });
+});
+
+describe('a statement field takes only what suits it', () => {
+  it('a point does not land in a field of solids', () => {
+    // The only solid of the scene fills that field by itself; free it to watch a click.
+    const start = run(
+      createInitialState(),
+      { type: 'set-template', id: 'cylinder' },
+      { type: 'set-task-kind', kind: 'solid-volume' },
+      { type: 'set-slot-target', key: 'body', value: '' },
+      { type: 'set-active-slot', key: 'body' },
+    );
+    const point = start.scene.points[0];
+    expect(reducer(start, { type: 'pick-point', id: point.id }).slots.body).toEqual([]);
+  });
+
+  it('a line does not land in a field of one point', () => {
+    const start = run(
+      createInitialState(),
+      { type: 'set-task-kind', kind: 'distance-point-line' },
+      { type: 'set-active-slot', key: 'point' },
+    );
+    const [a, b] = start.scene.points;
+    expect(reducer(start, { type: 'pick-segment', ids: [a.id, b.id] }).slots.point).toEqual([]);
   });
 });
 
@@ -902,7 +1051,7 @@ describe('мелочи, о которых раньше молчали', () => {
     const face = faceIdsOf(start)[0];
     const withMid = run(start, { type: 'add-derived-point', def: { kind: 'midpoint', a: face[0], b: face[1] } });
     const removed = reducer(withMid, { type: 'remove-point', id: face[0] });
-    expect(removed.message).toContain('1 зависимая');
+    expect(removed.message?.text).toContain('1 зависимая');
   });
 
   it('начатый отрезок можно отменить', () => {
@@ -1035,8 +1184,8 @@ describe('пересборка фигуры', () => {
     expect(after.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
     expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
     expect(after.slots.l1).toEqual([]);
-    expect(after.message).toContain('удалено');
-    expect(after.message).toContain('Ctrl+Z');
+    expect(after.message?.text).toContain('удалено');
+    expect(after.message?.text).toContain('Ctrl+Z');
   });
 
   it('о потере предупреждают заранее — по числу сторон основания видно, что пропадёт', () => {
@@ -1154,14 +1303,18 @@ describe('оформление отрезков', () => {
     expect(find(reversed, id).b).toBe(before.a);
   });
 
-  it('выбор отрезка не меняет сцену, а удаление снимает выбор', () => {
+  it('выделение живёт вне документа: удаление отрезка отменяет его само', () => {
     const { state, id } = withDiagonal();
-    const selected = reducer(state, { type: 'select-segment', id });
-    expect(selected.scene).toBe(state.scene);
-    expect(selected.selectedSegmentId).toBe(id);
+    const selection: SceneObjectSelection = {
+      kind: 'segment',
+      id,
+      pointIds: [state.scene.segments[state.scene.segments.length - 1].a, state.scene.segments[state.scene.segments.length - 1].b],
+    };
+    const faces = () => computeFigure(state.scene, resolveScene(state.scene)).faces;
+    expect(liveSelection(selection, state.scene, faces())).toBe(selection);
 
-    const removed = reducer(selected, { type: 'remove-segment', id });
-    expect(removed.selectedSegmentId).toBeNull();
+    const removed = reducer(state, { type: 'remove-segment', id });
+    expect(liveSelection(selection, removed.scene, faces())).toBeNull();
   });
 
   it('оформление отменяется по шагам', () => {
@@ -1206,6 +1359,21 @@ describe('оформление отрезков', () => {
   });
 });
 
+describe('topology edge styling', () => {
+  it('stores color and weight by canonical edge key and undoes them independently', () => {
+    const start = createInitialState();
+    const [a, b] = start.scene.points;
+    const key = canonicalEdgeKey(a.id, b.id);
+
+    const red = reducer(start, { type: 'set-edge-color', key, color: 'red' });
+    const bold = reducer(red, { type: 'toggle-edge-bold', key });
+    expect(bold.scene.edgeStyles).toContainEqual({ key, color: 'red', bold: true });
+
+    const back = reducer(bold, { type: 'undo' });
+    expect(back.scene.edgeStyles).toContainEqual({ key, color: 'red' });
+  });
+});
+
 describe('безопасный выбор данных задачи', () => {
   it('снимает активное поле после заполнения всей задачи и игнорирует случайный щелчок', () => {
     const start = createInitialState();
@@ -1237,7 +1405,96 @@ describe('безопасный выбор данных задачи', () => {
 
     const undone = reducer(restarted, { type: 'undo' });
     expect(undone.slots.l1).toEqual([a.id, b.id]);
-    expect(undone.activeSlot).toBe('l2');
+    // Отмена вернула данные, но поле осталось тем, что выбрал пользователь: перескок на
+    // следующее незаполненное включал ожидание данных, которого никто не просил.
+    expect(undone.activeSlot).toBe('l1');
+  });
+
+  it('перезагрузка, новая задача и правка размеров не включают выбор данных задачи', () => {
+    // Выбор типа задачи — явное действие, он первый слот включает.
+    const chosen = reducer(createInitialState(), { type: 'set-task-kind', kind: 'angle-lines' });
+    expect(chosen.activeSlot).not.toBeNull();
+
+    // А открытие документа — нет: сюда приходят и перезагрузка страницы, и «Новая задача».
+    const reopened = applyDocumentState(chosen, toDocumentState(chosen));
+    expect(reopened.activeSlot).toBeNull();
+
+    // Правка размеров фигуры — тоже не постановка задачи.
+    const resized = reducer(chosen, { type: 'set-template-param', key: 'a', value: '6' });
+    expect(resized.activeSlot).toBeNull();
+  });
+
+  it('единственное тело сцены подставляется в задачу само', () => {
+    const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
+    if (!built.ok) throw new Error(built.error);
+    const start = { ...createInitialState(), scene: built.scene };
+    const volume = reducer(start, { type: 'set-task-kind', kind: 'solid-volume' });
+    expect(volume.slots.body).toEqual([built.scene.bodies[0].id]);
+    const section = reducer(start, { type: 'set-task-kind', kind: 'section' });
+    expect(section.slots.target).toEqual([built.scene.bodies[0].id]);
+  });
+
+  it('reselects the sole round body after replacing its template', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'set-template', id: 'cylinder' },
+      { type: 'set-task-kind', kind: 'solid-volume' },
+    );
+
+    for (const [templateId, bodyWord] of [['cylinder', 'цилиндр'], ['cone', 'конус'], ['sphere', 'шар']] as const) {
+      if (state.templateId !== templateId) state = reducer(state, { type: 'set-template', id: templateId });
+      const body = state.scene.bodies[0];
+      expect(body).toBeDefined();
+      expect(state.taskKind).toBe('solid-volume');
+      expect(state.slots.body).toEqual([body.id]);
+      expect(state.activeSlot).toBeNull();
+      expect(statementText(state)).toContain(bodyWord);
+      expect(statementText(state)).not.toContain('тело не выбрано');
+    }
+
+    const section = reducer(state, { type: 'set-task-kind', kind: 'section' });
+    const rebuiltSection = reducer(section, { type: 'set-template', id: 'cone' });
+    expect(rebuiltSection.slots.target).toEqual([rebuiltSection.scene.bodies[0].id]);
+    expect(rebuiltSection.slots.plane).toEqual([]);
+    expect(rebuiltSection.activeSlot).toBeNull();
+  });
+
+  it('does not guess a figure-or-body target or choose between several bodies', () => {
+    const state = createInitialState();
+    const [base, top] = state.scene.points.map((point) => point.id);
+    const polyhedronAndBody = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'cylinder', base, top, radius: { kind: 'expr', value: '2' } },
+    });
+    expect(reducer(polyhedronAndBody, { type: 'set-task-kind', kind: 'section' }).slots.target).toEqual([]);
+
+    const twoBodies = reducer(polyhedronAndBody, {
+      type: 'add-body',
+      body: { kind: 'cone', base, apex: top, radius: { kind: 'expr', value: '3' } },
+    });
+    expect(reducer(twoBodies, { type: 'set-task-kind', kind: 'solid-volume' }).slots.body).toEqual([]);
+  });
+
+  it('отмена не включает ожидание данных задачи', () => {
+    // Ctrl+Z посреди разбора возвращает работу, а не переводит площадку в режим,
+    // в котором следующий щелчок по чертежу уходит в условие вместо выделения.
+    const start = createInitialState();
+    const nameToId = new Map(start.scene.points.map((point) => [point.name, point.id]));
+    const built = reducer(start, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: nameToId.get('A') as string, b: nameToId.get('B') as string },
+    });
+    expect(built.activeSlot).toBeNull();
+    expect(reducer(built, { type: 'undo' }).activeSlot).toBeNull();
+  });
+
+  it('выбор данных задачи включает и режим выбора', () => {
+    // Иначе включённый инструмент построения продолжает забирать щелчки себе.
+    const drawing = reducer(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const armed = reducer(drawing, { type: 'set-active-slot', key: 'l1' });
+    expect(armed.mode).toBe('select');
+    // Остановка выбора инструмент не трогает: пользователь его не менял.
+    expect(reducer(armed, { type: 'set-active-slot', key: null }).mode).toBe('select');
   });
 
   it('готовая задача из задачника открывается без скрытого активного поля', () => {
@@ -1294,6 +1551,12 @@ describe('вид центральной колонки', () => {
     expect(start.netLengths).toBe(true);
     expect(reducer(start, { type: 'set-net-lengths', value: false }).netLengths).toBe(false);
   });
+
+  it('the scene writes no size of the selected object until the switch is turned on', () => {
+    const start = createInitialState();
+    expect(start.sceneMeasures).toBe(false);
+    expect(reducer(start, { type: 'set-scene-measures', value: true }).sceneMeasures).toBe(true);
+  });
 });
 
 describe('подготовка показа', () => {
@@ -1307,6 +1570,7 @@ describe('подготовка показа', () => {
       { type: 'set-flag', key: 'grid', value: false },
       { type: 'set-flag', key: 'coords', value: true },
       { type: 'set-net-lengths', value: false },
+      { type: 'set-scene-measures', value: true },
       { type: 'set-projection-heights', value: false },
     );
 
@@ -1319,6 +1583,7 @@ describe('подготовка показа', () => {
     expect(restored.projectionBase).toEqual({ kind: 'vertex', id: start.scene.points[0].id });
     expect(restored.flags).toEqual(prepared.flags);
     expect(restored.netLengths).toBe(false);
+    expect(restored.sceneMeasures).toBe(true);
     expect(restored.projectionHeights).toBe(false);
     expect(restored.hideAnswer).toBe(true);
   });
@@ -1394,5 +1659,158 @@ describe('подготовка показа', () => {
     expect(open.hideAnswer).toBe(false);
     const restored = applyDocumentState(open, toDocumentState(initial));
     expect(restored.hideAnswer).toBe(true);
+  });
+});
+
+describe('точка в месте щелчка из контекстного меню', () => {
+  it('ставит ту же точку, что и щелчок инструментом, не трогая инструмент', () => {
+    const select = createInitialState();
+    expect(select.mode).toBe('select');
+    const at = faceQuarterSpot(select);
+    const here = reducer(select, placeOnFace(select, at));
+    // Инструмент остался прежним: учитель был в «Выбрать» и там же остался.
+    expect(here.mode).toBe('select');
+
+    const byTool = reducer(run(select, { type: 'set-mode', mode: 'points' }), clickFace(select, at));
+    expect(here.scene.points.at(-1)!.def).toEqual(byTool.scene.points.at(-1)!.def);
+    expect(here.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '1/4', v: '3/4' });
+  });
+
+  it('в середине грани даёт её центр, а без привязки — само место щелчка', () => {
+    const state = createInitialState();
+    const centred = reducer(state, placeOnFace(state, faceCentre(state)));
+    expect(centred.scene.points.at(-1)!.def.kind).toBe('face-center');
+
+    const free = reducer(
+      run(state, { type: 'set-face-snap', value: false }),
+      placeOnFace(state, faceQuarterSpot(state)),
+    );
+    expect(free.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-face', u: '0.27', v: '0.72' });
+  });
+
+  it('снимается одним шагом отмены, а по занятому месту называет хозяина', () => {
+    const state = createInitialState();
+    const at = faceCentre(state);
+    const placed = reducer(state, placeOnFace(state, at));
+    expect(placed.scene.points.filter((point) => point.role === 'aux')).toHaveLength(1);
+    expect(reducer(placed, { type: 'undo' }).scene.points.filter((point) => point.role === 'aux'))
+      .toHaveLength(0);
+
+    const again = reducer(placed, placeOnFace(placed, at));
+    expect(again.scene.points.filter((point) => point.role === 'aux')).toHaveLength(1);
+    expect(again.message?.text).toContain('уже есть точка');
+  });
+
+  it('по линии и по поверхности круглого тела работает так же', () => {
+    const state = createInitialState();
+    const { ids, corners } = firstFace(state);
+    const middle = [0, 1, 2].map((axis) => (corners[0][axis] + corners[1][axis]) / 2) as [number, number, number];
+    const onEdge = reducer(state, {
+      type: 'place-point-at',
+      hit: { kind: 'line', pointIds: [ids[0], ids[1]], at: middle },
+    });
+    expect(onEdge.scene.points.at(-1)!.def).toMatchObject({ kind: 'midpoint', a: ids[0], b: ids[1] });
+    expect(onEdge.mode).toBe('select');
+
+    const ball = run(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const body = ball.scene.bodies[0];
+    const north = resolveScene(ball.scene).byId.get(body.kind === 'sphere' ? body.center : '')?.position;
+    if (!north) throw new Error('у шара должен быть центр');
+    const top = vApprox(north);
+    const onBody = reducer(ball, {
+      type: 'place-point-at',
+      hit: { kind: 'body', id: body.id, at: [top[0], top[1], top[2] + 10] },
+    });
+    expect(onBody.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-body', bodyId: body.id });
+    expect(onBody.mode).toBe('select');
+  });
+});
+
+describe('the way back stands beside the loss', () => {
+  /** A face diagonal: a segment that can be deleted, unlike an edge. */
+  function withDrawnSegment(): { state: AppState; id: string } {
+    const start = createInitialState();
+    const face = faceIdsOf(start)[0];
+    const state = reducer(start, { type: 'add-segment', a: face[0], b: face[2] });
+    return { state, id: state.scene.segments[0].id };
+  }
+
+  it('names the deleted segment and offers it back', () => {
+    const { state, id } = withDrawnSegment();
+    const removed = reducer(state, { type: 'remove-segment', id });
+    expect(removed.scene.segments).toHaveLength(0);
+    expect(removed.message?.text).toContain('Отрезок');
+    expect(removed.message?.undo).toBe(true);
+
+    // One step: what the line spoke about is exactly what comes back.
+    expect(reducer(removed, { type: 'undo' }).scene.segments).toHaveLength(1);
+  });
+
+  it('calls a deleted point by its kind: a vertex is a vertex', () => {
+    const start = createInitialState();
+    const vertex = faceIdsOf(start)[0][0];
+    const removed = reducer(start, { type: 'remove-point', id: vertex });
+    expect(removed.message?.text).toMatch(/^Вершина \S+ удалена/);
+    expect(removed.message?.undo).toBe(true);
+
+    const aux = reducer(start, {
+      type: 'add-derived-point',
+      name: 'M',
+      def: { kind: 'coords', x: '1', y: '1', z: '1' },
+    });
+    const gone = reducer(aux, { type: 'remove-point', id: aux.scene.points.find((p) => p.name === 'M')!.id });
+    expect(gone.message?.text).toBe('Точка M удалена');
+  });
+
+  it('a deleted circle and a deleted solid name themselves too', () => {
+    const start = createInitialState();
+    const withCircle = reducer(start, {
+      type: 'add-face-circle',
+      kind: 'face-incircle',
+      refs: faceIdsOf(start)[0],
+    });
+    const noCircle = reducer(withCircle, { type: 'remove-circle', id: withCircle.scene.circles[0].id });
+    expect(noCircle.message?.text).toContain('окружность');
+    expect(noCircle.message?.text).toContain('удалена');
+    expect(noCircle.message?.undo).toBe(true);
+
+    const axis = run(
+      start,
+      { type: 'add-derived-point', name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '0' } },
+      { type: 'add-derived-point', name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '6' } },
+      { type: 'add-body', body: { kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'expr', value: '2' } } },
+    );
+    const noBody = reducer(axis, { type: 'remove-body', id: axis.scene.bodies[0].id });
+    expect(noBody.message?.text).toContain('Конус удалён');
+    expect(noBody.message?.undo).toBe(true);
+  });
+
+  it('a refusal does not pretend to be undoable', () => {
+    const start = createInitialState();
+    const again = reducer(start, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: faceIdsOf(start)[0][0], b: faceIdsOf(start)[0][1] },
+    });
+    const twin = reducer(again, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: faceIdsOf(start)[0][0], b: faceIdsOf(start)[0][1] },
+    });
+    expect(twin.message?.undo).toBeUndefined();
+  });
+
+  it('removing an object that is not there reports no loss', () => {
+    const start = createInitialState();
+    expect(reducer(start, { type: 'remove-point', id: 'нет-такой' })).toBe(start);
+    expect(reducer(start, { type: 'remove-circle', id: 'нет-такой' })).toBe(start);
+    expect(reducer(start, { type: 'remove-body', id: 'нет-такой' })).toBe(start);
+  });
+
+  it('keeps the line out of the document and out of undo history', () => {
+    const { state, id } = withDrawnSegment();
+    const removed = reducer(state, { type: 'remove-segment', id });
+    const document = toDocumentState(removed);
+    expect(JSON.stringify(document)).not.toContain('удалён');
+    // An undo snapshot holds mathematics, not the line under the drawing.
+    expect(removed.history.past.at(-1)).not.toHaveProperty('message');
   });
 });

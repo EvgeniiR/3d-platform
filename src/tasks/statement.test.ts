@@ -105,3 +105,19 @@ describe('условие документа', () => {
     expect(changed.solutionStale).toBe(true);
   });
 });
+
+describe('условие сцены с круглым телом', () => {
+  it('называет тело один раз и не разрывается списком параметров', () => {
+    const start = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const state = reducer(start, { type: 'set-task-kind', kind: 'solid-volume' });
+    const text = statementText(state);
+
+    // Размеры уже названы в самом теле: «Дан шар с центром O и радиусом 3, найдите…».
+    expect(text).toMatch(/^Дан шар/);
+    expect(text).not.toContain('Радиус = ');
+    expect(text).not.toMatch(/,\s*[А-ЯA-Z][а-яa-z]+ = /);
+    expect(text).toContain(', найдите объём');
+    // И единственное тело сцены уже подставлено в поле задачи.
+    expect(text).not.toContain('тело не выбрано');
+  });
+});

@@ -127,6 +127,34 @@ than suggesting the number lies outside the set.
 Геометрическое правило находится в `src/geometry/visible.ts`; Three.js применяет его в
 `src/scene/viewport.ts`, проекция — в `src/geometry/project.ts`.
 
+### Скрытое построение
+
+Заслонение отвечает на вопрос «видно ли это отсюда», а скрытие — на вопрос «рисуем ли мы
+это вообще». Второе решает `src/app/visibility.ts`, и решает один раз на все три чертежа:
+`hiddenObjects(state)` возвращает четыре множества идентификаторов, а `App` вычитает их при
+сборке `RenderFigure`. Дальше сцена, развёртка и выносной чертёж собираются из одной этой
+записи, поэтому «пропал ли объект» они не могут ответить по-разному, а попадание луча
+устроено так же: чего нет в `RenderFigure`, того нет и в `pick` — скрытый объект перестаёт
+быть активной областью.
+
+Скрытость — поле самого объекта (`hidden?: true` у точки, отрезка, окружности и тела),
+поэтому она переживает сохранение, ссылку и файл и отменяется общим Ctrl+Z. Действия
+`set-object-hidden` и `show-all-objects` меняют документ и повышают ревизию, но входят в
+`VISIBILITY_ACTIONS` и потому не сбрасывают готовое решение: убрать построение с чертежа —
+не то же самое, что решить задачу иначе.
+
+Два правила живут в этом же модуле и больше нигде. **Скрытие не распространяется:**
+убирается ровно названный объект, а отрезок с скрытым концом и тело со скрытым центром
+остаются на чертеже — иначе пропадало бы то, о чём никто не просил. **Условие перевешивает
+уборку:** объект, названный условием или стоящим в поле задачи, рисуется независимо от
+флага, иначе подсказка решения указывала бы в пустоту; действие «Скрыть» у такого объекта
+недоступно и говорит причину.
+
+Скрывать можно только построения. Вершина, ребро и грань многогранника действия не
+получают вовсе (`hideableRef` возвращает `null`), а документ с `hidden` у вершины
+отвергается с путём до поля: фигура задана своими вершинами (D-030), и «скрытая вершина»
+означала бы другую фигуру.
+
 Переключатель «грани» управляет и отрисовкой, и выбором объектов. Когда грани скрыты,
 их mesh не участвует в raycasting: нельзя поставить точку внутри грани, зато
 рёбра, отрезки и вершины можно выбирать насквозь.
@@ -137,6 +165,10 @@ on a base disk or a rational stereographic chart on a lateral surface or sphere.
 resolver reconstructs the point from the body's exact axis and radius; a resize therefore
 moves it with the surface. A frame that cannot be normalized in the supported exact
 number field is refused rather than replaced by a floating approximation.
+Pointer preview runs that same click conversion and resolves the resulting definition
+before rendering anything. It highlights the exact base, top, side, or sphere under the
+cursor; point and segment modes also show the snapped marker and its exact coordinates.
+The preview therefore cannot promise a different point from the one the click will create.
 
 ## Линии и векторы
 
@@ -170,6 +202,28 @@ through both point and body dependencies, so no `on-body` point can silently sur
 body it names. The same surface chart maps to the cylinder or cone net; only straight
 segments that genuinely lie on one developable piece are copied to that sheet.
 
+Default round-solid rendering uses `PALETTE.solid`, distinct from the default colour of
+teacher-drawn segments. A sphere silhouette is a conceptual outline: containing
+polyhedron faces do not dash it, while the equator, ordinary construction lines, and
+occlusion by another solid still use the normal visibility pipeline. Coordinate axes are
+solid reference decoration and sit below constructions rather than entering that
+hidden-line pipeline.
+
+`axialSectionPlan` describes one exact, undoable construction for a cylinder or cone.
+Its vertices are semantic `on-body` points at `u = ±1` plus the cone apex where needed;
+its sides are ordinary drawn segments. There is deliberately no plan for a sphere because
+the model has no stored axis from which a unique plane could be derived.
+
+Face identity is cyclic and orientation-free, but display traversal is canonical.
+`faceRefsForDisplay` compares every rotation in both directions by current point name and
+id. New face definitions use that traversal; an older `on-face` definition is converted
+to its canonical two-edge basis with exact dot products before its fractions are shown.
+
+`polyhedron-center` is a semantic `PointDef`, not a cached coordinate. Resolution
+re-recognizes either three-dimensional central symmetry or a regular tetrahedron from all
+referenced vertices. A flat or unrecognized set fails explicitly instead of returning its
+vertex centroid under a stronger mathematical name.
+
 Вспомогательная точка хранит происхождение, если была создана именно во время
 построения отрезка. При удалении линий такие точки удаляются только если стали
 осиротевшими: заранее существовавшие точки, концы других линий, зависимости и точки
@@ -180,11 +234,12 @@ segments that genuinely lie on one developable piece are copied to that sheet.
 
 ## Состояние и сохранение
 
-`DocumentState v9` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
+`DocumentState v10` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
 математическая сцена, structured task fields, режим условия, величина длины (`scale`),
 provenance и признак ручной правки фигуры. Подготовка показа
 (`PresentationState`): выбранный чертёж, «фигура рядом», база выносного чертежа,
-выключатели сцены и подписи длин.
+выключатели сцены, подпись размера выбранного объекта в сцене и подписи длин плоских
+чертежей.
 
 Граница проведена по намерению «продолжить урок», а не по удобству reducer. Подготовка
 показа сохраняется, но отменой не считается: она бумпает revision — иначе автосохранение
@@ -244,8 +299,8 @@ provenance и признак ручной правки фигуры. Подго�
 ревизии (`device / queued / synced / failed`) и служит единственным источником верхнего
 статуса и значка задачи; глобальный `CloudStatus` показывает только общую активность в аккаунте.
 
-JSON v8, архив и ссылка проходят строгую проверку в `src/app/persist.ts`, и она **говорит,
-что не так**: `parseDocument` возвращает список находок с путём до места. Задача проверяется
+Document JSON v11, archives, and shares pass strict validation in `src/app/persist.ts`,
+which **reports the exact problem**: `parseDocument` returns every finding with its path. Задача проверяется
 целиком — дубль id, висячая ссылка в определении, чужое или переполненное поле задачи,
 вырожденная грань, незнакомый тип задачи, неразбираемое выражение отвергают документ. Прежде
 такое молча выбрасывалось, и файл открывался похожим на правильный. Два исключения осознаны:
@@ -260,11 +315,11 @@ JSON v8, архив и ссылка проходят строгую провер
 один на оба (`src/app/statementSource.ts`). Приложение при записи заполняет всё всегда;
 короткая запись существует для того, кто пишет документ руками или порождает его моделью.
 
-Предыдущая версия документа поднимается до текущей списком шагов миграции в
-`parseDocument`; шаг переписывает сырой JSON до разбора, а не уже разобранный документ,
-который формы прежней версии описать не умеет. Шагов пока два, v6 → v7 и v7 → v8:
-в v7 у сцены появились окружности, в v8 — круглые тела, а документ без них просто не
-имеет ни одного.
+Older supported documents advance through an explicit migration chain in `parseDocument`.
+Each step rewrites raw JSON before parsing: v7 introduced scene circles, v8 round solids,
+v9 authoritative persisted body ids, v10 the semantic polyhedron-centre definition, and
+v11 the hidden flag of a construction. Versions that predate a feature simply contain none
+of its objects, and an absent `hidden` means the object is drawn.
 Поэтому проверка стоит и на границе чтения хранилища (`checkFormat` в
 `src/app/repository.ts`): хранилище живёт дольше формата, и запись прежней версии нельзя
 ни применить молча, ни удалить. Оттуда всегда возвращается разобранный документ, а не
@@ -410,6 +465,18 @@ hover, а failed-статус запускает повтор. Глобальн�
 параметра не требуют переписывать условие. Удалённая ссылка остаётся видимой ошибкой для
 замены или удаления, но не блокирует вычисление.
 
+Ссылка на поле задачи — это само поле, а не его копия в тексте. Щелчок по нему включает
+ожидание объекта (`set-active-slot`) и открывает список, суженный до того, что поле
+принимает; выбранное кладётся в поле теми же действиями, которыми его наполняет щелчок по
+чертежу (`src/app/slotFill.ts`), а `replace-statement-reference` к таким ссылкам не
+применяется вовсе — иначе текст начал бы называть один объект, пока решается другой.
+Крестик решает `statementNodeRemoval` (`src/app/statementTokens.ts`) по значению поля, а не
+по подписи: у поля со значением он очищает поле, у пустого — убирает упоминание из текста.
+Поле остаётся полем задачи; `taskFieldsMissingFromStatement` показывает такое расхождение в
+«Данных задачи», а `mention-task-field` возвращает упоминание одним шагом. Условие считает
+поле названным и тогда, когда текст называет сам выбранный объект — «Дан цилиндр OO₁ …
+постройте сечение плоскостью MNK» ни с чем не расходится.
+
 Решатели в обоих режимах читают только `taskKind` и task fields. Они не разбирают русский
 текст и не получают значения из statement-токенов. Наведение, фокус, подсветка и временный
 режим «вставить выбором на чертеже» являются UI-состоянием и в `DocumentState` не входят.
@@ -419,11 +486,30 @@ hover, а failed-статус запускает повтор. Глобальн�
 История документа включает сцену, тип задачи, поля, условие и масштаб; посимвольный ввод
 группируется, а преобразование режима и смена типа отменяются одним шагом.
 
+The bounded `DraftHistory` companion stores at most 30 past and 30 future snapshots in a
+separate scoped IndexedDB store. It is keyed to the current draft's document id and
+revision and every snapshot is validated through the document parser on hydration. It is
+not part of `DocumentState`, envelopes, recovery, archives, shares, named scenes, or cloud
+operations. Replacing the current document writes an empty companion for the replacement.
+
 ## Решатели и визуализация
 
 Решатели в `src/solve/` не зависят от Three.js. Они возвращают шаги, формулы и
 семантические cues: вектор, нормаль, дугу угла, перпендикуляр или многоугольник.
 `src/scene/viewport.ts` отвечает только за их изображение.
+
+Чертёж активного шага заменяет предыдущий целиком: щелчок по шагу показывает то, о чём
+идёт речь именно в нём, иначе к концу решения на фигуре лежат все векторы, нормали и дуги
+сразу. Отсюда правило: **у каждого шага есть непустой набор cues**. Пустой набор означал бы
+не «показать нечего», а «стереть всё», и арифметический шаг гасил бы построение, о числах
+которого говорит. Шаг называет свой предмет разговора явно — «скалярное произведение»
+показывает те же два вектора, что и шаг до него, а шаг, на котором получено `d`, показывает
+сам перпендикуляр. Общий для нескольких шагов набор объявляется в решателе один раз
+(`directionCues`, `planeCues`, `resultCues`), поэтому два шага об одном не расходятся
+картинкой. Правило проверяется корпусом в `src/solve/solvers.test.ts`, который обязан
+доходить до обеих веток расходящихся решателей. Слой размерности (`src/solve/dimensions.ts`)
+своих точек не знает: шаг нормировки берёт чертёж первого шага решения — координаты, о
+которых и говорит, — а шаг возврата масштаба берёт итоговый.
 
 Новый тип задачи обычно требует спецификации в `src/solve/types.ts`, решателя в
 `src/solve/solvers.ts` и тестов точного результата. Рендерер не должен повторно решать
@@ -440,7 +526,15 @@ free, inscribed or circumscribed body according to its stored relative definitio
 The net uses the same measurements for labels. Its geometry remains numeric layout, while
 labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l = √29`).
 The polyhedron hinge animation does not claim to fold smooth surfaces: round solids stay
-visible as spatial context, and their separate nets remain on the common sheet.
+visible as spatial context, and their separate nets remain on the common sheet. The
+viewport records camera position, target, and clipping planes when folding starts, fits
+the complete planar bounds at `t = 1`, hides 3D guides while open, and restores the exact
+recorded camera when `t` returns to zero.
+
+The `section` solver owns both parts of one mathematical workflow: intersection geometry
+and exact area. It always emits the construction step before the area step. Round-solid
+solutions retain `radiusSq` internally but introduce both `r²` and `r` in their dimension
+step before substituting the squared value into an area or volume formula.
 
 ## UI
 
@@ -457,6 +551,342 @@ visible as spatial context, and their separate nets remain on the common sheet.
 
 Интерфейс использует предметные термины. Внутренние различия модели нельзя превращать
 в пользовательское действие, если за ним нет корректной геометрической операции.
+
+The left column (`Построение`) uses progressive disclosure through one named route state:
+`overview | editor | catalog | add`, exposed as `data-figure-route` and never as a set of
+independent flags. The route is workspace state in `App`, next to the selection, because
+Escape and presentation mode must be able to send the column home — state hidden inside the
+panel is unreachable from outside it. Exactly one route is on screen, each back control is labelled with its
+destination, and a selection overlays the current route without replacing it — leaving the
+inspector returns to the place the object was chosen from. `Фигура` names a central drawing,
+so the column carrying figure, scene objects, and document scale is not called that too.
+
+Ownership is split once: the editor route owns the figure itself (template, sizes, vertex
+coordinates), and the catalogue and inspector own scene objects. No object is editable from
+two places by two different means; the document-wide length unit belongs to neither and sits
+in the overview.
+
+A transient ordered `SceneObjectSelections` contains at most two points, drawn segments,
+topology edges, faces, circles, or round solids. It is UI state and therefore never enters
+the document, undo history, or autosave — and it is the only selection state there is.
+An ordinary click replaces it; Ctrl/Cmd-click toggles a member, adds the second member, or
+replaces only the secondary member. `liveSelections` in `src/app/selection.ts` applies the
+same `liveSelection` rule to both members and compacts the pair after deletion, rebuild, or
+undo. Topology edges use their canonical endpoint key and edit `scene.edgeStyles`, never a
+fabricated persisted segment.
+
+The primary member retains the ordinary single-object inspector and its actions. Its visible
+`Выбрать второй объект` action arms a keyboard-free capture shared by all three drawings;
+the capture is mutually exclusive with task-slot and statement-reference capture, survives a
+miss, and is cancelled before ordinary selection by Escape or presentation mode. Both members
+are highlighted in WebGL, the net, and the orthographic drawing. A pair inspector names both.
+
+`pairTask` is the one semantic rule for direct questions. Two line-like objects become
+`angle-lines` with canonical `l1` and `l2`; a point and a face in either order become
+`distance-point-plane` with canonical `point` and `plane`. The store action
+`set-task-from-selection` applies the result, rebuilds the linked statement through
+`createSceneStatement`, and records one undo step. It uses the same task-replacement
+confirmation as the ordinary task selector whenever meaningful work would be replaced.
+
+The fixed strip below the drawing is contextual in neutral selection mode. A single object
+is named by `selectionDescription`, including its grammatical gender, and the next enabled
+construction comes from explicit `ObjectAction.nextStep` metadata. The strip never parses a
+Russian button label and never reimplements whether a centre, circle, midpoint, axis, or
+section exists. Once the first construction becomes active, the next eligible action in the
+same ordinary list becomes the hint. A pair reads the one `pairTask` result: supported pairs
+state the direct question, while unsupported pairs name the recognised combinations.
+Errors, figure warnings, active tools, unfinished segments, and task/statement/second-object
+capture remain higher-priority status states. Thus a neutral hint cannot obscure work already
+in progress, and presentation mode is unchanged because it clears authoring selection.
+
+One list of actions per object, computed in `src/app/objectActions.ts` from the scene
+alone, feeds both surfaces that offer them. The inspector draws the whole list; the
+context menu draws the entries marked for the menu, in the same order and with the same
+wording, and adds «Свойства…» as the door back into the inspector. A menu item is
+therefore derived rather than picked: it is the inspector's own action performed on the
+object under the pointer. Each action carries its removal question with it, so «что
+исчезнет вместе с этим» is asked in one voice wherever the deletion was started. An
+action that would only switch to the tool already in use is dropped from the menu — the
+rule is left with «Перенести точку», the one entry a menu cannot carry out, because
+dragging is a gesture of the pointer. Destructive actions sit last, behind a separator
+that keyboard traversal over `[role="menuitem"]` steps past. Measurements, name and
+coordinate fields, definition cards, navigation to a related object and the colour palette
+are not actions and stay with the surface that shows them: a row of swatches is a choice
+among many, a setting over one object rather than a step. Thickness is the other way
+round — one press, one visible result, the lesson gesture «вот это ребро» — so it is an
+action of every object that has one (edge, segment, circle, round solid), offered by the
+menu and by the inspector, while colour is offered only by the inspector. A topology edge
+is therefore not actionless even though it cannot be deleted: it has a midpoint
+(`PointDef {kind:'midpoint'}`, recognized by definition like every other construction
+toggle) and a thickness. The same module names the object for the menu heading through the
+existing helpers (`pointName`, `faceName`, `describeCircle`, `bodyWord`), and answers for
+the empty background too — undo, fit, isometry, unfold on the scene; the drawing's own fit
+on a net or a projection.
+
+«Скрыть …» / «Показать …» is one entry of that list, and `visibilityAction` is exported so
+the eye of the object catalogue runs the very same action rather than a similar button
+beside the list: one wording, one disabled reason, one dispatch. The empty-background menu
+carries its counterpart, «Показать всё скрытое», and only when something is actually
+hidden; it stands on every drawing, because hiding can be started from any of them and a
+hidden object can no longer be caught with the right button.
+
+One action of the list points away from the object: «Смотреть на эту грань» at a face and
+«Смотреть из этой вершины» at a vertex open the «Проекция» tab with that face or vertex as
+the base of the orthographic drawing. Both halves are ordinary store actions
+(`set-center-view`, `set-projection-base`), so this is a dispatch entry and not a workspace
+command — the drawing has always been able to stand on a face or a vertex, and only the
+list in the projection panel could say which one. The entry stands after everything done
+to the object and before the removals. It disappears when it would change nothing: the tab
+is already open and the drawing already stands on this very object, which the context
+learns from `projectionBase` — the base the workspace resolved, since a stored `null` still
+draws some face. A round solid is offered nothing (its bases, «вдоль оси» and «поперёк
+оси», are not objects one can click) and neither is an auxiliary point. The base carries
+the face in the one traversal the face is named by everywhere (`faceRefsForDisplay`), so
+the document never holds a second spelling of the same face; the list of bases marks its
+row by `sameProjectionBase` rather than by a matching key, because the traversal of a face
+does not change the face.
+
+The context menu also has one transient accelerator above that shared list. Every
+constructive add/preparation side that is safe to repeat carries explicit `repeatable`
+metadata: a semantic kind and a mathematical display label. After such an action is
+invoked, `AppState.lastConstruction` remembers only that kind. A menu for another object
+recomputes its ordinary `objectActions`, finds the same enabled add side, and places
+`Повторить: …` first; the accelerator copies the current action's effect and confirmation.
+It therefore never stores target ids, object names, effects, or closures, and geometry and
+undo remain single-sourced. Toggle removal sides carry no metadata, so an existing
+construction cannot be repeated into a duplicate. Click-location placement, styling,
+visibility, view changes, task-field filling, workflow starts, and removal are not
+repeatable constructions.
+
+This memory is workspace state: document serialization and `DraftSnapshot` omit it. It
+clears on new/import/open/apply document boundaries, while save acknowledgements and
+presentation mode preserve it because the teacher is continuing the same lesson.
+
+A right click selects the object exactly as a left click does, without revealing the
+column: under the menu a widened column would cover what was clicked, while an already
+open column shows the same object by itself.
+
+Three gestures open that one menu, and one function answers for all of them: `menuTargetAt`
+in `src/scene/viewport.ts` runs the pick and returns the object together with the place on
+it, so the three ways in cannot drift apart. The right click arrives as `contextmenu`. A
+touch that stays put for `LONG_PRESS_MS` (`src/input/gesture.ts`) is the same thing on an
+interactive whiteboard, where there is no second button: the press is armed on
+`pointerdown` for every pointer but the mouse — a held left button must not start meaning
+something else — and it is dropped as soon as the finger travels past the drag threshold of
+its own pointer kind, which is exactly where the press turns into a rotation of the scene.
+The gesture owns the press it answered: firing it clears `pointerDown`, so the same finger
+does not also become a tap, the way `secondaryPointer` keeps a right click from becoming
+one, and it raises `suppressNextContextMenu` because the browser answers its own long press
+with a `contextmenu` event of its own. A press that landed on a draggable point in
+«Двигать точки» never arms at all — `startDrag` has already taken it — and a second finger
+on the glass disarms it outright, because two fingers are a pinch. The third way in is
+the keyboard: `ContextMenu` and Shift+F10 open the menu of the selected object at the
+object, projecting its anchor with `toScreen`, the same projection the vertex picking uses;
+with nothing selected, or with the selection off camera, the menu opens at the centre of
+the canvas and speaks about the drawing. The keyboard has no click point and passes none,
+so its menu has no «здесь» entries — exactly like the inspector. Escape is one ladder in
+`App`, and the open menu is its first rung: it closes and hands the keys back to the canvas
+(`SceneController.focusCanvas`, a `tabIndex = -1` canvas that is focusable but not a tab
+stop) without also resetting the tool.
+
+The menu also acts where the pointer landed. `menuTargetAt` in `src/scene/viewport.ts`
+runs a full `pick`, so it hands out the place along with the object as one value —
+`ScenePickHit`, a face with the corners the ray met, a round solid, or a line. That place
+travels into `ObjectActionContext`, and where it exists the object gains «Поставить точку
+здесь»: a face, the surface of a round solid, an edge or a segment. The inspector has no
+click point and passes none, so it never shows that entry, and its own «Добавить точку на
+грани» — the parametric face point — stays what it is. The entry dispatches the single
+store action `place-point-at`, which builds the point through `pointAtHit`, the one
+function every way of clicking goes through: same snapping to `state.faceSnap`, same
+naming, same «Здесь уже есть точка N». It is deliberately not `pick-face` or
+`pick-body-surface`: those belong to the tools and in «Выбрать» give the click to the task
+statement instead of building. Being one action, it is also one undo step, and the tool in
+hand does not change.
+
+The menu also fills the statement. Above the constructions it lists «В условие: Первая
+прямая (0/2)» — one entry per unfilled field of the current task that this object goes
+into, the waiting field first and labelled as waiting. What a field takes and when it is
+full are single rules, `slotTakes` and `slotFilled` in `src/solve/types.ts`, beside
+`SlotSpec` itself: the reducer reads them for `pick-point`, `pick-segment` and `pick-face`,
+and the menu reads the same two to decide which entries exist at all. A solid goes only
+where a solid is asked for, a face only where a plane is; a vertex goes into any field of
+points, a plane among them, because three points are how a plane field is filled by hand.
+An entry then performs the very click it stands for — `set-active-slot` followed by the
+object's own picking action, built by `fillSlotActions` in `src/app/slotFill.ts` — so
+filling from the menu, from the drawing and from the field's own placeholder in the
+statement cannot drift apart, and the jump to the next unfilled field comes with them,
+because it lives inside those picking actions. A line hands over both of its ends at once, the way
+a click on a segment does. These entries exist in the menu only: the inspector opens beside
+the right column, where the same fields already stand with their counters and their chips,
+and two lists of one thing on screen at once would leave the teacher guessing which is the
+statement. In a presentation no object menu is opened at all, so nothing is assembled there.
+The place of the click is not part of this: a face fixes a plane by its vertices, so
+`pick-face` carries its `FacePickHit` only for the tools that build a point with it.
+
+Construction controls in the inspector are toggles over one identity: a face centre, its
+inscribed and circumscribed circles, a point on the face, a circle's centre, the axis of a
+cylinder or cone, the poles of a sphere. Identity is the **definition**
+(`findPointByDefinition`), never the position (`findPointAt`): a point that happens to stand
+in a face's centre is not that centre — different definition, different behaviour under a
+resize, different name in the solution — so the button says the spot is taken instead of
+deleting someone else's point. The face-point button deliberately lands on a quarter, not
+the middle, so it cannot coincide with the centre on a parallelogram and put two different
+constructions under one click.
+
+A transverse section is task preparation rather than a fake persisted polygon. The
+`prepare-transverse-section` store action creates three exact `on-body` points at `t=1/2`,
+selects the body, fills the section plane, and rebuilds the linked statement as one undo
+step. No triangle is drawn as if it were the circular section. A sphere has no preferred
+axis and therefore has no such command.
+
+The inspector answers with exact measurements, not only with styling: `src/model/measures.ts`
+returns them for a selected segment, face, circle, or solid from the same exact core the
+solvers use (`Rad`, `rootValue`, `rootSumValue`, `measuresOfSolid`, `polygonArea`), keeps π
+symbolic, and applies the document scale so a length reads `2√2 см ≈ 2,8284 см`. Measurement
+belongs to the model layer: a volume formula cannot live in markup.
+
+Those numbers are closed until asked for. The area of a face, the radius and the volume of a
+solid are usually the answer of the task on the board, and a click on the figure happens in
+front of the class, so `MeasureReveal` in `src/ui/FigurePanel.tsx` puts them behind «Показать
+размеры» and the inspector opens with the object's name and its actions instead. The reveal is
+neither document nor workspace state: `ObjectInspector` is keyed by the selection, so the next
+selected object arrives closed again. A point's coordinates are the exception and stay open —
+they are not an answer, and the point editor below prints and edits the same three numbers.
+
+The drawing writes one of those measurements beside the object itself when «Длины и площади»
+is on: the length of the selected segment or edge, the area of the selected face. The switch
+is off by default, for the same reason the inspector keeps its numbers closed; turning it on
+is the teacher's deliberate act and travels with the document as presentation state.
+`selectionMeasure` in `src/app/selection.ts` takes the leading measurement of the very call
+the inspector makes, and the scene is handed the finished string. There is therefore no
+second way to compute or to write a length down, and the label at the line cannot differ
+from the row in the column by a character — unit of length and the scale `a` included.
+
+The net and the orthographic drawing label lengths through the same `segmentLength`, and
+differ from the scene only in `MeasureForm`. `full` prints the exact value and, when it is
+irrational, the approximation behind «≈»: that is the form for the one object the teacher
+asked about — the inspector row and the label on the scene. `exact` stops at the exact
+value: these two sheets label every edge at once, and «≈ 5,6569» repeated a dozen times
+would drown the drawing. The approximation stands alone only where there is no exact
+notation at all — a root that does not come out, which over an edge would print as
+`√(4+2√2)`. The choice belongs to the drawing and is made at the call site; the value and
+its notation are computed once, so one edge cannot be written two ways on two sheets.
+The net applies that exact form to drawn surface segments as well. `surfaceSegments` keeps
+the stable scene-object id beside every unfolded face copy, and the label layer chooses one
+visible copy per id. Thus a seam may show both necessary pieces of one line without printing
+its measurement twice; a segment absent from the sheet, including a hidden construction,
+cannot acquire a label there. A hidden endpoint remains available only as mapping data so
+that hiding a point marker does not propagate to the visible segment (D-055).
+
+The catalogue groups objects by kind with counts, keeps constructions expanded and figure
+topology (vertices, edges, faces) collapsed, and filters by origin — a cube contributes 26
+topology rows against a handful of built ones. Search spans both and expands whatever
+matches. Object errors are stated in the row that owns them, and the overview names any
+object that failed to build, so editing figure sizes cannot silently break an inscribed
+solid out of sight.
+
+Selection is shared by the WebGL scene, net, and orthographic drawing. Each renderer maps
+its local hit result to the same semantic selection and renders the same selected object.
+Right-click is a desktop accelerator only: every destructive or constructive action from
+the context menu also exists as a visible inspector control for touch and interactive
+boards. Its object-specific commands include starting a segment, entering point movement,
+face construction, edge emphasis, and safe deletion. Destructive
+commands call the same dependency analysis and confirmation modal as the inspector.
+Opening the menu does not replace the inspected object. Properties remain the ordinary
+left-click action and are not duplicated in the accelerator.
+An empty-canvas command carries its drawing source. The 3D scene owns fit and isometric
+camera reset, while the net and orthographic drawing each own only their local fit action.
+Face-circle controls are semantic toggles keyed by the canonical
+circle id, so an existing construction is offered as removal rather than duplicate
+creation. Task and statement capture take precedence over ordinary selection and use one
+pinned capture bar above every drawing. Each capture mode supplies its own pick order, so
+an unrelated circle or round solid cannot intercept a requested point, line, or plane.
+
+Hovering a catalogue row and focusing a statement reference highlight the same semantic
+object in the `focus` colour on every visible drawing. The 3D scene and orthographic
+drawing receive semantic cues, including round-solid body cues; the net receives explicit
+point, line, face, figure, and body focus data beside its selected and hovered states.
+Hover never opens or changes anything, and the list drops the highlight when it leaves the
+screen, because a `pointerleave` on a removed row never arrives.
+
+Escape is one ladder, one step per press: it first cancels what the user started — statement
+reference capture, an unfinished segment, a point drag (cancelled inside the scene, where the
+gesture lives), a task-data slot waiting for a pick — and only when there is nothing to cancel
+does it return the workspace to rest: `select` mode, no selection, the column at its overview.
+Inside a text field Escape belongs to the field.
+
+A click that lands on nothing takes the selection off. The viewport answers it with
+`onPickNothing`, raised only when a second pick over every kind — point, segment, circle,
+body, face — also misses: the current tool narrows the pick order (in «Перенести точку» it
+holds points alone), and a poke at a face must not read as empty space. The miss cancels
+nothing that was started: a waiting task field, an unfinished segment and statement
+reference capture each have their own Escape rung and their own visible stop button.
+
+Delete and Backspace remove the selected object. The key decides nothing about what
+disappears: it takes the object's `danger` action out of `objectActions` — the very entry
+the inspector's red button and the menu's last item run — so the question about
+dependencies is asked in the same words from all three. An object without such an action —
+a face, an edge of the polyhedron — is simply not deleted by any of them. Which presses
+belong to the drawing at all is one question, `keyBelongsElsewhere` in `App`: a text field
+or the contenteditable statement editor, an open modal (`[aria-modal="true"]`), an open
+object menu, a point drag in progress. Every drawing key asks it, so none of them grows a
+list of exceptions of its own.
+
+What has just gone is said under the drawing, where it went. `state.message` carries an
+`AppMessage { text, undo? }`, and the removing reducers set `undo` — there is one message
+channel, not two, and the flag is what tells a change one undo step takes back from an
+ordinary notice. A notice goes to the toast in the top bar; a message with `undo` takes
+over `.center-status` and stands beside an «Отменить» button, because an interactive board
+has no Ctrl+Z and the top-bar undo is far from the object that vanished. The wording is the
+reducer's, so the notice is the same whether the deletion started in the menu, in the
+inspector or from the key, and it names the object («Точка M удалена», «Конус удалён»)
+together with whatever went with it. The message is workspace state: `DraftSnapshot` holds
+mathematics only, so the line never enters the document, the undo history, or autosave, and
+it expires on the timer every message already had.
+
+Keys `1`–`4` are the rail's tools and `F` fits the figure. The order comes from the rail
+itself (`TOOL_ORDER` in `src/ui/ToolRail.tsx`), so rearranging the buttons rearranges the
+keys and the two cannot drift. Keys are read by physical position (`event.code`), which
+leaves the Russian layout alone, and each button's tooltip names its key so it is learnt in
+passing. Presentation disables construction, so it disables the tool keys with it —
+«Выбрать» excepted — and «вписать» stays, because framing the camera builds nothing. Space
+is deliberately not bound to isometry: it belongs to whichever button holds focus, and
+taking it away would break keyboard navigation.
+
+Waiting for task data is started by the user, never by the app: opening a document, reloading
+the page, `Новая задача` and rebuilding the figure all leave `activeSlot` null. Otherwise the
+platform greets a teacher with a mode nobody asked for, in which a click on the drawing lands
+in the statement instead of selecting an object.
+
+Camera navigation is explicit on the canvas (`+`, `−`, and fit). Folding belongs to the
+view controls, not the cursor tool rail. Presentation mode enters neutral selection mode,
+closes both editors and transient capture, then restores the previous interaction mode on
+exit. The left drawer is forced to its read-only overview and the right drawer to a
+statement-and-data summary plus the prepared solution. UI controls and the figure-dispatch
+boundary both reject authoring while active; solution reveal and drawing navigation remain
+available.
+Every global action the teacher presses stays visible in the top bar — saving, sharing, the
+task library, presentation, a new task, help, and account access. There is no `Ещё` menu:
+commands one reaches for mid-lesson cannot live behind a disclosure. The room for them comes
+from the visible product name, which moved to the left column's overview; the page `h1`
+stays in the header, unseen, addressed to the document outline and the screen reader.
+
+## Проверки: свойства против примеров
+
+Геометрия и щелчки проверяются перебором параметра, а не удачно выбранным примером.
+`src/geometry/invariants.test.ts` держит два свойства чертежа и два свойства щелчка: по сетке
+направлений взгляда нарисованный экватор шара всегда показан хотя бы наполовину, силуэт
+существует и остаётся сплошным, у тела всегда остаётся видимая граница; по сетке точек
+поверхности щелчок даёт точку на самой поверхности, её точные координаты читаются, а
+повторный щелчок по уже поставленной точке её не сдвигает. Дефекты, которые это ловит, живут
+в непрерывном параметре (угол взгляда) и в области значений (любое место поверхности) —
+пример-одиночка их не показывает, и все три, что здесь описаны, были найдены руками, а не
+тестами.
+
+То же для состояний. `e2e/board.spec.ts` проверяет рабочее место целиком в момент, когда его
+видят впервые и после перезагрузки: инструмент `select`, никакого ожидания данных задачи,
+колонка в обзоре, ответ не показан. Тест на отдельную функцию такого не видит: он начинается
+словами «сначала выберите тип задачи» — то есть уже из состояния, которое сам и создал.
 
 ## Текст и читаемость
 
@@ -478,6 +908,38 @@ visible as spatial context, and their separate nets remain on the common sheet.
 Выключенное состояние — это стиль, а не прозрачность: на проекторе полупрозрачная
 кнопка превращается в пятно, а отличать работающее от неработающего всё равно нужно.
 
+### The name of a point
+
+A point carries one name and is written in three notations, and the rule for all three
+lives in `src/math/format.ts` — next to each other so they cannot drift apart.
+
+The stored name is ASCII: `A1`, `P10`. It is an identifier and stays ASCII everywhere it
+behaves like one — in the document, in point ids, in a share link, in the name field of
+the figure editor, and in every parse, comparison, ordering and search. The name field is
+typed into, so its own value and its own label are ASCII too; a label announcing `A₁` over
+a box holding `A1` would name a different vertex. The traversal a face is named by is
+chosen over stored names for the same reason (`storedPointName`): a collator sorts `₁` by
+rules of its own, and «Грань AA₁B₁B» must not be findable in the catalogue under another
+name.
+
+Everything a person reads shows the index as a subscript — `displayName`, `A1` → `A₁` —
+because that is how a teacher writes it on the board. One funnel carries most of it:
+`pointName` returns the display form, so every Russian phrase the model builds about a
+point (`edgeName`, `faceName`, `describeBody`, `describeDefinition`) is already written
+that way, and so are the inspector, the context menu, the status strip, the catalogue and
+the object actions built on top. The drawings share a second funnel: the names in
+`RenderFigure` are translated once in `App`, and the 3D labels, the net marks and the
+orthographic marks are all built from that list.
+
+Inside a KaTeX formula a Unicode subscript is not an index but a letter of its own, set at
+full height, so a formula takes `escapeName` (`A1` → `A_{1}`) instead. Where one name is
+read in both places at once — the vertices of a section, named in a step line and labelled
+on the drawing — both forms are produced from one traversal (`labelPolygon`), so the
+numbering cannot part ways.
+
+Search reads a name back with `plainName`: the catalogue matches over whole sentences, and
+a teacher types the query as «A1» whatever the row shows.
+
 ## Раскладка
 
 Раскладка разведена на две независимые оси; смешивать их в одном медиазапросе нельзя —
@@ -486,11 +948,52 @@ visible as spatial context, and their separate nets remain on the common sheet.
 
 **Деление центра** решается container query по ширине холста внутри центральной колонки,
 а не окна и не всей колонки: свёрнутая боковая колонка меняет доступную ширину при том же
-окне, а рельс инструментов отъедает у колонки постоянные 88 px, к вопросу «помещаются ли
-два чертежа рядом» отношения не имеющие. Два чертежа встают рядом, пока каждому хватает
+окне, а рельс инструментов отъедает у колонки постоянные 96 px, к вопросу «помещаются ли
+два чертежа рядом» отношения не имеющие. Ширину рельса задаёт самое длинное слово
+подписи инструмента: переносить подпись внутри слова нечем — по слогам получается
+«Разло-жить», — поэтому слово обязано помещаться в строку целиком. Два чертежа встают рядом, пока каждому хватает
 измеренного минимума (390 px), иначе — друг под друга; на ширине телефона объёмная фигура
 уступает место выбранному плоскому чертежу, причём сохранённая настройка «фигура рядом»
 не меняется и на широком экране фигура возвращается сама.
+If the selected companion drawing cannot exist, it is removed from the flex split while
+the exact refusal is overlaid on the full-size 3D scene. Unsupported content must explain
+itself, but it must not consume half of the workspace with an empty panel.
+
+**Что лежит поверх чертежа** подчинено одной шкале слоёв, записанной переменными
+`--z-*` в `:root`. Подписи вершин — это слой, а не число: их взаимный порядок задаёт
+сам сценический рендерер, выписывая `z-index` на каждую подпись по расстоянию до
+камеры, и без собственного контекста наложения у слоя эти числа выходят наружу — у
+фигуры с десятком вершин подписи перебивают плавающие кнопки и всплывающие списки.
+Слой подписей лежит над холстом и под всем, к чему тянется рука.
+
+**Полоса чертежа рядом со створкой.** Накладная створка приходит поверх холста и на
+узком экране, и в режиме показа. Съеденное ею поле записано переменными
+`--drawer-left-inset` и `--drawer-right-inset` на рабочей области: ими пользуются и
+угловые группы кнопок, и полоса захвата, отцентрованная не по всей колонке, а по тому,
+что осталось видно. Иначе кнопка вроде «Остановить выбор» существует, но нажать её
+нечем.
+
+**Посадка плоского чертежа** («вписать» на развёртке и выносном чертеже) считается в
+точках экрана, а не долей от размера чертежа: место занимают плавающие группы кнопок
+неизменного экранного размера, а подписи крайних вершин выходят за границы геометрии.
+`useFlatView` вписывает в холст всё нарисованное вместе с подписями, отводя место под
+кнопки только тогда, когда чертёж в них действительно упирается.
+
+Две вещи в этой посадке — про место, а не про размер, и обе обязательны.
+
+Середина холста — это середина чертежа, и центр кадра берётся от геометрии, а не от
+измеренной вместе с подписями области. Подписи вокруг геометрии несимметричны («A(A₁)»
+тянется вправо от своей вершины), и кадр, отцентрованный по ним, увёл бы чертёж на
+ширину подписи: щелчок в центр холста перестал бы попадать в узкую привязку «центр
+грани» и сваливался бы в привязку к четвертям. Подписи и кнопки остаются условием на
+размер — кадр растёт, пока не вместит их целиком, и поле под кнопки отводится сразу с
+обеих сторон, чтобы безопасная область не съехала с середины холста.
+
+Обмер чертежа делается один раз на чертёж и на заранее известном кадре. `getBBox` у
+`<text>` не инвариантен к масштабу — очертания глифов берутся из растра устройства, и
+тот же текст при другом зуме меряется на доли процента иначе, тогда как геометрия
+меряется бит-в-бит одинаково. Мерить заново на каждую посадку значило бы, что «вписать»
+на неизменном чертеже даёт каждый раз слегка другой кадр.
 
 **Оболочка** решается по окну. Ширины колонок заданы переменными, а не отдельной
 раскладкой на каждое сочетание свёрнутых колонок. До 1400 px центр остаётся на месте
@@ -506,10 +1009,30 @@ visible as spatial context, and their separate nets remain on the common sheet.
 фиксированной высоты, и содержимое её не меняет: холст, изменивший размер посреди работы,
 уводит прицел щелчка вместе с кадром камеры.
 
-DOM-подписи 3D-сцены после проекции разводятся в экранных координатах. Вершины имеют
-приоритет перед вспомогательными точками, те — перед обозначениями осей; при нехватке
-места первой скрывается строка координат, но не имя точки. Обозначение начала координат
-`O` не рисуется отдельно, если в нуле уже находится именованная точка.
+DOM labels in the 3D scene are laid out after projection in screen coordinates. Vertices
+have priority over auxiliary points, the size of the selected object comes next, solution-cue
+labels move around all of them, and axis letters yield to everything. When room is tight, a coordinate row disappears before a point name.
+An off-camera geometric anchor does not take a cue label with it: the label is clamped to
+the visible canvas before axis letters are placed. The origin label `O` is not drawn
+separately when a named point already occupies the origin.
+
+The size of the selected object hangs in the same group as the vertex names, so it obeys
+the «Названия вершин» switch and the same layout. Its own place is decided across the
+line rather than around the anchor: a length sits at the middle of the segment and steps
+aside along the screen normal of the projected line, by half the extent of the label in
+that direction, so the measured line stays visible at any camera angle; an area sits at
+the centre of the face, lifted off the surface away from the centre of the figure. A CSS2D
+label always faces the viewer, so rotation never turns a number over.
+
+Visible control wording is also its accessible name. An `aria-label` may clarify a symbol,
+but it must contain the label a teacher sees; this keeps screen-reader output and speech
+input aligned with the written instructions.
+
+Presentation drawers overlay the drawing without resizing its camera. While a drawer is
+open, one workspace-level inset moves the corresponding controls into the still-visible
+canvas strip: the scene readout, camera and fit group, and the net/projection zoom, fit, and
+length switches all follow the same drawer edge. The inset changes overlay position only;
+the stage and canvas boxes remain unchanged, so opening a drawer cannot refit the camera.
 
 ## Плотность и зоны касания
 
@@ -546,6 +1069,11 @@ DOM-подписи 3D-сцены после проекции разводятс�
 
 Панели обязаны обрабатывать `pointercancel` и `lostpointercapture`: оборванный системой
 жест иначе остаётся «живым», и следующее касание уходит в панораму вместо постановки точки.
+
+Здесь же живёт `LONG_PRESS_MS` — выдержка долгого нажатия, которым у доски открывается
+меню объекта. Своего порога смещения у этого жеста нет: им служит порог протяжки того же
+указателя, потому что дальше него нажатие уже стало поворотом сцены, и два разных числа
+оставили бы промежуток, в котором жест не значит ни того, ни другого.
 
 ## Шаги решения
 
@@ -623,6 +1151,11 @@ DOM-подписи 3D-сцены после проекции разводятс�
 но включает касание и грубый указатель: падение в нём означает различие способа ввода,
 а не одновременно изменившуюся геометрию раскладки. Узкие размеры задают сами сценарии
 компоновки. Проект гоняет только относящиеся к доске спеки, а не удваивает весь прогон.
+
+These fixed browser-project viewports are deterministic regression probes, not a claim
+about the displays teachers use. The manual teacher review uses the modern desktop and 4K
+board profiles in the [teacher walkthrough](testing/teacher-walkthrough.md); legacy narrow
+sizes remain targeted layout-boundary checks rather than the walkthrough baseline.
 
 `hasTouch` даёт события касания, но `(pointer: coarse)` при этом продолжает не совпадать,
 и все правила для доски остались бы непроверенными; `isMobile` совпадение даёт, но меняет

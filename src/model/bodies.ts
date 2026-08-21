@@ -13,6 +13,7 @@
  * border where the label is written.
  */
 
+import { displayName } from '../math/format';
 import { radMul, radSign, type Rad } from '../math/rad';
 import { ExprError, parseExact } from '../math/parse';
 import { vEq, vLenSq, vSub, type V3 } from '../math/vec3';
@@ -70,7 +71,7 @@ export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBo
     const at = (id: string): V3 | string => {
       const point = resolved.byId.get(id);
       if (!point) return `Точка ${id} не найдена`;
-      if (!point.position) return `Точка ${point.name} не вычислена`;
+      if (!point.position) return `Точка ${displayName(point.name)} не вычислена`;
       return point.position;
     };
 

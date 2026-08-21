@@ -1,4 +1,5 @@
 import { copyDocument, envelopeDocument, type DocumentEnvelope, type DocumentState } from './document';
+import type { DraftHistoryRecord } from './history';
 import { validateDocumentState } from './persist';
 
 /**
@@ -160,6 +161,9 @@ export interface SceneRepository {
   /** Данные устройства и кэш каждого аккаунта лежат в непересекающихся namespace. */
   readonly scope: PersistenceScope;
   getDraft(): Promise<DocumentEnvelope | null>;
+  /** Local undo companion; it never enters envelopes, exports, recovery, or cloud. */
+  getDraftHistory(): Promise<DraftHistoryRecord | null>;
+  saveDraftHistory(history: DraftHistoryRecord): Promise<void>;
   saveDraft(document: DocumentState): Promise<DocumentEnvelope>;
   /** Одна транзакция: текущий draft → recovery, новый документ → draft, recovery ≤ 5. */
   replaceDraft(document: DocumentState): Promise<DocumentEnvelope>;
@@ -247,11 +251,12 @@ export async function copyEnvelopeToAccount(
 // нет, поэтому намеренно нет ни неявного переноса device-данных в аккаунт, ни миграции.
 const DB_NAME = 'stereometry-documents-scoped';
 /** 2 — хранилища `rejected` (список «не отправлено») и `sync` (курсор библиотеки). */
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const DRAFT_KEY = 'current';
 const OLD_LOCAL_KEY = 'coordinate-vector-platform:last';
 
 type StoredDraft = { scope: PersistenceScope; key: string; value: DocumentEnvelope; synced?: CloudSyncPoint };
+type StoredDraftHistory = { scope: PersistenceScope; key: string; value: DraftHistoryRecord };
 type StoredRecovery = DocumentEnvelope & { scope: PersistenceScope; recoveryId: string };
 type StoredOutbox = OutboxOperation & { scope: PersistenceScope };
 type StoredRejected = RejectedOperation & { scope: PersistenceScope };
@@ -380,6 +385,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
       opening.onupgradeneeded = () => {
         const db = opening.result;
         if (!db.objectStoreNames.contains('draft')) db.createObjectStore('draft', { keyPath: ['scope', 'key'] });
+        if (!db.objectStoreNames.contains('draftHistory')) db.createObjectStore('draftHistory', { keyPath: ['scope', 'key'] });
         if (!db.objectStoreNames.contains('scenes')) {
           const scenes = db.createObjectStore('scenes', { keyPath: ['scope', 'documentId'] });
           scenes.createIndex('scopeTitleKey', ['scope', 'titleKey'], { unique: true });
@@ -405,6 +411,20 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const tx = db.transaction('draft', 'readonly');
     const stored = await request(tx.objectStore('draft').get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     return checkFormat(stored?.value ?? null);
+  }
+
+  async getDraftHistory(): Promise<DraftHistoryRecord | null> {
+    const db = await this.open();
+    const tx = db.transaction('draftHistory', 'readonly');
+    const stored = await request(tx.objectStore('draftHistory').get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraftHistory | undefined>);
+    return stored?.value ?? null;
+  }
+
+  async saveDraftHistory(history: DraftHistoryRecord): Promise<void> {
+    const db = await this.open();
+    const { tx, done } = openTransaction(db, 'draftHistory', 'readwrite');
+    tx.objectStore('draftHistory').put({ scope: this.scope, key: DRAFT_KEY, value: history } satisfies StoredDraftHistory);
+    await done;
   }
 
   async saveDraft(document: DocumentState): Promise<DocumentEnvelope> {
@@ -757,6 +777,7 @@ export function createSceneRepository(scope: PersistenceScope): SceneRepository 
 /** Детерминированный адаптер того же контракта для unit-тестов lifecycle и ошибок квоты. */
 interface MemoryNamespace {
   draft: DocumentEnvelope | null;
+  draftHistory: DraftHistoryRecord | null;
   draftSynced: CloudSyncPoint | null;
   scenes: Map<string, DocumentEnvelope>;
   recovery: DocumentEnvelope[];
@@ -770,6 +791,7 @@ interface MemoryNamespace {
 function emptyMemoryNamespace(): MemoryNamespace {
   return {
     draft: null,
+    draftHistory: null,
     draftSynced: null,
     scenes: new Map(),
     recovery: [],
@@ -807,6 +829,11 @@ export class MemorySceneRepository implements SceneRepository {
   }
 
   async getDraft(): Promise<DocumentEnvelope | null> { return checkFormat(this.data.draft); }
+  async getDraftHistory(): Promise<DraftHistoryRecord | null> { return this.data.draftHistory; }
+  async saveDraftHistory(history: DraftHistoryRecord): Promise<void> {
+    this.writable();
+    this.data.draftHistory = structuredClone(history);
+  }
   async saveDraft(document: DocumentState): Promise<DocumentEnvelope> {
     this.writable();
     this.data.draft = envelopeDocument(document, this.data.draft ?? undefined);

@@ -13,11 +13,13 @@ import {
   Viewport,
   type DragAxis,
   type DragFreezeReason,
+  type BodyPreview,
   type BodyPickHit,
   type FacePickHit,
   type FacePreview,
   type PickKind,
   type RenderFigure,
+  type ScenePickHit,
   type StandardView,
   type ViewportFlags,
 } from '../scene/viewport';
@@ -25,6 +27,7 @@ import { tryParseExact } from '../math/parse';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
+import type { SceneObjectSelection } from '../app/selection';
 import { Button, Segmented, Switch, TextInput } from './atoms';
 
 /** Что сцена сообщает наружу — общей строке состояния под чертежами и рельсу. */
@@ -34,6 +37,8 @@ export interface SceneReport {
   /** Раскрыта больше чем наполовину — тогда кнопка рельса складывает обратно. */
   folded: boolean;
   freeze: DragFreezeReason | null;
+  /** Идёт перенос точки: Escape в это время принадлежит жесту. */
+  dragging: boolean;
 }
 
 /**
@@ -43,6 +48,9 @@ export interface SceneReport {
 export interface SceneController {
   toggleFold: () => void;
   setStandardView: (view: StandardView) => void;
+  fitView: () => void;
+  /** Вернуть клавиши чертежу: после закрытого меню фокус принадлежит холсту. */
+  focusCanvas: () => void;
 }
 
 export interface ScenePanelProps {
@@ -55,7 +63,13 @@ export interface ScenePanelProps {
   unfolding: Unfolding;
   cues: readonly Cue[];
   selection: readonly string[];
-  selectedSegmentId: string | null;
+  selectedObject: SceneObjectSelection | null;
+  secondarySelectedObject?: SceneObjectSelection | null;
+  /**
+   * The finished size of the selected object — the very string that stands first in the
+   * inspector; null when the switch is off or there is nothing to measure.
+   */
+  measure: string | null;
   flags: ViewportFlags;
   refitToken: number;
   mode: InteractionMode;
@@ -63,6 +77,8 @@ export interface ScenePanelProps {
   referencePickActive?: boolean;
   /** A task target is waiting for a round solid from the drawing. */
   bodyPickActive?: boolean;
+  /** A point, line, or plane slot is waiting; unrelated circles and bodies must not intercept it. */
+  taskPickActive?: boolean;
   /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
   draggable: ReadonlyMap<string, DragConstraint>;
   /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
@@ -76,11 +92,21 @@ export interface ScenePanelProps {
   onFaceSnapChange: (value: boolean) => void;
   /** Доступен ли расчёт невидимых линий для проверенной поверхности. */
   dashedAvailable: boolean;
-  onPickPoint: (id: string) => void;
+  onPickPoint: (id: string, additive: boolean) => void;
   onHoverPoint: (id: string | null) => void;
-  onPickSegment: (ids: [string, string], at: [number, number, number]) => void;
-  onPickFace: (ids: string[], hit: FacePickHit) => void;
-  onPickBody: (id: string, hit: BodyPickHit) => void;
+  onPickSegment: (ids: [string, string], at: [number, number, number], additive: boolean) => void;
+  onPickCircle: (id: string, additive: boolean) => void;
+  onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
+  onPickBody: (id: string, hit: BodyPickHit, additive: boolean) => void;
+  /** A click that missed everything: no object of the drawing was under the pointer. */
+  onPickNothing: () => void;
+  onContextObject: (
+    selection: SceneObjectSelection | null,
+    /** Место щелчка, когда по нему можно построить точку: грань, круглое тело, линия. */
+    hit: ScenePickHit | null,
+    clientX: number,
+    clientY: number,
+  ) => void;
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
@@ -90,6 +116,8 @@ export interface ScenePanelProps {
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
   /** То же для отрезка: где и что появится при щелчке по нему. */
   onPreviewSegment: (ids: string[], at: [number, number, number]) => FacePreview | null;
+  /** The same promise for a snapped point on a round-solid surface. */
+  onPreviewBody: (id: string, hit: BodyPickHit) => BodyPreview | null;
   onDragAxisChange: (axis: DragAxis) => void;
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
   onCancelSegment: () => void;
@@ -104,7 +132,7 @@ export interface ScenePanelProps {
  * предназначенный грани, и он молча пропадал.
  */
 const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
-  select: ['point', 'segment', 'face'],
+  select: ['point', 'segment', 'circle', 'body', 'face'],
   // Щелчок по вершине здесь и так разбирается привязкой грани — «уже есть точка A».
   // Отрезок идёт раньше грани: диагональ, лежащая на грани, важнее самой грани,
   // а отрезок внутри фигуры иначе не поймать вовсе.
@@ -113,6 +141,7 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   move: ['point'],
 };
 const REFERENCE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'body', 'face'];
+const TASK_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'face'];
 
 export function ScenePanel(props: ScenePanelProps): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -125,15 +154,20 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   const [focused, setFocused] = useState<string | null>(null);
   // Замерший перенос — тоже состояние вида, а не работы: приходит покадрово.
   const [dragFreeze, setDragFreeze] = useState<DragFreezeReason | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
     const viewport = new Viewport(host, {
-      onPickPoint: (id) => latest.current.onPickPoint(id),
-      onPickSegment: (ids, at) => latest.current.onPickSegment(ids, at),
-      onPickFace: (ids, hit) => latest.current.onPickFace(ids, hit),
-      onPickBody: (id, hit) => latest.current.onPickBody(id, hit),
+      onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
+      onPickSegment: (ids, at, additive) => latest.current.onPickSegment(ids, at, additive),
+      onPickCircle: (id, additive) => latest.current.onPickCircle(id, additive),
+      onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
+      onPickBody: (id, hit, additive) => latest.current.onPickBody(id, hit, additive),
+      onPickNothing: () => latest.current.onPickNothing(),
+      onContextObject: (selection, hit, clientX, clientY) =>
+        latest.current.onContextObject(selection, hit, clientX, clientY),
       onHoverPoint: (id) => {
         setFocused(id);
         latest.current.onHoverPoint(id);
@@ -143,8 +177,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onDragEnd: () => latest.current.onDragEnd(),
       onDragCancel: () => latest.current.onDragCancel(),
       onDragStatus: (status) => setDragFreeze(status),
+      onDragActive: (active) => setDragging(active),
       previewFace: (ids, hit) => latest.current.onPreviewFace(ids, hit),
       previewSegment: (ids, at) => latest.current.onPreviewSegment(ids, at),
+      previewBody: (id, hit) => latest.current.onPreviewBody(id, hit),
     });
     viewportRef.current = viewport;
     return () => {
@@ -169,20 +205,46 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setSelection(selectionKey === '' ? [] : selectionKey.split(','));
   }, [selectionKey]);
 
+  const selectedObjectKey = props.selectedObject?.kind === 'face'
+    ? `face:${props.selectedObject.ids.join('|')}`
+    : props.selectedObject?.kind === 'edge'
+      ? `edge:${props.selectedObject.key}`
+    : props.selectedObject
+      ? `${props.selectedObject.kind}:${props.selectedObject.id}`
+      : '';
+  const secondarySelectedObjectKey = props.secondarySelectedObject?.kind === 'face'
+    ? `face:${props.secondarySelectedObject.ids.join('|')}`
+    : props.secondarySelectedObject?.kind === 'edge'
+      ? `edge:${props.secondarySelectedObject.key}`
+      : props.secondarySelectedObject
+        ? `${props.secondarySelectedObject.kind}:${props.secondarySelectedObject.id}`
+        : '';
   useEffect(() => {
-    viewportRef.current?.setSelectedSegment(props.selectedSegmentId);
-  }, [props.selectedSegmentId]);
+    viewportRef.current?.setSelectedObjects(props.selectedObject, props.secondarySelectedObject ?? null);
+  }, [props.selectedObject, props.secondarySelectedObject, selectedObjectKey, secondarySelectedObjectKey]);
+
+  useEffect(() => {
+    viewportRef.current?.setMeasure(props.measure);
+  }, [props.measure, props.selectedObject, selectedObjectKey]);
 
   useEffect(() => {
     viewportRef.current?.setFlags(props.flags);
   }, [props.flags]);
 
   useEffect(() => {
-    const transientPick = props.referencePickActive || props.bodyPickActive;
-    viewportRef.current?.setPickOrder(props.bodyPickActive ? ['body'] : props.referencePickActive ? REFERENCE_PICK_ORDER : PICK_ORDER[props.mode]);
+    const transientPick = props.referencePickActive || props.bodyPickActive || props.taskPickActive;
+    viewportRef.current?.setPickOrder(
+      props.bodyPickActive
+        ? ['body']
+        : props.referencePickActive
+          ? REFERENCE_PICK_ORDER
+          : props.taskPickActive
+            ? TASK_PICK_ORDER
+            : PICK_ORDER[props.mode],
+    );
     viewportRef.current?.setDragEnabled(!transientPick && props.mode === 'move');
     viewportRef.current?.setPreviewEnabled(!transientPick && (props.mode === 'points' || props.mode === 'draw'));
-  }, [props.bodyPickActive, props.mode, props.referencePickActive]);
+  }, [props.bodyPickActive, props.mode, props.referencePickActive, props.taskPickActive]);
 
   useEffect(() => {
     viewportRef.current?.setPreviewAnchor(props.segmentStart);
@@ -286,6 +348,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       playFold(foldT > 0.5 ? 0 : 1);
     },
     setStandardView: (view: StandardView) => viewportRef.current?.setStandardView(view),
+    fitView: () => viewportRef.current?.fitView(),
+    focusCanvas: () => viewportRef.current?.focus(),
   }));
 
   // Строка состояния — общая для сцены и плоских чертежей, поэтому то, что о себе
@@ -295,12 +359,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   const folded = foldT > 0.5;
   const { onReport } = props;
   useEffect(() => {
-    onReport({ unfolded, folded, freeze: dragFreeze });
-  }, [onReport, unfolded, folded, dragFreeze]);
+    onReport({ unfolded, folded, freeze: dragFreeze, dragging });
+  }, [onReport, unfolded, folded, dragFreeze, dragging]);
 
   // Сцену убрали с экрана — рассказывать о ней больше нечего. Отдельным эффектом,
   // чтобы сброс случался ровно при размонтировании, а не на каждое изменение.
-  useEffect(() => () => onReport({ unfolded: false, folded: false, freeze: null }), [onReport]);
+  useEffect(() => () => onReport({ unfolded: false, folded: false, freeze: null, dragging: false }), [onReport]);
 
   const focusedPoint = focused === null ? null : props.figure.points.find((point) => point.id === focused);
 

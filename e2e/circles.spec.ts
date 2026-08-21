@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { copyShareLink, openCircles, openExtraPoints, pointDefs, waitForScene } from './helpers';
+import { copyShareLink, openCircleForm, openObjectCatalog, pointDefs, SHOWN_NAME_PATTERN, waitForScene } from './helpers';
 
 /**
  * Окружность грани на всех трёх чертежах.
@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 
 /** Построить окружность выбранного вида на первой подходящей грани. */
 async function buildCircle(page: import('@playwright/test').Page, kind: string): Promise<void> {
-  await openCircles(page);
+  await openCircleForm(page);
   await page.getByLabel('Вид окружности').selectOption(kind);
   await page.getByLabel('Грань для окружности').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Построить окружность' }).click();
@@ -26,9 +26,10 @@ async function buildCircle(page: import('@playwright/test').Page, kind: string):
 test('вписанная окружность строится вместе со своим центром одним шагом', async ({ page }) => {
   await buildCircle(page, 'face-incircle');
 
-  await expect(page.getByTestId('circle-def')).toHaveText([/вписанная окружность грани [A-Z0-9]+/]);
-  await openExtraPoints(page);
-  await expect(pointDefs(page)).toHaveText([/^центр вписанной окружности грани [A-Z0-9]+$/]);
+  // Построенное живёт в каталоге объектов, а форма создания — отдельным маршрутом.
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('circle-def')).toHaveText([new RegExp(`вписанная окружность грани ${SHOWN_NAME_PATTERN}`)]);
+  await expect(pointDefs(page)).toHaveText([new RegExp(`^центр вписанной окружности грани ${SHOWN_NAME_PATTERN}$`)]);
 
   // Один шаг истории на обе вещи: отмена убирает и окружность, и её центр.
   await page.getByRole('button', { name: 'Отменить' }).click();
@@ -60,7 +61,10 @@ test('на выносном чертеже окружность становит
 
   // Окружность противоположной грани закрыта телом и приходит пунктиром.
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
-  await page.getByLabel('Грань для окружности').selectOption({ index: 6 });
+  const facePicker = page.getByLabel('Грань для окружности');
+  const opposite = await facePicker.locator('option:not([value=""])').last().getAttribute('value');
+  if (!opposite) throw new Error('No second face is available for a circle');
+  await facePicker.selectOption(opposite);
   await page.getByRole('button', { name: 'Построить окружность' }).click();
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(page.getByTestId('projection-circle-hidden')).toHaveCount(1);
@@ -68,7 +72,9 @@ test('на выносном чертеже окружность становит
 
 test('окружность переживает ссылку и открывается у получателя', async ({ page }) => {
   await buildCircle(page, 'face-circumcircle');
+  await openObjectCatalog(page);
   const before = await page.getByTestId('circle-def').allTextContents();
+  expect(before).toHaveLength(1);
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = await copyShareLink(page);
@@ -79,7 +85,7 @@ test('окружность переживает ссылку и открывае
   await dialog.getByRole('button', { name: 'Открыть', exact: true }).click();
   await waitForScene(page);
 
-  await openCircles(page);
+  await openObjectCatalog(page);
   await expect(page.getByTestId('circle-def')).toHaveText(before);
   await expect(page.locator('.coords__error')).toHaveCount(0);
 });

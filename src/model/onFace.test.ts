@@ -4,6 +4,7 @@ import {
   faceClickToPlacement,
   faceClickToSpot,
   faceParameters,
+  faceSpotParameters,
   insideFace,
   quarterString,
   type FaceHit,
@@ -246,5 +247,30 @@ describe('щелчок у ребра даёт точку на ребре', () =>
   it('у треугольной грани рёбра тоже ловятся', () => {
     const spot = faceClickToPlacement({ ...triangle(), at: [1, 0.1, 0] }, { snap: true })?.spot;
     expect(spot).toEqual({ kind: 'new', def: { kind: 'ratio', a: 'a', b: 'b', m: '1', n: '3' } });
+  });
+});
+
+describe('точка на грани кнопкой', () => {
+  /** Правильный шестиугольник в плоскости z = 0. */
+  function hexagon(): Vec[] {
+    return Array.from({ length: 6 }, (_, index): Vec => {
+      const angle = (Math.PI / 3) * index;
+      return [4 * Math.cos(angle), 4 * Math.sin(angle), 0];
+    });
+  }
+
+  it('доли попадают внутрь грани и не выдают себя за её центр', () => {
+    for (const corners of [square().corners, triangle().corners, hexagon()]) {
+      const spot = faceSpotParameters(corners);
+      expect(spot).toEqual({ u: '1/4', v: '1/4' });
+
+      // Внутри грани — тем же правилом, каким это проверяет перетаскивание.
+      const polygon = corners.map((corner) => faceParameters(corners, corner) as { u: number; v: number });
+      expect(insideFace(polygon, 0.25, 0.25)).toBe(true);
+    }
+  });
+
+  it('у выродившейся грани доли не считаются', () => {
+    expect(faceSpotParameters([[0, 0, 0], [1, 0, 0]])).toBeNull();
   });
 });

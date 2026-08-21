@@ -28,7 +28,7 @@
  */
 
 import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
-import { occludedBySolid, solidCircles, solidSilhouette, solidSpan, type Solid } from './quadric';
+import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, solidSpan, sphereEquator, type Solid } from './quadric';
 import { insideFlat } from './unfold';
 import { edgeKey, frontFaces, occluded, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
 import {
@@ -445,7 +445,8 @@ function projectBodies(
 
   return input.bodies.map((body) => {
     const outline = solidSilhouette(body.solid, eye);
-    const ownCircles = solidCircles(body.solid);
+    const equator = sphereEquator(body.solid, eye);
+    const ownCircles = [...solidCircles(body.solid), ...(equator ? [equator] : [])];
     const arcs: { at: Pt2[]; hidden: boolean }[] = [];
 
     for (const circle of [...ownCircles, ...outline.circles]) {
@@ -456,7 +457,7 @@ function projectBodies(
         const at = path[index % path.length];
         const next = path[(index + 1) % path.length];
         const middle = arcMidpoint(circle.center, circle.radius, at, next);
-        const covered = occludedBySolid(body.solid, eye, middle)
+        const covered = hiddenOnOwnSurface(body.solid, eye, middle)
           || others(body.solid).some((other) => occludedBySolid(other, eye, middle))
           || occluded({ faces: input.faces, centre, solids: [] }, eye, middle);
         if (hidden === null || covered === hidden) {
@@ -691,6 +692,18 @@ export function defaultBase(input: ProjectionInput): ProjectionBase | null {
     }
   }
   return { kind: 'face', ids: [...input.faces[best].ids] };
+}
+
+/**
+ * Одно ли это основание. Грань узнаётся по набору вершин, а не по порядку обхода:
+ * ABCD и BCDA — одна грань, и чертёж по ним получается один.
+ */
+export function sameProjectionBase(left: ProjectionBase, right: ProjectionBase): boolean {
+  if (left.kind === 'face' || right.kind === 'face') {
+    if (left.kind !== 'face' || right.kind !== 'face') return false;
+    return [...left.ids].sort().join('|') === [...right.ids].sort().join('|');
+  }
+  return left.kind === right.kind && left.id === right.id;
 }
 
 /** Есть ли ещё в фигуре то, относительно чего построен чертёж. */

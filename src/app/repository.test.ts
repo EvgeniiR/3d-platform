@@ -8,7 +8,7 @@ import {
   SceneTitleConflictError,
   sceneTitleKey,
 } from './repository';
-import { createInitialState, reducer, toDocumentState } from './store';
+import { createInitialState, reducer, toDocumentState, toDraftHistoryRecord } from './store';
 
 /** Именованная сцена всегда имеет введённое человеком название — пустое отвергается. */
 function named(title: string): DocumentState {
@@ -25,6 +25,20 @@ describe('SceneRepository lifecycle', () => {
 
     expect((await repository.getDraft())?.title).toBe('Черновик');
     expect((await repository.getScene(original.documentId))?.title).not.toBe('Черновик');
+  });
+
+  it('keeps undo history local and outside document envelopes and cloud operations', async () => {
+    const repository = new MemorySceneRepository({}, 'account:first');
+    const initial = createInitialState();
+    const edited = reducer(initial, { type: 'rename-point', id: initial.scene.points[0].id, name: 'X' });
+    await repository.saveDraft(toDocumentState(edited));
+    await repository.saveDraftHistory(toDraftHistoryRecord(edited));
+
+    expect((await repository.getDraftHistory())?.history.past).toHaveLength(1);
+    const pending = await repository.pendingOperations();
+    expect(pending).toHaveLength(1);
+    expect(JSON.stringify(pending[0])).not.toContain('"history"');
+    expect(JSON.stringify(await repository.getDraft())).not.toContain('"history"');
   });
 
   it('атомарная замена оставляет только пять последних recovery', async () => {

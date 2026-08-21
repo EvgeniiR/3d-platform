@@ -1,0 +1,1171 @@
+/**
+ * What can be done to the object the teacher has in front of them.
+ *
+ * There is one list of actions per scene object, and it is computed here, from the scene
+ * alone. Two surfaces draw that list: the inspector in the left column draws all of it,
+ * and the context menu draws the entries marked for the menu — in the same order, with
+ * the same wording. A menu item is therefore never a shortcut invented next to the
+ * inspector: it is the inspector's own action performed on the object under the pointer.
+ *
+ * What is deliberately *not* an action, and stays with the surface that shows it:
+ * measurements, the name and coordinate fields, definition cards, navigation to a related
+ * object, and the colour palette. A palette is a choice among many, a setting over one
+ * object rather than a step, and a row of swatches does not fit a menu. Thickness is the
+ * opposite: one press, one visible result, and at a lesson it is not оформление but a
+ * gesture — «вот это ребро». So thickness is an action of every object that has one — an
+ * edge, a segment, a circle, a round solid — and colour is an action of none of them.
+ *
+ * Two more things this list does not hold: switching the tool, which says nothing about
+ * the object under the pointer, and anything the click point is unknown for. The place
+ * that was clicked comes with the context, and the entries that need it — «Поставить
+ * точку здесь» — exist only in the menu, where a place exists.
+ *
+ * Removal is described here too, confirmation included, so the question of what else
+ * disappears with it is asked in the same words wherever the deletion was started from.
+ */
+
+import { displayName } from '../math/format';
+import { vApprox, type V3 } from '../math/vec3';
+import { faceSpotParameters } from '../model/onFace';
+import { recognizeFaceCenter } from '../model/faceCenter';
+import { faceSupport } from '../model/faceCircles';
+import { axialSectionPlan } from '../model/axialSection';
+import { transverseSectionPoints } from '../model/transverseSection';
+import {
+  bodyWord,
+  bodyWordOf,
+  circleId,
+  describeCircle,
+  describeRemoval,
+  edgeName,
+  faceEdges,
+  faceName,
+  faceRefsForDisplay,
+  findPointAt,
+  findPointByDefinition,
+  pointName,
+  segmentId,
+  withoutBody,
+  withoutPoint,
+} from '../model/scene';
+import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
+import type { FigureFace } from '../model/figure';
+import type { PointDef, Scene, SceneBody } from '../model/types';
+import type { ScenePickHit } from '../scene/viewport';
+import { getTaskSpec, slotFilled } from '../solve/types';
+import type { StatementReference } from './document';
+import { fillSlotActions, slotAcceptsReference } from './slotFill';
+import type { SceneObjectSelection } from './selection';
+import {
+  flaggedHidden,
+  hasHiddenObjects,
+  hideableRef,
+  namedByStatement,
+  type HideableRef,
+} from './visibility';
+import {
+  canUndo,
+  type Action,
+  type AppState,
+  type RepeatableConstructionKind,
+} from './store';
+
+/** What an entry does: changes the document, or commands the workspace. */
+export type ObjectActionEffect =
+  | { kind: 'dispatch'; actions: readonly Action[] }
+  /** A workspace command: it has no place in the document and no undo. */
+  | { kind: 'command'; command: WorkspaceCommand };
+
+export type WorkspaceCommand =
+  /** Open this object's inspector. */
+  | 'properties'
+  | 'fit-view'
+  | 'iso-view'
+  | 'toggle-fold'
+  /** Fit the flat drawing — the net or the projection. */
+  | 'fit-flat';
+
+/** The question asked before a deletion: what exactly this action takes with it. */
+export interface ActionConfirmation {
+  title: string;
+  consequence: string;
+  confirmLabel?: string;
+}
+
+export interface ObjectAction {
+  /** Stable identity: how an entry is found in tests and in the markup. */
+  id: string;
+  /** The label, one and the same in the inspector and in the menu. */
+  label: string;
+  effect: ObjectActionEffect;
+  /** The construction this action names already exists: the label offers to remove it. */
+  active?: boolean;
+  /** Cannot run right now; `hint` says why. */
+  disabled?: boolean;
+  /** Explanation under the inspector button; a tooltip in the menu. */
+  hint?: string;
+  /** The action takes constructions away: its place is last, behind a separator. */
+  danger?: boolean;
+  /** The entry appears in the context menu too. */
+  menu?: boolean;
+  confirm?: ActionConfirmation;
+  /** The object's leading action, emphasised in the inspector. */
+  primary?: boolean;
+  /**
+   * The exact next step the status strip may suggest while this add side is available.
+   * It is explicit metadata: the strip never infers meaning from the Russian button label.
+   */
+  nextStep?: string;
+  /**
+   * An explicitly repeatable constructive add/preparation side of this action.
+   * Removal sides and non-construction actions deliberately omit the metadata.
+   */
+  repeatable?: { kind: RepeatableConstructionKind; label: string };
+  /** Draw a group separator immediately after this entry in a context menu. */
+  separatorAfter?: boolean;
+}
+
+export interface ObjectActionContext {
+  state: AppState;
+  faces: readonly FigureFace[];
+  /**
+   * Where the pointer landed, when that is known. The inspector has no click point and
+   * passes nothing — the entries that act «здесь» then do not exist at all, and the menu
+   * of the same object shows one more line than the inspector does.
+   */
+  hit?: ScenePickHit | null;
+  /**
+   * What the orthographic drawing currently stands on — the base the workspace resolved,
+   * not the raw stored choice: a stored `null` still draws some face, and «Смотреть на
+   * эту грань» has to disappear at that face too.
+   */
+  projectionBase?: ProjectionBase | null;
+}
+
+/**
+ * Run an action that changes the document. Workspace commands are not handled here:
+ * only `App` knows them, and the inspector never has one.
+ */
+export function runObjectAction(
+  effect: ObjectActionEffect,
+  dispatch: (action: Action) => void,
+  repeatable?: ObjectAction['repeatable'],
+): void {
+  if (effect.kind !== 'dispatch') return;
+  for (const action of effect.actions) dispatch(action);
+  if (repeatable) dispatch({ type: 'remember-construction', kind: repeatable.kind });
+}
+
+const dispatch = (...actions: Action[]): ObjectActionEffect => ({ kind: 'dispatch', actions });
+const command = (name: WorkspaceCommand): ObjectActionEffect => ({ kind: 'command', command: name });
+
+/** Points that can be picked up and dragged; the rest are pinned by their definition. */
+const MOVABLE_DEFS = ['coords', 'on-face', 'ratio', 'on-line', 'on-body'];
+
+export interface SelectionDescription {
+  /** A lower-case mathematical noun phrase, ready to follow «Выбран». */
+  label: string;
+  gender: 'masculine' | 'feminine' | 'neuter';
+}
+
+/** The object's mathematical name and grammatical gender, shared by every UI sentence. */
+export function selectionDescription(
+  scene: Scene,
+  faces: readonly FigureFace[],
+  selection: SceneObjectSelection,
+): SelectionDescription | null {
+  switch (selection.kind) {
+    case 'point': {
+      const point = scene.points.find((candidate) => candidate.id === selection.id);
+      if (!point) return null;
+      return {
+        label: `${point.role === 'vertex' ? 'вершина' : 'точка'} ${displayName(point.name)}`,
+        gender: 'feminine',
+      };
+    }
+    case 'segment': {
+      const segment = scene.segments.find((candidate) => candidate.id === selection.id);
+      if (!segment) return null;
+      return { label: `отрезок ${edgeName(scene, segment.a, segment.b)}`, gender: 'masculine' };
+    }
+    case 'edge': {
+      // The same traversal a face gets: edge A₁B₁ and edge B₁A₁ are one name, chosen by
+      // the very function that names faces.
+      const [from, to] = faceRefsForDisplay(scene, selection.pointIds);
+      return { label: `ребро ${edgeName(scene, from, to)}`, gender: 'neuter' };
+    }
+    case 'face': {
+      const face = findFace(faces, selection.ids);
+      if (!face) return null;
+      return { label: `грань ${faceName(scene, face.ids)}`, gender: 'feminine' };
+    }
+    case 'circle': {
+      const circle = scene.circles.find((candidate) => candidate.id === selection.id);
+      if (!circle) return null;
+      return { label: describeCircle(scene, circle), gender: 'feminine' };
+    }
+    case 'body': {
+      const body = scene.bodies.find((candidate) => candidate.id === selection.id);
+      return body ? { label: bodyWord(body.kind), gender: 'masculine' } : null;
+    }
+  }
+}
+
+/** The capitalised form used as a standalone inspector or context-menu heading. */
+export function describeSelection(
+  scene: Scene,
+  faces: readonly FigureFace[],
+  selection: SceneObjectSelection,
+): string | null {
+  const description = selectionDescription(scene, faces, selection);
+  return description ? capitalize(description.label) : null;
+}
+
+function capitalize(text: string): string {
+  return text.replace(/^./, (letter) => letter.toLocaleUpperCase('ru'));
+}
+
+function findFace(faces: readonly FigureFace[], ids: readonly string[]): FigureFace | undefined {
+  const key = [...ids].sort().join('|');
+  return faces.find((candidate) => [...candidate.ids].sort().join('|') === key);
+}
+
+/**
+ * Every action over the object, in the order the inspector offers them.
+ *
+ * A topology edge is not deletable — it is defined by the faces — but it is not actionless
+ * either: it has a midpoint to build and a thickness to raise, the two things a lesson
+ * asks of an edge. Only its colour stays behind, in the inspector next to its length.
+ */
+export function objectActions(
+  context: ObjectActionContext,
+  selection: SceneObjectSelection,
+): ObjectAction[] {
+  const { state } = context;
+  const scene = state.scene;
+  const place = placeOn(context.hit ?? null, selection);
+  const own = ((): ObjectAction[] => {
+    switch (selection.kind) {
+      case 'point':
+        return pointActions(state, selection.id);
+      case 'segment':
+        return segmentActions(state, selection.id, place);
+      case 'edge':
+        return lineActions(
+          scene,
+          selection.pointIds[0],
+          selection.pointIds[1],
+          { one: 'ребро', of: 'ребра', bold: 'жирным' },
+          {
+            bold: scene.edgeStyles.find((style) => style.key === selection.key)?.bold,
+            toggleBold: { type: 'toggle-edge-bold', key: selection.key },
+          },
+          place,
+        );
+      case 'face':
+        return faceActions(context, selection.ids, place);
+      case 'circle':
+        return circleActions(scene, selection.id);
+      case 'body':
+        return bodyActions(state, selection.id, place);
+    }
+  })();
+
+  // Taking the object off the drawing and looking at the drawing from it are neither of
+  // them constructions over the object, so both stand after everything done to it and
+  // before the removals the separator cuts off.
+  const tail = [visibilityAction(state, selection), viewFromObjectAction(context, selection)]
+    .filter((action): action is ObjectAction => action !== null);
+  if (tail.length === 0) return own;
+  const removals = own.findIndex((action) => action.danger);
+  return removals < 0
+    ? [...own, ...tail]
+    : [...own.slice(0, removals), ...tail, ...own.slice(removals)];
+}
+
+/**
+ * What leans on this object — the very list a deletion would take with it, and the list
+ * hiding deliberately leaves alone. Nothing leans on a segment or on a circle.
+ */
+function dependents(scene: Scene, ref: HideableRef): string | null {
+  if (ref.kind === 'point') return describeRemoval(scene, withoutPoint(scene, ref.id), ref.id);
+  if (ref.kind === 'body') {
+    let after = withoutBody(scene, ref.id);
+    for (const point of scene.points) {
+      if (point.def.kind === 'on-body' && point.def.bodyId === ref.id) after = withoutPoint(after, point.id);
+    }
+    return describeRemoval(scene, after, ref.id);
+  }
+  return null;
+}
+
+/** How the object is named after «Скрыть»: accusative, which for all four is its own word. */
+function hideableNoun(scene: Scene, ref: HideableRef): string {
+  switch (ref.kind) {
+    case 'point':
+      return 'точку';
+    case 'segment':
+      return 'отрезок';
+    case 'circle':
+      return 'окружность';
+    case 'body': {
+      const body = scene.bodies.find((candidate) => candidate.id === ref.id);
+      // Inanimate masculine: «скрыть цилиндр» is the nominative word unchanged.
+      return body ? bodyWord(body.kind) : 'тело';
+    }
+  }
+}
+
+/**
+ * «Скрыть» и «Показать» — one entry, one wording, three surfaces: the inspector, the
+ * context menu and the eye of the object catalogue all read this very action.
+ *
+ * Only a construction has it. A vertex, an edge and a face of the polyhedron get no entry
+ * at all (`hideableRef` returns null): the figure is its vertices, and a hidden one would
+ * describe another figure.
+ *
+ * The hint states the rule exactly where it can be doubted: when something leans on this
+ * object, it names what stays on the drawing. Hiding takes away this object and nothing
+ * else, and the loss list of the deletion is the very list that does *not* follow it here.
+ * An object the statement names cannot be taken away at all — the drawing has to show what
+ * the task talks about, or a solution hint points into emptiness — and the entry says that
+ * in place of acting.
+ */
+export function visibilityAction(
+  state: AppState,
+  selection: SceneObjectSelection,
+): ObjectAction | null {
+  const scene = state.scene;
+  const ref = hideableRef(scene, selection);
+  if (!ref) return null;
+  const hidden = flaggedHidden(scene, ref);
+  const named = namedByStatement(state, ref);
+  const noun = hideableNoun(scene, ref);
+  const kept = hidden ? null : dependents(scene, ref);
+  return {
+    id: 'hidden',
+    label: hidden ? `Показать ${noun}` : `Скрыть ${noun}`,
+    effect: dispatch({ type: 'set-object-hidden', object: ref, hidden: !hidden }),
+    active: hidden,
+    disabled: named && !hidden,
+    hint: named
+      ? hidden
+        ? 'Объект назван в условии задачи и потому нарисован, хотя и помечен скрытым.'
+        : 'Объект назван в условии задачи: чертёж обязан его показывать.'
+      : kept === null
+        ? undefined
+        : `Скрывается только этот объект: ${kept} остаётся на чертеже.`,
+    menu: true,
+  };
+}
+
+/**
+ * «Смотреть на эту грань» и «Смотреть из этой вершины» — the orthographic drawing rebuilt
+ * on the object under the pointer.
+ *
+ * Nothing new is invented here. The drawing has always been able to stand on a face or on
+ * a vertex, and both halves of the entry are ordinary store actions: open the tab, set the
+ * base. Only the list in the projection panel could name that base until now, although the
+ * very same face and vertex are already chosen by a click in the drawing. The list stays —
+ * it stops being the only door.
+ *
+ * A round solid is offered nothing: its bases are «вдоль оси» and «поперёк оси», and
+ * neither of them is an object anyone can click. An auxiliary point is offered nothing
+ * either — the drawing looks out of a corner of the figure, and the list of bases holds
+ * vertices alone.
+ *
+ * When the drawing already stands on this very object and its tab is already open, the
+ * entry is absent: it would change nothing.
+ */
+function viewFromObjectAction(
+  context: ObjectActionContext,
+  selection: SceneObjectSelection,
+): ObjectAction | null {
+  const base = projectionBaseOf(context, selection);
+  if (!base) return null;
+  const current = context.projectionBase;
+  const shown = context.state.centerView === 'projection';
+  if (shown && current && sameProjectionBase(current, base)) return null;
+  return {
+    id: 'view-from-here',
+    label: base.kind === 'face' ? 'Смотреть на эту грань' : 'Смотреть из этой вершины',
+    effect: dispatch(
+      { type: 'set-center-view', view: 'projection' },
+      { type: 'set-projection-base', base },
+    ),
+    hint: base.kind === 'face'
+      ? 'Выносной чертёж в истинную величину: взгляд перпендикулярно этой грани.'
+      : 'Выносной чертёж: взгляд из этой вершины в центр фигуры.',
+    menu: true,
+  };
+}
+
+/** The base of the orthographic drawing this object can become; null when it cannot. */
+function projectionBaseOf(
+  context: ObjectActionContext,
+  selection: SceneObjectSelection,
+): ProjectionBase | null {
+  if (selection.kind === 'face') {
+    const face = findFace(context.faces, selection.ids);
+    // The one traversal a face is named by everywhere, so the document never gains a
+    // second spelling of the same face. The drawing itself does not tell traversals apart.
+    return face ? { kind: 'face', ids: faceRefsForDisplay(context.state.scene, face.ids) } : null;
+  }
+  if (selection.kind === 'point') {
+    const point = context.state.scene.points.find((candidate) => candidate.id === selection.id);
+    return point?.role === 'vertex' ? { kind: 'vertex', id: point.id } : null;
+  }
+  return null;
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
+
+/**
+ * The place the pointer landed on, but only when it is this very object. The menu is
+ * built from a selection and from a hit taken by one and the same click, so they always
+ * agree; the check is here so that a point can never be built on a neighbour.
+ */
+function placeOn(hit: ScenePickHit | null, selection: SceneObjectSelection): ScenePickHit | null {
+  if (!hit) return null;
+  switch (hit.kind) {
+    case 'face':
+      return selection.kind === 'face' && sameIds(hit.ids, selection.ids) ? hit : null;
+    case 'body':
+      return selection.kind === 'body' && hit.id === selection.id ? hit : null;
+    case 'line':
+      return (selection.kind === 'segment' || selection.kind === 'edge')
+        && sameIds(hit.pointIds, selection.pointIds)
+        ? hit
+        : null;
+  }
+}
+
+/**
+ * «Поставить точку здесь» — the entry that exists only where the click landed is known.
+ *
+ * It places exactly the point an ordinary click on this very spot would place: the same
+ * snapping to the characteristic points, the same naming, the same answer when the spot
+ * is taken. The tool does not change — the teacher was in «Выбрать» and stays there — so
+ * the entry goes to a store action of its own instead of the picking actions, which
+ * belong to the tools and in «Выбрать» fill the task statement instead of building.
+ */
+function placeHereAction(hit: ScenePickHit): ObjectAction {
+  return {
+    id: 'place-point-here',
+    label: 'Поставить точку здесь',
+    effect: dispatch({ type: 'place-point-at', hit }),
+    menu: true,
+  };
+}
+
+/** How an object is named in a thickness label: nominative, genitive, and «жирный» to match. */
+interface ThicknessNoun {
+  one: string;
+  of: string;
+  /** Instrumental: «жирным» for a masculine or a neuter word, «жирной» for a feminine one. */
+  bold: string;
+}
+
+/**
+ * Thickness, wherever the object has one. One press, one visible result, and the label
+ * says what the next press will do — the same entry raises it and puts it back.
+ */
+function thicknessAction(
+  noun: ThicknessNoun,
+  bold: boolean | undefined,
+  toggle: Action,
+): ObjectAction {
+  return {
+    id: 'bold',
+    label: bold ? `Обычная толщина ${noun.of}` : `Сделать ${noun.one} ${noun.bold}`,
+    effect: dispatch(toggle),
+    active: Boolean(bold),
+    menu: true,
+  };
+}
+
+function pointActions(state: AppState, id: string): ObjectAction[] {
+  const scene = state.scene;
+  const point = scene.points.find((candidate) => candidate.id === id);
+  if (!point) return [];
+  const actions: ObjectAction[] = [
+    {
+      id: 'start-segment',
+      label: 'Начать отрезок отсюда',
+      effect: dispatch({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id }),
+      menu: true,
+      nextStep: 'начать отрезок отсюда',
+    },
+  ];
+  if (MOVABLE_DEFS.includes(point.def.kind)) {
+    actions.push({
+      id: 'move-point',
+      label: 'Перенести точку',
+      effect: dispatch({ type: 'set-mode', mode: 'move' }),
+      // The menu never offers to switch to the tool already in use: the entry would do nothing.
+      menu: state.mode !== 'move',
+      active: state.mode === 'move',
+    });
+  }
+
+  /**
+   * A point on a sphere knows its solid, and the solid knows its centre: the antipodal
+   * point is defined by that symmetry and stays antipodal when the radius changes.
+   */
+  const onSphere = point.def.kind === 'on-body' && point.def.surface === 'sphere' ? point.def : null;
+  const sphere = onSphere
+    ? scene.bodies.find((body) => body.id === onSphere.bodyId && body.kind === 'sphere')
+    : undefined;
+  if (sphere && sphere.kind === 'sphere') {
+    const antipodeDef: PointDef = { kind: 'reflect-point', point: point.id, center: sphere.center };
+    const antipode = findPointByDefinition(scene, antipodeDef);
+    actions.push({
+      id: 'antipode',
+      label: antipode
+        ? `Убрать диаметрально противоположную (${displayName(antipode.name)})`
+        : 'Добавить диаметрально противоположную',
+      effect: dispatch(antipode
+        ? { type: 'remove-point', id: antipode.id }
+        : { type: 'add-derived-point', def: antipodeDef }),
+      active: Boolean(antipode),
+      menu: true,
+      repeatable: antipode ? undefined : {
+        kind: 'antipode',
+        label: 'диаметрально противоположную точку',
+      },
+      nextStep: antipode ? undefined : 'построить диаметрально противоположную точку',
+    });
+  }
+
+  /**
+   * A deletion that takes someone else's work with it asks first and names the loss.
+   * A lone auxiliary point goes silently — there is nothing to lose there, and one more
+   * question mid-lesson costs more. A vertex always asks: it changes the figure itself.
+   */
+  const lost = describeRemoval(scene, withoutPoint(scene, id), id);
+  const vertex = point.role === 'vertex';
+  actions.push({
+    id: 'remove-point',
+    label: `Удалить ${vertex ? 'вершину' : 'точку'}`,
+    effect: dispatch({ type: 'remove-point', id }),
+    danger: true,
+    menu: true,
+    confirm: lost || vertex
+      ? {
+          title: `Удалить ${vertex ? 'вершину' : 'точку'} ${displayName(point.name)}?`,
+          consequence: lost
+            ? `Вместе с ней исчезнет: ${lost}.`
+            : 'Многогранник перестроится по оставшимся вершинам.',
+        }
+      : undefined,
+  });
+  return actions;
+}
+
+/**
+ * What a straight line offers, whichever kind it is: an edge of the hull and a drawn
+ * segment answer the same two questions — where its middle is and how loud it is drawn.
+ *
+ * The midpoint is a construction, not a coordinate: `PointDef {kind:'midpoint'}` keeps
+ * following both ends through a resize. Ours is recognized by its definition, so a point
+ * that merely happens to stand in the middle belongs to someone else and is left alone —
+ * the entry says the spot is taken instead of deleting it.
+ */
+function lineActions(
+  scene: Scene,
+  a: string,
+  b: string,
+  /** How the line is called in a label. */
+  noun: ThicknessNoun,
+  style: { bold?: boolean; toggleBold: Action },
+  place: ScenePickHit | null,
+): ObjectAction[] {
+  const def: PointDef = { kind: 'midpoint', a, b };
+  const midpoint = findPointByDefinition(scene, def);
+  const occupant = midpoint ? null : findPointAt(scene, def);
+  const actions: ObjectAction[] = [
+    {
+      id: 'midpoint',
+      label: midpoint ? `Убрать середину (${displayName(midpoint.name)})` : 'Добавить середину',
+      effect: dispatch(midpoint
+        ? { type: 'remove-point', id: midpoint.id }
+        : { type: 'add-derived-point', def }),
+      active: Boolean(midpoint),
+      disabled: Boolean(occupant),
+      hint: occupant ? `Здесь уже стоит точка ${displayName(occupant.name)}.` : undefined,
+      menu: true,
+      repeatable: midpoint || occupant ? undefined : { kind: 'midpoint', label: 'середину' },
+      nextStep: midpoint ? undefined : 'построить середину',
+    },
+    thicknessAction(noun, style.bold, style.toggleBold),
+  ];
+  if (place) actions.push(placeHereAction(place));
+  return actions;
+}
+
+function segmentActions(
+  state: AppState,
+  id: string,
+  place: ScenePickHit | null,
+): ObjectAction[] {
+  const scene = state.scene;
+  const segment = scene.segments.find((candidate) => candidate.id === id);
+  if (!segment) return [];
+  const actions = lineActions(
+    scene,
+    segment.a,
+    segment.b,
+    { one: 'отрезок', of: 'отрезка', bold: 'жирным' },
+    { bold: segment.bold, toggleBold: { type: 'toggle-segment-bold', id } },
+    place,
+  );
+  if (segment.arrow) {
+    // Only a vector has a direction, so the entry appears together with the arrow.
+    actions.splice(1, 0, {
+      id: 'reverse-segment',
+      label: `Обратить вектор: ${pointName(scene, segment.b)} → ${pointName(scene, segment.a)}`,
+      effect: dispatch({ type: 'reverse-segment', id }),
+      menu: true,
+    });
+  }
+  // A polyhedron edge is defined by its faces: no construction deletes it.
+  if (segment.kind === 'drawn') {
+    actions.push({
+      id: 'remove-segment',
+      label: 'Удалить отрезок',
+      effect: dispatch({ type: 'remove-segment', id }),
+      danger: true,
+      menu: true,
+    });
+  }
+  return actions;
+}
+
+function faceActions(
+  context: ObjectActionContext,
+  ids: readonly string[],
+  place: ScenePickHit | null,
+): ObjectAction[] {
+  const { state, faces } = context;
+  const scene = state.scene;
+  const face = findFace(faces, ids);
+  if (!face) return [];
+  const displayIds = faceRefsForDisplay(scene, face.ids);
+  const positionById = new Map(face.ids.map((id, index) => [id, face.positions[index]] as const));
+  const displayPositions = displayIds.map((id) => positionById.get(id) as V3);
+
+  /**
+   * A construction either exists or it does not, and the label says exactly that. Ours is
+   * recognized by its definition: a point that happens to stand in the same place with a
+   * different definition belongs to someone else, and removing it here would be a forgery.
+   */
+  const center = recognizeFaceCenter(displayPositions);
+  const centerDef: PointDef | null = center.supported
+    ? { kind: 'face-center', refs: [...displayIds], definition: center.definition }
+    : null;
+  const centerPoint = centerDef ? findPointByDefinition(scene, centerDef) : null;
+  const centerOccupant = centerDef && !centerPoint ? findPointAt(scene, centerDef) : null;
+  const actions: ObjectAction[] = [{
+    id: 'face-center',
+    label: centerPoint ? `Убрать центр грани (${displayName(centerPoint.name)})` : 'Добавить центр грани',
+    effect: dispatch(centerPoint
+      ? { type: 'remove-point', id: centerPoint.id }
+      : centerDef
+        ? { type: 'add-derived-point', def: centerDef }
+        : { type: 'set-mode', mode: 'points' }),
+    active: Boolean(centerPoint),
+    disabled: centerDef === null || Boolean(centerOccupant),
+    // What defines this centre — in the same word the solution will use for it.
+    hint: centerOccupant
+      ? `Здесь уже стоит точка ${displayName(centerOccupant.name)}.`
+      : center.supported ? center.label : center.reason,
+    menu: true,
+    repeatable: centerPoint || centerDef === null || centerOccupant
+      ? undefined
+      : { kind: 'face-center', label: 'центр грани' },
+    nextStep: centerPoint || centerDef === null ? undefined : 'построить центр',
+  }];
+
+  for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
+    const inscribed = kind === 'face-incircle';
+    const support = faceSupport(inscribed ? 'face-incenter' : 'face-circumcenter', displayPositions);
+    const existing = scene.circles.find((circle) => circle.id === circleId(kind, displayIds));
+    const word = inscribed ? 'вписанную окружность' : 'описанную окружность';
+    actions.push({
+      id: kind,
+      label: existing
+        ? `Убрать ${word}`
+        : `Построить ${word}`,
+      effect: dispatch(existing
+        ? { type: 'remove-circle', id: existing.id }
+        : { type: 'add-face-circle', kind, refs: [...displayIds] }),
+      active: Boolean(existing),
+      disabled: !existing && !support.supported,
+      hint: !existing && !support.supported ? support.reason : undefined,
+      menu: true,
+      repeatable: existing || !support.supported
+        ? undefined
+        : {
+            kind,
+            label: inscribed ? 'вписанную окружность' : 'описанную окружность',
+          },
+      nextStep: existing || !support.supported
+        ? undefined
+        : `построить ${inscribed ? 'вписанную' : 'описанную'} окружность`,
+    });
+  }
+
+  /**
+   * A point on a face, two ways, and both are needed: a click chooses the spot, while the
+   * button serves whoever cannot aim — a board or a keyboard. This is not the centre: the
+   * centre is a separate construction above, with a definition of its own.
+   */
+  const spot = faceSpotParameters(displayPositions.map(vApprox));
+  const spotDef: PointDef | null = spot
+    ? { kind: 'on-face', refs: [...displayIds], u: spot.u, v: spot.v }
+    : null;
+  const spotPoint = spotDef ? findPointByDefinition(scene, spotDef) : null;
+  const spotOccupant = spotDef && !spotPoint ? findPointAt(scene, spotDef) : null;
+  const edges = faceEdges(scene, displayIds);
+  actions.push({
+    id: 'face-spot',
+    label: spotPoint ? `Убрать точку на грани (${displayName(spotPoint.name)})` : 'Добавить точку на грани',
+    effect: dispatch(spotPoint
+      ? { type: 'remove-point', id: spotPoint.id }
+      : spotDef
+        ? { type: 'add-derived-point', def: spotDef }
+        : { type: 'set-mode', mode: 'points' }),
+    active: Boolean(spotPoint),
+    disabled: spotDef === null || Boolean(spotOccupant),
+    hint: spotOccupant
+      ? `Здесь уже стоит точка ${displayName(spotOccupant.name)}.`
+      : spot
+        ? `Свободная точка грани: ${spot.u} по ${edges.along} и ${spot.v} по ${edges.across}. Доли правятся в её инспекторе, а саму точку можно перенести.`
+        : 'Точку этой грани кнопкой не поставить — укажите место щелчком.',
+    // The menu says «здесь» instead: it knows the place that was clicked, and this
+    // entry does not — it picks a free spot of the face on its own.
+    menu: false,
+    repeatable: spotPoint || spotDef === null || spotOccupant
+      ? undefined
+      : { kind: 'face-point', label: 'точку на грани' },
+    nextStep: spotPoint || spotDef === null ? undefined : 'построить точку на грани',
+  });
+
+  if (place) actions.push(placeHereAction(place));
+  return actions;
+}
+
+
+function circleActions(scene: Scene, id: string): ObjectAction[] {
+  const circle = scene.circles.find((candidate) => candidate.id === id);
+  if (!circle) return [];
+  /**
+   * The centre appears together with the circle but is deleted separately (D-014): the
+   * point is wanted on its own, as the foot of a height. So it must be restorable too.
+   */
+  const centreDef: PointDef = {
+    kind: circle.kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter',
+    refs: [...circle.refs],
+  };
+  const centrePoint = findPointByDefinition(scene, centreDef);
+  const centreOccupant = centrePoint ? null : findPointAt(scene, centreDef);
+  return [
+    {
+      id: 'circle-centre',
+      label: centrePoint ? `Убрать центр (${displayName(centrePoint.name)})` : 'Добавить центр окружности',
+      effect: dispatch(centrePoint
+        ? { type: 'remove-point', id: centrePoint.id }
+        : { type: 'add-derived-point', def: centreDef }),
+      active: Boolean(centrePoint),
+      disabled: Boolean(centreOccupant),
+      hint: centreOccupant ? `В центре уже стоит точка ${displayName(centreOccupant.name)}.` : undefined,
+      menu: true,
+      repeatable: centrePoint || centreOccupant
+        ? undefined
+        : { kind: 'circle-center', label: 'центр окружности' },
+      nextStep: centrePoint ? undefined : 'построить центр окружности',
+    },
+    thicknessAction(
+      { one: 'окружность', of: 'окружности', bold: 'жирной' },
+      circle.bold,
+      { type: 'toggle-circle-bold', id },
+    ),
+    {
+      id: 'remove-circle',
+      label: 'Удалить окружность',
+      effect: dispatch({ type: 'remove-circle', id }),
+      danger: true,
+      menu: true,
+    },
+  ];
+}
+
+function bodyActions(state: AppState, id: string, place: ScenePickHit | null): ObjectAction[] {
+  const scene = state.scene;
+  const body = scene.bodies.find((candidate) => candidate.id === id);
+  if (!body) return [];
+  const actions: ObjectAction[] = [];
+
+  /**
+   * The axis of a cylinder or a cone is a segment between its own anchor points. Almost
+   * every axial-section task needs it drawn, and by hand that is a tool change plus two
+   * precise hits on points, one of which the solid itself covers.
+   */
+  const axisEnds: [string, string] | null = body.kind === 'cylinder'
+    ? [body.base, body.top]
+    : body.kind === 'cone' ? [body.base, body.apex] : null;
+  if (axisEnds) {
+    const axisSegment = scene.segments.find((segment) => segment.kind === 'drawn' && (
+      (segment.a === axisEnds[0] && segment.b === axisEnds[1])
+      || (segment.a === axisEnds[1] && segment.b === axisEnds[0])
+    )) ?? null;
+    actions.push({
+      id: 'body-axis',
+      label: axisSegment
+        ? 'Убрать ось'
+        : `Провести ось ${pointName(scene, axisEnds[0])}${pointName(scene, axisEnds[1])}`,
+      effect: dispatch(axisSegment
+        ? { type: 'remove-segment', id: axisSegment.id }
+        : { type: 'add-segment', a: axisEnds[0], b: axisEnds[1] }),
+      active: Boolean(axisSegment),
+      menu: true,
+      repeatable: axisSegment ? undefined : { kind: 'body-axis', label: 'ось тела' },
+      nextStep: axisSegment ? undefined : 'провести ось',
+    });
+  }
+
+  const plan = axialSectionPlan(body);
+  if (plan) {
+    const vertexIds = new Map<string, string>();
+    for (const vertex of plan.vertices) {
+      const point = vertex.pointId
+        ? scene.points.find((candidate) => candidate.id === vertex.pointId)
+        : vertex.def
+          ? findPointByDefinition(scene, vertex.def) ?? findPointAt(scene, vertex.def)
+          : null;
+      if (point) vertexIds.set(vertex.key, point.id);
+    }
+    const built = plan.sides.every(([fromKey, toKey]) => {
+      const from = vertexIds.get(fromKey);
+      const to = vertexIds.get(toKey);
+      if (!from || !to) return false;
+      return scene.segments.some((segment) => segment.kind === 'drawn' && segment.id === segmentId(from, to));
+    });
+    actions.push({
+      id: 'axial-section',
+      label: built ? 'Убрать осевое сечение' : 'Построить осевое сечение',
+      effect: dispatch({ type: built ? 'remove-axial-section' : 'add-axial-section', bodyId: id }),
+      active: built,
+      menu: true,
+      repeatable: built ? undefined : { kind: 'axial-section', label: 'осевое сечение' },
+      nextStep: built ? undefined : 'построить осевое сечение',
+    });
+  }
+
+  const transverse = transverseSectionPoints(body);
+  if (transverse) {
+    const pointIds = transverse.map((def) =>
+      (findPointByDefinition(scene, def) ?? findPointAt(scene, def))?.id ?? '');
+    const ready = pointIds.length === 3
+      && pointIds.every(Boolean)
+      && state.taskKind === 'section'
+      && state.slots.target?.[0] === id
+      && pointIds.every((pointId) => state.slots.plane?.includes(pointId));
+    const hasTaskWork = state.statement.edited || (state.taskKind === 'section'
+      ? (state.slots.plane?.length ?? 0) > 0
+      : Object.values(state.slots).some((values) => values.length > 0));
+    actions.push({
+      id: 'transverse-section',
+      label: ready ? 'Поперечное сечение задано' : 'Подготовить поперечное сечение',
+      effect: dispatch({ type: 'prepare-transverse-section', bodyId: id }),
+      active: ready,
+      disabled: ready,
+      confirm: hasTaskWork && !ready
+        ? {
+            title: 'Подготовить поперечное сечение?',
+            consequence: 'Текущая постановка задачи будет заменена задачей на сечение. Фигура и построения останутся.',
+            confirmLabel: 'Подготовить сечение',
+          }
+        : undefined,
+      // The entry changes the task statement rather than the drawing: it belongs in the inspector.
+      menu: false,
+      repeatable: ready ? undefined : {
+        kind: 'transverse-section',
+        label: 'поперечное сечение',
+      },
+      nextStep: ready ? undefined : 'подготовить поперечное сечение',
+    });
+  }
+
+  for (const { key, def, label, repeatKind } of characteristicPoints(body)) {
+    const point = findPointByDefinition(scene, def);
+    const occupant = point ? null : findPointAt(scene, def);
+    actions.push({
+      id: key,
+      label: point ? `Убрать ${label} (${displayName(point.name)})` : `Добавить ${label}`,
+      effect: dispatch(point
+        ? { type: 'remove-point', id: point.id }
+        : { type: 'add-derived-point', def }),
+      active: Boolean(point),
+      disabled: Boolean(occupant),
+      hint: occupant ? `Здесь уже стоит точка ${displayName(occupant.name)}.` : undefined,
+      menu: false,
+      repeatable: point || occupant ? undefined : { kind: repeatKind, label },
+      nextStep: point ? undefined : `построить ${label}`,
+    });
+  }
+
+  actions.push(thicknessAction(
+    { one: bodyWord(body.kind), of: bodyWordOf(body.kind), bold: 'жирным' },
+    body.bold,
+    { type: 'toggle-body-bold', id },
+  ));
+  if (place) actions.push(placeHereAction(place));
+
+  let after = withoutBody(scene, id);
+  for (const point of scene.points) {
+    if (point.def.kind === 'on-body' && point.def.bodyId === id) after = withoutPoint(after, point.id);
+  }
+  const lost = describeRemoval(scene, after, id);
+  actions.push({
+    id: 'remove-body',
+    label: 'Удалить тело',
+    effect: dispatch({ type: 'remove-body', id }),
+    danger: true,
+    menu: true,
+    confirm: lost
+      ? { title: `Удалить ${bodyWord(body.kind)}?`, consequence: `Вместе с ним исчезнет: ${lost}.` }
+      : undefined,
+  });
+  return actions;
+}
+
+/**
+ * The characteristic points of a solid. Each is given by exact fractions of its surface
+ * chart rather than by coordinates: the point stays the pole and stays on the base circle
+ * at any radius. A click cannot produce such a point — it records the decimal fractions of
+ * wherever the ray landed.
+ */
+function characteristicPoints(body: SceneBody): {
+  key: string;
+  def: PointDef;
+  label: string;
+  repeatKind: RepeatableConstructionKind;
+}[] {
+  return body.kind === 'sphere'
+    ? [
+      { key: 'north', repeatKind: 'sphere-north', label: 'верхнюю точку', def: { kind: 'on-body', bodyId: body.id, surface: 'sphere', chart: 'positive', u: '0', v: '0' } },
+      { key: 'south', repeatKind: 'sphere-south', label: 'нижнюю точку', def: { kind: 'on-body', bodyId: body.id, surface: 'sphere', chart: 'negative', u: '0', v: '0' } },
+    ]
+    : [
+      { key: 'rim', repeatKind: 'body-rim', label: 'точку на окружности основания', def: { kind: 'on-body', bodyId: body.id, surface: 'base', u: '1', v: '0' } },
+      { key: 'rim-opposite', repeatKind: 'body-rim-opposite', label: 'противоположную точку основания', def: { kind: 'on-body', bodyId: body.id, surface: 'base', u: '-1', v: '0' } },
+    ];
+}
+
+/**
+ * «В условие: Первая прямая (0/2)» — the object goes into a field of the statement from
+ * where it is drawn, instead of the round trip through «Выбрать на чертеже» in the right
+ * column and back to the figure with the eyes.
+ *
+ * One entry per unfilled field that takes this object, and what a field takes is not
+ * decided here: `slotAcceptsReference` and `slotFilled` are the platform's only answers to
+ * «принимает ли» and «заполнено ли», and the click that lands while a field is waiting
+ * reads the very same two. The entry then performs exactly that click — `fillSlotActions`
+ * makes the field the waiting one and sends the object's own picking action — so filling
+ * from the menu, from the drawing and from the placeholder in the statement cannot drift
+ * apart, and the jump to the next unfilled field comes along for free, because it lives
+ * inside those picking actions.
+ *
+ * The waiting field goes first and says so: among several offers it is the one the lesson
+ * is on right now.
+ *
+ * These entries belong to the menu alone. The inspector opens next to the right column,
+ * where the very same fields already stand with their counters and their chips; two lists
+ * of one thing on screen at once would leave the teacher guessing which of them is the
+ * statement. The menu is transient and stands at the object instead.
+ *
+ * During a presentation nothing is assembled: an object menu is not opened there at all.
+ */
+function statementActions(state: AppState, selection: SceneObjectSelection): ObjectAction[] {
+  const reference = statementReferenceFor(selection);
+  if (!reference) return [];
+  const open = getTaskSpec(state.taskKind).slots
+    .filter((slot) => slotAcceptsReference(slot, reference) && !slotFilled(slot, state.slots[slot.key]));
+  const waitingFirst = [
+    ...open.filter((slot) => slot.key === state.activeSlot),
+    ...open.filter((slot) => slot.key !== state.activeSlot),
+  ];
+  return waitingFirst.flatMap((slot) => {
+    // A field of points shows how much of it is already gathered; a field of a solid has
+    // nothing to count — it holds one body or none.
+    const counter = slot.target ? '' : ` (${(state.slots[slot.key] ?? []).length}/${slot.count})`;
+    const waiting = slot.key === state.activeSlot ? ' — ждёт объект' : '';
+    const fill = fillSlotActions(slot, reference);
+    if (!fill) return [];
+    return [{
+      id: `statement-${slot.key}`,
+      label: `В условие: ${slot.label}${counter}${waiting}`,
+      effect: dispatch(...fill),
+      hint: slot.hint,
+      menu: true,
+    }];
+  });
+}
+
+/**
+ * What the object is in the language of a statement. Naming it as a statement reference is
+ * what lets the menu share one rule of acceptance and one filling action with the
+ * placeholder in the text (`src/app/slotFill.ts`). A circle names nothing: no field of any
+ * task is filled by one.
+ */
+export function statementReferenceFor(selection: SceneObjectSelection): StatementReference | null {
+  switch (selection.kind) {
+    case 'point':
+      return { kind: 'point', pointId: selection.id };
+    case 'segment':
+    case 'edge':
+      return { kind: 'line', a: selection.pointIds[0], b: selection.pointIds[1] };
+    case 'face':
+      return { kind: 'face', refs: [...selection.ids] };
+    case 'body':
+      return { kind: 'body', bodyId: selection.id };
+    case 'circle':
+      return null;
+  }
+}
+
+/**
+ * The object's context menu: what it gives the statement, its menu-marked actions, and the
+ * door into the inspector.
+ *
+ * A compatible repeat accelerator leads when one exists; statement entries otherwise lead,
+ * because filling a field is the most frequent step of a lesson and the menu previously had
+ * no answer for it at all. «Свойства…» is the last ordinary entry —
+ * after it the destructive ones begin, behind a separator. A hand travelling down the list
+ * therefore never meets a deletion before the ordinary actions have run out.
+ */
+export function objectMenuActions(
+  context: ObjectActionContext,
+  selection: SceneObjectSelection,
+): ObjectAction[] {
+  const ordinary = objectActions(context, selection);
+  const repeated = repeatAction(context.state.lastConstruction, ordinary);
+  const actions = [
+    ...(repeated ? [repeated] : []),
+    ...statementActions(context.state, selection),
+    ...ordinary.filter((action) => action.menu),
+  ];
+  const properties: ObjectAction = {
+    id: 'properties',
+    label: 'Свойства…',
+    effect: command('properties'),
+  };
+  return [
+    ...actions.filter((action) => !action.danger),
+    properties,
+    ...actions.filter((action) => action.danger),
+  ];
+}
+
+/**
+ * Resolve the transient accelerator back to this target's ordinary action.
+ *
+ * The memory contains only a semantic kind. The effect, disabled state, confirmation,
+ * and current target all come from the freshly computed action list, so repeating never
+ * retains an object id or creates a second construction path. Removal sides do not carry
+ * `repeatable`, hence a construction that already exists cannot produce a duplicate.
+ */
+function repeatAction(
+  remembered: RepeatableConstructionKind | null,
+  ordinary: readonly ObjectAction[],
+): ObjectAction | null {
+  if (!remembered) return null;
+  const current = ordinary.find((action) =>
+    action.repeatable?.kind === remembered && !action.disabled && !action.active);
+  if (!current || !current.repeatable) return null;
+  return {
+    ...current,
+    id: `repeat-${remembered}`,
+    label: `Повторить: ${current.repeatable.label}`,
+    menu: true,
+    separatorAfter: true,
+  };
+}
+
+export interface SceneMenuContext {
+  state: AppState;
+  /** Which drawing is under the pointer: the 3D scene or a flat one. */
+  source: 'scene' | 'net' | 'projection';
+  /** Nothing is built during a presentation, so there is nothing to undo either. */
+  presentation: boolean;
+  /** A figure without faces has nothing to unfold. */
+  foldAvailable: boolean;
+  /** The figure is currently laid out flat. */
+  folded: boolean;
+}
+
+/**
+ * The menu of the empty background. There is no object here, so the entries speak about
+ * the drawing itself: take the last step back, show the whole figure, stand on the
+ * isometric view, lay it out flat. They do not duplicate the rail for duplication's sake —
+ * this is what a hand reaches for without leaving the drawing. Оформление does not move
+ * here: it is a row of switches, not an action.
+ */
+export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
+  const { state, source, presentation, foldAvailable, folded } = context;
+  /**
+   * Возврат скрытого. Пункт появляется только тогда, когда есть что возвращать, и стоит
+   * на каждом чертеже: скрыть объект можно из меню любого из трёх, и вернуть его надо
+   * уметь оттуда же — скрытый объект правой кнопкой уже не поймать.
+   */
+  const showAll: ObjectAction[] = presentation || !hasHiddenObjects(state) ? [] : [{
+    id: 'show-all',
+    label: 'Показать всё скрытое',
+    effect: dispatch({ type: 'show-all-objects' }),
+    menu: true,
+  }];
+  if (source !== 'scene') {
+    return [
+      {
+        id: 'fit-flat',
+        label: source === 'net' ? 'Вписать развёртку' : 'Вписать чертёж',
+        effect: command('fit-flat'),
+        menu: true,
+      },
+      ...showAll,
+    ];
+  }
+  const actions: ObjectAction[] = [];
+  if (!presentation) {
+    actions.push({
+      id: 'undo',
+      label: 'Отменить последнее',
+      effect: dispatch({ type: 'undo' }),
+      disabled: !canUndo(state),
+      hint: canUndo(state) ? undefined : 'Отменять пока нечего.',
+      menu: true,
+    });
+  }
+  actions.push(...showAll);
+  actions.push(
+    { id: 'fit-view', label: 'Вписать фигуру', effect: command('fit-view'), menu: true },
+    { id: 'iso-view', label: 'Изометрия', effect: command('iso-view'), menu: true },
+  );
+  if (foldAvailable) {
+    actions.push({
+      id: 'toggle-fold',
+      label: folded ? 'Сложить' : 'Разложить',
+      effect: command('toggle-fold'),
+      active: folded,
+      menu: true,
+    });
+  }
+  return actions;
+}
+
+/** The heading of the background menu: the drawing names itself. */
+export function sceneMenuTitle(source: 'scene' | 'net' | 'projection'): string {
+  return source === 'net' ? 'Развёртка' : source === 'projection' ? 'Выносной чертёж' : 'Сцена';
+}

@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
+import { v3int, type V3 } from '../math/vec3';
+import { computeFigure, type FigureFace } from '../model/figure';
+import { faceMeasures, segmentMeasures } from '../model/measures';
+import { canonicalEdgeKey, resolveScene } from '../model/scene';
+import type { Scene } from '../model/types';
+import { createInitialState, reducer } from './store';
+import {
+  liveSelection,
+  liveSelections,
+  pairTask,
+  selectionMeasure,
+  updateSelections,
+  type SceneObjectSelection,
+} from './selection';
+
+/** A non-breaking space stands between the number and the unit: «4 см» never wraps. */
+const NBSP = '\u00a0';
+
+const facesOf = (scene: Scene): FigureFace[] => computeFigure(scene, resolveScene(scene)).faces;
+
+describe('выделение объекта чертежа', () => {
+  it('грань остаётся выбранной, пока она есть у фигуры', () => {
+    const state = createInitialState();
+    const face = facesOf(state.scene)[0];
+    const selection = { kind: 'face' as const, ids: [...face.ids] };
+    expect(liveSelection(selection, state.scene, facesOf(state.scene))).toBe(selection);
+
+    // Другая заготовка — другие вершины, и грани с такими углами у неё нет.
+    const rebuilt = reducer(state, { type: 'set-template', id: 'tetrahedron' });
+    expect(liveSelection(selection, rebuilt.scene, facesOf(rebuilt.scene))).toBeNull();
+  });
+
+  it('ребро многогранника отвечает за себя по своему ключу, а не по отрезку сцены', () => {
+    const state = createInitialState();
+    const nameToId = new Map(state.scene.points.map((point) => [point.name, point.id]));
+    const a = nameToId.get('A') as string;
+    const b = nameToId.get('B') as string;
+    const selection = { kind: 'edge' as const, key: canonicalEdgeKey(a, b), pointIds: [a, b] as [string, string] };
+    expect(liveSelection(selection, state.scene, facesOf(state.scene))).toBe(selection);
+
+    // Вершина ушла — ребра, которое на ней держалось, у оболочки больше нет.
+    const shrunk = reducer(state, { type: 'remove-point', id: b });
+    expect(liveSelection(selection, shrunk.scene, facesOf(shrunk.scene))).toBeNull();
+  });
+
+  it('точка и тело проверяются по сцене', () => {
+    const state = createInitialState();
+    const point = state.scene.points[0];
+    expect(liveSelection({ kind: 'point', id: point.id }, state.scene, [])).not.toBeNull();
+    expect(liveSelection({ kind: 'point', id: 'нет такой' }, state.scene, [])).toBeNull();
+    expect(liveSelection({ kind: 'body', id: 'нет такого' }, state.scene, [])).toBeNull();
+  });
+});
+
+describe('two-object selection operations', () => {
+  const point = (id: string): SceneObjectSelection => ({ kind: 'point', id });
+
+  it('replaces normally, adds at most two, and replaces only the secondary member', () => {
+    expect(updateSelections([point('A')], point('B'), false)).toEqual([point('B')]);
+    expect(updateSelections([point('A')], point('B'), true)).toEqual([point('A'), point('B')]);
+    expect(updateSelections([point('A'), point('B')], point('C'), true)).toEqual([point('A'), point('C')]);
+  });
+
+  it('toggles either selected member and compacts the pair', () => {
+    expect(updateSelections([point('A'), point('B')], point('A'), true)).toEqual([point('B')]);
+    expect(updateSelections([point('A'), point('B')], point('B'), true)).toEqual([point('A')]);
+  });
+
+  it('compacts stale members through the same liveness rule', () => {
+    const state = createInitialState();
+    const existing = point(state.scene.points[0].id);
+    expect(liveSelections([existing, point('missing')], state.scene, facesOf(state.scene))).toEqual([existing]);
+    expect(liveSelections([point('missing'), existing], state.scene, facesOf(state.scene))).toEqual([existing]);
+
+    const built = reducer(state, {
+      type: 'add-segment',
+      a: state.scene.points[0].id,
+      b: state.scene.points[2].id,
+    });
+    const segment = built.scene.segments.find((candidate) => candidate.kind === 'drawn');
+    if (!segment) throw new Error('Expected the test segment to be built');
+    const selectedSegment: SceneObjectSelection = {
+      kind: 'segment',
+      id: segment.id,
+      pointIds: [segment.a, segment.b],
+    };
+    const removed = reducer(built, { type: 'remove-segment', id: segment.id });
+    expect(liveSelections([existing, selectedSegment], removed.scene, facesOf(removed.scene))).toEqual([existing]);
+  });
+
+  it('maps two line-like objects to canonical angle slots in either order', () => {
+    const state = createInitialState();
+    const byName = new Map(state.scene.points.map((candidate) => [candidate.name, candidate.id]));
+    const ab: SceneObjectSelection = {
+      kind: 'edge',
+      key: canonicalEdgeKey(byName.get('A')!, byName.get('B')!),
+      pointIds: [byName.get('B')!, byName.get('A')!],
+    };
+    const cd: SceneObjectSelection = {
+      kind: 'segment',
+      id: 'synthetic',
+      pointIds: [byName.get('D')!, byName.get('C')!],
+    };
+    const direct = pairTask([ab, cd], state.scene);
+    const reversed = pairTask([cd, ab], state.scene);
+    expect(direct).toEqual(reversed);
+    expect(direct).toMatchObject({
+      kind: 'angle-lines',
+      label: 'Найти угол между прямыми',
+      slots: { l1: [byName.get('A'), byName.get('B')], l2: [byName.get('C'), byName.get('D')] },
+    });
+  });
+
+  it('maps point and face to canonical distance slots in either order', () => {
+    const state = createInitialState();
+    const face = facesOf(state.scene)[0];
+    const chosenPoint = point(state.scene.points[0].id);
+    const chosenFace: SceneObjectSelection = { kind: 'face', ids: [...face.ids].reverse() };
+    const direct = pairTask([chosenPoint, chosenFace], state.scene);
+    const reversed = pairTask([chosenFace, chosenPoint], state.scene);
+    expect(direct).toEqual(reversed);
+    expect(direct).toMatchObject({
+      kind: 'distance-point-plane',
+      label: 'Найти расстояние до плоскости',
+      slots: { point: [state.scene.points[0].id] },
+    });
+    expect(direct?.slots.plane).toHaveLength(face.ids.length);
+  });
+
+  it('offers no task for unsupported pairs', () => {
+    const state = createInitialState();
+    expect(pairTask([point('A'), point('B')], state.scene)).toBeNull();
+  });
+});
+
+describe('the size written next to the selected object', () => {
+  const A = v3int(0, 0, 0);
+  const B = v3int(4, 0, 0);
+  const C = v3int(4, 4, 0);
+  const D = v3int(0, 4, 0);
+  const positions = new Map([['A', A], ['B', B], ['C', C], ['D', D]]);
+  const positionOf = (id: string): V3 | null => positions.get(id) ?? null;
+  const faces: FigureFace[] = [{ ids: ['A', 'B', 'C', 'D'], positions: [A, B, C, D] }];
+  const cm = unitScale('cm');
+
+  it('is the very string the inspector shows, for every scale', () => {
+    for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, cm]) {
+      const edge = selectionMeasure(
+        { kind: 'edge', key: 'A|B', pointIds: ['A', 'B'] },
+        faces,
+        positionOf,
+        scale,
+      );
+      expect(edge).toEqual(segmentMeasures(A, B, scale)[0]);
+
+      const diagonal = selectionMeasure(
+        { kind: 'segment', id: 'seg', pointIds: ['A', 'C'] },
+        faces,
+        positionOf,
+        scale,
+      );
+      expect(diagonal).toEqual(segmentMeasures(A, C, scale)[0]);
+
+      const face = selectionMeasure({ kind: 'face', ids: ['C', 'A', 'B', 'D'] }, faces, positionOf, scale);
+      expect(face).toEqual(faceMeasures([A, B, C, D], scale)[0]);
+      expect(face?.label).toBe('Площадь');
+    }
+  });
+
+  it('keeps an exact value exact and carries the unit of length', () => {
+    const diagonal: SceneObjectSelection = { kind: 'segment', id: 'seg', pointIds: ['A', 'C'] };
+    expect(selectionMeasure(diagonal, faces, positionOf, PLAIN_SCALE)?.value).toBe('4√2 ≈ 5,6569');
+    expect(selectionMeasure(diagonal, faces, positionOf, SYMBOL_SCALE)?.value).toBe('4√2a ≈ 5,6569a');
+    expect(selectionMeasure(diagonal, faces, positionOf, cm)?.value)
+      .toBe(`4√2${NBSP}см ≈ 5,6569${NBSP}см`);
+    expect(selectionMeasure({ kind: 'face', ids: ['A', 'B', 'C', 'D'] }, faces, positionOf, cm)?.value)
+      .toBe(`16${NBSP}см²`);
+  });
+
+  it('measures nothing where a drawing has no single leading size', () => {
+    expect(selectionMeasure(null, faces, positionOf, PLAIN_SCALE)).toBeNull();
+    expect(selectionMeasure({ kind: 'point', id: 'A' }, faces, positionOf, PLAIN_SCALE)).toBeNull();
+    expect(selectionMeasure({ kind: 'circle', id: 'c' }, faces, positionOf, PLAIN_SCALE)).toBeNull();
+    expect(selectionMeasure({ kind: 'body', id: 'b' }, faces, positionOf, PLAIN_SCALE)).toBeNull();
+    // A face of another figure and a segment whose end has no position: nothing to write.
+    expect(selectionMeasure({ kind: 'face', ids: ['A', 'B'] }, faces, positionOf, PLAIN_SCALE)).toBeNull();
+    expect(
+      selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'Z'] }, faces, positionOf, PLAIN_SCALE),
+    ).toBeNull();
+    // The ends coincide: there is nothing to measure, and no label for such a segment.
+    expect(
+      selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'A'] }, faces, positionOf, PLAIN_SCALE),
+    ).toBeNull();
+  });
+});
