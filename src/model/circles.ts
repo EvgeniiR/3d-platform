@@ -10,6 +10,7 @@
  * is not, and the square root belongs at the border where the label is written.
  */
 
+import { displayName } from '../math/format';
 import type { Rad } from '../math/rad';
 import { type V3, vCross, vIsZero, vSub } from '../math/vec3';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
@@ -40,7 +41,7 @@ export function resolveCircles(scene: Scene, resolved: ResolvedScene): ResolvedC
     for (const ref of circle.refs) {
       const point = resolved.byId.get(ref);
       if (!point?.position) {
-        return { ...base, geometry: null, error: `Вершина ${point?.name ?? ref} не вычислена` };
+        return { ...base, geometry: null, error: `Вершина ${displayName(point?.name ?? ref)} не вычислена` };
       }
       positions.push(point.position);
     }

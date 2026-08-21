@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, copyShareLink, displaySwitch, openExtraPoints, pointDefs, SPOT, waitForScene } from './helpers';
+import { clickScene, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields } from './helpers';
 
 /**
  * Оформление линий. Проверяется на развёртке: в SVG цвет и толщина видны прямо
@@ -11,6 +11,7 @@ import { clickScene, copyShareLink, displaySwitch, openExtraPoints, pointDefs, S
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openFigureEditor(page);
 });
 
 test('глобальное предупреждение остаётся поверх открытого окна', async ({ page }) => {
@@ -38,22 +39,29 @@ test('глобальное предупреждение остаётся пов�
   expect(warningIsOnTop).toBe(true);
 });
 
-/** Проводит диагональ грани и открывает её единый инспектор. */
+/** Кнопка возврата подписана местом, куда ведёт, поэтому берётся позицией в шапке. */
+function backFromInspector(page: Page) {
+  return page.locator('.column--left .context-panel__head .btn').first();
+}
+
+/** Проводит диагональ грани и открывает её единый инспектор из каталога объектов. */
 async function drawAndOpenStyle(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Строить отрезки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.faceFree);
   await clickScene(page, SPOT.faceFreeOther);
   await expect(page.getByTestId('segment-inspector')).toHaveCount(0);
 
-  // Последняя строка в группе «Построенные» — только что проведённый отрезок.
-  await page.locator('.segment-group').filter({ hasText: 'Построенные' }).getByTestId('segment-row').last().click();
+  await openObjectCatalog(page);
+  // Последняя строка в группе «Отрезки» — только что проведённый отрезок.
+  await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
   await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
 }
 
 test('единый инспектор управляет геометрией, вектором и удалением', async ({ page }) => {
   await drawAndOpenStyle(page);
   const inspector = page.getByTestId('segment-inspector');
-  const name = inspector.locator('.segment-inspector__head strong');
+  // Имя объекта живёт в шапке маршрута колонки: у инспектора своей шапки больше нет.
+  const name = page.locator('.context-panel__head strong');
   const before = (await name.textContent()) ?? '';
 
   // Все элементы управления пригодны для мыши, касания и интерактивной доски.
@@ -78,33 +86,33 @@ test('единый инспектор управляет геометрией, �
   // Продолженная прямая снова снимает вектор: у прямой нет конечной стрелки.
   await inspector.getByRole('button', { name: 'Продолжить как прямую' }).click();
 
-  await inspector.getByRole('button', { name: 'К списку' }).click();
+  await backFromInspector(page).click();
+  // Приметы линии видны в строке каталога, а созданные для неё точки — своей группой.
   await expect(page.getByTestId('segment-row').filter({ hasText: 'прямая' })).toHaveCount(1);
-  await page.getByTestId('segment-row').filter({ hasText: 'прямая' }).click();
-
-  await openExtraPoints(page);
   await expect(pointDefs(page)).toHaveCount(2);
+
+  await page.getByTestId('segment-row').filter({ hasText: 'прямая' }).click();
   await inspector.getByRole('button', { name: 'Удалить отрезок' }).click();
+  // Выделение исчезает вместе с объектом и возвращает колонку туда, откуда пришли.
   await expect(inspector).toHaveCount(0);
-  await expect(page.locator('.segment-group').filter({ hasText: 'Построенные' })).toHaveCount(0);
+  await expect(page.locator('[data-catalog-group="drawn"]')).toHaveCount(0);
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
 test('«убрать построенные» удаляет отрезки вместе с созданными для них точками', async ({ page }) => {
   await drawAndOpenStyle(page);
-  await page.getByRole('button', { name: 'К списку' }).click();
-  await openExtraPoints(page);
+  await backFromInspector(page).click();
   await expect(pointDefs(page)).toHaveCount(2);
 
   await page.getByRole('button', { name: 'убрать построенные' }).click();
-  await expect(page.locator('.segment-group').filter({ hasText: 'Построенные' })).toHaveCount(0);
+  await expect(page.locator('[data-catalog-group="drawn"]')).toHaveCount(0);
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
 test('цвет и жирность отрезка доходят до развёртки', async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: /^Цвет красный/ }).click();
-  await page.getByRole('button', { name: 'Жирная', exact: true }).click();
+  await page.getByRole('button', { name: 'Сделать отрезок жирным' }).click();
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const line = page.locator('.net-drawn').first();
@@ -141,7 +149,7 @@ test('оформление одинаково на развёртке и на в
 test('оформление переживает ссылку на задачу', async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: /^Цвет синий/ }).click();
-  await page.getByRole('button', { name: 'Жирная', exact: true }).click();
+  await page.getByRole('button', { name: 'Сделать отрезок жирным' }).click();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = await copyShareLink(page);
@@ -210,6 +218,8 @@ test('начало координат не дублирует имя верши�
 
 test('осмысленный текст читается с учебной дистанции', async ({ page }) => {
   // Заполним условие, чтобы на экране оказались и счётчик шага, и статус решения.
+  // The rows of task data are folded while the statement names every field.
+  await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
   await first.selectOption({ label: 'B' });

@@ -201,6 +201,29 @@ export function insideFace(polygon: readonly { u: number; v: number }[], u: numb
   return positive === 0 || negative === 0;
 }
 
+/**
+ * Куда поставить точку на грани, если её ставят кнопкой, а не щелчком.
+ *
+ * Доли считаются по двум рёбрам, выходящим из одного угла, поэтому «серединой» пара
+ * (1/2; 1/2) бывает только у параллелограмма: у треугольника она лежит на
+ * противоположной стороне, а у произвольного четырёхугольника не значит ничего.
+ *
+ * Первой пробуется (1/4; 1/4) — узел той же четвертной сетки, на которую ложится
+ * щелчок по грани, и заведомо не центр. Центр грани — отдельное построение с
+ * собственным определением (D-013), и кнопка «точка на грани» не должна ставить точку
+ * туда же, выдавая одно за другое. Остальные доли — на случай грани, внутрь которой
+ * первая пара не попала.
+ */
+export function faceSpotParameters(corners: readonly Vec[]): { u: string; v: string } | null {
+  const parameters = corners.map((corner) => faceParameters(corners, corner));
+  if (parameters.some((at) => at === null)) return null;
+  const polygon = parameters as { u: number; v: number }[];
+  for (const [text, value] of [['1/4', 0.25], ['1/3', 1 / 3], ['1/2', 0.5]] as const) {
+    if (insideFace(polygon, value, value)) return { u: text, v: text };
+  }
+  return null;
+}
+
 /** Средняя длина ребра грани — масштаб, от которого считается допуск привязки. */
 function averageEdge(corners: readonly Vec[]): number {
   let total = 0;

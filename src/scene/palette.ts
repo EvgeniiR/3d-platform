@@ -6,6 +6,8 @@ export const PALETTE = {
   face: 0xa9c1de,
   edge: 0x33415a,
   drawn: 0xe07b1a,
+  /** Round solids are mathematical objects, not orange user constructions. */
+  solid: 0x0e7490,
   vertex: 0x1e293b,
   aux: 0x0f766e,
   /**
@@ -81,6 +83,12 @@ export function isSegmentColor(value: unknown): value is SegmentColor {
 export function segmentColor(kind: 'edge' | 'drawn', color?: SegmentColor): number {
   if (!color || color === 'default') return kind === 'edge' ? PALETTE.edge : PALETTE.drawn;
   return (SEGMENT_COLORS.find((option) => option.key === color) as { value: number }).value;
+}
+
+/** Default bodies have their own colour; an explicit teacher choice still wins. */
+export function bodyColor(color?: SegmentColor): number {
+  if (!color || color === 'default') return PALETTE.solid;
+  return segmentColor('drawn', color);
 }
 
 /** CSS-строка того же цвета — для подписей и легенды в панелях. */

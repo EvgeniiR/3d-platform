@@ -29,6 +29,9 @@
   --warn-soft: #fdf4e7;
   --ok: #15803d;
   --drawn: #e07b1a;
+  /* Тот же цвет, что и `PALETTE.cue.focus` в сцене: подсветка наведённого объекта
+     обязана совпадать на всех трёх чертежах. */
+  --cue-focus: #c026d3;
   /* Шкала кегля. Инструктивный текст не бывает мельче --fs-secondary: его читают
      с учебной дистанции, а не с расстояния вытянутой руки. */
   --fs-body: 14px;
@@ -41,8 +44,10 @@
      элемент нарисован: плотность рабочего места на ПК сохраняется, а промахнуться
      пальцем всё равно нельзя. */
   --target: 40px;
-  /* Ширина рельса инструментов: значок плюс читаемая подпись в две строки. */
-  --rail: 88px;
+  /* Ширина рельса инструментов: значок плюс читаемая подпись в две строки. Нижняя
+     граница — самое длинное слово подписи («Разложить»): переносить внутри слова
+     нечем, а системный шрифт у каждой машины свой, поэтому запас берётся с полем. */
+  --rail: 96px;
   /* Видимая высота элемента управления. */
   --control-h: 32px;
   --control-h-sm: 26px;
@@ -52,6 +57,32 @@
   --shadow: 0 1px 2px rgba(16, 32, 56, 0.05), 0 10px 28px rgba(16, 32, 56, 0.06);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /*
+   * Layer order, bottom to top. Every element that floats over another one takes its
+   * `z-index` from here, so the answer to "what covers what" is written once instead of
+   * being guessed rule by rule.
+   *
+   * The drawing itself is the ground floor: the canvas, the flat SVG, and the vertex
+   * labels drawn over them. Labels are a layer, not a number — the scene renderer stacks
+   * them among themselves by depth, and `--z-scene-labels` on their host caps that whole
+   * pile below the controls. Above the drawing come the floating controls a hand reaches
+   * for, and above everything the windows that take over the screen.
+   *
+   * Local order inside one component (a sticky header inside a scrolling panel, a popover
+   * inside the status bar) is not part of this scale: such a rule orders siblings that
+   * already travel together and needs no global number.
+   */
+  --z-scene-labels: 1;
+  --z-canvas-overlay: 2;
+  --z-flat-unavailable: 3;
+  --z-capture-bar: 4;
+  --z-center-status: 5;
+  --z-drawer: 40;
+  --z-toast: 50;
+  --z-modal: 100;
+  --z-storage-warning: 110;
+  --z-context-menu: 120;
 }
 
 /* Доску и планшет читают с расстояния: вся шкала кегля становится крупнее. */
@@ -184,48 +215,9 @@ kbd {
   flex: 1 1 520px;
 }
 
-/* Название площадки сжимается многоточием, но не переносится: от переносов менялась
-   высота панели, а вместе с ней уезжал вниз чертёж.
-
-   Сжиматься оно обязано и на широком экране: ряду больше некуда деться — страница шире
-   окна не становится (см. `.app`), — и группа, которой не хватило места, наезжала на
-   соседнюю, пряча кнопку под кнопкой. Уступает название последним: сначала своё отдаёт
-   поле названия задачи, у которого есть собственный предел в 88 px. Название площадки
-   ничего не делает, поэтому многоточие в нём — приемлемая плата за то, что все кнопки
-   остаются нажимаемыми. */
-.topbar__brand {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  flex-direction: column;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.topbar__title {
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.topbar__title--compact {
-  display: none;
-}
-
-.topbar__subtitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-
-.topbar__subtitle {
-  font-size: var(--fs-caption);
-  color: var(--text-decorative);
-}
-
-/* Поле названия задачи отдаёт место первым — большой коэффициент сжатия против
-   единицы у названия площадки, — но не ниже 88 px: уже этого в него не набрать. */
+/* Поле названия задачи отдаёт место первым: коэффициент сжатия у него большой, а нижний
+   предел — 88 px, меньше в него всё равно не набрать. Ряд кнопок справа не сжимается
+   вовсе, иначе он переносится и растит панель, опуская вниз весь чертёж. */
 .topbar__scene {
   flex: 0 100 320px;
   min-width: 88px;
@@ -296,7 +288,7 @@ kbd {
   top: 62px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: var(--z-toast);
   background: var(--text);
   color: #fff;
   padding: 8px 14px;
@@ -308,9 +300,22 @@ kbd {
 /* Ширины колонок — переменные, а не отдельные раскладки на каждое сочетание:
    иначе правило для узкого ноутбука перебивало свёрнутую колонку, и она всё равно
    занимала полную ширину. */
+/*
+ * Створки и полоса чертежа, которая остаётся видна рядом с ними.
+ *
+ * Накладная створка приходит поверх чертежа в двух случаях — на узком экране и в режиме
+ * показа, — и оба раза закрывает край рабочей области. Всё, что стоит поверх чертежа
+ * само (угловые группы кнопок, полоса захвата), должно уместиться в оставшейся полосе,
+ * иначе кнопка есть, а нажать её нечем. Поэтому ширина створки и съеденное ею поле
+ * записаны здесь один раз: правила ниже только пользуются вставками и не считают их
+ * заново. Пока накладной створки нет, вставки нулевые и ничего не сдвигают.
+ */
 .workspace {
   --col-left: 348px;
   --col-right: 430px;
+  --drawer-width: min(92vw, 460px);
+  --drawer-left-inset: 0px;
+  --drawer-right-inset: 0px;
   min-height: 0;
   display: grid;
   grid-template-columns: var(--col-left) minmax(0, 1fr) var(--col-right);
@@ -430,6 +435,456 @@ kbd {
 .panel {
   display: flex;
   flex-direction: column;
+}
+
+/* The normal figure column is an overview, not the raw model editor. */
+.figure-overview {
+  gap: 12px;
+  padding: 12px;
+}
+
+/*
+ * Название площадки над карточками обзора. Здесь у него есть ширина, которой не было
+ * в верхней панели, и читают его один раз — поэтому оно набрано скромно и не спорит
+ * за внимание с названием фигуры.
+ */
+.app-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 2px;
+  line-height: 1.25;
+}
+
+.app-brand__name {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.app-brand__tagline {
+  color: var(--text-decorative);
+  font-size: var(--fs-caption);
+}
+
+.overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(16 24 40 / 0.04);
+}
+
+.overview-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.overview-card__head h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+
+.overview-card__eyebrow {
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.overview-card__summary {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.overview-card--tips {
+  background: var(--panel-soft);
+}
+
+.overview-card--tips p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+}
+
+.overview-actions,
+.object-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.object-counts span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+}
+
+.context-panel {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.context-panel__head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.context-panel__head strong {
+  font-size: 14px;
+}
+
+.context-panel__head .btn {
+  gap: 6px;
+}
+
+.context-panel__back-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.context-panel__footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  /* Кнопки переносятся на вторую строку, а не уезжают за левый край колонки:
+     «Убрать построенные» рядом с «+ Добавить объект» в 348 пикселей не помещается. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(5px);
+}
+
+.object-catalog,
+.add-object-panel,
+.object-inspector__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.object-inspector__body > .btn {
+  display: block;
+  width: 100%;
+  min-height: var(--target);
+  white-space: normal;
+}
+
+.pair-selection-start .btn,
+.pair-inspector__action .btn {
+  width: 100%;
+  min-height: var(--target);
+  white-space: normal;
+}
+
+.pair-inspector__objects {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px 10px 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.object-catalog > .segmented,
+.add-object-panel > .segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.object-catalog__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/*
+ * Строка каталога и глаз рядом с ней. Строка ведёт в инспектор, глаз убирает объект с
+ * чертежа — два разных действия, поэтому две кнопки, а не одна с зонами внутри.
+ */
+.object-row-line {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.object-row-line > .object-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Скрытый объект остаётся в списке, но виден как выключенный. */
+.object-row-line[data-hidden='true'] .object-row__copy strong {
+  color: var(--text-secondary);
+}
+
+.object-row-line[data-hidden='true'] .object-row__eye {
+  color: var(--text);
+}
+
+.object-row__hidden {
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  font-style: italic;
+}
+
+.object-row__eye {
+  flex: 0 0 auto;
+  width: var(--target);
+  min-height: var(--target);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.object-row__eye > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.object-row__eye:hover:not(:disabled),
+.object-row__eye:focus-visible {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text);
+  outline: none;
+}
+
+.object-row__eye:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.object-row {
+  width: 100%;
+  min-height: var(--target);
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.object-row:hover,
+.object-row:focus-visible {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.object-row__copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.object-row__copy strong,
+.object-row__copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.object-row__copy small {
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+}
+
+/* Объект, который не удалось построить, говорит об этом в своей же строке. */
+.object-row__error {
+  color: var(--danger);
+}
+
+.object-row__icon {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+
+.object-row__icon--segment {
+  width: 16px;
+  height: 2px;
+  border: 0;
+  border-radius: 0;
+  background: var(--drawn);
+}
+
+.object-row__icon--face {
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+
+.object-row__icon--circle {
+  background: transparent;
+}
+
+.object-row__icon--body {
+  background: var(--accent-soft);
+  box-shadow: inset -3px -2px 0 var(--accent-border);
+}
+
+/*
+ * Точные размеры выбранного объекта. Значение выровнено по левому краю второй
+ * колонки: сравнивать «2√2» и «4» глазами проще в столбик.
+ */
+.measure-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+
+.measure-list__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.measure-list dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.measure-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: right;
+}
+
+/* Размеры инспектора закрыты до нажатия: щелчок по фигуре при классе не должен
+   публиковать ответ задачи. Кнопка стоит там же, где раньше стоял список. */
+.measure-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Полноразмерная цель: инспектором пользуются и пальцем на интерактивной доске, а
+   строка текста высотой в кегль там не нажимается. */
+.measure-reveal__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--target);
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  color: var(--accent);
+  font-size: var(--fs-secondary);
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.definition-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.definition-card strong {
+  color: var(--text);
+}
+
+.object-inspector .segment-inspector {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.scene-context-menu {
+  position: fixed;
+  z-index: var(--z-context-menu);
+  width: 264px;
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.scene-context-menu .btn {
+  width: 100%;
+  min-height: var(--target);
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+
+/* Заголовок меню — имя объекта на языке предмета, а не подпись первого пункта. */
+.scene-context-menu__title {
+  margin: 0;
+  padding: 4px 8px 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.scene-context-menu__split {
+  width: 100%;
+  height: 0;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 .section {
@@ -1011,7 +1466,7 @@ kbd {
 .storage-warning {
   position: relative;
   /* Системное предупреждение должно оставаться читаемым поверх открытых окон. */
-  z-index: 110;
+  z-index: var(--z-storage-warning);
   padding: 8px 20px;
   background: #fff3d6;
   border-bottom: 1px solid #e1bd62;
@@ -1110,6 +1565,12 @@ kbd {
 /* ─────────────────────── элементы управления ─────────────────────── */
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  vertical-align: middle;
   border: 1px solid var(--border-strong);
   background: var(--panel);
   color: var(--text);
@@ -1371,18 +1832,6 @@ kbd {
   gap: 12px;
 }
 
-.segment-inspector-empty {
-  min-height: var(--target);
-  display: flex;
-  align-items: center;
-  padding: 8px 10px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
-  line-height: 1.35;
-}
-
 .segment-inspector {
   display: flex;
   flex-direction: column;
@@ -1394,37 +1843,12 @@ kbd {
   box-shadow: 0 4px 14px rgb(35 72 140 / 0.08);
 }
 
-.segment-inspector__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.segment-inspector__head > div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.segment-inspector__head strong {
-  font-size: 18px;
-}
-
-.segment-inspector__eyebrow,
 .segment-inspector__label {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-/* Шапка раздела: структуру видно и без неё. */
-.segment-inspector__eyebrow {
-  color: var(--text-decorative);
-  font-size: var(--fs-micro);
-}
-
-/* Подпись поля объясняет, что за число рядом, — это уже осмысленный текст. */
 .segment-inspector__label {
   color: var(--text-secondary);
   font-size: var(--fs-caption);
@@ -1536,22 +1960,6 @@ kbd {
 .segment-color.is-active {
   border-color: var(--text);
   box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 2px var(--text);
-}
-
-/*
- * Оформление окружности стоит прямо в строке списка: свойств у неё два, и отдельный
- * инспектор был бы лишним шагом ради них. Цвета при этом идут одной строкой — сетка
- * `auto-fit` внутри флекса сжимается до одной колонки и растит строку в столбик.
- */
-.circle-style {
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.circle-style .segment-colors {
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: var(--target);
 }
 
 .segment-inspector__actions {
@@ -1666,34 +2074,12 @@ kbd {
   padding: 0 4px 4px;
 }
 
-.point-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.point-list li {
+/* Поля правки точки стоят в строку и переносятся, когда их не вместить. */
+.point-list__edit {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12.5px;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel-soft);
-}
-
-/* Поля правки переносятся на отдельную строку под описанием точки. */
-.point-list__edit {
-  flex: 0 0 100%;
-  display: flex;
-  align-items: center;
   gap: 6px;
-  padding-bottom: 2px;
 }
 
 .point-list__param {
@@ -1702,27 +2088,6 @@ kbd {
   gap: 4px;
   color: var(--text-secondary);
   font-style: italic;
-}
-
-.point-list__name {
-  font-weight: 700;
-  min-width: 2em;
-}
-
-.point-list__def {
-  color: var(--text-secondary);
-  /* Длинное описание сжимается, а не выталкивает крестик на новую строку. */
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.point-list__error {
-  color: var(--danger);
-  font-size: 11.5px;
-}
-
-.point-list li .icon-btn {
-  margin-left: auto;
 }
 
 .derived-form {
@@ -1749,13 +2114,15 @@ kbd {
   align-self: flex-start;
 }
 
-.segment-group {
+.catalog-group,
+.catalog-group__rows {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
-.segment-group__toggle {
+.segment-group__toggle,
+.catalog-group__toggle {
   width: 100%;
   min-height: var(--target);
   display: flex;
@@ -1774,11 +2141,12 @@ kbd {
   text-transform: uppercase;
 }
 
-.segment-group__toggle:hover {
+.segment-group__toggle:hover,
+.catalog-group__toggle:hover {
   background: var(--panel-soft);
 }
 
-.segment-group__count {
+.catalog-group__count {
   min-width: 24px;
   margin-left: auto;
   padding: 2px 7px;
@@ -1786,74 +2154,6 @@ kbd {
   background: var(--panel-soft);
   color: var(--text-secondary);
   text-align: center;
-}
-
-.segment-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.segment-row {
-  width: 100%;
-  min-height: calc(var(--target) + 12px);
-  display: grid;
-  grid-template-columns: 68px minmax(46px, auto) minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-}
-
-.segment-row:hover {
-  border-color: var(--accent-border);
-  background: var(--panel-soft);
-}
-
-.segment-row.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.segment-preview {
-  width: 64px;
-  height: 24px;
-  overflow: visible;
-}
-
-.segment-row__name {
-  font-family: var(--mono);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.segment-row__states {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 3px;
-}
-
-.segment-row__states span {
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--panel-soft);
-  color: var(--text-secondary);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-}
-
-.segment-row__disclosure {
-  color: var(--text-decorative);
-  font-size: 22px;
-  text-align: right;
 }
 
 /* ─────────────────────────────── сцена ─────────────────────────────── */
@@ -2052,6 +2352,7 @@ kbd {
 /* Холст с обоими чертежами и общей строкой состояния — то, что остаётся от колонки
    после рельса. Именно его ширина решает, помещаются ли два чертежа рядом. */
 .center-stage {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -2062,13 +2363,100 @@ kbd {
 }
 
 /*
+ * The capture prompt sits below the top row of the canvas rather than on top of it: it
+ * stays up for a long time — the whole while the teacher keeps clicking the drawing —
+ * and the coordinate readout in that corner has to stay readable throughout.
+ */
+/*
+ * По ширине полоса стоит посреди видимой части чертежа, а не посреди всей центральной
+ * колонки: накладная створка закрывает край области, и полоса, отцентрованная по всей
+ * ширине, уезжала под створку вместе с кнопкой «Остановить выбор» — выйти из выбора
+ * оставалось только клавишей Esc. Поля по 84px с каждой стороны оставляют угловые
+ * показания читаемыми; `margin-inline: auto` ставит полосу посередине того, что
+ * осталось между ними.
+ */
+.capture-bar {
+  position: absolute;
+  top: calc(var(--target) + 30px);
+  left: calc(var(--drawer-left-inset) + 84px);
+  right: calc(var(--drawer-right-inset) + 84px);
+  z-index: var(--z-capture-bar);
+  width: auto;
+  max-width: 520px;
+  margin-inline: auto;
+  min-height: var(--target);
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: rgba(248, 251, 255, 0.96);
+  box-shadow: var(--shadow);
+}
+
+.capture-bar__copy {
+  min-width: 0;
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--fs-secondary);
+}
+
+.capture-bar__copy strong,
+.capture-bar__copy span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.capture-bar__progress {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+}
+
+.capture-bar .btn {
+  flex: none;
+  min-height: var(--target);
+}
+
+/* В тесном центре угловым показаниям всё равно негде поместиться рядом: полоса
+   забирает полосу целиком, оставляя только поле от края. */
+@container center (max-width: 560px) {
+  .capture-bar {
+    left: calc(var(--drawer-left-inset) + 10px);
+    right: calc(var(--drawer-right-inset) + 10px);
+  }
+
+  .capture-bar__copy {
+    flex-basis: 100%;
+  }
+
+  .capture-bar__copy span {
+    display: block;
+  }
+
+  .capture-bar__progress {
+    margin-left: auto;
+  }
+}
+
+/*
  * Строка состояния. Высота задана и не выведена из содержимого: длинное
  * предупреждение приходит как раз посреди перетаскивания, и сдвинь оно холст —
  * точка уехала бы из-под пальца вместе с кадром камеры.
  */
 .center-status {
   position: relative;
-  z-index: 5;
+  z-index: var(--z-center-status);
   flex: none;
   height: calc(var(--target) + 12px);
   display: flex;
@@ -2168,8 +2556,25 @@ kbd {
   font-weight: 600;
   line-height: 1.15;
   text-align: center;
-  hyphens: auto;
+  /*
+   * Переносить подпись инструмента можно только между словами. `hyphens: auto` рвал
+   * её посреди слова — «Разло-жить», — и это не оговорка ширины: слово влезает в рельс
+   * с запасом в единицы пикселей, а системный шрифт у каждой машины свой, поэтому на
+   * одной дефис появлялся, а на другой нет. Ширину рельса задаёт самое длинное слово
+   * подписи (см. `--rail`), так что переносить внутри слова незачем.
+   */
+  hyphens: manual;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+/*
+ * Подпись переносится между словами и целиком помещается по ширине: «не влезло» здесь
+ * значит «обрезано», потому что рельс прокручивается только по вертикали.
+ */
+.tool__label {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: normal;
 }
 
 .tool__icon {
@@ -2220,7 +2625,7 @@ kbd {
   position: absolute;
   left: 0;
   right: 0;
-  z-index: 2;
+  z-index: var(--z-canvas-overlay);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -2285,8 +2690,15 @@ kbd {
   display: none;
 }
 
-/* Правая группа держится правого края, даже когда левой в этом режиме нет. */
-.canvas-overlay > .overlay-group:last-child {
+/*
+ * A row that carries several groups keeps the last of them against the right edge, even
+ * when the group before it is empty and therefore hidden — the flat drawings rely on
+ * exactly that, with an empty group standing in for the left corner. A row with a single
+ * group is left in the corner it starts from: pushing it right would drop the coordinate
+ * readout into the top-right corner of the drawing, where the far vertex of an isometric
+ * view lives and where nothing of ours belongs.
+ */
+.canvas-overlay > .overlay-group:last-child:not(:first-child) {
   margin-left: auto;
 }
 
@@ -2315,7 +2727,9 @@ kbd {
   color: var(--accent);
 }
 
-/* Список раскрывается вверх: кнопка стоит в нижней полосе колонки. */
+/* Список раскрывается вверх: кнопка стоит в нижней полосе колонки. Число здесь
+   местное — оно ставит список над соседями по той же полосе, а над чертежом его
+   поднимает слой самой полосы (`--z-center-status`). */
 .popover__panel {
   position: absolute;
   right: 0;
@@ -2384,6 +2798,7 @@ kbd {
   display: flex;
   flex: 1;
   min-height: 0;
+  position: relative;
 }
 
 /* Своя прокрутка у каждой панели: соседняя не должна уезжать вместе с этой. */
@@ -2442,6 +2857,25 @@ kbd {
   font-size: var(--fs-secondary);
 }
 
+.flat-unavailable {
+  position: absolute;
+  z-index: var(--z-flat-unavailable);
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 32px));
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: var(--fs-secondary);
+  pointer-events: none;
+}
+
 /* Браузер без container queries получает прежнее поведение по ширине окна. */
 @supports not (container-type: inline-size) {
   @media (max-width: 1180px) {
@@ -2495,10 +2929,29 @@ kbd {
   height: 100%;
 }
 
+/* Фокус на холсте виден только с клавиатуры: Escape из меню объекта возвращает
+   клавиши чертежу, и это должно быть заметно тому, кто работает без мыши. */
+.viewport canvas:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: -2px;
+}
+
+/*
+ * The vertex labels are one layer, and `z-index` here is what makes them one.
+ *
+ * The scene renderer stacks the labels among themselves by distance to the camera, and
+ * it does so by writing a `z-index` of its own onto every label — as many steps as there
+ * are labels on screen. Without a stacking context of its own this host lets those steps
+ * out into the page, where a figure with enough vertices outranks the floating controls
+ * and the labels come out on top of the buttons. Naming the layer keeps the renderer's
+ * order inside it: depth still decides which label wins against another label, and the
+ * whole pile stays under everything a hand reaches for.
+ */
 .viewport-labels {
   position: absolute;
   top: 0;
   left: 0;
+  z-index: var(--z-scene-labels);
   pointer-events: none;
 }
 
@@ -2595,6 +3048,83 @@ kbd {
 .net-drawn,
 .proj-drawn {
   stroke-width: 2.5;
+}
+
+/* One selection language across WebGL and both SVG views. The outline is kept
+   non-scaling so a selected object remains obvious at every zoom level. */
+.net-face[data-selected='true'],
+.proj-face[data-selected='true'] {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-cut[data-selected='true'],
+.net-fold[data-selected='true'],
+.net-drawn.is-selected,
+.net-svg [data-circle-id][data-selected='true'],
+.proj-svg [data-line-a][data-selected='true'] .proj-edge,
+.proj-svg [data-line-a][data-selected='true'] .proj-drawn,
+.proj-svg [data-circle-id][data-selected='true'] {
+  stroke: var(--accent);
+  stroke-width: 5;
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-svg g[data-selected='true'] > circle[data-point-id],
+.proj-svg g[data-selected='true'] > circle[data-point-id] {
+  stroke: var(--accent);
+  stroke-width: 5;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Наведение из списка — другой разговор, чем выделение: тоньше, цветом подсказки,
+   и только пока курсор стоит на строке. */
+.net-face[data-hovered='true'] {
+  stroke: var(--cue-focus);
+  stroke-width: 3;
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-face[data-focused='true'] {
+  stroke: var(--cue-focus);
+  stroke-width: 3;
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-cut[data-hovered='true'],
+.net-fold[data-hovered='true'],
+.net-svg [data-circle-id][data-hovered='true'],
+.net-svg g[data-hovered='true'] > circle[data-point-id],
+.net-svg g[data-body-id][data-hovered='true'] .net-drawn {
+  stroke: var(--cue-focus);
+  stroke-width: 4;
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-cut[data-focused='true'],
+.net-fold[data-focused='true'],
+.net-svg g[data-focused='true'] > circle[data-point-id],
+.net-svg g[data-body-id][data-focused='true'] .net-drawn,
+.proj-svg g[data-body-id][data-focused='true'] .proj-drawn,
+.proj-svg g[data-body-id][data-focused='true'] .proj-hidden {
+  stroke: var(--cue-focus);
+  stroke-width: 4;
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-svg g[data-body-id][data-selected='true'] .net-drawn,
+.proj-svg g[data-body-id][data-selected='true'] .proj-drawn,
+.proj-svg g[data-body-id][data-selected='true'] .proj-hidden {
+  stroke: var(--accent);
+  stroke-width: 5;
+  stroke-opacity: 1;
 }
 
 /*
@@ -2709,9 +3239,34 @@ kbd {
   padding: 0;
 }
 
+/*
+ * Начало координат подписано наравне с вершинами: его читают из задних рядов и по нему
+ * отсчитывают все координаты. Блёклая буква оси для этого не годится.
+ */
+.scene-label--origin {
+  font-size: 12.5px;
+  color: #16202e;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #ccd6e4;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
 .scene-label--aux {
   color: #0f766e;
   border-color: #a7d8d2;
+}
+
+/*
+ * The size of the selected object. The same lime as PALETTE.selection in scene/palette.ts,
+ * kept by hand in step with it as --scene-surface is: the number reads as part of the
+ * selection rather than as one more point name, and the back row finds it by that colour.
+ */
+.scene-label--measure {
+  color: #3f6212;
+  border-color: #bef264;
+  background: rgba(255, 255, 255, 0.94);
+  font-weight: 700;
 }
 
 .scene-label--cue {
@@ -2836,6 +3391,28 @@ kbd {
   gap: 10px;
 }
 
+/*
+ * The actions in the head of the task data block: clearing the data and unfolding the
+ * rows. They wrap onto a second line instead of squeezing the heading: the right column
+ * is narrow, and a button label has to stay readable in full.
+ */
+.task-subsection__actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/*
+ * The folded list of fields. `hidden` alone loses to `display: flex` on `.slots`, so the
+ * rule is stated explicitly. What is hidden here is hidden outright: neither a click nor
+ * a Tab reaches it.
+ */
+.slots[hidden] {
+  display: none;
+}
+
 .method-details {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -2906,6 +3483,65 @@ kbd {
 
 .slot.is-active.is-full {
   border-left-color: var(--accent);
+}
+
+.slot__row {
+  display: flex;
+  align-items: stretch;
+  margin: 0 -9px;
+}
+
+.slot__row .slot__select {
+  margin: 0;
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Крестик строки — тот же жест, что крестик у плейсхолдера в условии: стереть выбранное. */
+.slot__clear {
+  min-width: var(--target);
+  min-height: var(--target);
+  border: 0;
+  border-radius: 0 var(--radius-sm) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.slot__clear:hover,
+.slot__clear:focus-visible {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--text);
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px;
+}
+
+.slot__unnamed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 7px 0 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.statement-picker__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.statement-picker__head strong {
+  font-size: 12.5px;
+  color: var(--text);
 }
 
 .slot__select {
@@ -3179,7 +3815,7 @@ kbd {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  z-index: 100;
+  z-index: var(--z-modal);
 }
 
 .modal {
@@ -3470,10 +4106,6 @@ kbd {
     gap: 8px;
   }
 
-  .topbar__brand {
-    display: none;
-  }
-
   .topbar__history,
   .topbar__save,
   .topbar__library {
@@ -3505,10 +4137,17 @@ kbd {
     text-overflow: clip;
   }
 
+  /*
+   * `clip`, а не `hidden`: створка, уехавшая за край, остаётся в дереве и растит
+   * область прокрутки. У `hidden` эта область прокручиваема, и браузер, показывая
+   * только что нажатую кнопку внутри створки, сдвигал всю рабочую область влево —
+   * левый край с кнопкой панели и строкой состояния уходил за экран. `clip` не
+   * создаёт области прокрутки вовсе, и сдвинуть её нечем.
+   */
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    overflow: hidden;
+    overflow: clip;
   }
 
   .workspace__tabs {
@@ -3531,8 +4170,8 @@ kbd {
     position: absolute;
     top: calc(12px + var(--target) + 12px);
     bottom: 12px;
-    z-index: 40;
-    width: min(92vw, 460px);
+    z-index: var(--z-drawer);
+    width: var(--drawer-width);
     box-shadow: var(--shadow);
     transition: transform 0.16s ease;
   }
@@ -3552,6 +4191,21 @@ kbd {
     transform: none;
   }
 
+  /*
+   * Выдвинутая створка съедает у чертежа полосу своей ширины. Условие по ширине окна
+   * то же, что и в режиме показа: на телефоне створка занимает рабочую область целиком,
+   * и беречь там нечего.
+   */
+  @media (min-width: 760px) {
+    .workspace--panel-left {
+      --drawer-left-inset: calc(var(--drawer-width) + 20px);
+    }
+
+    .workspace--panel-right {
+      --drawer-right-inset: calc(var(--drawer-width) + 20px);
+    }
+  }
+
   /* Свёрнутая колонка здесь не исчезает, а уезжает за край: её содержимое остаётся
      смонтированным, поэтому прокрутка и фокус переживают закрытие. */
   .workspace--left-closed > .column--left,
@@ -3563,21 +4217,6 @@ kbd {
     display: none;
   }
 
-  .topbar__subtitle {
-    display: none;
-  }
-
-  .topbar__brand {
-    max-width: 120px;
-  }
-
-  .topbar__title--full {
-    display: none;
-  }
-
-  .topbar__title--compact {
-    display: inline;
-  }
 }
 
 /* В режиме показа та же модель створок действует при любой ширине: холст занимает
@@ -3590,7 +4229,8 @@ kbd {
   position: relative;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
+  /* См. про `clip` в правиле для узких экранов: у показа та же уехавшая створка. */
+  overflow: clip;
 }
 
 .workspace--presentation .workspace__tabs {
@@ -3606,8 +4246,8 @@ kbd {
   position: absolute;
   top: calc(12px + var(--target) + 12px);
   bottom: 12px;
-  z-index: 40;
-  width: min(92vw, 460px);
+  z-index: var(--z-drawer);
+  width: var(--drawer-width);
   box-shadow: var(--shadow);
   transition: transform 0.16s ease;
 }
@@ -3636,6 +4276,50 @@ kbd {
   display: none;
 }
 
+/*
+ * A presentation drawer intentionally overlays the drawing. The inset belongs to the
+ * workspace, not to one renderer: the scene readout and the net/projection zoom-and-fit
+ * controls all occupy a top corner and must agree on the remaining canvas strip. Padding
+ * changes only the transparent overlay row; it never changes a stage or a camera.
+ * Phone-sized drawers occupy effectively the whole workspace, so there is no useful
+ * strip to preserve there.
+ */
+@media (min-width: 760px) {
+  .workspace--presentation.workspace--panel-left {
+    --drawer-left-inset: calc(var(--drawer-width) + 20px);
+  }
+
+  .workspace--presentation.workspace--panel-right {
+    --drawer-right-inset: calc(var(--drawer-width) + 20px);
+  }
+
+  .workspace--presentation .column--center .canvas-overlay--top {
+    padding-left: calc(8px + var(--drawer-left-inset));
+    padding-right: calc(8px + var(--drawer-right-inset));
+    flex-wrap: wrap;
+  }
+
+  /* A companion flat drawing can sit wholly behind the right drawer while the scene
+     occupies the visible half. Padding cannot move a child beyond its own panel edge;
+     translate the right-hand control group by the workspace inset instead. Overflow stays
+     inside the centre column, so the group lands over the visible drawing strip. */
+  .workspace--presentation.workspace--panel-right .flat-stage .canvas-overlay--top {
+    padding-right: 8px;
+  }
+
+  .workspace--presentation.workspace--panel-right .flat-stage .canvas-overlay
+    > .overlay-group:last-child:not(:first-child) {
+    transform: translateX(calc(0px - var(--drawer-right-inset)));
+  }
+
+  /* Camera controls live in the fixed-height drawing header rather than a renderer's
+     overlay. A transform gives them the same right inset without reflowing that header:
+     opening the task drawer cannot resize the canvas or refit the camera. */
+  .workspace--presentation.workspace--panel-right .center-tabs__camera {
+    transform: translateX(calc(0px - var(--drawer-right-inset)));
+  }
+}
+
 @media (max-width: 1180px) {
   /* Здесь верхняя панель уже не помещается в одну строку: перенос лучше
      горизонтальной прокрутки, а режим показа всё равно возвращает высоту холсту. */
@@ -3659,10 +4343,6 @@ kbd {
     flex: 1 1 100%;
     flex-wrap: wrap;
     row-gap: 6px;
-  }
-
-  .topbar__brand {
-    white-space: normal;
   }
 
   .topbar__document {

@@ -6,7 +6,7 @@ import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 9 as const;
+export const DOCUMENT_VERSION = 11 as const;
 
 /** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
 export type CenterView = 'figure' | 'net' | 'projection';
@@ -79,6 +79,15 @@ export interface PresentationState {
   /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
   projectionBase: ProjectionBase | null;
   flags: ViewportFlags;
+  /**
+   * Length and area written next to the selected object in the 3D scene itself.
+   *
+   * Off until the teacher asks for it. A click on the figure in front of the class is a
+   * question about the object, not a request to publish the answer of the very task on
+   * the board: the area of a face and the length of an edge are what the class is asked
+   * to find. The switch stays, so a size can still be shown right where the line is.
+   */
+  sceneMeasures: boolean;
   /** Подписи длин на плоских чертежах. */
   netLengths: boolean;
   projectionLengths: boolean;
@@ -90,6 +99,7 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   withFigure: true,
   projectionBase: null,
   flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true },
+  sceneMeasures: false,
   netLengths: true,
   projectionLengths: true,
   projectionHeights: true,

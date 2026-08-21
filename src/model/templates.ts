@@ -96,7 +96,7 @@ function ngonParam(): ParamDef {
 }
 
 function requirePositive(x: Rad, label: string): Rad {
-  if (radSign(x) <= 0) throw new Error(`${label} должно быть положительным числом`);
+  if (radSign(x) <= 0) throw new Error(`${label}: нужно положительное число`);
   return x;
 }
 

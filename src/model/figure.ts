@@ -7,6 +7,7 @@
  * used to cost the whole figure, edges included, the moment a vertex moved.
  */
 
+import { displayName } from '../math/format';
 import { convexHullFaces } from '../geometry/hull';
 import type { V3 } from '../math/vec3';
 import type { Pt } from '../solve/types';
@@ -88,7 +89,7 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
   const brokenVertices = resolved.points.filter((p) => p.role === 'vertex' && !p.position);
 
   if (brokenVertices.length > 0) {
-    const names = brokenVertices.map((point) => point.name).join(', ');
+    const names = brokenVertices.map((point) => displayName(point.name)).join(', ');
     return invalidGeometry(resolved, [{
       code: 'invalid-coordinate',
       severity: 'error',
@@ -104,17 +105,20 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
       analysis: {
         status: 'incomplete',
         notice: null,
+        // Набор вершин, которых пока мало, — это ход работы, а не поломка: первую
+        // вершину иначе не добавить вовсе. Поэтому сообщение считает, сколько осталось,
+        // и не говорит «исправьте»; тон подсказки выбирает интерфейс по коду.
         issues: vertices.length === 0 ? [] : [{
           code: 'insufficient-vertices',
           severity: 'warning',
-          message: 'Для объёмной фигуры нужно не меньше четырёх вершин',
+          message: `Вершин ${vertices.length} из 4 — многогранник появится, когда их станет четыре`,
         }],
         capabilities: BLOCKED_CAPABILITIES,
       },
     };
   }
 
-  const nameOf = (id: string) => resolved.byId.get(id)?.name ?? '?';
+  const nameOf = (id: string) => displayName(resolved.byId.get(id)?.name ?? '?');
   const hull = convexHullFaces(vertices.map((p) => ({ id: p.id, position: p.position })));
 
   // A vertex out of place is news about that vertex, not about the figure: the surface
@@ -167,7 +171,7 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
       code: 'interior-vertex',
       severity: 'warning',
       message: vertexPhrase(
-        interior.map((point) => point.name),
+        interior.map((point) => displayName(point.name)),
         'лежит внутри выпуклой оболочки и не входит в её поверхность',
         'лежат внутри выпуклой оболочки и не входят в её поверхность',
       ),

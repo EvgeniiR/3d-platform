@@ -46,12 +46,19 @@ const ICONS: Record<InteractionMode | 'fold', ReactNode> = {
   ),
 };
 
+/**
+ * The tools in the order they stand in the rail. That order is also the order of keys
+ * 1–4: there is one list, so rearranging the buttons rearranges the keys and the two
+ * have nowhere to diverge.
+ */
 const TOOLS: { value: InteractionMode; label: string; ariaLabel: string; title: string }[] = [
-  { value: 'select', label: 'Выбрать', ariaLabel: 'Выбор объектов', title: 'Щелчок по вершине, ребру или грани заполняет условие задачи' },
-  { value: 'points', label: 'Поставить точку', ariaLabel: 'Ставить точки', title: 'Щелчок по грани ставит на ней точку' },
-  { value: 'draw', label: 'Построить отрезок', ariaLabel: 'Строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
-  { value: 'move', label: 'Перенести точку', ariaLabel: 'Двигать точки', title: 'Перетаскивайте точки мышью или пальцем' },
+  { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов', title: 'Щелчок по объекту открывает его свойства' },
+  { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку', title: 'Щелчок по грани ставит на ней точку' },
+  { value: 'draw', label: 'Построить отрезок', ariaLabel: 'Построить отрезок — строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
+  { value: 'move', label: 'Перенести точку', ariaLabel: 'Перенести точку — двигать точки', title: 'Перетаскивайте точки мышью или пальцем' },
 ];
+
+export const TOOL_ORDER: readonly InteractionMode[] = TOOLS.map((tool) => tool.value);
 
 export function ToolRail({
   mode,
@@ -60,29 +67,53 @@ export function ToolRail({
   onToggleFold,
   foldAvailable,
   moveDisabled,
+  authoringDisabled,
 }: {
   mode: InteractionMode;
   onModeChange: (mode: InteractionMode) => void;
-  /** Фигура сейчас разложена — тогда та же кнопка складывает её обратно. */
+  /** The figure is unfolded right now, so the same button folds it back. */
   folded: boolean;
   onToggleFold: () => void;
-  /** У фигуры нет граней — раскладывать нечего. */
+  /** A figure without faces has nothing to unfold. */
   foldAvailable: boolean;
   /** Плоский чертёж без фигуры рядом не умеет перетаскивать точки — инструмент недоступен. */
   moveDisabled?: boolean;
+  /** Presentation is view-only, so the rail drops every tool that would build something. */
+  authoringDisabled?: boolean;
 }): ReactNode {
+  /*
+   * Presentation shows no tool it cannot honour. Construction is forbidden there, which
+   * left three dead buttons and «Выбрать» as the only remaining mode — and a choice of
+   * one is not a choice: the teacher was shown four controls in front of a class, all of
+   * which did nothing. So the tools simply are not there while the presentation lasts.
+   *
+   * The rail itself stays: its width is part of the layout (`--rail`, and the view tabs
+   * are aligned to it), so removing the element would shift the drawing sideways on
+   * entering and leaving the presentation. An empty rail keeps the drawing where the
+   * teacher aimed. Entering presentation switches the mode to «Выбрать» anyway, so the
+   * removed buttons take no reachable state with them, and keys 1–4 are already inert
+   * there for exactly the same reason.
+   */
+  const visibleTools = authoringDisabled ? [] : TOOLS;
+  /* A figure with no faces has nothing to unfold either, so during a presentation the rail
+     can hold nothing at all. Then it is a strip of layout and not a landmark: a navigation
+     region named «Инструменты» that leads nowhere is worse than no region. */
+  const empty = visibleTools.length === 0 && !foldAvailable;
+
   return (
-    <nav className="toolrail" aria-label="Инструменты">
-      {TOOLS.map((tool) => (
+    <nav className="toolrail" aria-label="Инструменты" aria-hidden={empty || undefined}>
+      {visibleTools.map((tool, at) => (
         <ToolButton
           key={tool.value}
           icon={ICONS[tool.value]}
           label={tool.label}
           ariaLabel={tool.ariaLabel}
+          /* The tooltip names the tool's key, so it is learnt in passing rather than out
+             of the help. An unavailable button gets no key: it would not help there. */
           title={
             tool.value === 'move' && moveDisabled
               ? 'Недоступно без объёмной фигуры рядом: включите «фигура рядом» или переключитесь на «Фигура»'
-              : tool.title
+              : `${tool.title} · клавиша ${at + 1}`
           }
           active={mode === tool.value}
           disabled={tool.value === 'move' && moveDisabled}
@@ -90,12 +121,22 @@ export function ToolRail({
         />
       ))}
 
+      {/*
+        Unfolding belongs here rather than next to the camera views: none of the four
+        views touches the figure, while this one lays it out flat and makes it stop
+        accepting clicks for as long as it stays open. Among the viewpoints it would
+        read as a fifth viewpoint. It sits behind a divider because it changes the
+        figure, not the selected tool — the divider goes away with the tools it
+        divided from — and it stays enabled during a presentation: showing the net
+        alters nothing in the lesson, so in presentation it is the whole rail.
+      */}
       {foldAvailable ? (
         <>
-          <span className="toolrail__split" aria-hidden="true" />
+          {visibleTools.length > 0 ? <span className="toolrail__split" aria-hidden="true" /> : null}
           <ToolButton
             icon={ICONS.fold}
             label={folded ? 'Сложить' : 'Разложить'}
+            ariaLabel={folded ? 'Сложить фигуру обратно' : 'Разложить фигуру на плоскость'}
             title="Разложить фигуру на плоскость и собрать обратно"
             active={folded}
             onClick={onToggleFold}

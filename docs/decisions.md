@@ -35,6 +35,11 @@
 Радиус хранится квадратом по той же причине, что и у окружности грани: r² остаётся в
 точных числах там, где сам r не выражается.
 
+That storage choice does not leak into school terminology. A solution introduces both
+quantities explicitly as `r² = …, r = √…`, then uses `r²` where an area or volume
+formula needs it. “Squared radius” remains an exact internal representation, not the
+measurement supposedly requested from the pupil.
+
 ## D-002. Не более 40 вершин ручной фигуры
 
 **Статус:** принято.
@@ -95,6 +100,10 @@ QuickHull и снятие ограничения не дают продукто�
 из отношения квадратов, и он извлекается не всегда. Рисуются и подписываются именно
 вершины, поэтому при неизвлекаемом корне сечение отказывает.
 
+`Section` is one task workflow: it derives and draws the intersection polygon or circle,
+names it, and computes its exact area. A second “section area” task would request the same
+plane and repeat the same construction while artificially splitting one explanation.
+
 ## D-005. Единая видимость сцены и проекции
 
 **Статус:** реализовано и принято.
@@ -122,6 +131,12 @@ QuickHull и снятие ограничения не дают продукто�
 и каждый кусок спрашивает то же правило видимости. Проба берётся **на самой окружности**,
 а не в середине хорды: середина хорды лежит внутри тела, и любой кусок оказался бы
 закрытым.
+
+The outer silhouette of a sphere is a conceptual textbook outline. When the sphere is
+inside a transparent polyhedron, containing faces do not turn that outline into dashes;
+the equator and ordinary construction lines still obey hidden-line rules, and another
+round solid may still occlude it. This exception preserves the readable inscribed-body
+convention without declaring every line on the sphere visible.
 
 ## D-006. Ребро и построение не преобразуются друг в друга
 
@@ -224,6 +239,9 @@ style overrides хранятся отдельно. «Центр грани» д�
 Объект для ссылки можно указать в любом видимом представлении фигуры — на сцене, развёртке
 или проекции; этот временный выбор не меняет основной режим построения.
 
+Ссылка на поле задачи — исключение из «замены ссылки»: подменить её другим объектом нельзя
+(D-061). Все прочие ссылки заменяются и удаляются как раньше.
+
 ## D-015. Перенос точки ограничивается по шагу, а не по координате
 
 **Статус:** принято и реализовано.
@@ -286,7 +304,9 @@ style overrides хранятся отдельно. «Центр грани» д�
 
 - **чем работаю** — вертикальный рельс слева от холста. Выбор инструмента стоит нисколько
   по высоте, а ширины у колонки хватает. Значок и подпись, а не один значок: у доски
-  всплывающих подсказок нет;
+  всплывающих подсказок нет. В режиме показа рельс держит свою ширину, но инструментов
+  в нём нет: построения там запрещены, а «Выбрать» без них перестаёт быть выбором —
+  остаётся одно «Разложить», которое в показе работает и урока не меняет;
 - **что и откуда смотрю** — одна полоса над холстом: вкладки «Фигура | Развёртка |
   Проекция» и рядом виды камеры. Оба вопроса о центре целиком, поэтому стоят вместе.
   Полоса утоплена до фона страницы, а выбранная вкладка поднята до цвета чертежа и
@@ -764,10 +784,10 @@ whose slant is an exact nested square root that cannot be unnested into `Rad`. T
 keeps that root symbolic and places the decimal beside the exact answer; it never replaces
 the answer with the decimal.
 
-No round-solid fixtures are added to the built-in task library by this decision. The
-solver capability is complete, while the order and wording of the first classroom tasks
-remain a teaching choice to make after teacher feedback rather than an accidental product
-decision encoded by implementation order.
+Teacher feedback has now resolved the earlier library deferral. The built-in task library
+contains one representative fixture for cylinder volume, cone total surface, sphere
+volume, and cylinder transverse section. These are classroom entry points into already
+shared solvers, not separate embedded/free-solid task kinds.
 
 ## D-036. A point on a round solid is a surface relation
 
@@ -788,6 +808,739 @@ The 3D scene and orthographic drawing select the front analytic intersection wit
 solid. A cylinder or cone net maps the same persisted chart to its rectangle, sector or
 base disks. A sphere still refuses a net by Gaussian curvature, so it cannot pretend to
 offer surface interaction on a drawing that does not exist.
+
+## D-037. The drawing owns selection; the left column explains the selected object
+
+**Status:** accepted and implemented.
+
+The original left column rendered the complete data model at once: template parameters,
+scale, every vertex coordinate, segments, circles, solids, and auxiliary-point forms. On a
+desktop viewport almost all attention went to fields that were irrelevant to the object
+under the pointer, while later construction sections fell below the fold. The default
+column is now an overview. The complete editor, searchable catalogue, and creation flow
+remain available as explicit routes; selecting a drawing object replaces the overview
+with its focused inspector.
+
+The column has one route state — `overview | editor | catalog | add` — and not a set of
+independent flags. With flags, opening an object silently discarded whichever screen was
+open and “back” always returned to the catalogue, including for an object picked straight
+off the drawing. A selection now overlays the route it was made from and returns to it, each
+back control is labelled with its destination, and the route is published as
+`data-figure-route`: a screen that cannot be addressed cannot be tested except by clicking
+blindly. The column is called `Построение`, because `Фигура` already names a central drawing.
+
+Ownership is split once and for good: the editor route owns the figure (template, sizes,
+vertex coordinates); the catalogue and inspector own scene objects. Previously segments,
+circles, solids, and auxiliary points had a second life as editor sections with their own
+inline styling controls — three copies of one editor and two answers to “what is selected”.
+The document-wide length unit was a section inside the figure editor, although it is a
+property of the document, and now sits in the overview.
+
+Selection has one transient semantic type for point, drawn segment, topology edge, face,
+circle, or round solid. WebGL, the net, and the orthographic drawing translate their local hits to that
+type, and all visible drawings highlight it. It is deliberately excluded from persistence
+and history: looking at an object cannot modify a lesson. `liveSelection` invalidates it
+against the scene and the hull faces, so a deleted or rebuilt object drops the selection
+immediately. The store keeps no parallel `selectedSegmentId`: one selection, one owner.
+
+The catalogue groups objects by kind with counts and separates built objects from figure
+topology, expanding the former and collapsing the latter — a cube offers 26 vertex, edge and
+face rows against a handful of constructions, and an unfiltered flat list buried the work.
+Filters name what actually exists (`Все | Построения | Фигура`); search spans every group
+and expands what it matches. An object that failed to resolve states the error in its own
+row, and the overview names it too: the editor lists used to be the only place such an error
+appeared, so changing a figure size could break an inscribed solid unseen.
+
+A figure issue names its vertices and offers to open each one. Reporting that vertex D lies
+inside the hull and leaving the teacher to find D is half a message.
+
+The route lives in `App` beside the selection, not inside the panel: Escape and presentation
+mode have to be able to send the column home, and state closed over by one component is
+unreachable from outside it. Hovering a catalogue row highlights the object on the drawing
+through the statement-reference cue channel — hover is not a second selection, it opens
+nothing and changes nothing, and the list clears the highlight as it leaves the screen.
+
+Escape became one ladder instead of one action: cancel the started thing first (statement
+capture, then an unfinished segment), and when nothing is in flight, return the workspace to
+rest — `select` mode, no selection, the overview. Without the second half there was no way
+to leave a construction tool from the keyboard at all. An active task slot is deliberately
+not a rung: it is the right column's ordinary state, not something the user began.
+
+Commands the teacher presses mid-lesson do not live behind a disclosure, so the `Ещё` menu is
+gone and `Новая задача` and `Справка` are visible again in the top bar. Their width came from
+the visible product name, which moved to the overview of the left column, where the column is
+wide and the name is read once; the `h1` stays in the header for the outline and the screen
+reader. The name itself changed with the product: the coordinate-vector method is the core of
+the solver, but sections, the net and the orthographic drawing have their own geometry, and a
+lesson starts at the drawing long before coordinates — hence `Стереометрия: чертёж и решение`.
+
+Right-click opens a short context menu on desktop, including an empty-canvas menu for fit
+and isometric view. It is an accelerator, not the only route: inspector buttons expose the
+same operations to touch users. A secondary click selects the object exactly as a primary
+click does, so the menu and the inspector speak about one thing, but it does not widen the
+column over what was just clicked; «Свойства…» is the entry that opens the inspector in
+full. Task-slot and statement-reference capture take precedence
+over inspection, use target-specific hit ordering, and are announced by one pinned bar
+with progress and a cancel action.
+
+The accelerator covers the safe operation appropriate to each target: properties, starting
+a segment or point move, adding a face point, styling an edge, deleting a user construction,
+and fitting or resetting an empty view. It does not create a second command model; every
+operation delegates to the same action used by the inspector.
+
+Filling a field of the statement is the one entry the menu has that the inspector does not.
+The object under the pointer offers every unfilled field that takes it, the waiting field
+first; the entry then performs the very click it stands for, so there is still one command
+model. It is menu-only because the inspector opens beside the right column, where those
+fields already stand with their counters and their chips: a second list of them in the left
+column would leave the teacher guessing which one is the statement. What a field takes and
+when it is full are single rules beside `SlotSpec` (`slotTakes`, `slotFilled`), read by the
+reducer's picking actions and by the menu alike.
+
+Empty-canvas actions are source-specific. A menu opened on the net fits the net, one opened
+on the orthographic drawing fits that drawing, and only the 3D scene offers isometric reset.
+The source travels with the transient menu state, so a shared label cannot accidentally
+invoke the scene controller.
+
+Statement focus and catalogue hover use the same semantic focus across all three drawings.
+Point, line, face, figure, and body references reach the net as explicit focus data;
+projection overlays include statement cues and retain a semantic body cue for a whole
+round-solid outline.
+
+The cursor rail now contains cursor modes only. Folding moved beside the camera views;
+zoom and fit are visible on each drawing. Presentation mode forces neutral selection while
+active, forces the left drawer to its overview and the right drawer to a read-only task
+summary, disables authoring controls at both the UI and dispatch boundaries, and restores
+the previous tool on exit. Solution reveal and view navigation remain lesson actions.
+
+## D-038. Выделенный объект отвечает своими точными размерами
+
+**Status:** accepted and implemented.
+
+Инспектор выбранного объекта сначала умел только оформление: у ребра — цвет и толщина, у
+грани — построения. На вопрос «сколько это?» площадка отвечала лишь через постановку
+задачи и решатель, хотя щёлкают по ребру чаще всего именно за этим. Теперь инспектор
+показывает измерения: длину отрезка и ребра, площадь и периметр грани, радиус окружности с
+длиной и площадью круга, размеры круглого тела с объёмом и полной поверхностью.
+
+Измерения считает `src/model/measures.ts` — тем же точным ядром, что и решатели: `Rad`,
+`rootValue`, `rootSumValue`, `measuresOfSolid`, `polygonArea`. Отсюда три свойства. Точное
+значение идёт первым, а десятичное приближение — только следом и только когда точная запись
+иррациональна: `2√2 ≈ 2,8284`. π остаётся множителем, а не числом, — той же записью
+`PiValue`, что и в ответе решателя. Величина документа (D-004) применяется на границе
+вывода, поэтому длина получает см, площадь — см², объём — см³, а сумма радикалов перед
+единицей берётся в скобки: «(2+√2) см».
+
+Слой вычислительный и о выделении не знает: инспектор выбирает, что спросить. Формуле
+объёма конуса в разметке места нет, и измерения проверяются модульными тестами, а не
+щелчками по интерфейсу.
+
+Периметр и полная поверхность — суммы радикалов, которые не всегда сводятся к одному `Rad`;
+для них используется `rootSumValue`, сохраняющий слагаемые. Площадь круга берёт множителем
+при π сам R², а не корень из него: извлекать корень, чтобы возвести обратно в квадрат, —
+лишний шанс потерять точное значение.
+
+## D-039. Построение объекта — переключатель, и своё оно по определению
+
+**Status:** accepted and implemented.
+
+Кнопки построений в инспекторе объекта — «центр грани», «вписанная окружность», «точка на
+грани», «центр окружности», «ось цилиндра», «полюс шара» — говорят о состоянии, а не о
+действии: построение либо есть, либо его нет. Если есть, кнопка предлагает убрать его и
+называет точку по имени. Прежде так вели себя только окружности грани, а центр предлагал
+себя построить снова, и второе нажатие отвечало сообщением «здесь уже есть точка M».
+
+Своим построение считается по **определению**, а не по месту (`findPointByDefinition`
+против `findPointAt`). Точка на грани может случайно встать в её центр, но центром грани от
+этого не станет: у неё другое определение, другое поведение при изменении фигуры и другое
+имя в решении. Убирать её кнопкой центра было бы подлогом, поэтому кнопка про такую точку
+говорит, что место занято, и отказывается действовать.
+
+Кнопка «точка на грани» ставит точку на четверть по двум рёбрам, а не в середину.
+Середина параллелограмма — это его центр, и два разных построения (D-013) оказались бы
+одной точкой под одним щелчком: первым бы её и выбирали, а второе выглядело бы сломанным.
+Четверть — узел той же сетки, на которую ложится щелчок по грани.
+
+Sphere poles use the origin of a stereographic surface chart: `u = v = 0` in `positive`
+is the upper pole and the same origin in `negative` is the lower pole. This rational
+definition survives radius changes, unlike fixed coordinates. Since D-041, a snapped
+scene click can produce the same pole definition instead of storing arbitrary decimals.
+
+An axial section is one such complete toggle. The body inspector creates the whole
+characteristic construction in one undoable action: four exact rim points and a rectangle
+for a cylinder, or a base diameter, apex, and triangle for a cone. Removing the section
+removes its sides but keeps the useful surface points. A sphere has no unique axis, so the
+command is unavailable instead of choosing an arbitrary plane.
+
+A transverse section has no persisted boundary object to toggle: drawing a triangle
+through three surface points would falsely present that triangle as the circular cut. It
+is therefore an explicit task-preparation command. For a cylinder or cone it creates
+three exact, non-collinear side points at half-height, switches to `section`, and fills the
+body and plane slots in one undoable action. Existing non-empty task work is confirmed
+before replacement. A sphere has no preferred axis, so the command is absent.
+
+## D-040. Шар рисуется с экватором
+
+**Status:** accepted and implemented.
+
+Очерк шара — окружность с любой стороны, и это не приближение, а факт: силуэт сферы для
+любого глаза есть круг. Но один силуэт неотличим от плоского диска, всегда повёрнутого к
+зрителю, — именно так шар и выглядел.
+
+Объём даёт вторая линия, у которой есть направление. Экватор — большая окружность в
+горизонтальной плоскости через центр — уходит за шар дальней половиной, и та приходит
+пунктиром через то же правило видимости, что режет любую окружность основания. Так шар
+изображают в учебнике, и по той же причине. Плоскость выбрана горизонтальной: в
+координатной задаче z — высота, и экватор ложится в ту же плоскость, что основание
+стоящего рядом цилиндра.
+
+Меридиан не добавляется: его плоскость выбрать нечем — любая проходит через центр, — и
+линия получилась бы произвольной. Экватор рисуется и в сцене, и на выносном чертеже: это
+часть изображения тела, а не оформление, которое включают выключателем.
+
+Кроме одного положения: когда смотрят почти вдоль оси экватора, он не рисуется вовсе.
+Проекция экватора — эллипс с малой полуосью `r·|cos θ|`; при `|cos θ| > 0,98` она
+отличается от самого очерка меньше чем на два процента радиуса. Линия перестаёт что-либо
+добавлять, зато с этой стороны за шар уходит вся она, и пунктир ложится поверх сплошного
+очерка — читается это как ошибка рисования, а не как геометрия.
+
+Видимость точки собственной поверхности шара считается по знаку нормали
+(`hiddenOnOwnSurface`), а не общей проверкой заслонения. Для точки, лежащей ровно на
+сфере, луч из глаза касается её в этой же точке, и с какой стороны он прошёл, решает
+округление. Знак нормали отвечает точно, а на самом силуэте — где нормаль перпендикулярна
+взгляду — точка принадлежит очерку и остаётся сплошной.
+
+## D-041. Щелчок по круглой поверхности ложится на ту же сетку, что и по грани
+
+**Status:** accepted and implemented.
+
+Щелчок по грани привязывается к характерным точкам и к сетке четвертей, а щелчок по
+поверхности круглого тела записывал доли карты десятичным числом «как попало». Последствия
+были не косметические: точная координата такой точки — дробь вида −180200000/63057343,
+характерную точку щелчком было не поставить вовсе, а карта выбиралась по одной вырожденной
+точке, и на дальней половине доли уходили в бесконечность (отсюда и величина этих дробей).
+
+Теперь карта выбирается по полушарию — в своём полушарии обе доли по модулю не больше
+единицы, — а доли ложатся на четвертную сетку, ту же, что у грани. Это не только про
+«характерные точки»: карта переводит рациональные доли в рациональные точки (у шара это
+пифагорова параметризация), поэтому четверть по карте даёт координату вида 8/17. Полюс,
+осевая точка шара и крайняя точка окружности основания приходят этой привязкой сами.
+Переключатель «К характерным точкам» отключает её так же, как на грани.
+
+Узел сетки для круга основания выбирается перебором: округление каждой доли по отдельности
+может вынести точку за край — (0,71; 0,71) даёт (3/4; 3/4), а такая точка лежит уже вне
+основания.
+
+Подпись при этом перестала показывать нечитаемое точное значение: `radToLabel` отдаёт
+дробь длиннее четырёх знаков в пользу приближения. Точность документа от этого не страдает
+— в сцене хранится определение, а не подпись, — но у подписи другая работа: её читают с
+задней парты, а не проверяют по ней вычисления.
+
+## D-042. Ожидание данных задачи начинает пользователь
+
+**Status:** accepted and implemented.
+
+Активный слот данных задачи включался сам: при первом открытии, при перезагрузке страницы,
+при «Новой задаче» и после правки размеров фигуры. Площадка встречала учителя режимом,
+которого он не просил, — плашка над чертежом требовала выбрать точку, а щелчок по фигуре
+попадал в условие вместо выделения объекта, — и выйти из него было нечем, кроме кнопки
+«Остановить выбор» в правой колонке.
+
+Ожидание данных — начатое дело, и начинать его должен пользователь: выбором типа задачи или
+щелчком по строке слота. Открытие документа, пересборка фигуры и «Новая задача» оставляют
+слот выключенным. Escape получил эту ступеньку: он делает то же, что видимая кнопка.
+
+An unfinished polyhedron is work in progress rather than an error: below four vertices,
+the status bar states how many remain and does not offer a misleading reset. Round-solid
+templates have no vertices at all. Their editor therefore replaces the generic add action
+with an explicit `Начать отдельный многогранник`; those vertices create a second figure
+beside the solid and never pretend to mutate the cylinder, cone, or sphere.
+
+## D-043. Проекции и симметрия — такие же построения, как середина отрезка
+
+**Status:** accepted and implemented.
+
+Основание перпендикуляра, точка касания вписанного шара с гранью, диаметрально
+противоположная точка — всё это школьная классика, которой на площадке не было: её
+приходилось набирать координатами, то есть числом, которое перестаёт быть верным при первом
+же изменении фигуры. Добавлены четыре определения:
+
+- `foot-plane` — проекция точки на плоскость грани;
+- `foot-line` — проекция точки на прямую;
+- `reflect-point` — симметрия относительно точки;
+- `reflect-plane` — симметрия относительно плоскости грани.
+
+Все четыре точны и **без корней**: это отношения скалярных произведений, деление идёт на
+`n·n` или на `AB·AB`, и результат остаётся в тех же радикалах. Симметрия относительно
+плоскости считается через ту же проекцию, продолженную на столько же за плоскость, —
+второго куска геометрии для неё не появляется. Если частное радикалами не выражается,
+площадка отказывает и говорит это, как и в остальных построениях.
+
+Точка касания вписанного шара с гранью — это `foot-plane` от центра шара: отдельного
+определения она не требует, и именно поэтому его нет.
+
+`rim-angle` — точка окружности основания под заданным углом — устроена иначе: угол берётся
+кратным 15°, потому что только для таких углов косинус записывается радикалами (то же
+правило, что во вводе выражений). Нулевое направление совпадает с нулём карты поверхности
+тела, поэтому 0° — ровно та точка, которую ставит кнопка «точка на окружности основания», а
+180° — её противоположная. Два разных нуля у одного места на теле были бы ловушкой.
+
+## D-044. Свойства чертежа и щелчка проверяются перебором, а не примером
+
+**Status:** accepted and implemented.
+
+Два дефекта — рваный пунктир экватора при вращении шара и десятичные доли щелчка по
+круглой поверхности — прожили в ветке до ручной проверки пользователем, хотя обе области
+были «покрыты тестами». Причина одинаковая: тесты проверяли примеры, которые я же и
+выбрал, а дефект жил в параметре, который я не перебирал. Пунктир — в непрерывном угле
+взгляда; доли — в области значений, то есть в любом месте поверхности, кроме проверенных.
+
+`src/geometry/invariants.test.ts` проверяет не примеры, а свойства, и сразу на сетке:
+
+- по всем направлениям взгляда (широта и долгота с шагом 15°, обе камеры — точечная и
+  параллельная): нарисованный экватор всегда показан хотя бы наполовину; силуэт шара
+  существует и остаётся сплошным; у тела на чертеже всегда остаётся видимая граница;
+- по сетке точек на поверхности каждого тела: щелчок даёт точку **на самой поверхности**,
+  её точные координаты читаются (`radIsReadable`), а повторный щелчок по уже поставленной
+  точке её не сдвигает.
+
+Последнее свойство сразу нашло третий дефект, который руками не всплыл: у сферы привязка
+уводила точку за экватор — в чужую карту, — и повторный щелчок брал другой узел, то есть
+точка ползла. Узел теперь выбирается внутри своего полушария.
+
+Тот же принцип для состояний, а не для действий: `e2e/board.spec.ts` проверяет рабочее
+место целиком в момент, когда учитель его видит впервые и после перезагрузки — инструмент
+«Выбрать», никакого ожидания данных, обзор в колонке, ответ не показан. Обе находки этого
+класса (включённое ожидание данных и недостроенный многогранник, поданный как авария) были
+невидимы для тестов на отдельные функции: каждый из них начинался словами «сначала
+выберите тип задачи».
+
+## D-045. Ожидание данных задачи принадлежит пользователю целиком
+
+**Status:** accepted and implemented.
+
+Дополнение к D-042, найденное проходом площадки глазами учителя. Ожидание данных
+включалось ещё в двух местах, и оба — не действия пользователя:
+
+- **Ctrl+Z.** Отмена ставила активным «первый незаполненный слот», поэтому любая отмена
+  посреди разбора включала плашку выбора, а следующий щелчок по чертежу уходил в условие
+  вместо выделения объекта. Отмена возвращает работу, а не режим: слот остаётся тем, что
+  выбрал пользователь, если он ещё принадлежит этой задаче.
+- **Включённый инструмент построения.** Нажатие «Выбрать на чертеже» ожидание включало, но
+  щелчки продолжал забирать себе инструмент отрезка: учитель тыкал в две вершины и получал
+  два лишних отрезка вместо заполненного поля, а площадка показывала две противоречащие
+  подсказки сразу. Теперь выбор данных переводит сцену в режим выбора — это одно состояние,
+  а не два одновременно.
+
+## D-046. Видимость точки на ребре тела решается нормалями его граней
+
+**Status:** accepted and implemented.
+
+Продолжение D-040. Точка окружности основания лежит на ребре между основанием и боковой
+поверхностью, и общая проверка заслонения на ней вырождается так же, как на сфере: луч из
+глаза касается тела ровно в этой точке. Отсюда рваный очерк конуса при взгляде сверху —
+половина дуг случайно объявлялась закрытой.
+
+Точка выпуклого тела видна, если к глазу повёрнута хотя бы одна поверхность, которой она
+принадлежит. У точки окружности основания их две: плоскость основания и бок, у которого
+нормаль наклонена к вершине (`h·u + r·a` перпендикулярна образующей `h·a − r·u`). Ответ
+получается один на всю окружность: она либо видна целиком, либо закрыта целиком — и это
+проверяется перебором, а не примером.
+
+Заодно видимая оболочка тела перестала строиться без оснований (`openEnded`): при взгляде
+вдоль оси цилиндр выглядел кольцом с дырой посередине, сквозь которую виден фон.
+
+## D-047. Удаление, которое уносит чужое, сначала спрашивает
+
+**Status:** accepted and implemented.
+
+Удаление точки молча уводило за собой всё, что на ней держалось: середина исчезала вслед за
+концом отрезка, окружность — вслед за вершиной грани, точка на поверхности — вслед за телом.
+Пропажу легко не заметить, а заметив — не понять, что случилось. Кнопка «Удалить вершину» и
+вовсе меняла саму фигуру без единого слова.
+
+Теперь удаление спрашивает, когда есть что терять, и называет пропажу поимённо. Список
+считает `describeRemoval` тем же кодом, который потом и удаляет (`withoutPoint`,
+`withoutBody`), поэтому предупреждение не может разойтись с делом. Одинокая дополнительная
+точка удаляется молча: терять там нечего, а лишний вопрос посреди урока дороже. Вершина
+спрашивает всегда — она меняет фигуру, даже когда ни на чём не держится.
+
+Deletion from the context menu follows this exact path too. A shortcut cannot bypass
+dependency analysis or confirmation merely because it is faster than opening the
+inspector.
+
+## D-048. Текст говорит то, что показано
+
+**Status:** accepted and implemented.
+
+Набор мелких расхождений, найденных проходом глазами учителя; каждое по отдельности мелочь,
+вместе — недоверие к тексту:
+
+- шаг решения обещал пунктир для перенесённого вектора, а пунктиром рисовалось его исходное
+  положение;
+- строка состояния звала нажать «Решить», когда задача уже решена и шаги открыты, — в том
+  числе на экране урока;
+- описание тела подставлялось в фразу именительным падежом: «на окружности нижнего основания
+  цилиндр с основаниями O и O1». Для таких мест есть короткое имя в родительном падеже
+  (`bodyNameGenitive`), а полное описание осталось подписью объекта в списке;
+- условие сцены с телом называло его размеры дважды: «Дан шар с центром O и радиусом 5,
+  Радиус = 5 найдите…». У тела размеры уже в имени, отдельный список параметров ему не нужен;
+- вершины сечения нумеровались по месту в обходе, и там, где вершина совпала с точкой сцены,
+  номер выпадал: «P₁, M, P₃, P₄» читается как потерянная вершина. Номера идут по безымянным;
+- «Длина ребра должно быть положительным числом» — имя поля подставлялось в предложение
+  среднего рода;
+- дробный множитель при π печатался как «20/3π», что читается как 20/(3π);
+- знак минут в ответе KaTeX подставлял запасным шрифтом: «70°32ı» вместо «70°32′». В LaTeX
+  он пишется командой, а не символом.
+
+## D-049. Оси координат меряются фигурой и кадром
+
+**Status:** accepted and implemented.
+
+Длина осей была постоянной, и обе стороны этого были плохи: у куба стрелки с буквами `x` и
+`z` уезжали за край холста, а у шара радиуса 3 оси шли от −1 до +5 — отрицательные половины
+обрывались внутри тела, не дойдя до его края. Для координатно-векторного метода это не
+мелочь: по осям читают, где начало координат и куда растут x, y, z.
+
+Полуось теперь тянется до края фигуры (тела считаются наравне с точками) плюс вынос под
+стрелку, но не дальше, чем позволяет кадр «вписать» — шар радиуса `sceneRadius · 1.25`
+вокруг середины сцены. Два условия тянут в разные стороны, поэтому правило вынесено из
+сцены в `src/scene/axes.ts` числами и проверяется перебором фигур: куб из начала координат,
+шар вокруг него, шар в стороне, вытянутый цилиндр, фигура в отрицательной четверти. Длина
+огрубляется до четверти единицы — иначе оси пересобирались бы на каждом кадре переноса
+точки, потому что коробка фигуры при этом дышит непрерывно.
+
+Отрицательная половина не короче четверти положительной: у фигуры, целиком лежащей в первом
+октанте, иначе рисуются две палки из угла, а не система координат.
+
+Сетка и оси помечены декорацией (`renderOrder = -1`, без записи глубины): построение,
+легшее на ось, рисуется поверх неё. Прежде проведённая ось цилиндра `OO₁` совпадала с осью
+`z` и была не видна вовсе — пунктир тонул под сплошной синей линией.
+
+Axes and the grid remain solid reference geometry even while they pass behind a body.
+They are not hidden edges of that body, and changing them to dashes with the camera would
+make the coordinate frame change its visual grammar from one view to another.
+
+## D-050. Подсказка решения не подписывает то, что уже подписано
+
+**Status:** accepted and implemented.
+
+Шаг «Координаты точек» ставил свою подпись поверх подписи вершины: `A/A`, `D1/D1` с зазором
+в два десятка пикселей. На проекторе это читается как сбой отрисовки, а не как разметка.
+
+Подсказка называет точку, только если на чертеже этой буквы в этом месте ещё нет. Свои
+подписи у безымянных мест — середины отрезка, центра сечения, результата построения —
+остаются: там подсказка единственный источник имени.
+
+Буквы осей участвуют в том же разведении подписей, что и точки, а ось, направленная в
+зрителя, буквы не получает вовсе: в видах «сверху» и «спереди» она садилась в кучу с
+подписями точек на том же месте.
+
+Solution labels such as `d`, `φ`, and `ABC` participate in that layout too. Point names
+keep priority because they identify the figure itself; cue labels move around points and
+one another, then reserve space before axis letters are placed. A cue is mathematical
+content and therefore uses a deterministic in-canvas fallback position instead of
+disappearing when its geometric anchor lies outside the camera frame.
+
+## D-051. The last 30 undo steps survive a local reload
+
+**Status:** accepted and implemented.
+
+Undo and redo history is stored as a bounded local companion to the current draft. The
+record is accepted only for the same document id and revision and each snapshot is fully
+validated; a stale or damaged companion is discarded without endangering the document.
+It never enters the document envelope, named scenes, recovery copies, exports, share
+links, the cloud outbox, or another device.
+
+## D-052. Unfolding frames the net and restores the camera
+
+**Status:** accepted and implemented.
+
+On entry, unfolding remembers the exact camera and target. At the fully open position it
+fits the whole planar net, hides the 3D axes and grid, and leaves round solids as spatial
+context. Folding back restores the saved camera exactly. This keeps a large net legible
+without permanently taking the teacher's chosen view away.
+
+## D-053. A face has one canonical display traversal
+
+**Status:** accepted and implemented.
+
+All cyclic rotations and both traversal directions describe the same face. Display code
+chooses the lexicographically smallest point-name sequence, so the same square is always
+`ABCD`, never `DCBA` in one panel and `ADCB` in another. An `on-face` point is
+re-expressed exactly in the canonical edge basis; if that exact conversion is impossible,
+the UI omits the fractions instead of showing plausible but wrong ones.
+
+## D-054. “Polyhedron centre” is semantic and recognition-limited
+
+**Status:** accepted and implemented.
+
+The point form offers `центр многогранника` only when the vertex set proves a unique
+school meaning: the centre of symmetry of a three-dimensional centrally symmetric
+polyhedron, or the common centre of a regular tetrahedron. The stored definition records
+that meaning and is revalidated after edits. Other figures get an explanation and retain
+the precise alternatives “face centre” and “vertex centroid”; no generic average is
+mislabelled as the centre of a polyhedron.
+
+## D-055. Скрытое построение — свойство объекта, а не состояние рабочего места
+
+**Статус:** принято и реализовано.
+
+После десятка точек, сечений и окружностей чертёж нечем разгрузить: видимость управлялась
+только оптом, через «Оформление». Учителю перед разбором у доски нужно убрать лишнее,
+ничего не удаляя, поэтому у построения появился собственный флаг видимости.
+
+Он лежит **в документе, на самом объекте**, а не в рабочем месте. Учитель готовит чертёж к
+уроку заранее и отдаёт ссылку; получатель должен увидеть чертёж таким, каким его собрали.
+Отсюда же следует, что скрытие переживает сохранение и файл и отменяется общим Ctrl+Z
+наравне с любой правкой сцены. Готовое решение при этом не сбрасывается: убрать построение
+с чертежа — не то же самое, что решить задачу иначе, а потерять решение ровно в тот момент,
+когда его собрались разбирать, было бы худшим ответом на «скрыть».
+
+**Скрывать можно только построения** — дополнительные точки, проведённые отрезки,
+окружности и круглые тела. Вершине, ребру и грани многогранника действие не предлагается
+вовсе: фигура задана своими вершинами (D-030), и «скрытая вершина» означала бы другую
+фигуру, а не тот же чертёж без лишнего. Документ с таким полем у вершины отвергается
+с путём до места, а не чинится молча.
+
+**Скрытое не ловит щелчки.** Скрытие вычитается один раз, при сборке `RenderFigure`, и
+дальше сцена, развёртка и выносной чертёж строятся из одной этой записи. Поэтому объект
+уходит целиком — вместе с подписью, ореолом наведения и меткой, — три чертежа не могут
+ответить по-разному, а луч не находит того, чего в записи нет.
+
+**Скрытие ничего за собой не тянет.** Отрезок, у которого скрыт конец, и тело, у которого
+скрыт центр, остаются на чертеже: скрыли маркер точки, а не линию, и центр — это точка, а
+тело — это тело. Обратное правило уносило бы с чертежа то, о чём никто не просил, и учителю
+нечем было бы узнать, какое нажатие это сделало.
+
+**Условие задачи перевешивает уборку чертежа.** Объект, названный условием или стоящий в
+поле задачи, рисуется независимо от флага: подсказка решения не должна указывать в пустоту.
+Действие «Скрыть» у такого объекта недоступно и называет причину. Запретить одно лишь
+нажатие было бы недостаточно — единственное тело сцены попадает в поле задачи само, при
+смене типа задачи, — поэтому правило живёт в вычислении видимости, а не в проверке
+действия.
+
+Слова у скрытия одни на три поверхности: `visibilityAction` даёт и пункт инспектора, и
+пункт контекстного меню, и глаз в каталоге объектов. Скрытый объект остаётся в каталоге
+с пометкой «не на чертеже» — иначе на вопрос «куда делась точка M» отвечать было бы нечем.
+«Показать всё скрытое» стоит в меню пустого места и появляется только тогда, когда есть
+что возвращать: поймать скрытый объект правой кнопкой уже нельзя.
+
+## D-056. A selected pair asks a supported question directly
+
+**Status:** accepted and implemented.
+
+Selection remains one transient workspace value, now with at most two ordered members. It
+does not enter the document, history, autosave, export, or share. An ordinary click replaces
+the selection; Ctrl/Cmd-click toggles and adds, while a visible `Выбрать второй объект`
+capture gives an interactive whiteboard the same capability without a keyboard. A miss while
+that capture is armed keeps the first object and keeps asking. Escape cancels the capture
+before it clears ordinary selection, and presentation mode clears both.
+
+The direct questions are recognition-limited rather than guessed. Two topology edges or
+drawn segments offer `Найти угол между прямыми`. A point and a hull face, in either order,
+offer `Найти расстояние до плоскости`. Other pairs remain selected and explain that no
+direct question is supported. This prevents internal object categories from becoming fake
+mathematical operations.
+
+The pair does not introduce a second task model. One pure `pairTask` rule returns an existing
+task kind and its canonical slots; one reducer action sends those fields through the existing
+linked-statement builder. Replacing meaningful task work follows exactly the ordinary task
+selector's confirmation wording. Both members pass through the same liveness rule and the
+same semantic highlighting in the 3D scene, net, and orthographic drawing, so deletion,
+rebuild, and undo cannot leave a stale secondary object.
+
+## D-057. Repeating a construction reuses the current object's ordinary action
+
+**Status:** accepted and implemented.
+
+The context menu remembers the semantic kind of the most recently invoked repeatable
+construction. When another object supports the same enabled add/preparation side, its
+menu starts with `Повторить: …`. This is an accelerator over `objectActions`, not a second
+construction system: its effect, disabled rule, toggle state, confirmation, current target,
+geometry, and undo step all come from the freshly computed ordinary action.
+
+Repeatability is explicit metadata on constructive add sides. The supported inventory is
+midpoint and antipode; face centre, incircle, circumcircle, and deterministic face point;
+circle centre; cylinder/cone axis, axial and transverse sections, base-rim points; and
+sphere poles. Removal sides of those toggles carry no metadata. Styling, visibility,
+projection and camera changes, task-field actions, starting a segment or move workflow,
+deletion, and click-location-dependent placement are excluded: repeating any of them would
+either not be a construction or would claim to remember a location that no longer exists.
+
+The memory stores only the semantic kind, never an object id, name, effect, or closure. It
+is transient workspace state, absent from the document, undo companion, autosave, export,
+and share. New/import/open/apply document boundaries clear it. Presentation mode preserves
+it because entering and leaving presentation continues the same lesson; object menus remain
+unavailable while presentation itself is active.
+
+## D-058. The status strip asks for one contextual next step
+
+**Status:** accepted and implemented.
+
+In neutral selection mode, the fixed strip below the drawing names the selected mathematical
+object and one currently available next construction. After that construction exists, the
+hint advances to the next enabled add side. A supported pair states its direct existing task;
+an unsupported pair explicitly says that no direct question is recognised and names the two
+supported combinations. An unfinished segment names its first endpoint and asks for the
+second one.
+
+This is not a second action model. Constructive `ObjectAction` entries carry explicit
+`nextStep` metadata, and the status resolver filters the freshly computed ordinary actions.
+It does not parse Russian labels or separately decide whether a midpoint, centre, circle,
+axis, characteristic point, or section already exists. Pair guidance similarly consumes the
+single `pairTask` result.
+
+Errors, figure warnings, active tools, unfinished work, and statement/task/second-object
+capture keep priority over neutral selection guidance. Presentation mode continues to clear
+authoring selection, so the new hint neither exposes editing there nor changes accessibility
+or the fixed height of the strip.
+
+## D-059. Измерение объекта закрыто, пока учитель его не откроет
+
+**Status:** accepted and implemented.
+
+Выделение объекта — вопрос о нём, а не показ ответа. Площадь грани, длина ребра, радиус,
+образующая, объём и полная поверхность тела — это, как правило, то самое, что класс ищет
+сам, а щёлкают по фигуре на доске при всех. Поэтому инспектор открывается именем объекта и
+его действиями, а числа отдаёт по нажатию «Показать размеры», и переключатель «Длины и
+площади», подписывающий выбранный объект прямо в сцене, по умолчанию выключен.
+
+Раскрытие в инспекторе — не состояние показа и не свойство документа: `ObjectInspector`
+монтируется по ключу выделения, поэтому следующий выбранный объект снова закрыт. Каждый
+показ — отдельное решение учителя. Подпись в сцене, наоборот, остаётся частью подготовки
+показа (`PresentationState.sceneMeasures`): она переживает ссылку и файл, потому что учитель
+включает её намеренно и на весь урок.
+
+Закрыто именно измеренное. Координаты точки остаются открытыми: они не ответ, и те же три
+числа стоят рядом в полях редактора точки. Описание тела («цилиндр с основаниями O и O₁,
+радиус 2») тоже остаётся: это имя объекта и его определение — то, что уже сказано в условии,
+а не вычисленная величина. Развёртка и выносной чертёж подписывают длины по-прежнему: там
+подписаны сразу все рёбра, это чертёж для работы, и у обоих листов есть свои переключатели.
+
+## D-060. Шаг решения всегда называет свой чертёж
+
+**Status:** accepted and implemented.
+
+Подсветка активного шага заменяет предыдущую целиком — это и есть смысл щелчка по шагу:
+показать то, о чём идёт речь именно здесь. Но пустой набор cues в этой модели означает не
+«у шага нет своей картинки», а «стереть чертёж»: учитель шёл по решению кнопкой «Следующий
+шаг», доходил до «Скалярного произведения» и оставался перед классом с пустой фигурой,
+хотя говорил ровно про те же векторы. У «Расстояния от точки до плоскости» пустым был
+последний шаг, так что проход по кнопке заканчивался ничем, а ответ показывала только
+отдельная кнопка «Итоговый чертёж».
+
+Правило: у каждого шага набор cues непустой, и выбирает его решатель. Наследование
+предыдущего чертежа в слое показа рассматривалось и отвергнуто: картинка шага стала бы
+функцией от места в списке, а не от самого шага, — и это перенесло бы часть семантики
+решения в UI, где ей не место. Арифметический шаг показывает те объекты, о числах которых
+говорит; шаг, на котором получен ответ, показывает сам ответ. Общий набор объявляется в
+решателе один раз, чтобы два шага об одном не разошлись картинкой.
+
+Проверяет правило корпус в `src/solve/solvers.test.ts`: он покрывает все виды задач и обе
+ветки расходящихся решателей — целые и иррациональные коэффициенты, вырожденный
+треугольник, круг и многоугольник в сечении, нормировку масштаба `a` — и отдельно
+утверждает это покрытие, чтобы проверка не позеленела по недосмотру.
+
+## D-061. Условие и данные задачи — два вида одного состояния
+
+**Статус:** принято и реализовано.
+
+Учитель и ученик читают одну задачу. Что условие называет и что решает решатель, обязано
+совпадать — а площадка это допускала расходиться, и не по недосмотру пользователя, а
+устройством: щелчок по месту поля задачи в условии открывал общий список всех объектов
+сцены и выбранное подставлял через `replace-statement-reference`. Поле задачи после этого
+исчезало из текста, вместо него стояла статическая ссылка «AB», а решалось по-прежнему то,
+что лежало в поле. Список к тому же предлагал всё подряд, включая параметры заготовки и
+другие поля задачи, — то есть в основном то, чего в этом месте быть не может.
+
+Правило: место поля задачи в условии — это само поле, а не его копия.
+
+- Щелчок по нему включает ожидание объекта на чертеже (`set-active-slot`, D-042/D-045) и
+  открывает список, суженный до того, что поле принимает. Выбранное из списка кладётся в
+  поле теми же действиями, что и щелчок по чертежу; подменить место поля другой ссылкой
+  нельзя вовсе.
+- Крестик читает **значение** поля, а не подпись места: у заполненного полностью или
+  частично поля он стирает значение и оставляет упоминание, у пустого — предлагает убрать
+  упоминание. «Что сечём» по умолчанию рисует многогранник, но значения не имеет, и крестик
+  там убирает упоминание.
+- Строка поля в «Данных задачи» делает ровно то же самое: щелчок — ожидание, крестик —
+  очистка. Блок остаётся: в режиме «Обычный текст» мест для полей нет вовсе, и он там
+  единственная поверхность ввода данных.
+
+Убрать упоминание поля из текста по-прежнему можно: условие не является входом решателя
+(D-012), и учитель вправе сформулировать его своими словами. Расхождение поэтому не
+запрещено, а сделано видимым: «Данные задачи» говорят «условие не называет это поле» и
+возвращают упоминание одной кнопкой. Названным поле считается и тогда, когда текст называет
+сам выбранный объект — «Дан цилиндр OO₁ … постройте сечение плоскостью MNK» не расходится
+ни с чем, и задачник, написанный так, замечаний не получает.
+
+Одно правило приёма и одно действие заполнения живут в `src/app/slotFill.ts`; их читают все
+три поверхности — щелчок по чертежу, меню объекта и список у места поля.
+
+## D-062. Данные задачи не перечисляются второй раз под условием
+
+**Статус:** принято и реализовано.
+
+Условие и данные задачи — два вида одного состояния (D-061). Место поля в условии это
+само поле: щелчок по нему включает ожидание объекта, крестик стирает значение, список
+предлагает только подходящее. Пока связанное условие называет все поля, строка того же
+поля ниже не добавляет ни одного действия — она повторяет абзац, стоящий выше. Сводка
+решённой задачи по этой причине давно не перечисляет названные условием поля; в режиме
+правки то же перечисление стоило первого экрана: «Решить» — главное действие продукта —
+на 1680×1000 начиналась на 1022-м пикселе при окне высотой 1000 и не была видна вовсе.
+
+Правило: блок «Данные задачи» свёрнут ровно тогда, когда связанное условие называет все
+поля задачи.
+
+- Свёрнутый блок оставляет заголовок, строку «Все поля задачи стоят в условии: щёлкните
+  поле прямо в тексте — и укажите объект на чертеже» и кнопку «Показать поля». Кнопка —
+  обычная кнопка с целью не меньше 40 px, а не значок, наведение или щелчок по подписи.
+- Хотя бы одно поле, которого условие не называет, оставляет блок раскрытым и свернуть
+  его не даёт. Это единственное место, где два вида одного состояния расходятся, и
+  разбирается расхождение здесь — строкой «Условие не называет это поле» и кнопкой
+  «Вернуть в условие»; прятать его значило бы прятать сам вопрос.
+- В режиме «Обычный текст» блок не сворачивается никогда: мест для полей в тексте нет
+  вовсе, и он там единственная поверхность ввода данных.
+- «Очистить данные» очищает все поля сразу и поэтому появляется вместе со строками,
+  которые очищает. Свёрнутый блок ничего не теряет: каждое поле названо условием и несёт
+  там свой крестик, а общая кнопка — одно нажатие. Разрушительная кнопка над строками,
+  которых на экране нет, была бы тем же дефектом наизнанку.
+- Раскрытое или свёрнутое — состояние текущего экрана, а не свойство урока: оно живёт в
+  компоненте и не попадает ни в документ, ни в отмену, ни в автосохранение, ни в файл,
+  ни в ссылку. После перезагрузки блок снова свёрнут.
+
+Измерено на задаче по умолчанию: «Решить» на 1680×1000 стоит на 799-м пикселе и видна
+без прокрутки правой колонки. На 1366×768 её нижний край по-прежнему на 90 px ниже
+границы прокрутки колонки, и добирать эти пиксели сворачиванием условия или выбора
+искомого площадка не будет: ради них колонку и открывают.
+
+## D-063. Имя точки: ASCII в документе, индекс на экране
+
+**Статус:** принято и реализовано.
+
+Имя точки хранится как ASCII (`A1`, `P10`) и остаётся таким везде, где ведёт себя как
+идентификатор: в документе, в идентификаторе точки, в ссылке «поделиться», в поле ввода
+имени и в любом разборе, сравнении, упорядочивании и поиске. Всё, что читает человек,
+показывает индекс подстрочным знаком: учитель пишет на доске `A₁`, и площадка не должна
+показывать классу запись «как в коде». До этого решения индексы стояли только в тексте
+условия и в задачнике, и на одном экране разом были видны «ABCDA₁B₁C₁D₁» в условии и
+«Грань AA1B1B» в инспекторе.
+
+Записей три, и живут они рядом в `src/math/format.ts`, иначе разойдутся: `displayName` —
+обычный текст и DOM, `escapeName` — формула KaTeX (подстрочный юникод там не индекс, а
+отдельная буква в полный рост), `plainName` — обратный путь для поиска и сравнения. Где
+одно имя читается сразу в двух местах — вершины сечения в выкладке и на чертеже — обе
+записи берутся из одного обхода: прежде чертёж показывал там литеральное `P_{1}`.
+
+Правило проведено двумя воронками, а не по местам вызова: `pointName` возвращает вид для
+чтения, а `storedPointName` — вид для сравнения (обход граней и порядок имён не должны
+зависеть от того, как имя нарисовано); на чертежи имя попадает единственным списком
+`RenderFigure.points[].name`.
+
+Поле ввода имени — исключение по той же причине, по которой правило существует: `A₁` не
+набрать с клавиатуры, и подпись «A₁» над полем, где написано `A1`, называла бы другую
+вершину. Поиск по каталогу и в списке вставки объекта принимает оба написания.
 
 ## Отложено до нового продуктового запроса
 

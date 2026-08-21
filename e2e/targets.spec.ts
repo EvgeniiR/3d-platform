@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, SPOT, waitForScene } from './helpers';
+import { clickScene, openObjectCatalog, SPOT, waitForScene } from './helpers';
 
 /**
  * Сплошная проверка целей.
@@ -92,16 +92,17 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
   [
     'режим постановки точек',
     async (page) => {
-      await page.getByRole('button', { name: 'Ставить точки' }).click();
+      await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
     },
   ],
   [
     'открытый инспектор отрезка',
     async (page) => {
-      await page.getByRole('button', { name: 'Строить отрезки' }).click();
+      await openObjectCatalog(page);
+      await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
       await clickScene(page, SPOT.faceFree);
       await clickScene(page, SPOT.faceFreeOther);
-      await page.locator('.segment-group').filter({ hasText: 'Построенные' }).getByTestId('segment-row').last().click();
+      await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
       await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
     },
   ],

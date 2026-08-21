@@ -156,6 +156,14 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const n = ratioPart(value.n, `${path}.n`, issues);
       return m !== null && n !== null ? { kind: 'ratio', a: value.a, b: value.b, m, n } : null;
     }
+    case 'polyhedron-center': {
+      const list = refs(value.refs, `${path}.refs`, 4);
+      if (
+        value.definition !== 'center-of-symmetry'
+        && value.definition !== 'regular-tetrahedron-center'
+      ) return issues.error(`${path}.definition`, 'неизвестный способ построения центра многогранника');
+      return list ? { kind: 'polyhedron-center', refs: list, definition: value.definition } : null;
+    }
     case 'face-center': {
       const list = refs(value.refs, `${path}.refs`, 3);
       if (
@@ -213,6 +221,33 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const list = refs(value.refs, `${path}.refs`, 3);
       return list ? { kind: 'cross-plane', a: value.a, b: value.b, refs: list } : null;
     }
+    case 'foot-plane':
+    case 'reflect-plane': {
+      if (!isString(value.point)) return issues.error(path, 'нужна проецируемая точка');
+      const list = refs(value.refs, `${path}.refs`, 3);
+      return list ? { kind: value.kind, point: value.point, refs: list } : null;
+    }
+    case 'foot-line': {
+      if (!isString(value.point)) return issues.error(path, 'нужна проецируемая точка');
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, 'нужны концы прямой a и b');
+      return { kind: 'foot-line', point: value.point, a: value.a, b: value.b };
+    }
+    case 'reflect-point': {
+      if (!isString(value.point) || !isString(value.center)) {
+        return issues.error(path, 'нужны точка и центр симметрии');
+      }
+      return { kind: 'reflect-point', point: value.point, center: value.center };
+    }
+    case 'rim-angle': {
+      if (!isString(value.bodyId)) return issues.error(path, 'нужно имя круглого тела');
+      if (value.cap !== 'base' && value.cap !== 'top') {
+        return issues.error(`${path}.cap`, 'основание бывает нижним или верхним');
+      }
+      const angle = ratioPart(value.angle, `${path}.angle`, issues);
+      return angle !== null
+        ? { kind: 'rim-angle', bodyId: value.bodyId, cap: value.cap, angle }
+        : null;
+    }
     default:
       return issues.error(`${path}.kind`, `неизвестный способ задания точки «${String(value.kind)}»`);
   }
@@ -223,6 +258,7 @@ function defRefs(def: PointDef): string[] {
     case 'coords': return [];
     case 'midpoint': return [def.a, def.b];
     case 'ratio': return [def.a, def.b];
+    case 'polyhedron-center': return def.refs;
     case 'face-center': return def.refs;
     case 'face-incenter': return def.refs;
     case 'face-circumcenter': return def.refs;
@@ -231,7 +267,23 @@ function defRefs(def: PointDef): string[] {
     case 'on-body': return [];
     case 'cross-lines': return [def.a, def.b, def.c, def.d];
     case 'cross-plane': return [def.a, def.b, ...def.refs];
+    case 'foot-plane': return [def.point, ...def.refs];
+    case 'reflect-plane': return [def.point, ...def.refs];
+    case 'foot-line': return [def.point, def.a, def.b];
+    case 'reflect-point': return [def.point, def.center];
+    case 'rim-angle': return [];
   }
+}
+
+/**
+ * Скрытость построения (D-055). В документе она либо `true`, либо не записана вовсе:
+ * отсутствие поля означает «объект виден», поэтому прежние работы открываются как были.
+ */
+function parseHidden(value: unknown, path: string, issues: Issues): boolean {
+  if (value === undefined) return false;
+  if (value === true) return true;
+  issues.error(path, 'скрытость записывается значением true либо не записывается вовсе');
+  return false;
 }
 
 function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] | null {
@@ -275,6 +327,13 @@ function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] |
       issues.error(`${at}.role`, 'роль бывает только vertex или aux');
       continue;
     }
+    const hidden = parseHidden(item.hidden, `${at}.hidden`, issues);
+    // Скрывают только построения: многогранник задан своими вершинами, и «скрытая
+    // вершина» означала бы другую фигуру.
+    if (hidden && role === 'vertex') {
+      issues.error(`${at}.hidden`, 'вершину многогранника скрыть нельзя');
+      continue;
+    }
     usedIds.add(id);
     usedNames.add(name);
     points.push({
@@ -283,6 +342,7 @@ function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] |
       role,
       def,
       ...(role === 'aux' && item.origin === 'segment' ? { origin: 'segment' as const } : {}),
+      ...(hidden ? { hidden: true as const } : {}),
     });
   }
 
@@ -412,6 +472,7 @@ function parseSegments(
       ...(item.arrow === true ? { arrow: true } : {}),
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
     });
   }
   return segments;
@@ -461,6 +522,7 @@ function parseCircles(
       refs,
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
     });
   }
   return circles;
@@ -541,6 +603,7 @@ function parseBodies(
     const style = {
       ...(item.bold === true ? { bold: true as const } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
     };
 
     let body: NewBody | null = null;
@@ -989,6 +1052,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
       coords: flag('coords'),
       dashed: flag('dashed'),
     },
+    sceneMeasures: boolean('sceneMeasures', DEFAULT_PRESENTATION.sceneMeasures),
     netLengths: boolean('netLengths', DEFAULT_PRESENTATION.netLengths),
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
@@ -1034,6 +1098,13 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // v9 makes a persisted body id authoritative. Existing v8 documents already wrote
   // that field, so advancing the version preserves every statement and task target.
   8: (raw) => ({ ...raw, version: 9 }),
+  // v10 adds a semantic polyhedron-centre definition. Existing documents have no such
+  // point, so their stored shape is unchanged.
+  9: (raw) => ({ ...raw, version: 10 }),
+  // v11 lets a construction be taken off the drawings. A document written before it has
+  // no such flag anywhere, and an absent flag means «видно» — so the step only moves the
+  // number, and every saved lesson opens exactly as it was assembled.
+  10: (raw) => ({ ...raw, version: 11 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

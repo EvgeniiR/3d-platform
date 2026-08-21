@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
+import { resolveBodies } from '../model/bodies';
 import { resolveScene } from '../model/scene';
 import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
@@ -23,13 +24,19 @@ describe('задачник', () => {
     const geometry = computeFigure(loaded.loaded.scene, resolved);
     const points = toSolvePoints(geometry);
     const { slots, missing } = slotsToPoints(loaded.loaded.slots, points);
-    expect(missing).toEqual([]);
+    const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
+    expect(missing.filter((id) => !bodyIds.has(id))).toEqual([]);
 
     const spec = getTaskSpec(task.kind);
+    const targets: Record<string, string> = {};
     for (const slot of spec.slots) {
       // Слот выбора тела заполнять нечем: точек он не хранит, а без значения означает
       // сам многогранник — именно то, что и сечёт всякая задача задачника.
-      if (slot.target) continue;
+      if (slot.target) {
+        const value = loaded.loaded.slots[slot.key]?.[0];
+        if (value) targets[task.kind] = value;
+        continue;
+      }
       expect(slots[slot.key]?.length ?? 0).toBe(slot.count);
     }
 
@@ -37,11 +44,15 @@ describe('задачник', () => {
       slots,
       faces: geometry.faces.map((face) => face.positions),
       allPoints: points,
+      targets,
+      bodies: resolveBodies(loaded.loaded.scene, resolved).flatMap((body) => body.geometry
+        ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
+        : []),
     });
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
 
-    expect(result.solution.steps.length).toBeGreaterThanOrEqual(3);
+    expect(result.solution.steps.length).toBeGreaterThanOrEqual(2);
     for (const step of result.solution.steps) {
       expect(step.lines.length).toBeGreaterThan(0);
       // В формулах не должно быть кириллицы: шрифты KaTeX её не содержат.

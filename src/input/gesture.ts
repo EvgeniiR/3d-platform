@@ -27,6 +27,17 @@ export const GESTURE_SLOP: Record<PointerKind, { click: number; drag: number }> 
 /** Экранный радиус выбора объекта, в CSS-пикселях. */
 const PICK_RADIUS: Record<PointerKind, number> = { mouse: 10, coarse: 20 };
 
+/**
+ * Сколько палец стоит на месте, чтобы касание стало долгим нажатием.
+ *
+ * Долгое нажатие открывает то же меню, что и правый щелчок: у интерактивной доски
+ * правой кнопки нет. Своего порога смещения у жеста нет намеренно — им служит порог
+ * протяжки того же указателя (`gestureSlop(pointerType, 'drag')`): палец, ушедший
+ * дальше, уже вращает сцену, а два разных числа оставили бы промежуток, в котором
+ * жест перестал быть нажатием и ещё не стал поворотом.
+ */
+export const LONG_PRESS_MS = 500;
+
 /** Перо ведёт себя как палец: точность у него выше, но опоры на стекло нет. */
 export function pointerKind(pointerType: string): PointerKind {
   return pointerType === 'mouse' ? 'mouse' : 'coarse';

@@ -257,3 +257,38 @@ export function getTaskSpec(kind: TaskKind): TaskSpec {
   if (!spec) throw new Error(`Неизвестный тип задачи: ${kind}`);
   return spec;
 }
+
+/**
+ * What a drawing object stands for in a statement: a point, a line (given by two of its
+ * points), a plane (given by a face), or a solid.
+ *
+ * The rule of what a field accepts is written once, here beside the field itself, and is
+ * read by both surfaces that fill a field — the click that lands while the field is
+ * waiting, and the context-menu entry that names the field. Neither may grow a rule of
+ * its own: a vertex must be refused by a plane field in exactly the same words wherever
+ * the refusal comes from.
+ */
+export type StatementRole = 'point' | 'line' | 'plane' | 'body';
+
+/** The field takes an object of this kind. */
+export function slotTakes(spec: SlotSpec, role: StatementRole): boolean {
+  switch (role) {
+    // A solid goes only where a solid is asked for; every other field holds point ids.
+    case 'body':
+      return spec.target !== undefined;
+    // A face fixes a plane and nothing else: a field of three triangle vertices also
+    // wants three points, but whoever clicked a quadrilateral face did not mean that.
+    case 'plane':
+      return Boolean(spec.plane);
+    // A line brings both of its ends at once, so it needs room for two.
+    case 'line':
+      return spec.target === undefined && spec.count >= 2;
+    case 'point':
+      return spec.target === undefined;
+  }
+}
+
+/** The field holds everything it waits for. One test of fullness for the whole platform. */
+export function slotFilled(spec: SlotSpec, chosen: readonly string[] | undefined): boolean {
+  return (chosen?.length ?? 0) >= spec.count;
+}

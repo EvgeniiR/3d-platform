@@ -56,6 +56,33 @@ export function radToPlain(x: Rad): string {
   return numerators.length > 1 ? `(${body})/${denominator}` : `${body}/${denominator}`;
 }
 
+/**
+ * Читается ли точная запись числа на подписи чертежа.
+ *
+ * Щелчок по поверхности круглого тела записывает доли десятичным числом, и точное
+ * значение координаты от них выходит дробью вроде −180200000/63057343. Дробь честная —
+ * это ровно то место, куда попал луч, — но у подписи другая работа: её читают с задней
+ * парты, а не проверяют по ней вычисления. Порог считается по числу цифр, а не по
+ * «красоте»: до четырёх знаков в числителе, знаменателе и под корнем запись ещё читается.
+ */
+const LABEL_DIGITS = 9999n;
+
+export function radIsReadable(x: Rad): boolean {
+  return x.terms.every((term) => (
+    bigAbs(term.c.n) <= LABEL_DIGITS && term.c.d <= LABEL_DIGITS && term.r <= LABEL_DIGITS
+  ));
+}
+
+/** Число для подписи: точная запись, пока она читается, иначе десятичная. */
+export function radToLabel(x: Rad, digits = 4): string {
+  return radIsReadable(x) ? radToPlain(x) : `≈ ${formatNumber(radToNumber(x), digits)}`;
+}
+
+/** Тройка координат для подписи — по тому же правилу. */
+export function vecToLabel(v: V3): string {
+  return `(${radToLabel(v.x)}; ${radToLabel(v.y)}; ${radToLabel(v.z)})`;
+}
+
 export function radIsSimpleRational(x: Rad): boolean {
   return x.terms.length === 0 || (x.terms.length === 1 && x.terms[0].r === 1n);
 }
@@ -79,10 +106,49 @@ export function vecToPlain(v: V3): string {
   return `(${radToPlain(v.x)}; ${radToPlain(v.y)}; ${radToPlain(v.z)})`;
 }
 
+/**
+ * How a name is written, in the three notations the product needs.
+ *
+ * The stored name is ASCII: `A1`, `P10`. It is an identifier — it goes into the document,
+ * into a share link, into the vertex field of the figure editor, and into every parse,
+ * comparison and search. What a person reads is a different string: a teacher writes A₁ on
+ * the board, and every surface that shows a name to a person has to show it that way.
+ *
+ * The three forms live here together so they cannot drift apart:
+ *
+ * - `displayName` — plain text and DOM, the form a person reads: `A1` → `A₁`;
+ * - `escapeName` — inside a KaTeX formula, where a Unicode subscript is not an index but a
+ *   letter of its own and would typeset at full height: `A1` → `A_{1}`;
+ * - `plainName` — back to ASCII, so that search and comparison work over text already
+ *   written in either form.
+ *
+ * Only a run of digits closing a name made of letters is an index. A bare `1` is not the
+ * index of anything, and `2a` is not a name — such strings are returned untouched instead
+ * of being silently rewritten.
+ */
+const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+const NAME_INDEX = /^(\p{L}+)([0-9]+)$/u;
+
+export function displayName(name: string): string {
+  const m = NAME_INDEX.exec(name);
+  if (!m) return name;
+  return `${m[1]}${[...m[2]].map((digit) => SUBSCRIPT_DIGITS[Number(digit)]).join('')}`;
+}
+
+/**
+ * Subscripts back to ASCII digits — over a whole string, not only over a bare name:
+ * the catalogue searches through ready sentences («Грань AA₁B₁B»), and a teacher types
+ * the query as «A1».
+ */
+export function plainName(text: string): string {
+  return text.replace(/[₀-₉]/g, (digit) => String(SUBSCRIPT_DIGITS.indexOf(digit)));
+}
+
 /** A1 → A_{1}, чтобы индексы выглядели как в учебнике. */
 export function escapeName(name: string): string {
-  const m = /^([A-Za-zА-Яа-я]+)(\d+)$/.exec(name);
-  return m ? `${m[1]}_{${m[2]}}` : name;
+  const ascii = plainName(name);
+  const m = NAME_INDEX.exec(ascii);
+  return m ? `${m[1]}_{${m[2]}}` : ascii;
 }
 
 export function vectorNameTex(from: string, to: string): string {
@@ -175,13 +241,29 @@ export function rootSumValue(terms: readonly RootSumTerm[]): DisplayValue {
 
 /** Градусы и минуты: 61,8788° → 61°53′. */
 export function degMin(deg: number): string {
-  let d = Math.floor(deg);
-  let m = Math.round((deg - d) * 60);
-  if (m === 60) {
-    d += 1;
-    m = 0;
+  const { degrees, minutes } = degreesAndMinutes(deg);
+  return minutes === 0 ? `${degrees}°` : `${degrees}°${minutes.toString().padStart(2, '0')}′`;
+}
+
+/**
+ * То же в LaTeX. Знак минут пишется командой, а не символом: KaTeX подставлял под «′»
+ * запасной шрифт, и в ответе вместо «70°32′» появлялось «70°32ı».
+ */
+export function degMinTex(deg: number): string {
+  const { degrees, minutes } = degreesAndMinutes(deg);
+  return minutes === 0
+    ? `${degrees}^\\circ`
+    : `${degrees}^\\circ${minutes.toString().padStart(2, '0')}^{\\prime}`;
+}
+
+function degreesAndMinutes(deg: number): { degrees: number; minutes: number } {
+  let degrees = Math.floor(deg);
+  let minutes = Math.round((deg - degrees) * 60);
+  if (minutes === 60) {
+    degrees += 1;
+    minutes = 0;
   }
-  return m === 0 ? `${d}°` : `${d}°${m.toString().padStart(2, '0')}′`;
+  return { degrees, minutes };
 }
 
 export type AngleFunction = 'arccos' | 'arcsin' | 'arctg';
@@ -226,7 +308,7 @@ export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
   }
   return {
     exactDegrees: null,
-    tex: `\\operatorname{${fn}}\\left(${radToTex(value)}\\right) \\approx ${degMin(degrees)}`,
+    tex: `\\operatorname{${fn}}\\left(${radToTex(value)}\\right) \\approx ${degMinTex(degrees)}`,
     degrees,
   };
 }
@@ -284,6 +366,16 @@ export function piValueTex(value: PiValue): string {
       ? `\\left(${value.factor.tex}\\right)`
       : value.factor.tex;
   return `${factor}\\pi`;
+}
+
+/** То же обычным текстом: подписям панели KaTeX не положен. */
+export function piValuePlain(value: PiValue): string {
+  if (!value.pi) return value.factor.plain;
+  if (value.factor.exact && radIsOne(value.factor.exact)) return 'π';
+  if (value.factor.sum) return `(${value.factor.plain})π`;
+  // Дробный множитель: «20/3π» читается как 20/(3π), а это другое число.
+  const fraction = /^(−?\d+(?:√\d+)?)\/(\d+)$/.exec(value.factor.plain);
+  return fraction ? `${fraction[1]}π/${fraction[2]}` : `${value.factor.plain}π`;
 }
 
 export function piValueApprox(value: PiValue): number {

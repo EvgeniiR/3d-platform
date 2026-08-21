@@ -15,7 +15,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
-import { beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
+import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
@@ -33,7 +33,8 @@ import {
 } from '../geometry/unfold';
 import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
 import { centroid, type Vec } from '../geometry/vec';
-import { occludedBySolid, solidCircles, solidSilhouette } from '../geometry/quadric';
+import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
+import { axisSpan, type AxisFrame } from './axes';
 import {
   edgeKey,
   frontFaces,
@@ -47,6 +48,7 @@ import { radToNumber } from '../math/rad';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
+import type { SceneObjectSelection } from '../app/selection';
 import { PALETTE } from './palette';
 
 export interface RenderPoint {
@@ -128,6 +130,12 @@ export interface FacePreview {
   label: string;
 }
 
+export type BodySurface = 'base' | 'top' | 'side' | 'sphere';
+
+export interface BodyPreview extends FacePreview {
+  surface: BodySurface;
+}
+
 /** Куда именно попал луч по грани — этого хватает, чтобы поставить там точку. */
 export interface FacePickHit {
   corners: [number, number, number][];
@@ -138,12 +146,46 @@ export interface BodyPickHit {
   at: [number, number, number];
 }
 
+/**
+ * Где именно нажали: объект под указателем вместе с местом на нём — одной вещью.
+ *
+ * Щелчок знает и то и другое, и разлучать их нельзя: точка ставится по месту, а место
+ * без объекта ничего не значит. Грань несёт с собой свои углы в тех же координатах, в
+ * которых попал луч, — по ним считаются доли, и во время раскладывания фигуры они
+ * остаются верными, хотя грань уже уехала от своих вершин в сцене.
+ */
+export type ScenePickHit =
+  | ({ kind: 'face'; ids: string[] } & FacePickHit)
+  | ({ kind: 'body'; id: string } & BodyPickHit)
+  | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
+
+/** Everything a ray can hit at all: this order answers whether the pointer is over emptiness. */
+const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'body', 'face'];
+
 export interface ViewportCallbacks {
-  onPickPoint(id: string): void;
-  onPickSegment(pointIds: [string, string], at: [number, number, number]): void;
-  onPickFace(pointIds: string[], hit: FacePickHit): void;
+  onPickPoint(id: string, additive: boolean): void;
+  onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
+  onPickCircle(id: string, additive: boolean): void;
+  onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
   /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
-  onPickBody(id: string, hit: BodyPickHit): void;
+  onPickBody(id: string, hit: BodyPickHit, additive: boolean): void;
+  /**
+   * The click landed on nothing: no point, line, face or solid under it — not merely
+   * none of what the current tool catches, but nothing at all. «None of these» is an
+   * answer too, and outside it takes the selection off.
+   */
+  onPickNothing(): void;
+  /**
+   * Secondary-click accelerator. Every command is also available in the inspector, but
+   * only here is the place known: the menu carries it along so that its entries act
+   * where the finger pointed rather than merely turning a tool on.
+   */
+  onContextObject(
+    selection: SceneObjectSelection | null,
+    hit: ScenePickHit | null,
+    clientX: number,
+    clientY: number,
+  ): void;
   onHoverPoint(id: string | null): void;
   /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
   onDragStart(id: string): void;
@@ -157,12 +199,19 @@ export interface ViewportCallbacks {
    */
   onDragStatus(status: DragFreezeReason | null): void;
   /**
+   * Жест переноса идёт. Наружу это нужно ровно для одного: Escape отменяет начатое,
+   * и пока жест жив, он принадлежит жесту, а не выходу из режима.
+   */
+  onDragActive(active: boolean): void;
+  /**
    * Что и где появится, если щёлкнуть по этому месту грани. Считается той же функцией,
    * что и сам щелчок, поэтому подсветка не может разойтись с делом.
    */
   previewFace(pointIds: string[], hit: FacePickHit): FacePreview | null;
   /** То же для отрезка: что и где появится при щелчке по этому месту. */
   previewSegment(pointIds: string[], at: [number, number, number]): FacePreview | null;
+  /** The exact snapped point and surface promised by a click on a round solid. */
+  previewBody(id: string, hit: BodyPickHit): BodyPreview | null;
 }
 
 
@@ -203,6 +252,13 @@ interface FoldBuffers {
   circles: THREE.LineSegments;
 }
 
+interface CameraFrame {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  near: number;
+  far: number;
+}
+
 
 /** Почему перенос замер: луч скользит по поверхности сноса или кадр вышел разрывным. */
 export type DragFreezeReason = 'grazing' | 'discontinuous';
@@ -241,6 +297,15 @@ interface DragSession {
 
 const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], bodies: [] };
 
+/** Отступ меню, открытого с клавиатуры, от подсветки объекта — в CSS-пикселях. */
+const KEYBOARD_MENU_OFFSET = 12;
+
+/** Набирают ли сейчас текст: тогда клавиши принадлежат полю, а не чертежу. */
+function typingInto(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return true;
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly labelRenderer: CSS2DRenderer;
@@ -270,6 +335,20 @@ export class Viewport {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
   private pointerDown: GestureSession<null> | null = null;
+  private secondaryPointer: { x: number; y: number; moved: boolean } | null = null;
+  private suppressNextContextMenu = false;
+  private pendingContextMenu: {
+    selection: SceneObjectSelection | null;
+    hit: ScenePickHit | null;
+    clientX: number;
+    clientY: number;
+  } | null = null;
+  /**
+   * Палец, поставленный на чертёж и ещё не ушедший: из него вырастает долгое нажатие.
+   * Живёт ровно от нажатия до отпускания, поэтому и хранится одним полем рядом с
+   * состоянием правой кнопки — это тот же жест, только другим указателем.
+   */
+  private longPress: { timer: number; pointerId: number; x: number; y: number; slop: number } | null = null;
 
   private previewEnabled = false;
   private previewAnchor: string | null = null;
@@ -329,11 +408,18 @@ export class Viewport {
   /** Откуда смотрели, когда последний раз считали видимость рёбер. */
   private dashedFrom: THREE.Vector3 | null = null;
   private selectedIds: string[] = [];
-  private selectedSegmentId: string | null = null;
+  private selectedObject: SceneObjectSelection | null = null;
+  private secondarySelectedObject: SceneObjectSelection | null = null;
+  /** The finished measurement of the selected object; null — switched off or nothing to measure. */
+  private measureText: string | null = null;
+  private measureLabel: CSS2DObject | null = null;
+  /** Ends of the measured line: the label steps aside across it, never along it. */
+  private measureSpan: [THREE.Vector3, THREE.Vector3] | null = null;
   private hoveredId: string | null = null;
   /** Отрезок и грань под курсором — не то же самое, что выбор в инспекторе. */
   private hoveredSegmentId: string | null = null;
   private hoveredFaceKey: string | null = null;
+  private hoveredBodySurface: { id: string; surface: BodySurface } | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
   private sceneRadius = 5;
@@ -341,6 +427,8 @@ export class Viewport {
   /** Клетка и масштаб, под которые построены сетка с осями. */
   private gridSpan = 0;
   private gridUnit = 1;
+  /** Длины осей, под которые они построены, — строкой: по ней и решается перестройка. */
+  private axesKey = '';
   /** Подписи точек живут между перестройками: пересоздавать DOM каждый кадр незачем. */
   private readonly pointLabels = new Map<string, CSS2DObject>();
   private originLabel: CSS2DObject | null = null;
@@ -351,6 +439,9 @@ export class Viewport {
   /** Буферы складывания: живут, пока фигура и её развёртка не сменились. */
   private fold: FoldBuffers | null = null;
   private foldLabels: CSS2DObject[] = [];
+  /** The authored 3D view is restored exactly when the net is folded back. */
+  private foldCamera: CameraFrame | null = null;
+  private foldFitted = false;
 
   private frameHandle = 0;
   private readonly resizeObserver: ResizeObserver;
@@ -364,6 +455,9 @@ export class Viewport {
     this.renderer.setClearColor(PALETTE.background, 1);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
+    // Холст умеет принимать фокус, но не встаёт в обход по Tab: клавиши сцены слушает
+    // окно, а фокус нужен только затем, чтобы вернуть его сюда после закрытого меню.
+    this.renderer.domElement.tabIndex = -1;
     container.appendChild(this.renderer.domElement);
 
     this.labelRenderer = new CSS2DRenderer();
@@ -408,6 +502,7 @@ export class Viewport {
     this.renderer.domElement.addEventListener('pointerleave', this.handlePointerLeave);
     this.renderer.domElement.addEventListener('pointercancel', this.handlePointerCancel);
     this.renderer.domElement.addEventListener('lostpointercapture', this.handlePointerCancel);
+    this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('keydown', this.handleKeyDown);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -418,6 +513,7 @@ export class Viewport {
 
   dispose(): void {
     cancelAnimationFrame(this.frameHandle);
+    this.cancelLongPress();
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
@@ -425,6 +521,7 @@ export class Viewport {
     this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
     this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerCancel);
     this.renderer.domElement.removeEventListener('lostpointercapture', this.handlePointerCancel);
+    this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('keydown', this.handleKeyDown);
     this.controls.removeEventListener('change', this.markLabelsDirty);
     this.controls.dispose();
@@ -480,6 +577,10 @@ export class Viewport {
     this.clear(this.cuesGroup);
     this.cueLines.length = 0;
     for (const cue of cues) this.addCue(cue);
+    // Cue labels are DOM elements and join the same screen-space layout as point and
+    // axis labels. A changed solution therefore invalidates layout even when neither
+    // the camera nor the figure moved.
+    this.labelsDirty = true;
     this.dashedFrom = null;
     this.applyDashed();
   }
@@ -489,14 +590,42 @@ export class Viewport {
     this.rebuildMarkers();
   }
 
-  /** Выбранный в инспекторе отрезок получает заметный ореол поверх фигуры. */
-  setSelectedSegment(id: string | null): void {
-    if (this.selectedSegmentId === id) return;
-    this.selectedSegmentId = id;
+  /**
+   * Выбранный объект получает заметный ореол поверх фигуры. Наведение гасится на том
+   * же объекте, что теперь выбран: обе подсветки на одной линии только мешали бы
+   * друг другу.
+   */
+  setSelectedObjects(primary: SceneObjectSelection | null, secondary: SceneObjectSelection | null): void {
+    this.selectedObject = primary;
+    this.secondarySelectedObject = secondary;
     this.rebuildSegmentSelection();
-    // Ореол наведения гасится на том же отрезке, что теперь выбран: обе подсветки
-    // на одной линии только мешали бы друг другу.
     this.rebuildSegmentHover();
+    this.rebuildMeasure();
+  }
+
+  /**
+   * The number standing at the selected object: the length of a line, the area of a face.
+   *
+   * The drawing does not measure anything of its own. The exact value and its notation
+   * arrive already written by `selectionMeasure`, from the same call the inspector
+   * makes, so the label at the line and the row in the column are one text. Here only
+   * its place is decided.
+   */
+  setMeasure(text: string | null): void {
+    if (this.measureText === text) return;
+    this.measureText = text;
+    this.rebuildMeasure();
+  }
+
+  /** Вернуть фокус холсту: закрытое меню отдаёт клавиши обратно чертежу. */
+  focus(): void {
+    this.renderer.domElement.focus({ preventScroll: true });
+  }
+
+  /** Fit the current figure without changing document or presentation state. */
+  fitView(): void {
+    if (this.fold) this.fitFoldView();
+    else this.resetView();
   }
 
   /**
@@ -542,7 +671,13 @@ export class Viewport {
   setPreviewAnchor(id: string | null): void {
     if (this.previewAnchor === id) return;
     this.previewAnchor = id;
+    // The ghost is recomputed on pointer movement, and the anchor changes without one:
+    // a segment ends where the mouse already stood. Clearing the key alone is not enough —
+    // the dashes to the former anchor would hang there until the next movement, and after
+    // leaving the drawing tool for good: `showPreview(null)` would meet an already empty
+    // key and take nothing away.
     this.previewKey = null;
+    this.clear(this.previewGroup);
   }
 
   setFlags(flags: Partial<ViewportFlags>): void {
@@ -571,11 +706,11 @@ export class Viewport {
   }
 
   /** Расстояние, при котором фигура целиком помещается в кадр с небольшим полем. */
-  private fitDistance(): number {
-    const radius = Math.max(this.sceneRadius, 1) * 1.25;
+  private fitDistance(radius = this.sceneRadius): number {
+    const framed = Math.max(radius, 1) * 1.25;
     const vertical = THREE.MathUtils.degToRad(this.camera.fov) / 2;
     const horizontal = Math.atan(Math.tan(vertical) * Math.max(this.camera.aspect, 0.2));
-    return Math.max(radius / Math.sin(vertical), radius / Math.sin(horizontal));
+    return Math.max(framed / Math.sin(vertical), framed / Math.sin(horizontal));
   }
 
   /** Стандартные виды: изометрия, сверху, спереди, сбоку. */
@@ -616,16 +751,48 @@ export class Viewport {
   private rebuildGridAndAxes(): void {
     const box = new THREE.Box3();
     for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
+    // Круглое тело тоже мерит оси: у сцены с одним шаром вершин нет вовсе, и оси
+    // прежде строились по пустой коробке — их отрицательные половины обрывались
+    // внутри тела, а положительные не доставали до его края.
+    for (const body of this.figure.bodies) {
+      for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
+    }
     box.expandByPoint(new THREE.Vector3(0, 0, 0));
     const size = box.getSize(new THREE.Vector3());
     const span = Math.max(4, Math.ceil(Math.max(size.x, size.y)) + 2);
 
+    // Ось идёт от края фигуры до края фигуры с небольшим выносом: стрелка стоит за
+    // телом, а не внутри него, и вместе с буквой попадает в кадр «вписать». Само правило
+    // живёт в `axes.ts` — числами, без сцены, и потому проверяется перебором фигур.
+    const frame: AxisFrame = {
+      min: [box.min.x, box.min.y, box.min.z],
+      max: [box.max.x, box.max.y, box.max.z],
+      centre: [this.sceneCentre.x, this.sceneCentre.y, this.sceneCentre.z],
+      radius: this.sceneRadius,
+      unit: this.unit,
+    };
+    const labelGap = this.unit * 0.1;
+    const axes: {
+      dir: THREE.Vector3;
+      color: number;
+      label: string;
+      tick: THREE.Vector3;
+      forward: number;
+      backward: number;
+    }[] = [
+      { dir: new THREE.Vector3(1, 0, 0), color: PALETTE.axisX, label: 'x', tick: new THREE.Vector3(0, 0, 1) },
+      { dir: new THREE.Vector3(0, 1, 0), color: PALETTE.axisY, label: 'y', tick: new THREE.Vector3(0, 0, 1) },
+      { dir: new THREE.Vector3(0, 0, 1), color: PALETTE.axisZ, label: 'z', tick: new THREE.Vector3(1, 0, 0) },
+    ].map((axis, index) => ({ ...axis, ...axisSpan(frame, index as 0 | 1 | 2) }));
+
     // При перетаскивании точки границы сцены дышат каждый кадр, а сетка со штрихами
     // и стрелками стоит дороже всего остального вместе взятого. Перестраиваем её,
-    // только когда клетка сменилась или масштаб уехал заметно.
-    if (this.gridSpan === span && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
+    // только когда клетка сменилась, масштаб уехал заметно или ось выросла на полделения.
+    const key = `${span}|${axes.map((axis) => `${axis.forward}:${axis.backward}`).join(',')}`;
+    if (this.gridSpan === span && this.axesKey === key && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
     this.gridSpan = span;
     this.gridUnit = this.unit;
+    this.axesKey = key;
 
     this.clear(this.gridGroup);
     this.clear(this.axesGroup);
@@ -638,26 +805,20 @@ export class Viewport {
     gridMaterial.opacity = 0.55;
     this.gridGroup.add(grid);
 
-    const axisLength = span + 1;
-    const axes: { dir: THREE.Vector3; color: number; label: string; tick: THREE.Vector3 }[] = [
-      { dir: new THREE.Vector3(1, 0, 0), color: PALETTE.axisX, label: 'x', tick: new THREE.Vector3(0, 0, 1) },
-      { dir: new THREE.Vector3(0, 1, 0), color: PALETTE.axisY, label: 'y', tick: new THREE.Vector3(0, 0, 1) },
-      { dir: new THREE.Vector3(0, 0, 1), color: PALETTE.axisZ, label: 'z', tick: new THREE.Vector3(1, 0, 0) },
-    ];
-
     for (const axis of axes) {
-      const end = axis.dir.clone().multiplyScalar(axisLength);
-      const start = axis.dir.clone().multiplyScalar(-axisLength * 0.22);
+      const end = axis.dir.clone().multiplyScalar(axis.forward);
+      const start = axis.dir.clone().multiplyScalar(-axis.backward);
       this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
       this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07));
-      const label = this.label(axis.label, end.clone().addScaledVector(axis.dir, this.unit * 0.1), 'axis');
+      const label = this.label(axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
       label.element.dataset.axisLabel = axis.label;
       this.axesGroup.add(label);
 
       // Единичные штрихи одной геометрией — чтобы масштаб был виден, но сцена осталась лёгкой.
       const ticks: number[] = [];
       const half = this.unit * 0.02;
-      for (let k = 1; k <= axisLength; k += 1) {
+      for (let k = -Math.floor(axis.backward); k <= Math.floor(axis.forward); k += 1) {
+        if (k === 0) continue;
         const at = axis.dir.clone().multiplyScalar(k);
         const from = at.clone().addScaledVector(axis.tick, -half);
         const to = at.clone().addScaledVector(axis.tick, half);
@@ -674,9 +835,23 @@ export class Viewport {
       'axis',
     );
     this.originLabel.element.dataset.axisLabel = 'O';
+    // Начало координат читают с задней парты вместе с вершинами, поэтому подпись у него
+    // такая же плотная, как у них, — а не блёклая буква оси.
+    this.originLabel.element.classList.add('scene-label--origin');
     this.axesGroup.add(this.originLabel);
     this.axesGroup.visible = this.flags.axes;
     this.gridGroup.visible = this.flags.grid;
+
+    // Сетка и оси — декорация: проведённый отрезок, легший на ось координат, обязан
+    // остаться видимым поверх неё. Поэтому они рисуются первыми и не пишут глубину.
+    for (const group of [this.gridGroup, this.axesGroup]) {
+      group.traverse((node) => {
+        node.renderOrder = -1;
+        const material = (node as Partial<THREE.Mesh>).material;
+        if (!material) return;
+        for (const single of Array.isArray(material) ? material : [material]) single.depthWrite = false;
+      });
+    }
   }
 
   private rebuildFigure(): void {
@@ -790,6 +965,9 @@ export class Viewport {
       this.edgesGroup.add(solid);
       this.edgesGroup.add(dashed);
       this.circleLines.push({ faceKey: faceKey(circle.faceIds), spans, solid, dashed });
+      for (const [from, to] of spans) {
+        this.pickGroup.add(this.circlePicker(new THREE.Vector3(...from), new THREE.Vector3(...to), circle.id));
+      }
     }
 
     const vertexRadius = Math.max(this.unit * 0.017, 0.02);
@@ -823,12 +1001,180 @@ export class Viewport {
     this.rebuildSegmentSelection();
     this.rebuildSegmentHover();
     this.rebuildFaceHover();
+    this.rebuildMeasure();
+  }
+
+  /**
+   * Where the number stands: at the middle of the line, at the centre of the face,
+   * lifted off the object away from the centre of the drawing by the same rule that
+   * keeps a vertex name off its vertex. It shares `labelsGroup` with those names, so
+   * the screen-space layout moves it out of their way and the camera never turns it
+   * over: a CSS2D label always faces the viewer.
+   */
+  private rebuildMeasure(): void {
+    const at = this.measureText === null ? null : this.measureAnchor();
+    if (!at || this.measureText === null) {
+      if (this.measureLabel) {
+        this.labelsGroup.remove(this.measureLabel);
+        this.measureLabel.element.remove();
+        this.measureLabel = null;
+        this.labelsDirty = true;
+      }
+      return;
+    }
+    if (!this.measureLabel) {
+      this.measureLabel = this.label(this.measureText, at, 'measure');
+      this.labelsGroup.add(this.measureLabel);
+    } else {
+      this.measureLabel.element.textContent = this.measureText;
+      this.measureLabel.position.copy(at);
+    }
+    this.labelsDirty = true;
+  }
+
+  private measureAnchor(): THREE.Vector3 | null {
+    const selection = this.selectedObject;
+    this.measureSpan = null;
+    if (!selection) return null;
+    if (selection.kind === 'face') {
+      const chosen = faceKey(selection.ids);
+      const face = this.figure.faces.find((candidate) => faceKey(candidate.ids) === chosen);
+      if (!face || face.corners.length < 3) return null;
+      const at = new THREE.Vector3();
+      for (const corner of face.corners) at.add(new THREE.Vector3(...corner));
+      at.multiplyScalar(1 / face.corners.length);
+      // The centre of a face lies on the face: the same step out of the figure that
+      // keeps a vertex name off its vertex lifts the area off the surface it measures.
+      const offset = at.clone().sub(this.sceneCentre);
+      if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1);
+      return at.addScaledVector(offset.normalize(), this.unit * 0.1);
+    }
+    const segmentId = selection.kind === 'segment'
+      ? selection.id
+      : selection.kind === 'edge'
+        ? `topology-${selection.key}`
+        : null;
+    if (!segmentId) return null;
+    const segment = this.figure.segments.find((candidate) => candidate.id === segmentId);
+    if (!segment) return null;
+    const from = new THREE.Vector3(...segment.a);
+    const to = new THREE.Vector3(...segment.b);
+    if (from.distanceToSquared(to) < 1e-12) return null;
+    // The anchor does not move the label off the line — the layout does. Across the line
+    // is measured on screen, the only place that knows where the line points at this camera.
+    this.measureSpan = [from, to];
+    return from.clone().add(to).multiplyScalar(0.5);
+  }
+
+  /**
+   * Where to move a length label: across the line, outwards from the drawing first.
+   *
+   * A step away from the centre of the figure taken in space does not help a line: the
+   * direction that leads outwards may be the one the camera looks along, and then the
+   * number keeps lying on the very line it measures. Where the line points on screen is
+   * known only at layout time, hence here.
+   */
+  private measureOffsets(host: DOMRect, element: HTMLElement): [number, number][] {
+    const span = this.measureSpan;
+    if (!span || host.width <= 0 || host.height <= 0) return [];
+    const toScreen = (point: THREE.Vector3): [number, number] => {
+      const ndc = point.clone().project(this.camera);
+      return [(ndc.x * 0.5 + 0.5) * host.width, (-ndc.y * 0.5 + 0.5) * host.height];
+    };
+    const [ax, ay] = toScreen(span[0]);
+    const [bx, by] = toScreen(span[1]);
+    const length = Math.hypot(bx - ax, by - ay);
+    // A line pointing at the viewer degenerates to a dot: it has no across.
+    if (length < 1) return [];
+    const nx = -(by - ay) / length;
+    const ny = (bx - ax) / length;
+    const outward = nx * ((ax + bx) / 2 - host.width / 2) + ny * ((ay + by) / 2 - host.height / 2) >= 0
+      ? 1
+      : -1;
+    // How far across is «clear of the line»: half the extent of the label itself along
+    // that direction, and a couple of pixels more. A short number beside a horizontal
+    // edge steps aside by its own height; a long one across a diagonal has to step by
+    // most of its width, or a corner of it would still lie on the line.
+    const box = element.getBoundingClientRect();
+    const gap = (box.width * Math.abs(nx) + box.height * Math.abs(ny)) / 2 + 5;
+    return [gap, gap + 14].flatMap((distance): [number, number][] => [
+      [nx * outward * distance, ny * outward * distance],
+      [-nx * outward * distance, -ny * outward * distance],
+    ]);
   }
 
   private rebuildSegmentSelection(): void {
     this.clear(this.segmentSelectionGroup);
-    if (!this.selectedSegmentId) return;
-    const segment = this.figure.segments.find((candidate) => candidate.id === this.selectedSegmentId);
+    for (const selection of [this.selectedObject, this.secondarySelectedObject]) {
+      if (selection) this.addObjectSelection(selection);
+    }
+  }
+
+  private addObjectSelection(selection: SceneObjectSelection): void {
+    if (selection.kind === 'point') {
+      const point = this.figure.points.find((candidate) => candidate.id === selection.id);
+      if (!point) return;
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(Math.max(this.unit * 0.045, 0.055), 20, 14),
+        new THREE.MeshBasicMaterial({ color: PALETTE.selection, wireframe: true, depthTest: false }),
+      );
+      halo.position.set(...point.xyz);
+      halo.renderOrder = 12;
+      this.segmentSelectionGroup.add(halo);
+      return;
+    }
+    if (selection.kind === 'face') {
+      const chosen = faceKey(selection.ids);
+      const face = this.figure.faces.find((candidate) => faceKey(candidate.ids) === chosen);
+      if (!face || face.corners.length < 3) return;
+      const corners = face.corners.map((corner) => new THREE.Vector3(...corner));
+      const fill = new THREE.Mesh(
+        fanGeometry(face.corners),
+        new THREE.MeshBasicMaterial({ color: PALETTE.selection, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthTest: false }),
+      );
+      fill.renderOrder = 11;
+      this.segmentSelectionGroup.add(fill, this.fatLine([...corners, corners[0]], PALETTE.selection, 5, false, true));
+      return;
+    }
+    if (selection.kind === 'circle') {
+      const circle = this.figure.circles.find((candidate) => candidate.id === selection.id);
+      if (!circle) return;
+      const spans = pathSpans(circlePath(circle.center, circle.normal, circle.radius));
+      const halo = this.fatSegments(
+        spans.map(([from, to]) => [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const),
+        PALETTE.selection,
+        circle.bold ? 8 : 6.5,
+        false,
+        true,
+      );
+      halo.material.opacity = 0.42;
+      halo.material.transparent = true;
+      this.segmentSelectionGroup.add(halo);
+      return;
+    }
+    if (selection.kind === 'body') {
+      const body = this.figure.bodies.find((candidate) => candidate.id === selection.id);
+      const mesh = body ? solidMesh(body.solid) : null;
+      if (!mesh) return;
+      mesh.material = new THREE.MeshBasicMaterial({
+        color: PALETTE.selection,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      });
+      mesh.renderOrder = 11;
+      this.segmentSelectionGroup.add(mesh);
+      return;
+    }
+
+    const segmentId = selection.kind === 'segment'
+      ? selection.id
+      : selection.kind === 'edge'
+        ? `topology-${selection.key}`
+        : null;
+    if (!segmentId) return;
+    const segment = this.figure.segments.find((candidate) => candidate.id === segmentId);
     if (!segment) return;
     const from = new THREE.Vector3(...segment.a);
     const to = new THREE.Vector3(...segment.b);
@@ -845,7 +1191,13 @@ export class Viewport {
    */
   private rebuildSegmentHover(): void {
     this.clear(this.segmentHoverGroup);
-    if (!this.hoveredSegmentId || this.hoveredSegmentId === this.selectedSegmentId) return;
+    const selectedSegments = [this.selectedObject, this.secondarySelectedObject].flatMap((selection) =>
+      selection?.kind === 'segment'
+        ? [selection.id]
+        : selection?.kind === 'edge'
+          ? [`topology-${selection.key}`]
+          : []);
+    if (!this.hoveredSegmentId || selectedSegments.includes(this.hoveredSegmentId)) return;
     const segment = this.figure.segments.find((candidate) => candidate.id === this.hoveredSegmentId);
     if (!segment) return;
     const from = new THREE.Vector3(...segment.a);
@@ -863,19 +1215,34 @@ export class Viewport {
    */
   private rebuildFaceHover(): void {
     this.clear(this.faceHoverGroup);
-    if (!this.hoveredFaceKey) return;
-    const face = this.figure.faces.find((candidate) => faceKey(candidate.ids) === this.hoveredFaceKey);
-    if (!face || face.corners.length < 3) return;
-    const mesh = new THREE.Mesh(
-      fanGeometry(face.corners),
-      new THREE.MeshBasicMaterial({
-        color: PALETTE.hover,
-        transparent: true,
-        opacity: 0.3,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
+    if (this.hoveredFaceKey) {
+      const face = this.figure.faces.find((candidate) => faceKey(candidate.ids) === this.hoveredFaceKey);
+      if (!face || face.corners.length < 3) return;
+      const mesh = new THREE.Mesh(
+        fanGeometry(face.corners),
+        new THREE.MeshBasicMaterial({
+          color: PALETTE.hover,
+          transparent: true,
+          opacity: 0.3,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      this.faceHoverGroup.add(mesh);
+      return;
+    }
+
+    if (!this.hoveredBodySurface) return;
+    const body = this.figure.bodies.find((candidate) => candidate.id === this.hoveredBodySurface?.id);
+    const mesh = body ? solidSurfaceMesh(body.solid, this.hoveredBodySurface.surface) : null;
+    if (!mesh) return;
+    mesh.material = new THREE.MeshBasicMaterial({
+      color: PALETTE.hover,
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
     this.faceHoverGroup.add(mesh);
   }
 
@@ -1001,11 +1368,26 @@ export class Viewport {
       const silhouette = solidSilhouette(own, eye);
       for (const [from, to] of silhouette.segments) visible.push([from, to]);
 
-      for (const circle of [...solidCircles(own), ...silhouette.circles]) {
+      const equator = sphereEquator(own, eye);
+      const circles = [
+        ...solidCircles(own).map((circle) => ({ circle, conceptualOutline: false })),
+        ...(equator ? [{ circle: equator, conceptualOutline: false }] : []),
+        ...silhouette.circles.map((circle) => ({
+          circle,
+          // A sphere deliberately shown inside a polyhedron is a mathematical object,
+          // not a hidden construction line. Its own outline stays readable through the
+          // container; another round solid may still cover it in the ordinary way.
+          conceptualOutline: own.kind === 'sphere',
+        })),
+      ];
+      for (const { circle, conceptualOutline } of circles) {
         const path = circlePath(circle.center, circle.normal, circle.radius);
         for (const [from, to] of pathSpans(path)) {
           const middle = arcMidpoint(circle.center, circle.radius, from, to);
-          const hidden = occludedBySolid(own, eye, middle) || occluded(scene, eye, middle);
+          const externallyHidden = conceptualOutline
+            ? others.some((solid) => occludedBySolid(solid, eye, middle))
+            : occluded(scene, eye, middle);
+          const hidden = hiddenOnOwnSurface(own, eye, middle) || externallyHidden;
           (hidden ? covered : visible).push([from, to]);
         }
       }
@@ -1090,9 +1472,19 @@ export class Viewport {
     }
 
     if (this.fold?.unfolding !== state.unfolding || this.fold?.surface !== state.surface) {
+      if (this.fold) this.clearFold(false);
+      if (!this.foldCamera) {
+        this.foldCamera = {
+          position: this.camera.position.clone(),
+          target: this.controls.target.clone(),
+          near: this.camera.near,
+          far: this.camera.far,
+        };
+      }
       this.buildFold(state);
     }
     this.updateFold(state.t);
+    if (state.t >= 1 - 1e-6 && !this.foldFitted) this.fitFoldView();
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
@@ -1101,16 +1493,23 @@ export class Viewport {
     for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
+    // A net is a planar layout, not the original spatial coordinate system. Leaving
+    // the 3D guides under it suggested coordinates the unfolded vertices do not have.
+    this.gridGroup.visible = false;
+    this.axesGroup.visible = false;
     this.pickGroup.visible = false;
   }
 
-  private clearFold(): void {
+  private clearFold(restoreView = true): void {
     this.clear(this.foldGroup);
     for (const label of this.foldLabels) this.foldGroup.remove(label);
     this.foldLabels = [];
     this.fold = null;
     this.foldGroup.visible = false;
+    this.foldFitted = false;
 
+    this.gridGroup.visible = this.flags.grid;
+    this.axesGroup.visible = this.flags.axes;
     this.facesGroup.visible = this.flags.faces;
     this.bodiesGroup.visible = true;
     this.labelsGroup.visible = this.flags.labels;
@@ -1118,11 +1517,21 @@ export class Viewport {
       group.visible = true;
     }
     this.pickGroup.visible = true;
+
+    if (restoreView && this.foldCamera) {
+      this.camera.position.copy(this.foldCamera.position);
+      this.controls.target.copy(this.foldCamera.target);
+      this.camera.near = this.foldCamera.near;
+      this.camera.far = this.foldCamera.far;
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+      this.labelsDirty = true;
+      this.foldCamera = null;
+    }
   }
 
   /** Геометрия под складывание: буферы выделяются один раз на фигуру. */
   private buildFold(state: FoldState): void {
-    this.clearFold();
     const { unfolding, surface } = state;
 
     // Грани веером: у каждой n вершин дают n − 2 треугольника, и все они лежат подряд,
@@ -1212,8 +1621,6 @@ export class Viewport {
       this.foldLabels.push(label);
     }
 
-    // Камеру складывание не трогает: кадр остаётся таким, каким его выставили. Развёртка
-    // ложится на место фигуры и потому из кадра не уезжает — за этим следит `unfold.ts`.
     this.fold = {
       unfolding,
       surface,
@@ -1232,10 +1639,39 @@ export class Viewport {
     this.foldGroup.visible = true;
   }
 
+  /** Frame the complete planar net while preserving the teacher's viewing direction. */
+  private fitFoldView(): void {
+    const fold = this.fold;
+    if (!fold || fold.positions.length === 0) return;
+    const box = new THREE.Box3();
+    for (let index = 0; index < fold.positions.length; index += 3) {
+      box.expandByPoint(new THREE.Vector3(
+        fold.positions[index],
+        fold.positions[index + 1],
+        fold.positions[index + 2],
+      ));
+    }
+    if (box.isEmpty()) return;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const direction = this.camera.position.clone().sub(this.controls.target);
+    if (direction.lengthSq() < 1e-12) direction.set(0.95, -1.35, 0.85);
+    direction.normalize();
+    const radius = Math.max(sphere.radius, 1);
+    this.camera.near = Math.max(0.02, radius / 200);
+    this.camera.far = radius * 60;
+    this.camera.updateProjectionMatrix();
+    this.controls.target.copy(sphere.center);
+    this.camera.position.copy(sphere.center).addScaledVector(direction, this.fitDistance(radius));
+    this.controls.update();
+    this.foldFitted = true;
+    this.labelsDirty = true;
+  }
+
   /** Пересчёт координат под новую степень раскрытия — без единого выделения памяти. */
   private updateFold(t: number): void {
     const fold = this.fold;
     if (!fold) return;
+    if (t < 1 - 1e-6) this.foldFitted = false;
     const placements = foldTransforms(fold.unfolding, t);
 
     for (const span of fold.spans) {
@@ -1316,6 +1752,22 @@ export class Viewport {
 
   // ──────────────────────────────── подсказки ────────────────────────────────
 
+  /**
+   * У этой точки уже стоит такая подпись.
+   *
+   * Подсказка шага называет вершину, которая на чертеже подписана с самого начала:
+   * второй буквы на том же месте быть не должно — читается как две разные точки.
+   * Своя подпись подсказки остаётся у всего, чего на чертеже ещё нет: у середины
+   * отрезка без имени, у центра сечения, у результата построения.
+   */
+  private alreadyNamed(text: string, at: THREE.Vector3): boolean {
+    if (!this.flags.labels) return false;
+    const near = Math.max(this.unit * 0.02, 0.02) ** 2;
+    return this.figure.points.some(
+      (point) => point.name === text && at.distanceToSquared(new THREE.Vector3(...point.xyz)) <= near,
+    );
+  }
+
   private addCue(cue: Cue): void {
     const color = PALETTE.cue[cue.color];
     switch (cue.kind) {
@@ -1345,7 +1797,9 @@ export class Viewport {
         mesh.position.copy(at);
         mesh.renderOrder = 11;
         this.cuesGroup.add(mesh);
-        if (cue.label) this.cuesGroup.add(this.label(cue.label, at, 'cue', cue.color));
+        if (cue.label && !this.alreadyNamed(cue.label, at)) {
+          this.cuesGroup.add(this.label(cue.label, at, 'cue', cue.color));
+        }
         break;
       }
       case 'circle': {
@@ -1645,9 +2099,9 @@ export class Viewport {
   }
 
   /**
-   * Разводит подписи уже в экранных координатах. Вершины важнее вспомогательных
-   * точек, а оси уступают им обеим. Если длинная строка координат не помещается,
-   * скрывается только она — математическое имя точки остаётся на чертеже.
+   * Places labels in screen coordinates. Vertices outrank auxiliary points, solution
+   * cues move around both, and axes yield to all mathematical labels. If a long
+   * coordinate row does not fit, only that row is removed; the point name remains.
    */
   private layoutLabels(): void {
     if (!this.labelsDirty || !this.flags.labels) return;
@@ -1661,11 +2115,13 @@ export class Viewport {
       .filter((entry): entry is { point: RenderPoint; label: CSS2DObject } => entry.label !== undefined)
       .sort((a, b) => Number(a.point.role !== 'vertex') - Number(b.point.role !== 'vertex'));
 
+    // Просвет между подписями: вплотную поставленные буквы с задней парты сливаются
+    // в одно слово, поэтому «не пересекаются» здесь означает «не ближе шести пикселей».
     const overlaps = (box: DOMRect): boolean => occupied.some((other) => (
-      box.left < other.right + 3
-      && box.right + 3 > other.left
-      && box.top < other.bottom + 3
-      && box.bottom + 3 > other.top
+      box.left < other.right + 6
+      && box.right + 6 > other.left
+      && box.top < other.bottom + 6
+      && box.bottom + 6 > other.top
     ));
     const inside = (box: DOMRect): boolean => (
       box.left >= host.left + 4
@@ -1693,6 +2149,17 @@ export class Viewport {
       }
       return null;
     };
+    const clampedOffset = (element: HTMLElement): [number, number] => {
+      element.style.translate = '';
+      const box = element.getBoundingClientRect();
+      const left = host.left + 4;
+      const right = host.right - 4;
+      const top = host.top + 4;
+      const bottom = host.bottom - 4;
+      const x = box.left < left ? left - box.left : box.right > right ? right - box.right : 0;
+      const y = box.top < top ? top - box.top : box.bottom > bottom ? bottom - box.bottom : 0;
+      return [x, y];
+    };
 
     for (const { label } of pointEntries) {
       const element = label.element;
@@ -1713,14 +2180,60 @@ export class Viewport {
       occupied.push(placed);
     }
 
+    // A label anchored to mathematical content: it keeps its own anchor but tries the
+    // same surrounding positions as point labels, and a dense drawing never silently
+    // erases it. Clamping into the canvas is the deterministic last resort — a plane
+    // corner may be outside the camera even though the labelled plane crosses the
+    // visible drawing.
+    const placeAnchored = (element: HTMLElement, preferred: readonly [number, number][] = []): void => {
+      element.style.visibility = '';
+      element.style.translate = '';
+      const nearby = candidates(element);
+      const clamped = clampedOffset(element);
+      const placed = tryPlace(element, [
+        ...preferred,
+        ...nearby,
+        clamped,
+        [clamped[0] - 18, clamped[1]],
+        [clamped[0] + 18, clamped[1]],
+        [clamped[0], clamped[1] - 18],
+        [clamped[0], clamped[1] + 18],
+      ]);
+      if (placed) {
+        occupied.push(placed);
+        return;
+      }
+      element.style.translate = `${clamped[0]}px ${clamped[1]}px`;
+      occupied.push(element.getBoundingClientRect());
+    };
+
+    // The size of the selected object goes before the solution cues: it is written
+    // because the teacher has just pointed at that very line, and a cue of a step
+    // running beside it must give way rather than sit on the number.
+    if (this.measureLabel) placeAnchored(this.measureLabel.element, this.measureOffsets(host, this.measureLabel.element));
+
+    // Labels such as d, phi, or ABC carry the explanation of the active solution step.
+    for (const element of this.labelRenderer.domElement.querySelectorAll<HTMLElement>('.scene-label--cue')) {
+      placeAnchored(element);
+    }
+
+    // Ось, смотрящая в зрителя, вырождается в точку: её буква оказалась бы посреди
+    // фигуры и читалась бы как подпись к тому, что под ней. В таком виде её не ставят.
+    const gaze = this.camera.getWorldDirection(new THREE.Vector3());
+    const headOn = new Set(
+      (['x', 'y', 'z'] as const).filter((_, index) => Math.abs(gaze.getComponent(index)) > 0.97),
+    );
+
     for (const element of this.labelRenderer.domElement.querySelectorAll<HTMLElement>('.scene-label--axis')) {
       element.style.translate = '';
-      if (element.dataset.suppressed === 'true') {
+      if (element.dataset.suppressed === 'true' || headOn.has(element.dataset.axisLabel as 'x' | 'y' | 'z')) {
         element.style.visibility = 'hidden';
         continue;
       }
       element.style.visibility = '';
-      const placed = tryPlace(element, [[0, 0], ...candidates(element)]);
+      // Буква оси разводится теми же смещениями, что и подпись точки: на конце оси
+      // может стоять вершина или центр основания, и садиться прямо на них нельзя.
+      const placed = tryPlace(element, candidates(element));
       if (placed) occupied.push(placed);
       else element.style.visibility = 'hidden';
     }
@@ -1751,7 +2264,27 @@ export class Viewport {
     if (direction.lengthSq() > 1e-12) {
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
     }
-    mesh.userData = { kind: 'segment', ids: [segment.aId, segment.bId], segmentId: segment.id };
+    mesh.userData = {
+      kind: 'segment',
+      ids: [segment.aId, segment.bId],
+      segmentId: segment.id,
+      segmentKind: segment.kind,
+    };
+    return mesh;
+  }
+
+  private circlePicker(from: THREE.Vector3, to: THREE.Vector3, id: string): THREE.Mesh {
+    const direction = to.clone().sub(from);
+    const length = Math.max(direction.length(), 1e-4);
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(this.unit * 0.035, 0.035), Math.max(this.unit * 0.035, 0.035), length, 8, 1, true),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    mesh.position.copy(from).addScaledVector(direction, 0.5);
+    if (direction.lengthSq() > 1e-12) {
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+    }
+    mesh.userData = { kind: 'circle', id };
     return mesh;
   }
 
@@ -1759,15 +2292,84 @@ export class Viewport {
 
   private handlePointerDown = (event: PointerEvent): void => {
     this.notePointerKind(event);
+    this.cancelLongPress();
+    // Прошлое подавление относилось к прошлому нажатию: новое начинает счёт заново.
+    this.suppressNextContextMenu = false;
+    // A secondary click belongs to the context menu and must never also become a tap.
+    if (event.button !== 0) {
+      this.pointerDown = null;
+      if (event.button === 2) {
+        this.secondaryPointer = { x: event.clientX, y: event.clientY, moved: false };
+      }
+      return;
+    }
     // Прошлый отказ объяснён и больше не актуален: следующее нажатие начинает всё заново.
     this.setDragStatus(null);
     // Перетаскивание перехватывает нажатие раньше орбиты, но только на самой точке:
     // с любого другого места сцена по-прежнему вращается.
     if (this.dragEnabled && event.button === 0 && this.startDrag(event)) return;
     this.pointerDown = beginGesture(event, null);
+    this.armLongPress(event);
   };
 
+  /**
+   * Долгое нажатие пальцем — правая кнопка интерактивной доски.
+   *
+   * Мышь сюда не попадает: правый щелчок у неё уже есть, и задержанная левая кнопка не
+   * должна вдруг начать означать меню. Жест не заводится и там, где нажатие уже забрал
+   * перенос точки: до этой строки он не доходит.
+   */
+  private armLongPress(event: PointerEvent): void {
+    if (event.pointerType === 'mouse') return;
+    // Второй палец на стекле — это уже щипок: меню не вырастает ни из него, ни из
+    // первого пальца, который его дождался.
+    if (!event.isPrimary) return;
+    const { clientX, clientY, pointerType } = event;
+    this.longPress = {
+      timer: window.setTimeout(
+        () => this.openLongPressMenu(clientX, clientY, pointerType),
+        LONG_PRESS_MS,
+      ),
+      pointerId: event.pointerId,
+      x: clientX,
+      y: clientY,
+      // Порог тот же, за которым нажатие превращается в поворот сцены: одно число на
+      // оба исхода, иначе между ними остался бы промежуток без всякого смысла.
+      slop: gestureSlop(pointerType, 'drag'),
+    };
+  }
+
+  private cancelLongPress(): void {
+    if (!this.longPress) return;
+    clearTimeout(this.longPress.timer);
+    this.longPress = null;
+  }
+
+  private openLongPressMenu(clientX: number, clientY: number, pointerType: string): void {
+    this.longPress = null;
+    // То же касание не должно стать ещё и тапом: на нажатие уже ответили меню. У правой
+    // кнопки это решает `secondaryPointer`, у пальца — снятый жест щелчка.
+    this.pointerDown = null;
+    // На своё долгое нажатие браузер отвечает ещё и событием `contextmenu`. Меню на одно
+    // нажатие — одно, поэтому следующее такое событие пропускается.
+    this.suppressNextContextMenu = true;
+    const target = this.menuTargetAt({ clientX, clientY, pointerType });
+    this.callbacks.onContextObject(target.selection, target.hit, clientX, clientY);
+  }
+
   private handlePointerUp = (event: PointerEvent): void => {
+    this.cancelLongPress();
+    if (event.button === 2) {
+      const moved = Boolean(this.secondaryPointer?.moved);
+      this.suppressNextContextMenu = moved;
+      this.secondaryPointer = null;
+      const pending = this.pendingContextMenu;
+      this.pendingContextMenu = null;
+      if (!moved && pending) {
+        this.callbacks.onContextObject(pending.selection, pending.hit, pending.clientX, pending.clientY);
+      }
+      return;
+    }
     if (this.drag) {
       this.endDrag();
       return;
@@ -1778,16 +2380,89 @@ export class Viewport {
     if (!start || !isTap(start, event)) return;
 
     const hit = this.pick(event, this.pickOrder);
-    if (!hit) return;
-    // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
-    if (hit.kind === 'point') this.focusPoint(hit.id);
-    if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id);
-    else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id, { at: hit.at });
-    else if (hit.kind === 'segment') {
-      this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at);
+    if (!hit) {
+      // A tool does not catch everything: in «Перенести точку» a click is resolved over
+      // points alone. A place counts as empty only when nothing at all is under it —
+      // otherwise a poke at a face mid-move would read as a miss and drop the selection.
+      if (!this.pick(event, ANY_PICK)) this.callbacks.onPickNothing();
+      return;
     }
-    else this.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at });
+    // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
+    const additive = event.ctrlKey || event.metaKey;
+    if (hit.kind === 'point') this.focusPoint(hit.id);
+    if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id, additive);
+    else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id, { at: hit.at }, additive);
+    else if (hit.kind === 'circle') this.callbacks.onPickCircle(hit.id, additive);
+    else if (hit.kind === 'segment') {
+      this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at, additive);
+    }
+    else this.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at }, additive);
   };
+
+  private handleContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (this.suppressNextContextMenu) {
+      this.suppressNextContextMenu = false;
+      return;
+    }
+    const target = this.menuTargetAt({
+      clientX: event.clientX,
+      clientY: event.clientY,
+      pointerType: 'mouse',
+    });
+    if (this.secondaryPointer) {
+      this.pendingContextMenu = {
+        selection: target.selection,
+        hit: target.hit,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
+      return;
+    }
+    this.callbacks.onContextObject(target.selection, target.hit, event.clientX, event.clientY);
+  };
+
+  /**
+   * Что за объект под этой точкой экрана и где именно на нём — одним разбором.
+   *
+   * Правый щелчок, долгое нажатие пальцем и клавиша Menu открывают одно и то же меню,
+   * поэтому и попадание им считает одна функция: разойтись они не могут. Радиус выбора
+   * берётся по виду указателя — палец целится грубее мыши.
+   */
+  private menuTargetAt(
+    sample: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+  ): { selection: SceneObjectSelection | null; hit: ScenePickHit | null } {
+    const hit = this.pick(sample, ANY_PICK);
+    const selection: SceneObjectSelection | null = !hit
+      ? null
+      : hit.kind === 'point'
+        ? { kind: 'point', id: hit.id }
+        : hit.kind === 'segment'
+          ? hit.segmentKind === 'edge'
+            ? {
+                kind: 'edge',
+                key: hit.segmentId.replace(/^topology-/, ''),
+                pointIds: hit.pointIds as [string, string],
+              }
+            : { kind: 'segment', id: hit.segmentId, pointIds: hit.pointIds as [string, string] }
+          : hit.kind === 'circle'
+            ? { kind: 'circle', id: hit.id }
+            : hit.kind === 'body'
+              ? { kind: 'body', id: hit.id }
+              : { kind: 'face', ids: hit.pointIds };
+    // Место щелчка отдаётся ровно там, где по нему можно построить точку: у грани, у
+    // поверхности круглого тела и вдоль линии. Точка и окружность — сами себе место.
+    const place: ScenePickHit | null = !hit
+      ? null
+      : hit.kind === 'face'
+        ? { kind: 'face', ids: hit.pointIds, corners: hit.corners, at: hit.at }
+        : hit.kind === 'body'
+          ? { kind: 'body', id: hit.id, at: hit.at }
+          : hit.kind === 'segment'
+            ? { kind: 'line', pointIds: hit.pointIds as [string, string], at: hit.at }
+            : null;
+    return { selection, hit: place };
+  }
 
   /** Ореол «за это можно взяться» рисуется под тот указатель, которым сейчас работают. */
   private notePointerKind(event: PointerEvent): void {
@@ -1799,12 +2474,30 @@ export class Viewport {
 
   private handlePointerMove = (event: PointerEvent): void => {
     this.notePointerKind(event);
+    // Палец сошёл с места — это уже поворот сцены, и меню из него не вырастет.
+    if (this.longPress && this.longPress.pointerId === event.pointerId) {
+      const drift = Math.hypot(event.clientX - this.longPress.x, event.clientY - this.longPress.y);
+      if (drift > this.longPress.slop) this.cancelLongPress();
+    }
+    if (this.secondaryPointer && (event.buttons & 2) !== 0) {
+      const distance = Math.hypot(
+        event.clientX - this.secondaryPointer.x,
+        event.clientY - this.secondaryPointer.y,
+      );
+      if (distance > 5) {
+        this.secondaryPointer.moved = true;
+        this.suppressNextContextMenu = true;
+      }
+    }
     if (this.drag) {
       this.moveDrag(event);
       return;
     }
     if (this.pointerDown) return;
     const hit = this.pick(event, this.pickOrder);
+    const bodyPreview = hit?.kind === 'body'
+      ? this.callbacks.previewBody(hit.id, { at: hit.at })
+      : null;
     const id = hit && hit.kind === 'point' ? hit.id : null;
     const grabbable = id !== null && this.dragEnabled && this.draggable.has(id);
     this.renderer.domElement.style.cursor = grabbable ? 'grab' : hit ? 'pointer' : 'default';
@@ -1813,15 +2506,21 @@ export class Viewport {
     // подсветка отрезка и грани гасится, если куратор навёлся на что-то другое.
     this.focusSegment(hit?.kind === 'segment' ? hit.segmentId : null);
     this.focusFace(hit?.kind === 'face' ? faceKey(hit.pointIds) : null);
-    this.updatePreview(hit);
+    this.focusBodySurface(hit?.kind === 'body' && bodyPreview
+      ? { id: hit.id, surface: bodyPreview.surface }
+      : null);
+    this.updatePreview(hit, bodyPreview);
   };
 
   /**
    * Призрак того, что появится по щелчку: точка на своём месте — уже с учётом привязки —
    * и, если отрезок начат, пунктир до неё. Место считает та же функция, что и щелчок.
    */
-  private updatePreview(hit: ReturnType<Viewport['pick']>): void {
-    if (!this.previewEnabled) return;
+  private updatePreview(hit: ReturnType<Viewport['pick']>, bodyPreview: BodyPreview | null): void {
+    if (!this.previewEnabled) {
+      this.showPreview(null);
+      return;
+    }
     let preview: FacePreview | null = null;
     if (hit?.kind === 'face') {
       preview = this.callbacks.previewFace(hit.pointIds, { corners: hit.corners, at: hit.at });
@@ -1831,6 +2530,8 @@ export class Viewport {
       const position = this.positionOf(hit.id);
       const point = this.figure.points.find((p) => p.id === hit.id);
       if (position && point) preview = { at: [position.x, position.y, position.z], label: point.name };
+    } else if (hit?.kind === 'body') {
+      preview = bodyPreview;
     }
     this.showPreview(preview);
   }
@@ -1893,25 +2594,119 @@ export class Viewport {
     this.rebuildFaceHover();
   }
 
+  private focusBodySurface(next: { id: string; surface: BodySurface } | null): void {
+    const currentKey = this.hoveredBodySurface
+      ? `${this.hoveredBodySurface.id}:${this.hoveredBodySurface.surface}`
+      : '';
+    const nextKey = next ? `${next.id}:${next.surface}` : '';
+    if (currentKey === nextKey) return;
+    this.hoveredBodySurface = next;
+    if (nextKey) this.renderer.domElement.dataset.hoveredBodySurface = nextKey;
+    else delete this.renderer.domElement.dataset.hoveredBodySurface;
+    this.rebuildFaceHover();
+  }
+
   private handlePointerLeave = (event: PointerEvent): void => {
     if (this.drag) return;
     this.showPreview(null);
     this.focusSegment(null);
     this.focusFace(null);
+    this.focusBodySurface(null);
     // Палец «уходит» с экрана сразу после касания, а прочитать координаты нужно уже
     // после того, как точку отпустили. Поэтому гасим показ координат только для мыши.
     if (event.pointerType === 'mouse') this.focusPoint(null);
   };
 
   private handlePointerCancel = (): void => {
+    this.cancelLongPress();
+    this.secondaryPointer = null;
+    this.suppressNextContextMenu = false;
+    this.pendingContextMenu = null;
     this.cancelDrag();
   };
 
-  /** Escape отменяет начатый перенос — путь у доски дублируется кнопкой «Отменить». */
+  /**
+   * Клавиши, принадлежащие самому чертежу.
+   *
+   * Escape отменяет начатый перенос — путь у доски дублируется кнопкой «Отменить».
+   * Клавиша Menu и Shift+F10 открывают меню выделенного объекта: то же меню, что у
+   * правого щелчка и у долгого нажатия, — иначе без мыши к нему хода нет вовсе.
+   */
   private handleKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || !this.drag) return;
-    this.cancelDrag();
+    if (event.key === 'Escape') {
+      if (this.drag) this.cancelDrag();
+      return;
+    }
+    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+    // Набор координаты клавиши забирает себе: меню объекта не перебивает ввод.
+    if (typingInto(event.target)) return;
+    event.preventDefault();
+    this.openMenuForSelection();
   };
+
+  /**
+   * Меню выделенного объекта, открытое с клавиатуры.
+   *
+   * Место — у самого объекта: меню в углу холста не сказало бы, о чём оно. Экранная
+   * точка считается той же проекцией, по которой раскладываются подписи вершин. Если
+   * ничего не выделено, меню говорит о самом чертеже и встаёт посередине холста; там же
+   * оно встаёт, когда выделенное ушло за кадр. Точки нажатия у клавиатуры нет, поэтому
+   * пунктов «здесь» в таком меню нет тоже — ровно как в инспекторе.
+   */
+  private openMenuForSelection(): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const centre = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const anchor = this.selectedObject ? this.anchorOf(this.selectedObject) : null;
+    if (!anchor) {
+      this.callbacks.onContextObject(null, null, centre.x, centre.y);
+      return;
+    }
+    const at = this.toScreen(anchor);
+    // Небольшой отступ от объекта: угол меню, поставленный ровно на него, накрыл бы
+    // его подсветку — а именно она и говорит, о чём меню.
+    this.callbacks.onContextObject(
+      this.selectedObject,
+      null,
+      at ? at.x + KEYBOARD_MENU_OFFSET : centre.x,
+      at ? at.y + KEYBOARD_MENU_OFFSET : centre.y,
+    );
+  }
+
+  /** Точка чертежа, о которой объект: по ней меню находит своё место на экране. */
+  private anchorOf(selection: SceneObjectSelection): THREE.Vector3 | null {
+    switch (selection.kind) {
+      case 'point': {
+        const point = this.figure.points.find((candidate) => candidate.id === selection.id);
+        return point ? new THREE.Vector3(...point.xyz) : null;
+      }
+      case 'segment':
+      case 'edge': {
+        const id = selection.kind === 'edge' ? `topology-${selection.key}` : selection.id;
+        const segment = this.figure.segments.find((candidate) => candidate.id === id);
+        if (!segment) return null;
+        return new THREE.Vector3(...segment.a).add(new THREE.Vector3(...segment.b)).multiplyScalar(0.5);
+      }
+      case 'face': {
+        const chosen = faceKey(selection.ids);
+        const face = this.figure.faces.find((candidate) => faceKey(candidate.ids) === chosen);
+        if (!face || face.corners.length === 0) return null;
+        const centre = new THREE.Vector3();
+        for (const corner of face.corners) centre.add(new THREE.Vector3(...corner));
+        return centre.multiplyScalar(1 / face.corners.length);
+      }
+      case 'circle': {
+        const circle = this.figure.circles.find((candidate) => candidate.id === selection.id);
+        return circle ? new THREE.Vector3(...circle.center) : null;
+      }
+      case 'body': {
+        const body = this.figure.bodies.find((candidate) => candidate.id === selection.id);
+        if (!body) return null;
+        const box = new THREE.Box3();
+        for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
+        return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+      }
+    }
+  }
 
   // ────────────────────────────── перетаскивание ──────────────────────────────
 
@@ -1940,6 +2735,7 @@ export class Viewport {
     }
 
     const rect = this.renderer.domElement.getBoundingClientRect();
+    this.callbacks.onDragActive(true);
     this.drag = {
       gesture: beginGesture(event, null),
       id: hit.id,
@@ -2056,6 +2852,7 @@ export class Viewport {
 
   private releaseDrag(drag: DragSession): void {
     this.drag = null;
+    this.callbacks.onDragActive(false);
     this.setDragStatus(null);
     this.controls.enabled = true;
     this.renderer.domElement.style.cursor = 'default';
@@ -2122,7 +2919,7 @@ export class Viewport {
   }
 
   /** Наводим луч по положению указателя. */
-  private aim(event: PointerEvent): void {
+  private aim(event: Pick<PointerEvent, 'clientX' | 'clientY'>): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -2132,11 +2929,12 @@ export class Viewport {
   }
 
   private pick(
-    event: PointerEvent,
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
     kinds: readonly PickKind[],
   ):
     | { kind: 'point'; id: string }
-    | { kind: 'segment'; pointIds: string[]; segmentId: string; at: [number, number, number] }
+    | { kind: 'segment'; pointIds: string[]; segmentId: string; segmentKind: RenderSegment['kind']; at: [number, number, number] }
+    | { kind: 'circle'; id: string }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | { kind: 'body'; id: string; at: [number, number, number] }
     | null {
@@ -2176,11 +2974,13 @@ export class Viewport {
       if (kind === 'body') {
         return { kind: 'body', id: hit.object.userData.id as string, at: [hit.point.x, hit.point.y, hit.point.z] };
       }
+      if (kind === 'circle') return { kind: 'circle', id: hit.object.userData.id as string };
       if (kind === 'segment') {
         return {
           kind: 'segment',
           pointIds: hit.object.userData.ids as string[],
           segmentId: hit.object.userData.segmentId as string,
+          segmentKind: hit.object.userData.segmentKind as RenderSegment['kind'],
           at: [hit.point.x, hit.point.y, hit.point.z],
         };
       }
@@ -2214,7 +3014,10 @@ export class Viewport {
    * и точкой, точка закрыта телом и уступает открытым. Полностью её при этом не убираем —
    * иначе в каркасном виде и на просвет вершину было бы не взять вовсе.
    */
-  private pickPointOnScreen(event: PointerEvent, hits: readonly THREE.Intersection[]): string | null {
+  private pickPointOnScreen(
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+    hits: readonly THREE.Intersection[],
+  ): string | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const at: [number, number] = [event.clientX - rect.left, event.clientY - rect.top];
     const nearestFace = hits.find((hit) => hit.object.userData.kind === 'face')?.distance ?? Infinity;
@@ -2222,20 +3025,41 @@ export class Viewport {
     const candidates: ScreenCandidate[] = [];
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
-      const distance = this.camera.position.distanceTo(position);
-      const projected = position.clone().project(this.camera);
+      const screen = this.toScreen(position);
       // За спиной камеры и вне кадра точек не выбираем: там нет и зоны попадания.
-      if (projected.z > 1 || Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2) continue;
+      if (!screen) continue;
+      const x = screen.x - rect.left;
+      const y = screen.y - rect.top;
+      if (Math.abs(x - rect.width / 2) > rect.width * 0.6) continue;
+      if (Math.abs(y - rect.height / 2) > rect.height * 0.6) continue;
+      const distance = this.camera.position.distanceTo(position);
       candidates.push({
         id: point.id,
-        x: ((projected.x + 1) / 2) * rect.width,
-        y: ((1 - projected.y) / 2) * rect.height,
+        x,
+        y,
         depth: distance,
         occluded: this.flags.faces && distance > nearestFace + Math.max(this.unit * 0.02, 0.02),
       });
     }
 
     return choosePoint(candidates, at, pickRadiusPx(event.pointerType));
+  }
+
+  /**
+   * Куда точка чертежа попадает на экране, в координатах окна.
+   *
+   * Один перевод на всех: по нему выбирается вершина под пальцем и по нему же меню,
+   * открытое с клавиатуры, находит выделенный объект. Позади камеры экранного места
+   * нет — там `null`, а не бессмысленная точка на противоположной стороне кадра.
+   */
+  private toScreen(position: THREE.Vector3): { x: number; y: number } | null {
+    const projected = position.clone().project(this.camera);
+    if (projected.z > 1) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + ((projected.x + 1) / 2) * rect.width,
+      y: rect.top + ((1 - projected.y) / 2) * rect.height,
+    };
   }
 
   // ─────────────────────────────── служебное ───────────────────────────────
@@ -2345,9 +3169,11 @@ function solidMesh(solid: RenderSolid): THREE.Mesh | null {
   const height = direction.length();
   if (height < 1e-9 || solid.radius <= 0) return null;
 
+  // Основания входят в тело, а не только его бок: без них цилиндр при взгляде вдоль оси
+  // выглядел кольцом с дырой посередине, сквозь которую видно фон.
   const geometry = solid.kind === 'cylinder'
-    ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, true)
-    : new THREE.ConeGeometry(solid.radius, height, 64, 1, true);
+    ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, false)
+    : new THREE.ConeGeometry(solid.radius, height, 64, 1, false);
   const mesh = new THREE.Mesh(geometry, material);
   // Оба тела three.js строит вдоль оси Y от середины: поворачиваем ось на место
   // и ставим середину между концами.
@@ -2374,6 +3200,35 @@ function solidPickerMesh(solid: RenderSolid): THREE.Mesh | null {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
   mesh.position.set(...axis.from).addScaledVector(direction, height / 2);
+  return mesh;
+}
+
+/** Visual hover for the exact analytic surface that would receive the next point. */
+function solidSurfaceMesh(solid: RenderSolid, surface: BodySurface): THREE.Mesh | null {
+  if (solid.kind === 'sphere') return surface === 'sphere' ? solidMesh(solid) : null;
+  if (surface === 'sphere' || (solid.kind === 'cone' && surface === 'top')) return null;
+
+  const axis = solidAxis(solid) as { from: Vec; to: Vec };
+  const from = new THREE.Vector3(...axis.from);
+  const direction = new THREE.Vector3(...axis.to).sub(from);
+  const height = direction.length();
+  if (height < 1e-9 || solid.radius <= 0) return null;
+  const material = new THREE.MeshBasicMaterial({ visible: false });
+
+  if (surface === 'side') {
+    const geometry = solid.kind === 'cylinder'
+      ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, true)
+      : new THREE.ConeGeometry(solid.radius, height, 64, 1, true);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+    mesh.position.copy(from).addScaledVector(direction, 0.5);
+    return mesh;
+  }
+
+  const normal = direction.clone().normalize().multiplyScalar(surface === 'base' ? -1 : 1);
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(solid.radius, 64), material);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+  mesh.position.copy(surface === 'base' ? from : new THREE.Vector3(...axis.to));
   return mesh;
 }
 

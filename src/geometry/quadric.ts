@@ -223,6 +223,67 @@ export function occludedBySolid(solid: Solid, eye: Eye, at: Vec): boolean {
   return span[0] <= Math.min(span[1], -1e-7) + EPS;
 }
 
+/**
+ * Точка **собственной** поверхности тела: видна она или закрыта этим же телом.
+ *
+ * Для шара общая проверка заслонения здесь вырождена: луч из глаза касается сферы ровно
+ * в этой точке, и с какой стороны он прошёл, решает округление. При взгляде вдоль оси
+ * экватора касательным становится сразу весь экватор — и он целиком объявлялся закрытым,
+ * так что пунктир ложился поверх сплошного очерка, а сплошного не оставалось вовсе.
+ *
+ * Знак нормали отвечает на тот же вопрос точно: точка передней полусферы видна, задней —
+ * закрыта, а там, где нормаль перпендикулярна взгляду, точка принадлежит силуэту и
+ * считается видимой. Последнее не уступка допуску, а суть дела: силуэт — это очерк тела,
+ * и рисуют его сплошной линией.
+ *
+ * У цилиндра и конуса своя поверхность так не вырождается — окружность основания лежит в
+ * плоскости, а не на кривизне, — и для них остаётся общая проверка.
+ */
+export function hiddenOnOwnSurface(solid: Solid, eye: Eye, at: Vec): boolean {
+  const toEye = eye.kind === 'point' ? sub(eye.at, at) : scale(unit(eye.direction) ?? [0, 0, 0], -1);
+  const distance = length(toEye);
+  if (distance < EPS) return false;
+  const faces = ownSurfaceNormals(solid, at);
+  if (faces.length === 0) return occludedBySolid(solid, eye, at);
+  // Точка выпуклого тела видна, если к глазу повёрнута хоть одна поверхность, которой она
+  // принадлежит. У точки окружности основания их две — само основание и бок, — и на ребре
+  // между ними обычная проверка заслонения вырождается ровно так же, как на сфере.
+  return !faces.some((normal) => {
+    const outward = length(normal);
+    return outward > EPS && dot(normal, toEye) / (outward * distance) > -1e-6;
+  });
+}
+
+/**
+ * Нормали поверхностей тела, которым принадлежит точка.
+ *
+ * У сферы одна. У точки окружности основания их две: плоскость основания и боковая
+ * поверхность — она лежит на ребре между ними. Нормаль бока конуса наклонена к вершине:
+ * `h·u + r·a` перпендикулярна образующей `h·a − r·u`.
+ */
+function ownSurfaceNormals(solid: Solid, at: Vec): Vec[] {
+  if (solid.kind === 'sphere') return [sub(at, solid.center)];
+  const axis = solidAxis(solid);
+  if (!axis) return [];
+  const offset = sub(at, axis.origin);
+  const along = dot(offset, axis.direction);
+  const radial = sub(offset, scale(axis.direction, along));
+  const outward = unit(radial);
+  // Проверяются только окружности оснований: боковую поверхность тела чертёж линиями
+  // не покрывает, и вопроса о её видимости не возникает.
+  if (!outward || Math.abs(length(radial) - solid.radius) > 1e-6 * Math.max(1, solid.radius)) return [];
+  const lateral = solid.kind === 'cylinder'
+    ? outward
+    : add(scale(outward, axis.height), scale(axis.direction, solid.radius));
+  if (Math.abs(along) < 1e-6 * Math.max(1, axis.height)) {
+    return [scale(axis.direction, -1), lateral];
+  }
+  if (Math.abs(along - axis.height) < 1e-6 * Math.max(1, axis.height)) {
+    return [axis.direction, lateral];
+  }
+  return [];
+}
+
 /** Circles that belong to the solid itself: two for a cylinder, one for a cone, none for a sphere. */
 export function solidCircles(solid: Solid): SolidCircle[] {
   if (solid.radius <= EPS || solid.kind === 'sphere') return [];
@@ -235,6 +296,37 @@ export function solidCircles(solid: Solid): SolidCircle[] {
     circles.push({ center: solid.top, normal: axis.direction, radius: solid.radius });
   }
   return circles;
+}
+
+/**
+ * Экватор шара — большая окружность в горизонтальной плоскости через его центр.
+ *
+ * Это не часть тела, а способ его изобразить. Очерк шара с любой стороны — круг, и один
+ * очерк читается как плоский диск, всегда повёрнутый к зрителю: он и есть круг, спорить
+ * тут не с чем. Объём даёт вторая линия, у которой есть направление: половина экватора
+ * уходит за шар и приходит пунктиром, и по ней глаз видит сферу. Так шар рисуют в
+ * учебнике, и ровно по этой причине.
+ *
+ * Плоскость выбрана горизонтальной: в координатной задаче z — высота, и экватор ложится
+ * в ту же плоскость, что основание стоящего рядом цилиндра. Меридиан не добавляется —
+ * его плоскость выбрать нечем, любая проходит через центр, и линия получилась бы
+ * произвольной.
+ *
+ * Возвращает `null`, когда смотрят почти вдоль оси экватора. Проекция экватора — эллипс с
+ * малой полуосью `r·|cos θ|`, где θ — угол между взглядом и нормалью его плоскости; при
+ * `|cos θ| > 0,98` эллипс отличается от самого очерка меньше чем на два процента радиуса.
+ * Такая линия ничего не добавляет, зато её дальняя половина — а с этой стороны за шар
+ * уходит вся она — ложится пунктиром поверх сплошного очерка и читается как ошибка
+ * рисования, а не как геометрия. Смотрящему сверху про шар всё уже сказал очерк.
+ */
+const EQUATOR_EDGE_ON = 0.98;
+
+export function sphereEquator(solid: Solid, eye: Eye): SolidCircle | null {
+  if (solid.kind !== 'sphere' || solid.radius <= EPS) return null;
+  const view = eye.kind === 'point' ? unit(sub(solid.center, eye.at)) : unit(eye.direction);
+  if (!view) return null;
+  if (Math.abs(view[2]) > EQUATOR_EDGE_ON) return null;
+  return { center: solid.center, normal: [0, 0, 1], radius: solid.radius };
 }
 
 /**

@@ -585,6 +585,8 @@ export interface SurfaceMark {
 /** Часть отрезка, лежащая на грани. Диагонали внутри тела сюда не попадают. */
 export interface SurfaceSegment {
   id: string;
+  /** Stable scene-object id shared by every unfolded copy of the segment. */
+  sourceId: string;
   face: number;
   a: Pt2;
   b: Pt2;
@@ -622,10 +624,35 @@ export function surfaceSegments(
     const to = placesOf(unfolding, segment.b);
     for (const start of from) {
       const end = to.find((place) => place.face === start.face);
-      if (end) result.push({ id: `${segment.id}@${start.face}`, face: start.face, a: start.flat, b: end.flat });
+      if (end) result.push({
+        id: `${segment.id}@${start.face}`,
+        sourceId: segment.id,
+        face: start.face,
+        a: start.flat,
+        b: end.flat,
+      });
     }
   }
   return result;
+}
+
+/**
+ * Choose one deterministic visible copy per scene segment.
+ *
+ * A segment on a cut or fold can belong to more than one unfolded face. Every copy is
+ * drawn because it explains the sheet, but a measurement describes the scene object and
+ * must therefore be written only once. Segments absent from the supplied sheet cannot
+ * enter the result.
+ */
+export function oneSurfaceSegmentPerSource(
+  segments: readonly SurfaceSegment[],
+): SurfaceSegment[] {
+  const seen = new Set<string>();
+  return segments.filter((segment) => {
+    if (seen.has(segment.sourceId)) return false;
+    seen.add(segment.sourceId);
+    return true;
+  });
 }
 
 /** Окружность грани, положенная на развёртку. */

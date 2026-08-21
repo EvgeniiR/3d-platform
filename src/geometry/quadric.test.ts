@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hiddenOnOwnSurface,
   occludedBySolid,
   silhouetteCuts,
   solidCircles,
   solidSilhouette,
   solidSpan,
+  sphereEquator,
   type Solid,
 } from './quadric';
 import { add, cross, length, reject, scale, sub, unit, type Eye, type Vec } from './vec';
@@ -119,6 +121,40 @@ describe('the outline of a round solid', () => {
     expect(solidCircles(cylinder)).toHaveLength(2);
     expect(solidCircles(cone)).toHaveLength(1);
     expect(solidCircles(sphere)).toHaveLength(0);
+  });
+
+  it('шар изображается ещё и экватором: большой окружностью в горизонтальной плоскости', () => {
+    const side = pointEye([0, -20, 0]);
+    const equator = sphereEquator({ kind: 'sphere', center: [1, 2, 3], radius: 2 }, side);
+    expect(equator).toEqual({ center: [1, 2, 3], normal: [0, 0, 1], radius: 2 });
+    // Это способ нарисовать шар, а не окружность цилиндра: у остальных тел его нет.
+    expect(sphereEquator(cylinder, side)).toBeNull();
+    expect(sphereEquator(cone, side)).toBeNull();
+  });
+
+  it('экватор не рисуется, когда смотрят вдоль его оси', () => {
+    // Сверху, снизу и почти сверху проекция экватора садится на очерк: рисовать нечего,
+    // а пунктир его дальней половины лёг бы поверх сплошной линии очерка.
+    expect(sphereEquator(sphere, pointEye([0, 0, 20]))).toBeNull();
+    expect(sphereEquator(sphere, pointEye([0, 0, -20]))).toBeNull();
+    expect(sphereEquator(sphere, pointEye([0, -0.5, 20]))).toBeNull();
+    expect(sphereEquator(sphere, parallelEye([0, 0, -1]))).toBeNull();
+    // Обычный наклонный взгляд экватор рисует.
+    expect(sphereEquator(sphere, pointEye([12, 12, 12]))).not.toBeNull();
+    expect(sphereEquator(sphere, parallelEye([0, -1, 0]))).not.toBeNull();
+  });
+
+  it('половина экватора уходит за шар — её и рисуют пунктиром', () => {
+    const eye = pointEye([0, -20, 0]);
+    const equator = sphereEquator(sphere, eye);
+    if (!equator) throw new Error('при взгляде сбоку экватор рисуется');
+    // Ближняя точка экватора видна, противоположная закрыта самим шаром.
+    expect(hiddenOnOwnSurface(sphere, eye, [0, -equator.radius, 0])).toBe(false);
+    expect(hiddenOnOwnSurface(sphere, eye, [0, equator.radius, 0])).toBe(true);
+    // Из точки взгляда видна не половина шара, а шапка поменьше: точка, отстоящая от
+    // направления взгляда на 90°, уже за силуэтом. При взгляде издалека (параллельном)
+    // граница приходит ровно на 90°, и там точка принадлежит очерку — она сплошная.
+    expect(hiddenOnOwnSurface(sphere, parallelEye([0, 1, 0]), [equator.radius, 0, 0])).toBe(false);
   });
 
   it('the silhouette of a sphere is a great circle for a parallel eye', () => {

@@ -5,8 +5,11 @@ import {
   type StatementNode,
   type StatementReference,
 } from '../app/document';
+import { displayName, plainName } from '../math/format';
 import { getTemplate } from '../model/templates';
-import { getTaskSpec } from '../solve/types';
+import { getTaskSpec, type SlotSpec } from '../solve/types';
+import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
+import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
 import { resolveStatementReference, statementParts, type StatementPart } from '../tasks/statement';
 import { Button, Callout, Segmented } from './atoms';
 import { ConfirmModal } from './Modals';
@@ -28,8 +31,20 @@ const REFERENCE_TYPE_LABEL: Record<StatementReference['kind'], string> = {
   taskField: 'данные задачи',
 };
 
-export function referenceOptions(state: AppState, faces: readonly { ids: readonly string[] }[]): ReferenceOption[] {
-  const nameOf = (id: string) => state.scene.points.find((point) => point.id === id)?.name ?? '?';
+/**
+ * Объекты, которые можно назвать в условии.
+ *
+ * Со `forSlot` список сужается до того, что это поле задачи принимает: у «Плоскости»
+ * остаются точки и грани, у «Круглого тела» — тела и, если поле это допускает, сам
+ * многогранник. Правило приёма здесь не своё — оно то же самое, по которому поле
+ * принимает щелчок по чертежу (`src/app/slotFill.ts`).
+ */
+export function referenceOptions(
+  state: AppState,
+  faces: readonly { ids: readonly string[] }[],
+  forSlot?: SlotSpec,
+): ReferenceOption[] {
+  const nameOf = (id: string) => displayName(state.scene.points.find((point) => point.id === id)?.name ?? '?');
   const options: ReferenceOption[] = [];
   for (const field of getTaskSpec(state.taskKind).slots) {
     const resolved = resolveStatementReference(state, { kind: 'taskField', key: field.key });
@@ -43,7 +58,7 @@ export function referenceOptions(state: AppState, faces: readonly { ids: readonl
   for (const point of state.scene.points) {
     options.push({
       key: `point:${point.id}`,
-      label: `Точка ${point.name}`,
+      label: `Точка ${displayName(point.name)}`,
       group: 'Точки',
       reference: { kind: 'point', pointId: point.id },
     });
@@ -93,7 +108,13 @@ export function referenceOptions(state: AppState, faces: readonly { ids: readonl
     });
   }
   options.push({ key: 'figure', label: 'Обозначение фигуры', group: 'Фигура', reference: { kind: 'figure' } });
-  return options;
+  if (!forSlot) return options;
+  return options
+    .filter((option) => slotAcceptsReference(forSlot, option.reference))
+    // В поле задачи фигура — не подпись в тексте, а предмет: «что сечём — многогранник».
+    .map((option) => option.reference.kind === 'figure'
+      ? { ...option, label: 'Многогранник', group: 'Фигура' }
+      : option);
 }
 
 export function ReferenceToken({
@@ -172,7 +193,7 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function editorHtml(parts: readonly StatementPart[]): string {
+function editorHtml(parts: readonly StatementPart[], removeLabelOf: (part: StatementPart) => string): string {
   return parts.map((part) => {
     if (part.kind === 'text') {
       const text = part.text === ''
@@ -184,7 +205,7 @@ function editorHtml(parts: readonly StatementPart[]): string {
     const aria = `Объект условия, ${REFERENCE_TYPE_LABEL[part.type]}: ${part.text}${part.broken ? ' — недоступен' : ''}`;
     return `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
       `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(part.label)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
-      `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="Удалить объект «${escapeHtml(part.text)}» из условия">×</button>` +
+      `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>` +
       '</span>';
   }).join('');
 }
@@ -429,15 +450,37 @@ function SceneStatementEditor({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [replaceId, setReplaceId] = useState<string | null>(null);
+  /**
+   * Открытый список принадлежит полю задачи: он показывает только то, что поле принимает,
+   * и выбранное кладёт в поле, а не подменяет плейсхолдер другой ссылкой. Чертёж в это
+   * время уже ждёт объект — список и щелчок по фигуре суть одно и то же ожидание.
+   */
+  const [slotPickKey, setSlotPickKey] = useState<string | null>(null);
+  const slotArmedRef = useRef(false);
   const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null);
   const [activeOptionIndex, setActiveOptionIndex] = useState(0);
   const optionsId = useId();
-  const options = useMemo(() => referenceOptions(state, faces), [faces, state]);
-  const normalizedQuery = query.trim().toLocaleLowerCase('ru');
+  const spec = getTaskSpec(state.taskKind);
+  const pickSlot = slotPickKey ? spec.slots.find((slot) => slot.key === slotPickKey) ?? null : null;
+  const options = useMemo(() => referenceOptions(state, faces, pickSlot ?? undefined), [faces, pickSlot, state]);
+  // «A1» и «A₁» — одно имя: искать объект надо по любому из двух написаний.
+  const normalizedQuery = plainName(query.trim()).toLocaleLowerCase('ru');
   const shownOptions = options.filter((option) =>
-    !normalizedQuery || `${option.group} ${option.label}`.toLocaleLowerCase('ru').includes(normalizedQuery),
+    !normalizedQuery || plainName(`${option.group} ${option.label}`).toLocaleLowerCase('ru').includes(normalizedQuery),
   );
-  const html = useMemo(() => editorHtml(parts), [parts]);
+  const removeLabelOf = (part: StatementPart): string => {
+    if (part.kind !== 'reference') return '';
+    const removal = statementNodeRemoval(state, part.id, part.reference);
+    return removal.kind === 'reset-slot'
+      ? `Очистить поле «${removal.slot.label}»`
+      : `Убрать «${part.text}» из текста условия`;
+  };
+  const html = useMemo(
+    () => editorHtml(parts, removeLabelOf),
+    // Подпись крестика зависит от значения поля задачи, а оно живёт в состоянии.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [parts, state.slots, state.taskKind],
+  );
   const activeOption = shownOptions[activeOptionIndex] ?? null;
 
   const rememberCaret = () => {
@@ -456,6 +499,8 @@ function SceneStatementEditor({
     setPickerOpen(false);
     setQuery('');
     setReplaceId(null);
+    setSlotPickKey(null);
+    slotArmedRef.current = false;
     setActiveOptionIndex(0);
     onCancelScenePick();
     if (restoreFocus) restoreEditorFocus();
@@ -517,9 +562,26 @@ function SceneStatementEditor({
     setPendingRemoveId(null);
   }, [pendingRemoveId, statement?.nodes]);
 
+  // Поле дождалось объекта — с чертежа или из списка — и ожидание ушло дальше: список
+  // закрывается сам. До того как ожидание включилось, закрывать нечего.
+  useEffect(() => {
+    if (!slotPickKey) {
+      slotArmedRef.current = false;
+      return;
+    }
+    if (state.activeSlot === slotPickKey) {
+      slotArmedRef.current = true;
+      return;
+    }
+    if (slotArmedRef.current) closePicker(false);
+    // `closePicker` меняет только состояние этого списка.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotPickKey, state.activeSlot]);
+
   useEffect(() => {
     setPickerOpen(false);
     setReplaceId(null);
+    setSlotPickKey(null);
     setQuery('');
     setPendingRemoveId(null);
     onCancelScenePick();
@@ -531,6 +593,15 @@ function SceneStatementEditor({
 
   const choose = (reference: StatementReference) => {
     if (!statement) return;
+    if (pickSlot) {
+      // Поле задачи заполняется теми же действиями, что и щелчком по чертежу: текст
+      // условия называет поле, а не хранит вторую копию его значения.
+      const fill = fillSlotActions(pickSlot, reference);
+      if (!fill) return;
+      for (const action of fill) dispatch(action);
+      closePicker(false);
+      return;
+    }
     if (replaceId && statement.nodes.some((node) => node.id === replaceId && node.kind === 'reference')) {
       focusRequest.current = caretRef.current;
       dispatch({ type: 'replace-statement-reference', id: replaceId, reference });
@@ -551,17 +622,25 @@ function SceneStatementEditor({
 
   if (!statement) return null;
   const broken = parts.some((part) => part.kind === 'reference' && part.broken);
-  const pendingRemove = pendingRemoveId
-    ? { id: pendingRemoveId, part: parts.find((candidate) => candidate.kind === 'reference' && candidate.id === pendingRemoveId) }
-    : null;
+  const pendingRemove = (() => {
+    if (!pendingRemoveId) return null;
+    const part = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === pendingRemoveId);
+    const slot = part?.kind === 'reference' ? referencedSlot(state, part.reference) : null;
+    return { id: pendingRemoveId, part, slot };
+  })();
 
   return (
     <div className="statement-editor">
       {pendingRemove?.part ? (
         <ConfirmModal
-          title="Удалить объект из условия?"
-          consequence={`Объект «${pendingRemove.part.text}» будет убран из текста условия.`}
-          confirmLabel="Удалить"
+          title={pendingRemove.slot ? 'Не называть это поле в условии?' : 'Удалить объект из условия?'}
+          consequence={pendingRemove.slot
+            // Поле остаётся полем задачи: условие не вход решателя (D-012), и учитель
+            // вправе сформулировать его своими словами. Панель задачи после этого скажет,
+            // что условие поле не называет, и вернёт плейсхолдер одной кнопкой.
+            ? `Поле «${pendingRemove.slot.label}» останется в данных задачи, но текст условия перестанет его называть.`
+            : `Объект «${pendingRemove.part.text}» будет убран из текста условия.`}
+          confirmLabel={pendingRemove.slot ? 'Убрать из текста' : 'Удалить'}
           onConfirm={() => dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, pendingRemove.id) })}
           onClose={() => setPendingRemoveId(null)}
         />
@@ -591,21 +670,40 @@ function SceneStatementEditor({
           const removeId = target.closest<HTMLElement>('[data-token-remove]')?.dataset.tokenRemove;
           if (removeId) {
             const part = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === removeId);
-            if (part?.kind === 'reference' && part.reference.kind === 'taskField' && part.pointIds.length > 0) {
-              // Заполненный (полностью или частично) плейсхолдер данных: крестик стирает выбор,
-              // а не убирает объект из условия — удаление самого объекта делается отдельно, с пустым полем.
-              dispatch({ type: 'restart-slot', key: part.reference.key });
-              return;
-            }
-            setPendingRemoveId(removeId);
+            if (part?.kind !== 'reference') return;
+            const removal = statementNodeRemoval(state, part.id, part.reference);
+            // Заполненное (полностью или частично) поле задачи: крестик стирает выбранное и
+            // оставляет плейсхолдер на месте. Убрать само упоминание можно у пустого поля.
+            if (removal.kind === 'reset-slot') dispatch({ type: 'restart-slot', key: removal.slot.key });
+            else setPendingRemoveId(removeId);
             return;
           }
           const editId = target.closest<HTMLElement>('[data-token-edit]')?.dataset.tokenEdit;
-          if (editId) {
+          if (!editId) return;
+          const editPart = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === editId);
+          const slot = editPart?.kind === 'reference' ? referencedSlot(state, editPart.reference) : null;
+          if (slot) {
+            // Плейсхолдер поля задачи — это само поле. Щелчок по нему включает ожидание
+            // объекта на чертеже и открывает список того, что это поле принимает; повторный
+            // щелчок ожидание снимает.
+            if (state.activeSlot === slot.key && slotPickKey === slot.key) {
+              dispatch({ type: 'set-active-slot', key: null });
+              closePicker();
+              return;
+            }
             rememberCaret();
-            setReplaceId(editId);
+            dispatch({ type: 'set-active-slot', key: slot.key });
+            setReplaceId(null);
+            setSlotPickKey(slot.key);
+            setQuery('');
+            setActiveOptionIndex(0);
             setPickerOpen(true);
+            return;
           }
+          rememberCaret();
+          setReplaceId(editId);
+          setSlotPickKey(null);
+          setPickerOpen(true);
         }}
         onKeyUp={rememberCaret}
         onKeyDown={(event) => {
@@ -619,6 +717,7 @@ function SceneStatementEditor({
             event.preventDefault();
             rememberCaret();
             setReplaceId(null);
+            setSlotPickKey(null);
             setPickerOpen(true);
             setActiveOptionIndex(0);
             return;
@@ -680,6 +779,7 @@ function SceneStatementEditor({
             }
             rememberCaret();
             setReplaceId(null);
+            setSlotPickKey(null);
             setPickerOpen(true);
             setActiveOptionIndex(0);
           }}
@@ -690,7 +790,18 @@ function SceneStatementEditor({
       </div>
 
       {pickerOpen ? (
-        <div className="statement-picker" id={optionsId}>
+        <div className={`statement-picker${pickSlot ? ' statement-picker--slot' : ''}`} id={optionsId}>
+          {pickSlot ? (
+            <p className="statement-picker__head">
+              <strong>{pickSlot.label}</strong>
+              <span>
+                {pickSlot.target
+                  ? 'выберите тело'
+                  : `${(state.slots[pickSlot.key] ?? []).length} из ${pickSlot.count}`}
+                {' · или щёлкните объект на любом чертеже'}
+              </span>
+            </p>
+          ) : null}
           <input
             className="text-input statement-picker__search"
             value={query}
@@ -716,8 +827,8 @@ function SceneStatementEditor({
                 choose(activeOption.reference);
               }
             }}
-            placeholder="Точка, прямая, грань или поле задачи"
-            aria-label="Поиск объекта для условия"
+            placeholder={pickSlot ? `Что подставить: ${pickSlot.label.toLocaleLowerCase('ru')}` : 'Точка, прямая, грань или поле задачи'}
+            aria-label={pickSlot ? `Поиск объекта для поля «${pickSlot.label}»` : 'Поиск объекта для условия'}
             role="combobox"
             aria-expanded="true"
             aria-controls={`${optionsId}-listbox`}
@@ -725,19 +836,26 @@ function SceneStatementEditor({
             aria-autocomplete="list"
             autoFocus
           />
-          <Button size="sm" active={scenePickActive} onClick={() => {
-            rememberCaret();
-            onStartScenePick();
-          }}>
-            Выбрать на фигуре
-          </Button>
+          {pickSlot ? null : (
+            <Button size="sm" active={scenePickActive} onClick={() => {
+              rememberCaret();
+              onStartScenePick();
+            }}>
+              Выбрать на фигуре
+            </Button>
+          )}
           {scenePickActive ? (
             <div className="statement-picker__scene">
               <span>Щёлкните точку, линию или грань в любом видимом чертеже.</span>
               <Button size="sm" variant="ghost" onClick={closePicker}>Отмена</Button>
             </div>
           ) : null}
-          <div className="statement-picker__options" id={`${optionsId}-listbox`} role="listbox" aria-label="Объекты для условия">
+          <div
+            className="statement-picker__options"
+            id={`${optionsId}-listbox`}
+            role="listbox"
+            aria-label={pickSlot ? `Объекты для поля «${pickSlot.label}»` : 'Объекты для условия'}
+          >
             {[...new Set(shownOptions.map((option) => option.group))].map((group) => (
               <section key={group} className="statement-picker__group" role="group" aria-label={group}>
                 <h4>{group}</h4>
@@ -759,7 +877,13 @@ function SceneStatementEditor({
                 })}
               </section>
             ))}
-            {shownOptions.length === 0 ? <p className="empty">Ничего не найдено.</p> : null}
+            {shownOptions.length === 0 ? (
+              <p className="empty">
+                {pickSlot && !normalizedQuery
+                  ? `На чертеже пока нет объектов, которые принимает поле «${pickSlot.label}».`
+                  : 'Ничего не найдено.'}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, toDocumentState } from './store';
-import { parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
+import { canonicalDocument, parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 
 function base() {
@@ -216,6 +216,141 @@ describe('короткая запись документа', () => {
     expect(errorPaths(authored({
       scene: { template: { id: 'cube', params: { a: '4' } }, points: [], extraPoints: [] },
     }))).toEqual(['scene.extraPoints']);
+  });
+});
+
+describe('новые виды точек переживают запись документа', () => {
+  it('reads projections, symmetries, a rim point, and a semantic centre back', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [{ kind: 'cylinder', base: 'A', top: 'A1', radius: { kind: 'expr', value: '2' } }],
+        extraPoints: [
+          { name: 'H', def: { kind: 'foot-plane', point: 'C1', refs: ['A', 'B', 'C', 'D'] } },
+          { name: 'K', def: { kind: 'foot-line', point: 'C1', a: 'A', b: 'B' } },
+          { name: 'L', def: { kind: 'reflect-point', point: 'C1', center: 'A' } },
+          { name: 'M', def: { kind: 'reflect-plane', point: 'C1', refs: ['A', 'B', 'C', 'D'] } },
+          { name: 'N', def: { kind: 'rim-angle', bodyId: 'b:cylinder|A|A1|2', cap: 'base', angle: '30' } },
+          {
+            name: 'O',
+            def: {
+              kind: 'polyhedron-center',
+              refs: ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'],
+              definition: 'center-of-symmetry',
+            },
+          },
+        ],
+      },
+    }));
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+
+    const kinds = parsed.document.scene.points.filter((point) => point.role === 'aux').map((point) => point.def.kind);
+    expect(kinds).toEqual(['foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'rim-angle', 'polyhedron-center']);
+    // Записанный документ читается обратно целиком: определения проходят валидацию.
+    expect(validateDocumentState(canonicalDocument(parsed.document))).not.toBeNull();
+  });
+
+  it('неполное определение отклоняется с путём до поля', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'H', def: { kind: 'foot-plane', refs: ['A', 'B', 'C'] } }],
+      },
+    }))).toContain('scene.extraPoints[0].def');
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [{ kind: 'cone', base: 'A', apex: 'A1', radius: { kind: 'expr', value: '2' } }],
+        extraPoints: [{ name: 'N', def: { kind: 'rim-angle', bodyId: 'b:cone|A|A1|2', cap: 'сбоку', angle: '30' } }],
+      },
+    }))).toContain('scene.extraPoints[0].def.cap');
+  });
+});
+
+describe('скрытые построения в документе', () => {
+  /** Работа прежнего формата поля не имеет: значит, всё видно (D-055). */
+  it('документ без поля читается, и ничего не скрыто', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' } }],
+        segments: [{ a: 'A', b: 'M' }],
+      },
+      slots: { l1: ['A', 'M'], l2: ['B', 'B1'] },
+    }));
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+    expect(parsed.document.scene.points.some((point) => point.hidden)).toBe(false);
+    expect(parsed.document.scene.segments.some((segment) => segment.hidden)).toBe(false);
+  });
+
+  it('скрытость точки, отрезка, окружности и тела переживает круг «сохранили → открыли»', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [{
+          kind: 'cylinder',
+          base: 'A',
+          top: 'A1',
+          radius: { kind: 'expr', value: '2' },
+          hidden: true,
+        }],
+        circles: [{ kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'], hidden: true }],
+        extraPoints: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' }, hidden: true }],
+        segments: [{ a: 'A', b: 'M', hidden: true }],
+      },
+    }));
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+
+    const written = JSON.parse(JSON.stringify(canonicalDocument(parsed.document)));
+    const again = parseDocument(written);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    const scene = again.document.scene;
+    expect(scene.points.find((point) => point.name === 'M')?.hidden).toBe(true);
+    expect(scene.segments[0].hidden).toBe(true);
+    expect(scene.circles[0].hidden).toBe(true);
+    expect(scene.bodies[0].hidden).toBe(true);
+    // Вершины при этом остаются видимыми: скрывать их нечем.
+    expect(scene.points.filter((point) => point.role === 'vertex').every((point) => point.hidden === undefined))
+      .toBe(true);
+  });
+
+  it('вершину многогранника скрыть нельзя, и документ говорит об этом путём до поля', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'coords', x: '1', y: '1', z: '1' }, hidden: true }],
+      },
+    }))).toContain('scene.extraPoints[0].hidden');
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' }, hidden: false }],
+      },
+    }))).toContain('scene.extraPoints[0].hidden');
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' }, hidden: 'да' }],
+      },
+    }))).toContain('scene.extraPoints[0].hidden');
+  });
+
+  it('migrates a version 10 document with every construction visible', () => {
+    const older = authored({
+      version: 10,
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' } }],
+        segments: [{ a: 'A', b: 'M' }],
+      },
+    });
+    const parsed = parseDocument(older);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
+    expect(parsed.document.scene.points.every((point) => point.hidden === undefined)).toBe(true);
+    expect(parsed.document.scene.segments.every((segment) => segment.hidden === undefined)).toBe(true);
   });
 });
 

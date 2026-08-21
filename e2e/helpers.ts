@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { displayName } from '../src/math/format';
 
 /**
  * Общие приёмы работы со страницей. Главное здесь — щелчки по сцене:
@@ -20,18 +21,30 @@ export const SPOT = {
 } as const;
 
 /**
+ * Имя объекта в любом тексте, который читает человек: буквы и подстрочные индексы.
+ * Обычная цифра сюда не входит намеренно — на экране её быть не должно.
+ */
+const SHOWN_NAME = '[A-Z\u2080-\u2089]+';
+
+/**
  * Точное место щелчка зависит от кадра камеры и размера окна, поэтому проверяется
  * форма результата: точка на грани с долями, кратными четверти, вдоль названных рёбер.
  * После сокращения дроби знаменатель бывает только 1, 2 или 4.
  */
-export const ON_FACE_SNAPPED =
-  /^на грани [A-Z0-9]+: -?\d+(\/[24])? по [A-Z0-9]+, -?\d+(\/[24])? по [A-Z0-9]+$/;
+export const ON_FACE_SNAPPED = new RegExp(
+  `^на грани ${SHOWN_NAME}: -?\\d+(\\/[24])? по ${SHOWN_NAME}, -?\\d+(\\/[24])? по ${SHOWN_NAME}$`,
+);
 
 /** То же, но с приближёнными значениями — так выглядит выключенная привязка. */
-export const ON_FACE_FREE = /^на грани [A-Z0-9]+: -?\d+\.\d+ по [A-Z0-9]+, -?\d+\.\d+ по [A-Z0-9]+$/;
+export const ON_FACE_FREE = new RegExp(
+  `^на грани ${SHOWN_NAME}: -?\\d+\\.\\d+ по ${SHOWN_NAME}, -?\\d+\\.\\d+ по ${SHOWN_NAME}$`,
+);
 
 /** Точка на ребре: «на ребре AB, 1 : 3 от A». */
-export const ON_EDGE = /^на ребре [A-Z0-9]+, \d+ : \d+ от [A-Z0-9]+$/;
+export const ON_EDGE = new RegExp(`^на ребре ${SHOWN_NAME}, \\d+ : \\d+ от ${SHOWN_NAME}$`);
+
+/** Форма имени в подписях и заголовках — для регулярок в спеках. */
+export const SHOWN_NAME_PATTERN = SHOWN_NAME;
 
 export function canvas(page: Page): Locator {
   return page.locator('.viewport canvas');
@@ -103,7 +116,7 @@ export async function clickScene(page: Page, [fx, fy]: readonly [number, number]
 
 /**
  * Что сцена обещает поставить в этом месте холста, или null, если ничего.
- * Требует режима, в котором подсветка вообще работает: «Ставить точки» или
+ * Требует режима, в котором подсветка вообще работает: «Поставить точку» или
  * «Строить отрезки».
  */
 export async function previewAt(
@@ -135,7 +148,7 @@ const PROBES: [number, number][] = [0.58, 0.5, 0.66, 0.42].flatMap((fy) =>
  * Готовые доли из `SPOT` привязаны к пропорциям холста: стоит центру поделиться
  * между двумя чертежами, и та же доля уезжает с грани на ребро или на пустое место.
  * Поэтому места спрашиваем у самой сцены: ведём указателем по пробам и берём те,
- * над которыми она обещает точку на грани. Требует режима «Ставить точки».
+ * над которыми она обещает точку на грани. Требует режима «Поставить точку».
  */
 export async function faceSpots(page: Page, limit = PROBES.length): Promise<[number, number][]> {
   const box = await canvasBox(page);
@@ -155,21 +168,81 @@ export async function faceSpot(page: Page): Promise<[number, number]> {
   return first;
 }
 
-/**
- * Раздел «Дополнительные точки» свёрнут, пока точек нет: defaultOpen вычисляется
- * один раз при монтировании. Поэтому раскрываем не щелчком вслепую, а по состоянию.
- */
-export async function openExtraPoints(page: Page): Promise<void> {
-  const toggle = page.getByRole('button', { name: 'Дополнительные точки' });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+/** Колонка построения видна: на узком экране она выдвижная и открывается кнопкой. */
+async function openFigurePanel(page: Page): Promise<void> {
+  const panelTab = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true });
+  if (!(await panelTab.isVisible())) return;
+  const column = page.locator('.column--left');
+  const bounds = await column.boundingBox();
+  const viewport = page.viewportSize();
+  if (!bounds || bounds.x + bounds.width <= 0 || (viewport && bounds.x >= viewport.width)) await panelTab.click();
 }
 
-/** Раздел окружностей открыт: сам он открывается только когда окружности уже есть. */
-export async function openCircles(page: Page): Promise<void> {
-  const toggle = page.getByRole('button', { name: 'Окружности', exact: true });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+/** Куда ведут маршруты колонки: обзор, редактор фигуры, каталог объектов, добавление. */
+type FigureRoute = 'overview' | 'editor' | 'catalog' | 'add';
+
+/**
+ * Поставить колонку на нужный маршрут.
+ *
+ * Маршрут не угадывается по видимым кнопкам: колонка называет его сама атрибутом
+ * `data-figure-route`, и переход делается по состоянию, а не вслепую.
+ */
+export async function openFigureRoute(page: Page, route: FigureRoute): Promise<void> {
+  await openFigurePanel(page);
+  const column = page.locator('.column--left');
+  const marker = column.locator('[data-figure-route]').first();
+  const openers: Record<Exclude<FigureRoute, 'overview'>, string> = {
+    editor: 'Изменить',
+    catalog: 'Все объекты',
+    add: '+ Добавить',
+  };
+
+  for (let step = 0; step < 8; step += 1) {
+    const current = await marker.getAttribute('data-figure-route');
+    if (current === route) {
+      await expect(marker).toHaveAttribute('data-figure-route', route);
+      return;
+    }
+    if (current === 'overview' && route !== 'overview') {
+      await column.getByRole('button', { name: openers[route], exact: true }).click();
+    } else {
+      // «Назад» подписано местом, куда возвращает, поэтому берём его позицией в шапке.
+      await column.locator('.context-panel__head .btn').first().click();
+    }
+  }
+  throw new Error(`Не удалось открыть маршрут колонки «${route}»`);
+}
+
+/** Полный редактор фигуры: заготовка, размеры и таблица координат. */
+export async function openFigureEditor(page: Page): Promise<void> {
+  await openFigureRoute(page, 'editor');
+  await expect(page.getByLabel('Шаблон многогранника')).toBeVisible();
+}
+
+/** Каталог объектов сцены: в нём же видны их определения и ошибки. */
+export async function openObjectCatalog(page: Page): Promise<void> {
+  await openFigureRoute(page, 'catalog');
+}
+
+/** Форма новой точки. */
+export async function openPointForm(page: Page): Promise<void> {
+  await openFigureRoute(page, 'add');
+  await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
+  await expect(page.getByLabel('Способ задания точки')).toBeVisible();
+}
+
+/** Форма новой окружности грани. */
+export async function openCircleForm(page: Page): Promise<void> {
+  await openFigureRoute(page, 'add');
+  await page.locator('.add-object-panel').getByRole('button', { name: 'Окружность', exact: true }).click();
+  await expect(page.getByLabel('Вид окружности')).toBeVisible();
+}
+
+/** Форма нового круглого тела. */
+export async function openBodyForm(page: Page): Promise<void> {
+  await openFigureRoute(page, 'add');
+  await page.locator('.add-object-panel').getByRole('button', { name: 'Тело', exact: true }).click();
+  await expect(page.getByLabel('Вид круглого тела')).toBeVisible();
 }
 
 /** Описания дополнительных точек — по ним видно, каким способом задана каждая. */
@@ -177,10 +250,21 @@ export function pointDefs(page: Page): Locator {
   return page.getByTestId('point-def');
 }
 
+/**
+ * Раскрыть размеры выбранного объекта. Инспектор держит их закрытыми: площадь грани и
+ * объём тела — это, как правило, ответ задачи, и открывает его учитель, а не щелчок.
+ */
+export async function revealMeasures(scope: Locator): Promise<void> {
+  await scope.getByRole('button', { name: 'Показать размеры' }).click();
+}
+
 /** Ждём, пока сцена соберётся: канвас есть и вершины куба посчитаны. */
 export async function waitForScene(page: Page): Promise<void> {
   await expect(canvas(page)).toBeVisible();
-  await expect(page.locator('.coords tbody tr')).toHaveCount(8);
+  await expect.poll(
+    () => page.locator('.viewport-labels .scene-label__name').count(),
+    { message: 'the initial figure vertices are rendered' },
+  ).toBeGreaterThanOrEqual(8);
 }
 
 /**
@@ -304,6 +388,50 @@ export async function touchDrag(
   await nextFrames(page, 3);
 }
 
+/**
+ * Палец, который остаётся на экране.
+ *
+ * `touchDrag` начинает и заканчивает касание одним вызовом, поэтому подержать палец им
+ * нельзя, а долгое нажатие только этим и проверяется. Здесь касание разложено на шаги:
+ * опустили, при желании подвинули, подняли — и всё, что должно случиться за время
+ * удержания, проверяется между ними обычным самоповторяющимся утверждением.
+ */
+export async function touchFinger(page: Page): Promise<{
+  down: (at: { x: number; y: number }) => Promise<void>;
+  moveTo: (at: { x: number; y: number }, steps?: number) => Promise<void>;
+  up: () => Promise<void>;
+}> {
+  const cdp = await page.context().newCDPSession(page);
+  let at = { x: 0, y: 0 };
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', to: { x: number; y: number } | null) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: to ? [{ x: to.x, y: to.y, id: 1 }] : [],
+    });
+
+  return {
+    down: async (to) => {
+      at = to;
+      await send('touchStart', to);
+    },
+    moveTo: async (to, steps = 8) => {
+      const from = at;
+      for (let step = 1; step <= steps; step += 1) {
+        await send('touchMove', {
+          x: from.x + ((to.x - from.x) * step) / steps,
+          y: from.y + ((to.y - from.y) * step) / steps,
+        });
+      }
+      at = to;
+      await nextFrames(page, 2);
+    },
+    up: async () => {
+      await send('touchEnd', null);
+      await nextFrames(page, 3);
+    },
+  };
+}
+
 async function svgPointerPath(
   target: Locator,
   points: { x: number; y: number }[],
@@ -408,11 +536,14 @@ export async function viewBoxOf(locator: Locator): Promise<number[]> {
  */
 export async function findPointSpot(page: Page, name: string): Promise<[number, number]> {
   const box = await canvas(page).boundingBox();
+  // Спека называет точку так, как она записана в документе, — «B1». На чертеже стоит то,
+  // что читает человек, поэтому имя переводится тем же правилом, что и в продукте.
+  const shown = displayName(name);
   // Берём саму подпись, а не строку имени внутри неё: подпись привязана к точке
   // серединой, и её середина не уезжает от того, включены ли координаты.
   const label = await page
     .locator('.viewport-labels .scene-label')
-    .filter({ has: page.locator('.scene-label__name', { hasText: new RegExp(`^${name}$`) }) })
+    .filter({ has: page.locator('.scene-label__name', { hasText: new RegExp(`^${shown}$`) }) })
     .boundingBox();
   if (!box || !label) throw new Error(`Не найдена подпись точки ${name}`);
 
@@ -428,7 +559,7 @@ export async function findPointSpot(page: Page, name: string): Promise<[number, 
     // Курсора мало: рядом может оказаться соседняя вершина, и тогда щелчок уйдёт не туда.
     // Кто именно под указателем, сцена говорит сама — именем в углу.
     const readout = page.locator('.scene-readout__name');
-    if ((await readout.count()) > 0 && (await readout.first().textContent()) === name) {
+    if ((await readout.count()) > 0 && (await readout.first().textContent()) === shown) {
       return [(x - box.x) / box.width, (y - box.y) / box.height];
     }
   }
@@ -440,16 +571,23 @@ export function vertexInputs(page: Page): Locator {
   return page.locator('table.coords input');
 }
 
+/**
+ * Точка по координатам: форма живёт в «Добавить объект», а список готовых точек — в
+ * каталоге, поэтому помощник возвращает колонку туда, где точку видно.
+ */
 export async function addPointByCoords(page: Page, x: string, y: string, z: string): Promise<void> {
+  await openPointForm(page);
   await page.getByLabel('Способ задания точки').selectOption('coords');
   await page.getByLabel('Координата x новой точки').fill(x);
   await page.getByLabel('Координата y новой точки').fill(y);
   await page.getByLabel('Координата z новой точки').fill(z);
   await page.getByRole('button', { name: 'Добавить точку' }).click();
+  await openObjectCatalog(page);
 }
 
 /** Величина длины выбирается списком: «без единицы», «масштаб a», «см» и т. п. */
 export async function chooseScale(page: Page, label: string): Promise<void> {
+  await openFigureRoute(page, 'overview');
   await page.getByLabel('Единица длины').selectOption({ label });
 }
 
@@ -464,4 +602,20 @@ export async function copyShareLink(page: Page): Promise<string> {
   const url = await page.evaluate(() => navigator.clipboard.readText());
   await page.getByRole('dialog', { name: 'Поделиться сценой' }).getByRole('button', { name: 'Готово' }).click();
   return url;
+}
+
+/**
+ * Unfold the rows of «Данные задачи».
+ *
+ * A linked statement that names every task field keeps the block folded (D-062): the same
+ * fields already stand in the text as placeholders, and clicking one of them arms exactly
+ * the row that is folded away. A test that works through the statement needs nothing; a
+ * test that works with the rows themselves opens them first.
+ *
+ * The call is idempotent — a block that is already open, or one that cannot fold at all,
+ * has no «Показать поля» button and is left alone.
+ */
+export async function openTaskFields(page: Page): Promise<void> {
+  const open = page.getByRole('button', { name: 'Показать поля' });
+  if (await open.count() > 0) await open.first().click();
 }

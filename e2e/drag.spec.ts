@@ -8,7 +8,8 @@ import {
   dragScene,
   findPointSpot,
   nextFrames,
-  openExtraPoints,
+  openObjectCatalog,
+  openFigureEditor,
   pointDefs,
   vertexInputs,
   waitForScene,
@@ -29,15 +30,16 @@ function coordValues(page: import('@playwright/test').Page): Promise<string[]> {
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openFigureEditor(page);
 });
 
 test('точку на грани можно протащить, и она остаётся точкой на грани', async ({ page }) => {
-  await openExtraPoints(page);
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await openObjectCatalog(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
 
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.06, spot[1] - 0.08]);
 
@@ -48,12 +50,12 @@ test('точку на грани можно протащить, и она ост
 });
 
 test('Ctrl+Z возвращает точку на прежнее место одним нажатием', async ({ page }) => {
-  await openExtraPoints(page);
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await openObjectCatalog(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
 
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.06, spot[1] - 0.08]);
   expect(await pointDefs(page).first().textContent()).not.toBe(before);
@@ -63,7 +65,7 @@ test('Ctrl+Z возвращает точку на прежнее место од
 });
 
 test('вершина едет по узлам сетки, и отмена возвращает её', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const before = await coordValues(page);
 
   const spot = await findPointSpot(page, 'A');
@@ -107,7 +109,7 @@ test('полоса под сценой называет причину и воз
 });
 
 test('перенос по высоте включается кнопкой, без клавиатуры', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   await page.getByRole('button', { name: 'вверх и вниз' }).click();
   const before = await coordValues(page);
 
@@ -135,7 +137,7 @@ function finite(values: (number | null)[]): number[] {
 }
 
 test('снос за край канваса не даёт разрывного скачка', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
 
@@ -177,12 +179,12 @@ test('снос за край канваса не даёт разрывного �
 test('скользящий луч не начинает скрытый жест и объясняет отказ', async ({ page }) => {
   // Точка в середине куба: вид спереди наводит на неё луч почти параллельно
   // плоскости переноса, и один пиксель дрожания означал бы там десятки единиц.
-  await openExtraPoints(page);
+  await openObjectCatalog(page);
   await addPointByCoords(page, '2', '2', '2');
   await expect(pointDefs(page)).toHaveCount(1);
   const before = await pointDefs(page).first().textContent();
 
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   await page.getByRole('button', { name: 'спереди' }).click();
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.15, spot[1]]);
@@ -203,7 +205,7 @@ test('скользящий луч не начинает скрытый жест 
  */
 
 test('Escape посреди жеста возвращает точку на место', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
   const before = await coordValues(page);
@@ -227,7 +229,7 @@ test('Escape посреди жеста возвращает точку на ме
 });
 
 test('вращение сцены с пустого места не двигает точки', async ({ page }) => {
-  await page.getByRole('button', { name: 'Двигать точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const before = await coordValues(page);
 
   // Угол канваса заведомо пуст: там начинается вращение камеры, а не перетаскивание.

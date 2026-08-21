@@ -7,12 +7,19 @@ import {
   displaySwitch,
   flatSwitch,
   faceSpot,
+  findPointSpot,
+  openFigureEditor,
+  openFigureRoute,
+  openObjectCatalog,
   pointDefs,
+  revealMeasures,
   sceneSwitch,
   svgTouchCancel,
   svgTouchDrag,
   viewBoxOf,
   waitForScene,
+  SHOWN_NAME_PATTERN,
+  openTaskFields
 } from './helpers';
 
 /**
@@ -24,6 +31,7 @@ import {
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openObjectCatalog(page);
 });
 
 async function openProjection(page: import('@playwright/test').Page): Promise<void> {
@@ -53,6 +61,314 @@ test('вид на грань куба — квадрат из четырёх с�
   await expect(page.getByTestId('projection-right-angle')).toHaveCount(4);
 });
 
+/**
+ * Наведение на строку списка отвечает на вопрос «который это объект»: список знает имя,
+ * а показать может только чертёж. Проверяется на выносном чертеже — там подсказка
+ * рисуется в SVG, и её видно измерению.
+ */
+test('наведение на строку списка подсвечивает объект на чертеже', async ({ page }) => {
+  await openProjection(page);
+  const cues = page.locator('.proj-cue-line');
+  await expect(cues).toHaveCount(0);
+
+  const edges = page.locator('[data-catalog-group="edges"]');
+  await edges.getByRole('button').first().click();
+  const row = edges.locator('.object-row').first();
+  await row.hover();
+  await expect(cues).toHaveCount(1);
+
+  // Наведение ничего не открывает: инспектор появляется только по щелчку.
+  await expect(page.locator('.column--left .object-inspector')).toHaveCount(0);
+
+  await page.mouse.move(0, 0);
+  await expect(cues).toHaveCount(0);
+});
+
+test('a statement reference is highlighted on both flat drawings', async ({ page }) => {
+  // The rows of task data are folded while the statement names every field.
+  await openTaskFields(page);
+  const first = page.getByLabel('Добавить точку: Первая прямая');
+  await first.selectOption({ label: 'A' });
+  await first.selectOption({ label: 'B' });
+  const token = page.locator('.statement-token--taskField').first();
+
+  await openProjection(page);
+  await token.hover();
+  await expect(page.locator('.proj-cue-line')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await token.hover();
+  await expect(page.locator('.net-cut[data-focused="true"], .net-fold[data-focused="true"]')).not.toHaveCount(0);
+});
+
+test('context fit controls the projection rather than the 3D scene', async ({ page }) => {
+  await openProjection(page);
+  const projection = page.getByTestId('projection');
+  const fitted = await viewBoxOf(projection);
+  await page.getByRole('button', { name: 'Приблизить чертёж' }).click();
+  expect(await viewBoxOf(projection)).not.toEqual(fitted);
+
+  const box = await projection.boundingBox();
+  if (!box) throw new Error('The drawing is not rendered');
+  await projection.dispatchEvent('contextmenu', {
+    clientX: box.x + 4,
+    clientY: box.y + 4,
+    button: 2,
+  });
+  await page.getByRole('menuitem', { name: 'Вписать чертёж' }).click();
+  await expect.poll(() => viewBoxOf(projection)).toEqual(fitted);
+});
+
+test('object selection is shared by the projection and the net', async ({ page }) => {
+  await openProjection(page);
+  const projectedPoint = page.getByTestId('projection-point').nth(1);
+  const pointId = await projectedPoint.getAttribute('data-point-id');
+  if (!pointId) throw new Error('Projected point has no semantic id');
+
+  await projectedPoint.click({ force: true });
+  await expect(projectedPoint.locator('..')).toHaveAttribute('data-selected', 'true');
+  await expect(page.locator('.column--left .object-inspector')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const netPoint = page.locator(`[data-point-id="${pointId}"]`).first();
+  await expect(netPoint.locator('..')).toHaveAttribute('data-selected', 'true');
+
+  await netPoint.click({ button: 'right', force: true });
+  await expect(page.getByRole('menu', { name: 'Действия с объектом' })).toBeVisible();
+  const contextAction = page.getByRole('menuitem', { name: 'Начать отрезок отсюда' });
+  await expect(contextAction).toBeVisible();
+  // The keyboard enters the menu on its first entry — today a statement field the
+  // vertex fills.
+  await expect(page.getByRole('menuitem').first()).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Свойства…' })).toBeVisible();
+});
+
+/**
+ * Правый щелчок выбирает объект так же, как левый: меню и инспектор говорят об одном и
+ * том же. Проверяется и то, что пункт меню всё-таки делает своё дело.
+ */
+test('right click selects the object the menu speaks about', async ({ page }) => {
+  await page.locator('.column--left .context-panel__head .btn').first().click();
+  await expect(page.locator('.column--left .figure-overview')).toBeVisible();
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+
+  await page.getByTestId('net-face').first().click({ button: 'right', force: true });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu).toBeVisible();
+  const title = await menu.locator('.scene-context-menu__title').textContent();
+  expect(title).toMatch(new RegExp(`^Грань ${SHOWN_NAME_PATTERN}$`));
+  // The left inspector speaks about the object the menu put its own name on.
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'face');
+  await expect(inspector.locator('.context-panel__head')).toContainText(title ?? '');
+
+  // The entry does its own work: the centre of this very face appears, and the same
+  // entry in the inspector at once offers to take it back.
+  await menu.getByRole('menuitem', { name: 'Добавить центр грани' }).click();
+  await expect(inspector.getByRole('button', { name: /^Убрать центр грани \(/ })).toBeVisible();
+});
+
+/**
+ * The last construction is a semantic accelerator, not a stored effect. The second face
+ * receives its own ordinary centre action, and one undo removes only that second centre.
+ */
+test('the first menu entry repeats the last construction on the current face', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const faces = page.getByTestId('net-face');
+  await expect(faces).toHaveCount(6);
+
+  await faces.nth(0).click({ button: 'right', force: true });
+  let menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await menu.getByRole('menuitem', { name: 'Добавить центр грани' }).click();
+  await expect(page.locator('.column--left .object-inspector')
+    .getByRole('button', { name: /^Убрать центр грани \(/ })).toBeVisible();
+  const pointsAfterFirst = await page.getByTestId('net-point').count();
+
+  await faces.nth(1).click({ button: 'right', force: true });
+  menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  const repeat = menu.getByRole('menuitem', { name: 'Повторить: центр грани' });
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await expect(menu.getByRole('menuitem').first()).toHaveText('Повторить: центр грани');
+  await expect(menu.locator('.scene-context-menu__split').first()).toBeVisible();
+  await repeat.click();
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector.getByRole('button', { name: /^Убрать центр грани \(/ })).toBeVisible();
+  await expect(page.getByTestId('net-point')).toHaveCount(pointsAfterFirst + 1);
+  await page.keyboard.press('Control+z');
+  await expect(inspector.getByRole('button', { name: 'Добавить центр грани' })).toBeVisible();
+  await expect(page.getByTestId('net-point')).toHaveCount(pointsAfterFirst);
+});
+
+/** «Свойства…» is the door between the menu and the inspector, onto the same object. */
+test('the menu opens the inspector of the object it names', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.getByTestId('net-point').first().click({ button: 'right', force: true });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  const title = await menu.locator('.scene-context-menu__title').textContent();
+  expect(title).toMatch(new RegExp(`^Вершина ${SHOWN_NAME_PATTERN}$`));
+  await menu.getByRole('menuitem', { name: 'Свойства…' }).click();
+
+  await expect(menu).toHaveCount(0);
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'point');
+  await expect(inspector.locator('.context-panel__head')).toContainText(title ?? '');
+});
+
+/**
+ * An edge is not deletable, but it is not actionless either: the menu offers the two
+ * things a lesson asks of an edge — its midpoint and its thickness.
+ */
+test('an edge menu offers the midpoint and the thickness', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const edge = page.locator('.net-cut, .net-fold').first();
+  await edge.click({ button: 'right', force: true });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu.locator('.scene-context-menu__title')).toHaveText(new RegExp(`^Ребро ${SHOWN_NAME_PATTERN}$`));
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    // The statement fields a line fills with both ends stand ahead of the constructions.
+    'В условие: Первая прямая (0/2)',
+    'В условие: Вторая прямая (0/2)',
+    'Добавить середину',
+    'Сделать ребро жирным',
+    'Свойства…',
+  ]);
+  // Nothing destructive: the edge is defined by the faces, so there is nothing to delete.
+  await expect(menu.locator('.scene-context-menu__split')).toHaveCount(0);
+
+  // The entry builds the midpoint and at once offers to take it back — through the same
+  // entry in the inspector, because the menu and the inspector share one list.
+  await menu.getByRole('menuitem', { name: 'Добавить середину' }).click();
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'edge');
+  await expect(inspector.getByRole('button', { name: /^Убрать середину \(/ })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: 'Сделать ребро жирным' })).toBeVisible();
+});
+
+/** Destructive entries stand last, behind a rule — not reachable on the way down. */
+test('removal stands behind a separator, below every ordinary action', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.getByTestId('net-point').first().click({ button: 'right', force: true });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu.locator('.scene-context-menu__split')).toHaveCount(1);
+  const items = menu.getByRole('menuitem');
+  await expect(items.last()).toHaveText(/^Удалить вершину$/);
+  await expect(menu.locator('.scene-context-menu__split ~ [role="menuitem"]')).toHaveCount(1);
+});
+
+test('context-menu deletion cannot bypass the vertex confirmation', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.getByTestId('net-point').first().click({ button: 'right', force: true });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await menu.getByRole('menuitem', { name: 'Удалить вершину' }).click();
+  await expect(page.getByRole('dialog', { name: /Удалить вершину .+\?/ })).toBeVisible();
+});
+
+/**
+ * Центр грани и точка на грани — разные построения, и кнопка каждого говорит о своём.
+ * Проверяется главное: обе убираются той же кнопкой, что их создала, и вторая не ставит
+ * точку в центр — иначе два разных объекта совпали бы на чертеже.
+ */
+test('построения грани убираются той же кнопкой и не путаются между собой', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.getByTestId('net-face').first().click({ force: true });
+  const inspector = page.locator('.column--left .object-inspector');
+
+  await inspector.getByRole('button', { name: 'Добавить центр грани' }).click();
+  await expect(inspector.getByRole('button', { name: /^Убрать центр грани/ })).toBeVisible();
+
+  await inspector.getByRole('button', { name: 'Добавить точку на грани' }).click();
+  await expect(inspector.getByRole('button', { name: /^Убрать точку на грани/ })).toBeVisible();
+
+  // Две точки, а не одна: точка на грани стоит на четверти, а не в центре.
+  await openObjectCatalog(page);
+  const defs = page.getByTestId('point-def');
+  await expect(defs).toHaveCount(2);
+  await expect(defs.filter({ hasText: 'центр грани' })).toHaveCount(1);
+  await expect(defs.filter({ hasText: '1/4' })).toHaveCount(1);
+
+  // Обратно к грани — через список: в центре грани теперь стоит точка, и щелчок по
+  // тому же месту чертежа достался бы ей, а не грани.
+  const faces = page.locator('[data-catalog-group="faces"]');
+  await faces.getByRole('button').first().click();
+  await faces.locator('.object-row').first().click();
+  await inspector.getByRole('button', { name: /^Убрать центр грани/ }).click();
+  await inspector.getByRole('button', { name: /^Убрать точку на грани/ }).click();
+  await expect(inspector.getByRole('button', { name: 'Добавить центр грани' })).toBeVisible();
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('point-def')).toHaveCount(0);
+});
+
+test('face inspector toggles existing circles and keeps back controls aligned', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.getByTestId('net-face').first().click({ force: true });
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toBeVisible();
+  // Площадь и периметр грани куба с ребром 4 — точные числа, а не приближения. Инспектор
+  // отдаёт их по нажатию: сами по себе они на глаза классу не попадают.
+  await expect(inspector.getByTestId('measure-row')).toHaveCount(0);
+  await revealMeasures(inspector);
+  await expect(inspector.getByTestId('measure-row')).toHaveText(['Площадь16', 'Периметр16']);
+  const build = inspector.getByRole('button', { name: 'Построить вписанную окружность' });
+  await build.click();
+  const remove = inspector.getByRole('button', { name: 'Убрать вписанную окружность' });
+  await expect(remove).toBeVisible();
+  await expect(remove).toHaveAttribute('aria-pressed', 'true');
+  await remove.click();
+  await expect(build).toBeVisible();
+
+  const back = inspector.locator('.context-panel__head .btn').first();
+  const alignment = await back.evaluate((button) => {
+    const icon = button.querySelector<HTMLElement>('.context-panel__back-icon');
+    const label = icon?.nextElementSibling as HTMLElement | null;
+    if (!icon || !label) return Number.POSITIVE_INFINITY;
+    const iconBox = icon.getBoundingClientRect();
+    const labelBox = label.getBoundingClientRect();
+    return Math.abs((iconBox.top + iconBox.height / 2) - (labelBox.top + labelBox.height / 2));
+  });
+  expect(alignment).toBeLessThanOrEqual(1);
+});
+
+test('topology edges open a real inspector instead of an unavailable object', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const edge = page.locator('.net-cut, .net-fold').first();
+  await edge.click({ force: true });
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(inspector.locator('.context-panel__head')).toContainText('Ребро');
+  await expect(inspector).not.toContainText('Объект недоступен');
+  await expect(edge).toHaveAttribute('data-selected', 'true');
+
+  // Инспектор отвечает и размером, когда его об этом просят: ребро стартового куба равно 4.
+  await revealMeasures(inspector);
+  await expect(inspector.getByTestId('measure-row').first()).toHaveText('Длина4');
+});
+
+test('task capture does not replace the inspector with an overlapping circle', async ({ page }) => {
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.getByTestId('net-face').first().click({ force: true });
+  const inspector = page.locator('.column--left .object-inspector');
+  const heading = inspector.locator('.context-panel__head strong');
+  const faceHeading = await heading.textContent();
+  await inspector.getByRole('button', { name: 'Построить вписанную окружность' }).click();
+
+  // The rows of task data are folded while the statement names every field.
+  await openTaskFields(page);
+  await page.locator('.column--right').getByRole('button', { name: 'Выбрать на чертеже' }).first().click();
+  await expect(page.locator('.capture-bar')).toBeVisible();
+  await page.locator('[data-circle-id]').first().click({ force: true });
+
+  await expect(heading).toHaveText(faceHeading ?? '');
+  await expect(page.locator('.capture-bar')).toBeVisible();
+});
+
 test('взгляд из вершины даёт шестиугольник с тремя невидимыми рёбрами', async ({ page }) => {
   await openProjection(page);
   await basePicker(page).selectOption({ label: 'A' });
@@ -69,10 +385,12 @@ test('взгляд из вершины даёт шестиугольник с т
 });
 
 test('положительный масштаб a применяется к координатам и размерным подписям', async ({ page }) => {
+  await openFigureRoute(page, 'overview');
   const scale = page.getByLabel('Единица длины');
   await expect(scale).toHaveValue('plain');
   await chooseScale(page, 'масштаб a');
   await expect(scale).toHaveValue('symbol');
+  await openFigureEditor(page);
   await expect(page.locator('.coords thead')).toContainText('x/ay/az/a');
 
   await openProjection(page);
@@ -85,14 +403,16 @@ test('положительный масштаб a применяется к ко
   const url = await copyShareLink(page);
   expect(url).toContain('#s=');
   await page.goto(url);
-  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
-  if (await confirmShare.isVisible()) await confirmShare.click();
+  const incoming = page.getByRole('dialog', { name: /Открыть/ });
+  if (await incoming.isVisible()) await incoming.getByRole('button', { name: /^Открыть/ }).first().click();
   await waitForScene(page);
+  await openFigureRoute(page, 'overview');
   await expect(page.getByLabel('Единица длины')).toHaveValue('symbol');
 });
 
 test('единица длины подписывает размеры на чертеже', async ({ page }) => {
   await chooseScale(page, 'см');
+  await openFigureEditor(page);
   await expect(page.locator('.coords thead')).toContainText('x, смy, смz, см');
 
   await openProjection(page);
@@ -102,7 +422,7 @@ test('единица длины подписывает размеры на че�
 });
 
 test('щелчок по чертежу ставит точку на грани, как и щелчок по фигуре', async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openProjection(page);
 
   const box = await page.getByTestId('projection').boundingBox();
@@ -112,11 +432,11 @@ test('щелчок по чертежу ставит точку на грани, 
   await expect(pointDefs(page)).toHaveCount(1);
   // Центр грани узнаётся отдельно и называется своим именем — та же привязка,
   // что и в 3D: чертёж не заводит своей математики.
-  await expect(pointDefs(page).first()).toHaveText(/^центр грани [A-Z0-9]+$/);
+  await expect(pointDefs(page).first()).toHaveText(new RegExp(`^центр грани ${SHOWN_NAME_PATTERN}$`));
 });
 
 test('точка с чертежа видна на фигуре, и наоборот', async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openProjection(page);
   await expect(page.getByTestId('projection')).toBeVisible();
 
@@ -148,7 +468,7 @@ test.describe('жест пальцем', () => {
   }
 
   test.beforeEach(async ({ page }) => {
-    await page.getByRole('button', { name: 'Ставить точки' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
     await openProjection(page);
   });
 
@@ -211,7 +531,7 @@ test('при выбранной фигуре переключатель «фиг
 });
 
 test('под курсором показано, что появится по щелчку', { tag: '@mouse' }, async ({ page }) => {
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openProjection(page);
   await expect(page.getByTestId('projection-preview')).toHaveCount(0);
 
@@ -231,4 +551,88 @@ test('переключатель высот убирает подписи рас
 
   await flatSwitch(page, 'высоты', '.proj-panel').click();
   await expect(page.getByTestId('projection-height')).toHaveCount(0);
+});
+
+/**
+ * Ф10. The base of the drawing could be named only by the list, although a face is
+ * already chosen by a click in the figure. The whole road is checked: a right click on a
+ * face, the menu entry, the «Проекция» tab open, the drawing built on that very face and
+ * the same face marked in the list.
+ */
+test('«Смотреть на эту грань» builds the drawing on the face that was clicked', async ({ page }) => {
+  await openProjection(page);
+  // The default base is the bottom face: the drawing starts there on its own.
+  const defaultBase = await page.getByLabel('Относительно чего строить чертёж').inputValue();
+  await page.locator('.center-tabs').getByRole('button', { name: 'Фигура', exact: true }).click();
+  await expect(page.getByTestId('projection')).toHaveCount(0);
+
+  // The scene finds the spot itself: in «Поставить точку» it promises a point on a face
+  // under the pointer, which means a face is there rather than an edge or a vertex.
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const spot = await faceSpot(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const bounds = await canvas(page).boundingBox();
+  if (!bounds) throw new Error('Scene canvas has no bounds');
+  await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  const title = await menu.locator('.scene-context-menu__title').textContent();
+  expect(title).toMatch(/^Грань /);
+  const faceName = (title as string).replace('Грань ', '').trim();
+  await menu.getByRole('menuitem', { name: 'Смотреть на эту грань' }).click();
+
+  // The tab is on and the drawing is built: a look perpendicular to a face of the cube
+  // gives a square of four solid lines with nothing hidden beneath it.
+  await expect(page.getByTestId('projection')).toBeVisible();
+  await expect(page.getByTestId('projection-edge')).toHaveCount(4);
+  await expect(page.getByTestId('projection-hidden')).toHaveCount(0);
+
+  // The list shows the same face under the same name the menu heading used.
+  const picker = page.getByLabel('Относительно чего строить чертёж');
+  expect(await picker.inputValue()).not.toBe(defaultBase);
+  const selected = await picker.evaluate((node) => (node as HTMLSelectElement).selectedOptions[0]?.textContent ?? '');
+  expect(selected).toBe(faceName);
+
+  // The right click selected the face, and its inspector offers the same action. The
+  // drawing now stands on it, so there is nothing to offer and the entry is gone.
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'face');
+  await expect(inspector.getByRole('button', { name: 'Смотреть на эту грань' })).toHaveCount(0);
+});
+
+/** The same door at a vertex: the drawing stands on the look out of it. */
+test('«Смотреть из этой вершины» opens the drawing on that vertex', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const spot = await findPointSpot(page, 'A');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const bounds = await canvas(page).boundingBox();
+  if (!bounds) throw new Error('Scene canvas has no bounds');
+  await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
+  await menu.getByRole('menuitem', { name: 'Смотреть из этой вершины' }).click();
+
+  await expect(page.getByTestId('projection')).toBeVisible();
+  const picker = page.getByLabel('Относительно чего строить чертёж');
+  const selected = await picker.evaluate((node) => (node as HTMLSelectElement).selectedOptions[0]?.textContent ?? '');
+  expect(selected).toBe('A');
+});
+
+/** То же правило на выносном чертеже: скрытая точка не рисуется и там. */
+test('скрытая точка пропадает и с выносного чертежа', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await clickScene(page, await faceSpot(page));
+  await openObjectCatalog(page);
+  await expect(pointDefs(page)).toHaveCount(1);
+  const name = ((await page.getByTestId('point-row').locator('strong').textContent()) ?? '').trim();
+
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  const mark = page.getByTestId('projection-name').filter({ hasText: new RegExp(`^${name}$`) });
+  await expect(mark).toHaveCount(1);
+
+  await openObjectCatalog(page);
+  await page.getByTestId('visibility-toggle').first().click();
+  await expect(mark).toHaveCount(0);
+  await expect(page.getByTestId('point-row')).toContainText('не на чертеже');
 });

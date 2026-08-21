@@ -153,7 +153,7 @@ Firebase; до тех пор оно живёт в клиенте и в этом 
   "documentId": "9e7c…", "revision": 7,
   "createdAt": "2026-08-10T09:12:03.114Z", "updatedAt": "2026-08-10T10:41:55.902Z",
   "source": "user", "title": "Сечение куба",
-  "payload": { "format": "stereometry-document", "version": 8, "…": "…" }
+  "payload": { "format": "stereometry-document", "version": 10, "…": "…" }
 }
 ```
 
@@ -347,7 +347,7 @@ Tombstone для draft не создаётся никогда — ни при э
 ```json
 { "format": "stereometry-share", "version": 1, "shareId": "kZ3rQ1p…",
   "createdAt": "2026-08-10T10:44:00.000Z", "title": "Сечение куба",
-  "payload": { "format": "stereometry-document", "version": 8, "…": "…" } }
+  "payload": { "format": "stereometry-document", "version": 10, "…": "…" } }
 ```
 
 `shareId` генерирует клиент (`createShareId`). Успех — `201` с телом

@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import { fitFrame, inkOnStage, type FloatingControl, type ViewBox } from './flatFrame';
+
+/** Середина чертежа — то, что обязано прийтись на середину холста. */
+function centreOf(box: ViewBox): { x: number; y: number } {
+  return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+}
+
+/**
+ * Подписи вокруг геометрии. Они несимметричны нарочно: «A(A₁)» тянется вправо от своей
+ * вершины, и посадка, центрирующая кадр по измеренной области, сдвинула бы чертёж.
+ */
+function withLabels(geometry: ViewBox): ViewBox {
+  const right = geometry.w * 0.16;
+  const up = geometry.h * 0.05;
+  return { x: geometry.x, y: geometry.y - up, w: geometry.w + right, h: geometry.h + up };
+}
+
+/**
+ * Посадка плоского чертежа.
+ *
+ * Дефект здесь живёт в параметрах — в пропорциях холста и чертежа, — а не в одном
+ * неудачном случае: прежняя посадка отводила поле долей от размера чертежа, и совпадало
+ * оно с экранным размером кнопок только при подходящих пропорциях окна. Поэтому проверка
+ * идёт сеткой: квадратный чертёж и вытянутый, широкий холст и высокий.
+ */
+
+/** Полосы кнопок такие же, как у настоящих чертежей: группы по углам, высота 50. */
+function controls(stage: { width: number; height: number }): FloatingControl[] {
+  return [
+    { side: 'top', left: 8, top: 8, right: 234, bottom: 58 },
+    { side: 'top', left: stage.width - 198, top: 8, right: stage.width - 8, bottom: 58 },
+    { side: 'bottom', left: stage.width - 179, top: stage.height - 58, right: stage.width - 8, bottom: stage.height - 8 },
+  ];
+}
+
+const STAGES = [
+  { width: 764, height: 384 },
+  { width: 764, height: 900 },
+  { width: 380, height: 700 },
+  { width: 1200, height: 300 },
+  { width: 420, height: 420 },
+];
+
+const INKS: ViewBox[] = [
+  { x: -0.56, y: -4.56, w: 5.12, h: 5.12 },
+  { x: -5.28, y: -9.28, w: 14.56, h: 18.56 },
+  { x: 0, y: 0, w: 40, h: 1 },
+  { x: -3, y: -3, w: 1, h: 40 },
+  { x: 100, y: -250, w: 0.5, h: 0.5 },
+];
+
+function overlaps(
+  a: { left: number; top: number; right: number; bottom: number },
+  b: { left: number; top: number; right: number; bottom: number },
+): boolean {
+  return a.right > b.left + 0.001 && a.left < b.right - 0.001
+    && a.bottom > b.top + 0.001 && a.top < b.bottom - 0.001;
+}
+
+describe('fitFrame', () => {
+  it('leaves no part of the drawing under a floating control', () => {
+    const covered: string[] = [];
+    for (const stage of STAGES) {
+      for (const ink of INKS) {
+        const shown = inkOnStage(ink, fitFrame(centreOf(ink), ink, stage, controls(stage)), stage);
+        for (const control of controls(stage)) {
+          if (overlaps(shown, control)) {
+            covered.push(`${stage.width}×${stage.height}, чертёж ${ink.w}×${ink.h}, кнопки ${control.side}`);
+          }
+        }
+      }
+    }
+    expect(covered).toEqual([]);
+  });
+
+  it('keeps the whole drawing inside the stage', () => {
+    const clipped: string[] = [];
+    for (const stage of STAGES) {
+      for (const ink of INKS) {
+        const shown = inkOnStage(ink, fitFrame(centreOf(ink), ink, stage, controls(stage)), stage);
+        if (shown.left < -0.001 || shown.top < -0.001
+          || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
+          clipped.push(`${stage.width}×${stage.height}, чертёж ${ink.w}×${ink.h}: ${JSON.stringify(shown)}`);
+        }
+      }
+    }
+    expect(clipped).toEqual([]);
+  });
+
+  /**
+   * Кадр повторяет пропорции холста. Иначе `preserveAspectRatio="xMidYMid meet"`
+   * добавит от себя ещё поля, и отведённое под кнопки место перестанет быть тем,
+   * что посчитала посадка.
+   */
+  it('repeats the aspect ratio of the stage', () => {
+    for (const stage of STAGES) {
+      for (const ink of INKS) {
+        const frame = fitFrame(centreOf(ink), ink, stage, controls(stage));
+        expect(frame.w / frame.h).toBeCloseTo(stage.width / stage.height, 6);
+      }
+    }
+  });
+
+  /**
+   * Место под кнопки отводится только там, где кнопка действительно накрыла чертёж:
+   * группы стоят по углам, и узкая развёртка посреди холста ничего им не должна.
+   */
+  it('gives up height only to a control the drawing runs into', () => {
+    const stage = { width: 764, height: 384 };
+    const narrow: ViewBox = { x: -1, y: -10, w: 2, h: 18 };
+    const free = inkOnStage(narrow, fitFrame(centreOf(narrow), narrow, stage, []), stage);
+    const beside = inkOnStage(narrow, fitFrame(centreOf(narrow), narrow, stage, controls(stage)), stage);
+    expect(beside.bottom - beside.top).toBeCloseTo(free.bottom - free.top, 6);
+  });
+
+  /**
+   * Середина холста — середина чертежа.
+   *
+   * От этого зависит не красота, а попадание: щелчок в центр холста обязан попасть в
+   * центр грани, а привязка «центр грани» узкая. Подписи вокруг геометрии стоят
+   * несимметрично, и посадка, центрирующая кадр по измеренной вместе с ними области,
+   * уводит чертёж на ширину подписи.
+   */
+  it('puts the middle of the drawing in the middle of the stage', () => {
+    const adrift: string[] = [];
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        const centre = centreOf(geometry);
+        const frame = fitFrame(centre, withLabels(geometry), stage, controls(stage));
+        const scale = stage.width / frame.w;
+        const onStage = {
+          x: (centre.x - frame.x) * scale,
+          y: (centre.y - frame.y) * scale,
+        };
+        if (Math.abs(onStage.x - stage.width / 2) > 0.5 || Math.abs(onStage.y - stage.height / 2) > 0.5) {
+          adrift.push(`${stage.width}×${stage.height}, чертёж ${geometry.w}×${geometry.h}: ${JSON.stringify(onStage)}`);
+        }
+      }
+    }
+    expect(adrift).toEqual([]);
+  });
+
+  /** Несимметричные подписи при этом всё равно вмещаются целиком. */
+  it('still fits labels that stick out to one side', () => {
+    const clipped: string[] = [];
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        const ink = withLabels(geometry);
+        const shown = inkOnStage(ink, fitFrame(centreOf(geometry), ink, stage, controls(stage)), stage);
+        if (shown.left < -0.001 || shown.top < -0.001
+          || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
+          clipped.push(`${stage.width}×${stage.height}, чертёж ${geometry.w}×${geometry.h}`);
+        }
+      }
+    }
+    expect(clipped).toEqual([]);
+  });
+
+  /**
+   * Посадка — чистая функция своих доводов: на тех же числах тот же кадр. Само по себе
+   * это очевидно, но именно это свойство теряется, если мерить чертёж заново на каждую
+   * посадку: обмер текста зависит от масштаба, а масштаб ко второму разу уже другой.
+   */
+  it('answers the same frame for the same drawing', () => {
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        const ink = withLabels(geometry);
+        const once = fitFrame(centreOf(geometry), ink, stage, controls(stage));
+        const twice = fitFrame(centreOf(geometry), ink, stage, controls(stage));
+        expect(twice).toEqual(once);
+      }
+    }
+  });
+
+  it('shows the drawing smaller rather than not at all when the controls outgrow the stage', () => {
+    const stage = { width: 300, height: 90 };
+    const ink: ViewBox = { x: 0, y: 0, w: 4, h: 4 };
+    const shown = inkOnStage(ink, fitFrame(centreOf(ink), ink, stage, controls(stage)), stage);
+    expect(shown.right - shown.left).toBeGreaterThan(0);
+    expect(shown.bottom - shown.top).toBeGreaterThan(0);
+    expect(shown.top).toBeGreaterThanOrEqual(-0.001);
+    expect(shown.bottom).toBeLessThanOrEqual(stage.height + 0.001);
+  });
+});

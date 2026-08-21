@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { expect, test } from './fixtures';
-import { ON_FACE_SNAPPED, SPOT, clickScene, openExtraPoints, pointDefs, waitForScene } from './helpers';
+import { ON_FACE_SNAPPED, SPOT, clickScene, openObjectCatalog, pointDefs, waitForScene } from './helpers';
 
 /**
  * Упакованная страница обязана работать так же, как обычная, и главное —
@@ -43,8 +43,8 @@ test.describe('упакованная страница', () => {
     await expect(page.locator('.toolrail')).toBeVisible();
 
     // И интерактив живой: точка ставится щелчком по грани.
-    await openExtraPoints(page);
-    await page.getByRole('button', { name: 'Ставить точки' }).click();
+    await openObjectCatalog(page);
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
     await clickScene(page, SPOT.faceFree);
     await expect(pointDefs(page)).toHaveText([ON_FACE_SNAPPED]);
   });

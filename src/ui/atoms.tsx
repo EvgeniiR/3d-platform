@@ -33,6 +33,7 @@ interface ButtonProps {
   ariaExpanded?: boolean;
   ariaControls?: string;
   autoFocus?: boolean;
+  role?: 'menuitem';
 }
 
 export function Button({
@@ -47,6 +48,7 @@ export function Button({
   ariaExpanded,
   ariaControls,
   autoFocus,
+  role,
 }: ButtonProps): ReactNode {
   return (
     <button
@@ -60,6 +62,7 @@ export function Button({
       aria-controls={ariaControls}
       aria-pressed={active === undefined ? undefined : active}
       autoFocus={autoFocus}
+      role={role}
     >
       {children}
     </button>

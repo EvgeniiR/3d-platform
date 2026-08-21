@@ -1,5 +1,46 @@
 import { expect, test } from './fixtures';
-import { canvas, clickScene, copyShareLink, waitForScene } from './helpers';
+import {
+  addPointByCoords,
+  canvas,
+  clickScene,
+  copyShareLink,
+  openBodyForm,
+  openFigureEditor,
+  openObjectCatalog,
+  previewAt,
+  waitForScene,
+  openTaskFields
+} from './helpers';
+
+const ROUND_BODY_PROBES: readonly [number, number][] = [
+  [0.5, 0.5],
+  [0.55, 0.5],
+  [0.45, 0.5],
+  [0.5, 0.42],
+  [0.5, 0.58],
+  [0.6, 0.44],
+  [0.4, 0.56],
+  [0.6, 0.56],
+  [0.4, 0.44],
+];
+
+async function findRoundBodyPreview(
+  page: Parameters<typeof canvas>[0],
+  probes: readonly [number, number][] = ROUND_BODY_PROBES,
+): Promise<{
+  spot: [number, number];
+  label: string;
+  surface: string;
+}> {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('The scene canvas is not visible');
+  for (const spot of probes) {
+    const label = await previewAt(page, spot, box);
+    const surface = await canvas(page).getAttribute('data-hovered-body-surface');
+    if (label && surface) return { spot, label, surface };
+  }
+  throw new Error('No round-solid surface preview was found');
+}
 
 /**
  * Круглые тела: цилиндр, конус и шар.
@@ -13,60 +54,128 @@ import { canvas, clickScene, copyShareLink, waitForScene } from './helpers';
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openFigureEditor(page);
 });
-
-async function openSection(page: import('@playwright/test').Page, name: string): Promise<void> {
-  const toggle = page.getByRole('button', { name, exact: true });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-}
 
 test('заготовка конуса даёт тело и ни одной вершины', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cone');
+  // Вершин у конуса нет, и площадка не выдумывает их ради непустой оболочки.
+  await expect(page.locator('.coords tbody tr')).toHaveCount(0);
 
-  await openSection(page, 'Круглые тела');
+  await openObjectCatalog(page);
   await expect(page.getByTestId('body-def')).toHaveText([
     'конус с вершиной S и основанием O, радиус 2',
   ]);
-  // Вершин у конуса нет, и площадка не выдумывает их ради непустой оболочки.
-  await expect(page.locator('.coords tbody tr')).toHaveCount(0);
-  await expect(page.locator('.point-list__error').filter({ hasText: /./ })).toHaveCount(0);
+  await expect(page.locator('.object-row__error')).toHaveCount(0);
+});
+
+test('round-solid vertices start a separate polyhedron explicitly', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+
+  await expect(page.getByRole('heading', { name: 'Параметры круглого тела' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Вершины отдельного многогранника' })).toBeVisible();
+  await expect(page.getByText('У круглого тела нет вершин.')).toBeVisible();
+  await expect(page.getByRole('button', { name: '+ вершина многогранника' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Начать отдельный многогранник' }).click();
+  await expect(page.locator('.coords tbody tr')).toHaveCount(1);
+  await expect(page.getByText(/Эти вершины построят отдельный многогранник/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '+ вершина многогранника' })).toBeVisible();
+
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('body-def')).toHaveCount(1);
+});
+
+test('round solids preview the snapped surface in point and segment modes', async ({ page }) => {
+  const expectedSurfaces: Record<string, RegExp> = {
+    cylinder: /^body-1:(base|top|side)$/,
+    cone: /^body-1:(base|side)$/,
+    sphere: /^body-1:sphere$/,
+  };
+
+  for (const template of ['cylinder', 'cone', 'sphere'] as const) {
+    await page.getByLabel('Шаблон многогранника').selectOption(template);
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    const pointPreview = await findRoundBodyPreview(page);
+    expect(pointPreview.label).toMatch(/^\(.+; .+; .+\)$/);
+    expect(pointPreview.surface).toMatch(expectedSurfaces[template]);
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Построить отрезок' }).click();
+    const segmentPreview = await findRoundBodyPreview(page);
+    expect(segmentPreview.label).toMatch(/^\(.+; .+; .+\)$/);
+    expect(segmentPreview.surface).toMatch(expectedSurfaces[template]);
+  }
+
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const preview = await findRoundBodyPreview(page);
+  await clickScene(page, preview.spot);
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('point-def').filter({ hasText: /поверхности|основании/ })).toHaveCount(1);
+});
+
+/**
+ * The menu of a round solid acts on the surface it was opened on: the point appears
+ * where the pointer was, the tool stays «Выбрать», and one Ctrl+Z takes it back.
+ */
+test('«Поставить точку здесь» ставит точку на поверхности круглого тела', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await openObjectCatalog(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  // Не самая середина очерка: там стоит центр шара, и щелчок достался бы точке.
+  const preview = await findRoundBodyPreview(page, ROUND_BODY_PROBES.slice(1));
+
+  const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
+  await select.click();
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('The scene canvas is not visible');
+  await page.mouse.click(
+    box.x + box.width * preview.spot[0],
+    box.y + box.height * preview.spot[1],
+    { button: 'right' },
+  );
+
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu.locator('.scene-context-menu__title')).toHaveText('Шар');
+  await menu.getByRole('menuitem', { name: 'Поставить точку здесь' }).click();
+
+  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await openObjectCatalog(page);
+  // Точка описана самим шаром: «на сфере шара …» либо, у полюса, «верхняя точка шара …».
+  const onSphere = page.getByTestId('point-def').filter({ hasText: 'шар' });
+  await expect(onSphere).toHaveCount(1);
+
+  await page.keyboard.press('Control+z');
+  await expect(onSphere).toHaveCount(0);
 });
 
 test('шар строится по точке сцены и остаётся вписанным при смене размера', async ({ page }) => {
-  await openSection(page, 'Дополнительные точки');
-  await page.getByLabel('Способ задания точки').selectOption('coords');
-  for (const [axis, value] of [['x', '2'], ['y', '2'], ['z', '2']] as const) {
-    await page.getByLabel(`Координата ${axis} новой точки`).fill(value);
-  }
-  await page.getByRole('button', { name: 'Добавить точку' }).click();
+  await addPointByCoords(page, '2', '2', '2');
 
-  await openSection(page, 'Круглые тела');
+  await openBodyForm(page);
   await page.getByLabel('Вид круглого тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Способ задания радиуса').selectOption('to-point');
   await page.getByLabel('Точка на поверхности').selectOption({ label: 'A' });
   await page.getByRole('button', { name: 'Построить тело' }).click();
 
+  await openObjectCatalog(page);
   await expect(page.getByTestId('body-def')).toHaveText(['шар с центром M, радиус MA']);
-  await expect(page.locator('.point-list__error').filter({ hasText: /./ })).toHaveCount(0);
+  await expect(page.locator('.object-row__error')).toHaveCount(0);
 
   // Радиус — определение, а не число: у куба вдвое больше он тоже становится вдвое больше,
   // и описанный шар остаётся описанным.
+  await openFigureEditor(page);
   await page.getByLabel('Длина ребра').fill('8');
+  await openObjectCatalog(page);
   await expect(page.getByTestId('body-def')).toHaveText(['шар с центром M, радиус MA']);
-  await expect(page.locator('.point-list__error').filter({ hasText: /./ })).toHaveCount(0);
+  await expect(page.locator('.object-row__error')).toHaveCount(0);
 });
 
 test('шар внутри куба закрыт им и на сцене, и на выносном чертеже', async ({ page }) => {
-  await openSection(page, 'Дополнительные точки');
-  await page.getByLabel('Способ задания точки').selectOption('coords');
-  for (const [axis, value] of [['x', '2'], ['y', '2'], ['z', '2']] as const) {
-    await page.getByLabel(`Координата ${axis} новой точки`).fill(value);
-  }
-  await page.getByRole('button', { name: 'Добавить точку' }).click();
+  await addPointByCoords(page, '2', '2', '2');
 
-  await openSection(page, 'Круглые тела');
+  await openBodyForm(page);
   await page.getByLabel('Вид круглого тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Радиус тела').fill('2');
@@ -75,6 +184,8 @@ test('шар внутри куба закрыт им и на сцене, и на
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
   // Шар внутри тела: его очерк закрыт гранями куба, а закрытое рисуется пунктиром.
+  // Экватора здесь нет: чертёж смотрит на грань основания, то есть вдоль оси экватора,
+  // и его проекция села бы на сам очерк — в этом положении он не рисуется (D-040).
   await expect(page.getByTestId('projection-body-hidden')).toHaveCount(1);
   await expect(page.getByTestId('projection-body-arc')).toHaveCount(0);
 });
@@ -100,6 +211,16 @@ test('выносной чертёж строится по самому телу:
   await expect(page.locator('.net-empty')).toHaveCount(0);
 });
 
+test('an unavailable sphere net does not take half of the scene area', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+
+  await expect(page.locator('.flat-unavailable')).toContainText(/шара|сфер/i);
+  await expect(page.locator('.center-views')).toHaveClass(/center-views--figure/);
+  await expect(page.locator('.net-panel')).toHaveCount(0);
+  await expect(canvas(page)).toBeVisible();
+});
+
 test('a round-solid net pairs conventional symbols with exact values', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
@@ -110,10 +231,42 @@ test('a round-solid net pairs conventional symbols with exact values', async ({ 
   ]);
 });
 
+test('a straight segment on a developable solid piece gets one exact net label', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const rect = page.getByTestId('net-solid-rect');
+  const box = await rect.boundingBox();
+  if (!box) throw new Error('The cylinder side net is not visible');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.75);
+
+  const measurement = page.getByTestId('net-drawn-length');
+  await expect(measurement).toHaveCount(1);
+  await expect(measurement).not.toHaveText('');
+  await expect(measurement).not.toContainText('≈');
+  const drawnParts = await page.locator('.net-drawn').count();
+  expect(drawnParts).toBeGreaterThan(0);
+
+  // Visibility does not propagate from an endpoint to its dependent segment (D-055).
+  // The hidden marker still supplies the exact surface chart used to place the line.
+  await expect(page.getByTestId('net-point')).toHaveCount(2);
+  await openObjectCatalog(page);
+  await page.locator('[data-catalog-group="aux"] .object-row-line')
+    .filter({ hasText: 'боковой поверхности' })
+    .getByTestId('visibility-toggle')
+    .first()
+    .click();
+  await expect(page.getByTestId('net-point')).toHaveCount(1);
+  await expect(page.locator('.net-drawn')).toHaveCount(drawnParts);
+  await expect(measurement).toHaveCount(1);
+});
+
 test('surface points can be created on the projection and the net', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
-  await openSection(page, 'Дополнительные точки');
-  await page.getByRole('button', { name: 'Ставить точки' }).click();
+  await openObjectCatalog(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const projected = page.getByTestId('projection-body');
@@ -136,20 +289,40 @@ test('surface points can be created on the projection and the net', async ({ pag
 
 test('volume and total surface area solve the selected round solid', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cone');
-  await page.getByLabel('Тип задачи').selectOption('solid-volume');
-  await page.getByLabel('Круглое тело').selectOption({ index: 1 });
+  await page.getByLabel('Что найти').selectOption('solid-volume');
+  // The row of the round-solid field is folded while the statement names it.
+  await openTaskFields(page);
+  await page.getByLabel('Круглое тело', { exact: true }).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Решить' }).click();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('20,944');
 
   await page.getByRole('button', { name: 'Изменить' }).click();
-  await page.getByLabel('Тип задачи').selectOption('solid-surface-area');
+  await page.getByLabel('Что найти').selectOption('solid-surface-area');
   const confirm = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
   await confirm.getByRole('button', { name: 'Создать новый шаблон' }).click();
-  await page.getByLabel('Круглое тело').selectOption({ index: 1 });
+  await openTaskFields(page);
+  await page.getByLabel('Круглое тело', { exact: true }).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Решить' }).click();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('46,4024');
+});
+
+test('replacing a sole round-solid template keeps its volume task ready', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await page.getByLabel('Что найти').selectOption('solid-volume');
+
+  for (const [templateId, bodyWord] of [['cylinder', 'цилиндр'], ['cone', 'конус'], ['sphere', 'шар']] as const) {
+    if ((await page.getByLabel('Шаблон многогранника').inputValue()) !== templateId) {
+      await page.getByLabel('Шаблон многогранника').selectOption(templateId);
+    }
+
+    await expect(page.getByLabel('Круглое тело', { exact: true })).toHaveValue(/^body-/);
+    await expect(page.getByRole('button', { name: 'Решить' })).toBeEnabled();
+    await expect(page.locator('.capture-bar')).toHaveCount(0);
+    await expect(page.locator('.statement-editor')).toContainText(bodyWord);
+    await expect(page.locator('.statement-editor')).not.toContainText('тело не выбрано');
+  }
 });
 
 test('условие сцены с телом начинается с самого тела', async ({ page }) => {
@@ -164,13 +337,8 @@ test('условие сцены с телом начинается с самог
 test('щелчок по телу вставляет его в условие', async ({ page }) => {
   // Куб с вписанным шаром: стартовое условие говорит про многогранник и шара не
   // называет — значит появившийся текст может прийти только от щелчка.
-  await openSection(page, 'Дополнительные точки');
-  await page.getByLabel('Способ задания точки').selectOption('coords');
-  for (const [axis, value] of [['x', '2'], ['y', '2'], ['z', '2']] as const) {
-    await page.getByLabel(`Координата ${axis} новой точки`).fill(value);
-  }
-  await page.getByRole('button', { name: 'Добавить точку' }).click();
-  await openSection(page, 'Круглые тела');
+  await addPointByCoords(page, '2', '2', '2');
+  await openBodyForm(page);
   await page.getByLabel('Вид круглого тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Радиус тела').fill('2');
@@ -191,21 +359,12 @@ test('щелчок по телу вставляет его в условие', a
 
 test('сечение цилиндра плоскостью даёт круг с π в ответе', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openObjectCatalog(page);
+  await page.getByTestId('body-row').click();
+  await page.getByRole('button', { name: 'Подготовить поперечное сечение' }).click();
 
-  await openSection(page, 'Дополнительные точки');
-  for (const [x, y] of [['3', '0'], ['0', '3'], ['-3', '0']] as const) {
-    await page.getByLabel('Способ задания точки').selectOption('coords');
-    await page.getByLabel('Координата x новой точки').fill(x);
-    await page.getByLabel('Координата y новой точки').fill(y);
-    await page.getByLabel('Координата z новой точки').fill('2');
-    await page.getByRole('button', { name: 'Добавить точку' }).click();
-  }
-
-  await page.getByLabel('Тип задачи').selectOption('section');
-  await page.getByLabel('Что сечём').selectOption({ index: 1 });
-  for (const name of ['M', 'N', 'K']) {
-    await page.getByLabel('Добавить точку: Секущая плоскость').selectOption({ label: name });
-  }
+  await expect(page.getByLabel('Что сечём')).toHaveValue('body-1');
+  await expect(page.locator('.slot').filter({ hasText: 'Секущая плоскость' }).locator('.slot__count')).toHaveText('3/3');
   await page.getByRole('button', { name: 'Решить' }).click();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
 
@@ -214,9 +373,18 @@ test('сечение цилиндра плоскостью даёт круг с 
   await expect(page.locator('.column--right')).toContainText('Сечение цилиндра перпендикулярно оси');
 });
 
+test('catalogue body hover highlights the body on the projection', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openObjectCatalog(page);
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+
+  await page.getByTestId('body-row').hover();
+  await expect(page.getByTestId('projection-body')).toHaveAttribute('data-focused', 'true');
+});
+
 test('тело переживает ссылку', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
-  await openSection(page, 'Круглые тела');
+  await openObjectCatalog(page);
   const before = await page.getByTestId('body-def').allTextContents();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -228,6 +396,127 @@ test('тело переживает ссылку', async ({ page }) => {
   // Не `waitForScene`: он ждёт восемь вершин стартового куба, а у цилиндра их нет вовсе.
   await expect(canvas(page)).toBeVisible();
 
-  await openSection(page, 'Круглые тела');
+  await openObjectCatalog(page);
   await expect(page.getByTestId('body-def')).toHaveText(before);
+});
+
+test('у шара есть полюса: точные точки, которые убираются той же кнопкой', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await openObjectCatalog(page);
+  await page.getByTestId('body-row').click();
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await inspector.getByRole('button', { name: 'Добавить верхнюю точку' }).click();
+  // Построение либо есть, либо нет: кнопка предлагает убрать, а не создать дубль.
+  await expect(inspector.getByRole('button', { name: /^Убрать верхнюю точку/ })).toBeVisible();
+
+  // Точка называет себя определением, а не «точкой на сфере». Рядом с ней в списке
+  // стоит центр O — он у заготовки шара есть с самого начала.
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('point-def').filter({ hasText: 'верхняя точка' })).toHaveCount(1);
+
+  await page.getByTestId('body-row').click();
+  await inspector.getByRole('button', { name: /^Убрать верхнюю точку/ }).click();
+  await expect(inspector.getByRole('button', { name: 'Добавить верхнюю точку' })).toBeVisible();
+});
+
+test('ось цилиндра проводится одной кнопкой и убирается ею же', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openObjectCatalog(page);
+  await page.getByTestId('body-row').click();
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await inspector.getByRole('button', { name: /^Провести ось/ }).click();
+  await expect(inspector.getByRole('button', { name: 'Убрать ось' })).toBeVisible();
+
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('segment-row')).toHaveCount(1);
+
+  await page.getByTestId('body-row').click();
+  await inspector.getByRole('button', { name: 'Убрать ось' }).click();
+  await expect(inspector.getByRole('button', { name: /^Провести ось/ })).toBeVisible();
+});
+
+test('an axial section of a cylinder is built and removed as one construction', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openObjectCatalog(page);
+  await page.getByTestId('body-row').click();
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await inspector.getByRole('button', { name: 'Построить осевое сечение' }).click();
+  await expect(inspector.getByRole('button', { name: 'Убрать осевое сечение' })).toBeVisible();
+  await expect.poll(() => inspector.locator('.object-inspector__body > .btn').evaluateAll((buttons) =>
+    buttons.every((button) => button.scrollWidth <= button.clientWidth + 1),
+  )).toBe(true);
+
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('point-def').filter({ hasText: /окружности .* основания/ })).toHaveCount(4);
+  await expect(page.getByTestId('segment-row')).toHaveCount(4);
+
+  await page.getByTestId('body-row').click();
+  await inspector.getByRole('button', { name: 'Убрать осевое сечение' }).click();
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('segment-row')).toHaveCount(0);
+  // Characteristic surface points remain useful as ordinary constructions.
+  await expect(page.getByTestId('point-def').filter({ hasText: /окружности .* основания/ })).toHaveCount(4);
+});
+
+test('a recognized cube centre is semantic and cannot be duplicated', async ({ page }) => {
+  await page.locator('.column--left .context-panel__head .btn').first().click();
+  await page.getByRole('button', { name: '+ Добавить', exact: true }).click();
+  await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
+  await page.getByLabel('Способ задания точки').selectOption('polyhedron-center');
+
+  await expect(page.getByText('центр симметрии многогранника', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Добавить точку', exact: true }).click();
+  await expect(page.getByText(/Центр уже построен:/)).toBeVisible();
+
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('point-def').filter({ hasText: 'центр симметрии многогранника' })).toHaveCount(1);
+});
+
+/**
+ * Центр шара стоит ровно посередине его очерка, поэтому самый естественный щелчок — по
+ * серединe шара — достаётся точке, а не телу. Из точки должен быть путь к телу: иначе
+ * инспектор шара с его полюсами недостижим оттуда, куда человек нажал.
+ */
+test('щелчок по середине шара даёт его центр, и от центра есть путь к телу', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await clickScene(page, [0.5, 0.5]);
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector.locator('.context-panel__head')).toContainText('Точка O');
+  await inspector.getByRole('button', { name: 'Открыть шар' }).click();
+
+  await expect(inspector.locator('.context-panel__head')).toContainText('Шар');
+  await expect(inspector.getByRole('button', { name: 'Добавить верхнюю точку' })).toBeVisible();
+});
+
+test('щелчок по самому шару выбирает тело', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await clickScene(page, [0.5, 0.62]);
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector.locator('.context-panel__head')).toContainText('Шар');
+});
+
+test('удаление точки, на которой держится построение, сначала спрашивает', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openObjectCatalog(page);
+  await page.getByTestId('body-row').click();
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await inspector.getByRole('button', { name: /^Добавить точку на окружности основания/ }).click();
+  await inspector.getByRole('button', { name: /^Провести ось/ }).click();
+
+  // Центр основания держит и тело, и ось, и точку окружности: молча этого не унести.
+  await openObjectCatalog(page);
+  await page.locator('[data-catalog-group="aux"] .object-row, [data-catalog-group="vertices"] .object-row')
+    .filter({ hasText: 'O' }).first().click();
+  await inspector.getByRole('button', { name: /^Удалить точку/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: /^Удалить точку O\?$/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Вместе с ней исчезнет');
+  await expect(dialog).toContainText('цилиндр');
 });

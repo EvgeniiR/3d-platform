@@ -12,10 +12,11 @@
  * здесь сама собой, а поставленная точка сразу появляется и на фигуре.
  */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import {
   faceAt,
   flatToSpace,
+  oneSurfaceSegmentPerSource,
   spaceToFlat,
   surfaceCircles,
   surfaceMarks,
@@ -48,6 +49,9 @@ import {
 import { Button, Switch } from './atoms';
 import { baseSegmentId, FlatSegment, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
 import { useNativePointerStream } from './nativePointer';
+import { useFlatView, type ViewBox } from './flatFrame';
+import { canonicalEdgeKey } from '../model/scene';
+import type { SceneObjectSelection } from '../app/selection';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
@@ -66,6 +70,8 @@ export interface NetPanelProps {
     role: 'vertex' | 'aux';
     bodyId: string;
     position: NetSurfacePosition;
+    /** A hidden point still locates its visible dependent segments, but has no marker. */
+    visible: boolean;
   }[];
   /** Reasons why a body cannot contribute a net, kept visible beside the nets that can. */
   solidWarnings: readonly string[];
@@ -74,20 +80,36 @@ export interface NetPanelProps {
   showLengths: boolean;
   mode: InteractionMode;
   referencePickActive?: boolean;
+  taskPickActive?: boolean;
   onPickReference?: (reference: StatementReference) => void;
-  /** Точная длина ребра — «4», «4√2»; null, если через наши радикалы не выражается. */
+  selectedObject?: SceneObjectSelection | null;
+  secondarySelectedObject?: SceneObjectSelection | null;
+  /** Объект под курсором в списке: подсвечивается иначе, чем выбранный. */
+  hoveredObject?: SceneObjectSelection | null;
+  /** Statement reference focus can name several points without selecting an object. */
+  focusedPointIds?: readonly string[];
+  focusedLineIds?: readonly string[];
+  focusedFaceIds?: readonly string[];
+  focusedBodyId?: string | null;
+  focusFigure?: boolean;
+  onSelectObject?: (selection: SceneObjectSelection, additive: boolean) => void;
+  onPickNothing?: () => void;
+  onContextObject?: (
+    selection: SceneObjectSelection | null,
+    clientX: number,
+    clientY: number,
+    fitView: () => void,
+  ) => void;
+  /**
+   * Длина ребра в краткой записи — «4», «4√2»: подписаны сразу все рёбра, и приближение
+   * у каждого стало бы шумом. Форму выбирает App, считает `segmentLength`. null — у ребра,
+   * выродившегося в точку.
+   */
   lengthOf: (a: string, b: string) => string | null;
   onPickFace: (ids: string[], at: Vec) => void;
   onPickBody: (id: string, position: NetSurfacePosition) => void;
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
   onLengthsChange: (value: boolean) => void;
-}
-
-interface ViewBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
 }
 
 /**
@@ -139,24 +161,52 @@ function toSvg(at: Pt2): Pt2 {
   return [at[0], -at[1]];
 }
 
+/**
+ * Тот ли это объект чертежа.
+ *
+ * Выделение и наведение спрашивают об одном и том же, поэтому предикат один: разойдись
+ * они, курсор подсвечивал бы не то, что открывает щелчок.
+ */
+function isFace(selection: SceneObjectSelection | null | undefined, ids: readonly string[]): boolean {
+  return selection?.kind === 'face'
+    && [...selection.ids].sort().join('|') === [...ids].sort().join('|');
+}
+
+function isLine(selection: SceneObjectSelection | null | undefined, ids: readonly [string, string] | readonly string[]): boolean {
+  if (selection?.kind !== 'segment' && selection?.kind !== 'edge') return false;
+  const [a, b] = selection.pointIds;
+  return (a === ids[0] && b === ids[1]) || (b === ids[0] && a === ids[1]);
+}
+
+function sameIds(first: readonly string[] | null | undefined, second: readonly string[]): boolean {
+  return Boolean(first && first.length === second.length
+    && [...first].sort().join('|') === [...second].sort().join('|'));
+}
+
+function sameLine(first: readonly string[] | null | undefined, second: readonly string[]): boolean {
+  return Boolean(first && first.length === 2 && second.length === 2
+    && ((first[0] === second[0] && first[1] === second[1])
+      || (first[0] === second[1] && first[1] === second[0])));
+}
+
 function key(at: Pt2): string {
   return `${Math.round(at[0] * 1e6)}|${Math.round(at[1] * 1e6)}`;
 }
 
 export function NetPanel(props: NetPanelProps): ReactNode {
   const { unfolding, figure } = props;
+  const selectedObjects = [props.selectedObject, props.secondarySelectedObject]
+    .filter((selection): selection is SceneObjectSelection => Boolean(selection));
   const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState<ViewBox | null>(null);
   const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
   const drag = useRef<GestureSession<ViewBox> | null>(null);
 
-  const positions = useMemo(
-    () => new Map(figure.points.map((point) => [point.id, point.xyz as Vec])),
-    [figure.points],
-  );
-
-  /** Кадр, в который вписывается вся развёртка. */
-  const fitted = useMemo<ViewBox | null>(() => {
+  /**
+   * Развёртка в её собственных координатах — запасной кадр на случай, когда холста ещё
+   * нет и мерить нечего. Посадку по холсту считает `useFlatView`: она отводит место под
+   * плавающие кнопки, а доля от размера листа о них не знает.
+   */
+  const content = useMemo<ViewBox | null>(() => {
     if (unfolding.faces.length === 0 && props.solidNets.length === 0) return null;
     const { min, max } = boundsWithSolids(unfolding, props.solidNets);
     const w = Math.max(max[0] - min[0], 1e-6);
@@ -168,7 +218,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   // Фигуру поменяли — показываем развёртку целиком. Масштаб, выставленный руками,
   // при этом теряется намеренно: развёртка другая, и старый кадр к ней не относится.
-  useEffect(() => setView(fitted), [fitted]);
+  const { box, setBox, fit } = useFlatView(svgRef, content);
 
   /**
    * Единица оформления — средняя длина ребра, а не размер всего чертежа: подписи
@@ -248,6 +298,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   );
 
   const bodyMarks = useMemo(() => props.bodyPoints.flatMap((point) => {
+    if (!point.visible) return [];
     const sheet = props.solidNets.find((item) => item.id === point.bodyId);
     const at = sheet ? solidNetPoint(sheet.net, sheet.solid, point.position) : null;
     return at ? [{ id: point.id, name: point.name, role: point.role, at }] : [];
@@ -266,7 +317,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       const mapped = solidNetSegment(sheet.net, sheet.solid, first.position, second.position);
       if (!mapped) return [];
       const [a, b] = mapped;
-      return [{ id: segment.id, a, b }];
+      return [{ id: segment.id, sourceId: segment.id, face: -1, a, b }];
     });
   }, [figure.segments, props.bodyPoints, props.solidNets]);
   /** Оформление отрезков — то же, что в сцене: цвет и жирность задаются один раз. */
@@ -275,11 +326,24 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const drawn = useMemo(() => {
     const segments = figure.segments
       .filter((segment) => segment.kind === 'drawn')
-      .map((segment) => ({ id: segment.id, a: positions.get(segment.aId), b: positions.get(segment.bId) }))
-      .filter((segment): segment is { id: string; a: Vec; b: Vec } => Boolean(segment.a && segment.b));
+      .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec }));
     return surfaceSegments(unfolding, segments);
-  }, [figure.segments, positions, unfolding]);
+  }, [figure.segments, unfolding]);
   const allDrawn = useMemo(() => [...drawn, ...bodyDrawn], [drawn, bodyDrawn]);
+
+  /**
+   * The sheet decides only where a label goes. Its value still comes from the shared exact
+   * model measurement supplied by App. Copies on seams remain drawn but share one label.
+   */
+  const drawnLengths = useMemo(() => {
+    const source = new Map(figure.segments.map((segment) => [segment.id, segment]));
+    return oneSurfaceSegmentPerSource(allDrawn).flatMap((part) => {
+      const segment = source.get(part.sourceId);
+      if (!segment) return [];
+      const text = props.lengthOf(segment.aId, segment.bId);
+      return text ? [{ ...part, text }] : [];
+    });
+  }, [allDrawn, figure.segments, props.lengthOf]);
 
   const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
     const svg = svgRef.current;
@@ -297,7 +361,10 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return { ids: face.ids, space: flatToSpace(face, spot) };
   };
 
-  const referenceAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): StatementReference | null => {
+  const referenceAt = (
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>,
+    allowBodies = true,
+  ): StatementReference | null => {
     const svg = svgRef.current;
     if (!svg) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
@@ -329,7 +396,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const nearestLine = lineCandidates[0];
     if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
 
-    const bodyId = event.target instanceof Element
+    const bodyId = allowBodies && event.target instanceof Element
       ? event.target.closest<SVGGElement>('[data-body-id]')?.dataset.bodyId
       : undefined;
     if (bodyId) return { kind: 'body', bodyId };
@@ -337,6 +404,31 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const spot = at(event);
     const index = spot ? faceAt(unfolding, spot) : null;
     return index === null ? null : { kind: 'face', refs: [...unfolding.faces[index].ids] };
+  };
+
+  const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
+    const circleId = !props.taskPickActive && event.target instanceof Element
+      ? event.target.closest<SVGCircleElement>('[data-circle-id]')?.dataset.circleId
+      : undefined;
+    if (circleId) return { kind: 'circle', id: circleId };
+    const reference = referenceAt(event, !props.taskPickActive);
+    if (!reference) return null;
+    if (reference.kind === 'point') return { kind: 'point', id: reference.pointId };
+    if (reference.kind === 'body') return { kind: 'body', id: reference.bodyId };
+    if (reference.kind === 'face') return { kind: 'face', ids: [...reference.refs] };
+    if (reference.kind !== 'line') return null;
+    const segment = figure.segments.find((candidate) => (
+      (candidate.aId === reference.a && candidate.bId === reference.b)
+      || (candidate.aId === reference.b && candidate.bId === reference.a)
+    ));
+    if (!segment) return null;
+    return segment.kind === 'edge'
+      ? {
+          kind: 'edge',
+          key: canonicalEdgeKey(segment.aId, segment.bId),
+          pointIds: [segment.aId, segment.bId],
+        }
+      : { kind: 'segment', id: segment.id, pointIds: [segment.aId, segment.bId] };
   };
 
   const placing = props.mode === 'points' || props.mode === 'draw';
@@ -356,7 +448,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       if (move.kind === 'below-slop') return;
       const box = svgRef.current?.getBoundingClientRect();
       if (!box) return;
-      setView({
+      setBox({
         ...held.payload,
         x: held.payload.x - (move.dx * held.payload.w) / box.width,
         y: held.payload.y - (move.dy * held.payload.h) / box.height,
@@ -398,6 +490,20 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       if (reference) props.onPickReference?.(reference);
       return;
     }
+    if (props.mode === 'select') {
+      const selection = objectAt(event);
+      if (!selection) {
+        props.onPickNothing?.();
+        return;
+      }
+      props.onSelectObject?.(selection, event.ctrlKey || event.metaKey);
+      if (selection?.kind === 'face') {
+        const spot = at(event);
+        const target = spot ? targetAt(spot) : null;
+        if (target) props.onPickFace(target.ids, target.space);
+      }
+      return;
+    }
     if (props.mode === 'move') return;
     const spot = at(event);
     const body = spot ? bodyTargetAt(spot) : null;
@@ -410,7 +516,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   };
 
   const zoom = (factor: number, around?: Pt2): void => {
-    setView((current) => {
+    setBox((current) => {
       if (!current) return current;
       const center = around ?? [current.x + current.w / 2, current.y + current.h / 2];
       const w = current.w * factor;
@@ -424,9 +530,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     });
   };
 
-  const box = view ?? fitted;
   useNativePointerStream(svgRef, unfolding.faces.length > 0 || props.solidNets.length > 0, {
     down: (event) => {
+      if (event.button !== 0) return;
       if (!box || !svgRef.current) return;
       capturePointer(svgRef.current, event);
       drag.current = beginGesture(event, box);
@@ -476,12 +582,29 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         aria-label="Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
         data-testid="net"
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          props.onContextObject?.(
+            objectAt({
+              clientX: event.clientX,
+              clientY: event.clientY,
+              pointerType: 'mouse',
+              target: event.target,
+            }),
+            event.clientX,
+            event.clientY,
+            fit,
+          );
+        }}
       >
         <g>
           {unfolding.faces.map((face) => (
             <polygon
               key={face.ids.join()}
               className="net-face"
+              data-selected={selectedObjects.some((selection) => isFace(selection, face.ids))}
+              data-hovered={isFace(props.hoveredObject, face.ids)}
+              data-focused={Boolean(props.focusFigure || sameIds(props.focusedFaceIds, face.ids))}
               data-testid="net-face"
               points={face.flat.map((p) => toSvg(p).join(',')).join(' ')}
               fill={cssColor(PALETTE.face)}
@@ -496,6 +619,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               className={line.count > 1 ? 'net-fold' : 'net-cut'}
               data-line-a={line.ids[0]}
               data-line-b={line.ids[1]}
+              data-selected={selectedObjects.some((selection) => isLine(selection, line.ids))}
+              data-hovered={isLine(props.hoveredObject, line.ids)}
+              data-focused={Boolean(props.focusFigure || sameLine(props.focusedLineIds, line.ids))}
               x1={toSvg(line.a)[0]}
               y1={toSvg(line.a)[1]}
               x2={toSvg(line.b)[0]}
@@ -509,7 +635,14 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         {/* Развёртка круглого тела: боковая поверхность и основания. */}
         <g>
           {props.solidNets.map(({ id, net, color, bold, labels }) => (
-            <g key={id} data-testid="net-solid" data-body-id={id}>
+            <g
+              key={id}
+              data-testid="net-solid"
+              data-body-id={id}
+              data-selected={selectedObjects.some((selection) => selection.kind === 'body' && selection.id === id)}
+              data-hovered={props.hoveredObject?.kind === 'body' && props.hoveredObject.id === id}
+              data-focused={props.focusedBodyId === id}
+            >
               {net.rects.map((rect, index) => (
                 <rect
                   key={`${id}-rect-${index}`}
@@ -581,6 +714,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               key={circle.id}
               className="net-drawn"
               data-testid="net-circle"
+              data-circle-id={circle.id}
+              data-selected={selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id)}
+              data-hovered={props.hoveredObject?.kind === 'circle' && props.hoveredObject.id === circle.id}
               cx={toSvg(circle.at)[0]}
               cy={toSvg(circle.at)[1]}
               r={circle.radius}
@@ -596,7 +732,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           {allDrawn.map((segment) => (
             <FlatSegment
               key={segment.id}
-              className="net-drawn"
+              className={`net-drawn${selectedObjects.some((selection) => selection.kind === 'segment' && selection.id === baseSegmentId(segment.id)) ? ' is-selected' : ''}`}
               a={toSvg(segment.a)}
               b={toSvg(segment.b)}
               style={styles.get(baseSegmentId(segment.id))}
@@ -627,6 +763,28 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                 </text>
               );
             })}
+            {drawnLengths.map((segment) => {
+              const middle = toSvg([
+                (segment.a[0] + segment.b[0]) / 2,
+                (segment.a[1] + segment.b[1]) / 2,
+              ]);
+              return (
+                <text
+                  key={`drawn-len-${segment.sourceId}`}
+                  className="net-length"
+                  data-testid="net-drawn-length"
+                  data-segment-id={segment.sourceId}
+                  x={middle[0]}
+                  y={middle[1]}
+                  fontSize={font * 0.72}
+                  strokeWidth={halo}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {segment.text}
+                </text>
+              );
+            })}
           </g>
         ) : null}
 
@@ -634,7 +792,12 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           {allMarks.map((mark, index) => {
             const spot = toSvg(mark.at);
             return (
-              <g key={`${mark.id}-${index}`}>
+              <g
+                key={`${mark.id}-${index}`}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'point' && selection.id === mark.id)}
+                data-hovered={props.hoveredObject?.kind === 'point' && props.hoveredObject.id === mark.id}
+                data-focused={Boolean(props.focusFigure || props.focusedPointIds?.includes(mark.id))}
+              >
                 <circle
                   data-testid="net-point"
                   data-point-id={mark.id}
@@ -693,7 +856,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить развёртку" title="Отдалить">
               −
             </Button>
-            <Button size="sm" onClick={() => setView(fitted)} title="Показать развёртку целиком">
+            <Button size="sm" onClick={fit} title="Показать развёртку целиком">
               вписать
             </Button>
           </div>
@@ -706,7 +869,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               checked={props.showLengths}
               onChange={props.onLengthsChange}
               label="длины"
-              title="Подписывать длины рёбер — по ним считают площадь поверхности"
+              title="Подписывать длины рёбер и проведённых по поверхности отрезков"
             />
           </div>
         </div>

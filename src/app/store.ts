@@ -1,23 +1,33 @@
 /** Состояние площадки и все действия над ним. */
 
+import { displayName } from '../math/format';
 import type { ProjectionBase } from '../geometry/project';
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
-import { bodyTargetToPointDef } from '../model/bodySurface';
+import { bodyClickToPointDef, bodyTargetToPointDef } from '../model/bodySurface';
+import { axialSectionPlan } from '../model/axialSection';
+import { transverseSectionPoints } from '../model/transverseSection';
 import { bodyRefs, resolveBodies } from '../model/bodies';
 import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import {
   addPoint,
+  bodyWord,
   definitionRefs,
+  describeCircle,
+  edgeName,
   emptyScene,
   findPoint,
   findPointAt,
+  findPointByDefinition,
+  faceRefsForDisplay,
+  pointName,
   resolveScene,
   sameDefinition,
   rebuildFromTemplate,
   sceneFromTemplate,
+  segmentId,
   suggestAuxName,
   suggestVertexName,
   updateBody,
@@ -31,10 +41,18 @@ import {
   withoutPoint,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { NewBody, PointDef, Scene, SceneCircle, Segment } from '../model/types';
+import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
-import { FIGURE_TARGET, getTaskSpec, type TaskKind } from '../solve/types';
-import type { DragAxis, FacePickHit, ViewportFlags } from '../scene/viewport';
+import {
+  FIGURE_TARGET,
+  getTaskSpec,
+  slotFilled,
+  slotTakes,
+  type StatementRole,
+  type TaskKind,
+} from '../solve/types';
+import { collectCrossings } from '../model/crossings';
+import type { DragAxis, FacePickHit, ScenePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import {
   DEFAULT_PRESENTATION,
@@ -49,9 +67,29 @@ import {
   type StatementState,
   type StatementNode,
 } from './document';
-import { canonicalDocument } from './persist';
+import { canonicalDocument, validateDocumentState } from './persist';
 import { PLAIN_SCALE, sameScale, type MeasureScale } from '../math/dimension';
-import { createSceneStatement, statementReferences, statementText } from '../tasks/statement';
+import {
+  createSceneStatement,
+  statementReferences,
+  statementText,
+  statementWithTaskFieldMention,
+} from '../tasks/statement';
+import {
+  DRAFT_HISTORY_LIMIT,
+  type DraftHistory,
+  type DraftHistoryRecord,
+  type DraftSnapshot,
+} from './history';
+import {
+  hasHiddenObjects,
+  withEverythingShown,
+  withHidden,
+  type HideableRef,
+} from './visibility';
+import { pairTask, type SceneObjectSelections } from './selection';
+
+export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
 
 /**
  * 'select' — выбор объектов для условия задачи,
@@ -64,28 +102,42 @@ export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
 // Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
 export type { CenterView } from './document';
 
-/** Снимок всей математической постановки: она отменяется как один согласованный документ. */
-export interface Snapshot {
-  scene: Scene;
-  taskKind: TaskKind;
-  slots: Record<string, string[]>;
-  statement: StatementState;
-  scale: MeasureScale;
-  figureEdited: boolean;
-}
-
-export interface History {
-  past: Snapshot[];
-  future: Snapshot[];
-}
-
-/** Глубина отмены: дальше история стоит памяти больше, чем приносит пользы. */
-const HISTORY_LIMIT = 30;
-
 /** За сколько миллисекунд подряд идущие правки одного поля считаются одной. */
 const COALESCE_MS = 600;
 
-const EMPTY_HISTORY: History = { past: [], future: [] };
+const EMPTY_HISTORY: DraftHistory = { past: [], future: [] };
+
+/**
+ * A line about what has just happened.
+ *
+ * `undo` marks the kind of message a single undo step takes back — a deletion, above all.
+ * The workspace draws such a line under the drawing, right where the loss was, and puts
+ * «Отменить» beside it: an interactive board has no Ctrl+Z, and the undo button in the
+ * top bar is far from the object that has just gone. Everything else is an ordinary
+ * notice, and stays a notice.
+ */
+export interface AppMessage {
+  text: string;
+  undo?: boolean;
+  /**
+   * Метка строки состояния. По умолчанию отменяемое сообщение — про потерю: «Удалено».
+   * Скрытие ничего не теряет, поэтому оно называет себя своим словом.
+   */
+  label?: string;
+}
+
+/** Something to read: a refusal, a warning, a result. Nothing to take back. */
+const note = (text: string): AppMessage => ({ text });
+
+/** A change one undo step takes back; the line offers the way back next to the loss. */
+const undoable = (text: string): AppMessage => ({ text, undo: true });
+
+/** The same, under its own heading: not every undoable change is a loss. */
+const undoableAs = (label: string, text: string): AppMessage => ({ text, undo: true, label });
+
+/** A phrase built from model words opens a sentence: «вписанная окружность…» → «Вписанная…». */
+const capitalize = (text: string): string =>
+  text.replace(/^./, (letter) => letter.toLocaleUpperCase('ru'));
 
 export interface AppState {
   documentId: string;
@@ -121,6 +173,11 @@ export interface AppState {
   centerView: CenterView;
   /** Стоит ли объёмная фигура рядом с плоским чертежом. При `centerView: 'figure'` не значит ничего. */
   withFigure: boolean;
+  /**
+   * Whether the scene writes the length of the selected segment and the area of the
+   * selected face. Off by default — see `PresentationState.sceneMeasures`.
+   */
+  sceneMeasures: boolean;
   /** Подписывать ли на развёртке длины рёбер — по ним считают площадь поверхности. */
   netLengths: boolean;
   /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
@@ -131,19 +188,39 @@ export interface AppState {
   projectionHeights: boolean;
   /** Величина, в которой записаны все длины сцены: просто числа, масштаб a или единица длины. */
   scale: MeasureScale;
-  /** Выбранный в редакторе отрезок; это состояние интерфейса, оно не сохраняется. */
-  selectedSegmentId: string | null;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
   refitToken: number;
-  message: string | null;
+  message: AppMessage | null;
   /** Вершины шаблонной фигуры правились руками — «Построить» вернёт заготовку. */
   figureEdited: boolean;
   /** Идёт перетаскивание: пока оно идёт, решение не пересчитывается. */
   dragging: boolean;
-  history: History;
+  history: DraftHistory;
   /** Что правили последним — чтобы посимвольный ввод не забивал историю. */
   lastEdit: { key: string; time: number } | null;
+  /**
+   * The semantic construction most recently completed through an object action.
+   * This is workspace memory, not lesson data: documents and undo snapshots omit it.
+   */
+  lastConstruction: RepeatableConstructionKind | null;
 }
+
+/** Constructions whose ordinary object action can be repeated on another compatible target. */
+export type RepeatableConstructionKind =
+  | 'midpoint'
+  | 'antipode'
+  | 'face-center'
+  | 'face-incircle'
+  | 'face-circumcircle'
+  | 'face-point'
+  | 'circle-center'
+  | 'body-axis'
+  | 'axial-section'
+  | 'transverse-section'
+  | 'body-rim'
+  | 'body-rim-opposite'
+  | 'sphere-north'
+  | 'sphere-south';
 
 export type Action =
   | { type: 'set-template'; id: string }
@@ -156,6 +233,9 @@ export type Action =
   | { type: 'add-vertex' }
   | { type: 'remove-point'; id: string }
   | { type: 'add-derived-point'; def: PointDef; name?: string }
+  | { type: 'add-axial-section'; bodyId: string }
+  | { type: 'remove-axial-section'; bodyId: string }
+  | { type: 'prepare-transverse-section'; bodyId: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
   | { type: 'add-body'; body: NewBody }
@@ -164,26 +244,39 @@ export type Action =
   | { type: 'toggle-body-bold'; id: string }
   | { type: 'set-circle-color'; id: string; color: SegmentColor }
   | { type: 'toggle-circle-bold'; id: string }
+  /** Убрать построение с чертежей или вернуть его на них (D-055). */
+  | { type: 'set-object-hidden'; object: HideableRef; hidden: boolean }
+  | { type: 'show-all-objects' }
   | { type: 'set-point-param'; id: string; key: 'u' | 'v' | 'm' | 'n' | 't'; value: string }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
   | { type: 'set-drag-axis'; axis: DragAxis }
   | { type: 'pick-point'; id: string }
   | { type: 'pick-segment'; ids: [string, string]; at?: [number, number, number]; crossings?: readonly SegmentCrossing[] }
-  | { type: 'pick-face'; ids: string[]; hit: FacePickHit }
+  /**
+   * A click on a face. The place it landed is needed only to build a point there: a face
+   * that goes into the statement fixes a plane by its own vertices, so the menu entry
+   * «в условие» comes here without a place, having nothing to do with one.
+   */
+  | { type: 'pick-face'; ids: string[]; hit?: FacePickHit }
   | { type: 'pick-body-surface'; def: Extract<PointDef, { kind: 'on-body' }> }
+  /** Поставить точку там, куда нажали, каким бы инструментом сейчас ни работали. */
+  | { type: 'place-point-at'; hit: ScenePickHit }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'cancel-segment' }
   | { type: 'add-segment'; a: string; b: string }
   | { type: 'remove-segment'; id: string }
   | { type: 'remove-drawn-segments' }
-  | { type: 'select-segment'; id: string | null }
   | { type: 'reverse-segment'; id: string }
   | { type: 'toggle-segment-extend'; id: string }
   | { type: 'set-segment-color'; id: string; color: SegmentColor }
   | { type: 'toggle-segment-arrow'; id: string }
   | { type: 'toggle-segment-bold'; id: string }
+  | { type: 'set-edge-color'; key: string; color: SegmentColor }
+  | { type: 'toggle-edge-bold'; key: string }
   | { type: 'set-task-kind'; kind: TaskKind }
+  /** Build a supported task directly from the two transiently selected objects. */
+  | { type: 'set-task-from-selection'; selections: SceneObjectSelections }
   | { type: 'set-active-slot'; key: string | null }
   | { type: 'slot-add-point'; key: string; id: string }
   | { type: 'slot-remove-point'; key: string; index: number }
@@ -201,6 +294,7 @@ export type Action =
   | { type: 'set-flags'; flags: ViewportFlags }
   | { type: 'set-center-view'; view: CenterView }
   | { type: 'set-with-figure'; value: boolean }
+  | { type: 'set-scene-measures'; value: boolean }
   | { type: 'set-net-lengths'; value: boolean }
   | { type: 'set-projection-base'; base: ProjectionBase | null }
   | { type: 'set-projection-lengths'; value: boolean }
@@ -208,7 +302,7 @@ export type Action =
   | { type: 'set-scale'; scale: MeasureScale }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
-  | { type: 'apply-document'; document: DocumentState }
+  | { type: 'apply-document'; document: DocumentState; history?: DraftHistory }
   /**
    * Результат сохранения, вернувшийся к той же задаче: `base` — ревизия, с которой
    * сохранение начиналось.
@@ -218,17 +312,44 @@ export type Action =
   | { type: 'set-plain-statement'; text: string }
   | { type: 'set-scene-statement'; nodes: StatementNode[] }
   | { type: 'replace-statement-reference'; id: string; reference: StatementReference }
+  /** Вернуть в текст условия плейсхолдер поля задачи, которое условие перестало называть. */
+  | { type: 'mention-task-field'; key: string }
   | { type: 'set-scene-title'; title: string }
-  | { type: 'set-message'; message: string | null }
+  | { type: 'set-message'; message: string | null; undo?: boolean }
   | { type: 'drag-start'; id: string }
   | { type: 'drag-move'; id: string; at: [number, number, number] }
   | { type: 'drag-end' }
   | { type: 'drag-cancel' }
   | { type: 'undo' }
   | { type: 'redo' }
+  /** Remember an object construction for the transient context-menu accelerator. */
+  | { type: 'remember-construction'; kind: RepeatableConstructionKind }
   | { type: 'refit' };
 
 const DEFAULT_TEMPLATE = 'cube';
+
+/** Имя скрываемого объекта — то же, каким его зовут инспектор, каталог и меню. */
+function describeHideable(scene: Scene, ref: HideableRef): string {
+  switch (ref.kind) {
+    case 'point':
+      return `Точка ${pointName(scene, ref.id)}`;
+    case 'segment': {
+      const segment = scene.segments.find((item) => item.id === ref.id);
+      return segment ? `Отрезок ${edgeName(scene, segment.a, segment.b)}` : 'Отрезок';
+    }
+    case 'circle': {
+      const circle = scene.circles.find((item) => item.id === ref.id);
+      return circle ? capitalize(describeCircle(scene, circle)) : 'Окружность';
+    }
+    case 'body': {
+      const body = scene.bodies.find((item) => item.id === ref.id);
+      return capitalize(body ? bodyWord(body.kind) : 'тело');
+    }
+  }
+}
+
+/** «Точка скрыта», но «отрезок скрыт»: род объекта решает окончание. */
+const feminine = (ref: HideableRef): boolean => ref.kind === 'point' || ref.kind === 'circle';
 
 /** Оформление одного отрезка. Снимок для отмены кладётся сам: сцена изменилась. */
 function styleSegment(
@@ -244,6 +365,22 @@ function styleSegment(
     },
   };
 }
+
+function styleEdge(
+  state: AppState,
+  key: string,
+  change: (style: EdgeStyleOverride) => EdgeStyleOverride,
+): AppState {
+  const current = state.scene.edgeStyles.find((style) => style.key === key) ?? { key };
+  const next = change(current);
+  return {
+    ...state,
+    scene: {
+      ...state.scene,
+      edgeStyles: [...state.scene.edgeStyles.filter((style) => style.key !== key), next],
+    },
+  };
+}
 function emptySlots(kind: TaskKind): Record<string, string[]> {
   const slots: Record<string, string[]> = {};
   for (const slot of getTaskSpec(kind).slots) slots[slot.key] = [];
@@ -256,7 +393,7 @@ function firstSlotKey(kind: TaskKind): string | null {
 
 function firstIncompleteSlot(kind: TaskKind, slots: Record<string, string[]>): string | null {
   return getTaskSpec(kind).slots.find(
-    (slot) => !slot.target && (slots[slot.key]?.length ?? 0) < slot.count,
+    (slot) => !slot.target && !slotFilled(slot, slots[slot.key]),
   )?.key ?? null;
 }
 
@@ -293,26 +430,37 @@ export function createInitialState(): AppState {
     flags: DEFAULT_PRESENTATION.flags,
     centerView: DEFAULT_PRESENTATION.centerView,
     withFigure: DEFAULT_PRESENTATION.withFigure,
+    sceneMeasures: DEFAULT_PRESENTATION.sceneMeasures,
     netLengths: DEFAULT_PRESENTATION.netLengths,
     projectionBase: DEFAULT_PRESENTATION.projectionBase,
     projectionLengths: DEFAULT_PRESENTATION.projectionLengths,
     projectionHeights: DEFAULT_PRESENTATION.projectionHeights,
     scale: PLAIN_SCALE,
-    selectedSegmentId: null,
     refitToken: 0,
     message: null,
     figureEdited: false,
     dragging: false,
     history: EMPTY_HISTORY,
     lastEdit: null,
+    lastConstruction: null,
   };
   return { ...initial, statement: createSceneStatement(initial) };
 }
 
-/** Добавление точки в слот: слот работает как очередь заданной длины. */
-function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
+/**
+ * Добавление точки в слот: слот работает как очередь заданной длины.
+ *
+ * What the object came as — a point or a line — is answered by `slotTakes`, the single
+ * rule of acceptance: a field of solids takes no points, a field of one point takes no line.
+ */
+function pushIntoSlot(
+  state: AppState,
+  key: string,
+  ids: string[],
+  role: StatementRole = 'point',
+): AppState {
   const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
-  if (!spec) return state;
+  if (!spec || !slotTakes(spec, role)) return state;
   let chosen = [...(state.slots[key] ?? [])];
   for (const id of ids) {
     if (chosen.includes(id)) {
@@ -325,7 +473,7 @@ function pushIntoSlot(state: AppState, key: string, ids: string[]): AppState {
   const slots = { ...state.slots, [key]: chosen };
   // Когда слот заполнен, переходим к следующему незаполненному.
   let activeSlot = state.activeSlot;
-  if (chosen.length === spec.count) {
+  if (slotFilled(spec, chosen)) {
     activeSlot = firstIncompleteSlot(state.taskKind, slots);
   }
   return { ...state, slots, activeSlot, solved: false, revealed: 0, activeStepId: null };
@@ -350,6 +498,99 @@ function pointForSpot(
     ...(origin ? { origin } : {}),
   });
   return { scene: added.scene, id: added.id, created: true };
+}
+
+/**
+ * Грань в том порядке, в котором читается её имя, вместе с углами щелчка. Углы приходят
+ * из того же попадания, что и место: доли считаются по ним, а не по вершинам сцены.
+ */
+function displayFace(
+  scene: Scene,
+  ids: readonly string[],
+  corners: readonly [number, number, number][],
+): { ids: string[]; corners: [number, number, number][] } | null {
+  const display = faceRefsForDisplay(scene, ids);
+  const cornerById = new Map(ids.map((id, index) => [id, corners[index]] as const));
+  const ordered = display
+    .map((id) => cornerById.get(id))
+    .filter((corner): corner is [number, number, number] => corner !== undefined);
+  return ordered.length === display.length ? { ids: display, corners: ordered } : null;
+}
+
+/**
+ * Точка, которую даёт щелчок по этому месту, — одно правило на все способы щёлкнуть.
+ *
+ * Отсюда её берут и инструменты, и пункт меню «Поставить точку здесь»: привязка,
+ * именование и ответ «здесь уже есть точка» не должны зависеть от того, откуда пришёл
+ * щелчок. `null` — место нельзя описать точно: вырожденная грань, ось конуса, пропавшая
+ * вершина.
+ */
+function pointAtHit(
+  state: AppState,
+  hit: ScenePickHit,
+  options: { origin?: 'segment'; crossings?: readonly SegmentCrossing[] } = {},
+): { scene: Scene; id: string; created: boolean } | null {
+  const scene = state.scene;
+  const snap = { snap: state.faceSnap };
+  if (hit.kind === 'face') {
+    const face = displayFace(scene, hit.ids, hit.corners);
+    if (!face) return null;
+    const spot = faceClickToSpot({ ids: face.ids, corners: face.corners, at: hit.at }, snap);
+    return spot ? pointForSpot(scene, spot, options.origin) : null;
+  }
+  if (hit.kind === 'line') {
+    const resolved = resolveScene(scene);
+    const from = resolved.byId.get(hit.pointIds[0])?.position;
+    const to = resolved.byId.get(hit.pointIds[1])?.position;
+    if (!from || !to) return null;
+    const placement = segmentClickToPlacement(
+      {
+        a: hit.pointIds[0],
+        b: hit.pointIds[1],
+        from: vApprox(from),
+        to: vApprox(to),
+        at: hit.at,
+        crossings: options.crossings,
+      },
+      snap,
+    );
+    return placement ? pointForSpot(scene, placement.spot, options.origin) : null;
+  }
+  const geometry = resolveBodies(scene, resolveScene(scene))
+    .find((body) => body.id === hit.id)?.geometry;
+  if (!geometry) return null;
+  const def = bodyClickToPointDef(hit.id, geometry, hit.at, undefined, snap);
+  return def ? pointForSpot(scene, { kind: 'new', def }, options.origin) : null;
+}
+
+/**
+ * Пересечения, к которым притягивается щелчок по этой линии. Инструменты берут их из
+ * пересчитанного на сцену списка; пункт меню — один щелчок за урок, и ему дешевле
+ * посчитать их на месте, чем держать вторую копию правила.
+ */
+function crossingsOnLine(
+  scene: Scene,
+  ids: readonly [string, string],
+): readonly SegmentCrossing[] | undefined {
+  const segment = scene.segments.find((candidate) =>
+    (candidate.a === ids[0] && candidate.b === ids[1])
+    || (candidate.a === ids[1] && candidate.b === ids[0]));
+  if (!segment) return undefined;
+  const resolved = resolveScene(scene);
+  return collectCrossings(scene, resolved, computeFigure(scene, resolved).faces).get(segment.id);
+}
+
+/** Ответ площадки на поставленную щелчком точку — один и тот же, откуда бы ни щёлкнули. */
+function placedPointState(
+  state: AppState,
+  placed: { scene: Scene; id: string; created: boolean },
+): AppState {
+  const name = displayName(placed.scene.points.find((point) => point.id === placed.id)?.name ?? '');
+  return {
+    ...state,
+    scene: placed.scene,
+    message: placed.created ? null : note(`Здесь уже есть точка ${name}`),
+  };
 }
 
 function withoutPoints(scene: Scene, ids: readonly string[]): Scene {
@@ -475,18 +716,17 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
     return point?.role === 'aux' && !used.has(id);
   });
   const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
-  const selectedSegmentId = scene.segments.some((segment) => segment.id === state.selectedSegmentId)
-    ? state.selectedSegmentId
-    : null;
+  // The loss is named: one segment by its own name, several by their number. Points that
+  // lived only for them are counted apart — their disappearance is the easy one to miss.
+  const gone = removed.length === 1
+    ? `Отрезок ${edgeName(state.scene, removed[0].a, removed[0].b)} удалён`
+    : `Удалено отрезков: ${removed.length}`;
+  const withPoints = deletable.length > 0 ? `; созданных с ними точек: ${deletable.length}` : '';
   return {
     ...state,
     scene,
     slots: dropMissingFromSlots(state, scene),
-    selectedSegmentId,
-    message:
-      deletable.length > 0
-        ? `Удалено отрезков: ${removed.length}; созданных с ними точек: ${deletable.length}`
-        : null,
+    message: undoable(`${gone}${withPoints}`),
   };
 }
 
@@ -513,16 +753,23 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   }
 
   // Условие задачи держится на тех же точках: пережившие остаются на местах.
-  const slots = keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind);
+  // Replacing a template first removes targets that belonged to the old scene, then
+  // applies the same sole-body rule as an explicit task-kind choice. This keeps the
+  // rule single-sourced while still refusing to guess between a polyhedron and a body,
+  // or between several bodies.
+  const slots = withOnlyBody(
+    keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind),
+    state.taskKind,
+    scene,
+  );
   const next: AppState = {
     ...state,
     scene,
-    selectedSegmentId: scene.segments.some((segment) => segment.id === state.selectedSegmentId)
-      ? state.selectedSegmentId
-      : null,
     templateError: null,
     slots,
-    activeSlot: firstSlotKey(state.taskKind),
+    // Меняли фигуру, а не собирали условие: подставлять чертежу ожидание данных задачи
+    // не за что. Слот включает явное действие — выбор типа задачи или щелчок по слоту.
+    activeSlot: null,
     // Фигура изменилась — прежнее решение относилось к другой.
     solved: false,
     revealed: 0,
@@ -537,7 +784,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     // сцена подхватит сама — по отношению радиусов в `setFigure`.
     refitToken: options.refit ? state.refitToken + 1 : state.refitToken,
     figureEdited: false,
-    message: parts.length > 0 ? `Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт` : null,
+    message: parts.length > 0 ? note(`Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт`) : null,
   };
   return keepWork ? next : { ...next, statement: createSceneStatement(next) };
 }
@@ -609,7 +856,13 @@ function baseReducer(state: AppState, action: Action): AppState {
         documentId: createDocumentId(),
         revision: 1,
         provenance: { source: 'new', templateId: state.templateId, libraryTaskId: null },
+        lastConstruction: null,
       };
+
+    case 'remember-construction':
+      return state.lastConstruction === action.kind
+        ? state
+        : { ...state, lastConstruction: action.kind };
 
     case 'set-point-coord': {
       const point = state.scene.points.find((p) => p.id === action.id);
@@ -626,7 +879,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       const trimmed = action.name.trim();
       if (trimmed === '') return state;
       const taken = state.scene.points.some((p) => p.id !== action.id && p.name === trimmed);
-      if (taken) return { ...state, message: `Имя «${trimmed}» уже занято` };
+      // The message quotes what was typed, so it stays ASCII like the field itself.
+      if (taken) return { ...state, message: note(`Имя «${trimmed}» уже занято`) };
       return { ...state, scene: updatePoint(state.scene, action.id, { name: trimmed }), message: null };
     }
 
@@ -642,6 +896,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'remove-point': {
       const removed = findPoint(state.scene, action.id);
+      if (!removed) return state;
       const scene = withoutPoint(state.scene, action.id);
       // Вместе с точкой уходят те, что на неё опирались: середины, центры, точки на грани.
       // Молчать об этом нельзя — пропажу легко не заметить.
@@ -649,7 +904,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene,
-        figureEdited: markEdited(state, removed?.role ?? 'aux'),
+        figureEdited: markEdited(state, removed.role),
         slots: dropMissingFromSlots(state, scene),
         pendingSegmentStart:
           state.pendingSegmentStart && scene.points.some((point) => point.id === state.pendingSegmentStart)
@@ -658,22 +913,105 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSegmentPointIds: state.pendingSegmentPointIds.filter((id) =>
           scene.points.some((point) => point.id === id),
         ),
-        selectedSegmentId: scene.segments.some((segment) => segment.id === state.selectedSegmentId)
-          ? state.selectedSegmentId
-          : null,
-        message:
-          alsoGone > 0
-            ? `Удалена точка ${removed?.name ?? ''} и ${alsoGone} ${plural(alsoGone, 'зависимая', 'зависимые', 'зависимых')}`
-            : null,
+        message: undoable(
+          `${removed.role === 'vertex' ? 'Вершина' : 'Точка'} ${displayName(removed.name)} удалена`
+          + (alsoGone > 0
+            ? `; вместе с ней ${alsoGone} ${plural(alsoGone, 'зависимая', 'зависимые', 'зависимых')}`
+            : ''),
+        ),
       };
     }
 
     case 'add-derived-point': {
       const twin = findPointAt(state.scene, action.def);
-      if (twin) return { ...state, message: `Здесь уже есть точка ${twin.name}` };
+      if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
       const name = action.name ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
       return { ...state, scene: added.scene, message: null };
+    }
+
+    case 'add-axial-section': {
+      const body = state.scene.bodies.find((candidate) => candidate.id === action.bodyId);
+      const plan = body ? axialSectionPlan(body) : null;
+      if (!body) return { ...state, message: note('Круглое тело удалено') };
+      if (!plan) return { ...state, message: note('У шара нет единственной оси; задайте плоскость сечения тремя точками') };
+      let scene = state.scene;
+      const ids = new Map<string, string>();
+      for (const vertex of plan.vertices) {
+        if (vertex.pointId) {
+          ids.set(vertex.key, vertex.pointId);
+          continue;
+        }
+        if (!vertex.def) continue;
+        const existing = findPointByDefinition(scene, vertex.def) ?? findPointAt(scene, vertex.def);
+        if (existing) {
+          ids.set(vertex.key, existing.id);
+          continue;
+        }
+        const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def: vertex.def });
+        scene = added.scene;
+        ids.set(vertex.key, added.id);
+      }
+      for (const [fromKey, toKey] of plan.sides) {
+        const from = ids.get(fromKey);
+        const to = ids.get(toKey);
+        if (from && to) scene = withSegment(scene, edgesOf(scene), from, to, 'drawn');
+      }
+      return { ...state, scene, message: null };
+    }
+
+    case 'remove-axial-section': {
+      const body = state.scene.bodies.find((candidate) => candidate.id === action.bodyId);
+      const plan = body ? axialSectionPlan(body) : null;
+      if (!plan) return state;
+      const ids = new Map<string, string>();
+      for (const vertex of plan.vertices) {
+        const point = vertex.pointId
+          ? state.scene.points.find((candidate) => candidate.id === vertex.pointId)
+          : vertex.def
+            ? findPointByDefinition(state.scene, vertex.def) ?? findPointAt(state.scene, vertex.def)
+            : null;
+        if (point) ids.set(vertex.key, point.id);
+      }
+      const segmentIds = new Set(plan.sides.flatMap(([fromKey, toKey]) => {
+        const from = ids.get(fromKey);
+        const to = ids.get(toKey);
+        return from && to ? [segmentId(from, to)] : [];
+      }));
+      return removeSegmentsWithOwnedPoints(state, segmentIds);
+    }
+
+    case 'prepare-transverse-section': {
+      const body = state.scene.bodies.find((candidate) => candidate.id === action.bodyId);
+      const definitions = body ? transverseSectionPoints(body) : null;
+      if (!body) return { ...state, message: note('Круглое тело удалено') };
+      if (!definitions) {
+        return { ...state, message: note('У шара нет выделенной оси; задайте плоскость сечения тремя точками') };
+      }
+      let scene = state.scene;
+      const plane: string[] = [];
+      for (const def of definitions) {
+        const existing = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
+        if (existing) {
+          plane.push(existing.id);
+          continue;
+        }
+        const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def });
+        scene = added.scene;
+        plane.push(added.id);
+      }
+      const next: AppState = {
+        ...state,
+        scene,
+        taskKind: 'section',
+        slots: { target: [body.id], plane },
+        activeSlot: null,
+        solved: false,
+        revealed: 0,
+        activeStepId: null,
+        message: null,
+      };
+      return { ...next, statement: createSceneStatement(next, 'section') };
     }
 
     case 'add-face-circle': {
@@ -681,7 +1019,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       // точка как основание высоты и окружность как то, что видно на чертеже, — а
       // удаляются они по отдельности.
       const withDrawn = withCircle(state.scene, action.kind, action.refs);
-      if (withDrawn === state.scene) return { ...state, message: 'Эта окружность уже построена' };
+      if (withDrawn === state.scene) return { ...state, message: note('Эта окружность уже построена') };
       const def: PointDef = {
         kind: action.kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter',
         refs: [...action.refs],
@@ -693,16 +1031,25 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene, message: null };
     }
 
-    case 'remove-circle':
-      return { ...state, scene: withoutCircle(state.scene, action.id), message: null };
+    case 'remove-circle': {
+      const circle = state.scene.circles.find((candidate) => candidate.id === action.id);
+      if (!circle) return state;
+      return {
+        ...state,
+        scene: withoutCircle(state.scene, action.id),
+        message: undoable(`${capitalize(describeCircle(state.scene, circle))} удалена`),
+      };
+    }
 
     case 'add-body': {
       const scene = withBody(state.scene, action.body);
-      if (scene === state.scene) return { ...state, message: 'Такое тело уже построено' };
+      if (scene === state.scene) return { ...state, message: note('Такое тело уже построено') };
       return { ...state, scene, message: null };
     }
 
     case 'remove-body': {
+      const removedBody = state.scene.bodies.find((candidate) => candidate.id === action.id);
+      if (!removedBody) return state;
       let scene = withoutBody(state.scene, action.id);
       const surfacePoints = state.scene.points.filter(
         (point) => point.def.kind === 'on-body' && point.def.bodyId === action.id,
@@ -720,9 +1067,12 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: changedTask ? false : state.solved,
         revealed: changedTask ? 0 : state.revealed,
         activeStepId: changedTask ? null : state.activeStepId,
-        message: surfacePoints.length === 0
-          ? null
-          : `Вместе с телом удалены ${surfacePoints.length} ${plural(surfacePoints.length, 'точка', 'точки', 'точек')} на его поверхности`,
+        message: undoable(
+          `${capitalize(bodyWord(removedBody.kind))} удалён`
+          + (surfacePoints.length === 0
+            ? ''
+            : `; вместе с ним ${surfacePoints.length} ${plural(surfacePoints.length, 'точка', 'точки', 'точек')} на его поверхности`),
+        ),
       };
     }
 
@@ -742,6 +1092,35 @@ function baseReducer(state: AppState, action: Action): AppState {
       const circle = state.scene.circles.find((item) => item.id === action.id);
       if (!circle) return state;
       return { ...state, scene: updateCircle(state.scene, action.id, { bold: !circle.bold }) };
+    }
+
+    /**
+     * Убрать построение с чертежей или вернуть его на них.
+     *
+     * Поле лежит на самом объекте и потому переживает сохранение, ссылку и файл, а
+     * Ctrl+Z снимает его наравне с любой правкой сцены. Что при этом происходит с
+     * зависимыми построениями и с объектом из условия, решает `visibility.ts`, и это
+     * решение одно на все три чертежа.
+     */
+    case 'set-object-hidden': {
+      const scene = withHidden(state.scene, action.object, action.hidden);
+      if (scene === state.scene) return state;
+      return {
+        ...state,
+        scene,
+        message: undoableAs('Чертёж', action.hidden
+          ? `${describeHideable(state.scene, action.object)} ${feminine(action.object) ? 'скрыта' : 'скрыт'}`
+          : `${describeHideable(state.scene, action.object)} снова на чертеже`),
+      };
+    }
+
+    case 'show-all-objects': {
+      if (!hasHiddenObjects(state)) return state;
+      return {
+        ...state,
+        scene: withEverythingShown(state.scene),
+        message: undoableAs('Чертёж', 'Скрытые построения снова на чертеже'),
+      };
     }
 
     case 'set-point-param': {
@@ -779,48 +1158,27 @@ function baseReducer(state: AppState, action: Action): AppState {
       // по отрезку внутри фигуры и по пунктирному продолжению — одинаково.
       if (state.mode === 'points' || state.mode === 'draw') {
         if (!action.at) return state;
-        const [aId, bId] = action.ids;
-        const resolved = resolveScene(state.scene);
-        const from = resolved.byId.get(aId)?.position;
-        const to = resolved.byId.get(bId)?.position;
-        if (!from || !to) return state;
-
-        const placement = segmentClickToPlacement(
-          {
-            a: aId,
-            b: bId,
-            from: vApprox(from),
-            to: vApprox(to),
-            at: action.at,
-            crossings: action.crossings,
-          },
-          { snap: state.faceSnap },
+        const placed = pointAtHit(
+          state,
+          { kind: 'line', pointIds: action.ids, at: action.at },
+          { origin: state.mode === 'draw' ? 'segment' : undefined, crossings: action.crossings },
         );
-        if (!placement) return state;
-
-        const placed =
-          placement.spot.kind === 'existing'
-            ? { scene: state.scene, id: placement.spot.id, created: false }
-            : pointForSpot(state.scene, placement.spot, state.mode === 'draw' ? 'segment' : undefined);
+        if (!placed) return state;
         if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
-
-        const name = placed.scene.points.find((p) => p.id === placed.id)?.name ?? '';
-        return {
-          ...state,
-          scene: placed.scene,
-          message: placed.created ? null : `Здесь уже есть точка ${name}`,
-        };
+        return placedPointState(state, placed);
       }
       if (state.mode !== 'select') return state;
       const key = state.activeSlot;
       if (!key) return state;
       const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
-      if (!spec) return state;
+      if (!spec || !slotTakes(spec, 'line')) return state;
+      // A line fills a line field whole, with both of its ends; into a field of three or
+      // more points it puts those two ends and waits for the rest.
       if (spec.count === 2) {
         const slots = { ...state.slots, [key]: [...action.ids] };
         return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
-      return pushIntoSlot(state, key, action.ids);
+      return pushIntoSlot(state, key, action.ids, 'line');
     }
 
     case 'pick-face': {
@@ -831,54 +1189,59 @@ function baseReducer(state: AppState, action: Action): AppState {
         if (!spec) return state;
         // Гранью задаётся плоскость — и только она. Слот «вершины треугольника»
         // тоже ждёт три точки, но щёлкнувший по четырёхугольной грани имел в виду не это.
-        if (!spec.plane) {
-          return { ...state, message: `Здесь нужно указывать точки: ${spec.label.toLowerCase()}` };
+        if (!slotTakes(spec, 'plane')) {
+          return { ...state, message: note(`Здесь нужно указывать точки: ${spec.label.toLowerCase()}`) };
         }
-        if (action.ids.length < 3) return state;
-        const slots = { ...state.slots, [key]: action.ids.slice(0, 3) };
+        // A plane needs no more than the face vertices, in the traversal the face is named
+        // by: the place of the click is not part of it, and the menu entry arrives without one.
+        const refs = faceRefsForDisplay(state.scene, action.ids);
+        if (refs.length < 3) return state;
+        const slots = { ...state.slots, [key]: refs.slice(0, 3) };
         return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
 
       // В режиме перетаскивания щелчок по грани ничего не ставит: там работает мышь с зажатой кнопкой.
       if (state.mode === 'move') return state;
+      if (!action.hit) return state;
 
-      const spot = faceClickToSpot(
-        { ids: action.ids, corners: action.hit.corners, at: action.hit.at },
-        { snap: state.faceSnap },
+      const placed = pointAtHit(
+        state,
+        { kind: 'face', ids: action.ids, corners: action.hit.corners, at: action.hit.at },
+        { origin: state.mode === 'draw' ? 'segment' : undefined },
       );
-      if (!spot) return state;
-      const placed = pointForSpot(state.scene, spot, state.mode === 'draw' ? 'segment' : undefined);
+      if (!placed) return state;
       if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
-
-      const name = placed.scene.points.find((p) => p.id === placed.id)?.name ?? '';
-      return {
-        ...state,
-        scene: placed.scene,
-        message: placed.created ? null : `Здесь уже есть точка ${name}`,
-      };
+      return placedPointState(state, placed);
     }
 
     case 'pick-body-surface': {
       if (state.mode !== 'points' && state.mode !== 'draw') return state;
-      const existing = findPointAt(state.scene, action.def);
-      const placed = existing
-        ? { scene: state.scene, id: existing.id, created: false }
-        : {
-            ...addPoint(state.scene, {
-              name: suggestAuxName(state.scene),
-              role: 'aux',
-              def: action.def,
-              origin: state.mode === 'draw' ? 'segment' : undefined,
-            }),
-            created: true,
-          };
+      const placed = pointForSpot(
+        state.scene,
+        { kind: 'new', def: action.def },
+        state.mode === 'draw' ? 'segment' : undefined,
+      );
       if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
-      const name = placed.scene.points.find((point) => point.id === placed.id)?.name ?? '';
-      return {
-        ...state,
-        scene: placed.scene,
-        message: placed.created ? null : `Здесь уже есть точка ${name}`,
-      };
+      return placedPointState(state, placed);
+    }
+
+    /**
+     * Точка там, куда нажали, — пункт меню «Поставить точку здесь».
+     *
+     * Отдельное действие, а не щелчок инструмента: `pick-face` и `pick-body-surface`
+     * принадлежат инструментам и в режиме «Выбрать» отдают щелчок условию задачи, а
+     * здесь учитель никуда не переключался и переключаться не должен. Что именно
+     * появится, решает то же `pointAtHit`, что и обычный щелчок, — и появляется одним
+     * шагом отмены, потому что это одно действие.
+     */
+    case 'place-point-at': {
+      const placed = pointAtHit(state, action.hit, {
+        crossings: action.hit.kind === 'line'
+          ? crossingsOnLine(state.scene, action.hit.pointIds)
+          : undefined,
+      });
+      if (!placed) return { ...state, message: note('Точку в этом месте нельзя задать точно') };
+      return placedPointState(state, placed);
     }
 
     case 'finish-segment-at': {
@@ -902,7 +1265,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: withSegment(target.scene, edgesOf(target.scene), state.pendingSegmentStart, target.id, 'drawn'),
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
-        message: existing ? `Отрезок проведён к точке ${existing.name}` : null,
+        message: existing ? note(`Отрезок проведён к точке ${displayName(existing.name)}`) : null,
       };
     }
 
@@ -914,7 +1277,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'remove-segment':
       if (state.scene.segments.find((segment) => segment.id === action.id)?.kind === 'edge') {
-        return { ...state, message: 'Ребро принадлежит многограннику и не может быть удалено' };
+        return { ...state, message: note('Ребро принадлежит многограннику и не может быть удалено') };
       }
       return removeSegmentsWithOwnedPoints(state, new Set([action.id]));
 
@@ -923,9 +1286,6 @@ function baseReducer(state: AppState, action: Action): AppState {
         state,
         new Set(state.scene.segments.filter((segment) => segment.kind === 'drawn').map((segment) => segment.id)),
       );
-
-    case 'select-segment':
-      return { ...state, selectedSegmentId: action.id };
 
     case 'reverse-segment':
       return styleSegment(state, action.id, (segment) => ({
@@ -962,11 +1322,19 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'toggle-segment-bold':
       return styleSegment(state, action.id, (s) => ({ ...s, bold: !s.bold }));
 
+    case 'set-edge-color':
+      return styleEdge(state, action.key, (style) => ({ ...style, color: action.color }));
+
+    case 'toggle-edge-bold':
+      return styleEdge(state, action.key, (style) => ({ ...style, bold: !style.bold }));
+
     case 'set-task-kind': {
       const next: AppState = {
         ...state,
         taskKind: action.kind,
-        slots: emptySlots(action.kind),
+        // Единственное тело сцены подставляется само: выбирать не из чего, а без выбора
+        // «Решить» отказывалась словами «тело не выбрано» при одном-единственном теле.
+        slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
         activeSlot: firstSlotKey(action.kind),
         solved: false,
         revealed: 0,
@@ -975,8 +1343,35 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...next, statement: createSceneStatement(next, action.kind) };
     }
 
+    case 'set-task-from-selection': {
+      const task = pairTask(action.selections, state.scene);
+      if (!task) return state;
+      const next: AppState = {
+        ...state,
+        taskKind: task.kind,
+        slots: task.slots,
+        activeSlot: null,
+        solved: false,
+        revealed: 0,
+        activeStepId: null,
+        message: null,
+      };
+      return { ...next, statement: createSceneStatement(next, task.kind) };
+    }
+
     case 'set-active-slot':
-      return { ...state, activeSlot: action.key };
+      /**
+       * Ожидание данных задачи включает и режим выбора.
+       *
+       * Иначе включённый инструмент построения продолжал забирать щелчки себе: учитель
+       * нажимал «Выбрать на чертеже», тыкал в две вершины — и получал не заполненное поле,
+       * а два лишних отрезка, пока площадка показывала две противоречащие подсказки сразу.
+       */
+      return {
+        ...state,
+        activeSlot: action.key,
+        mode: action.key === null ? state.mode : 'select',
+      };
 
     case 'slot-add-point':
       return pushIntoSlot(state, action.key, [action.id]);
@@ -1076,6 +1471,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-with-figure':
       return { ...state, withFigure: action.value };
 
+    case 'set-scene-measures':
+      return { ...state, sceneMeasures: action.value };
+
     case 'set-net-lengths':
       return { ...state, netLengths: action.value };
 
@@ -1095,7 +1493,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);
-      if (!loaded.ok) return { ...state, message: loaded.error };
+      if (!loaded.ok) return { ...state, message: note(loaded.error) };
       const template = getTemplate(action.task.template.id);
       const slots = { ...emptySlots(action.task.kind), ...loaded.loaded.slots };
       return {
@@ -1125,8 +1523,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSegmentPointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
-        selectedSegmentId: null,
         message: null,
+        lastConstruction: null,
       };
     }
 
@@ -1138,7 +1536,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         revision: 1,
         scene,
         slots: emptySlots(state.taskKind),
-        activeSlot: firstSlotKey(state.taskKind),
+        activeSlot: null,
         templateId: scene.template?.id ?? state.templateId,
         templateParams: scene.template?.params ?? state.templateParams,
         solved: false,
@@ -1153,14 +1551,17 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSegmentPointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
-        selectedSegmentId: null,
-        message: action.title ?? null,
+        message: action.title ? note(action.title) : null,
+        lastConstruction: null,
       };
       return { ...next, statement: createSceneStatement(next) };
     }
 
     case 'apply-document':
-      return applyDocumentState(state, action.document);
+      return {
+        ...applyDocumentState(state, action.document),
+        history: action.history ?? EMPTY_HISTORY,
+      };
 
     /*
      * Сохранение записало ту версию, которую взяло. Если учитель за это время что-то
@@ -1171,7 +1572,14 @@ function baseReducer(state: AppState, action: Action): AppState {
      * называет её черновиком, пока её не сохранят снова.
      */
     case 'apply-saved':
-      if (state.revision === action.base) return applyDocumentState(state, action.document);
+      if (state.revision === action.base) {
+        return {
+          ...applyDocumentState(state, action.document),
+          history: state.history,
+          // Saving acknowledges this document; it is not a document switch.
+          lastConstruction: state.lastConstruction,
+        };
+      }
       /*
        * Экранная версия разошлась с сохранённой, и номер ей нужен свой: сохранение
        * прибавляет единицу к той ревизии, с которой начиналось, — ровно столько же
@@ -1216,11 +1624,31 @@ function baseReducer(state: AppState, action: Action): AppState {
         },
       };
 
+    case 'mention-task-field': {
+      if (state.statement.mode !== 'scene') return state;
+      const slot = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === action.key);
+      const named = state.statement.nodes.some(
+        (node) => node.kind === 'reference' && node.reference.kind === 'taskField' && node.reference.key === action.key,
+      );
+      if (!slot || named) return state;
+      return {
+        ...state,
+        statement: {
+          ...state.statement,
+          edited: true,
+          nodes: statementWithTaskFieldMention(state.statement.nodes, slot.key, slot.label),
+        },
+      };
+    }
+
     case 'set-scene-title':
       return { ...state, scene: { ...state.scene, title: action.title } };
 
     case 'set-message':
-      return { ...state, message: action.message };
+      return {
+        ...state,
+        message: action.message === null ? null : { text: action.message, undo: action.undo },
+      };
 
     case 'drag-start':
       return { ...state, dragging: true, message: null };
@@ -1239,7 +1667,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (point.def.kind === 'on-body') {
         const surfaceDef = point.def;
         const body = resolveBodies(state.scene, resolved).find((item) => item.id === surfaceDef.bodyId);
-        def = body?.geometry ? bodyTargetToPointDef(surfaceDef, body.geometry, action.at) : null;
+        def = body?.geometry
+          ? bodyTargetToPointDef(surfaceDef, body.geometry, action.at, { snap: state.faceSnap })
+          : null;
       } else {
         def = dragToDef(point.def, action.at, { refs, snap: state.faceSnap });
       }
@@ -1267,7 +1697,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
 // ────────────────────────────── отмена действия ──────────────────────────────
 
-function snapshot(state: AppState): Snapshot {
+function snapshot(state: AppState): DraftSnapshot {
   return {
     scene: state.scene,
     taskKind: state.taskKind,
@@ -1278,15 +1708,28 @@ function snapshot(state: AppState): Snapshot {
   };
 }
 
-function remember(history: History, entry: Snapshot): History {
+function remember(history: DraftHistory, entry: DraftSnapshot): DraftHistory {
   const past = [...history.past, entry];
-  if (past.length > HISTORY_LIMIT) past.shift();
+  if (past.length > DRAFT_HISTORY_LIMIT) past.shift();
   return { past, future: [] };
+}
+
+/** Поле «какое тело» с подставленным телом, когда оно в сцене одно. */
+function withOnlyBody(slots: Record<string, string[]>, kind: TaskKind, scene: Scene): Record<string, string[]> {
+  if (scene.bodies.length !== 1) return slots;
+  const bodyOnly = !scene.points.some((point) => point.role === 'vertex');
+  const filled = { ...slots };
+  for (const slot of getTaskSpec(kind).slots) {
+    if (slot.target === 'body' || (bodyOnly && slot.target === 'figure-or-body')) {
+      filled[slot.key] = [scene.bodies[0].id];
+    }
+  }
+  return filled;
 }
 
 /** Действия, после которых прошлое теряет смысл: это не правка, а другая задача. */
 const RESET_HISTORY = new Set<Action['type']>([
-  'apply-document', 'apply-saved', 'load-library-task', 'load-scene', 'reset-figure',
+  'apply-document', 'load-library-task', 'load-scene', 'reset-figure',
 ]);
 
 /** Ключ правки: подряд идущие изменения одного поля складываются в один шаг отмены. */
@@ -1317,11 +1760,18 @@ function editKey(action: Action): string | null {
  * Правки подготовки показа: сохраняются вместе с документом, но отменой не считаются
  * и решение не портят.
  */
+/**
+ * Правки видимости: они меняют документ и отменяются, но задачу не переписывают.
+ * Поэтому шаг истории и новая ревизия им положены, а сброс готового решения — нет.
+ */
+const VISIBILITY_ACTIONS = new Set<Action['type']>(['set-object-hidden', 'show-all-objects']);
+
 const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-flag',
   'set-flags',
   'set-center-view',
   'set-with-figure',
+  'set-scene-measures',
   'set-net-lengths',
   'set-projection-base',
   'set-projection-lengths',
@@ -1369,9 +1819,14 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 
   const next = baseReducer(state, action);
+  // `apply-saved` is an acknowledgement of an already numbered revision, not a new
+  // document edit. Running it through the ordinary change path would immediately add
+  // another revision and make a just-saved named scene look like a draft again.
+  if (action.type === 'apply-saved') return next;
   if (RESET_HISTORY.has(action.type)) {
     // Прошлое теряет смысл там, где задачу заменили. Отклонённое `apply-saved` ничего
     // не заменило — набранное на экране осталось, и отменять его по-прежнему есть чем.
+    if (action.type === 'apply-document' && action.history) return next;
     return next.scene === state.scene ? next : { ...next, history: EMPTY_HISTORY, lastEdit: null };
   }
 
@@ -1393,9 +1848,13 @@ export function reducer(state: AppState, action: Action): AppState {
   if (!documentChanged) return revised;
 
   // Величина сюда не входит: она меняет запись ответа, а не саму задачу,
-  // и решение пересчитывается синхронно, не устаревая.
+  // и решение пересчитывается синхронно, не устаревая. Видимость — тоже: убрать
+  // построение с чертежа перед разбором у доски не значит решить задачу иначе, а
+  // потерять готовое решение ровно в этот момент было бы худшим ответом на «скрыть».
   const invalidatesSolution =
-    next.scene !== state.scene || next.taskKind !== state.taskKind || next.slots !== state.slots;
+    (next.scene !== state.scene && !VISIBILITY_ACTIONS.has(action.type))
+    || next.taskKind !== state.taskKind
+    || next.slots !== state.slots;
   const consistent = invalidatesSolution
     ? {
         ...revised,
@@ -1425,15 +1884,22 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   const entry = from[from.length - 1];
   const rest = from.slice(0, -1);
   const current = snapshot(state);
-  const history: History =
+  const history: DraftHistory =
     direction === 'undo'
       ? { past: rest, future: [...state.history.future, current] }
       : { past: [...state.history.past, current], future: rest };
 
   // Решение относится к фигуре, задаче и данным. Если шаг отмены их не трогает — а так
   // выглядит переключение единицы длины, — показывать решение дальше честно.
+  // Visibility flags change the prepared drawing, not the mathematical question. They
+  // are ordinary undoable document edits, so an undo/redo that only changes `hidden`
+  // must preserve an already computed solution just like the original hide/show action.
+  const questionScene = (scene: Scene): string => JSON.stringify(scene, (key, value) =>
+    key === 'hidden' ? undefined : value);
   const sameQuestion =
-    entry.scene === state.scene && entry.taskKind === state.taskKind && entry.slots === state.slots;
+    (entry.scene === state.scene || questionScene(entry.scene) === questionScene(state.scene))
+    && entry.taskKind === state.taskKind
+    && entry.slots === state.slots;
 
   return {
     ...state,
@@ -1441,7 +1907,17 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     scene: entry.scene,
     taskKind: entry.taskKind,
     slots: entry.slots,
-    activeSlot: firstIncompleteSlot(entry.taskKind, entry.slots),
+    /**
+     * Отмена возвращает работу, а не включает режим.
+     *
+     * Здесь стоял «первый незаполненный слот», и любой Ctrl+Z посреди разбора включал
+     * ожидание данных задачи: плашка требовала выбрать точку, а следующий щелчок по
+     * чертежу уходил в условие вместо выделения. Слот остаётся тем, что выбрал
+     * пользователь, — если он ещё принадлежит этой задаче.
+     */
+    activeSlot: getTaskSpec(entry.taskKind).slots.some((slot) => slot.key === state.activeSlot)
+      ? state.activeSlot
+      : null,
     statement: entry.statement,
     scale: entry.scale,
     figureEdited: entry.figureEdited,
@@ -1464,6 +1940,70 @@ export function canUndo(state: AppState): boolean {
 
 export function canRedo(state: AppState): boolean {
   return state.history.future.length > 0;
+}
+
+/** Serialize the bounded undo stack beside the local draft, never inside it. */
+export function toDraftHistoryRecord(state: AppState): DraftHistoryRecord {
+  return {
+    version: 1,
+    documentId: state.documentId,
+    revision: state.revision,
+    history: state.history,
+  };
+}
+
+export function emptyDraftHistoryRecord(document: DocumentState): DraftHistoryRecord {
+  return {
+    version: 1,
+    documentId: document.documentId,
+    revision: document.revision,
+    history: EMPTY_HISTORY,
+  };
+}
+
+/**
+ * Validate local history against the already validated current document.
+ * A stale or damaged companion is disposable; the document itself still opens.
+ */
+export function restoreDraftHistory(
+  document: DocumentState,
+  raw: DraftHistoryRecord | null,
+): DraftHistory {
+  if (
+    !raw
+    || raw.version !== 1
+    || raw.documentId !== document.documentId
+    || raw.revision !== document.revision
+    || !raw.history
+    || !Array.isArray(raw.history.past)
+    || !Array.isArray(raw.history.future)
+  ) return EMPTY_HISTORY;
+
+  const validate = (entry: DraftSnapshot): DraftSnapshot | null => {
+    if (!entry || typeof entry !== 'object' || typeof entry.figureEdited !== 'boolean') return null;
+    const checked = validateDocumentState({
+      ...document,
+      scene: entry.scene,
+      taskKind: entry.taskKind,
+      slots: entry.slots,
+      statement: entry.statement,
+      scale: entry.scale,
+      figureEdited: entry.figureEdited,
+    });
+    return checked ? {
+      scene: checked.scene,
+      taskKind: checked.taskKind,
+      slots: checked.slots,
+      statement: checked.statement,
+      scale: checked.scale,
+      figureEdited: checked.figureEdited,
+    } : null;
+  };
+
+  const past = raw.history.past.slice(-DRAFT_HISTORY_LIMIT).map(validate);
+  const future = raw.history.future.slice(-DRAFT_HISTORY_LIMIT).map(validate);
+  if (past.some((entry) => entry === null) || future.some((entry) => entry === null)) return EMPTY_HISTORY;
+  return { past: past as DraftSnapshot[], future: future as DraftSnapshot[] };
 }
 
 /**
@@ -1490,6 +2030,7 @@ export function toDocumentState(state: AppState): DocumentState {
       withFigure: state.withFigure,
       projectionBase: state.projectionBase,
       flags: state.flags,
+      sceneMeasures: state.sceneMeasures,
       netLengths: state.netLengths,
       projectionLengths: state.projectionLengths,
       projectionHeights: state.projectionHeights,
@@ -1514,7 +2055,15 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     templateParams: document.scene.template?.params ?? state.templateParams,
     taskKind: kind,
     slots,
-    activeSlot: firstIncompleteSlot(kind, slots),
+    /**
+     * Открытый документ не включает выбор данных задачи.
+     *
+     * Перезагрузка страницы и «Новая задача» приходят сюда же, и площадка встречала
+     * учителя режимом, которого он не просил: плашка над чертежом требовала выбрать
+     * точку, а щелчок по фигуре попадал в условие вместо выделения объекта. Ожидание
+     * данных — состояние начатого дела, и начинать его должен пользователь.
+     */
+    activeSlot: null,
     statement: document.statement,
     scale: document.scale,
     provenance: document.provenance,
@@ -1528,8 +2077,10 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     pendingSegmentPointIds: [],
     refitToken: state.refitToken + 1,
     figureEdited: document.figureEdited,
-    selectedSegmentId: null,
     message: null,
+    history: EMPTY_HISTORY,
+    lastEdit: null,
+    lastConstruction: null,
     // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
     // раскрытие сюда не входят — это состояние идущего урока.
     ...presentationOf(document),
@@ -1543,6 +2094,7 @@ function presentationOf(document: DocumentState): Pick<
   | 'withFigure'
   | 'projectionBase'
   | 'flags'
+  | 'sceneMeasures'
   | 'netLengths'
   | 'projectionLengths'
   | 'projectionHeights'
@@ -1553,6 +2105,7 @@ function presentationOf(document: DocumentState): Pick<
     withFigure: presentation.withFigure,
     projectionBase: presentation.projectionBase,
     flags: presentation.flags,
+    sceneMeasures: presentation.sceneMeasures,
     netLengths: presentation.netLengths,
     projectionLengths: presentation.projectionLengths,
     projectionHeights: presentation.projectionHeights,
