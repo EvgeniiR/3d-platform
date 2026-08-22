@@ -89,7 +89,10 @@ These observations were discovered during the walkthrough but were not part of F
 3. There is no one-click bottom camera preset. Bottom inspection works by rotation; adding another permanent camera control needs a scope decision.
 4. Fresh browser contexts log one invisible, non-blocking 404, probably for a conventional root asset. Confirm the requested URL before adding an asset.
 
-The visibility choice from D-055 is also worth explicit owner confirmation before the document format spreads widely: a recipient currently receives the author's hidden/shown preparation. Changing this to personal workspace state would require revisiting persistence, sharing, export, and undo together.
+The visibility choice is now recorded in D-055: a recipient receives the author's
+hidden/shown preparation because visibility is part of the prepared document. Treating it
+as personal workspace state would be a product change spanning persistence, sharing,
+export, and undo.
 
 ## How to continue safely in another session
 

@@ -1966,9 +1966,8 @@ kbd {
   font-size: var(--fs-secondary);
 }
 
-/* auto-fit вместо фиксированных шести колонок: на узкой боковой колонке (взаимо-
-   исключающие створки D-018 бывают уже 360 px) лишние кружки сами уходят на
-   следующую строку вместо обрезки контейнером — без привязки к viewport. */
+/* Auto-fit avoids a fixed six-column grid. In a narrow drawer, extra swatches wrap
+   instead of being clipped, without coupling the grid to the viewport width. */
 .segment-colors {
   display: grid;
   grid-template-columns: repeat(auto-fit, var(--target));

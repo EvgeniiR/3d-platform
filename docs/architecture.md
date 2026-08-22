@@ -37,6 +37,13 @@ Scene с точными определениями
 - Грани, записанные в старом документе, ничего не задают: при импорте они сверяются с
   оболочкой, расхождение попадает в замечания, а фигура строится по вершинам.
 
+The current exact section workflow supports planes perpendicular to a cylinder or cone
+axis and axial planes; every plane section of a sphere is circular. An unsupported
+oblique conic section is refused rather than drawn with a substitute curve (D-069).
+A section task has one selected target body and one answer. When the same plane also
+intersects another body, the drawing includes that intersection as context instead of
+hiding part of the geometry.
+
 Невыпуклая топология, вогнутые грани, несколько контуров сечения и отверстия намеренно
 не моделируются.
 
@@ -214,6 +221,10 @@ Its vertices are semantic `on-body` points at `u = ±1` plus the cone apex where
 its sides are ordinary drawn segments. There is deliberately no plan for a sphere because
 the model has no stored axis from which a unique plane could be derived.
 
+У круглой заготовки нет вершин многогранника. Поэтому её редактор заменяет обычное
+добавление вершины явным действием «Начать отдельный многогранник»: новые вершины строят
+вторую фигуру рядом с телом и не притворяются изменением цилиндра, конуса или шара.
+
 Face identity is cyclic and orientation-free, but display traversal is canonical.
 `faceRefsForDisplay` compares every rotation in both directions by current point name and
 id. New face definitions use that traversal; an older `on-face` definition is converted
@@ -374,31 +385,24 @@ Device draft и сцены не переносятся при входе авт�
 отдельным разделом «На этом устройстве»; явное «Добавить в аккаунт» создаёт в account namespace
 именованную копию с новым `documentId` и свободным названием, не меняя device-оригинал.
 
-`CloudBackend` — узкий интерфейс сцен, account draft и публикаций. `listScenes` возвращает
-валидные документы, все увиденные path id до разбора и `complete`. Отсутствие считается
-удалением только при полном ответе: corrupt, partial и error не удаляют исправную локальную
-копию. Вся логика обмена живёт в `CloudSync` и проверяется тестами без сети;
-`src/firebase/firestoreBackend.ts` — тонкий перевод в записи Firestore, см. `docs/firebase.md`.
+`CloudBackend` — узкий интерфейс сцен, account draft и публикаций. HTTP-реализация в
+`src/cloud/httpBackend.ts` переводит его в запросы к `/api` того же origin; клиент не знает
+ни о PostgreSQL, ни о cookie сессии. `listScenes` возвращает валидные документы, все
+увиденные id до разбора и признак полноты. Отсутствие считается удалением только при полном
+ответе: corrupt, partial и error не удаляют исправную локальную копию. Вся логика обмена
+остаётся в `CloudSync` и проверяется без сети.
 
-Серверная граница Firestore закрыта точными путями `scenes/{documentId}` и `draft/current`:
-неизвестных account-подколлекций и отдельной cloud sync metadata нет. Внешний row имеет
-allowlist полей, дублирует формат/версию payload и связывает id с путём. Сам payload хранится
-JSON-строкой из-за вложенных массивов граней; Firestore Rules не умеют `JSON.parse`, поэтому
-они ограничивают UTF-8 размер, revision и строки времени и проверяют только внешний envelope;
-те же границы применяются клиентом до записи и после чтения, а семантику документа —
-`parseDocument` после чтения. Предел 192 КиБ проверяется также до записи клиентом.
-Опорный тяжёлый fixture — замкнутая выпуклая 20-гранная призма с 40 вершинами, всеми 780
-парами построений и оформления и насыщенным условием — занимает 147 313 байт, оставляя
-33,46% запаса. Это измеренная product-scope сцена, не формальный максимум открытого формата:
-длины всех текстов и массивов документный валидатор сознательно не ограничивает, поэтому
-для облака единственной абсолютной границей остаётся byte limit; локальная запись и экспорт
-продолжают работать.
+Сервер повторно проверяет allowlist и пределы envelope, затем разбирает payload тем же
+`parseDocument`, что и клиент. PostgreSQL закрепляет только инварианты хранения — размеры,
+диапазоны, внешние ключи и неизменяемость публикаций, — а не заводит вторую модель документа.
+Пределы импортируются из `src/app/cloudLimits.ts`; тяжёлый fixture проверяет, что вся
+поддерживаемая продуктовая сцена помещается с запасом. Документ сверх облачного предела
+остаётся доступен локально и для экспорта.
 
-Владелец читает свои cloud-данные с любым действующим Auth token, но create/update/delete
-требуют `email_verified == true`. Регистрация по email сразу отправляет письмо; неподтверждённая
-сессия остаётся в account namespace с локальным кэшем, не запуская отправку. Hosted HTTPS-клиент
-может явно включить App Check reCAPTCHA Enterprise; offline/file, localhost, emulator и test
-никогда его не инициализируют. Enforcement — отдельный серверный gate после периода наблюдения.
+Вход обслуживает собственный API: сессия живёт в `HttpOnly` cookie, а пароль, Google и
+Яндекс ID сходятся по подтверждённому адресу почты. Устройство сервера, окружение и карта
+файлов описаны в [backend.md](backend.md), точные запросы и ответы — в
+[backend-api.md](backend-api.md).
 
 Верхний статус строится только по durable state открытого `documentId+revision`: device draft,
 account draft либо именованная account scene в состоянии queued/synced/failed. Поэтому очередь
@@ -430,14 +434,12 @@ hover, а failed-статус запускает повтор. Глобальн�
 доступный онлайн-снимок или экспорт текущего `DocumentState` файлом. Ошибка публикации
 оставляет явный embedded fallback. Решение и его раскрытие в обе формы ссылки не входят.
 
-Каждый online-share — неизменяемый снимок. Публикация всегда создаёт новый случайный
-`shareId`; обновления существующей записи запрещены правилами, а отзыв выполняется её
-удалением владельцем. `CloudBackend.listPublishedShares` возвращает владельцу только
-метаданные `shareId/title/createdAt`, после чего UI сортирует их локально. Firestore-запрос
-обязательно ограничен `owner == uid`: публично разрешён только `get` известного id,
-анонимный, чужой и неограниченный `list` запрещены. В окне аккаунта публикацию можно снова
-скопировать или отключить после подтверждения; после удаления входящий flow получает
-обычное точное состояние `not-found` — «ссылка отозвана или не существует».
+Каждый online-share — неизменяемый и неотзываемый снимок. Публикация всегда создаёт новый
+случайный `shareId`; обновления и удаления запрещены схемой, а удаление аккаунта обнуляет
+владельца, не унося уже отданную ссылку. `CloudBackend.listPublishedShares` возвращает
+владельцу только метаданные `shareId/title/createdAt`, после чего UI сортирует их локально.
+Публично разрешено лишь чтение известного id; анонимный и чужой список запрещены. В окне
+аккаунта публикацию можно найти и скопировать снова, но отключить нельзя (D-026).
 
 Открытие `#s` и `#i` проходит через одну state machine. Embedded-документ сразу даёт
 валидный снимок, online-ссылка различает `loading`, отсутствие облачного клиента в этой
@@ -458,12 +460,14 @@ hover, а failed-статус запускает повтор. Глобальн�
 для окончательно ненужного состояния есть явное удаление ссылки из адреса.
 
 У условия два режима. `plain` хранит только независимый авторский текст. `scene` хранит
-последовательность текстовых узлов и типизированных ссылок на фигуру, point id, пару концов
-прямой, валидированную грань, параметр или поле задачи. Новая задача сразу получает
+последовательность текстовых узлов и типизированных ссылок на фигуру, круглое тело, point id,
+пару концов прямой, валидированную грань, параметр или поле задачи. Новая задача сразу получает
 редактируемый scene-шаблон выбранного типа; отдельного автоматического оригинала нет.
 Подпись ссылки каждый раз строится из текущей модели, поэтому переименование и изменение
 параметра не требуют переписывать условие. Удалённая ссылка остаётся видимой ошибкой для
-замены или удаления, но не блокирует вычисление.
+замены или удаления, но не блокирует вычисление. Наведение и фокус подсвечивают тот же
+семантический объект во всех видимых чертежах. Преобразование в обычный текст заменяет
+токены их текущими подписями и отменяется одним шагом истории.
 
 Ссылка на поле задачи — это само поле, а не его копия в тексте. Щелчок по нему включает
 ожидание объекта (`set-active-slot`) и открывает список, суженный до того, что поле
@@ -476,6 +480,11 @@ hover, а failed-статус запускает повтор. Глобальн�
 «Данных задачи», а `mention-task-field` возвращает упоминание одним шагом. Условие считает
 поле названным и тогда, когда текст называет сам выбранный объект — «Дан цилиндр OO₁ …
 постройте сечение плоскостью MNK» ни с чем не расходится.
+
+В режиме связанного условия блок «Данные задачи» сворачивается, когда текст уже называет
+все поля: повторные строки не добавили бы действий. Любое неназванное поле оставляет блок
+открытым и не даёт спрятать расхождение. В обычном тексте блок не сворачивается, потому что
+мест для полей внутри строки там нет.
 
 Решатели в обоих режимах читают только `taskKind` и task fields. Они не разбирают русский
 текст и не получают значения из statement-токенов. Наведение, фокус, подсветка и временный
@@ -783,7 +792,9 @@ topology (vertices, edges, faces) collapsed, and filters by origin — a cube co
 topology rows against a handful of built ones. Search spans both and expands whatever
 matches. Object errors are stated in the row that owns them, and the overview names any
 object that failed to build, so editing figure sizes cannot silently break an inscribed
-solid out of sight.
+solid out of sight. A figure warning names each problematic vertex and offers to open it;
+reporting that D lies inside the hull without a route to D would leave half the diagnosis
+to the teacher.
 
 Selection is shared by the WebGL scene, net, and orthographic drawing. Each renderer maps
 its local hit result to the same semantic selection and renders the same selected object.
@@ -858,8 +869,9 @@ the page, `Новая задача` and rebuilding the figure all leave `activeS
 platform greets a teacher with a mode nobody asked for, in which a click on the drawing lands
 in the statement instead of selecting an object.
 
-Camera navigation is explicit on the canvas (`+`, `−`, and fit). Folding belongs to the
-view controls, not the cursor tool rail. Presentation mode enters neutral selection mode,
+Camera navigation is explicit on the canvas (`+`, `−`, and fit). Unfolding stays in the
+tool rail behind a divider: it changes the figure rather than the camera, and remains
+available during presentation because it does not author the lesson. Presentation mode enters neutral selection mode,
 closes both editors and transient capture, then restores the previous interaction mode on
 exit. The left drawer is forced to its read-only overview and the right drawer to a
 statement-and-data summary plus the prepared solution. UI controls and the figure-dispatch
@@ -1004,10 +1016,27 @@ itself, but it must not consume half of the workspace with an empty panel.
 ширине, скрывает глобальную верхнюю строку и оставляет явный выход над сценой. Это временное UI-состояние: в документ,
 историю и автосохранение оно не входит.
 
-**Вертикаль центра** расписана в D-018: постоянное место по высоте занимают ровно две
-полосы, всё остальное стоит в рельсе сбоку или плавает поверх холста. Обе полосы —
-фиксированной высоты, и содержимое её не меняет: холст, изменивший размер посреди работы,
-уводит прицел щелчка вместе с кадром камеры.
+**The vertical drawing layout** reserves height for exactly two fixed strips. Everything
+else belongs in the side rail or overlays the canvas. Appearing content must not resize
+the canvas during an interaction because a camera refit would move the point under the
+pointer.
+
+Вертикальный рельс сохраняет ширину и в режиме показа, чтобы чертёж не сдвигался при входе
+в него. Инструменты построения тогда исчезают, а доступное разворачивание остаётся. Значок
+сопровождается подписью: у интерактивной доски нет hover-подсказки, которая могла бы назвать
+неочевидную пиктограмму.
+
+Верхняя полоса центра объединяет вкладки «Фигура | Развёртка | Проекция» и ракурсы камеры.
+При ширине контейнера от 840 px выбранная вкладка визуально продолжается в поверхность
+чертежа; в более узкой колонке остаётся обычной вкладкой, потому что полоса может перенестись.
+Нижняя полоса содержит текущий режим, ровно следующее действие и меню «Оформление» с
+переключателями и быстрыми видами. Привязка, направление переноса, координаты второго конца
+и раскрытие стоят оверлеями над холстом и потому не меняют его размер.
+
+На рабочей десктопной ширине верхняя панель остаётся одной строкой. Ниже 1180 px перенос
+разрешён как предохранитель от горизонтальной прокрутки. Сплошной акцент принадлежит
+активному инструменту и основному действию; вкладки и глобальные команды отмечаются формой,
+не конкурируя с ними тем же цветом.
 
 DOM labels in the 3D scene are laid out after projection in screen coordinates. Vertices
 have priority over auxiliary points, the size of the selected object comes next, solution-cue
@@ -1123,26 +1152,27 @@ the stage and canvas boxes remain unchanged, so opening a drawer cannot refit th
 
 ## Проверки
 
+Общие требования к детерминизму, перебору свойств и полноте корпуса вынесены в
+[правила автоматических проверок](testing/automation.md). Здесь перечислены границы наборов.
+
 - `src/**/*.test.ts` проверяют точную арифметику, модель, геометрию, решатели и reducer.
 - Обмен с облаком проверяется без сети: `src/app/cloud.test.ts` подставляет поддельный
   `CloudBackend` и воспроизводит отказ сети, расхождение, удаление и смену пользователя.
-  Живой Firestore тут не нужен и только сделал бы прогон недетерминированным.
+  Живой HTTP-сервер тут не нужен и только сделал бы прогон недетерминированным.
 - Облачный UI проверяет отдельный `playwright.cloud.config.ts`: настоящие Account/Share,
   scoped IndexedDB repository и `CloudSync` работают поверх поддельных внешних границ
   Auth/`CloudBackend`. Test seam включается только сочетанием Vite mode `cloud-e2e` и
   `VITE_CLOUD_E2E=true`; сборка пишется в отдельный `dist-cloud-e2e` и не заменяет production
   `dist`, а обычная production-сборка seam отбрасывает. Сценарии проходят
   signed-out/signed-in/unverified, независимые статусы открытой ревизии и общей очереди,
-  online-share и offline fallback, отзыв публикации, смену uid без показа чужого draft и
+  online-share и offline fallback, отсутствие отзыва публикации, смену uid без показа чужого draft и
   явное копирование device-задачи в аккаунт.
 - `e2e/` проверяет raycasting, Three.js, касания, компоновку, сохранение и упакованную
-  страницу — то, чего не видно модульному тесту. Сборка для прогона делается с пустым
-  `VITE_FIREBASE_API_KEY` (см. `playwright.config.ts`) независимо от `.env.local`: иначе
-  один и тот же прогон означал бы разное на разных машинах. Проверяется поведение по
-  умолчанию — самодостаточная офлайновая площадка.
-- Этот детерминированный browser-прогон не заменяет live smoke: Firebase SDK,
-  Auth/Firestore emulator wiring, развернутые rules, токены и поведение реальной сети
-  проверяются отдельно перед выпуском.
+  страницу — то, чего не видно модульному тесту. Сборка для прогона получает пустой
+  `VITE_CLOUD_ENABLED` независимо от `.env.local`, поэтому проверяет поведение по умолчанию —
+  самодостаточную офлайновую площадку.
+- Этот детерминированный browser-прогон не заменяет live smoke развёрнутого API, сессии,
+  PostgreSQL и поведения реальной сети перед выпуском.
 - Изменение общего геометрического правила должно иметь модульные тесты и браузерный
   сценарий для пользовательского поведения.
 
