@@ -138,7 +138,7 @@ test('save status changes do not move the compact workspace', async ({ page }) =
     await waitForStoredWork(page);
     // System fonts differ between a workstation and the CI image. A small, explicit
     // expansion keeps the regression from proving the layout only for this machine.
-    await page.addStyleTag({ content: '.save-status__line { letter-spacing: 0.5px; }' });
+    await page.addStyleTag({ content: '.save-status__line { letter-spacing: 1px; }' });
     expect(await horizontalOverflow(page), `${width}px horizontal overflow`).toBe(0);
     expect(await topbarOverlaps(page), `${width}px topbar groups`).toEqual([]);
     expect((await page.locator('.topbar__scene').boundingBox())?.width ?? 0, `${width}px scene-name field`)
