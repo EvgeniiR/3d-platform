@@ -10,6 +10,7 @@ import {
   pointDefs,
   touchDrag,
   touchFinger,
+  touchTap,
   useCoarsePointer,
   vertexInputs,
   waitForScene,
@@ -150,7 +151,7 @@ test('тап пальцем по грани ставит точку, хотя п
 
   // Восемь пикселей — обычное дрожание пальца на доске. С мышиным порогом такой тап
   // уходил в поворот камеры и не делал ничего.
-  await dragByFinger(page, from, 6, 5);
+  await touchTap(page, from, 6, 5);
 
   await expect(page.getByTestId('point-def')).toHaveCount(1);
 });

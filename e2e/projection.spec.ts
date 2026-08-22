@@ -403,8 +403,13 @@ test('положительный масштаб a применяется к ко
   const url = await copyShareLink(page);
   expect(url).toContain('#s=');
   await page.goto(url);
-  const incoming = page.getByRole('dialog', { name: /Открыть/ });
-  if (await incoming.isVisible()) await incoming.getByRole('button', { name: /^Открыть/ }).first().click();
+  // The dialog does not arrive at once: hydration first, then the link is parsed. A
+  // «visible right now?» check outran it on a slow machine, the click was skipped, and
+  // the dialog that surfaced next muted the rest of the test behind its backdrop.
+  const incoming = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });
+  await expect(incoming).toBeVisible();
+  await incoming.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(incoming).toHaveCount(0);
   await waitForScene(page);
   await openFigureRoute(page, 'overview');
   await expect(page.getByLabel('Единица длины')).toHaveValue('symbol');
