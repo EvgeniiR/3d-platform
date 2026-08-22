@@ -1,6 +1,15 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, nextFrames, openFigureEditor, sceneSwitch, waitForScene, openTaskFields } from './helpers';
+import {
+  canvas,
+  clickScene,
+  nextFrames,
+  openFigureEditor,
+  sceneSwitch,
+  waitForScene,
+  waitForStoredWork,
+  openTaskFields,
+} from './helpers';
 
 /**
  * Раскладка. Проверяется то, чего не видит модуль: что рабочий чертёж не сжимается
@@ -93,6 +102,54 @@ test('верхняя панель не прячет кнопку под кноп
     await page.addStyleTag({ content: WIDE_TEXT });
     await nextFrames(page);
     expect(await topbarOverlaps(page), `${width}px, широкий шрифт`).toEqual([]);
+  }
+});
+
+test('save status changes do not move the compact workspace', async ({ page }) => {
+  const labels = [
+    'Сохраняем на устройстве…',
+    'Автосохранение недоступно',
+    'Только на устройстве',
+    'Сохранено на устройстве — ждёт сеть',
+    'В облако не отправлено',
+    'Не удалось сохранить в облаке — повторить',
+    'Сохранено в облаке',
+  ];
+  const layout = async () => page.evaluate(() => {
+    const roundedBox = (selector: string) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      if (!box) return null;
+      return {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      };
+    };
+    return {
+      topbar: roundedBox('.topbar'),
+      rail: roundedBox('.toolrail'),
+      canvas: roundedBox('.viewport canvas'),
+    };
+  });
+
+  for (const width of [1280, 1366, 1400]) {
+    await open(page, width, 768);
+    await waitForStoredWork(page);
+    expect(await horizontalOverflow(page), `${width}px horizontal overflow`).toBe(0);
+    expect(await topbarOverlaps(page), `${width}px topbar groups`).toEqual([]);
+    expect((await page.locator('.topbar__scene').boundingBox())?.width ?? 0, `${width}px scene-name field`)
+      .toBeGreaterThanOrEqual(88);
+    const status = page.locator('.save-status__line');
+    let expected: Awaited<ReturnType<typeof layout>> | null = null;
+
+    for (const label of labels) {
+      await status.evaluate((element, text) => { element.textContent = text; }, label);
+      await nextFrames(page);
+      const current = await layout();
+      if (expected === null) expected = current;
+      expect(current, `${width}px with status "${label}"`).toEqual(expected);
+    }
   }
 });
 
