@@ -27,8 +27,8 @@ function payloadLimits(source: string): number[] {
 
 async function createUser(): Promise<string> {
   const inserted = await database.db.query<{ id: string }>(
-    'insert into users (display_name) values ($1) returning id',
-    ['Учитель'],
+    'insert into users (email, email_verified)'
+    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   return inserted.rows[0].id;
 }

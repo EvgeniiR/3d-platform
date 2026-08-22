@@ -13,8 +13,8 @@ const database = useTestDatabase();
 
 async function createUser(): Promise<string> {
   const inserted = await database.db.query<{ id: string }>(
-    'insert into users (display_name) values ($1) returning id',
-    ['Учитель'],
+    'insert into users (email, email_verified)'
+    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   return inserted.rows[0].id;
 }
@@ -83,7 +83,8 @@ describe('миграции', () => {
         "select tablename from pg_tables where schemaname = 'public' order by tablename",
       );
       expect(tables.rows.map((row) => row.tablename)).toEqual([
-        'documents', 'identities', 'schema_migrations', 'sessions', 'share_payloads', 'shares', 'users',
+        'documents', 'email_tokens', 'identities', 'schema_migrations', 'sessions', 'share_payloads',
+        'shares', 'users',
       ]);
     } finally {
       await fresh.close();

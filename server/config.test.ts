@@ -17,6 +17,8 @@ describe('loadConfig', () => {
       logLevel: 'info',
       databaseUrl: COMPLETE.DATABASE_URL,
       publicOrigin: COMPLETE.PUBLIC_ORIGIN,
+      // Почта не задана — письма уйдут в журнал; на боевой машине так быть не должно.
+      mail: null,
     });
   });
 

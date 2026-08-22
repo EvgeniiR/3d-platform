@@ -5,6 +5,7 @@ import { createApp } from '../app';
 import type { ServerConfig } from '../config';
 import type { Database } from '../db/database';
 import { migrate } from '../db/migrate';
+import type { Letter, Mailer } from '../mail/mailer';
 import { PgliteDatabase } from './pgliteDatabase';
 
 /**
@@ -85,10 +86,43 @@ export const TEST_CONFIG: ServerConfig = {
   logLevel: 'silent',
   databaseUrl: 'postgres://pglite/in-memory',
   publicOrigin: 'http://localhost:5173',
+  // Почта в тестах не настраивается: письма собирает `collectingMailer`, и настоящий SMTP
+  // не понадобился бы даже при желании — сети в прогоне нет.
+  mail: null,
 };
+
+/**
+ * Почтовый ящик теста. Письма проверяются как обычные данные: пришло ли, кому, и какая в
+ * нём ссылка — токен иначе неоткуда взять, ведь наружу он уходит только письмом.
+ */
+export interface CollectedMail extends Mailer {
+  readonly letters: Letter[];
+  /** Последнее письмо на этот адрес; `undefined` — не приходило ни одного. */
+  lastTo(address: string): Letter | undefined;
+  /** Первая ссылка из последнего письма: то, по чему учитель и переходит. */
+  linkTo(address: string): string | null;
+}
+
+export function collectingMailer(): CollectedMail {
+  const letters: Letter[] = [];
+  return {
+    letters,
+    async send(letter) {
+      letters.push(letter);
+    },
+    lastTo(address) {
+      return [...letters].reverse().find((letter) => letter.to === address);
+    },
+    linkTo(address) {
+      const text = this.lastTo(address)?.text ?? '';
+      return /https?:\/\/\S+/.exec(text)?.[0] ?? null;
+    },
+  };
+}
 
 export interface TestAppOptions {
   readonly config?: Partial<ServerConfig>;
+  readonly mailer?: Mailer;
   /** По умолчанию журнал выключен; тест, проверяющий запись в журнал, передаёт свой поток. */
   readonly logger?: FastifyServerOptions['logger'];
 }
@@ -97,6 +131,7 @@ export function createTestApp(db: Database, options: TestAppOptions = {}): Promi
   return createApp({
     db,
     config: { ...TEST_CONFIG, ...options.config },
+    mailer: options.mailer,
     logger: options.logger ?? false,
   });
 }

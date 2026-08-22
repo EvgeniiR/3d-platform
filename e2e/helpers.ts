@@ -389,6 +389,45 @@ export async function touchDrag(
 }
 
 /**
+ * A finger tap that wobbled on its way.
+ *
+ * One thing separates it from `touchDrag`: the events are queued to the browser in one
+ * go, without awaiting the answer to each. A drag cannot be sent that way — its substeps
+ * must arrive apart, or they merge into a single discontinuous jump, and arriving apart
+ * is exactly what tells a deliberate drag from a wobble. A tap needs the opposite: to fit
+ * inside `LONG_PRESS_MS`. Ten round trips taken one after another on a loaded runner
+ * spent more than half a second with the finger still inside the drag threshold, and the
+ * application rightly answered such a touch with the long-press context menu instead of a
+ * point. The length of the gesture was measured by the machine, not by what the test
+ * checks.
+ *
+ * Command order survives the batch: CDP runs the commands of one session in the order
+ * they were sent.
+ */
+export async function touchTap(
+  page: Page,
+  from: { x: number; y: number },
+  dx: number,
+  dy: number,
+  steps = 8,
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
+    });
+
+  const dispatched = [send('touchStart', from.x, from.y)];
+  for (let step = 1; step <= steps; step += 1) {
+    dispatched.push(send('touchMove', from.x + (dx * step) / steps, from.y + (dy * step) / steps));
+  }
+  dispatched.push(send('touchEnd', from.x + dx, from.y + dy));
+  await Promise.all(dispatched);
+  await nextFrames(page, 3);
+}
+
+/**
  * Палец, который остаётся на экране.
  *
  * `touchDrag` начинает и заканчивает касание одним вызовом, поэтому подержать палец им

@@ -12,7 +12,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/3d-platform
+  # Реестр — Yandex Container Registry, а не GHCR: машина стоит в России, и доставка образа
+  # не должна зависеть от доступности зарубежного реестра. Сборка по-прежнему здесь.
+  IMAGE: cr.yandex/${{ vars.YC_REGISTRY_ID }}/3d-platform
 
 jobs:
   checks:
@@ -37,15 +39,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v4
 
+      # `json_key` — вход по ключу сервисного аккаунта целиком: в пароль кладётся
+      # содержимое файла, выданного `infra/yc-provision.sh`. У этого аккаунта единственная
+      # роль — класть образы, поэтому утечка секрета не даёт ни доступа к машине, ни к
+      # бэкапам.
       - uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: cr.yandex
+          username: json_key
+          password: ${{ secrets.YC_CI_KEY }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -71,6 +76,9 @@ jobs:
           }
           ssh -i key "$USER@$HOST" bash -euo pipefail <<'REMOTE'
             cd /opt/mathplatform
+            # Вход в реестр по короткоживущему токену из метаданных машины: пароля к
+            # реестру на диске нет вовсе (`cr-login` заводится `infra/bootstrap.sh`).
+            cr-login >/dev/null
             docker compose pull api
             docker compose up -d
             # Ждём, пока сервер ответит: выкат, оставивший упавший контейнер, обязан

@@ -4,7 +4,9 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 
 import { REQUEST_BODY_MAX_BYTES, type ServerConfig } from './config';
 import type { Database } from './db/database';
+import { registerSessionRefresh } from './auth/session';
 import { registerErrorHandling } from './errors';
+import { createMailer, type Mailer } from './mail/mailer';
 import { registerOriginCheck } from './requestOrigin';
 import { authRoutes } from './routes/auth';
 import { draftRoutes } from './routes/draft';
@@ -15,12 +17,15 @@ declare module 'fastify' {
   interface FastifyInstance {
     db: Database;
     config: ServerConfig;
+    mailer: Mailer;
   }
 }
 
 export interface AppOptions {
   readonly db: Database;
   readonly config: ServerConfig;
+  /** Подменяется в тестах: письма собираются в память, а не уходят наружу. */
+  readonly mailer?: Mailer;
   /** Переопределение журнала; тесты передают `false` либо собственный поток. */
   readonly logger?: FastifyServerOptions['logger'];
 }
@@ -50,6 +55,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.decorate('db', options.db);
   app.decorate('config', options.config);
+  app.decorate('mailer', options.mailer ?? createMailer(options.config.mail, app.log));
 
   registerErrorHandling(app);
 
@@ -58,6 +64,10 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   registerOriginCheck(app);
 
   await app.register(cookie);
+
+  // Скользящий срок сессии должен доезжать и до браузера, иначе cookie истечёт у учителя,
+  // который работает каждый день (`server/auth/session.ts`).
+  registerSessionRefresh(app, new URL(options.config.publicOrigin).protocol === 'https:');
   // `global: false`: пределы в контракте заданы по группам маршрутов, а не одним числом
   // на весь сервер. Маршрут включает свой предел через `config.rateLimit`.
   await app.register(rateLimit, { global: false });

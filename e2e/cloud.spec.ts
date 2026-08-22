@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { waitForScene } from './helpers';
 
 async function openAccount(page: Page): Promise<ReturnType<Page['getByRole']>> {
-  const trigger = page.getByRole('button', { name: /^(Войти|.+@example\.test)$/ });
+  const trigger = page.getByRole('button', { name: /^(Войти|Аккаунт)$/ });
   await trigger.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -13,12 +13,14 @@ async function openAccount(page: Page): Promise<ReturnType<Page['getByRole']>> {
 /**
  * Вход идёт через настоящую кнопку Account UI. Личность выбирает тест: настоящий вход —
  * редирект к внешнему провайдеру, которого в прогоне нет, поэтому `__cloudE2eIdentity`
- * играет роль аккаунта, выбранного в окне согласия.
+ * играет роль аккаунта, выбранного в окне согласия. В интерфейсе она не видна: площадка
+ * не хранит о вошедшем ничего, кроме провайдера (D-064), — поэтому кнопка аккаунта
+ * подписана одинаково для всех, а различает личности проверка содержимого библиотеки.
  */
-async function signIn(page: Page, email: string, watchTitleFrames = false): Promise<string[]> {
-  await page.evaluate((identity) => {
-    (window as typeof window & { __cloudE2eIdentity?: string }).__cloudE2eIdentity = identity;
-  }, email);
+async function signIn(page: Page, identity: string, watchTitleFrames = false): Promise<string[]> {
+  await page.evaluate((chosen) => {
+    (window as typeof window & { __cloudE2eIdentity?: string }).__cloudE2eIdentity = chosen;
+  }, identity);
   const dialog = await openAccount(page);
   const submit = dialog.getByRole('button', { name: 'Через Google', exact: true });
   if (watchTitleFrames) {
@@ -43,7 +45,7 @@ async function signIn(page: Page, email: string, watchTitleFrames = false): Prom
     });
   }
   await submit.click();
-  await expect(page.getByRole('button', { name: email })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Аккаунт', exact: true })).toBeVisible();
   await waitForScene(page);
   if (!watchTitleFrames) return [];
   await page.evaluate(() => new Promise<void>((resolve) => {
@@ -59,8 +61,8 @@ async function signIn(page: Page, email: string, watchTitleFrames = false): Prom
   });
 }
 
-async function signOut(page: Page, email: string): Promise<void> {
-  await page.getByRole('button', { name: email }).click();
+async function signOut(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   await page.getByRole('dialog', { name: 'Аккаунт' }).getByRole('button', { name: 'Выйти' }).click();
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
   await waitForScene(page);
@@ -92,7 +94,7 @@ test('signed-out и signed-in состояния проходят через н�
   await signedOut.getByRole('button', { name: 'Закрыть' }).click();
 
   await signIn(page, 'teacher@example.test');
-  await page.getByRole('button', { name: 'teacher@example.test' }).click();
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account).toContainText('Все очереди отправлены');
   await account.getByRole('button', { name: 'Закрыть' }).click();
@@ -111,7 +113,7 @@ test('верхний durable status не смешивается с глобал�
   await copy.getByLabel('Название сцены').fill('Текущая синхронизированная');
   await copy.getByRole('button', { name: 'Сохранить копию' }).click();
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
-  await page.getByRole('button', { name: 'status@example.test' }).click();
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const syncedAccount = page.getByRole('dialog', { name: 'Аккаунт' });
   await syncedAccount.getByRole('button', { name: 'Синхронизировать сейчас' }).click();
   await expect(syncedAccount.locator('.account__status')).toContainText('Все очереди отправлены');
@@ -133,7 +135,7 @@ test('верхний durable status не смешивается с глобал�
   await confirmDocumentReplacement(page);
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
 
-  await page.getByRole('button', { name: 'status@example.test' }).click();
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account.locator('.account__status')).toContainText('Нет сети — отправим позже');
   // Глобальная ошибка другой задачи не меняет верхнюю подпись открытой ревизии.
@@ -141,9 +143,9 @@ test('верхний durable status не смешивается с глобал�
 });
 
 test('IndexedDB сохраняет общий sync-предок при локальном обновлении именованной сцены', async ({ page }) => {
-  const email = 'indexeddb-integrity@example.test';
-  const uid = `cloud-e2e:${email}`;
-  await signIn(page, email);
+  const identity = 'indexeddb-integrity@example.test';
+  const uid = `cloud-e2e:${identity}`;
+  await signIn(page, identity);
   await saveNamed(page, 'Синхронизированная ревизия');
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
 
@@ -203,7 +205,7 @@ test('online-share выбран по умолчанию, а без сети ви
   await expect(share.locator('input[readonly]')).toHaveValue(/#i=/);
   await share.getByRole('button', { name: 'Готово' }).click();
 
-  await page.getByRole('button', { name: 'share@example.test' }).click();
+  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   const publication = account.locator('.published-share').filter({ hasText: 'Снимок к уроку' });
   // Публикация неотзываема: список её показывает, но убрать ссылку нельзя (D-026).
@@ -267,14 +269,14 @@ test('uid меняет namespace без чужой библиотеки или d
 
   await page.getByLabel('Название задачи').fill('Черновик Алисы');
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
-  await signOut(page, 'alice@example.test');
+  await signOut(page);
   const bobFrames = await signIn(page, 'bob@example.test', true);
   expect(bobFrames, 'между Auth callback и гидрацией Bob не рисуется draft Alice')
     .not.toContain('Черновик Алисы');
   await expect(page.getByLabel('Название задачи')).not.toHaveValue('Черновик Алисы');
   await saveNamed(page, 'Задача Боба');
 
-  await signOut(page, 'bob@example.test');
+  await signOut(page);
   await signIn(page, 'alice@example.test');
   await expect(page.getByLabel('Название задачи')).toHaveValue('Черновик Алисы');
   await page.getByRole('button', { name: 'Задачи', exact: true }).click();

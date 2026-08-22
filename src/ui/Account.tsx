@@ -7,7 +7,17 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
-import { AUTH_PROVIDER_TITLES, signInWithProvider, signOutUser, type AuthProvider } from '../auth/authService';
+import {
+  AUTH_PROVIDER_TITLES,
+  changePassword,
+  requestSignInLink,
+  resetPassword,
+  signInWithPassword,
+  signInWithProvider,
+  signOutUser,
+  unlinkProvider,
+  type AuthProvider,
+} from '../auth/authService';
 import { shareUrlById, type PublishedShare } from '../app/share';
 import type { RejectedOperation } from '../app/repository';
 import { Button } from './atoms';
@@ -23,7 +33,7 @@ export function AccountButton({
 }): ReactNode {
   if (auth.status === 'unavailable') return null;
   const label = auth.status === 'signed-in'
-    ? auth.user?.email ?? auth.user?.displayName ?? 'Аккаунт'
+    ? 'Аккаунт'
     : auth.status === 'loading'
       ? 'Аккаунт…'
       : 'Войти';
@@ -40,14 +50,15 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * Три провайдера равноправны и стоят рядом. VK ID и Яндекс ID — не запасной путь на
- * случай отказа Google, а основной для сетей, где Google недоступен (D-029), поэтому ни
- * один из них не спрятан под «другие способы».
+ * Провайдеры равноправны и стоят рядом. Яндекс ID — не запасной путь на случай отказа
+ * Google, а основной для сетей, где Google недоступен (D-029), поэтому он не спрятан под
+ * «другие способы».
  */
-const SIGN_IN_PROVIDERS: readonly AuthProvider[] = ['google', 'vk', 'yandex'];
+const SIGN_IN_PROVIDERS: readonly AuthProvider[] = ['google', 'yandex'];
 
 function AccountPanel({
   auth,
+  notice,
   cloudStatus,
   online,
   onSync,
@@ -57,6 +68,7 @@ function AccountPanel({
   retryRejectedOperation,
 }: {
   auth: AuthState;
+  notice?: string | null;
   cloudStatus: CloudStatus;
   online: boolean;
   onSync: () => void;
@@ -96,7 +108,7 @@ function AccountPanel({
     return (
       <div className="account">
         <p className="modal__lead">
-          Вы вошли как <b>{auth.user?.email ?? auth.user?.displayName ?? 'пользователь'}</b>. Эта библиотека
+          Вы вошли как <b>{auth.user?.email ?? 'пользователь'}</b>. Эта библиотека
           принадлежит аккаунту; на устройстве хранится устойчивый офлайн-кэш. Работать можно без сети,
           а изменения уезжают в аккаунт, как только она появится.
         </p>
@@ -113,11 +125,65 @@ function AccountPanel({
         <p className="hint">
           Выход не удаляет кэш аккаунта с устройства: он снова станет виден только после входа в этот аккаунт.
         </p>
+        <LinkedProviders linked={auth.user?.providers ?? []} busy={busy} run={run} />
+        <PasswordSection hasPassword={auth.user?.hasPassword ?? false} />
         <RejectedOperationsPanel
           listRejectedOperations={listRejectedOperations}
           retryRejectedOperation={retryRejectedOperation}
         />
         <PublishedSharesPanel listPublishedShares={listPublishedShares} />
+      </div>
+    );
+  }
+
+  return <SignInPanel busy={busy} error={error} notice={notice ?? null} run={run} />;
+}
+
+/**
+ * Экран входа: пара полей, одна кнопка и одна ссылка под ней.
+ *
+ * Отдельной страницы регистрации нет намеренно. «Завести аккаунт» и «Забыли пароль» — на
+ * сервере почти одно и то же действие (`POST /api/auth/send-link`), и вопрос «кто вы здесь,
+ * новый или уже бывавший» площадке безразличен, а ошибиться в нём легко: учитель, забывший,
+ * что регистрировался год назад, выбрал бы «завести аккаунт». Поэтому выбор у него один:
+ * знает пароль — входит, не знает — просит ссылку.
+ *
+ * Пароль в форме нужен только для входа: заведение аккаунта его не принимает вовсе, потому
+ * что задать пароль должен владелец ящика, а не тот, кто заполнил форму (D-065).
+ *
+ * Экран «письмо ушло» одинаков для нового и существующего адреса — ответ обязан быть
+ * одинаковым, иначе форма превращается в способ узнать, есть ли у человека здесь аккаунт.
+ */
+function SignInPanel({
+  busy,
+  error,
+  notice,
+  run,
+}: {
+  busy: boolean;
+  error: string | null;
+  /** Чем закончился возврат от провайдера. Не отказ формы: отмена входа — не ошибка. */
+  notice: string | null;
+  run: (action: () => Promise<unknown>) => Promise<void>;
+}): ReactNode {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [sent, setSent] = useState(false);
+
+  if (sent) {
+    return (
+      <div className="account">
+        <p className="modal__lead">
+          Письмо ушло на <b>{email}</b>. Перейдите по ссылке из него и задайте пароль — после этого
+          вы сразу окажетесь в аккаунте.
+        </p>
+        <p className="hint">
+          Письма нет через несколько минут — загляните в «Спам»: площадка пишет редко, и почтовые
+          службы иногда принимают такие письма за незнакомые.
+        </p>
+        <div className="confirm__actions">
+          <Button variant="ghost" onClick={() => setSent(false)}>Вернуться ко входу</Button>
+        </div>
       </div>
     );
   }
@@ -129,13 +195,66 @@ function AccountPanel({
         После входа основной библиотекой станет аккаунт, а это устройство будет хранить её офлайн-кэш;
         задачи откроются и на других компьютерах. Локальные задачи переносятся в аккаунт только явно.
       </p>
-      <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
-      {/* Паролей нет: вход только через внешнего провайдера (D-029). */}
+      <div aria-live="polite">
+        {error ? <p className="field-error">{error}</p> : null}
+        {!error && notice ? <p className="hint">{notice}</p> : null}
+      </div>
+
+      <form
+        className="account__form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(() => signInWithPassword(email, password));
+        }}
+      >
+        <label className="field">
+          <span className="field__label">Почта</span>
+          <input
+            className="text-input"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">Пароль</span>
+          <input
+            className="text-input"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
+        </label>
+        <div className="confirm__actions">
+          <Button type="submit" variant="primary" disabled={busy}>Войти</Button>
+        </div>
+      </form>
+
+      <p className="hint">
+        Ещё нет аккаунта или забыли пароль?{' '}
+        <button
+          type="button"
+          className="link-button"
+          disabled={busy || email === ''}
+          onClick={() => void run(async () => {
+            await requestSignInLink(email);
+            setSent(true);
+          })}
+        >
+          Пришлём ссылку на почту
+        </button>
+        {' '}— по ней вы зададите пароль.
+      </p>
+
       <div className="account__providers">
         {SIGN_IN_PROVIDERS.map((provider) => (
           <Button
             key={provider}
-            variant="primary"
+            variant="ghost"
             disabled={busy}
             onClick={() => void run(() => signInWithProvider(provider))}
           >
@@ -144,10 +263,139 @@ function AccountPanel({
         ))}
       </div>
       <p className="hint">
-        Пароля здесь нет: вход подтверждает выбранный сервис, и он же восстанавливает доступ.
-        Любой из трёх подходит одинаково — выбирайте тот, которым уже пользуетесь.
+        Вход через сервис и вход паролем ведут в один и тот же аккаунт, если адрес почты совпадает.
       </p>
     </div>
+  );
+}
+
+/**
+ * Способы входа в этот аккаунт.
+ *
+ * Привязать провайдера, который не подтверждает адрес почты, можно **только** изнутри
+ * открытой сессии — снаружи такой вход в существующий аккаунт запрещён (D-065). Без этой
+ * кнопки учитель, заведший аккаунт паролем, не смог бы пользоваться «Через Google» никогда.
+ *
+ * Отвязка здесь по той же причине, по какой вообще нужна: без неё привязка необратима, и
+ * человек, нажавший «привязать» не в том аккаунте, навсегда переадресовал бы свою кнопку в
+ * чужую библиотеку. Последний способ входа сервер отвязать не даст.
+ */
+function LinkedProviders({
+  linked,
+  busy,
+  run,
+}: {
+  linked: readonly AuthProvider[];
+  busy: boolean;
+  run: (action: () => Promise<unknown>) => Promise<void>;
+}): ReactNode {
+  return (
+    <p className="hint">
+      {SIGN_IN_PROVIDERS.map((provider) => {
+        const isLinked = linked.includes(provider);
+        return (
+          <span key={provider} className="account__way-in">
+            {AUTH_PROVIDER_TITLES[provider]}:{' '}
+            <button
+              type="button"
+              className="link-button"
+              disabled={busy}
+              onClick={() => void run(() => (isLinked ? unlinkProvider(provider) : signInWithProvider(provider)))}
+            >
+              {isLinked ? 'отвязать' : 'привязать'}
+            </button>
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+/**
+ * Пароль в окне аккаунта.
+ *
+ * Свёрнут по умолчанию: пароль меняют раз в несколько лет, а окно аккаунта открывают, чтобы
+ * посмотреть очередь и опубликованные ссылки. Разворачивается одной кнопкой.
+ *
+ * У аккаунта, заведённого через Google или Яндекс ID, пароля нет — там это заведение
+ * первого, и поля «прежний пароль» нет вовсе: спрашивать то, чего не существует, значит
+ * ставить человека в тупик.
+ */
+function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  if (!open) {
+    return (
+      <p className="hint">
+        <button type="button" className="link-button" onClick={() => setOpen(true)}>
+          {hasPassword ? 'Изменить пароль' : 'Завести пароль для входа'}
+        </button>
+        {hasPassword ? null : ' — тогда войти можно будет и без внешнего сервиса.'}
+      </p>
+    );
+  }
+
+  const submit = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await changePassword(current, next);
+      setDone(true);
+      setCurrent('');
+      setNext('');
+    } catch (failure) {
+      setError(messageOf(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="account__form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <div aria-live="polite">
+        {error ? <p className="field-error">{error}</p> : null}
+        {done ? <p className="hint">Пароль сохранён.</p> : null}
+      </div>
+      {hasPassword ? (
+        <label className="field">
+          <span className="field__label">Прежний пароль</span>
+          <input
+            className="text-input"
+            type="password"
+            autoComplete="current-password"
+            value={current}
+            onChange={(event) => setCurrent(event.target.value)}
+            required
+          />
+        </label>
+      ) : null}
+      <label className="field">
+        <span className="field__label">Новый пароль</span>
+        <input
+          className="text-input"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(event) => setNext(event.target.value)}
+          required
+        />
+      </label>
+      <div className="confirm__actions">
+        <Button type="submit" variant="primary" disabled={busy}>Сохранить</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
+      </div>
+    </form>
   );
 }
 
@@ -341,8 +589,101 @@ function PublishedSharesPanel({
   );
 }
 
+/**
+ * Чем закончился возврат от провайдера: `?auth=` в адресе страницы.
+ *
+ * Без этого разбора неудачный вход выглядит как ничего не произошедшее: человек нажал
+ * «Через Google», сходил на страницу согласия, вернулся — и видит себя невошедшим без
+ * единого слова о причине. Нажимает снова, и снова то же самое.
+ */
+export function readAuthOutcome(search: string): string | null {
+  const outcome = new URLSearchParams(search).get('auth');
+  if (outcome === 'failed') {
+    return 'Войти этим способом не получилось. Если у вас уже есть аккаунт с этим адресом почты, войдите паролем.';
+  }
+  if (outcome === 'cancelled') return 'Вход отменён.';
+  return null;
+}
+
+/** Токен из ссылки письма о восстановлении: `#reset=...` в адресе страницы. */
+export function readResetToken(hash: string): string | null {
+  const found = /[#&]reset=([^&]+)/.exec(hash);
+  return found ? decodeURIComponent(found[1]) : null;
+}
+
+/**
+ * Окно «задайте новый пароль», которое показывается по ссылке из письма.
+ *
+ * Живёт отдельно от окна аккаунта и открывается само: учитель приходит сюда по ссылке из
+ * почты, а не через интерфейс, и требовать от него сначала найти нужную кнопку было бы
+ * издевательством. После успеха сессия уже выдана сервером, поэтому окно просто
+ * закрывается — человек оказывается внутри своего аккаунта.
+ */
+export function PasswordResetModal({ token, onClose }: { token: string; onClose: () => void }): ReactNode {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  const submit = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await resetPassword(token, password);
+      setDone(true);
+    } catch (failure) {
+      setError(messageOf(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Задайте пароль" onClose={onClose}>
+      {done ? (
+        <div className="account">
+          <p className="modal__lead">Пароль сохранён, и вы уже вошли. Прежние сессии на других устройствах закрыты.</p>
+          <div className="confirm__actions">
+            <Button variant="primary" onClick={onClose}>Продолжить</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="account">
+          <p className="modal__lead">Придумайте пароль. Длина важнее сложности: несколько слов подряд надёжнее короткого набора знаков.</p>
+          <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
+          <form
+            className="account__form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <label className="field">
+              <span className="field__label">Пароль</span>
+              <input
+                className="text-input"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+            <div className="confirm__actions">
+              <Button type="submit" variant="primary" disabled={busy}>Сохранить и войти</Button>
+              <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
+            </div>
+          </form>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function AccountModal(props: {
   auth: AuthState;
+  /** Чем закончился возврат от провайдера; показывается на экране входа. */
+  notice?: string | null;
   cloudStatus: CloudStatus;
   online: boolean;
   onSync: () => void;

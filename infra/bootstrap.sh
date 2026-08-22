@@ -35,9 +35,9 @@ export DEBIAN_FRONTEND=noninteractive
 "${APT[@]}" install -y -qq ca-certificates curl gnupg unzip ufw fail2ban unattended-upgrades
 
 log "rclone"
-# Из репозитория Ubuntu приезжает сборка 2022 года, в которой поддержка Cloudflare R2
-# наполовину не работает: запись проходит, но следом идёт запрос, которого R2 не
-# реализует, и выгрузка считается неудачной. Ставим официальную сборку с проверкой суммы.
+# Из репозитория Ubuntu приезжает сборка 2022 года с известными расхождениями в работе с
+# S3-совместимыми хранилищами не от Amazon — а бэкапы уезжают именно в такое (Yandex
+# Object Storage). Ставим официальную сборку с проверкой контрольной суммы.
 RCLONE_VERSION=$(curl -fsSL https://downloads.rclone.org/version.txt | awk '{print $2}')
 if [[ "$(rclone version 2>/dev/null | head -1)" != "rclone $RCLONE_VERSION" ]]; then
   tmp=$(mktemp -d)
@@ -58,10 +58,28 @@ if ! id -u "$DEPLOY_USER" >/dev/null 2>&1; then
 fi
 usermod -aG sudo "$DEPLOY_USER"
 
-# Ключи переносим от root: других у нас нет, а пароля у пользователя не будет вовсе.
+# Ключи переносим от того, кто уже вошёл: своих у нового пользователя нет, а пароля у него
+# не будет вовсе. Откуда именно — зависит от провайдера. На машине, куда пускают root, ключ
+# лежит у него. В Yandex Cloud root по ssh не пускают вовсе: машина создаётся с
+# пользователем `yc-user`, скрипт запускается через sudo, и единственный ключ лежит у него.
+# Ищется именно ключ, а не непустой файл. У облачных образов `/root/.ssh/authorized_keys`
+# не пуст: там лежит заглушка вида `command="echo 'Please login as the user ...'"`,
+# запрещающая вход root. Проверка на размер принимала её за ключ и копировала новому
+# пользователю — тот оставался без единого способа войти.
+has_ssh_key() { grep -qE '^(ssh|ecdsa)-' "$1" 2>/dev/null; }
+
+KEY_SOURCE=/root/.ssh/authorized_keys
+if ! has_ssh_key "$KEY_SOURCE" && [[ -n "${SUDO_USER:-}" ]]; then
+  KEY_SOURCE="/home/$SUDO_USER/.ssh/authorized_keys"
+fi
+if ! has_ssh_key "$KEY_SOURCE"; then
+  echo "не нашёл ни одного ключа (проверены /root и \$SUDO_USER) — прекращаю, иначе машина станет недоступной." >&2
+  exit 1
+fi
+
 install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "/home/$DEPLOY_USER/.ssh"
 install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" \
-  /root/.ssh/authorized_keys "/home/$DEPLOY_USER/.ssh/authorized_keys"
+  "$KEY_SOURCE" "/home/$DEPLOY_USER/.ssh/authorized_keys"
 
 if ! grep -qs '^ssh-' "/home/$DEPLOY_USER/.ssh/authorized_keys"; then
   echo "У $DEPLOY_USER нет ни одного ключа — прекращаю, иначе машина станет недоступной." >&2
@@ -142,6 +160,25 @@ fi
 "${APT[@]}" install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 usermod -aG docker "$DEPLOY_USER"
 systemctl enable --now docker >/dev/null
+
+log "Вход в реестр образов"
+# Образы лежат в приватном реестре Yandex Container Registry, и машине нужно право их
+# тянуть. Пароля мы для этого не заводим: у машины есть привязанный сервисный аккаунт с
+# единственной ролью `images.puller`, а сервис метаданных выдаёт по нему короткоживущий
+# IAM-токен. Он и служит паролем — то есть на диске не лежит ни одного долгоживущего
+# секрета, и отобрать доступ можно, отвязав аккаунт от машины.
+#
+# Токен живёт около 12 часов, поэтому вход не делается один раз навсегда: `cr-login`
+# вызывается перед каждым `docker compose pull` — и выкатом, и руками. Отдельный таймер,
+# обновляющий вход по расписанию, был бы лишней движущейся частью: свежий вход прямо
+# перед обращением надёжнее регулярного обновления, которое однажды не сработает.
+cat >/usr/local/bin/cr-login <<'LOGIN'
+#!/usr/bin/env bash
+set -euo pipefail
+TOKEN=$(curl -fsS -H 'Metadata-Flavor: Google'   'http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token'   | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+echo "$TOKEN" | docker login --username iam --password-stdin cr.yandex
+LOGIN
+chmod 755 /usr/local/bin/cr-login
 
 log "SSH: пароли и root закрываются"
 cat >/etc/ssh/sshd_config.d/99-hardening.conf <<'EOF'

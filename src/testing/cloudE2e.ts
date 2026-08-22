@@ -14,7 +14,7 @@
  * запись, перестал бы быть честной моделью ровно в том месте, ради которого затевалась
  * миграция.
  */
-import type { AuthUser } from '../auth/authService';
+import type { AuthProvider, AuthUser } from '../auth/authService';
 import type { CloudBackend } from '../app/cloud';
 import type { ShareFetchOutcome } from '../app/share';
 import {
@@ -57,12 +57,14 @@ function chosenIdentity(): string {
   return typeof requested === 'string' && requested.trim() ? requested.trim().toLowerCase() : DEFAULT_IDENTITY;
 }
 
-function userForIdentity(email: string): AuthUser {
+function userForIdentity(identity: string, provider: AuthProvider): AuthUser {
+  // Личность теста задаётся адресом почты — тем же, чем она задаётся у настоящего входа.
   return {
-    uid: `cloud-e2e:${email}`,
-    email,
-    displayName: email.split('@')[0] || 'Учитель',
-    photoURL: null,
+    uid: `cloud-e2e:${identity}`,
+    email: identity,
+    emailVerified: true,
+    hasPassword: false,
+    providers: [provider],
   };
 }
 
@@ -76,9 +78,9 @@ export function subscribeCloudE2eAuth(listener: AuthListener): () => void {
 }
 
 /** Возврат от провайдера: настоящий редирект заменён немедленным результатом согласия. */
-export async function cloudE2eSignIn(_provider: string): Promise<AuthUser> {
+export async function cloudE2eSignIn(provider: AuthProvider): Promise<AuthUser> {
   assertEnabled();
-  currentUser = userForIdentity(chosenIdentity());
+  currentUser = userForIdentity(chosenIdentity(), provider);
   emitAuth();
   return currentUser;
 }

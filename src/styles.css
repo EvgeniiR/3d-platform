@@ -1273,7 +1273,39 @@ kbd {
   font-weight: 600;
 }
 
-/* Три провайдера входа равноправны: одинаковый вид, одна полоса, перенос по ширине. */
+/* Провайдеры входа равноправны: одинаковый вид, одна полоса, перенос по ширине. */
+/* Способы входа перечисляются в строку, каждый со своим действием. */
+.account__way-in + .account__way-in::before {
+  content: ' · ';
+  color: var(--text-secondary);
+}
+
+/* Форма входа: поля в столбец, действия под ними. Разделитель перед провайдерами рисует
+   сама полоса кнопок отступом — лишняя линия в окне из двух полей только шумит. */
+.account__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0 4px;
+}
+
+/* «Забыли пароль?» — действие, но по весу это часть подсказки, а не кнопка рядом с
+   «Войти»: иначе три равновеликие кнопки заставляют выбирать там, где выбор очевиден. */
+.link-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.link-button:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
 .account__providers {
   display: flex;
   flex-wrap: wrap;

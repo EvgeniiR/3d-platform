@@ -19,6 +19,13 @@ export type ApiErrorCode =
   | 'missing-precondition'
   | 'unknown-provider'
   | 'oauth-state'
+  // Вход паролем. `bad-credentials` намеренно один на все причины отказа: неверный пароль,
+  // несуществующий адрес и аккаунт без пароля снаружи неразличимы.
+  | 'bad-credentials'
+  | 'bad-email'
+  | 'last-way-in'
+  | 'weak-password'
+  | 'reset-token'
   | 'unauthenticated'
   | 'forbidden-origin'
   | 'quota-scenes'

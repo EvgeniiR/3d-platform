@@ -26,10 +26,10 @@ interface Account {
   readonly cookies: Record<string, string>;
 }
 
-async function createAccount(name = 'Учитель'): Promise<Account> {
+async function createAccount(): Promise<Account> {
   const inserted = await database.db.query<{ id: string }>(
-    'insert into users (display_name) values ($1) returning id',
-    [name],
+    'insert into users (email, email_verified)'
+    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   const userId = inserted.rows[0].id;
   // Сессия заводится напрямую в базе: вход через провайдера к области документов не
@@ -234,14 +234,14 @@ describe('документы: сцены', () => {
     expect(anonymousDelete.json().error.code).toBe('unauthenticated');
     expect((await get(app, account, '/api/scenes')).json().changes).toHaveLength(1);
 
-    const stranger = await createAccount('Другой учитель');
+    const stranger = await createAccount();
     expect((await get(app, stranger, '/api/scenes')).json()).toMatchObject({ seq: 0, full: true, changes: [] });
   });
 
   it('запись в тот же documentId другим человеком не трогает чужую строку', async () => {
     const app = await createTestApp(database.db);
     const owner = await createAccount();
-    const stranger = await createAccount('Другой учитель');
+    const stranger = await createAccount();
     await putScene(app, owner, documentRecord({ title: 'Работа владельца' }), '*');
 
     // Одинаковый идентификатор — это разные строки: ключ включает пользователя.

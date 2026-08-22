@@ -25,6 +25,21 @@ export interface ServerConfig {
    * изменяющих запросов (`403 forbidden-origin`) и сборке redirect URI для OAuth.
    */
   readonly publicOrigin: string;
+  /**
+   * Отправка писем. `null` — почта не настроена: письма уходят в журнал, а не в сеть.
+   * Это рабочее состояние для разработки, но не для боевой машины, где без писем нельзя
+   * ни подтвердить адрес, ни восстановить пароль; сервер говорит об этом при старте.
+   */
+  readonly mail: MailConfig | null;
+}
+
+export interface MailConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly user: string;
+  readonly password: string;
+  /** Адрес в поле «От кого». Домен обязан совпадать с подписанным в DKIM. */
+  readonly from: string;
 }
 
 const LOG_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
@@ -49,6 +64,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     problems.push(`LOG_LEVEL должен быть одним из: ${[...LOG_LEVELS].join(', ')}`);
   }
 
+  const mail = loadMail(env, problems);
+
   if (problems.length > 0) {
     throw new Error(`Сервер не может стартовать, окружение настроено неполно:\n- ${problems.join('\n- ')}`);
   }
@@ -61,6 +78,37 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     logLevel,
     databaseUrl: databaseUrl as string,
     publicOrigin: publicOrigin as string,
+    mail,
+  };
+}
+
+/**
+ * Почта настраивается целиком или никак. Половина настроек — не «частично работает», а
+ * тихий отказ в момент, когда учитель ждёт письма: адрес отправителя без пароля SMTP даёт
+ * ошибку на первой же отправке, то есть при регистрации, а не при старте.
+ */
+function loadMail(env: NodeJS.ProcessEnv, problems: string[]): MailConfig | null {
+  const fields = {
+    host: env.SMTP_HOST?.trim(),
+    user: env.SMTP_USER?.trim(),
+    password: env.SMTP_PASSWORD?.trim(),
+    from: env.MAIL_FROM?.trim(),
+  };
+  const given = Object.entries(fields).filter(([, value]) => Boolean(value));
+  if (given.length === 0) return null;
+  if (given.length < 4) {
+    const missing = Object.entries(fields).filter(([, value]) => !value).map(([name]) => name.toUpperCase());
+    problems.push(`почта настроена наполовину, не заданы: ${missing.join(', ')} (либо задайте всё, либо ничего)`);
+    return null;
+  }
+
+  const port = parsePort(env.SMTP_PORT ?? '587', problems);
+  return {
+    host: fields.host as string,
+    port,
+    user: fields.user as string,
+    password: fields.password as string,
+    from: fields.from as string,
   };
 }
 

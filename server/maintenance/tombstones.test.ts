@@ -19,10 +19,10 @@ import { collectTombstones, TOMBSTONE_HORIZON_DAYS } from './tombstones';
 
 const database = useTestDatabase();
 
-async function createUser(name = 'Учитель'): Promise<string> {
+async function createUser(): Promise<string> {
   const inserted = await database.db.query<{ id: string }>(
-    'insert into users (display_name) values ($1) returning id',
-    [name],
+    'insert into users (email, email_verified)'
+    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   return inserted.rows[0]!.id;
 }
@@ -154,7 +154,7 @@ describe('сборщик tombstone', () => {
     await backdate(first.userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
 
     // У второго учителя удаление свежее: его курсоры обязаны остаться рабочими.
-    const second = await createUser('Другой учитель');
+    const second = await createUser();
     await writeScene(second, 'scene_a', 'create');
     await writeScene(second, 'scene_b', 'create');
     const deletion = await removeScene(second, 'scene_a', 1);
