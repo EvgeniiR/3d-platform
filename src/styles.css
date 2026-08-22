@@ -4172,6 +4172,15 @@ kbd {
     text-overflow: clip;
   }
 
+  /* Coarse-pointer layouts use the larger board type scale. The same two-line
+     guarantee therefore needs a little more width than on a desktop. */
+  @media (pointer: coarse) {
+    .save-status {
+      width: 210px;
+      flex-basis: 210px;
+    }
+  }
+
   /*
    * `clip`, а не `hidden`: створка, уехавшая за край, остаётся в дереве и растит
    * область прокрутки. У `hidden` эта область прокручиваема, и браузер, показывая
