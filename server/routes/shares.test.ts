@@ -23,10 +23,10 @@ const SHARE_ID = 'kZ3rQ1pXbN7fH2sV';
 const OTHER_SHARE_ID = 'aB1cD2eF3gH4iJ5k';
 const CREATED_AT = '2026-08-10T10:44:00.000Z';
 
-async function createUser(name = 'Учитель'): Promise<string> {
+async function createUser(): Promise<string> {
   const inserted = await database.db.query<{ id: string }>(
-    'insert into users (display_name) values ($1) returning id',
-    [name],
+    'insert into users (email, email_verified)'
+    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   return inserted.rows[0].id;
 }
@@ -43,8 +43,8 @@ async function signIn(userId: string, token: string): Promise<string> {
   return token;
 }
 
-async function signedInApp(token: string, name?: string): Promise<{ app: FastifyInstance; userId: string }> {
-  const userId = await createUser(name);
+async function signedInApp(token: string): Promise<{ app: FastifyInstance; userId: string }> {
+  const userId = await createUser();
   await signIn(userId, token);
   return { app: await createTestApp(database.db), userId };
 }
@@ -150,10 +150,10 @@ describe('POST /api/shares', () => {
   });
 
   it('не даёт занять чужой адрес и не показывает чужое содержимое', async () => {
-    const first = await signedInApp('token-1', 'Первый');
+    const first = await signedInApp('token-1');
     await publish(first.app, shareBody(document()), { token: 'token-1' });
 
-    const second = await signedInApp('token-2', 'Второй');
+    const second = await signedInApp('token-2');
     const response = await publish(second.app, shareBody(document(), { title: 'Моя работа' }), { token: 'token-2' });
 
     expect(response.statusCode).toBe(409);
@@ -166,8 +166,8 @@ describe('POST /api/shares', () => {
     // В правилах Firestore владелец приезжал полем документа и сверялся с uid запроса;
     // здесь поля владельца в контракте нет вовсе, и присланное не должно значить ничего —
     // иначе публикацию можно было бы записать на чужое имя.
-    const stranger = await signedInApp('token-2', 'Второй');
-    const mine = await signedInApp('token-1', 'Первый');
+    const stranger = await signedInApp('token-2');
+    const mine = await signedInApp('token-1');
 
     const response = await publish(
       mine.app,
@@ -341,11 +341,11 @@ describe('GET /api/shares/:shareId', () => {
 
 describe('GET /api/shares', () => {
   it('перечисляет только свои снимки и не отдаёт их содержимое', async () => {
-    const mine = await signedInApp('token-1', 'Первый');
+    const mine = await signedInApp('token-1');
     await publish(mine.app, shareBody(document()), { token: 'token-1' });
     await publish(mine.app, shareBody(document(), { shareId: OTHER_SHARE_ID, title: 'Пирамида', createdAt: '2026-08-11T10:44:00.000Z' }), { token: 'token-1' });
 
-    const stranger = await signedInApp('token-2', 'Второй');
+    const stranger = await signedInApp('token-2');
     await publish(stranger.app, shareBody(document(), { shareId: 'zZ9yY8xX7wW6vV5u', title: 'Чужая' }), {
       token: 'token-2',
     });
@@ -380,10 +380,10 @@ describe('GET /api/shares', () => {
     // В Firestore список был фильтром запроса, и правило обязано было проверять сам фильтр
     // («rules are not filters»). Здесь фильтр один и он не выбирается клиентом: владелец
     // берётся из сессии, а любой параметр адреса на выборку не влияет.
-    const stranger = await signedInApp('token-2', 'Второй');
+    const stranger = await signedInApp('token-2');
     await publish(stranger.app, shareBody(document(), { title: 'Чужая' }), { token: 'token-2' });
 
-    const mine = await signedInApp('token-1', 'Первый');
+    const mine = await signedInApp('token-1');
     for (const query of [`?owner=${stranger.userId}`, `?ownerId=${stranger.userId}`, '?owner=']) {
       const response = await mine.app.inject({
         method: 'GET',
@@ -407,7 +407,7 @@ describe('удаление аккаунта', () => {
   it('оставляет ссылку рабочей и не отдаёт её ни в чей список', async () => {
     // «Ссылка не перестанет работать ни по какой причине» — уход учителя с площадки тоже
     // причина. Владелец обнуляется (`on delete set null`, миграция `0003`), снимок остаётся.
-    const owner = await signedInApp('token-1', 'Ушедший');
+    const owner = await signedInApp('token-1');
     await publish(owner.app, shareBody(document()), { token: 'token-1' });
     await database.db.query('delete from users where id = $1', [owner.userId]);
 
@@ -417,17 +417,17 @@ describe('удаление аккаунта', () => {
     expect(byLink.json().title).toBe('Сечение куба');
 
     // Ни в чьём списке обезличенного снимка нет — в том числе у нового владельца площадки.
-    const stranger = await signedInApp('token-2', 'Другой');
+    const stranger = await signedInApp('token-2');
     const listed = await stranger.app.inject({ method: 'GET', url: '/api/shares', cookies: { session: 'token-2' } });
     expect(listed.json()).toEqual({ shares: [] });
   });
 
   it('не отдаёт освободившийся адрес другому учителю', async () => {
-    const owner = await signedInApp('token-1', 'Ушедший');
+    const owner = await signedInApp('token-1');
     await publish(owner.app, shareBody(document()), { token: 'token-1' });
     await database.db.query('delete from users where id = $1', [owner.userId]);
 
-    const stranger = await signedInApp('token-2', 'Другой');
+    const stranger = await signedInApp('token-2');
     const response = await publish(stranger.app, shareBody(document(), { title: 'Моя работа' }), { token: 'token-2' });
 
     // Адрес занят навсегда: занявший его снимок продолжает открываться по ссылке, и

@@ -110,7 +110,7 @@ import {
 } from './store';
 import { useCloud } from './useCloud';
 import { describeSaveState, type LocalStage } from './saveState';
-import { AccountButton, AccountModal } from '../ui/Account';
+import { AccountButton, AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
 import { sceneDisplayTitle } from '../model/scene';
@@ -557,6 +557,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
   // не должно успеть затереть намерение открыть входящую ссылку.
   const incomingShare = useRef(readShare(location.hash));
+  // Читается один раз при запуске, как и входящая ссылка публикации: адрес после этого
+  // меняется нами же, и повторное чтение подставило бы уже стёртый токен.
+  const [resetToken, setResetToken] = useState<string | null>(() => readResetToken(location.hash));
+  // Чем закончился возврат от провайдера. Читается один раз и тут же стирается из адреса:
+  // метка описывает состоявшийся переход, а не страницу, и в закладке ей делать нечего.
+  const [authOutcome, setAuthOutcome] = useState<string | null>(() => readAuthOutcome(location.search));
+
+  // Неудачный вход обязан быть виден: сам по себе возврат от провайдера выглядит как
+  // «ничего не произошло», и учитель нажимает ту же кнопку снова с тем же исходом.
+  useEffect(() => {
+    if (!authOutcome) return;
+    setPersistenceModal({ kind: 'account' });
+    history.replaceState(null, '', `${location.pathname}${location.hash}`);
+  }, [authOutcome]);
   const [incomingShareState, setIncomingShareState] = useState<IncomingShareState>(() =>
     initialIncomingShareState(incomingShare.current),
   );
@@ -2626,16 +2640,32 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
+      {/* Ссылка из письма о восстановлении: окно открывается само, без единого нажатия. */}
+      {resetToken ? (
+        <PasswordResetModal
+          token={resetToken}
+          onClose={() => {
+            setResetToken(null);
+            // Токен уходит из адреса: он одноразовый, и оставлять его в истории браузера
+            // и в закладках незачем.
+            history.replaceState(null, '', `${location.pathname}${location.search}`);
+          }}
+        />
+      ) : null}
       {persistenceModal?.kind === 'account' ? (
         <AccountModal
           auth={cloud.auth}
+          notice={authOutcome}
           cloudStatus={cloud.status}
           online={cloud.online}
           onSync={cloud.refresh}
           listPublishedShares={cloud.listPublishedShares}
           listRejectedOperations={listRejectedOperations}
           retryRejectedOperation={retryRejectedOperation}
-          onClose={() => setPersistenceModal(null)}
+          onClose={() => {
+            setPersistenceModal(null);
+            setAuthOutcome(null);
+          }}
         />
       ) : null}
 

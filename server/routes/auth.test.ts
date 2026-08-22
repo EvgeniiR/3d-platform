@@ -8,7 +8,7 @@ import {
   type ProviderName,
   type ProviderProfile,
 } from '../auth/oauthProviders';
-import { createTestApp, useTestDatabase } from '../testing/harness';
+import { collectingMailer, createTestApp, useTestDatabase } from '../testing/harness';
 
 /**
  * Вход целиком, без единого обращения в сеть.
@@ -16,32 +16,42 @@ import { createTestApp, useTestDatabase } from '../testing/harness';
  * В реестр провайдеров подставлен поддельный: он раздаёт профиль по коду и, как настоящий,
  * отказывается обменивать код второй раз. Всё остальное — маршруты, cookie, база — здесь
  * настоящее, поэтому проверяется именно то, что делает наш сервер вокруг ответа провайдера:
- * сверка `state`, PKCE, ротация сессии и то, что аккаунты не склеиваются по почте.
+ * сверка `state`, PKCE, ротация сессии и то, что идентичности разных провайдеров не
+ * склеиваются между собой.
  */
 
 const database = useTestDatabase();
 
+const TEACHER_EMAIL = 'teacher@example.com';
+
 const GOOGLE_TEACHER: ProviderProfile = {
   providerUserId: 'google-1',
-  displayName: 'Мария Ивановна',
-  email: 'teacher@example.com',
-  photoUrl: 'https://example.test/google-1.png',
+  email: TEACHER_EMAIL,
+  emailVerified: true,
 };
 
-/** Тот же адрес почты, что у Google, но другой провайдер — это другой человек, пока не доказано обратное. */
+/** Другой провайдер и другой человек: адрес другой, сливать не с чем. */
 const YANDEX_TEACHER: ProviderProfile = {
   providerUserId: 'yandex-1',
-  displayName: 'Мария И.',
-  email: 'teacher@example.com',
-  photoUrl: 'https://example.test/yandex-1.png',
+  email: 'another@example.com',
+  emailVerified: true,
 };
 
-/** Тот же аккаунт Google, но профиль у провайдера с тех пор изменился. */
-const GOOGLE_TEACHER_RENAMED: ProviderProfile = {
-  providerUserId: 'google-1',
-  displayName: 'Мария Ивановна Петрова',
-  email: 'maria@example.com',
-  photoUrl: 'https://example.test/google-1-new.png',
+/** Тот же аккаунт Google при повторном входе: код одноразовый, профиль тот же. */
+const GOOGLE_TEACHER_AGAIN: ProviderProfile = GOOGLE_TEACHER;
+
+/** Тот же адрес, что у учителя с паролем, но провайдер его не проверял. */
+const GOOGLE_UNVERIFIED: ProviderProfile = {
+  providerUserId: 'google-2',
+  email: TEACHER_EMAIL,
+  emailVerified: false,
+};
+
+/** Яндекс с адресом учителя: проверка слияния подтверждённого с подтверждённым. */
+const YANDEX_SAME_ADDRESS: ProviderProfile = {
+  providerUserId: 'yandex-2',
+  email: TEACHER_EMAIL,
+  emailVerified: true,
 };
 
 function fakeProvider(name: ProviderName, profiles: Record<string, ProviderProfile>): OAuthProvider {
@@ -72,10 +82,14 @@ beforeEach(() => {
   // Реестр собирается один раз на тест: провайдер обязан помнить уже обменянные коды,
   // а пересобранный на каждое обращение забывал бы их и пропускал повтор.
   const providers: Record<ProviderName, OAuthProvider | null> = {
-    google: fakeProvider('google', { 'code-g': GOOGLE_TEACHER, 'code-g2': GOOGLE_TEACHER_RENAMED }),
-    // VK намеренно не настроен: на нём проверяется ветка «провайдер не заведён».
-    vk: null,
-    yandex: fakeProvider('yandex', { 'code-y': YANDEX_TEACHER }),
+    google: fakeProvider('google', {
+      'code-g': GOOGLE_TEACHER,
+      'code-g2': GOOGLE_TEACHER_AGAIN,
+      'code-unverified': GOOGLE_UNVERIFIED,
+      'code-unverified-again': GOOGLE_UNVERIFIED,
+      'code-second-google': { providerUserId: 'google-9', email: 'personal@example.com', emailVerified: true },
+    }),
+    yandex: fakeProvider('yandex', { 'code-y': YANDEX_TEACHER, 'code-y-same': YANDEX_SAME_ADDRESS }),
   };
   setOAuthProviders({ get: (name) => providers[name] });
 });
@@ -215,7 +229,7 @@ describe('возврат от провайдера', () => {
     const { response, session } = await signIn(app);
 
     expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe('/');
+    expect(response.headers.location).toBe('/stereometry/');
     expect(session).not.toBe('');
     expect(await countRows('users')).toBe(1);
     expect(await countRows('identities')).toBe(1);
@@ -223,11 +237,14 @@ describe('возврат от провайдера', () => {
 
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } });
     expect(me.statusCode).toBe(200);
+    // Весь профиль, который площадка знает о вошедшем: идентификатор и провайдер.
+    // Весь профиль, который площадка знает о вошедшем: адрес и способы в него войти.
     expect(me.json()).toEqual({
       uid: expect.any(String),
-      email: 'teacher@example.com',
-      displayName: 'Мария Ивановна',
-      photoURL: 'https://example.test/google-1.png',
+      email: TEACHER_EMAIL,
+      emailVerified: true,
+      hasPassword: false,
+      providers: ['google'],
     });
   });
 
@@ -257,7 +274,7 @@ describe('возврат от провайдера', () => {
     });
 
     expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe('/?auth=failed');
+    expect(response.headers.location).toBe('/stereometry/?auth=failed');
     expect(cookieMap(response).has('session')).toBe(false);
     expect(await countRows('users')).toBe(0);
     expect(await countRows('sessions')).toBe(0);
@@ -273,7 +290,7 @@ describe('возврат от провайдера', () => {
       url: '/api/auth/google/callback?code=code-g',
       cookies: started.cookies,
     });
-    expect(response.headers.location).toBe('/?auth=failed');
+    expect(response.headers.location).toBe('/stereometry/?auth=failed');
     expect(await countRows('sessions')).toBe(0);
   });
 
@@ -283,7 +300,7 @@ describe('возврат от провайдера', () => {
       method: 'GET',
       url: '/api/auth/google/callback?code=code-g&state=что-угодно',
     });
-    expect(response.headers.location).toBe('/?auth=failed');
+    expect(response.headers.location).toBe('/stereometry/?auth=failed');
     expect(await countRows('sessions')).toBe(0);
   });
 
@@ -306,13 +323,13 @@ describe('возврат от провайдера', () => {
     const started = await startLogin(app);
     const url = `/api/auth/google/callback?code=code-g&state=${encodeURIComponent(started.state)}`;
     const first = await app.inject({ method: 'GET', url, cookies: started.cookies });
-    expect(first.headers.location).toBe('/');
+    expect(first.headers.location).toBe('/stereometry/');
 
     // Тот же адрес и те же cookie ещё раз: провайдер отказывает в повторном обмене,
     // и второй сессии не появляется.
     const replay = await app.inject({ method: 'GET', url, cookies: started.cookies });
     expect(replay.statusCode).toBe(302);
-    expect(replay.headers.location).toBe('/?auth=failed');
+    expect(replay.headers.location).toBe('/stereometry/?auth=failed');
     expect(cookieMap(replay).has('session')).toBe(false);
     expect(await countRows('sessions')).toBe(1);
     expect(await countRows('users')).toBe(1);
@@ -328,7 +345,7 @@ describe('возврат от провайдера', () => {
     });
 
     expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe('/?auth=cancelled');
+    expect(response.headers.location).toBe('/stereometry/?auth=cancelled');
     expect(await countRows('users')).toBe(0);
     expect(await countRows('sessions')).toBe(0);
     expect(cookieMap(response).get('oauth_verifier')?.value).toBe('');
@@ -342,21 +359,21 @@ describe('возврат от провайдера', () => {
       url: `/api/auth/google/callback?error=server_error&state=${encodeURIComponent(started.state)}`,
       cookies: started.cookies,
     });
-    expect(response.headers.location).toBe('/?auth=failed');
+    expect(response.headers.location).toBe('/stereometry/?auth=failed');
     expect(await countRows('sessions')).toBe(0);
   });
 
   it('не создаёт сессию, когда обмен кода не удался', async () => {
     const app = await createTestApp(database.db);
     const { response, session } = await signIn(app, { code: 'code-которого-нет' });
-    expect(response.headers.location).toBe('/?auth=failed');
+    expect(response.headers.location).toBe('/stereometry/?auth=failed');
     expect(session).toBe('');
     expect(await countRows('users')).toBe(0);
   });
 });
 
 describe('аккаунты', () => {
-  it('не связывает аккаунты по адресу почты: два провайдера — два аккаунта', async () => {
+  it('разные адреса у двух провайдеров — два независимых аккаунта', async () => {
     const app = await createTestApp(database.db);
     const google = await signIn(app, { provider: 'google', code: 'code-g' });
     const yandex = await signIn(app, { provider: 'yandex', code: 'code-y' });
@@ -364,13 +381,27 @@ describe('аккаунты', () => {
     const googleMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: google.session } });
     const yandexMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: yandex.session } });
 
-    expect(googleMe.json().email).toBe(yandexMe.json().email);
     expect(googleMe.json().uid).not.toBe(yandexMe.json().uid);
     expect(await countRows('users')).toBe(2);
     expect(await countRows('identities')).toBe(2);
   });
 
-  it('повторный вход тем же провайдером находит тот же аккаунт и обновляет профиль', async () => {
+  it('один подтверждённый адрес у двух провайдеров — один аккаунт с двумя способами входа', async () => {
+    const app = await createTestApp(database.db);
+    const google = await signIn(app, { provider: 'google', code: 'code-g' });
+    const yandex = await signIn(app, { provider: 'yandex', code: 'code-y-same' });
+
+    const googleMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: google.session } });
+    const yandexMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: yandex.session } });
+
+    // Ради этого адрес и стал идентичностью: учитель попадает в свою библиотеку любым путём.
+    expect(yandexMe.json().uid).toBe(googleMe.json().uid);
+    expect(yandexMe.json().providers).toEqual(['google', 'yandex']);
+    expect(await countRows('users')).toBe(1);
+    expect(await countRows('identities')).toBe(2);
+  });
+
+  it('повторный вход тем же провайдером находит тот же аккаунт', async () => {
     const app = await createTestApp(database.db);
     const first = await signIn(app, { code: 'code-g' });
     const firstMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: first.session } });
@@ -381,12 +412,7 @@ describe('аккаунты', () => {
     expect(secondMe.json().uid).toBe(firstMe.json().uid);
     expect(await countRows('users')).toBe(1);
     expect(await countRows('identities')).toBe(1);
-    // Имя и почта у провайдера изменились — показываем свежие.
-    expect(secondMe.json()).toMatchObject({
-      displayName: 'Мария Ивановна Петрова',
-      email: 'maria@example.com',
-      photoURL: 'https://example.test/google-1-new.png',
-    });
+    expect(secondMe.json()).toMatchObject({ uid: firstMe.json().uid, providers: ['google'] });
   });
 
   it('меняет сессию при входе: подсунутая заранее cookie перестаёт работать', async () => {
@@ -418,7 +444,9 @@ describe('состояние сессии', () => {
 
   it('с протухшей сессией отвечает 401 и убирает мёртвую запись', async () => {
     const app = await createTestApp(database.db);
-    const user = await database.db.query<{ id: string }>('insert into users default values returning id');
+    const user = await database.db.query<{ id: string }>(
+      "insert into users (email, email_verified) values ('expired@example.com', true) returning id",
+    );
     const token = 'протухший-токен';
     await database.db.query(
       'insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)',
@@ -522,14 +550,16 @@ describe('выход', () => {
 
 describe('ненастроенный провайдер', () => {
   it('отвечает отказом по контракту, а не внутренней ошибкой', async () => {
+    // Реестр без единого настроенного провайдера — площадка, где завели только пароль.
+    setOAuthProviders({ get: () => null });
     const app = await createTestApp(database.db);
-    const response = await app.inject({ method: 'GET', url: '/api/auth/vk' });
+    const response = await app.inject({ method: 'GET', url: '/api/auth/yandex' });
 
     // Не заведённый в окружении провайдер — предсказуемое состояние развёртывания:
     // способа входа здесь нет, повторять нечего, счётчик внутренних сбоев не двигается.
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('unknown-provider');
-    expect(response.json().error.message).toContain('VK ID');
+    expect(response.json().error.message).toContain('Яндекс ID');
     expect(cookieMap(response).has('oauth_state')).toBe(false);
   });
 
@@ -570,5 +600,525 @@ describe('ненастроенный провайдер', () => {
       delete process.env.OAUTH_GOOGLE_CLIENT_ID;
       delete process.env.OAUTH_GOOGLE_CLIENT_SECRET;
     }
+  });
+});
+
+/**
+ * Вход паролем целиком: заведение аккаунта, подтверждение адреса, вход, восстановление.
+ *
+ * Письма собираются в память — не ради изоляции от сети (её в прогоне и так нет), а
+ * потому, что ссылка из письма и есть единственный способ получить токен: наружу он не
+ * уходит больше нигде, и тест ходит тем же путём, что учитель.
+ */
+describe('вход паролем', () => {
+  const PASSWORD = 'сорок два кузнечика';
+  const EMAIL = 'ivanova@example.com';
+
+  async function appWithMail(): Promise<{ app: FastifyInstance; mail: ReturnType<typeof collectingMailer> }> {
+    const mail = collectingMailer();
+    return { app: await createTestApp(database.db, { mailer: mail }), mail };
+  }
+
+  function post(app: FastifyInstance, url: string, payload: unknown): Promise<LightMyRequestResponse> {
+    return app.inject({ method: 'POST', url, payload: payload as object, headers: SAME_ORIGIN });
+  }
+
+  /** Токен из последнего письма: он приходит только в ссылке и больше нигде. */
+  function tokenFrom(mail: ReturnType<typeof collectingMailer>, email = EMAIL): string {
+    return decodeURIComponent((mail.linkTo(email) ?? '').split('#reset=')[1] ?? '');
+  }
+
+  /** Заведение аккаунта целиком: адрес, письмо, пароль по ссылке. Возвращает сессию. */
+  async function register(
+    app: FastifyInstance,
+    mail: ReturnType<typeof collectingMailer>,
+    email = EMAIL,
+    password = PASSWORD,
+  ): Promise<string> {
+    await post(app, '/api/auth/send-link', { email });
+    const done = await post(app, '/api/auth/reset', { token: tokenFrom(mail, email), password });
+    return cookieMap(done).get('session')?.value ?? '';
+  }
+
+  it('заводит аккаунт по адресу, а пароль задаётся по ссылке из письма', async () => {
+    const { app, mail } = await appWithMail();
+
+    await post(app, '/api/auth/send-link', { email: EMAIL });
+    expect(mail.lastTo(EMAIL)?.subject).toBe('Аккаунт на площадке: задайте пароль');
+    // Пока по ссылке не перешли, аккаунт есть, но войти им нельзя ничем.
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+
+    const done = await post(app, '/api/auth/reset', { token: tokenFrom(mail), password: PASSWORD });
+    expect(done.statusCode).toBe(204);
+
+    const session = cookieMap(done).get('session')?.value ?? '';
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } });
+    expect(me.json()).toEqual({
+      uid: expect.any(String),
+      email: EMAIL,
+      emailVerified: true,
+      hasPassword: true,
+      providers: [],
+    });
+  });
+
+  it('на занятый адрес отвечает так же, второго аккаунта не заводит и пароль не трогает', async () => {
+    const { app, mail } = await appWithMail();
+    await register(app, mail);
+
+    const second = await post(app, '/api/auth/send-link', { email: EMAIL });
+    // Ответ неотличим от того, что получает новый адрес: иначе форма показывает, есть ли
+    // здесь такой аккаунт. Разница только в теме письма, которое видит владелец ящика.
+    expect(second.statusCode).toBe(204);
+    expect(mail.lastTo(EMAIL)?.subject).toBe('Восстановление доступа');
+    expect(await countRows('users')).toBe(1);
+    // Пока по новой ссылке не перешли, прежний пароль работает.
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
+  });
+
+  it('неверный пароль и несуществующий адрес отвечают одинаково', async () => {
+    const { app, mail } = await appWithMail();
+    await register(app, mail);
+
+    const wrongPassword = await post(app, '/api/auth/login', { email: EMAIL, password: 'не тот пароль совсем' });
+    const noAccount = await post(app, '/api/auth/login', { email: 'никого@example.com', password: PASSWORD });
+
+    expect(wrongPassword.statusCode).toBe(401);
+    expect(noAccount.statusCode).toBe(401);
+    expect(wrongPassword.json()).toEqual(noAccount.json());
+  });
+
+  it('отвергает кривой адрес до всякой отправки, а короткий пароль — при задании', async () => {
+    const { app, mail } = await appWithMail();
+
+    expect((await post(app, '/api/auth/send-link', { email: 'не адрес' })).json().error.code).toBe('bad-email');
+    expect(mail.letters).toHaveLength(0);
+    expect(await countRows('users')).toBe(0);
+
+    await post(app, '/api/auth/send-link', { email: EMAIL });
+    const token = tokenFrom(mail);
+    expect((await post(app, '/api/auth/reset', { token, password: 'короткий' })).json().error.code)
+      .toBe('weak-password');
+    // Ссылка не сгорела от неудачной попытки: пароль проверяется до гашения токена.
+    expect((await post(app, '/api/auth/reset', { token, password: PASSWORD })).statusCode).toBe(204);
+  });
+
+  it('восстановление: письмо, новый пароль и смерть всех прежних сессий', async () => {
+    const { app, mail } = await appWithMail();
+    const oldSession = await register(app, mail);
+
+    await post(app, '/api/auth/send-link', { email: EMAIL });
+    expect(mail.lastTo(EMAIL)?.subject).toBe('Восстановление доступа');
+    const token = tokenFrom(mail);
+
+    const reset = await post(app, '/api/auth/reset', { token, password: 'новый длинный пароль' });
+    expect(reset.statusCode).toBe(204);
+
+    // Прежняя сессия мертва: восстанавливают пароль как раз тогда, когда в аккаунт вошёл чужой.
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: oldSession } })).statusCode)
+      .toBe(401);
+    // Новая выдана сразу, повторный вход не нужен.
+    expect(cookieMap(reset).get('session')?.value).toBeTruthy();
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: 'новый длинный пароль' })).statusCode).toBe(204);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+  });
+
+  it('незнакомому адресу заводит аккаунт и шлёт ту же ссылку — снаружи отличий нет', async () => {
+    const { app, mail } = await appWithMail();
+    const response = await post(app, '/api/auth/send-link', { email: 'никого@example.com' });
+    expect(response.statusCode).toBe(204);
+    expect(mail.lastTo('никого@example.com')?.subject).toBe('Аккаунт на площадке: задайте пароль');
+    // Войти этим аккаунтом нельзя, пока по ссылке не перешли: пароля у него нет.
+    expect((await post(app, '/api/auth/login', { email: 'никого@example.com', password: PASSWORD })).statusCode)
+      .toBe(401);
+  });
+
+  it('ссылка восстановления одноразовая', async () => {
+    const { app, mail } = await appWithMail();
+    await register(app, mail);
+    await post(app, '/api/auth/send-link', { email: EMAIL });
+    const token = tokenFrom(mail);
+
+    expect((await post(app, '/api/auth/reset', { token, password: 'первый новый пароль' })).statusCode).toBe(204);
+    expect((await post(app, '/api/auth/reset', { token, password: 'второй новый пароль' })).json().error.code)
+      .toBe('reset-token');
+  });
+
+  it('смена пароля изнутри сессии требует прежнего', async () => {
+    const { app, mail } = await appWithMail();
+    const session = await register(app, mail);
+
+    const wrong = await app.inject({
+      method: 'POST',
+      url: '/api/auth/password',
+      payload: { current: 'не тот пароль совсем', next: 'какой-то новый пароль' },
+      headers: SAME_ORIGIN,
+      cookies: { session },
+    });
+    expect(wrong.statusCode).toBe(403);
+
+    const right = await app.inject({
+      method: 'POST',
+      url: '/api/auth/password',
+      payload: { current: PASSWORD, next: 'какой-то новый пароль' },
+      headers: SAME_ORIGIN,
+      cookies: { session },
+    });
+    expect(right.statusCode).toBe(204);
+    // Работа не прерывается: взамен сразу выдана новая cookie. А прежний токен мёртв —
+    // пароль меняют как раз тогда, когда сессия утекла на чужой компьютер.
+    const renewed = cookieMap(right).get('session')?.value ?? '';
+    expect(renewed).not.toBe(session);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: renewed } })).statusCode)
+      .toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } })).statusCode).toBe(401);
+  });
+});
+
+describe('пароль и провайдеры вместе', () => {
+  const PASSWORD = 'сорок два кузнечика';
+
+  /** Аккаунт с подтверждённым адресом и паролем: адрес, письмо, пароль по ссылке. */
+  async function registerWithLetter(
+    app: FastifyInstance,
+    mail: ReturnType<typeof collectingMailer>,
+    email: string,
+    password: string,
+  ): Promise<void> {
+    await app.inject({ method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email } });
+    const token = decodeURIComponent((mail.linkTo(email) ?? '').split('#reset=')[1] ?? '');
+    await app.inject({
+      method: 'POST', url: '/api/auth/reset', headers: SAME_ORIGIN, payload: { token, password },
+    });
+  }
+
+  it('вход провайдером приводит в аккаунт с тем же подтверждённым адресом', async () => {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+
+    await registerWithLetter(app, mail, TEACHER_EMAIL, PASSWORD);
+
+    const google = await signIn(app, { code: 'code-g' });
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: google.session } });
+
+    expect(await countRows('users')).toBe(1);
+    expect(me.json()).toMatchObject({ email: TEACHER_EMAIL, hasPassword: true, providers: ['google'] });
+  });
+
+  it('адрес забирает тот, кто доказал владение: пароль на неподтверждённом адресе обнуляется', async () => {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+
+    // Кто-то завёл аккаунт на чужой адрес — и дальше письма не видел, а значит пароля
+    // задать не смог: запись висит без единого способа войти.
+    await app.inject({
+      method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: TEACHER_EMAIL },
+    });
+
+    // Настоящая владелица входит через Google, который адрес проверил.
+    const google = await signIn(app, { code: 'code-g' });
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: google.session } });
+
+    expect(await countRows('users')).toBe(1);
+    expect(me.json()).toMatchObject({ email: TEACHER_EMAIL, emailVerified: true, hasPassword: false });
+    // Чужой пароль перестал существовать вместе с попыткой занять адрес.
+    const login = await app.inject({
+      method: 'POST', url: '/api/auth/login', headers: SAME_ORIGIN,
+      payload: { email: TEACHER_EMAIL, password: PASSWORD },
+    });
+    expect(login.statusCode).toBe(401);
+  });
+
+  it('провайдер с неподтверждённым адресом не входит в чужой аккаунт', async () => {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+
+    await registerWithLetter(app, mail, TEACHER_EMAIL, PASSWORD);
+
+    // Google не поручился за адрес — значит и слить его с чужим аккаунтом нельзя.
+    const attempt = await signIn(app, { code: 'code-unverified' });
+    expect(attempt.session).toBe('');
+    expect(attempt.response.headers.location).toBe('/stereometry/?auth=failed');
+    expect(await countRows('users')).toBe(1);
+    expect(await countRows('identities')).toBe(0);
+  });
+});
+
+/**
+ * Продление cookie сессии не должно спорить с её сменой.
+ *
+ * Хук `onSend` досылает продлённую cookie, если сессия давно не обновлялась. Обработчик,
+ * который в том же запросе выдал новую сессию, обязан эту метку снять: иначе в ответе
+ * оказываются два `Set-Cookie`, и браузер применяет последний — с токеном, только что
+ * удалённым из базы.
+ */
+describe('продление cookie и смена сессии', () => {
+  const PASSWORD = 'сорок два кузнечика';
+  const EMAIL = 'renewal@example.com';
+
+  /** Состаривает сессию: продление срабатывает, когда до конца срока больше суток. */
+  async function ageSession(session: string): Promise<void> {
+    const { createHash } = await import('node:crypto');
+    await database.db.query(
+      'update sessions set expires_at = $2 where token_hash = $1',
+      [createHash('sha256').update(session, 'utf8').digest(), new Date(Date.now() + 20 * 24 * 60 * 60 * 1000)],
+    );
+  }
+
+  it('после смены пароля отдаёт ровно одну cookie, и она рабочая', async () => {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+
+    await app.inject({ method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: EMAIL } });
+    const token = decodeURIComponent((mail.linkTo(EMAIL) ?? '').split('#reset=')[1] ?? '');
+    const started = await app.inject({
+      method: 'POST', url: '/api/auth/reset', headers: SAME_ORIGIN, payload: { token, password: PASSWORD },
+    });
+    const session = cookieMap(started).get('session')?.value ?? '';
+    await ageSession(session);
+
+    const changed = await app.inject({
+      method: 'POST',
+      url: '/api/auth/password',
+      headers: SAME_ORIGIN,
+      cookies: { session },
+      payload: { current: PASSWORD, next: 'ещё один длинный пароль' },
+    });
+
+    const issued = (changed.cookies as unknown as { name: string; value: string }[])
+      .filter((cookie) => cookie.name === 'session');
+    expect(issued).toHaveLength(1);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: issued[0].value } })).statusCode)
+      .toBe(200);
+  });
+
+  it('выход не возвращает продлённую cookie мёртвой сессии', async () => {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+
+    await app.inject({ method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: EMAIL } });
+    const token = decodeURIComponent((mail.linkTo(EMAIL) ?? '').split('#reset=')[1] ?? '');
+    const started = await app.inject({
+      method: 'POST', url: '/api/auth/reset', headers: SAME_ORIGIN, payload: { token, password: PASSWORD },
+    });
+    const session = cookieMap(started).get('session')?.value ?? '';
+    await ageSession(session);
+
+    const out = await app.inject({ method: 'POST', url: '/api/auth/logout', headers: SAME_ORIGIN, cookies: { session } });
+    expect(out.statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } })).statusCode).toBe(401);
+    for (const cookie of out.cookies as unknown as { name: string; value: string }[]) {
+      if (cookie.name === 'session') expect(cookie.value).toBe('');
+    }
+  });
+});
+
+/**
+ * Пределы частоты на входе: два разных, и каждый закрывает то, чего не закрывает другой.
+ */
+describe('пределы попыток входа', () => {
+  it('перебор одного аккаунта режется, а сосед по общей сети продолжает работать', async () => {
+    const app = await createTestApp(database.db);
+    const attempt = (email: string): Promise<LightMyRequestResponse> => app.inject({
+      method: 'POST', url: '/api/auth/login', headers: SAME_ORIGIN,
+      payload: { email, password: 'какой-то неверный пароль' },
+    });
+
+    const codes: number[] = [];
+    for (let i = 0; i < 12; i += 1) codes.push((await attempt('one@example.com')).statusCode);
+    expect(codes.slice(0, 10).every((code) => code === 401)).toBe(true);
+    expect(codes.slice(10)).toEqual([429, 429]);
+
+    // Тот же адрес запроса, другой аккаунт: за школьным NAT сидит целый кабинет, и промахи
+    // одного учителя не должны закрывать вход остальным.
+    expect((await attempt('two@example.com')).statusCode).toBe(401);
+  });
+
+  it('общий потолок по адресу запроса останавливает перебор по списку чужих адресов', async () => {
+    const app = await createTestApp(database.db);
+    const codes: number[] = [];
+    // Каждый раз новый адрес — пер-аккаунтный предел такой перебор не видит по построению.
+    // Проверяется на `/forgot`: он под тем же потолком, но не считает `scrypt`, поэтому
+    // шесть десятков обращений укладываются в обычный тест, а не в минуту ожидания.
+    for (let i = 0; i < 62; i += 1) {
+      const response = await app.inject({
+        method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN,
+        payload: { email: `teacher-${i}@example.com` },
+      });
+      codes.push(response.statusCode);
+    }
+    expect(codes.slice(0, 60).every((code) => code === 204)).toBe(true);
+    expect(codes.slice(60)).toEqual([429, 429]);
+  });
+});
+
+/**
+ * Добавление способа входа изнутри сессии.
+ *
+ * Без этого пути учитель, чей провайдер не подтверждает адрес, терял кнопку провайдера
+ * навсегда: адрес занят его же аккаунтом, привязки нет, слияние по неподтверждённому
+ * адресу запрещено — и каждая попытка кончалась бы «войти этим способом не получилось».
+ */
+describe('привязка провайдера к своему аккаунту', () => {
+  const PASSWORD = 'сорок два кузнечика';
+
+  it('вход провайдером при открытой сессии добавляет способ входа, а не заводит второй аккаунт', async () => {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+
+    // Аккаунт заведён паролем на адрес, за который Google не поручается.
+    await app.inject({
+      method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: TEACHER_EMAIL },
+    });
+    const token = decodeURIComponent((mail.linkTo(TEACHER_EMAIL) ?? '').split('#reset=')[1] ?? '');
+    const started = await app.inject({
+      method: 'POST', url: '/api/auth/reset', headers: SAME_ORIGIN, payload: { token, password: PASSWORD },
+    });
+    const session = cookieMap(started).get('session')?.value ?? '';
+
+    // «Через Google» изнутри открытой сессии, провайдер адрес не подтверждает.
+    const linked = await signIn(app, { code: 'code-unverified', session });
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: linked.session } });
+
+    expect(await countRows('users')).toBe(1);
+    expect(me.json()).toMatchObject({ email: TEACHER_EMAIL, hasPassword: true, providers: ['google'] });
+
+    // И теперь этим провайдером можно входить обычным порядком, уже без сессии.
+    const again = await signIn(app, { code: 'code-unverified-again' });
+    const meAgain = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: again.session } });
+    expect(meAgain.json().uid).toBe(me.json().uid);
+    expect(await countRows('users')).toBe(1);
+  });
+});
+
+/**
+ * Общий потолок не должен задевать то, что не является перебором.
+ *
+ * `/me` клиент запрашивает при каждом открытии страницы, `/logout` — при каждом выходе.
+ * Класс за школьным NAT исчерпал бы счётчик за перемену, и учитель увидел бы «не удалось
+ * проверить вход» при живой сессии.
+ */
+describe('область общего потолка', () => {
+  it('проверка входа не тратит счётчик перебора и не отказывает', async () => {
+    const app = await createTestApp(database.db);
+    const codes: number[] = [];
+    for (let i = 0; i < 70; i += 1) {
+      codes.push((await app.inject({ method: 'GET', url: '/api/auth/me' })).statusCode);
+    }
+    // Все семьдесят — обычное «не вошёл», ни одного отказа по частоте.
+    expect(codes.every((code) => code === 401)).toBe(true);
+
+    // И счётчик перебора при этом остался нетронутым.
+    const link = await app.inject({
+      method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: 'after@example.com' },
+    });
+    expect(link.statusCode).toBe(204);
+  });
+});
+
+/**
+ * Отвязка способа входа — единственная защита от необратимости привязки.
+ */
+describe('отвязка провайдера', () => {
+  const PASSWORD = 'сорок два кузнечика';
+
+  /** Аккаунт с паролем и привязанным Google. */
+  async function accountWithBoth(): Promise<{ app: FastifyInstance; session: string }> {
+    const mail = collectingMailer();
+    const app = await createTestApp(database.db, { mailer: mail });
+    await app.inject({
+      method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: TEACHER_EMAIL },
+    });
+    const token = decodeURIComponent((mail.linkTo(TEACHER_EMAIL) ?? '').split('#reset=')[1] ?? '');
+    const started = await app.inject({
+      method: 'POST', url: '/api/auth/reset', headers: SAME_ORIGIN, payload: { token, password: PASSWORD },
+    });
+    const withPassword = cookieMap(started).get('session')?.value ?? '';
+    const linked = await signIn(app, { code: 'code-g', session: withPassword });
+    return { app, session: linked.session };
+  }
+
+  it('отвязывает провайдера, оставляя пароль рабочим', async () => {
+    const { app, session } = await accountWithBoth();
+
+    const removed = await app.inject({
+      method: 'DELETE', url: '/api/auth/google', headers: SAME_ORIGIN, cookies: { session },
+    });
+    expect(removed.statusCode).toBe(204);
+
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } });
+    expect(me.json().providers).toEqual([]);
+    expect(await countRows('identities')).toBe(0);
+
+    // Вход паролем цел, а вход через Google заводит уже отдельный аккаунт.
+    const entered = await app.inject({
+      method: 'POST', url: '/api/auth/login', headers: SAME_ORIGIN,
+      payload: { email: TEACHER_EMAIL, password: PASSWORD },
+    });
+    expect(entered.statusCode).toBe(204);
+  });
+
+  it('не отдаёт последний способ войти', async () => {
+    const app = await createTestApp(database.db);
+    // Аккаунт заведён провайдером: пароля нет, привязка одна.
+    const google = await signIn(app, { code: 'code-g' });
+
+    const refused = await app.inject({
+      method: 'DELETE', url: '/api/auth/google', headers: SAME_ORIGIN, cookies: { session: google.session },
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('last-way-in');
+    expect(await countRows('identities')).toBe(1);
+  });
+});
+
+/**
+ * Потолок нельзя обойти, написав тот же путь иначе.
+ *
+ * Роутер декодирует адрес при подборе маршрута, а сырой `request.url` остаётся с
+ * процентными кодами: сравнение текстом пропускало бы `/api/auth/%6Cogin` мимо счётчика,
+ * хотя обработчик входа при этом отрабатывает и считает `scrypt`.
+ */
+describe('потолок и написание пути', () => {
+  it('кодированный путь считается тем же маршрутом', async () => {
+    const app = await createTestApp(database.db);
+    const codes: number[] = [];
+    for (let i = 0; i < 62; i += 1) {
+      const response = await app.inject({
+        method: 'POST',
+        // `%73` — это `s`: для роутера тот же `send-link`, для строкового сравнения — другой
+        // путь. Проверяется на нём, а не на входе, чтобы шесть десятков обращений не считали
+        // столько же `scrypt` и уложились в обычный тест.
+        url: '/api/auth/%73end-link',
+        headers: SAME_ORIGIN,
+        payload: { email: `teacher-${i}@example.com` },
+      });
+      codes.push(response.statusCode);
+    }
+    expect(codes.slice(-2)).toEqual([429, 429]);
+  });
+});
+
+/**
+ * Два аккаунта одного провайдера у одного человека — рабочий и личный. Отвязка снимает
+ * обе записи разом, поэтому считать их как два способа входа нельзя.
+ */
+describe('отвязка при двух записях одного провайдера', () => {
+  it('не оставляет аккаунт без единого способа войти', async () => {
+    const app = await createTestApp(database.db);
+    const first = await signIn(app, { code: 'code-g' });
+    // Второй google-аккаунт того же человека, привязанный изнутри сессии. Возврат от
+    // провайдера всегда меняет сессию, поэтому дальше работает уже новая cookie.
+    const second = await signIn(app, { code: 'code-second-google', session: first.session });
+
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: second.session } });
+    expect(me.json().providers).toEqual(['google', 'google']);
+    expect(me.json().hasPassword).toBe(false);
+
+    const refused = await app.inject({
+      method: 'DELETE', url: '/api/auth/google', headers: SAME_ORIGIN, cookies: { session: second.session },
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(await countRows('identities')).toBe(2);
   });
 });

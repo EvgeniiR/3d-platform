@@ -44,8 +44,8 @@ function recordingLogger(): RecordingLogger {
 
 async function createUser(): Promise<string> {
   const inserted = await database.db.query<{ id: string }>(
-    'insert into users (display_name) values ($1) returning id',
-    ['Учитель'],
+    'insert into users (email, email_verified)'
+    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   return inserted.rows[0]!.id;
 }
@@ -99,7 +99,7 @@ describe('прогон обслуживания', () => {
     const log = recordingLogger();
     const report = await runMaintenance({ db: database.db, log });
 
-    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0 });
+    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0, abandoned: 0 });
     expect(log.lines).toEqual([]);
     expect(log.errors).toEqual([]);
   });
@@ -127,10 +127,11 @@ describe('прогон обслуживания', () => {
 
     const report = await runMaintenance({ db: broken, log });
 
-    expect(report).toEqual({ tombstones: null, sessions: null });
+    expect(report).toEqual({ tombstones: null, sessions: null, abandoned: null });
     expect(log.errors.map((line) => line.message)).toEqual([
       'сборка tombstone не удалась',
       'уборка просроченных сессий не удалась',
+      'уборка брошенных заготовок не удалась',
     ]);
   });
 });
@@ -219,3 +220,96 @@ function failingDatabase(db: Database, broken: { query?: boolean; transaction?: 
     close: () => db.close(),
   };
 }
+
+/**
+ * Заготовки аккаунтов, по которым не перешли.
+ *
+ * Их заводит «пришлите ссылку» на незнакомый адрес, и сделать это может кто угодно, зная
+ * чужую почту. Без уборки они копятся вечно.
+ */
+describe('брошенные заготовки', () => {
+  async function makeAccount(fields: {
+    verified?: boolean;
+    password?: string | null;
+    ageMs?: number;
+  } = {}): Promise<string> {
+    const inserted = await database.db.query<{ id: string }>(
+      'insert into users (email, email_verified, password_hash, created_at)'
+      + " values (gen_random_uuid()::text || '@example.test', $1, $2, $3) returning id",
+      [fields.verified ?? false, fields.password ?? null, new Date(Date.now() - (fields.ageMs ?? 0))],
+    );
+    return inserted.rows[0]!.id;
+  }
+
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('убирает только те, которыми нельзя воспользоваться ни одним способом', async () => {
+    const abandoned = await makeAccount({ ageMs: 2 * DAY });
+    const fresh = await makeAccount({ ageMs: 60 * 1000 });
+    const withPassword = await makeAccount({ ageMs: 2 * DAY, password: 'scrypt$32768$8$1$c29s$aGFzaA' });
+    const verified = await makeAccount({ ageMs: 2 * DAY, verified: true });
+    const withIdentity = await makeAccount({ ageMs: 2 * DAY });
+    await database.db.query(
+      "insert into identities (provider, provider_user_id, user_id) values ('google', 'g-1', $1)",
+      [withIdentity],
+    );
+
+    const report = await runMaintenance({ db: database.db, log: SILENT, abandonedAfterMs: DAY });
+    expect(report.abandoned).toBe(1);
+
+    const left = await database.db.query<{ id: string }>('select id from users');
+    const ids = left.rows.map((row) => row.id);
+    expect(ids).not.toContain(abandoned);
+    // Свежая заготовка ещё ждёт своего письма; у остальных есть чем войти.
+    expect(ids).toEqual(expect.arrayContaining([fresh, withPassword, verified, withIdentity]));
+  });
+});
+
+/**
+ * Уборка обязана щадить всё, в чём что-то есть.
+ *
+ * `created_at` — время заведения строки, а не последней просьбы о ссылке: повторное
+ * «пришлите ссылку» переиспользует ту же заготовку.
+ */
+describe('уборка щадит непустое', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('не трогает старую заготовку с непогашенной ссылкой', async () => {
+    const inserted = await database.db.query<{ id: string }>(
+      "insert into users (email, email_verified, created_at)"
+      + " values (gen_random_uuid()::text || '@example.test', false, $1) returning id",
+      [new Date(Date.now() - 3 * DAY)],
+    );
+    const userId = inserted.rows[0]!.id;
+    await database.db.query(
+      "insert into email_tokens (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')",
+      [Buffer.from('свежая ссылка на старой заготовке'), userId],
+    );
+
+    const report = await runMaintenance({ db: database.db, log: SILENT, abandonedAfterMs: DAY });
+    expect(report.abandoned).toBe(0);
+    const left = await database.db.query<{ n: number }>('select count(*)::int as n from users');
+    expect(left.rows[0]!.n).toBe(1);
+  });
+
+  it('не трогает аккаунт с работой, даже если войти в него нечем', async () => {
+    const inserted = await database.db.query<{ id: string }>(
+      "insert into users (email, email_verified, created_at)"
+      + " values (gen_random_uuid()::text || '@example.test', false, $1) returning id",
+      [new Date(Date.now() - 3 * DAY)],
+    );
+    const userId = inserted.rows[0]!.id;
+    await database.db.query(
+      `insert into documents (user_id, kind, document_id, seq, title, revision,
+                              created_at, updated_at, source, payload)
+       values ($1, 'scene', 'scene_1', 1, 'Сцена', 1,
+               '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'test', '{}')`,
+      [userId],
+    );
+
+    const report = await runMaintenance({ db: database.db, log: SILENT, abandonedAfterMs: DAY });
+    expect(report.abandoned).toBe(0);
+    const documents = await database.db.query<{ n: number }>('select count(*)::int as n from documents');
+    expect(documents.rows[0]!.n).toBe(1);
+  });
+});

@@ -1,9 +1,9 @@
 /**
  * Сессия: единственный способ узнать, кто прислал запрос.
  *
- * Паролей в системе нет, вход идёт только через внешних провайдеров, поэтому сессия —
- * это вся аутентификация, какая есть у сервера. Отсюда два решения, определяющие
- * остальное.
+ * Чем бы учитель ни вошёл — паролем, Google или Яндекс ID, — дальше он опознаётся только
+ * сессией: ни пароль, ни токен провайдера повторно не спрашиваются и в браузере не живут.
+ * Отсюда два решения, определяющие остальное.
  *
  * **Токен непрозрачен и не является JWT.** Клиенту достаётся 256 случайных бит, а в базе
  * лежит только их `sha256`. Утечка дампа не даёт войти ни за кого: по хешу токен не
@@ -18,7 +18,7 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { Queryable } from '../db/database';
 import { unauthenticated } from '../errors';
@@ -55,12 +55,17 @@ export async function createSession(
     [hashToken(token), userId, expiresAt],
   );
 
+  setSessionCookie(reply, token, secure);
+}
+
+/** Одно место, где описаны атрибуты cookie сессии: выдача и продление обязаны совпадать. */
+function setSessionCookie(reply: FastifyReply, token: string, secure: boolean): void {
   reply.setCookie(SESSION_COOKIE, token, {
     httpOnly: true,
     secure,
     sameSite: 'lax',
     path: '/',
-    expires: expiresAt,
+    expires: new Date(Date.now() + SESSION_TTL_MS),
   });
 }
 
@@ -91,9 +96,32 @@ export async function readSession(db: Queryable, request: FastifyRequest): Promi
       'update sessions set expires_at = $2 where token_hash = $1',
       [tokenHash, new Date(Date.now() + SESSION_TTL_MS)],
     );
+    // Продлить срок только в базе недостаточно: cookie выдана на тридцать суток от входа, и
+    // ровно через тридцать суток браузер выбросил бы её сам — у ежедневно работающего
+    // учителя, чья строка в базе к тому моменту продлена. Само продление cookie делает хук
+    // ниже: `readSession` вызывается отовсюду, и тащить `reply` во все эти места незачем.
+    (request as RequestWithRefresh)[REFRESHED] = token;
   }
 
   return session.user_id;
+}
+
+/** Метка «cookie этой сессии пора переставить», живёт один запрос. */
+const REFRESHED = Symbol('session-refreshed');
+
+interface RequestWithRefresh extends FastifyRequest {
+  [REFRESHED]?: string;
+}
+
+/**
+ * Досылает продлённую cookie сессии. Регистрируется один раз на приложение: правило
+ * сквозное, а обработчик, который забыли пометить, — это тихо истёкший вход.
+ */
+export function registerSessionRefresh(app: FastifyInstance, secure: boolean): void {
+  app.addHook('onSend', async (request, reply) => {
+    const token = (request as RequestWithRefresh)[REFRESHED];
+    if (token) setSessionCookie(reply, token, secure);
+  });
 }
 
 /** То же, но отсутствие сессии — это `401`, а не пустой результат. */
@@ -112,6 +140,11 @@ export async function destroySession(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
+  // Cookie этим запросом уже переставлена — значит метка продления устарела. Без её снятия
+  // хук `onSend` дописал бы **вторую** `Set-Cookie` с только что удалённым токеном, и
+  // браузер применил бы именно её: человек, сменивший пароль, оказался бы снаружи.
+  delete (request as RequestWithRefresh)[REFRESHED];
+
   const token = request.cookies[SESSION_COOKIE];
   if (token) {
     await db.query('delete from sessions where token_hash = $1', [hashToken(token)]);
@@ -133,6 +166,16 @@ export async function rotateSession(
 ): Promise<void> {
   await destroySession(db, request, reply);
   await createSession(db, reply, userId, secure);
+}
+
+/**
+ * Убивает все сессии пользователя. Нужна ровно там, где смена пароля означает «доступ
+ * потерян»: при восстановлении по ссылке из письма. Если пароль меняли потому, что в
+ * аккаунт вошёл чужой, то оставить его сессию живой значит не сделать ничего — он и не
+ * заметит, что пароль сменился.
+ */
+export async function destroyAllSessions(db: Queryable, userId: string): Promise<void> {
+  await db.query('delete from sessions where user_id = $1', [userId]);
 }
 
 /** Уборка просроченного. Вызывается по расписанию, не на пути запроса. */

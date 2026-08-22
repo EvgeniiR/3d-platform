@@ -34,6 +34,11 @@ interface ButtonProps {
   ariaControls?: string;
   autoFocus?: boolean;
   role?: 'menuitem';
+  /**
+   * `submit` — только для кнопки, завершающей форму: без неё браузер не отправляет форму
+   * по Enter, и учителю пришлось бы тянуться мышью после набора пароля.
+   */
+  type?: 'button' | 'submit';
 }
 
 export function Button({
@@ -49,10 +54,11 @@ export function Button({
   ariaControls,
   autoFocus,
   role,
+  type = 'button',
 }: ButtonProps): ReactNode {
   return (
     <button
-      type="button"
+      type={type}
       className={`btn hit-target btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
       onClick={onClick}
       disabled={disabled}
