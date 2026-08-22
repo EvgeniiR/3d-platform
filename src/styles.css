@@ -4155,10 +4155,9 @@ kbd {
   .save-status {
     width: 210px;
     min-width: 0;
-    /* Keep enough room for every real status to fit in two lines. The scene-name
-       field already owns the safe shrinking range down to 88 px; letting the status
-       take that pressure instead made a three-line save message grow the top bar and
-       move the drawing when the message changed. */
+    /* Keep a predictable two-line slot. System fonts do not have identical metrics,
+       so width alone cannot guarantee that the longest real status stays on two
+       lines; the line clamp below is the actual height invariant. */
     flex: 0 0 210px;
   }
 
@@ -4167,9 +4166,11 @@ kbd {
   }
 
   .save-status__line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
+    overflow: hidden;
   }
 
   /*
