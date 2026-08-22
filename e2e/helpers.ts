@@ -646,7 +646,7 @@ export async function copyShareLink(page: Page): Promise<string> {
 /**
  * Unfold the rows of «Данные задачи».
  *
- * A linked statement that names every task field keeps the block folded (D-062): the same
+ * A linked statement that names every task field keeps the block folded (D-061): the same
  * fields already stand in the text as placeholders, and clicking one of them arms exactly
  * the row that is folded away. A test that works through the statement needs nothing; a
  * test that works with the rows themselves opens them first.

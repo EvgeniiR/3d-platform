@@ -183,9 +183,9 @@ test('шар внутри куба закрыт им и на сцене, и на
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
-  // Шар внутри тела: его очерк закрыт гранями куба, а закрытое рисуется пунктиром.
-  // Экватора здесь нет: чертёж смотрит на грань основания, то есть вдоль оси экватора,
-  // и его проекция села бы на сам очерк — в этом положении он не рисуется (D-040).
+  // The cube faces occlude the sphere outline, so the hidden part is dashed.
+  // This view looks along the equator axis. Its projection would overlap the outline,
+  // so the equator is omitted.
   await expect(page.getByTestId('projection-body-hidden')).toHaveCount(1);
   await expect(page.getByTestId('projection-body-arc')).toHaveCount(0);
 });

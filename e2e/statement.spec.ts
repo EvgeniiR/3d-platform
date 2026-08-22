@@ -301,7 +301,7 @@ test('крестик плейсхолдера сначала стирает вы
 });
 
 /**
- * D-062. A linked statement that names every task field is itself the surface of those
+ * D-061. A linked statement that names every task field is itself the surface of those
  * fields: same places, same click, same cross. So the block of task data stays folded —
  * and «Решить» fits on the screen.
  */

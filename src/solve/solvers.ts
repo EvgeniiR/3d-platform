@@ -1380,12 +1380,11 @@ function nameForPoint(point: V3, all: Pt[] | undefined): PolygonLabel | null {
 }
 
 /**
- * Сечения всего остального, что рассекла та же плоскость.
+ * Sections of every other body intersected by the same plane.
  *
- * Ответ у задачи один и относится к выбранному телу (D-034), но чертёж обязан показывать
- * то, что есть: плоскость, прошедшая через куб с вписанным шаром, рассекает оба, и рисовать
- * только один из них значило бы показать половину картины. Поэтому остальные сечения
- * приходят приглушённым цветом — они контекст, а не результат.
+ * A section task has one answer for its selected target, but the drawing must show the
+ * complete geometry. A plane through a cube and its inscribed sphere intersects both.
+ * Other intersections therefore use a muted color as context rather than as results.
  */
 function otherSections(
   input: SolveInput,

@@ -2,6 +2,7 @@
   "name": "coordinate-vector-platform",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Интерактивная площадка для решения стереометрических задач координатно-векторным методом (профильная математика, ЕГЭ, 10–11 класс)",
   "type": "module",
   "scripts": {
