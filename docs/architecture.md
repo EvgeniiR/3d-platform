@@ -592,11 +592,33 @@ free, inscribed or circumscribed body according to its stored relative definitio
 
 The net uses the same measurements for labels. Its geometry remains numeric layout, while
 labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l = √29`).
-The polyhedron hinge animation does not claim to fold smooth surfaces: round solids stay
-visible as spatial context, and their separate nets remain on the common sheet. The
-viewport records camera position, target, and clipping planes when folding starts, fits
-the complete planar bounds at `t = 1`, hides 3D guides while open, and restores the exact
-recorded camera when `t` returns to zero.
+
+One `FoldPlan` describes every component that moves under the global unfold command. It
+contains the existing rigid-face polyhedron unfolding and every visible cone, while a
+cylinder or sphere remains spatial context. The endpoint coordinates of a cone are the
+already laid-out `SolidNet`; the animation does not maintain a second flat layout.
+
+A cone side uses slant distance `s` and model-chart angle `θ`. If `β` is its original
+half-angle, `sin β = r/l`. At progress `t`, `β_t = β + t(π/2 - β)` and the moving azimuth
+is `φ_t = φ_0 + (sin β / sin β_t)θ`. The canonical embedding
+`(s sin β_t cos φ_t, s sin β_t sin φ_t, -s cos β_t)` therefore retains the metric
+`ds² + (s sin β)²dθ²` at every frame and becomes exactly the net sector at `t = 1`.
+The base is a rigid disk. One material rim point stays on the moving sector rim, while
+the disk frame turns from the body's stable surface chart to the existing net-circle
+chart. A global rigid frame moves each canonical cone from its arbitrary source axis to
+the common sheet plane; when a polyhedron is present that plane is its root-face plane.
+
+The plan has a geometry-derived identity containing face topology and coordinates plus
+cone ids, axes, dimensions, and flat piece positions. Names, selection, and styling are
+excluded. A changed identity cancels the active animation frame, makes stale progress
+inactive before effects run, removes transient geometry, closes the scrubber, clears the
+scene report, and restores the recorded camera. The viewport otherwise records camera
+position, target, and clipping planes when folding starts, fits the complete planar bounds
+at `t = 1`, hides 3D guides while open, and restores the exact record at `t = 0`. Final
+framing preserves the saved viewing direction when it is readable. If it is nearly
+edge-on to the sheet, only its normal component is raised to a fixed minimum while its
+tangential orientation and nearest normal side are retained; otherwise a valid net could
+collapse to one screen line after a standard front or side view.
 
 The `section` solver owns both parts of one mathematical workflow: intersection geometry
 and exact area. It always emits the construction step before the area step. Round-solid

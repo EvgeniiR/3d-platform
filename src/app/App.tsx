@@ -8,10 +8,11 @@ import { radDiv, radIsZero, radToNumber } from '../math/rad';
 import { rat } from '../math/rational';
 import { vApprox, vDot, vLenSq, vSub, type V3 } from '../math/vec3';
 import { projectedCircle } from '../geometry/circle';
-import { unfoldSolid, type NetMeasure, type NetSolid, type SolidNet } from '../geometry/solidNet';
+import { solidNetSegment, unfoldSolid, type NetMeasure, type NetSolid, type NetSurfacePosition, type SolidNet } from '../geometry/solidNet';
+import { mergeConeFoldMarks, type FoldPlan } from '../geometry/foldPlan';
 import type { Pt2 } from '../geometry/vec';
 import { footOnPlane } from '../geometry/section';
-import { unfoldFigure } from '../geometry/unfold';
+import { surfaceCircles, surfaceMarks, surfaceSegments, unfoldFigure } from '../geometry/unfold';
 import {
   baseExists,
   defaultBase,
@@ -1085,6 +1086,94 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     }];
   }), [hidden, state.scene.points]);
 
+  /**
+   * One moving sheet for rigid polyhedron faces and every visible developable cone.
+   * The key deliberately contains geometry and topology only: selection, names and
+   * styling can change without throwing away a classroom demonstration in progress.
+   */
+  const foldPlan = useMemo<FoldPlan>(() => {
+    const pointsById = new Map(netBodyPoints.map((point) => [point.id, point]));
+    const cones = solidNetSheet.nets.flatMap((sheet) => {
+      if (sheet.solid.kind !== 'cone') return [];
+      const body = figure.bodies.find((candidate) => candidate.id === sheet.id);
+      if (!body || body.solid.kind !== 'cone') return [];
+      const source = state.scene.bodies.find((candidate) => candidate.id === sheet.id);
+      const anchorPositions: { id: string; position: NetSurfacePosition }[] = source?.kind === 'cone'
+        ? [
+            { id: source.apex, position: { surface: 'side', chart: 'positive', u: 0, v: 0, t: 1 } },
+            { id: source.base, position: { surface: 'base', u: 0, v: 0 } },
+          ]
+        : [];
+      const anchorMarks = anchorPositions.flatMap(({ id, position }) => {
+        const point = figure.points.find((candidate) => candidate.id === id);
+        return point ? [{ id, name: point.name, role: point.role, position }] : [];
+      });
+      const surfaceMarks = netBodyPoints.flatMap((point) =>
+        point.bodyId === sheet.id && point.visible
+          ? [{ id: point.id, name: point.name, role: point.role, position: point.position }]
+          : []);
+      const marks = mergeConeFoldMarks(anchorMarks, surfaceMarks);
+      const segments = figure.segments.flatMap((segment) => {
+        if (segment.kind !== 'drawn') return [];
+        const first = pointsById.get(segment.aId);
+        const second = pointsById.get(segment.bId);
+        if (!first || !second || first.bodyId !== sheet.id || second.bodyId !== sheet.id) return [];
+        return solidNetSegment(sheet.net, sheet.solid, first.position, second.position)
+          ? [{ id: segment.id, first: first.position, second: second.position }]
+          : [];
+      });
+      return [{
+        id: sheet.id,
+        apex: body.solid.apex,
+        base: body.solid.base,
+        radius: body.solid.radius,
+        net: sheet.net,
+        color: body.color,
+        marks,
+        segments,
+      }];
+    });
+
+    const polyhedron = {
+      marks: surfaceMarks(
+        unfolding,
+        figure.points.map((point) => ({
+          id: point.id,
+          name: point.name,
+          role: point.role,
+          at: point.xyz as Vec,
+        })),
+      ),
+      segments: surfaceSegments(
+        unfolding,
+        figure.segments
+          .filter((segment) => segment.kind === 'drawn')
+          .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec })),
+      ),
+      circles: surfaceCircles(
+        unfolding,
+        figure.circles.map((circle) => ({
+          id: circle.id,
+          faceIds: circle.faceIds,
+          center: circle.center as Vec,
+          radius: circle.radius,
+        })),
+      ),
+    };
+    const key = JSON.stringify({
+      faces: unfolding.faces.map((face) => ({ ids: face.ids, flat: face.flat, frame: face.frame })),
+      cones: cones.map((cone) => ({
+        id: cone.id,
+        apex: cone.apex,
+        base: cone.base,
+        radius: cone.radius,
+        sector: cone.net.sectors[0],
+        circle: cone.net.circles[0],
+      })),
+    });
+    return { key, unfolding, polyhedron, cones };
+  }, [figure, netBodyPoints, solidNetSheet.nets, state.scene.bodies, unfolding]);
+
   /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
   const cornersOf = useCallback(
     (ids: readonly string[]): [number, number, number][] | null => {
@@ -1581,6 +1670,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */
   const flatPanel = state.centerView === 'figure' ? null : state.centerView;
   const withFigure = state.centerView === 'figure' || state.withFigure;
+  const foldAvailable = withFigure
+    && (foldPlan.unfolding.faces.length > 0 || foldPlan.cones.length > 0);
   const flatAvailable = flatPanel === 'net'
     ? unfolding.faces.length > 0 || solidNetSheet.nets.length > 0
     : flatPanel === 'projection'
@@ -2512,7 +2603,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               state,
               source: contextMenu.source,
               presentation: presentationMode,
-              foldAvailable: withFigure && unfolding.faces.length > 0,
+              foldAvailable,
               folded: sceneReport.folded,
             })
           ).map((action, index, list) => (
@@ -2945,7 +3036,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
               folded={sceneReport.folded}
               onToggleFold={() => sceneController.current?.toggleFold()}
-              foldAvailable={withFigure && unfolding.faces.length > 0}
+              foldAvailable={foldAvailable}
               moveDisabled={!withFigure}
               authoringDisabled={presentationMode}
             />
@@ -2983,7 +3074,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 controller={sceneController}
                 onReport={setSceneReport}
                 figure={figure}
-                unfolding={unfolding}
+                foldPlan={foldPlan}
                 cues={sceneCues}
                 selection={selection}
                 selectedObject={selectedObject}

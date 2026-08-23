@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
-import { SPOT, canvas, clickScene, openObjectCatalog, pointDefs, waitForScene } from './helpers';
+import { FOLD_VIEW_MIN_NORMAL_SHARE } from '../src/geometry/foldView';
+import { SPOT, canvas, clickScene, nextFrames, openFigureEditor, openObjectCatalog, pointDefs, waitForScene } from './helpers';
 
 /**
  * Складывание фигуры в развёртку. Проверяется то, чего не видно модулю: что сцена
@@ -113,4 +114,88 @@ test('the complete net is framed and folding restores the previous camera', asyn
       Math.abs(restored.height - original.height),
     );
   }).toBeLessThan(1);
+});
+
+test('a cone unfolds through intermediate states into its existing net', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+
+  await expect(page.getByRole('button', { name: 'Разложить' })).toBeVisible();
+  await openFold(page);
+  await slider(page).fill('10');
+  await expect(slider(page)).toHaveValue('10');
+  await expect(canvas(page)).toBeVisible();
+  const movingNames = page.locator('.viewport-labels .scene-label__name:visible');
+  await expect(movingNames.filter({ hasText: /^O$/ })).toHaveCount(1);
+  await expect(movingNames.filter({ hasText: /^S$/ })).toHaveCount(1);
+  const apex = movingNames.filter({ hasText: /^S$/ });
+  const initialApex = await apex.boundingBox();
+  if (!initialApex) throw new Error('The moving cone apex label is not visible');
+
+  for (const progress of ['50']) {
+    await slider(page).fill(progress);
+    await expect(slider(page)).toHaveValue(progress);
+    await expect.poll(async () => {
+      const current = await apex.boundingBox();
+      if (!current) return Number.POSITIVE_INFINITY;
+      return Math.max(
+        Math.abs(current.x - initialApex.x),
+        Math.abs(current.y - initialApex.y),
+      );
+    }).toBeLessThan(1);
+  }
+
+  await slider(page).fill('99');
+  await expect(slider(page)).toHaveValue('99');
+  await nextFrames(page);
+  const almostFinalApex = await apex.boundingBox();
+  if (!almostFinalApex) throw new Error('The almost-final cone apex label is not visible');
+
+  await slider(page).fill('100');
+  await expect(page.getByRole('button', { name: 'Сложить' })).toBeVisible();
+  await expect(slider(page)).toHaveValue('100');
+  await expect(canvas(page)).toHaveAttribute('data-fold-sheet-normal-share', /.+/);
+  await nextFrames(page);
+  await expect.poll(async () => {
+    const current = await apex.boundingBox();
+    if (!current) return Number.POSITIVE_INFINITY;
+    return Math.max(
+      Math.abs(current.x - almostFinalApex.x),
+      Math.abs(current.y - almostFinalApex.y),
+    );
+  }).toBeLessThan(1);
+  await expect(movingNames.filter({ hasText: /^O$/ })).toHaveCount(1);
+  await expect(movingNames.filter({ hasText: /^S$/ })).toHaveCount(1);
+});
+
+test('front and side views frame the final cone net above an edge-on angle', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+
+  for (const view of ['спереди', 'сбоку']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await page.getByRole('button', { name: 'Разложить' }).click();
+    await expect(slider(page)).toBeVisible();
+    await slider(page).fill('100');
+    await expect.poll(async () => Number(
+      await canvas(page).getAttribute('data-fold-sheet-normal-share'),
+    )).toBeGreaterThanOrEqual(FOLD_VIEW_MIN_NORMAL_SHARE - 1e-6);
+
+    await slider(page).fill('0');
+    await expect(canvas(page)).not.toHaveAttribute('data-fold-sheet-normal-share', /.+/);
+  }
+});
+
+test('replacing an unfolding cone with a sphere closes the fold lifecycle', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+  await openFold(page);
+  await slider(page).fill('50');
+  await expect(slider(page)).toHaveValue('50');
+
+  await openFigureEditor(page);
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await expect(slider(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Разложить' })).toHaveCount(0);
+  await expect(canvas(page)).toBeVisible();
 });

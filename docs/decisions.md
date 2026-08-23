@@ -584,6 +584,19 @@ Cost parameters are stored with each hash so they can rise without invalidating 
 passwords. The accepted tradeoff is a sufficient, widely reviewed primitive rather than
 the strongest available password-hashing choice.
 
+## D-084. Animated unfolding must remain an isometry
+
+An animated net may move rigid faces or continuously develop a zero-curvature surface.
+The cone animation changes its half-angle while rescaling azimuth so the intrinsic metric
+is unchanged, and its endpoint is the same `SolidNet` used by the flat drawing. The base
+disk moves as one rigid piece. Cylinders remain static nets until they receive an equally
+explicit rolling model, and spheres remain unsupported.
+
+The rejected alternative is a vertex-wise morph between the spatial mesh and the flat
+outline. It looks plausible but stretches lengths during the transition, teaching a false
+geometric operation. A separate approximate endpoint is rejected as well because the
+animated scene and the net panel could then disagree about the same surface.
+
 ## Retired decisions
 
 Numbers remain reserved and are never reused. The behavior or rationale, where still
