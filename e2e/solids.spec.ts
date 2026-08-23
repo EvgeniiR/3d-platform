@@ -307,6 +307,28 @@ test('surface points can be created on the projection and the net', async ({ pag
   await page.mouse.click(netBox.x + netBox.width * 0.25, netBox.y + netBox.height * 0.65);
   await expect(page.getByTestId('point-def')).toHaveCount(4);
   await expect(page.getByTestId('net-point')).toHaveCount(2);
+  await expect(page.getByTestId('point-def').filter({ hasText: 'угол' })).toHaveCount(2);
+});
+
+/**
+ * A point dividing a generatrix 1 : 2 is a common statement and must be placeable by a
+ * click. It must also survive the definition-to-chart conversion onto the net.
+ */
+test('a click places a 1-to-2 generatrix point and carries it onto the net', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await openObjectCatalog(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  const projected = page.getByTestId('projection-body');
+  const box = await projected.boundingBox();
+  if (!box) throw new Error('The projected cylinder is not visible');
+  // A third of the height uses the same useful shares as a polyhedron edge point.
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.6);
+  await expect(page.getByTestId('point-def').filter({ hasText: '1 : 2 по образующей' })).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.getByTestId('net-point')).toHaveCount(1);
 });
 
 test('volume and total surface area solve the selected round solid', async ({ page }) => {

@@ -15,12 +15,12 @@ import { displayName, plainName } from '../math/format';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
-import { ratSign } from '../math/rational';
+import { rat, ratCmp, ratSign } from '../math/rational';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
-import { bodyAnchorIds, bodyWord, canonicalEdgeKey, circleId, describeBody, describeCircle, describeDefinition, edgeName, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, parseRatioPart, pointName } from '../model/scene';
+import { bodyAnchorIds, bodyWord, canonicalEdgeKey, circleId, describeBody, describeCircle, describeDefinition, edgeName, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
 import { recognizeFaceCenter } from '../model/faceCenter';
@@ -56,7 +56,9 @@ type DerivedKind =
   | 'foot-line'
   | 'reflect-point'
   | 'reflect-plane'
-  | 'rim-angle';
+  | 'rim-angle'
+  | 'sphere-angle'
+  | 'side-angle';
 
 function isFaceKind(kind: DerivedKind): kind is FaceKind {
   return (FACE_KINDS as readonly string[]).includes(kind);
@@ -1432,9 +1434,47 @@ function offFace(def: PointDef, resolved: ResolvedScene): boolean {
   return !insideFace(polygon, radToNumber(u.value), radToNumber(v.value));
 }
 
+/** One numeric field of an angle-based round-surface definition. */
+function AngleField({
+  point,
+  label,
+  field,
+  value,
+  dispatch,
+}: {
+  point: ScenePoint;
+  label: string;
+  field: 'angle' | 't' | 'latitude' | 'longitude';
+  value: string;
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const parsed = field === 't' ? parseRatioPart(value) : parseAnglePart(value);
+  const outsideRange = parsed.ok && (
+    field === 't'
+      ? ratCmp(parsed.value, rat(1n)) > 0
+      : field === 'latitude'
+        ? ratCmp(parsed.value, rat(-90n)) < 0 || ratCmp(parsed.value, rat(90n)) > 0
+        : false
+  );
+  return (
+    <label className="point-list__param">
+      <span aria-hidden="true">{label}</span>
+      <TextInput
+        mono
+        width="4.6em"
+        value={value}
+        invalid={!parsed.ok || outsideRange}
+        onChange={(next) => dispatch({ type: 'set-point-param', id: point.id, key: field, value: next })}
+        ariaLabel={`${label} точки ${displayName(point.name)}`}
+      />
+    </label>
+  );
+}
+
 /**
  * Правка тех точек, у которых есть числовые параметры: свободной точки (x, y, z),
- * точки на грани (u, v), точки на прямой и точки, делящей отрезок.
+ * a face point (u, v), a line point, a ratio point, and an angle-based round-surface
+ * point.
  */
 function PointEditor({
   point,
@@ -1512,6 +1552,33 @@ function PointEditor({
           ariaLabel={`Коэффициент вдоль ${line} для точки ${displayName(point.name)}`}
         />
         <span className="hint hint--tight">·{line}</span>
+      </div>
+    );
+  }
+
+  /*
+   * Angles remain editable as named quantities. The input accepts unfinished text so a
+   * draft can preserve it, while the same exact-angle validator used by the add form marks
+   * unsupported values instead of approximating them.
+   */
+  if (point.def.kind === 'rim-angle' || point.def.kind === 'side-angle') {
+    const def = point.def;
+    return (
+      <div className="point-list__edit">
+        <AngleField point={point} label="угол, °" field="angle" value={def.angle} dispatch={dispatch} />
+        {def.kind === 'side-angle' ? (
+          <AngleField point={point} label="доля высоты" field="t" value={def.t} dispatch={dispatch} />
+        ) : null}
+      </div>
+    );
+  }
+
+  if (point.def.kind === 'sphere-angle') {
+    const def = point.def;
+    return (
+      <div className="point-list__edit">
+        <AngleField point={point} label="широта, °" field="latitude" value={def.latitude} dispatch={dispatch} />
+        <AngleField point={point} label="долгота, °" field="longitude" value={def.longitude} dispatch={dispatch} />
       </div>
     );
   }
@@ -1935,6 +2002,8 @@ const POINT_KIND_OPTIONS: { value: DerivedKind; label: string; group: string }[]
   { value: 'reflect-point', label: 'симметрия относительно точки', group: 'Проекции и симметрия' },
   { value: 'reflect-plane', label: 'симметрия относительно плоскости грани', group: 'Проекции и симметрия' },
   { value: 'rim-angle', label: 'точка окружности основания под углом', group: 'Круглые тела' },
+  { value: 'side-angle', label: 'точка боковой поверхности под углом', group: 'Круглые тела' },
+  { value: 'sphere-angle', label: 'точка шара по широте и долготе', group: 'Круглые тела' },
 ];
 
 /**
@@ -1966,6 +2035,8 @@ function DerivedPointForm({
   const [bodyId, setBodyId] = useState('');
   const [cap, setCap] = useState<'base' | 'top'>('base');
   const [angle, setAngle] = useState('0');
+  const [latitude, setLatitude] = useState('0');
+  const [share, setShare] = useState('1/2');
   const [m, setM] = useState('1');
   const [n, setN] = useState('1');
   const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
@@ -1974,14 +2045,16 @@ function DerivedPointForm({
     () => [{ value: '', label: '— точка —' }, ...scene.points.map((p) => ({ value: p.id, label: displayName(p.name) }))],
     [scene.points],
   );
-  // Шар в списке не появляется: окружности основания у него нет.
+  // Offer only solids that own the selected surface: a sphere has neither a cap nor a
+  // lateral surface, while latitude and longitude belong only to a sphere.
   const bodyOptions = useMemo(
     () => scene.bodies
-      .filter((body) => body.kind !== 'sphere')
+      .filter((body) => (kind === 'sphere-angle' ? body.kind === 'sphere' : body.kind !== 'sphere'))
       .map((body) => ({ value: body.id, label: describeBody(scene, body) })),
-    [scene],
+    [kind, scene],
   );
-  const chosenBody = scene.bodies.find((body) => body.id === bodyId);
+  const chosenBody = scene.bodies.find((body) => body.id === bodyId
+    && (kind === 'sphere-angle' ? body.kind === 'sphere' : body.kind !== 'sphere'));
 
   const needsCoords = kind === 'coords';
   const needsPolyhedronCenter = kind === 'polyhedron-center';
@@ -1991,6 +2064,9 @@ function DerivedPointForm({
   const needsCenter = kind === 'reflect-point';
   const needsPlane = kind === 'foot-plane' || kind === 'reflect-plane';
   const needsRim = kind === 'rim-angle';
+  const needsSide = kind === 'side-angle';
+  const needsSphereAngle = kind === 'sphere-angle';
+  const needsBody = needsRim || needsSide || needsSphereAngle;
 
   const coordsValid = (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
   const centerRefs = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
@@ -2014,7 +2090,30 @@ function DerivedPointForm({
   const nResult = kind === 'ratio' ? parseRatioPart(n) : null;
   const bothZero = mResult?.ok && nResult?.ok && ratSign(mResult.value) === 0 && ratSign(nResult.value) === 0;
   const ratioError = mResult && !mResult.ok ? mResult.error : nResult && !nResult.ok ? nResult.error : bothZero ? 'Обе части отношения не могут быть нулём одновременно' : null;
-  const angleResult = needsRim ? parseRatioPart(angle) : null;
+  // Angles are signed exact multiples of 15°. Height shares remain non-negative ratios.
+  const angleResult = needsBody ? parseAnglePart(angle) : null;
+  const latitudeResult = needsSphereAngle ? parseAnglePart(latitude) : null;
+  const shareResult = needsSide ? parseRatioPart(share) : null;
+  const latitudeOutside = latitudeResult?.ok
+    && (ratCmp(latitudeResult.value, rat(-90n)) < 0 || ratCmp(latitudeResult.value, rat(90n)) > 0);
+  const shareOutside = shareResult?.ok && ratCmp(shareResult.value, rat(1n)) > 0;
+  const bodyError = angleResult && !angleResult.ok
+    ? angleResult.error
+    : latitudeResult && !latitudeResult.ok
+      ? latitudeResult.error
+      : latitudeOutside
+        ? 'Широта должна быть от −90° до 90°'
+        : shareResult && !shareResult.ok
+          ? shareResult.error
+          : shareOutside
+            ? 'Доля высоты должна быть от 0 до 1'
+            : null;
+  const bodyReady = chosenBody !== undefined
+    && (angleResult === null || angleResult.ok)
+    && (latitudeResult === null || latitudeResult.ok)
+    && (shareResult === null || shareResult.ok)
+    && !latitudeOutside
+    && !shareOutside;
   const endpointsValid = first !== '' && second !== '' && first !== second;
   const canAdd = needsPolyhedronCenter
     ? centerDef !== null && existingPolyhedronCenter === null
@@ -2022,8 +2121,8 @@ function DerivedPointForm({
     ? coordsValid
     : isFaceKind(kind)
       ? selectedFace !== undefined
-      : needsRim
-        ? bodyId !== '' && angleResult !== null && angleResult.ok
+      : needsBody
+        ? bodyReady
         : needsCenter
           ? source !== '' && first !== '' && source !== first
           : needsPlane
@@ -2048,6 +2147,12 @@ function DerivedPointForm({
       if (!chosenBody) return;
       // У конуса верхнего основания нет — выбор просто не предлагается.
       def = { kind: 'rim-angle', bodyId, cap: chosenBody.kind === 'cylinder' ? cap : 'base', angle };
+    } else if (kind === 'side-angle') {
+      if (!chosenBody) return;
+      def = { kind: 'side-angle', bodyId, angle, t: share };
+    } else if (kind === 'sphere-angle') {
+      if (!chosenBody) return;
+      def = { kind: 'sphere-angle', bodyId, latitude, longitude: angle };
     } else if (!selectedFace) return;
     else if (needsPlane) {
       def = { kind: kind === 'foot-plane' ? 'foot-plane' : 'reflect-plane', point: source, refs: faceRefsForDisplay(scene, selectedFace.ids) };
@@ -2153,7 +2258,7 @@ function DerivedPointForm({
         </>
       ) : null}
 
-      {needsRim ? (
+      {needsBody ? (
         <>
           <Field label="Тело">
             <Select
@@ -2163,7 +2268,7 @@ function DerivedPointForm({
               ariaLabel="Круглое тело"
             />
           </Field>
-          {chosenBody?.kind === 'cylinder' ? (
+          {needsRim && chosenBody?.kind === 'cylinder' ? (
             <Segmented
               value={cap}
               onChange={setCap}
@@ -2171,7 +2276,20 @@ function DerivedPointForm({
               options={[{ value: 'base', label: 'Нижнее' }, { value: 'top', label: 'Верхнее' }]}
             />
           ) : null}
-          <Field label="Угол, °">
+          {needsSphereAngle ? (
+            <Field label="Широта, °">
+              <TextInput
+                mono
+                width="5em"
+                value={latitude}
+                invalid={latitudeResult !== null && (!latitudeResult.ok || Boolean(latitudeOutside))}
+                onChange={setLatitude}
+                onEnter={() => canAdd && add()}
+                ariaLabel="Широта на шаре"
+              />
+            </Field>
+          ) : null}
+          <Field label={needsSphereAngle ? 'Долгота, °' : 'Угол, °'}>
             <TextInput
               mono
               width="5em"
@@ -2179,16 +2297,38 @@ function DerivedPointForm({
               invalid={angleResult !== null && !angleResult.ok}
               onChange={setAngle}
               onEnter={() => canAdd && add()}
-              ariaLabel="Угол на окружности основания"
+              ariaLabel={needsSphereAngle
+                ? 'Долгота на шаре'
+                : needsSide ? 'Угол вокруг оси тела' : 'Угол на окружности основания'}
             />
           </Field>
+          {needsSide ? (
+            <Field label="Доля высоты от основания">
+              <TextInput
+                mono
+                width="5em"
+                value={share}
+                invalid={shareResult !== null && (!shareResult.ok || Boolean(shareOutside))}
+                onChange={setShare}
+                onEnter={() => canAdd && add()}
+                ariaLabel="Доля высоты"
+              />
+            </Field>
+          ) : null}
           <p className="hint hint--tight">
-            Угол кратен 15°: у остальных косинус не записывается радикалами. 0° — та же
-            точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела,
-            180° — противоположная ей.
+            {needsSphereAngle
+              ? 'Широта и долгота кратны 15°: у остальных косинус не записывается радикалами. Широта 0° — экватор, ±90° — полюс; долгота считается от оси Ox.'
+              : needsSide
+                ? 'Угол кратен 15°: у остальных косинус не записывается радикалами. Доля 1/3 ставит точку, делящую образующую 1 : 2 от основания.'
+                : 'Угол кратен 15°: у остальных косинус не записывается радикалами. 0° — та же точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела, 180° — противоположная ей.'}
           </p>
+          {bodyError ? <p className="hint hint--tight">{bodyError}</p> : null}
           {bodyOptions.length === 0 ? (
-            <p className="hint hint--tight">В сцене нет цилиндра или конуса: у шара окружности основания нет.</p>
+            <p className="hint hint--tight">
+              {needsSphereAngle
+                ? 'В сцене нет шара: широта и долгота есть только у него.'
+                : 'В сцене нет цилиндра или конуса: у шара нет ни основания, ни боковой поверхности.'}
+            </p>
           ) : null}
         </>
       ) : null}

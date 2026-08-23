@@ -224,13 +224,18 @@ describe('новые виды точек переживают запись до�
     const parsed = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
-        bodies: [{ kind: 'cylinder', base: 'A', top: 'A1', radius: { kind: 'expr', value: '2' } }],
+        bodies: [
+          { id: 'body-1', kind: 'cylinder', base: 'A', top: 'A1', radius: { kind: 'expr', value: '2' } },
+          { id: 'body-2', kind: 'sphere', center: 'C', radius: { kind: 'expr', value: '2' } },
+        ],
         extraPoints: [
           { name: 'H', def: { kind: 'foot-plane', point: 'C1', refs: ['A', 'B', 'C', 'D'] } },
           { name: 'K', def: { kind: 'foot-line', point: 'C1', a: 'A', b: 'B' } },
           { name: 'L', def: { kind: 'reflect-point', point: 'C1', center: 'A' } },
           { name: 'M', def: { kind: 'reflect-plane', point: 'C1', refs: ['A', 'B', 'C', 'D'] } },
-          { name: 'N', def: { kind: 'rim-angle', bodyId: 'b:cylinder|A|A1|2', cap: 'base', angle: '30' } },
+          { name: 'N', def: { kind: 'rim-angle', bodyId: 'body-1', cap: 'base', angle: '30,0' } },
+          { name: 'P', def: { kind: 'side-angle', bodyId: 'body-1', angle: '30,0', t: '1∕3' } },
+          { name: 'Q', def: { kind: 'sphere-angle', bodyId: 'body-2', latitude: '−45,0', longitude: '30,0' } },
           {
             name: 'O',
             def: {
@@ -245,8 +250,17 @@ describe('новые виды точек переживают запись до�
     if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
 
     const kinds = parsed.document.scene.points.filter((point) => point.role === 'aux').map((point) => point.def.kind);
-    expect(kinds).toEqual(['foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'rim-angle', 'polyhedron-center']);
-    // Записанный документ читается обратно целиком: определения проходят валидацию.
+    expect(kinds).toEqual([
+      'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane',
+      'rim-angle', 'side-angle', 'sphere-angle', 'polyhedron-center',
+    ]);
+    expect(parsed.document.scene.points.find((point) => point.name === 'N')?.def)
+      .toMatchObject({ kind: 'rim-angle', angle: '30.0' });
+    expect(parsed.document.scene.points.find((point) => point.name === 'P')?.def)
+      .toMatchObject({ kind: 'side-angle', angle: '30.0', t: '1/3' });
+    expect(parsed.document.scene.points.find((point) => point.name === 'Q')?.def)
+      .toMatchObject({ kind: 'sphere-angle', latitude: '-45.0', longitude: '30.0' });
+    // The complete canonical document reads back with all new definitions intact.
     expect(validateDocumentState(canonicalDocument(parsed.document))).not.toBeNull();
   });
 
@@ -260,8 +274,8 @@ describe('новые виды точек переживают запись до�
     expect(errorPaths(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
-        bodies: [{ kind: 'cone', base: 'A', apex: 'A1', radius: { kind: 'expr', value: '2' } }],
-        extraPoints: [{ name: 'N', def: { kind: 'rim-angle', bodyId: 'b:cone|A|A1|2', cap: 'сбоку', angle: '30' } }],
+        bodies: [{ id: 'body-1', kind: 'cone', base: 'A', apex: 'A1', radius: { kind: 'expr', value: '2' } }],
+        extraPoints: [{ name: 'N', def: { kind: 'rim-angle', bodyId: 'body-1', cap: 'сбоку', angle: '30' } }],
       },
     }))).toContain('scene.extraPoints[0].def.cap');
   });
@@ -351,6 +365,43 @@ describe('скрытые построения в документе', () => {
     expect(parsed.document.version).toBe(DOCUMENT_VERSION);
     expect(parsed.document.scene.points.every((point) => point.hidden === undefined)).toBe(true);
     expect(parsed.document.scene.segments.every((segment) => segment.hidden === undefined)).toBe(true);
+  });
+
+  it('opens a version 11 document whose surface points use chart records', () => {
+    // Angle definitions extend rather than replace `on-body`; an older lesson keeps every
+    // chart point exactly where it was placed.
+    const older = authored({
+      version: 11,
+      taskKind: 'solid-volume',
+      slots: { body: ['body-1'] },
+      statement: 'Найдите объём цилиндра.',
+      scene: {
+        template: { id: 'cylinder', params: { r: '2', h: '5' } },
+        bodies: [{ id: 'body-1', kind: 'cylinder', base: 'O', top: 'O1', radius: { kind: 'expr', value: '2' } }],
+        extraPoints: [
+          { name: 'M', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '1/4', v: '0', t: '1/2' } },
+        ],
+      },
+    });
+    const parsed = parseDocument(older);
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
+    expect(parsed.document.scene.points.at(-1)!.def)
+      .toMatchObject({ kind: 'on-body', u: '1/4', t: '1/2' });
+  });
+
+  it('requires an angle point to use a compatible solid', () => {
+    const wrong = authored({
+      taskKind: 'solid-volume',
+      slots: { body: ['body-1'] },
+      statement: 'Найдите объём шара.',
+      scene: {
+        template: { id: 'sphere', params: { r: '3' } },
+        bodies: [{ id: 'body-1', kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '3' } }],
+        extraPoints: [{ name: 'M', def: { kind: 'side-angle', bodyId: 'body-1', angle: '30', t: '1/3' } }],
+      },
+    });
+    expect(errorPaths(wrong).join(' ')).toContain('scene → M');
   });
 });
 

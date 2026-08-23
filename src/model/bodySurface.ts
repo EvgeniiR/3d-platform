@@ -1,4 +1,4 @@
-import { cosDeg, parseExact, sinDeg } from '../math/parse';
+import { cosDeg, parseExact, sinDeg, tryParseExact } from '../math/parse';
 import {
   radAsRat,
   radDiv,
@@ -18,6 +18,7 @@ import {
   ratDiv,
   ratMul,
   ratSub,
+  ratToNumber,
   type Rat,
 } from '../math/rational';
 import {
@@ -30,11 +31,60 @@ import {
   vSub,
   type V3,
 } from '../math/vec3';
+import type { NetSurfacePosition } from '../geometry/solidNet';
 import type { BodyGeometry } from './bodies';
 import type { PointDef } from './types';
-import { decimalString, quarterString } from './onFace';
+import { decimalString, niceRatio, quarterString, ratioParts } from './onFace';
 
 export type BodyPointDef = Extract<PointDef, { kind: 'on-body' }>;
+
+/** Every definition that places a point on a round solid's surface. */
+export type BodySurfaceDef = Extract<
+  PointDef,
+  { kind: 'on-body' | 'rim-angle' | 'sphere-angle' | 'side-angle' }
+>;
+
+export type BodySurface = BodyPointDef['surface'];
+
+export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
+  switch (def.kind) {
+    case 'on-body':
+    case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
+      return true;
+    case 'coords':
+    case 'midpoint':
+    case 'ratio':
+    case 'polyhedron-center':
+    case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
+    case 'on-face':
+    case 'on-line':
+    case 'cross-lines':
+    case 'cross-plane':
+    case 'foot-plane':
+    case 'foot-line':
+    case 'reflect-point':
+    case 'reflect-plane':
+      return false;
+  }
+}
+
+/** The semantic surface used by preview, dragging, and net projection. */
+export function bodyDefSurface(def: BodySurfaceDef): BodySurface {
+  switch (def.kind) {
+    case 'on-body':
+      return def.surface;
+    case 'rim-angle':
+      return def.cap;
+    case 'sphere-angle':
+      return 'sphere';
+    case 'side-angle':
+      return 'side';
+  }
+}
 
 function rational(text: string, label: string): Rat | string {
   const value = parseExact(text);
@@ -105,6 +155,52 @@ export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees:
   return vAdd(center, radial);
 }
 
+/**
+ * A sphere point at an exact latitude and longitude (D-083).
+ *
+ * Latitude is measured from the equator and longitude from Ox. A sphere owns no axis,
+ * and its chart likewise uses global coordinates. Multiplying `cosDeg` radicals is exact:
+ * radius 3, latitude 45°, longitude 30° resolves to
+ * (3√6/4; 3√2/4; 3√2/2).
+ */
+export function pointOnSphereAngle(geometry: BodyGeometry, latitude: Rat, longitude: Rat): V3 | string {
+  if (geometry.kind !== 'sphere') return 'Широта и долгота есть только у шара';
+  if (ratCmp(latitude, rat(-90n)) < 0 || ratCmp(latitude, rat(90n)) > 0) {
+    return 'Широта бывает от −90° до 90°';
+  }
+  const r = radius(geometry.radiusSq);
+  if (typeof r === 'string') return r;
+  const cosPhi = cosDeg(latitude);
+  return vAdd(geometry.center, {
+    x: radMul(r, radMul(cosPhi, cosDeg(longitude))),
+    y: radMul(r, radMul(cosPhi, sinDeg(longitude))),
+    z: radMul(r, sinDeg(latitude)),
+  });
+}
+
+/**
+ * A cylinder or cone lateral point: angle around the axis and share of the height.
+ *
+ * The share starts at the base and divides a generatrix in the ratio `t : (1-t)`.
+ * A cone's radius varies linearly with `t`, so its axis and generatrix use the same share.
+ */
+export function pointOnSide(geometry: BodyGeometry, degrees: Rat, t: Rat): V3 | string {
+  if (geometry.kind === 'sphere') return 'У шара нет боковой поверхности';
+  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return 'Доля высоты должна быть от 0 до 1';
+  const r = radius(geometry.radiusSq);
+  if (typeof r === 'string') return r;
+  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const axis = vSub(end, geometry.base);
+  const frame = bodyFrame(axis);
+  if (typeof frame === 'string') return frame;
+  const scale = radMul(r, radFromRat(geometry.kind === 'cone' ? ratSub(RAT_ONE, t) : RAT_ONE));
+  const radial = vAdd(
+    vScale(frame.first, radMul(scale, cosDeg(degrees))),
+    vScale(frame.second, radMul(scale, sinDeg(degrees))),
+  );
+  return vAdd(vAdd(geometry.base, vScaleRat(axis, t)), radial);
+}
+
 export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | string {
   const u = rational(def.u, 'Параметр u');
   if (typeof u === 'string') return u;
@@ -153,6 +249,113 @@ export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | str
   return vAdd(vAdd(geometry.base, vScaleRat(axis, t)), radial);
 }
 
+/**
+ * Resolve a point on a round solid from any supported surface definition.
+ *
+ * Scene resolution, pointer preview, and dragging all call this function, so they cannot
+ * assign different coordinates to the same record.
+ */
+export function bodySurfacePoint(geometry: BodyGeometry, def: BodySurfaceDef): V3 | string {
+  switch (def.kind) {
+    case 'on-body':
+      return pointOnBody(geometry, def);
+    case 'rim-angle': {
+      const angle = rational(def.angle, 'Угол');
+      return typeof angle === 'string' ? angle : pointOnRim(geometry, def.cap, angle);
+    }
+    case 'sphere-angle': {
+      const latitude = rational(def.latitude, 'Широта');
+      if (typeof latitude === 'string') return latitude;
+      const longitude = rational(def.longitude, 'Долгота');
+      return typeof longitude === 'string' ? longitude : pointOnSphereAngle(geometry, latitude, longitude);
+    }
+    case 'side-angle': {
+      const angle = rational(def.angle, 'Угол');
+      if (typeof angle === 'string') return angle;
+      const share = rational(def.t, 'Доля высоты');
+      return typeof share === 'string' ? share : pointOnSide(geometry, angle, share);
+    }
+  }
+}
+
+/**
+ * Convert a definition to the chart coordinates understood by a solid net.
+ *
+ * A net has one coordinate system: disk coordinates for a cap, or a stereographic circle
+ * coordinate plus height share for a lateral surface. Angle definitions are converted at
+ * this boundary rather than duplicated in the net model. `null` means the definition has
+ * no developable sheet, as for a sphere (D-036).
+ */
+export function bodyDefChart(def: BodySurfaceDef): NetSurfacePosition | null {
+  const value = (text: string): { exact: Rat; approximate: number } | null => {
+    const parsed = tryParseExact(text);
+    if (!parsed.ok) return null;
+    const exact = radAsRat(parsed.value);
+    return exact ? { exact, approximate: ratToNumber(exact) } : null;
+  };
+  const angleValue = (text: string): number | null => {
+    const parsed = value(text);
+    if (!parsed) return null;
+    try {
+      // Nets use floating trigonometry only to draw an already-valid exact angle.
+      cosDeg(parsed.exact);
+      return parsed.approximate;
+    } catch {
+      return null;
+    }
+  };
+  switch (def.kind) {
+    case 'on-body': {
+      if (def.surface === 'sphere') return null;
+      const u = value(def.u);
+      const v = value(def.v);
+      const t = value(def.t ?? '0');
+      if (u === null || v === null || t === null) return null;
+      if ((def.surface === 'base' || def.surface === 'top')
+        && ratCmp(ratAdd(ratMul(u.exact, u.exact), ratMul(v.exact, v.exact)), RAT_ONE) > 0) {
+        return null;
+      }
+      if (def.surface === 'side'
+        && (def.chart === undefined || ratCmp(t.exact, rat(0n)) < 0 || ratCmp(t.exact, RAT_ONE) > 0)) {
+        return null;
+      }
+      return {
+        surface: def.surface,
+        chart: def.chart,
+        u: u.approximate,
+        v: v.approximate,
+        ...(def.t === undefined ? {} : { t: t.approximate }),
+      };
+    }
+    case 'rim-angle': {
+      const angle = angleValue(def.angle);
+      if (angle === null) return null;
+      const radians = (angle * Math.PI) / 180;
+      return { surface: def.cap, u: Math.cos(radians), v: Math.sin(radians) };
+    }
+    case 'sphere-angle':
+      return null;
+    case 'side-angle': {
+      const angle = angleValue(def.angle);
+      const t = value(def.t);
+      if (angle === null || t === null || ratCmp(t.exact, rat(0n)) < 0 || ratCmp(t.exact, RAT_ONE) > 0) {
+        return null;
+      }
+      const radians = (angle * Math.PI) / 180;
+      const x = Math.cos(radians);
+      const y = Math.sin(radians);
+      const negative = x < 0;
+      return {
+        surface: 'side',
+        chart: negative ? 'negative' : 'positive',
+        u: negative ? y / (1 - x) : y / (1 + x),
+        v: 0,
+        t: t.approximate,
+      };
+    }
+  }
+}
+
 type Number3 = [number, number, number];
 
 function nSub(a: Number3, b: Number3): Number3 {
@@ -191,25 +394,60 @@ function numberFrame(axis: Number3): { axis: Number3; first: Number3; second: Nu
 }
 
 /**
- * Доли карты, кратные четверти, — та же сетка, на которую ложится щелчок по грани.
+ * The snapping angle ladder.
  *
- * Карта поверхности переводит рациональные доли в рациональные точки: у шара это та самая
- * пифагорова параметризация, и четверть по карте даёт координату вида 8/17, а не дробь в
- * десяток цифр. Поэтому привязка здесь не только про «характерные точки»: она и есть
- * способ получить щелчком точное читаемое значение.
+ * 15° is the coarsest step that covers the common school angles: axial sections (180°),
+ * regular inscribed prisms and pyramids (120°, 90°, 60°, 45°), and a given 30° angle.
+ * Sphere sections at distances r/2, r√2/2, and r√3/2 give the same 30°, 45°, and 60°
+ * latitudes. The boundary is explicit: 72° and 36° for a pentagon or decagon are not on
+ * the ladder, and the exact core does not represent their cosine.
  *
- * Полюса шара, его осевые точки и крайние точки окружности основания приходят той же
- * привязкой сами: у полюса доли (0; 0), у осевой точки (±1; 0) или (0; ±1).
+ * Rounding latitude and longitude independently already yields the equator for
+ * |phi| < 7.5° and the coordinate planes near 0°, 90°, 180°, and 270°.
  */
-function quarter(value: number): number {
-  return Math.round(value * 4) / 4;
+const ANGLE_STEP = 15;
+
+/** Nearest ladder angle in degrees, normalized to [0, 360). */
+function snapAngle(radians: number): number {
+  const degrees = Math.round((radians * 180) / Math.PI / ANGLE_STEP) * ANGLE_STEP;
+  return ((degrees % 360) + 360) % 360;
+}
+
+/** Nearest latitude rung in [-90, 90]; each pole is a rung of its own. */
+function snapLatitude(sine: number): number {
+  const clamped = Math.max(-1, Math.min(1, sine));
+  return Math.round((Math.asin(clamped) * 180) / Math.PI / ANGLE_STEP) * ANGLE_STEP;
 }
 
 /**
- * Ближайший узел четвертной сетки, не вылезающий из круга основания.
+ * A height share using the same useful fractions as a point on a polyhedron edge.
  *
- * Округление каждой доли по отдельности может вынести точку за край: (0,71; 0,71) — это
- * (3/4; 3/4), а её длина уже больше радиуса. Перебор по сетке короткий и отвечает точно.
+ * Quarters omit thirds, while a point dividing a generatrix 1 : 2 is common.
+ * `niceRatio` includes thirds and fifths and is shared with edge snapping.
+ */
+function heightString(t: number): string {
+  const { m, n } = ratioParts(niceRatio(t));
+  if (m === '0') return '0';
+  if (n === '0') return '1';
+  return `${m}/${Number(m) + Number(n)}`;
+}
+
+/**
+ * How close a cap click must be to its edge to land on the drawn rim.
+ *
+ * Half a quarter-grid step makes the rim closer than the neighboring interior node.
+ * Without this cascade, a click on the drawn circle moved inward by up to 21% of the
+ * radius.
+ */
+const RIM_TOLERANCE = 1 / 8;
+
+/**
+ * The nearest quarter-grid node that remains inside a cap disk.
+ *
+ * Chart quarters remain where no surface angle names a point: inside a cap disk. Their
+ * nodes stay readable because rational disk coordinates resolve to rational points.
+ * Rounding coordinates independently can leave the disk: (0.71, 0.71) becomes
+ * (3/4, 3/4), whose radius is greater than one. Enumerating this small grid is exact.
  */
 function quarterInDisk(u: number, v: number): { u: number; v: number } {
   let best: { u: number; v: number } | null = null;
@@ -229,23 +467,24 @@ function quarterInDisk(u: number, v: number): { u: number; v: number } {
 }
 
 /**
- * Convert a raycast hit to the exact rational chart persisted in a point definition.
+ * Convert a ray hit into an exact surface-point definition.
  *
- * Карта выбирается по полушарию, а не по одной вырожденной точке. Стереографическая
- * проекция уводит доли в бесконечность у противоположного полюса: пока «отрицательную»
- * карту брали только вплотную к нему, щелчок по дальней половине давал доли вида 137,4 —
- * и точная координата от них выходила дробью в десяток цифр. В своём полушарии обе доли
- * по модулю не больше единицы.
+ * With snapping, a sphere rounds latitude and longitude independently, a lateral surface
+ * rounds angle and height share, and a cap-edge click cascades to the rim. The resulting
+ * point can be described by the quantity a statement names.
+ *
+ * Without snapping, the record remains a decimal surface chart and follows the pointer
+ * freely. The sphere chart is selected by hemisphere because a stereographic chart grows
+ * unbounded near its opposite pole.
  */
 export function bodyClickToPointDef(
   bodyId: string,
   geometry: BodyGeometry,
   hit: Number3,
-  preferredSurface?: BodyPointDef['surface'],
+  preferredSurface?: BodySurface,
   options: { snap?: boolean } = {},
-): BodyPointDef | null {
+): BodySurfaceDef | null {
   const snap = options.snap !== false;
-  const chartString = (value: number): string => (snap ? quarterString(quarter(value)) : decimalString(value));
   const approximate = (point: V3): Number3 => [radToNumber(point.x), radToNumber(point.y), radToNumber(point.z)];
   const radiusNumber = Math.sqrt(radToNumber(geometry.radiusSq));
   if (!Number.isFinite(radiusNumber) || radiusNumber <= 0) return null;
@@ -254,23 +493,18 @@ export function bodyClickToPointDef(
     const center = approximate(geometry.center);
     const direction = nUnit(nSub(hit, center));
     if (!direction) return null;
+    if (snap) {
+      // A pole is its own rung: longitude has no value there.
+      const latitude = snapLatitude(direction[2]);
+      const longitude = Math.abs(latitude) === 90 ? 0 : snapAngle(Math.atan2(direction[1], direction[0]));
+      return { kind: 'sphere-angle', bodyId, latitude: String(latitude), longitude: String(longitude) };
+    }
     const negative = direction[2] < 0;
     const chart = negative ? 'negative' : 'positive';
     const den = negative ? 1 - direction[2] : 1 + direction[2];
-    const u = direction[0] / den;
-    const v = direction[1] / den;
-    if (!snap) {
-      return { kind: 'on-body', bodyId, surface: 'sphere', chart, u: decimalString(u), v: decimalString(v) };
-    }
-    /**
-     * Узел сетки берётся внутри своего полушария (`u² + v² ≤ 1`), а не просто ближайший.
-     * Иначе привязка уводила точку за экватор — в чужую карту, — и повторный щелчок по
-     * ней же брал другую карту, другой узел и другое место: точка потихоньку ползла.
-     */
-    const node = quarterInDisk(u, v);
     return {
       kind: 'on-body', bodyId, surface: 'sphere', chart,
-      u: quarterString(node.u), v: quarterString(node.v),
+      u: decimalString(direction[0] / den), v: decimalString(direction[1] / den),
     };
   }
 
@@ -284,17 +518,20 @@ export function bodyClickToPointDef(
   const rawT = nDot(offset, frame.axis) / height;
   const capTolerance = Math.max(1e-4, radiusNumber * 2e-3 / height);
   const centerAt = (t: number) => nAdd(base, nScale(axis, t));
-  const disk = (surface: 'base' | 'top', from: Number3): BodyPointDef => {
+  const disk = (cap: 'base' | 'top', from: Number3): BodySurfaceDef => {
     const radial = nSub(hit, from);
     let u = nDot(radial, frame.first) / radiusNumber;
     let v = nDot(radial, frame.second) / radiusNumber;
     const norm = Math.hypot(u, v);
     if (norm > 1) { u /= norm; v /= norm; }
     if (!snap) {
-      return { kind: 'on-body', bodyId, surface, u: decimalString(u), v: decimalString(v) };
+      return { kind: 'on-body', bodyId, surface: cap, u: decimalString(u), v: decimalString(v) };
+    }
+    if (norm >= 1 - RIM_TOLERANCE) {
+      return { kind: 'rim-angle', bodyId, cap, angle: String(snapAngle(Math.atan2(v, u))) };
     }
     const node = quarterInDisk(u, v);
-    return { kind: 'on-body', bodyId, surface, u: quarterString(node.u), v: quarterString(node.v) };
+    return { kind: 'on-body', bodyId, surface: cap, u: quarterString(node.u), v: quarterString(node.v) };
   };
   if (preferredSurface === 'base' || (preferredSurface === undefined && Math.abs(rawT) <= capTolerance)) {
     return disk('base', base);
@@ -305,27 +542,74 @@ export function bodyClickToPointDef(
   const t = Math.max(0, Math.min(1, rawT));
   const radial = nSub(hit, centerAt(t));
   const length = Math.sqrt(nDot(radial, radial));
-  if (length < 1e-8) {
+  const apexDef: BodySurfaceDef = {
     // A cone apex belongs to every generatrix. Store one canonical chart position;
     // other points on the axis are inside the solid and therefore remain invalid.
-    return geometry.kind === 'cone' && t > 1 - 1e-8
-      ? { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1' }
-      : null;
-  }
+    kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1',
+  };
+  if (length < 1e-8) return geometry.kind === 'cone' && t > 1 - 1e-8 ? apexDef : null;
   const x = nDot(radial, frame.first) / length;
   const y = nDot(radial, frame.second) / length;
+  if (snap) {
+    const angle = String(snapAngle(Math.atan2(y, x)));
+    const share = heightString(t);
+    /*
+     * A lateral boundary is the drawn rim, so an ordinary click there uses `rim-angle`
+     * rather than recording the same point as an interior lateral point.
+     *
+     * Dragging is different: it supplies the surface the point already belongs to and
+     * must not change that surface under the pointer. The cone apex is the exception
+     * because its lateral surface has collapsed to one point.
+     */
+    if (preferredSurface === undefined && share === '0') {
+      return { kind: 'rim-angle', bodyId, cap: 'base', angle };
+    }
+    if (share === '1' && geometry.kind === 'cone') return apexDef;
+    if (preferredSurface === undefined && share === '1') {
+      return { kind: 'rim-angle', bodyId, cap: 'top', angle };
+    }
+    return { kind: 'side-angle', bodyId, angle, t: share };
+  }
   const negative = x < 0;
   return {
     kind: 'on-body', bodyId, surface: 'side', chart: negative ? 'negative' : 'positive',
-    u: chartString(negative ? y / (1 - x) : y / (1 + x)), v: '0', t: chartString(t),
+    u: decimalString(negative ? y / (1 - x) : y / (1 + x)), v: '0', t: decimalString(t),
   };
 }
 
 export function bodyTargetToPointDef(
-  def: BodyPointDef,
+  def: BodySurfaceDef,
   geometry: BodyGeometry,
   target: Number3,
   options: { snap?: boolean } = {},
-): BodyPointDef | null {
-  return bodyClickToPointDef(def.bodyId, geometry, target, def.surface, options);
+): BodySurfaceDef | null {
+  return bodyClickToPointDef(def.bodyId, geometry, target, bodyDefSurface(def), options);
+}
+
+/**
+ * Convert a click on a flat solid net through the same world-space snapping pipeline as
+ * the scene and projection. The net reports its chart coordinates; resolving that
+ * temporary chart point supplies the exact world hit used both for angle snapping and
+ * legacy-point proximity reuse.
+ */
+export function bodyNetToPointDef(
+  bodyId: string,
+  geometry: BodyGeometry,
+  position: NetSurfacePosition,
+  options: { snap?: boolean } = {},
+): { def: BodySurfaceDef; at: Number3 } | null {
+  const chartDef: BodyPointDef = {
+    kind: 'on-body',
+    bodyId,
+    surface: position.surface,
+    ...(position.chart === undefined ? {} : { chart: position.chart }),
+    u: decimalString(position.u),
+    v: decimalString(position.v),
+    ...(position.t === undefined ? {} : { t: decimalString(position.t) }),
+  };
+  const exact = pointOnBody(geometry, chartDef);
+  if (typeof exact === 'string') return null;
+  const at: Number3 = [radToNumber(exact.x), radToNumber(exact.y), radToNumber(exact.z)];
+  const def = bodyClickToPointDef(bodyId, geometry, at, undefined, options);
+  return def ? { def, at } : null;
 }

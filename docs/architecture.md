@@ -187,15 +187,42 @@ than suggesting the number lies outside the set.
 камеры так же, как сам очерк, и пересобирается вместе с ним.
 
 Round solids have a separate closed picker because their visible material deliberately
-omits caps. A surface click is stored as `PointDef.on-body`, using rational coordinates
-on a base disk or a rational stereographic chart on a lateral surface or sphere. The
-resolver reconstructs the point from the body's exact axis and radius; a resize therefore
-moves it with the surface. A frame that cannot be normalized in the supported exact
-number field is refused rather than replaced by a floating approximation.
+omits caps. A surface click is stored as a relation to the surface, and which relation
+depends on the snapping switch.
+
+With snapping on the click lands on a ladder of 15° angles, so the point can be called by
+the quantity a statement names. On a sphere the latitude and the longitude are rounded
+separately (`sphere-angle`): that alone gives the equator for any |φ| < 7.5° and the
+coordinate planes for the four longitudes, and the pole is its own rung because there is
+no longitude there. On a lateral surface it is the angle around the axis plus a share of
+the height taken from the same useful fractions as a point on an edge (`side-angle`), so
+“divides the generatrix 1 : 2” is one click. A click closer to the edge of a base disk than half
+a grid step lands on the drawn circle itself (`rim-angle`) instead of sliding inside the
+disk. `cosDeg` is exact on multiples of 15°, so every such point is exact; 72° and 36° —
+the inscribed pentagon and decagon — are outside the ladder and are refused with a reason
+rather than approximated. The cost is a longer coordinate label: the ladder brings
+ℚ(√2, √3) and doubles the number of terms, which shows on a body whose radius is itself
+radical.
+
+The label remains exact rather than dropping terms or pretending the value is unavailable:
+the invariant keeps the former 48-character bound for ordinary radii and an explicit
+64-character bound for a radius containing two radicals.
+
+With snapping off the click keeps the chart record (`on-body`): rational coordinates on a
+base disk or a rational stereographic chart on a lateral surface or sphere, written as
+decimals. That is what serves free dragging across a surface, and it is what documents
+written before the ladder hold — the chart definition stays legal and is not migrated.
+
+The resolver reconstructs every one of them from the body's exact axis and radius, so a
+resize moves the point with the surface. A frame that cannot be normalized in the
+supported exact number field is refused rather than replaced by a floating approximation.
 Pointer preview runs that same click conversion and resolves the resulting definition
 before rendering anything. It highlights the exact base, top, side, or sphere under the
 cursor; point and segment modes also show the snapped marker and its exact coordinates.
 The preview therefore cannot promise a different point from the one the click will create.
+A click also takes an existing point of that body instead of creating a second one when
+that point is closer to the pointer than the snapped place would be — otherwise a click on
+a point written by the older chart record would drop a twin a degree and a half away.
 
 ## Линии и векторы
 
@@ -225,9 +252,12 @@ The preview therefore cannot promise a different point from the one the click wi
 
 Surface points and bodies are one dependency graph. Stable `body-N` identities are
 independent of a body's editable definition. Template rebuild and deletion propagate
-through both point and body dependencies, so no `on-body` point can silently survive the
-body it names. The same surface chart maps to the cylinder or cone net; only straight
-segments that genuinely lie on one developable piece are copied to that sheet.
+through both point and body dependencies, so no surface point can silently survive the
+body it names: a definition that stands on a solid names it by `bodyId`, and
+`definitionBodyId` is the single answer to “which solid supports this point.” Every one of
+them maps to the cylinder or cone net through the same chart — an angle is converted, not
+stored twice — and only straight segments that genuinely lie on one developable piece are
+copied to that sheet.
 
 Default round-solid rendering uses `PALETTE.solid`, distinct from the default colour of
 teacher-drawn segments. A sphere silhouette is a conceptual outline: containing
@@ -269,12 +299,12 @@ vertex centroid under a stronger mathematical name.
 
 ## Состояние и сохранение
 
-`DocumentState v10` состоит из двух слоёв. Задача: UUID, монотонная содержательная revision,
-математическая сцена, structured task fields, режим условия, величина длины (`scale`),
-provenance и признак ручной правки фигуры. Подготовка показа
-(`PresentationState`): выбранный чертёж, «фигура рядом», база выносного чертежа,
-выключатели сцены, подпись размера выбранного объекта в сцене и подписи длин плоских
-чертежей.
+`DocumentState v12` has two layers. Lesson content contains the UUID, monotonic content
+revision, mathematical scene, structured task fields, statement mode, length scale,
+provenance, and the marker for a manually edited figure. Presentation preparation
+(`PresentationState`) contains the selected drawing, the side-by-side figure choice,
+projection base, scene switches, the selected-object measurement label in the scene, and
+length labels on the flat drawings.
 
 Граница проведена по намерению «продолжить урок», а не по удобству reducer. Подготовка
 показа сохраняется, но отменой не считается: она бумпает revision — иначе автосохранение
@@ -334,7 +364,7 @@ provenance и признак ручной правки фигуры. Подго�
 ревизии (`device / queued / synced / failed`) и служит единственным источником верхнего
 статуса и значка задачи; глобальный `CloudStatus` показывает только общую активность в аккаунте.
 
-Document JSON v11, archives, and shares pass strict validation in `src/app/persist.ts`,
+Document JSON v12, archives, and shares pass strict validation in `src/app/persist.ts`,
 which **reports the exact problem**: `parseDocument` returns every finding with its path. Задача проверяется
 целиком — дубль id, висячая ссылка в определении, чужое или переполненное поле задачи,
 вырожденная грань, незнакомый тип задачи, неразбираемое выражение отвергают документ. Прежде
@@ -352,9 +382,10 @@ which **reports the exact problem**: `parseDocument` returns every finding with 
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
 Each step rewrites raw JSON before parsing: v7 introduced scene circles, v8 round solids,
-v9 authoritative persisted body ids, v10 the semantic polyhedron-centre definition, and
-v11 the hidden flag of a construction. Versions that predate a feature simply contain none
-of its objects, and an absent `hidden` means the object is drawn.
+v9 authoritative persisted body ids, v10 the semantic polyhedron-centre definition,
+v11 the hidden flag of a construction, and v12 the named angle definitions for round-solid
+surface points. Versions that predate a feature simply contain none of its objects, an absent
+`hidden` means the object is drawn, and the older `on-body` chart definition remains legal.
 Поэтому проверка стоит и на границе чтения хранилища (`checkFormat` в
 `src/app/repository.ts`): хранилище живёт дольше формата, и запись прежней версии нельзя
 ни применить молча, ни удалить. Оттуда всегда возвращается разобранный документ, а не

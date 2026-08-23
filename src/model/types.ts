@@ -73,6 +73,24 @@ export type PointDef =
    * Точен для углов, кратных 15°: у остальных косинус не записывается радикалами.
    */
   | { kind: 'rim-angle'; bodyId: string; cap: 'base' | 'top'; angle: string }
+  /**
+   * A sphere point at a named latitude and longitude.
+   *
+   * Latitude starts at the horizontal great circle through the centre; longitude starts
+   * at the task coordinate frame's Ox axis (D-083). A surface chart can locate the same
+   * point but cannot assert “latitude 45°”. Because a point name is an assertion (D-013),
+   * this is a distinct definition rather than an alias (D-039). Multiples of 15° resolve
+   * exactly in the supported radical field.
+   */
+  | { kind: 'sphere-angle'; bodyId: string; latitude: string; longitude: string }
+  /**
+   * A cylinder or cone lateral point: angle around the axis and height share.
+   *
+   * The angle uses the same zero direction as `rim-angle`, so equal angles lie on one
+   * generatrix. The height share starts at the base and divides that generatrix in the
+   * ratio `t : (1-t)`.
+   */
+  | { kind: 'side-angle'; bodyId: string; angle: string; t: string }
   /** Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость). */
   | { kind: 'cross-plane'; a: string; b: string; refs: string[] };
 
