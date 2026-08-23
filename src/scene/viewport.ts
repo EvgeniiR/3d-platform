@@ -709,6 +709,7 @@ export class Viewport {
 
   setFlags(flags: Partial<ViewportFlags>): void {
     const showedCoords = this.flags.coords;
+    const showedFaces = this.flags.faces;
     this.flags = { ...this.flags, ...flags };
     this.gridGroup.visible = this.flags.grid;
     this.axesGroup.visible = this.flags.axes;
@@ -716,6 +717,11 @@ export class Viewport {
     this.bodyFillGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
     if (showedCoords !== this.flags.coords) this.syncPointLabels();
+    // Подсветка тела меняет форму вместе с заливкой: с ней — поверхность, без неё — очерк.
+    if (showedFaces !== this.flags.faces) {
+      this.rebuildFaceHover();
+      this.rebuildSegmentSelection();
+    }
     this.labelsDirty = true;
     this.applyDashed();
   }
@@ -1180,6 +1186,13 @@ export class Viewport {
       return;
     }
     if (selection.kind === 'body') {
+      // Со снятой заливкой поверхности на чертеже нет, и подсвечивать её нечем:
+      // ореол идёт по очерку — по тому самому, которым тело в каркасном виде и выбирается.
+      if (!this.flags.faces) {
+        const halo = this.bodyOutlineHalo(selection.id, PALETTE.selection, 8, 0.5);
+        if (halo) this.segmentSelectionGroup.add(halo);
+        return;
+      }
       const body = this.figure.bodies.find((candidate) => candidate.id === selection.id);
       const mesh = body ? solidMesh(body.solid) : null;
       if (!mesh) return;
@@ -1260,6 +1273,14 @@ export class Viewport {
     }
 
     if (!this.hoveredBodySurface) return;
+    // Без заливки под курсором нарисован очерк, а не поверхность: он и светится.
+    // Отдельная часть поверхности — основание, бок, сфера — в каркасе не различается,
+    // потому что не нарисована.
+    if (!this.flags.faces) {
+      const halo = this.bodyOutlineHalo(this.hoveredBodySurface.id, PALETTE.hover, 6, 0.55);
+      if (halo) this.faceHoverGroup.add(halo);
+      return;
+    }
     const body = this.figure.bodies.find((candidate) => candidate.id === this.hoveredBodySurface?.id);
     const mesh = body ? solidSurfaceMesh(body.solid, this.hoveredBodySurface.surface) : null;
     if (!mesh) return;
@@ -1271,6 +1292,36 @@ export class Viewport {
       depthWrite: false,
     });
     this.faceHoverGroup.add(mesh);
+  }
+
+  /**
+   * Ореол вдоль очерка круглого тела — тем же кускам, которые сейчас нарисованы.
+   *
+   * Очерк зависит от камеры, поэтому ореол живёт ровно столько же: `updateBodyOutlines`
+   * пересобирает его вместе со спанами, иначе от прошлого положения остались бы куски.
+   * Пустые спаны — тело ещё не считалось под эту камеру; ореола просто нет.
+   */
+  private bodyOutlineHalo(id: string, color: number, width: number, opacity: number): LineSegments2 | null {
+    const outline = this.bodyOutlines.find((candidate) => candidate.body.id === id);
+    if (!outline || outline.spans.length === 0) return null;
+    const halo = this.fatSegments(
+      outline.spans.map(([from, to]) => [new THREE.Vector3(...from), new THREE.Vector3(...to)] as const),
+      color,
+      width * (outline.body.bold ? 1.3 : 1),
+      false,
+      true,
+    );
+    halo.material.opacity = opacity;
+    halo.material.transparent = true;
+    return halo;
+  }
+
+  /** Подсветка незалитого тела держится за очерк и пересобирается вместе с ним. */
+  private refreshBodyOutlineHighlight(): void {
+    if (this.flags.faces) return;
+    if (this.hoveredBodySurface) this.rebuildFaceHover();
+    const bodies = [this.selectedObject, this.secondarySelectedObject];
+    if (bodies.some((selection) => selection?.kind === 'body')) this.rebuildSegmentSelection();
   }
 
   /**
@@ -1423,6 +1474,8 @@ export class Viewport {
       this.setLineSegments(outline.dashed, dashed ? covered : []);
       outline.spans = [...visible, ...covered];
     }
+
+    this.refreshBodyOutlineHighlight();
   }
 
   /**
