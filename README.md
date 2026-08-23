@@ -1,112 +1,120 @@
-# Stereometry: drawing and solution
+# Stereometry lesson workspace
 
-An interactive lesson workspace for Russian secondary-school stereometry.
+An interactive workspace for preparing and presenting stereometry lessons in Russian
+grades 10–11 and Unified State Exam classes.
 
-Teachers can prepare an exact 3D construction, connect a problem statement to the
-objects in the scene, and reveal a coordinate-vector solution step by step in front of
-a class. The product is aimed at grades 10–11 and the geometry problems commonly found
-in the Russian Unified State Exam.
+It keeps the construction, problem statement, exact coordinate-vector solution, and
+classroom presentation in one document. A teacher can prepare a figure, connect the
+statement to its objects, and then reveal the answer and each explained step in front of
+the class.
 
-The interface is intentionally Russian. Repository documentation and source code are
+**[Open the live platform](https://mathplatform.app/stereometry/)**
+
+The product interface is in Russian. Repository documentation and source code are in
 English.
 
-**Live platform:** [mathplatform.app](https://mathplatform.app/stereometry/)
+![A solved distance problem in the teacher workspace](docs/assets/readme-workspace.png)
 
-![A solved task in the teacher workspace](docs/assets/readme-workspace.png)
+## From a problem to a classroom explanation
 
-## What problem does it solve?
+1. **Start with a figure.** Choose a school-geometry template or enter a closed convex
+   polyhedron manually.
+2. **Make the required constructions.** Add dependent points, segments, vectors,
+   circles, sections, projections, or round solids.
+3. **Write the statement.** References in the text stay connected to the mathematical
+   objects they name.
+4. **Choose the target.** The solver reads structured task fields rather than trying to
+   infer mathematics from prose.
+5. **Present the solution.** Reveal the exact answer and the annotated derivation one
+   step at a time.
 
-Most geometry software can draw a solid, and computer-algebra systems can calculate an
-answer. A lesson needs both, connected:
+The drawing is part of the explanation, not a decorative preview. Solution steps can
+highlight the points, vectors, planes, angles, perpendiculars, and sections used in the
+current argument.
 
-1. Build or choose the figure.
-2. Add the points, lines, circles, and round solids used by the problem.
-3. Write a statement whose references stay attached to those objects.
-4. Select what must be found.
-5. Reveal the exact solution, one explained and annotated step at a time.
+## Designed for teaching
 
-The drawing is not a decorative preview of the calculation. It is a teaching surface:
-every solution step names the vectors, planes, angles, perpendiculars, or sections it
-is discussing.
+- **Exact where the mathematics is exact.** Rational values, radicals, and symbolic
+  `π` remain exact in the model and solution. A decimal is shown only as an explicitly
+  marked approximation.
+- **One construction in three views.** The spatial scene, net, and orthographic
+  projection share the same mathematical objects and keep selection, constructions,
+  labels, and solution cues coherent.
+- **Relationships survive edits.** A midpoint, projection, point on a surface, section,
+  or inscribed body is stored by its definition instead of frozen screen coordinates.
+- **Answers appear deliberately.** Computed measurements, solution steps, and the final
+  answer remain hidden until the teacher reveals them.
+- **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
+  while view navigation, drawings, solution steps, and answer reveal remain available.
+- **The lesson remains usable offline.** Drafts and named lessons are stored on the
+  device. An account, synchronization, and online publication are optional.
+- **Desktop and interactive-board workflows are first-class.** Important actions have
+  visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
+  context menu.
 
-## Highlights
+![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)
 
-- **Exact mathematics.** Rational numbers, radicals, and symbolic `π` remain exact in
-  the model and solution. Decimal values appear only as explicitly marked
-  approximations.
-- **Three connected drawings.** The spatial scene, net, and orthographic projection
-  share semantic selection, visibility, construction, and solution cues.
-- **Classroom unfolding.** Polyhedron faces hinge open and cone surfaces roll out
-  isometrically into the same net layout, with a scrubber for stopping mid-motion.
-- **Geometry that survives editing.** A midpoint, projection, surface point, inscribed
-  body, or section is stored as a definition rather than a snapshot of screen
-  coordinates.
-- **Classroom-first disclosure.** Answers, solution steps, and computed measurements
-  stay hidden until the teacher reveals them.
-- **Linked statements.** Names and parameters in the text update with the scene, while
-  the solver reads explicit structured fields instead of guessing from Russian prose.
-- **Prepared presentation mode.** Authoring controls leave the stage while navigation,
-  drawings, steps, and answer reveal remain available.
-- **Offline-first documents.** Drafts and named lessons are durable on the device.
-  Cloud synchronization and online publication are optional layers.
-- **Mouse and interactive-board input.** Important operations have visible,
-  keyboard-free routes and large touch targets.
+## Supported today
 
-![The same lesson in presentation mode](docs/assets/readme-presentation.png)
-
-## Supported mathematics
-
-The solver currently covers:
-
-- angles between lines, a line and a plane, and two planes;
-- a dihedral angle at an edge;
-- distances from a point to a line or plane and between skew lines;
-- plane equations;
-- triangle areas and tetrahedron volumes;
-- plane sections and their exact areas;
-- volumes and total surface areas of cylinders, cones, and spheres.
-
-The scene supports:
+### Figures and constructions
 
 - cubes, cuboids, regular prisms and pyramids, a regular tetrahedron, and a regular
   octahedron;
 - manually entered closed convex polyhedra;
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
-- dependent points, segments, vectors, face circles, projections, symmetries, and
-  exact section constructions;
-- exact dependent surface points on round solids, with named 15° snapping for latitude,
-  longitude, base-circle angles, and lateral angles;
-- nets and orthographic drawings with exact length labels, including animated
-  polyhedron and cone unfolding.
+- dependent points on segments, faces, circles, and round-solid surfaces;
+- segments, vectors, perpendiculars, projections, symmetries, face circles, and exact
+  plane sections;
+- animated unfolding for polyhedra and cones, plus orthographic drawings and exact
+  length labels.
 
-A built-in task library provides ready-to-open examples for school stereometry and
-Unified State Exam practice.
+### Exact solution types
 
-## Product scope
+- angles between lines, between a line and a plane, and between two planes;
+- dihedral angles at an edge;
+- distances from a point to a line or plane, and between skew lines;
+- plane equations;
+- triangle areas and tetrahedron volumes;
+- plane sections and their areas;
+- volumes and total surface areas of cylinders, cones, and spheres.
 
-This is a focused school-geometry tool, not a general CAD system or CAS.
+The built-in task library provides ready-to-open school and Unified State Exam examples.
+
+## Deliberate limits
+
+This is a focused school-geometry tool, not a general CAD system or computer algebra
+system.
 
 - Polyhedra are closed and convex, with a protective limit of 40 vertices.
-- Non-convex surfaces, holes, and multi-contour sections are not modeled.
-- Documents use ordinary lengths, a conventional unit, or one positive symbolic scale
-  `a`; several independent symbolic parameters are outside the current model.
-- Unsupported exact operations stop with an explanation instead of returning a
-  plausible approximation.
-- Desktop is the primary workspace and an interactive board is the secondary one.
-  Mobile authoring is not a target workflow.
+- Non-convex surfaces, holes, and multi-contour sections are outside the model.
+- A document can use ordinary lengths, a conventional unit, or one positive symbolic
+  scale `a`. Several independent symbolic parameters are not supported.
+- Some oblique sections of round solids lie outside the current exact domain.
+- Unsupported operations stop with an explanation instead of returning a plausible but
+  mathematically false picture or answer.
+- Desktop is the primary authoring workspace; an interactive board is the secondary
+  classroom workspace. Mobile authoring is not a target workflow.
 
-The rationale behind these boundaries is recorded in
-[the decision log](docs/decisions.md).
+The reasoning behind these boundaries is recorded in the
+[product and technical decisions](docs/decisions.md).
+
+## Documents, sharing, and offline use
+
+The default build is local-first:
+
+- work is autosaved in the browser before any network operation;
+- named lessons can be stored on the device;
+- lessons can be imported and exported as files;
+- a production build includes `dist/app.html`, a self-contained application that opens
+  directly from disk without an account, server, or internet connection.
+
+When cloud support is enabled, signing in adds synchronization across devices and short
+links to immutable lesson snapshots. A shared lesson is a copy: recipients cannot modify
+the teacher's working document.
 
 ## Run locally
 
-Requirements:
-
-- Node.js 22 or newer;
-- npm;
-- a modern browser with WebGL support.
-
-From a cloned checkout:
+You need Node.js 22 or newer, npm, and a modern browser with WebGL support.
 
 ```bash
 npm ci
@@ -115,45 +123,34 @@ npm run dev
 
 Vite prints the local address, normally <http://localhost:5173>.
 
-## Build and offline use
+Create the production and self-contained builds with:
 
 ```bash
 npm run build
 ```
 
-The build is written to `dist/`:
-
-- `index.html` is the regular static build;
-- `app.html` is a packed single-file build that can be opened directly from disk.
-
-Three.js, KaTeX, fonts, styles, and application code are included locally. The offline
-build does not require an account, server, or internet connection.
+The command writes both the regular `dist/index.html` and the packed offline
+`dist/app.html`.
 
 ## Optional cloud service
 
-Cloud support is enabled only when the client is built with:
+The client includes cloud features only when built explicitly with:
 
 ```bash
 VITE_CLOUD_ENABLED=true npm run build
 ```
 
-The same-origin Fastify/PostgreSQL backend adds:
+The same-origin Fastify and PostgreSQL service provides password, Google, and Yandex ID
+authentication; synchronized per-account libraries; immutable online publications; and
+server-side validation, quotas, and conflict protection.
 
-- password, Google, and Yandex ID authentication;
-- per-account offline caches and synchronization;
-- immutable online share snapshots;
-- server-side document validation, quotas, and conflict protection.
+Read the [backend architecture](docs/backend.md),
+[HTTP contract](docs/backend-api.md), and [deployment guide](infra/README.md) before
+running it.
 
-The application remains local-first: writes reach the device before the network, and a
-server outage does not block lesson preparation.
+## Verify a change
 
-See [backend architecture](docs/backend.md), the
-[HTTP contract](docs/backend-api.md), and [deployment notes](infra/README.md) before
-running the cloud service.
-
-## Verification
-
-Run the checks separately:
+The full local regression sequence is:
 
 ```bash
 npm run typecheck
@@ -162,18 +159,17 @@ npm run build
 npm exec playwright test
 ```
 
-The test suite covers exact arithmetic, model invariants, geometry, solvers, persistence,
-the server, rendering, pointer input, responsive layout, and complete browser workflows.
-Cloud UI scenarios have a separate deterministic configuration:
+Cloud UI scenarios use their own deterministic configuration:
 
 ```bash
 npm run test:e2e:cloud
 ```
 
-Testing policy is documented in
-[docs/testing/automation.md](docs/testing/automation.md).
+The [testing guide](docs/testing/automation.md) explains the browser-test and
+property-based coverage rules. Visible UI or geometry changes should also go through the
+[teacher walkthrough](docs/testing/teacher-walkthrough.md).
 
-## Repository map
+## Codebase guide
 
 | Path | Responsibility |
 |---|---|
@@ -181,27 +177,16 @@ Testing policy is documented in
 | `src/model/` | Scene definitions, dependencies, bodies, measurements, and validation |
 | `src/geometry/` | Hulls, visibility, sections, nets, projections, and intersections |
 | `src/solve/` | Task specifications and exact step-by-step solvers |
-| `src/scene/` | Three.js rendering, picking, camera behavior, and drag sessions |
+| `src/scene/` | Three.js rendering, picking, camera behavior, and dragging |
 | `src/app/` | Document state, actions, persistence, sharing, and cloud synchronization |
 | `src/ui/` | React workspace, inspectors, panels, dialogs, and presentation surfaces |
 | `server/` | Fastify API, authentication, PostgreSQL storage, and maintenance |
 | `e2e/` | Playwright workflows for desktop and interactive-board input |
 
-## Documentation
-
-- [Architecture](docs/architecture.md) — current data flow, model boundaries,
-  persistence, rendering, and UI structure.
-- [Decisions](docs/decisions.md) — stable product and technical choices with rejected
-  alternatives and trade-offs.
-- [Backend](docs/backend.md) — cloud service structure, authentication, synchronization,
-  storage, and file map.
-- [Backend API](docs/backend-api.md) — request and response contract.
-- [Testing rules](docs/testing/automation.md) — deterministic browser checks and
-  property-based coverage.
-- [Teacher walkthrough](docs/testing/teacher-walkthrough.md) — manual visual review of a
-  complete lesson workflow.
-- [Contribution rules](AGENTS.md) — repository language, product boundaries, UX
-  constraints, and required verification.
+Start with the [architecture](docs/architecture.md) for the current data flow and model
+boundaries, then use the [decision log](docs/decisions.md) for the rationale behind stable
+product and technical constraints. The [contribution rules](AGENTS.md) define repository
+language, UX constraints, and required verification.
 
 ## License
 
