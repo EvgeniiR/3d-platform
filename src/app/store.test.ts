@@ -919,6 +919,52 @@ describe('round solids', () => {
     expect(at ? vApprox(at) : null).toEqual([0, 3, 2.5]);
   });
 
+  it('reuses a legacy chart point instead of placing a nearby angle point', () => {
+    // Lessons created before the angle ladder keep chart nodes between its rungs. A click
+    // on such a point must reuse it instead of dropping a near-overlapping twin.
+    const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const bodyId = sphere.scene.bodies[0].id;
+    const legacy = reducer(reducer(sphere, { type: 'set-mode', mode: 'points' }), {
+      type: 'pick-body-surface',
+      def: { kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u: '1/4', v: '1/4' },
+    });
+    const point = legacy.scene.points.at(-1)!;
+    const at = vApprox(resolveScene(legacy.scene).byId.get(point.id)!.position!);
+
+    const again = reducer(legacy, { type: 'place-point-at', hit: { kind: 'body', id: bodyId, at } });
+    expect(again.scene.points).toHaveLength(legacy.scene.points.length);
+    expect(again.message?.text).toContain(`уже есть точка ${point.name}`);
+
+    // A click away from that point still creates its own snapped angle definition.
+    const elsewhere = reducer(legacy, {
+      type: 'place-point-at',
+      hit: { kind: 'body', id: bodyId, at: [at[0], -at[1], -at[2]] },
+    });
+    expect(elsewhere.scene.points.at(-1)!.def.kind).toBe('sphere-angle');
+    expect(elsewhere.scene.points).toHaveLength(legacy.scene.points.length + 1);
+  });
+
+  it('edits and drags named surface parameters through the solid resolver', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const placed = reducer(cylinder, {
+      type: 'add-derived-point',
+      def: { kind: 'side-angle', bodyId, angle: '0', t: '1/3' },
+    });
+    const point = placed.scene.points.at(-1)!;
+
+    const edited = reducer(placed, {
+      type: 'set-point-param', id: point.id, key: 't', value: '1/2',
+    });
+    expect(edited.scene.points.at(-1)?.def).toMatchObject({ kind: 'side-angle', t: '1/2' });
+
+    const moved = reducer(edited, {
+      type: 'drag-move', id: point.id, at: [-1, Math.sqrt(3), 10 / 3],
+    });
+    expect(moved.scene.points.at(-1)?.def)
+      .toMatchObject({ kind: 'side-angle', angle: '30', t: '2/3' });
+  });
+
   it('builds and removes a complete cylinder axial section as one undoable action', () => {
     const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const bodyId = cylinder.scene.bodies[0].id;
@@ -1721,7 +1767,7 @@ describe('точка в месте щелчка из контекстного м
       type: 'place-point-at',
       hit: { kind: 'body', id: body.id, at: [top[0], top[1], top[2] + 10] },
     });
-    expect(onBody.scene.points.at(-1)!.def).toMatchObject({ kind: 'on-body', bodyId: body.id });
+    expect(onBody.scene.points.at(-1)!.def).toMatchObject({ kind: 'sphere-angle', bodyId: body.id, latitude: '90' });
     expect(onBody.mode).toBe('select');
   });
 });

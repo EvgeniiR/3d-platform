@@ -1,16 +1,16 @@
 /** Сцена: точки, отрезки, грани. Здесь же — вычисление координат производных точек. */
 
 import { displayName, radToPlain } from '../math/format';
-import { ExprError, parseExact, tryParseExact } from '../math/parse';
+import { cosDeg, ExprError, parseExact, tryParseExact } from '../math/parse';
 import { radDiv, radMul, radSub } from '../math/rad';
-import { rat, ratAdd, ratEq, ratMul, ratSign, type Rat } from '../math/rational';
+import { bigGcd, rat, ratAdd, ratEq, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeFromPoints } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
-import { bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
-import { pointOnBody, pointOnRim } from './bodySurface';
+import { type BodyGeometry, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
+import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import type { BodyRadius, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from './types';
 
@@ -145,7 +145,11 @@ export function withBody(scene: Scene, body: NewBody): Scene {
 }
 
 export function withoutBody(scene: Scene, id: string): Scene {
-  return { ...scene, bodies: scene.bodies.filter((body) => body.id !== id) };
+  let after = { ...scene, bodies: scene.bodies.filter((body) => body.id !== id) };
+  for (const point of scene.points) {
+    if (definitionBodyId(point.def) === id) after = withoutPoint(after, point.id);
+  }
+  return after;
 }
 
 export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>): Scene {
@@ -450,8 +454,9 @@ export function rebuildFromTemplate(
     }
     for (const point of oldExtras) {
       if (alive.has(point.id)) continue;
-      const ready = point.def.kind === 'on-body'
-        ? aliveBodies.has(point.def.bodyId)
+      const standsOn = definitionBodyId(point.def);
+      const ready = standsOn !== null
+        ? aliveBodies.has(standsOn)
         : definitionRefs(point.def).every((ref) => alive.has(ref));
       if (ready) {
         alive.add(point.id);
@@ -501,14 +506,29 @@ export function parseRatioPart(text: string): { ok: true; value: Rat } | { ok: f
   return parsed;
 }
 
-/** A signed rational coordinate, used by body charts rather than segment ratios. */
-function parseRationalPart(text: string): { ok: true; value: Rat } | { ok: false; error: string } {
+/** A signed rational coordinate, used by body charts and angles rather than segment ratios. */
+export function parseRationalPart(text: string): { ok: true; value: Rat } | { ok: false; error: string } {
   const parsed = tryParseExact(text);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const terms = parsed.value.terms;
   const asRat = terms.length === 0 ? rat(0n) : terms.length === 1 && terms[0].r === 1n ? terms[0].c : null;
-  if (!asRat) return { ok: false, error: 'Часть отношения должна быть рациональным числом' };
+  if (!asRat) return { ok: false, error: 'Значение должно быть рациональным числом' };
   return { ok: true, value: asRat };
+}
+
+/** A rational degree value whose sine and cosine are exact in the supported field. */
+export function parseAnglePart(text: string): { ok: true; value: Rat } | { ok: false; error: string } {
+  const parsed = parseRationalPart(text);
+  if (!parsed.ok) return parsed;
+  try {
+    cosDeg(parsed.value);
+    return parsed;
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : 'Угол должен быть кратен 15°',
+    };
+  }
 }
 
 /** Вычисление координат всех точек с учётом зависимостей (середина середины и т. п.). */
@@ -544,6 +564,16 @@ export function resolveScene(scene: Scene): ResolvedScene {
     const r = resolve(refId);
     if (!r.position) return { error: `точка ${nameOf(refId)} задана неверно` };
     return { position: r.position };
+  }
+
+  /** Resolve the supporting solid once for every surface-point definition. */
+  function bodyGeometryOf(bodyId: string): BodyGeometry | string {
+    const body = scene.bodies.find((item) => item.id === bodyId);
+    if (!body) return 'Тело, на котором стояла точка, удалено';
+    return resolveBodyGeometry(body, (id) => {
+      const result = dependency(id);
+      return 'error' in result ? result.error : result.position;
+    });
   }
 
   function computePoint(def: PointDef): { position: V3 | null; error: string | null } {
@@ -650,15 +680,13 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const t = parseExact(def.t);
           return { position: vAdd(a.position, vScale(direction, t)), error: null };
         }
-        case 'on-body': {
-          const body = scene.bodies.find((item) => item.id === def.bodyId);
-          if (!body) return { position: null, error: 'Тело, на котором стояла точка, удалено' };
-          const geometry = resolveBodyGeometry(body, (id) => {
-            const result = dependency(id);
-            return 'error' in result ? result.error : result.position;
-          });
+        case 'on-body':
+        case 'rim-angle':
+        case 'sphere-angle':
+        case 'side-angle': {
+          const geometry = bodyGeometryOf(def.bodyId);
           if (typeof geometry === 'string') return { position: null, error: geometry };
-          const position = pointOnBody(geometry, def);
+          const position = bodySurfacePoint(geometry, def);
           return typeof position === 'string'
             ? { position: null, error: position }
             : { position, error: null };
@@ -738,23 +766,6 @@ export function resolveScene(scene: Scene): ResolvedScene {
             error: null,
           };
         }
-        case 'rim-angle': {
-          const body = scene.bodies.find((item) => item.id === def.bodyId);
-          if (!body) return { position: null, error: 'Тело, на окружности которого стояла точка, удалено' };
-          const geometry = resolveBodyGeometry(body, (id) => {
-            const result = dependency(id);
-            return 'error' in result ? result.error : result.position;
-          });
-          if (typeof geometry === 'string') return { position: null, error: geometry };
-          const degrees = parseRatioPart(def.angle);
-          if (!degrees.ok) return { position: null, error: degrees.error };
-          const position = pointOnRim(geometry, def.cap, degrees.value);
-          return typeof position === 'string'
-            ? { position: null, error: position }
-            : { position, error: null };
-        }
-        default:
-          return { position: null, error: 'Неизвестный способ задания точки' };
       }
     } catch (error) {
       return { position: null, error: error instanceof Error ? error.message : 'Ошибка вычисления' };
@@ -874,8 +885,9 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     for (const p of scene.points) {
       if (dependants.has(p.id)) continue;
       const refs = definitionRefs(p.def);
+      const standsOn = definitionBodyId(p.def);
       if (refs.some((ref) => dependants.has(ref)) ||
-        (p.def.kind === 'on-body' && removedBodies.has(p.def.bodyId))) {
+        (standsOn !== null && removedBodies.has(standsOn))) {
         dependants.add(p.id);
         grown = true;
       }
@@ -949,9 +961,44 @@ export function definitionRefs(def: PointDef): string[] {
     case 'reflect-point':
       return [def.point, def.center];
     case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
+      // A surface point depends on the solid itself; see `definitionBodyId`.
       return [];
-    default:
-      return [];
+  }
+}
+
+/**
+ * The round solid without which this point does not exist.
+ *
+ * A surface point has no point reference to expose through `definitionRefs`; its
+ * dependency is the stable `bodyId`. Keeping that rule here lets template rebuilding,
+ * deletion, persistence, and dependency previews cover every surface definition. The
+ * former hand-written `on-body` check left a `rim-angle` point orphaned.
+ */
+export function definitionBodyId(def: PointDef): string | null {
+  switch (def.kind) {
+    case 'on-body':
+    case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
+      return def.bodyId;
+    case 'coords':
+    case 'midpoint':
+    case 'ratio':
+    case 'polyhedron-center':
+    case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
+    case 'on-face':
+    case 'on-line':
+    case 'cross-lines':
+    case 'cross-plane':
+    case 'foot-plane':
+    case 'foot-line':
+    case 'reflect-point':
+    case 'reflect-plane':
+      return null;
   }
 }
 
@@ -994,8 +1041,11 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'reflect-point' && a.point === b.point && a.center === b.center;
     case 'rim-angle':
       return b.kind === 'rim-angle' && a.bodyId === b.bodyId && a.cap === b.cap && a.angle === b.angle;
-    default:
-      return false;
+    case 'sphere-angle':
+      return b.kind === 'sphere-angle' && a.bodyId === b.bodyId
+        && a.latitude === b.latitude && a.longitude === b.longitude;
+    case 'side-angle':
+      return b.kind === 'side-angle' && a.bodyId === b.bodyId && a.angle === b.angle && a.t === b.t;
   }
 }
 
@@ -1189,9 +1239,55 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
       const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
       return `на окружности ${cap} основания ${which}, угол ${def.angle}°`;
     }
-    default:
-      return '';
+    case 'sphere-angle': {
+      const body = scene.bodies.find((item) => item.id === def.bodyId);
+      const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
+      const latitude = parseRationalPart(def.latitude);
+      if (!latitude.ok) return `на сфере ${which}`;
+      // A pole is fixed by latitude alone; longitude has no value there.
+      if (ratEq(latitude.value, rat(90n))) return `верхняя точка ${which}`;
+      if (ratEq(latitude.value, rat(-90n))) return `нижняя точка ${which}`;
+      const where = ratSign(latitude.value) === 0
+        ? `на экваторе ${which}`
+        : `на широте ${def.latitude}° ${which}`;
+      return `${where}, ${longitudeWords(def.longitude)}`;
+    }
+    case 'side-angle': {
+      const body = scene.bodies.find((item) => item.id === def.bodyId);
+      const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
+      const share = parseRatioPart(def.t);
+      const along = share.ok
+        ? `, ${ratioWords(share.value)} по образующей от основания`
+        : '';
+      return `на боковой поверхности ${which}, угол ${def.angle}°${along}`;
+    }
   }
+}
+
+/**
+ * Longitude in a point description (D-083).
+ *
+ * The sphere has no distinguished meridian, so longitude is stated against the task's
+ * coordinate frame. Four longitudes put the point in a coordinate plane; the others are
+ * measured from the Ox axis.
+ */
+function longitudeWords(longitude: string): string {
+  const parsed = parseRationalPart(longitude);
+  if (!parsed.ok) return `долгота ${longitude}° от оси Ox`;
+  const degrees = ((ratToNumber(parsed.value) % 360) + 360) % 360;
+  if (degrees === 0 || degrees === 180) return 'в плоскости Oxz';
+  if (degrees === 90 || degrees === 270) return 'в плоскости Oyz';
+  return `долгота ${longitude}° от оси Ox`;
+}
+
+/**
+ * Write a height share as the ratio a statement uses: `1 : 2`, not only `1/3`.
+ * The ratio comes from the exact fraction, so a share of 1/7 remains 1 : 6.
+ */
+function ratioWords(t: Rat): string {
+  const rest = t.d - t.n;
+  const divisor = bigGcd(t.n, rest) || 1n;
+  return `${t.n / divisor} : ${rest / divisor}`;
 }
 
 export function addPoint(scene: Scene, point: Omit<ScenePoint, 'id'>): { scene: Scene; id: string } {

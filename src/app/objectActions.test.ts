@@ -357,7 +357,7 @@ describe('actions over a round solid', () => {
   it('a sphere has neither axis nor sections: no single axis is singled out', () => {
     const state = solid('sphere');
     expect(ids(objectActions(context(state), bodySelection(state))))
-      .toEqual(['north', 'south', 'bold', 'hidden', 'remove-body']);
+      .toEqual(['north', 'south', 'equator', 'bold', 'hidden', 'remove-body']);
   });
 
   it('the thickness of a solid is an action, named by the solid itself', () => {
@@ -390,6 +390,7 @@ describe('actions over a round solid', () => {
     const start = solid('cylinder');
     const selection = bodySelection(start);
     const state = apply(start, actionOf(objectActions(context(start), selection), 'rim'));
+    expect(state.scene.points.at(-1)?.def).toMatchObject({ kind: 'rim-angle', angle: '0' });
     const remove = actionOf(objectActions(context(state), selection), 'remove-body');
     expect(remove.confirm?.title).toBe('Удалить цилиндр?');
     expect(remove.confirm?.consequence).toContain('Вместе с ним исчезнет');

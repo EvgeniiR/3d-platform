@@ -26,6 +26,20 @@ describe('какие точки вообще двигаются', () => {
     expect(dragToDef({ kind: 'midpoint', a: 'a', b: 'b' }, [1, 1, 1], { refs: [], snap: true })).toBeNull();
     expect(dragToDef({ kind: 'face-center', refs: ['a', 'b', 'c'], definition: 'triangle-medians' }, [1, 1, 1], { refs: [], snap: true })).toBeNull();
   });
+
+  it('treats every round-surface definition as draggable', () => {
+    const definitions: PointDef[] = [
+      { kind: 'on-body', bodyId: 'body-1', surface: 'base', u: '0', v: '0' },
+      { kind: 'rim-angle', bodyId: 'body-1', cap: 'base', angle: '30' },
+      { kind: 'sphere-angle', bodyId: 'body-2', latitude: '45', longitude: '30' },
+      { kind: 'side-angle', bodyId: 'body-1', angle: '30', t: '1/3' },
+    ];
+    for (const def of definitions) {
+      expect(isDraggable(def)).toBe(true);
+      expect(dragConstraintFor(def, [1, 2, 3], []))
+        .toEqual({ kind: 'space', origin: [1, 2, 3] });
+    }
+  });
 });
 
 describe('поверхность, по которой едет точка', () => {

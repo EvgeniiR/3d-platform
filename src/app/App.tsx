@@ -31,12 +31,12 @@ import {
   topologyEdgeKeys,
 } from '../model/figure';
 import { resolveBodies, type BodyGeometry } from '../model/bodies';
-import { bodyClickToPointDef, pointOnBody } from '../model/bodySurface';
+import { bodyClickToPointDef, bodyDefChart, bodyDefSurface, bodyNetToPointDef, bodySurfacePoint, isBodySurfaceDef } from '../model/bodySurface';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
 import { collectCrossings } from '../model/crossings';
-import { decimalString, faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
+import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
 import { projectionLabels, projectionPlaneOf } from '../model/projection';
 import {
@@ -1069,11 +1069,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   );
 
   const netBodyPoints = useMemo(() => state.scene.points.flatMap((point) => {
-    if (point.def.kind !== 'on-body' || point.def.surface === 'sphere') return [];
-    if (hidden.bodies.has(point.def.bodyId)) return [];
-    const parsed = [point.def.u, point.def.v, point.def.t ?? '0'].map(tryParseExact);
-    if (parsed.some((value) => !value.ok)) return [];
-    const [u, v, t] = parsed.map((value) => value.ok ? radToNumber(value.value) : 0);
+    if (!isBodySurfaceDef(point.def) || hidden.bodies.has(point.def.bodyId)) return [];
+    const position = bodyDefChart(point.def);
+    if (!position) return [];
     return [{
       id: point.id,
       name: displayName(point.name),
@@ -1082,13 +1080,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       // Hiding a marker does not hide a segment that depends on it (D-055). The net still
       // needs this exact surface relation to place that segment, but renders no point mark.
       visible: !hidden.points.has(point.id),
-      position: {
-        surface: point.def.surface,
-        chart: point.def.chart,
-        u,
-        v,
-        ...(point.def.t === undefined ? {} : { t }),
-      },
+      position,
     }];
   }), [hidden, state.scene.points]);
 
@@ -1280,12 +1272,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       if (!geometry) return null;
       const def = bodyClickToPointDef(id, geometry, hit.at, undefined, { snap: state.faceSnap });
       if (!def) return null;
-      const position = pointOnBody(geometry, def);
+      const position = bodySurfacePoint(geometry, def);
       if (typeof position === 'string') return null;
       return {
         at: vApprox(position),
         label: pointCoordinateLabel(position, state.scale),
-        surface: def.surface,
+        surface: bodyDefSurface(def),
       };
     },
     [bodies, state.faceSnap, state.scale],
@@ -3066,7 +3058,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   if (state.mode === 'points' || state.mode === 'draw') {
                     const geometry = bodies.find((body) => body.id === id)?.geometry;
                     const def = geometry ? bodyClickToPointDef(id, geometry, hit.at, undefined, { snap: state.faceSnap }) : null;
-                    if (def) dispatch({ type: 'pick-body-surface', def });
+                    if (def) dispatch({ type: 'pick-body-surface', def, at: hit.at });
                     else dispatch({ type: 'set-message', message: 'Точку на этой поверхности нельзя задать точно' });
                   }
                 }}
@@ -3139,18 +3131,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   const corners = cornersOf(ids);
                   if (corners) dispatch({ type: 'pick-face', ids, hit: { corners, at: [...at] } });
                 }}
-                onPickBody={(id, position) => dispatch({
-                  type: 'pick-body-surface',
-                  def: {
-                    kind: 'on-body',
-                    bodyId: id,
-                    surface: position.surface,
-                    chart: position.chart,
-                    u: decimalString(position.u),
-                    v: decimalString(position.v),
-                    ...(position.t === undefined ? {} : { t: decimalString(position.t) }),
-                  },
-                })}
+                onPickBody={(id, position) => {
+                  const geometry = bodies.find((body) => body.id === id)?.geometry;
+                  const placement = geometry
+                    ? bodyNetToPointDef(id, geometry, position, { snap: state.faceSnap })
+                    : null;
+                  if (placement) dispatch({ type: 'pick-body-surface', ...placement });
+                }}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
                   return corners ? previewFace(ids, { corners, at: [...at] }) : null;
@@ -3208,7 +3195,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   if (state.mode !== 'points' && state.mode !== 'draw') return;
                   const geometry = bodies.find((body) => body.id === id)?.geometry;
                   const def = geometry ? bodyClickToPointDef(id, geometry, [...at], undefined, { snap: state.faceSnap }) : null;
-                  if (def) dispatch({ type: 'pick-body-surface', def });
+                  if (def) dispatch({ type: 'pick-body-surface', def, at: [...at] });
                 }}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);

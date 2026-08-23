@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
 import { computeFigure, topologyEdgeKeys } from './figure';
-import { addPoint, allocateId, describeBody, describeDefinition, edgeName, faceName, faceRefsForDisplay, idFromName, pointName, resolveScene, sceneFromTemplate, segmentId, storedPointName, withSegment, withoutPoint } from './scene';
+import { addPoint, allocateId, describeBody, describeDefinition, edgeName, faceName, faceRefsForDisplay, idFromName, pointName, resolveScene, sceneFromTemplate, segmentId, storedPointName, withSegment, withoutBody, withoutPoint } from './scene';
 import type { Scene } from './types';
 
 /** Куб с ребром 2: вершины A…H, грани выводятся из координат. */
@@ -216,6 +216,37 @@ describe('точка на грани', () => {
     })).toContain('на сфере');
   });
 
+  it('names sphere latitude and states longitude against the coordinate frame', () => {
+    const scene = sceneFromTemplate('sphere', { r: '3' });
+    if (!scene.ok) throw new Error(scene.error);
+    const bodyId = scene.scene.bodies[0].id;
+    const describe = (latitude: string, longitude: string) =>
+      describeDefinition(scene.scene, new Set(), { kind: 'sphere-angle', bodyId, latitude, longitude });
+
+    // Latitude is verifiable against the drawn equator and poles, so it is always named.
+    expect(describe('90', '0')).toContain('верхняя точка');
+    expect(describe('-90', '0')).toContain('нижняя точка');
+    expect(describe('0', '30')).toContain('на экваторе');
+    expect(describe('45', '30')).toContain('на широте 45°');
+    // No meridian is distinguished (D-083). Longitude is measured from Ox, with the four
+    // cardinal longitudes named by the coordinate plane containing the point.
+    expect(describe('45', '30')).toContain('долгота 30° от оси Ox');
+    expect(describe('45', '0')).toContain('в плоскости Oxz');
+    expect(describe('45', '270')).toContain('в плоскости Oyz');
+  });
+
+  it('names a lateral point by its angle and generatrix ratio', () => {
+    const scene = sceneFromTemplate('cone', { r: '2', h: '6' });
+    if (!scene.ok) throw new Error(scene.error);
+    const bodyId = scene.scene.bodies[0].id;
+    const text = describeDefinition(scene.scene, new Set(), {
+      kind: 'side-angle', bodyId, angle: '30', t: '1/3',
+    });
+    expect(text).toContain('на боковой поверхности');
+    expect(text).toContain('угол 30°');
+    expect(text).toContain('1 : 2 по образующей');
+  });
+
   it('точка на ребре описывается отношением и говорит, от какого конца', () => {
     const base = cube();
     const [a, b] = base.points;
@@ -374,6 +405,41 @@ describe('проекции, симметрия и точка окружност�
     // 20° точным косинусом не выражается — площадка говорит это, а не приближает.
     const rough = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'rim-angle', bodyId, cap: 'base', angle: '20' } });
     expect(resolveScene(rough.scene).byId.get(rough.id)?.error).toMatch(/кратных 15/);
+  });
+
+  it('removes every surface definition with its supporting solid', () => {
+    const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
+    if (!built.ok) throw new Error(built.error);
+    const bodyId = built.scene.bodies[0].id;
+    const base = built.scene.bodies[0].kind === 'cylinder' ? built.scene.bodies[0].base : '';
+    const withPoints = [
+      { name: 'K', def: { kind: 'rim-angle' as const, bodyId, cap: 'base' as const, angle: '0' } },
+      { name: 'L', def: { kind: 'side-angle' as const, bodyId, angle: '30', t: '1/3' } },
+      { name: 'M', def: { kind: 'on-body' as const, bodyId, surface: 'base' as const, u: '0', v: '0' } },
+    ].reduce((scene, point) => addPoint(scene, { ...point, role: 'aux' as const }).scene, built.scene);
+
+    const direct = withoutBody(withPoints, bodyId);
+    expect(direct.bodies).toHaveLength(0);
+    expect(direct.points.some((point) => ['K', 'L', 'M'].includes(point.name))).toBe(false);
+
+    // Removing a body anchor reaches the same central cascade through `withoutPoint`.
+    const after = withoutPoint(withPoints, base);
+    expect(after.bodies).toHaveLength(0);
+    expect(after.points.some((point) => ['K', 'L', 'M'].includes(point.name))).toBe(false);
+
+    const sphere = sceneFromTemplate('sphere', { r: '3' });
+    if (!sphere.ok) throw new Error(sphere.error);
+    const sphereBody = sphere.scene.bodies[0];
+    const withSpherePoint = addPoint(sphere.scene, {
+      name: 'P',
+      role: 'aux',
+      def: { kind: 'sphere-angle', bodyId: sphereBody.id, latitude: '45', longitude: '30' },
+    }).scene;
+    expect(withoutBody(withSpherePoint, sphereBody.id).points.some((point) => point.name === 'P'))
+      .toBe(false);
+    const center = sphereBody.kind === 'sphere' ? sphereBody.center : '';
+    expect(withoutPoint(withSpherePoint, center).points.some((point) => point.name === 'P'))
+      .toBe(false);
   });
 
   it('у шара окружности основания нет, и площадка говорит это', () => {

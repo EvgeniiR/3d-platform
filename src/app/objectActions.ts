@@ -27,6 +27,7 @@
 import { displayName } from '../math/format';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceSpotParameters } from '../model/onFace';
+import { isDraggable } from '../model/drag';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { faceSupport } from '../model/faceCircles';
 import { axialSectionPlan } from '../model/axialSection';
@@ -159,9 +160,6 @@ export function runObjectAction(
 const dispatch = (...actions: Action[]): ObjectActionEffect => ({ kind: 'dispatch', actions });
 const command = (name: WorkspaceCommand): ObjectActionEffect => ({ kind: 'command', command: name });
 
-/** Points that can be picked up and dragged; the rest are pinned by their definition. */
-const MOVABLE_DEFS = ['coords', 'on-face', 'ratio', 'on-line', 'on-body'];
-
 export interface SelectionDescription {
   /** A lower-case mathematical noun phrase, ready to follow «Выбран». */
   label: string;
@@ -290,11 +288,7 @@ export function objectActions(
 function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'point') return describeRemoval(scene, withoutPoint(scene, ref.id), ref.id);
   if (ref.kind === 'body') {
-    let after = withoutBody(scene, ref.id);
-    for (const point of scene.points) {
-      if (point.def.kind === 'on-body' && point.def.bodyId === ref.id) after = withoutPoint(after, point.id);
-    }
-    return describeRemoval(scene, after, ref.id);
+    return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
   }
   return null;
 }
@@ -498,7 +492,7 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
       nextStep: 'начать отрезок отсюда',
     },
   ];
-  if (MOVABLE_DEFS.includes(point.def.kind)) {
+  if (isDraggable(point.def)) {
     actions.push({
       id: 'move-point',
       label: 'Перенести точку',
@@ -513,7 +507,10 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
    * A point on a sphere knows its solid, and the solid knows its centre: the antipodal
    * point is defined by that symmetry and stays antipodal when the radius changes.
    */
-  const onSphere = point.def.kind === 'on-body' && point.def.surface === 'sphere' ? point.def : null;
+  const onSphere = point.def.kind === 'sphere-angle'
+    || (point.def.kind === 'on-body' && point.def.surface === 'sphere')
+    ? point.def
+    : null;
   const sphere = onSphere
     ? scene.bodies.find((body) => body.id === onSphere.bodyId && body.kind === 'sphere')
     : undefined;
@@ -923,10 +920,7 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
   ));
   if (place) actions.push(placeHereAction(place));
 
-  let after = withoutBody(scene, id);
-  for (const point of scene.points) {
-    if (point.def.kind === 'on-body' && point.def.bodyId === id) after = withoutPoint(after, point.id);
-  }
+  const after = withoutBody(scene, id);
   const lost = describeRemoval(scene, after, id);
   actions.push({
     id: 'remove-body',
@@ -942,10 +936,10 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
 }
 
 /**
- * The characteristic points of a solid. Each is given by exact fractions of its surface
- * chart rather than by coordinates: the point stays the pole and stays on the base circle
- * at any radius. A click cannot produce such a point — it records the decimal fractions of
- * wherever the ray landed.
+ * The characteristic points of a solid. Each is given by its relation to the surface
+ * rather than by coordinates: the point stays the pole and stays on the base circle at
+ * any radius. A click with snapping lands on the same definitions, and the button is what
+ * makes them reachable without aiming — on a board there is no hover to aim by.
  */
 function characteristicPoints(body: SceneBody): {
   key: string;
@@ -955,12 +949,15 @@ function characteristicPoints(body: SceneBody): {
 }[] {
   return body.kind === 'sphere'
     ? [
-      { key: 'north', repeatKind: 'sphere-north', label: 'верхнюю точку', def: { kind: 'on-body', bodyId: body.id, surface: 'sphere', chart: 'positive', u: '0', v: '0' } },
-      { key: 'south', repeatKind: 'sphere-south', label: 'нижнюю точку', def: { kind: 'on-body', bodyId: body.id, surface: 'sphere', chart: 'negative', u: '0', v: '0' } },
+      { key: 'north', repeatKind: 'sphere-north', label: 'верхнюю точку', def: { kind: 'sphere-angle', bodyId: body.id, latitude: '90', longitude: '0' } },
+      { key: 'south', repeatKind: 'sphere-south', label: 'нижнюю точку', def: { kind: 'sphere-angle', bodyId: body.id, latitude: '-90', longitude: '0' } },
+      // Longitude zero makes the angular origin visible, just as the zero-angle rim
+      // point does for a cylinder or cone.
+      { key: 'equator', repeatKind: 'sphere-equator', label: 'точку экватора', def: { kind: 'sphere-angle', bodyId: body.id, latitude: '0', longitude: '0' } },
     ]
     : [
-      { key: 'rim', repeatKind: 'body-rim', label: 'точку на окружности основания', def: { kind: 'on-body', bodyId: body.id, surface: 'base', u: '1', v: '0' } },
-      { key: 'rim-opposite', repeatKind: 'body-rim-opposite', label: 'противоположную точку основания', def: { kind: 'on-body', bodyId: body.id, surface: 'base', u: '-1', v: '0' } },
+      { key: 'rim', repeatKind: 'body-rim', label: 'точку на окружности основания', def: { kind: 'rim-angle', bodyId: body.id, cap: 'base', angle: '0' } },
+      { key: 'rim-opposite', repeatKind: 'body-rim-opposite', label: 'противоположную точку основания', def: { kind: 'rim-angle', bodyId: body.id, cap: 'base', angle: '180' } },
     ];
 }
 

@@ -22,7 +22,8 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, idFromName, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, idFromName, parseAnglePart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { getTemplate } from '../model/templates';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
@@ -123,6 +124,15 @@ function ratioPart(value: unknown, path: string, issues: Issues): string | null 
   if (!isString(value)) return issues.error(path, 'нужно выражение строкой');
   const text = canonicalExpression(value);
   const parsed = parseRatioPart(text);
+  if (!parsed.ok) issues.warn(path, `«${value}»: ${parsed.error}`);
+  return text;
+}
+
+/** A signed rational angle in degrees; southern latitudes are negative. */
+function anglePart(value: unknown, path: string, issues: Issues): string | null {
+  if (!isString(value)) return issues.error(path, 'нужно выражение строкой');
+  const text = canonicalExpression(value);
+  const parsed = parseAnglePart(text);
   if (!parsed.ok) issues.warn(path, `«${value}»: ${parsed.error}`);
   return text;
 }
@@ -243,9 +253,25 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (value.cap !== 'base' && value.cap !== 'top') {
         return issues.error(`${path}.cap`, 'основание бывает нижним или верхним');
       }
-      const angle = ratioPart(value.angle, `${path}.angle`, issues);
+      const angle = anglePart(value.angle, `${path}.angle`, issues);
       return angle !== null
         ? { kind: 'rim-angle', bodyId: value.bodyId, cap: value.cap, angle }
+        : null;
+    }
+    case 'sphere-angle': {
+      if (!isString(value.bodyId)) return issues.error(path, 'нужно имя круглого тела');
+      const latitude = anglePart(value.latitude, `${path}.latitude`, issues);
+      const longitude = anglePart(value.longitude, `${path}.longitude`, issues);
+      return latitude !== null && longitude !== null
+        ? { kind: 'sphere-angle', bodyId: value.bodyId, latitude, longitude }
+        : null;
+    }
+    case 'side-angle': {
+      if (!isString(value.bodyId)) return issues.error(path, 'нужно имя круглого тела');
+      const angle = anglePart(value.angle, `${path}.angle`, issues);
+      const t = ratioPart(value.t, `${path}.t`, issues);
+      return angle !== null && t !== null
+        ? { kind: 'side-angle', bodyId: value.bodyId, angle, t }
         : null;
     }
     default:
@@ -253,7 +279,8 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
   }
 }
 
-function defRefs(def: PointDef): string[] {
+/** Point dependencies only; round-surface definitions use `definitionBodyId` below. */
+function pointDefRefs(def: PointDef): string[] {
   switch (def.kind) {
     case 'coords': return [];
     case 'midpoint': return [def.a, def.b];
@@ -272,6 +299,8 @@ function defRefs(def: PointDef): string[] {
     case 'foot-line': return [def.point, def.a, def.b];
     case 'reflect-point': return [def.point, def.center];
     case 'rim-angle': return [];
+    case 'sphere-angle': return [];
+    case 'side-angle': return [];
   }
 }
 
@@ -756,7 +785,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
 
   const ids = new Set(points.map((point) => point.id));
   for (const point of points) {
-    for (const ref of defRefs(point.def)) {
+    for (const ref of pointDefRefs(point.def)) {
       if (!ids.has(ref)) issues.error(`${path} → ${point.name}`, `определение ссылается на несуществующую точку «${ref}»`);
     }
   }
@@ -769,17 +798,24 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
   const bodiesById = new Map(bodies.map((body) => [body.id, body]));
+  // Surface definitions depend on a solid rather than on point ids. The solid must exist
+  // and provide that surface: a sphere has no cap and a cone has no top cap.
   for (const point of points) {
-    if (point.def.kind !== 'on-body') continue;
-    const body = bodiesById.get(point.def.bodyId);
+    const supportingBodyId = definitionBodyId(point.def);
+    if (supportingBodyId === null) continue;
+    const body = bodiesById.get(supportingBodyId);
     if (!body) {
-      issues.error(`${path} → ${point.name}`, `определение ссылается на несуществующее тело «${point.def.bodyId}»`);
+      issues.error(`${path} → ${point.name}`, `определение ссылается на несуществующее тело «${supportingBodyId}»`);
       continue;
     }
-    if (body.kind === 'sphere' ? point.def.surface !== 'sphere' : point.def.surface === 'sphere') {
+    // `definitionBodyId` and this guard are both exhaustive; the latter narrows the union
+    // for surface compatibility without duplicating the list of body-dependent kinds.
+    if (!isBodySurfaceDef(point.def)) continue;
+    const surface = bodyDefSurface(point.def);
+    if (body.kind === 'sphere' ? surface !== 'sphere' : surface === 'sphere') {
       issues.error(`${path} → ${point.name}`, 'вид поверхности не соответствует круглому телу');
     }
-    if (body.kind === 'cone' && point.def.surface === 'top') {
+    if (body.kind === 'cone' && surface === 'top') {
       issues.error(`${path} → ${point.name}`, 'у конуса нет верхнего основания');
     }
   }
@@ -1105,6 +1141,11 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // no such flag anywhere, and an absent flag means «видно» — so the step only moves the
   // number, and every saved lesson opens exactly as it was assembled.
   10: (raw) => ({ ...raw, version: 11 }),
+  // v12 names a point on a round surface by its angle: latitude and longitude on a sphere,
+  // the angle around the axis and the share of the height on a lateral surface. The chart
+  // definition stays legal and is what an older document holds, so the step only moves the
+  // number and every saved lesson opens with its points exactly where they were.
+  11: (raw) => ({ ...raw, version: 12 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1244,7 +1285,30 @@ export function canonicalDocument(document: DocumentState): DocumentState {
             t: def.t === undefined ? undefined : canonicalExpression(def.t),
           },
         };
-      default:
+      case 'rim-angle':
+        return { ...item, def: { ...def, angle: canonicalExpression(def.angle) } };
+      case 'sphere-angle':
+        return {
+          ...item,
+          def: {
+            ...def,
+            latitude: canonicalExpression(def.latitude),
+            longitude: canonicalExpression(def.longitude),
+          },
+        };
+      case 'side-angle':
+        return { ...item, def: { ...def, angle: canonicalExpression(def.angle), t: canonicalExpression(def.t) } };
+      case 'midpoint':
+      case 'polyhedron-center':
+      case 'face-center':
+      case 'face-incenter':
+      case 'face-circumcenter':
+      case 'cross-lines':
+      case 'cross-plane':
+      case 'foot-plane':
+      case 'foot-line':
+      case 'reflect-point':
+      case 'reflect-plane':
         return item;
     }
   };

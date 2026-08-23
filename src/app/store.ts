@@ -2,9 +2,9 @@
 
 import { displayName } from '../math/format';
 import type { ProjectionBase } from '../geometry/project';
-import { vApprox } from '../math/vec3';
+import { vApprox, vEq } from '../math/vec3';
 import { dragToDef } from '../model/drag';
-import { bodyClickToPointDef, bodyTargetToPointDef } from '../model/bodySurface';
+import { bodyClickToPointDef, bodyTargetToPointDef, isBodySurfaceDef, type BodySurfaceDef } from '../model/bodySurface';
 import { axialSectionPlan } from '../model/axialSection';
 import { transverseSectionPoints } from '../model/transverseSection';
 import { bodyRefs, resolveBodies } from '../model/bodies';
@@ -14,6 +14,7 @@ import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import {
   addPoint,
   bodyWord,
+  definitionBodyId,
   definitionRefs,
   describeCircle,
   edgeName,
@@ -220,7 +221,8 @@ export type RepeatableConstructionKind =
   | 'body-rim'
   | 'body-rim-opposite'
   | 'sphere-north'
-  | 'sphere-south';
+  | 'sphere-south'
+  | 'sphere-equator';
 
 export type Action =
   | { type: 'set-template'; id: string }
@@ -247,7 +249,12 @@ export type Action =
   /** Убрать построение с чертежей или вернуть его на них (D-055). */
   | { type: 'set-object-hidden'; object: HideableRef; hidden: boolean }
   | { type: 'show-all-objects' }
-  | { type: 'set-point-param'; id: string; key: 'u' | 'v' | 'm' | 'n' | 't'; value: string }
+  | {
+      type: 'set-point-param';
+      id: string;
+      key: 'u' | 'v' | 'm' | 'n' | 't' | 'angle' | 'latitude' | 'longitude';
+      value: string;
+    }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
   | { type: 'set-drag-axis'; axis: DragAxis }
@@ -259,7 +266,8 @@ export type Action =
    * «в условие» comes here without a place, having nothing to do with one.
    */
   | { type: 'pick-face'; ids: string[]; hit?: FacePickHit }
-  | { type: 'pick-body-surface'; def: Extract<PointDef, { kind: 'on-body' }> }
+  /** A solid-surface click carries its hit point for legacy-point proximity reuse. */
+  | { type: 'pick-body-surface'; def: BodySurfaceDef; at?: [number, number, number] }
   /** Поставить точку там, куда нажали, каким бы инструментом сейчас ни работали. */
   | { type: 'place-point-at'; hit: ScenePickHit }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
@@ -560,7 +568,43 @@ function pointAtHit(
     .find((body) => body.id === hit.id)?.geometry;
   if (!geometry) return null;
   const def = bodyClickToPointDef(hit.id, geometry, hit.at, undefined, snap);
-  return def ? pointForSpot(scene, { kind: 'new', def }, options.origin) : null;
+  return def ? pointForSpot(scene, bodySurfaceSpot(scene, def, hit.at), options.origin) : null;
+}
+
+/**
+ * Resolve a surface click to either a new definition or an existing point.
+ *
+ * A legacy chart point may lie between angle rungs. Clicking it again must reuse that
+ * point rather than place a nearly coincident angle point. If an existing point of the
+ * same solid is closer to the actual hit than the snapped result is, the existing point
+ * wins. This makes the threshold follow the snap displacement instead of inventing a
+ * body-size-dependent tolerance.
+ */
+function bodySurfaceSpot(scene: Scene, def: BodySurfaceDef, at: Vec): FaceSpot {
+  // Resolve the probe through the scene itself so proximity and exact coincidence use
+  // the same geometry as every persisted point.
+  const probeId = '#spot';
+  const resolved = resolveScene({
+    ...scene,
+    points: [...scene.points, { id: probeId, name: '?', role: 'aux', def }],
+  });
+  const placed = resolved.byId.get(probeId)?.position;
+  if (!placed) return { kind: 'new', def };
+  const reach = distance(vApprox(placed), at);
+  let nearest: { id: string; away: number } | null = null;
+  for (const point of scene.points) {
+    const position = resolved.byId.get(point.id)?.position;
+    if (!position) continue;
+    if (vEq(position, placed)) return { kind: 'existing', id: point.id };
+    if (definitionBodyId(point.def) !== def.bodyId) continue;
+    const away = distance(vApprox(position), at);
+    if (away < reach && (!nearest || away < nearest.away)) nearest = { id: point.id, away };
+  }
+  return nearest ? { kind: 'existing', id: nearest.id } : { kind: 'new', def };
+}
+
+function distance(a: Vec, b: Vec): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 /**
@@ -1050,11 +1094,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'remove-body': {
       const removedBody = state.scene.bodies.find((candidate) => candidate.id === action.id);
       if (!removedBody) return state;
-      let scene = withoutBody(state.scene, action.id);
-      const surfacePoints = state.scene.points.filter(
-        (point) => point.def.kind === 'on-body' && point.def.bodyId === action.id,
-      );
-      for (const point of surfacePoints) scene = withoutPoint(scene, point.id);
+      const surfacePointCount = state.scene.points.filter(
+        (point) => definitionBodyId(point.def) === action.id,
+      ).length;
+      const scene = withoutBody(state.scene, action.id);
       const slots = dropMissingFromSlots(state, scene);
       const changedTask = Object.entries(state.slots).some(([key, values]) => {
         const next = slots[key] ?? [];
@@ -1069,9 +1112,9 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: changedTask ? null : state.activeStepId,
         message: undoable(
           `${capitalize(bodyWord(removedBody.kind))} удалён`
-          + (surfacePoints.length === 0
+          + (surfacePointCount === 0
             ? ''
-            : `; вместе с ним ${surfacePoints.length} ${plural(surfacePoints.length, 'точка', 'точки', 'точек')} на его поверхности`),
+            : `; вместе с ним ${surfacePointCount} ${plural(surfacePointCount, 'точка', 'точки', 'точек')} на его поверхности`),
         ),
       };
     }
@@ -1130,7 +1173,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       const onFace = point.def.kind === 'on-face' && (action.key === 'u' || action.key === 'v');
       const onEdge = point.def.kind === 'ratio' && (action.key === 'm' || action.key === 'n');
       const onLine = point.def.kind === 'on-line' && action.key === 't';
-      if (!onFace && !onEdge && !onLine) return state;
+      const onRim = point.def.kind === 'rim-angle' && action.key === 'angle';
+      const onSphere = point.def.kind === 'sphere-angle'
+        && (action.key === 'latitude' || action.key === 'longitude');
+      const onSide = point.def.kind === 'side-angle' && (action.key === 'angle' || action.key === 't');
+      if (!onFace && !onEdge && !onLine && !onRim && !onSphere && !onSide) return state;
       const def: PointDef = { ...point.def, [action.key]: action.value };
       return { ...state, scene: updatePoint(state.scene, action.id, { def }) };
     }
@@ -1216,9 +1263,12 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'pick-body-surface': {
       if (state.mode !== 'points' && state.mode !== 'draw') return state;
+      const spot: FaceSpot = action.at
+        ? bodySurfaceSpot(state.scene, action.def, action.at)
+        : { kind: 'new', def: action.def };
       const placed = pointForSpot(
         state.scene,
-        { kind: 'new', def: action.def },
+        spot,
         state.mode === 'draw' ? 'segment' : undefined,
       );
       if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
@@ -1664,7 +1714,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         refs.push(vApprox(position));
       }
       let def: PointDef | null;
-      if (point.def.kind === 'on-body') {
+      if (isBodySurfaceDef(point.def)) {
         const surfaceDef = point.def;
         const body = resolveBodies(state.scene, resolved).find((item) => item.id === surfaceDef.bodyId);
         def = body?.geometry

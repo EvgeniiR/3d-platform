@@ -10,6 +10,11 @@
  * стать «серединой AB» (snapToNode в onFace.ts), но точка, которую тащат, обязана
  * остаться тем же, чем была, — иначе она сменит природу прямо под курсором.
  *
+ * On a round solid this rule follows the semantic surface rather than its record shape.
+ * The point stays on the same cap or lateral surface; snapping decides whether an angle
+ * or chart definition records the new place. `bodyTargetToPointDef` preserves that
+ * surface, so a lateral point cannot slip onto a rim and become unable to move back.
+ *
  * Модуль намеренно не зависит ни от three.js, ни от React — только числа.
  */
 
@@ -78,17 +83,52 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'ratio':
     case 'on-line':
       return refs.length === 2 ? { kind: 'line', from: refs[0], to: refs[1] } : null;
+    // A surface point raycasts its solid; `bodyTargetToPointDef` uses body geometry
+    // instead of point references to construct the replacement definition.
     case 'on-body':
+    case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
       return { kind: 'space', origin: at };
-    default:
+    case 'midpoint':
+    case 'polyhedron-center':
+    case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
+    case 'cross-lines':
+    case 'cross-plane':
+    case 'foot-plane':
+    case 'foot-line':
+    case 'reflect-point':
+    case 'reflect-plane':
       return null;
   }
 }
 
 export function isDraggable(def: PointDef): boolean {
-  return (
-    def.kind === 'coords' || def.kind === 'on-face' || def.kind === 'ratio' || def.kind === 'on-line' || def.kind === 'on-body'
-  );
+  switch (def.kind) {
+    case 'coords':
+    case 'on-face':
+    case 'ratio':
+    case 'on-line':
+    case 'on-body':
+    case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
+      return true;
+    case 'midpoint':
+    case 'polyhedron-center':
+    case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
+    case 'cross-lines':
+    case 'cross-plane':
+    case 'foot-plane':
+    case 'foot-line':
+    case 'reflect-point':
+    case 'reflect-plane':
+      return false;
+  }
 }
 
 /**
@@ -153,5 +193,22 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     return { ...def, m: decimalString(t), n: decimalString(1 - t) };
   }
 
-  return null;
+  switch (def.kind) {
+    case 'midpoint':
+    case 'polyhedron-center':
+    case 'face-center':
+    case 'face-incenter':
+    case 'face-circumcenter':
+    case 'on-body':
+    case 'cross-lines':
+    case 'cross-plane':
+    case 'foot-plane':
+    case 'foot-line':
+    case 'reflect-point':
+    case 'reflect-plane':
+    case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
+      return null;
+  }
 }
