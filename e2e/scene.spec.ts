@@ -524,7 +524,7 @@ test('проекция точки на плоскость грани строи�
   await expect(pointDefs(page).filter({ hasText: 'проекция M на плоскость' })).toHaveCount(1);
 });
 
-test('точка окружности основания задаётся углом, кратным 15°', async ({ page }) => {
+test('a base-rim point accepts only exact 15-degree angle steps', async ({ page }) => {
   await openFigureEditor(page);
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openPointForm(page);
@@ -535,15 +535,19 @@ test('точка окружности основания задаётся угл
 
   await openObjectCatalog(page);
   await expect(pointDefs(page).filter({ hasText: 'угол 30°' })).toHaveCount(1);
-  // Ошибка видна в строке объекта, а не молчит: 20° точным косинусом не выражается.
-  // Форма создания при уходе с маршрута начинает с чистого листа — заполняем заново.
+  const pointCount = await pointDefs(page).count();
+  // Leaving this route resets the creation form, so select the relation and body again.
   await openPointForm(page);
   await page.getByLabel('Способ задания точки').selectOption('rim-angle');
   await page.getByLabel('Круглое тело', { exact: true }).selectOption({ index: 1 });
   await page.getByLabel('Угол на окружности основания').fill('20');
-  await page.getByRole('button', { name: 'Добавить точку' }).click();
+
+  // An unsupported angle is blocked before it can become an invalid persisted object.
+  await expect(page.locator('.derived-form').getByText(/Точное значение.*кратн.*15/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Добавить точку' })).toBeDisabled();
   await openObjectCatalog(page);
-  await expect(page.locator('.object-row__error').filter({ hasText: /кратных 15/ })).toHaveCount(1);
+  await expect(pointDefs(page)).toHaveCount(pointCount);
+  await expect(page.locator('.object-row__error')).toHaveCount(0);
 });
 
 /**
