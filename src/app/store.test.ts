@@ -944,6 +944,80 @@ describe('round solids', () => {
     expect(elsewhere.scene.points).toHaveLength(legacy.scene.points.length + 1);
   });
 
+  it('does not let a truly hidden legacy surface point intercept pointer placement', () => {
+    const legacyState = (u: string, v: string): {
+      state: AppState;
+      pointId: string;
+      bodyId: string;
+      at: [number, number, number];
+    } => {
+      const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+      const bodyId = sphere.scene.bodies[0].id;
+      const placed = reducer(reducer(sphere, { type: 'set-mode', mode: 'points' }), {
+        type: 'pick-body-surface',
+        def: { kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u, v },
+      });
+      const point = placed.scene.points.at(-1)!;
+      const position = resolveScene(placed.scene).byId.get(point.id)?.position;
+      if (!position) throw new Error('The legacy point did not resolve');
+      return {
+        state: reducer(placed, {
+          type: 'set-object-hidden', object: { kind: 'point', id: point.id }, hidden: true,
+        }),
+        pointId: point.id,
+        bodyId,
+        at: vApprox(position),
+      };
+    };
+
+    // A chart point between angle rungs must not create an invisible proximity target.
+    const nearby = legacyState('1/4', '1/4');
+    const afterNearby = reducer(nearby.state, {
+      type: 'place-point-at', hit: { kind: 'body', id: nearby.bodyId, at: nearby.at },
+    });
+    expect(afterNearby.scene.points).toHaveLength(nearby.state.scene.points.length + 1);
+    expect(afterNearby.scene.points.at(-1)?.def.kind).toBe('sphere-angle');
+
+    // Nor may the ordinary exact-twin fallback resurrect a hidden chart record at a rung.
+    const exact = legacyState('0', '0');
+    const afterExact = reducer(exact.state, {
+      type: 'place-point-at', hit: { kind: 'body', id: exact.bodyId, at: exact.at },
+    });
+    expect(afterExact.scene.points).toHaveLength(exact.state.scene.points.length + 1);
+    expect(afterExact.scene.points.at(-1)?.def).toMatchObject({
+      kind: 'sphere-angle', latitude: '90', longitude: '0',
+    });
+  });
+
+  it('lets a task-forced-visible legacy surface point win proximity placement', () => {
+    const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const bodyId = sphere.scene.bodies[0].id;
+    const placed = reducer(reducer(sphere, { type: 'set-mode', mode: 'points' }), {
+      type: 'pick-body-surface',
+      def: { kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u: '1/4', v: '1/4' },
+    });
+    const legacy = placed.scene.points.at(-1)!;
+    const position = resolveScene(placed.scene).byId.get(legacy.id)?.position;
+    const center = placed.scene.points.find((point) => point.id !== legacy.id);
+    if (!position || !center) throw new Error('The sphere task fixture did not resolve');
+    const hidden = reducer(placed, {
+      type: 'set-object-hidden', object: { kind: 'point', id: legacy.id }, hidden: true,
+    });
+    const inTask = run(
+      hidden,
+      { type: 'set-active-slot', key: 'l1' },
+      { type: 'pick-point', id: center.id },
+      { type: 'pick-point', id: legacy.id },
+    );
+    expect(Object.values(inTask.slots).flat()).toContain(legacy.id);
+
+    const again = reducer(inTask, {
+      type: 'place-point-at', hit: { kind: 'body', id: bodyId, at: vApprox(position) },
+    });
+    expect(again.scene.points).toHaveLength(inTask.scene.points.length);
+    expect(again.message?.text).toContain(`уже есть точка ${legacy.name}`);
+  });
+
   it('edits and drags named surface parameters through the solid resolver', () => {
     const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const bodyId = cylinder.scene.bodies[0].id;

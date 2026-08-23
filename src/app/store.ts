@@ -2,7 +2,7 @@
 
 import { displayName } from '../math/format';
 import type { ProjectionBase } from '../geometry/project';
-import { vApprox, vEq } from '../math/vec3';
+import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
 import { bodyClickToPointDef, bodyTargetToPointDef, isBodySurfaceDef, type BodySurfaceDef } from '../model/bodySurface';
 import { axialSectionPlan } from '../model/axialSection';
@@ -84,10 +84,12 @@ import {
 } from './history';
 import {
   hasHiddenObjects,
+  hiddenObjects,
   withEverythingShown,
   withHidden,
   type HideableRef,
 } from './visibility';
+import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { pairTask, type SceneObjectSelections } from './selection';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
@@ -495,9 +497,14 @@ function pointForSpot(
   scene: Scene,
   spot: FaceSpot,
   origin?: 'segment',
+  options: { existingChecked?: boolean } = {},
 ): { scene: Scene; id: string; created: boolean } {
   if (spot.kind === 'existing') return { scene, id: spot.id, created: false };
-  const twin = scene.points.find((p) => sameDefinition(p.def, spot.def)) ?? findPointAt(scene, spot.def);
+  // A visibility-aware pointer resolver has already checked eligible twins. Repeating
+  // the unrestricted semantic lookup here would resurrect a hidden exact twin.
+  const twin = options.existingChecked
+    ? null
+    : scene.points.find((p) => sameDefinition(p.def, spot.def)) ?? findPointAt(scene, spot.def);
   if (twin) return { scene, id: twin.id, created: false };
   const added = addPoint(scene, {
     name: suggestAuxName(scene),
@@ -568,43 +575,11 @@ function pointAtHit(
     .find((body) => body.id === hit.id)?.geometry;
   if (!geometry) return null;
   const def = bodyClickToPointDef(hit.id, geometry, hit.at, undefined, snap);
-  return def ? pointForSpot(scene, bodySurfaceSpot(scene, def, hit.at), options.origin) : null;
-}
-
-/**
- * Resolve a surface click to either a new definition or an existing point.
- *
- * A legacy chart point may lie between angle rungs. Clicking it again must reuse that
- * point rather than place a nearly coincident angle point. If an existing point of the
- * same solid is closer to the actual hit than the snapped result is, the existing point
- * wins. This makes the threshold follow the snap displacement instead of inventing a
- * body-size-dependent tolerance.
- */
-function bodySurfaceSpot(scene: Scene, def: BodySurfaceDef, at: Vec): FaceSpot {
-  // Resolve the probe through the scene itself so proximity and exact coincidence use
-  // the same geometry as every persisted point.
-  const probeId = '#spot';
-  const resolved = resolveScene({
-    ...scene,
-    points: [...scene.points, { id: probeId, name: '?', role: 'aux', def }],
-  });
-  const placed = resolved.byId.get(probeId)?.position;
-  if (!placed) return { kind: 'new', def };
-  const reach = distance(vApprox(placed), at);
-  let nearest: { id: string; away: number } | null = null;
-  for (const point of scene.points) {
-    const position = resolved.byId.get(point.id)?.position;
-    if (!position) continue;
-    if (vEq(position, placed)) return { kind: 'existing', id: point.id };
-    if (definitionBodyId(point.def) !== def.bodyId) continue;
-    const away = distance(vApprox(position), at);
-    if (away < reach && (!nearest || away < nearest.away)) nearest = { id: point.id, away };
-  }
-  return nearest ? { kind: 'existing', id: nearest.id } : { kind: 'new', def };
-}
-
-function distance(a: Vec, b: Vec): number {
-  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  if (!def) return null;
+  const placement = bodySurfacePlacement(scene, def, hit.at, hiddenObjects(state).points);
+  return placement
+    ? pointForSpot(scene, placement.spot, options.origin, { existingChecked: true })
+    : null;
 }
 
 /**
@@ -1263,13 +1238,16 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'pick-body-surface': {
       if (state.mode !== 'points' && state.mode !== 'draw') return state;
-      const spot: FaceSpot = action.at
-        ? bodySurfaceSpot(state.scene, action.def, action.at)
-        : { kind: 'new', def: action.def };
+      const placement = action.at
+        ? bodySurfacePlacement(state.scene, action.def, action.at, hiddenObjects(state).points)
+        : null;
+      if (action.at && !placement) return state;
+      const spot: FaceSpot = placement?.spot ?? { kind: 'new', def: action.def };
       const placed = pointForSpot(
         state.scene,
         spot,
         state.mode === 'draw' ? 'segment' : undefined,
+        { existingChecked: placement !== null },
       );
       if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
       return placedPointState(state, placed);

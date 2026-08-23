@@ -31,7 +31,7 @@ import {
   topologyEdgeKeys,
 } from '../model/figure';
 import { resolveBodies, type BodyGeometry } from '../model/bodies';
-import { bodyClickToPointDef, bodyDefChart, bodyDefSurface, bodyNetToPointDef, bodySurfacePoint, isBodySurfaceDef } from '../model/bodySurface';
+import { bodyClickToPointDef, bodyDefChart, bodyNetToPointDef, isBodySurfaceDef } from '../model/bodySurface';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
@@ -150,6 +150,7 @@ import {
 } from './objectActions';
 import { selectionContextStatus } from './contextStatus';
 import { hiddenObjects, hideableRef } from './visibility';
+import { bodySurfacePlacement } from './bodySurfacePlacement';
 
 /**
  * Стоит ли ровно эта запись в очереди отправки.
@@ -1272,15 +1273,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       if (!geometry) return null;
       const def = bodyClickToPointDef(id, geometry, hit.at, undefined, { snap: state.faceSnap });
       if (!def) return null;
-      const position = bodySurfacePoint(geometry, def);
-      if (typeof position === 'string') return null;
+      const placement = bodySurfacePlacement(state.scene, def, hit.at, hidden.points);
+      if (!placement) return null;
       return {
-        at: vApprox(position),
-        label: pointCoordinateLabel(position, state.scale),
-        surface: bodyDefSurface(def),
+        at: vApprox(placement.position),
+        label: pointCoordinateLabel(placement.position, state.scale),
+        surface: placement.surface,
       };
     },
-    [bodies, state.faceSnap, state.scale],
+    [bodies, hidden.points, state.faceSnap, state.scale, state.scene],
   );
 
   // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и

@@ -220,9 +220,12 @@ Pointer preview runs that same click conversion and resolves the resulting defin
 before rendering anything. It highlights the exact base, top, side, or sphere under the
 cursor; point and segment modes also show the snapped marker and its exact coordinates.
 The preview therefore cannot promise a different point from the one the click will create.
-A click also takes an existing point of that body instead of creating a second one when
-that point is closer to the pointer than the snapped place would be — otherwise a click on
-a point written by the older chart record would drop a twin a degree and a half away.
+A click also takes an existing drawn point of that body instead of creating a second one
+when that point is closer to the pointer than the snapped place would be — otherwise a
+click on a point written by the older chart record would drop a twin a degree and a half
+away. “Drawn” includes the task override of a hidden flag, and excludes a truly hidden
+point so it cannot become an invisible active area. Pointer preview makes this same
+visibility and proximity choice, including its exact position and coordinate label.
 
 ## Линии и векторы
 
