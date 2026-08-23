@@ -72,6 +72,8 @@ The scene supports:
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
 - dependent points, segments, vectors, face circles, projections, symmetries, and
   exact section constructions;
+- exact dependent surface points on round solids, with named 15° snapping for latitude,
+  longitude, base-circle angles, and lateral angles;
 - nets and orthographic drawings with exact length labels.
 
 A built-in task library provides ready-to-open examples for school stereometry and
