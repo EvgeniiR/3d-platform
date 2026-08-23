@@ -170,6 +170,13 @@ same geometric question and makes fixes depend on which drawing exposed the defe
 The exact algorithms and the textbook exceptions required by D-070 belong in
 `architecture.md`.
 
+The surface-fill control belongs to that same pair. A fill asserts that a solid is opaque,
+so it is a rendering choice in the scene and in the orthographic projection, and switching
+it off leaves lines with dashed hidden edges — the ordinary school drawing (D-070). A net is
+not a picture of a solid in space but its surface laid flat: nothing stands behind anything
+there, and the fill separates a face from the page instead of standing for opacity. The
+control therefore does not reach the net, and that is not an omission.
+
 ## D-013. A mathematical point name is an assertion
 
 The platform calls a point a face center, polyhedron center, incenter, or circumcenter only
