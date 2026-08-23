@@ -413,7 +413,7 @@ const DISPLAY_PRESETS: {
   {
     id: 'wireframe',
     label: 'Каркас',
-    title: 'Убрать грани и координатную сетку; грани перестанут выбираться',
+    title: 'Снять заливку поверхностей и координатную сетку; останутся линии, точки и очерки тел',
     flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false },
   },
 ];
@@ -1694,8 +1694,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         'Точка',
         <>
           {state.flags.faces
-            ? 'Щёлкните по грани или линии'
-            : 'Каркас: ставьте точки на рёбра и отрезки; грани не выбираются'}
+            ? 'Щёлкните по грани, по линии или по круглому телу'
+            : 'Каркас: ставьте точки на линии и очерки тел; залитых поверхностей нет'}
           {state.faceSnap ? '' : ' · привязка выключена'}
         </>,
       );
@@ -1729,7 +1729,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           'Отрезок',
           state.flags.faces
             ? 'Щёлкните по двум точкам, линиям или грани'
-            : 'Каркас: выбирайте точки, рёбра и отрезки; грани не выбираются',
+            : 'Каркас: выбирайте точки, линии и очерки тел; залитых поверхностей нет',
         )
       );
     }
@@ -3191,6 +3191,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 showLengths={state.projectionLengths}
                 showHeights={state.projectionHeights}
                 dashed={state.flags.dashed}
+                filled={state.flags.faces}
                 lengthOf={lengthOf}
                 onLengthsChange={(value) => dispatch({ type: 'set-projection-lengths', value })}
                 onHeightsChange={(value) => dispatch({ type: 'set-projection-heights', value })}
@@ -3348,20 +3349,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                             : 'Пунктир доступен только для проверенной выпуклой фигуры'
                         }
                       />
-                      {withFigure ? (
-                        <>
-                          <Switch
-                            checked={state.flags.faces}
-                            onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
-                            label="Грани: заливка и выбор"
-                            title="Выключите грани, чтобы выбирать каркас насквозь: точки ставятся только на рёбра и отрезки"
-                          />
-                          <p className="hint hint--tight">
-                            Выключенные грани — каркас: точки ставятся только на рёбра, а дальние вершины и
-                            рёбра выбираются сквозь фигуру.
-                          </p>
-                        </>
-                      ) : null}
+                      {/* Заливка есть у грани и у круглого тела, и означает она одно —
+                          что тело непрозрачно. Поэтому переключатель один и показан
+                          всегда: он действует и в сцене, и на выносном чертеже, даже
+                          когда многогранника в задаче нет вовсе. */}
+                      <Switch
+                        checked={state.flags.faces}
+                        onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
+                        label="Заливка поверхностей"
+                        title="Заливать грани и круглые тела: залитая поверхность непрозрачна и принимает щелчок"
+                      />
+                      <p className="hint hint--tight">
+                        Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается
+                        очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.
+                      </p>
                     </div>
 
                     {withFigure ? (

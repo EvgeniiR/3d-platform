@@ -205,7 +205,7 @@ test('пресеты оформления переключают согласо�
   await expect(menu.getByText('Сетка', { exact: true }).locator('..').locator('input')).toBeChecked();
 
   await menu.getByRole('button', { name: 'Каркас', exact: true }).click();
-  await expect(menu.getByText('Грани: заливка и выбор', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await expect(menu.getByText('Заливка поверхностей', { exact: true }).locator('..').locator('input')).not.toBeChecked();
   await expect(page.locator('.center-status')).toContainText('Каркас');
 });
 

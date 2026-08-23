@@ -162,6 +162,26 @@ export type ScenePickHit =
 /** Everything a ray can hit at all: this order answers whether the pointer is over emptiness. */
 const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'body', 'face'];
 
+/**
+ * Занимает ли попадание этого вида область экрана. Область — это заливка: грань и
+ * поверхность круглого тела. Такие цели соревнуются глубиной, ближайшая выигрывает.
+ * Остальное — тонкие цели: у точки, линии и очерка своё место на чертеже, и целятся
+ * именно в него, на какой бы глубине оно ни лежало (D-073). Очерк тела тонкий и
+ * поэтому ищется не лучом, а по экрану — `pickBodyOutline`.
+ */
+function filledArea(kind: PickKind): boolean {
+  return kind === 'face' || kind === 'body';
+}
+
+/** Какая доля отрезка на экране ближе всего к указателю: она же и место на самой линии. */
+function shareAlong(a: readonly [number, number], b: readonly [number, number], at: readonly [number, number]): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const length = dx * dx + dy * dy;
+  if (length < 1e-12) return 0;
+  return Math.min(1, Math.max(0, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / length));
+}
+
 export interface ViewportCallbacks {
   onPickPoint(id: string, additive: boolean): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
@@ -316,7 +336,10 @@ export class Viewport {
   private readonly gridGroup = new THREE.Group();
   private readonly axesGroup = new THREE.Group();
   private readonly facesGroup = new THREE.Group();
-  private readonly bodiesGroup = new THREE.Group();
+  /** Заливка круглого тела — она же его непрозрачность; гасится вместе с гранями. */
+  private readonly bodyFillGroup = new THREE.Group();
+  /** Очерк круглого тела: он и есть чертёж тела и остаётся при снятой заливке. */
+  private readonly bodyOutlineGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
   private readonly segmentSelectionGroup = new THREE.Group();
   /** Подсветка того, над чем сейчас курсор: отдельно от выбора в инспекторе. */
@@ -396,6 +419,8 @@ export class Viewport {
     body: RenderBody;
     solid: LineSegments2;
     dashed: LineSegments2;
+    /** Куски очерка, нарисованные сейчас: по ним щёлкают, и по ним же тело выбирается. */
+    spans: [Vec, Vec][];
   }[] = [];
 
   /** Окружности граней: ломаная целиком либо сплошная, либо штриховая. */
@@ -482,7 +507,8 @@ export class Viewport {
       this.gridGroup,
       this.axesGroup,
       this.facesGroup,
-      this.bodiesGroup,
+      this.bodyFillGroup,
+      this.bodyOutlineGroup,
       this.edgesGroup,
       this.faceHoverGroup,
       this.segmentSelectionGroup,
@@ -529,7 +555,8 @@ export class Viewport {
       this.gridGroup,
       this.axesGroup,
       this.facesGroup,
-      this.bodiesGroup,
+      this.bodyFillGroup,
+      this.bodyOutlineGroup,
       this.edgesGroup,
       this.faceHoverGroup,
       this.segmentSelectionGroup,
@@ -682,17 +709,14 @@ export class Viewport {
 
   setFlags(flags: Partial<ViewportFlags>): void {
     const showedCoords = this.flags.coords;
-    const showedFaces = this.flags.faces;
     this.flags = { ...this.flags, ...flags };
     this.gridGroup.visible = this.flags.grid;
     this.axesGroup.visible = this.flags.axes;
     this.facesGroup.visible = this.flags.faces;
+    this.bodyFillGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
     if (showedCoords !== this.flags.coords) this.syncPointLabels();
     this.labelsDirty = true;
-    // Скрытая поверхность не должна оставаться активной областью щелчка. Заодно
-    // убираем призрак точки, рассчитанный по грани до выключения её показа.
-    if (showedFaces && !this.flags.faces) this.showPreview(null);
     this.applyDashed();
   }
 
@@ -928,18 +952,20 @@ export class Viewport {
       }
     }
 
-    this.clear(this.bodiesGroup);
+    this.clear(this.bodyFillGroup);
+    this.clear(this.bodyOutlineGroup);
     this.bodyOutlines.length = 0;
     for (const body of this.figure.bodies) {
       const mesh = solidMesh(body.solid);
       if (mesh) {
-        this.bodiesGroup.add(mesh);
+        this.bodyFillGroup.add(mesh);
         // Отдельный невидимый меш для луча: у видимого выключена запись глубины и
         // включена прозрачность, а пикеру нужна только форма.
         const picker = solidPickerMesh(body.solid);
-        if (!picker) continue;
-        picker.userData = { kind: 'body', id: body.id };
-        this.pickGroup.add(picker);
+        if (picker) {
+          picker.userData = { kind: 'body', id: body.id };
+          this.pickGroup.add(picker);
+        }
       }
       // Очерк — основания плюс образующие силуэта — рисуется линиями поверх поверхности:
       // именно он читается как чертёж, а полупрозрачный меш только даёт телу объём.
@@ -947,9 +973,9 @@ export class Viewport {
       const width = 3.4 * (body.bold ? 1.85 : 1);
       const solid = this.fatSegments([], body.color, width);
       const dashed = this.fatSegments([], body.color, width, true, false, 1.2);
-      this.bodiesGroup.add(solid);
-      this.bodiesGroup.add(dashed);
-      this.bodyOutlines.push({ body, solid, dashed });
+      this.bodyOutlineGroup.add(solid);
+      this.bodyOutlineGroup.add(dashed);
+      this.bodyOutlines.push({ body, solid, dashed, spans: [] });
     }
 
     this.circleLines.length = 0;
@@ -995,6 +1021,7 @@ export class Viewport {
     this.syncPointLabels();
     this.labelsGroup.visible = this.flags.labels;
     this.facesGroup.visible = this.flags.faces;
+    this.bodyFillGroup.visible = this.flags.faces;
     this.dashedFrom = null;
     this.applyDashed();
     this.rebuildMarkers();
@@ -1394,6 +1421,7 @@ export class Viewport {
 
       this.setLineSegments(outline.solid, dashed ? visible : [...visible, ...covered]);
       this.setLineSegments(outline.dashed, dashed ? covered : []);
+      outline.spans = [...visible, ...covered];
     }
   }
 
@@ -1511,7 +1539,8 @@ export class Viewport {
     this.gridGroup.visible = this.flags.grid;
     this.axesGroup.visible = this.flags.axes;
     this.facesGroup.visible = this.flags.faces;
-    this.bodiesGroup.visible = true;
+    this.bodyFillGroup.visible = this.flags.faces;
+    this.bodyOutlineGroup.visible = true;
     this.labelsGroup.visible = this.flags.labels;
     for (const group of [this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = true;
@@ -2943,55 +2972,104 @@ export class Viewport {
     if (this.fold) return null;
 
     this.aim(event);
-    // «Грани» — не только заливка, но и режим взаимодействия. В каркасном виде
-    // поверхность не перехватывает луч: поэтому нельзя случайно поставить точку
-    // в её внутренность, зато становятся доступны рёбра и вершины за ней.
-    const enabledKinds = this.flags.faces ? kinds : kinds.filter((kind) => kind !== 'face');
-    const hits = this.raycaster
-      .intersectObjects(this.pickGroup.children, false)
-      .filter((hit) => enabledKinds.includes(hit.object.userData.kind as PickKind));
+    const rays = this.raycaster.intersectObjects(this.pickGroup.children, false);
+    // Заливка снята — поверхность ушла с чертежа и перестала быть областью щелчка:
+    // за ней становятся доступны линии и точки, а сама она больше не принимает точку.
+    const hits = rays.filter((hit) => {
+      const kind = hit.object.userData.kind as PickKind;
+      return kinds.includes(kind) && (this.flags.faces || !filledArea(kind));
+    });
 
     // Точку ищем по экрану: её зона не должна сжиматься вместе с отдалением фигуры.
     // Остальное разбирает рейкаст — у ребра и грани есть настоящая протяжённость.
-    if (enabledKinds.includes('point')) {
-      const id = this.pickPointOnScreen(event, hits);
+    if (kinds.includes('point')) {
+      const id = this.pickPointOnScreen(event, rays);
       if (id !== null) return { kind: 'point', id };
     }
-    if (hits.length === 0) return null;
 
-    // Порядок видов разбирает только то, что лежит рядом: вершина в паре сантиметров
-    // от грани должна выигрывать у неё, а вершина на другом конце фигуры — нет.
-    // Иначе луч, прошедший сквозь ближнюю грань, цеплялся бы за дальнюю вершину.
-    const reach = hits[0].distance + Math.max(this.unit * 0.12, 0.1);
-    const near = hits.filter((h) => h.distance <= reach);
+    // Сначала тонкие цели, в порядке видов и на любой глубине: их место на экране —
+    // это нарисованная линия, и щелчок по ней однозначен, даже если линия проходит
+    // внутри тела или за гранью.
     for (const kind of kinds) {
-      // In reference mode a transparent round solid intentionally wins over the face in
-      // front of it. Otherwise an inscribed sphere could be seen but never named.
-      const canReachThroughFace = kind === 'body' && kinds.indexOf('body') < kinds.indexOf('face');
-      const hit = (canReachThroughFace ? hits : near).find((h) => h.object.userData.kind === kind);
+      if (kind === 'body') {
+        const outline = this.pickBodyOutline(event);
+        if (outline) return outline;
+      }
+      if (filledArea(kind)) continue;
+      const hit = hits.find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
-      if (kind === 'body') {
-        return { kind: 'body', id: hit.object.userData.id as string, at: [hit.point.x, hit.point.y, hit.point.z] };
-      }
       if (kind === 'circle') return { kind: 'circle', id: hit.object.userData.id as string };
-      if (kind === 'segment') {
-        return {
-          kind: 'segment',
-          pointIds: hit.object.userData.ids as string[],
-          segmentId: hit.object.userData.segmentId as string,
-          segmentKind: hit.object.userData.segmentKind as RenderSegment['kind'],
-          at: [hit.point.x, hit.point.y, hit.point.z],
-        };
-      }
       return {
-        kind: 'face',
+        kind: 'segment',
         pointIds: hit.object.userData.ids as string[],
-        corners: hit.object.userData.corners as [number, number, number][],
+        segmentId: hit.object.userData.segmentId as string,
+        segmentKind: hit.object.userData.segmentKind as RenderSegment['kind'],
         at: [hit.point.x, hit.point.y, hit.point.z],
       };
     }
-    return null;
+
+    // Заливки соревнуются глубиной: ближайшая закрывает собой остальные, и щелчок
+    // достаётся ей. Отвёрнутая грань выпуклого тела своей области экрана не имеет
+    // вовсе, поэтому щелчок в неё неоднозначен по построению.
+    const surface = hits.find((hit) => filledArea(hit.object.userData.kind as PickKind));
+    if (!surface) return null;
+    const at: [number, number, number] = [surface.point.x, surface.point.y, surface.point.z];
+    if (surface.object.userData.kind === 'body') {
+      return { kind: 'body', id: surface.object.userData.id as string, at };
+    }
+    return {
+      kind: 'face',
+      pointIds: surface.object.userData.ids as string[],
+      corners: surface.object.userData.corners as [number, number, number][],
+      at,
+    };
+  }
+
+  /**
+   * Очерк круглого тела под указателем.
+   *
+   * Очерк — линия, а не поверхность: у него нет протяжённости, в которую попал бы луч,
+   * поэтому он ищется по экрану тем же радиусом, что и точка, — 10 px мыши, 20 px пальцу.
+   * Ищется по тем самым кускам, которые сейчас нарисованы: и по сплошным, и по штриховым,
+   * потому что штриховая линия на чертеже есть (D-073).
+   */
+  private pickBodyOutline(
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+  ): { kind: 'body'; id: string; at: [number, number, number] } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const at: [number, number] = [event.clientX - rect.left, event.clientY - rect.top];
+    const radius = pickRadiusPx(event.pointerType);
+    // Кусков очерка — сотни, и каждое движение мыши пересчитывает их заново. Поэтому
+    // размеры холста берутся один раз, а не через `toScreen` на каждый конец.
+    const onScreen = (point: Vec): [number, number] | null => {
+      const projected = new THREE.Vector3(...point).project(this.camera);
+      if (projected.z > 1) return null;
+      return [((projected.x + 1) / 2) * rect.width, ((1 - projected.y) / 2) * rect.height];
+    };
+    let best: { id: string; at: [number, number, number]; distance: number } | null = null;
+
+    for (const outline of this.bodyOutlines) {
+      for (const [from, to] of outline.spans) {
+        const a = onScreen(from);
+        const b = onScreen(to);
+        if (!a || !b) continue;
+        const share = shareAlong(a, b, at);
+        const distance = Math.hypot(a[0] + (b[0] - a[0]) * share - at[0], a[1] + (b[1] - a[1]) * share - at[1]);
+        if (distance > radius || (best && distance >= best.distance)) continue;
+        best = {
+          id: outline.body.id,
+          at: [
+            from[0] + (to[0] - from[0]) * share,
+            from[1] + (to[1] - from[1]) * share,
+            from[2] + (to[2] - from[2]) * share,
+          ],
+          distance,
+        };
+      }
+    }
+
+    return best ? { kind: 'body', id: best.id, at: best.at } : null;
   }
 
   /** Сколько мира занимает экранный радиус на удалении этой точки. */
@@ -3010,9 +3088,12 @@ export class Viewport {
   /**
    * Точка под указателем по экранному расстоянию.
    *
-   * Закрытость определяется тем же рейкастом: если ближайшая грань лежит между зрителем
-   * и точкой, точка закрыта телом и уступает открытым. Полностью её при этом не убираем —
-   * иначе в каркасном виде и на просвет вершину было бы не взять вовсе.
+   * Закрытость определяется тем же рейкастом: если ближайшая заливка — грань или
+   * поверхность круглого тела — лежит между зрителем и точкой, точка закрыта и уступает
+   * открытым. Полностью её при этом не убираем — иначе в каркасном виде и на просвет
+   * вершину было бы не взять вовсе. Заливки считаются все, а не только те виды, которые
+   * ловит текущий режим: в «Перенести точку» луч разбирает одни точки, но ближняя
+   * вершина куба всё равно должна выигрывать у дальней.
    */
   private pickPointOnScreen(
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
@@ -3020,7 +3101,9 @@ export class Viewport {
   ): string | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const at: [number, number] = [event.clientX - rect.left, event.clientY - rect.top];
-    const nearestFace = hits.find((hit) => hit.object.userData.kind === 'face')?.distance ?? Infinity;
+    const nearestFill = this.flags.faces
+      ? hits.find((hit) => filledArea(hit.object.userData.kind as PickKind))?.distance ?? Infinity
+      : Infinity;
 
     const candidates: ScreenCandidate[] = [];
     for (const point of this.figure.points) {
@@ -3038,7 +3121,7 @@ export class Viewport {
         x,
         y,
         depth: distance,
-        occluded: this.flags.faces && distance > nearestFace + Math.max(this.unit * 0.02, 0.02),
+        occluded: distance > nearestFill + Math.max(this.unit * 0.02, 0.02),
       });
     }
 

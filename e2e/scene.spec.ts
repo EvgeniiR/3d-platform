@@ -303,7 +303,7 @@ test('без граней поверхность не выбирается, а �
   // Места внутри граней выбирает сама сцена: доля от размеров канваса попадала бы
   // то на грань, то на ребро — смотря как поделён центр.
   const onFace = await faceSpots(page);
-  await (await displaySwitch(page, 'грани')).click();
+  await (await displaySwitch(page, 'Заливка поверхностей')).click();
   await closeDisplayMenu(page);
   await expect(page.locator('.center-status')).toContainText('Каркас');
 
