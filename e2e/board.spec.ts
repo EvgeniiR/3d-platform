@@ -8,6 +8,7 @@ import {
   openFigureEditor,
   openObjectCatalog,
   pointDefs,
+  SPOT,
   touchDrag,
   touchFinger,
   touchTap,
@@ -323,8 +324,8 @@ test('сдвинутый палец поворачивает сцену и ме�
 test('пункт меню, выбранный касанием, срабатывает', async ({ page }) => {
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Канвас сцены не отрисован');
-  // Левая грань, в стороне от вершин и середин рёбер.
-  const at = { x: box.x + box.width * 0.32, y: box.y + box.height * 0.62 };
+  // Левая грань, в стороне от вершин, середин рёбер и проекций дальних рёбер.
+  const at = { x: box.x + box.width * SPOT.faceFree[0], y: box.y + box.height * SPOT.faceFree[1] };
 
   const finger = await touchFinger(page);
   await finger.down(at);

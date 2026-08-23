@@ -90,6 +90,12 @@ export interface ProjectionPanelProps {
   /** Показывать закрытые телом линии пунктиром. */
   dashed: boolean;
   /**
+   * Заливать поверхности. Тот же переключатель, что и в сцене: заливка утверждает
+   * непрозрачность, а без неё грань и поверхность тела перестают быть областью щелчка
+   * (D-005, D-073). Очерк остаётся и на чертеже, и выбирать тело им можно по-прежнему.
+   */
+  filled: boolean;
+  /**
    * Длина линии в краткой записи — «4», «4√2»: та же, что на развёртке, и тем же
    * `segmentLength`. null — у линии, выродившейся в точку.
    */
@@ -278,6 +284,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       : undefined;
     if (bodyId) return { kind: 'body', bodyId };
 
+    if (!props.filled) return null;
     const spot = at(event);
     const body = allowBodies && spot ? bodyHitAt(projection, spot) : null;
     if (body) return { kind: 'body', bodyId: body.id };
@@ -329,7 +336,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     }
 
     if (!placing) return;
-    const spot = at(event);
+    // Заливки нет — нет и области, в которую ставится точка: призрак ей неоткуда взяться.
+    const spot = props.filled ? at(event) : null;
     const target = spot ? hitAt(projection, spot) : null;
     if (!target) {
       const body = spot ? bodyHitAt(projection, spot) : null;
@@ -365,7 +373,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       return;
     }
     if (props.mode === 'move') return;
-    const spot = at(event);
+    const spot = props.filled ? at(event) : null;
     const target = spot ? hitAt(projection, spot) : null;
     if (target) {
       props.onPickFace(target.ids, target.at);
@@ -510,9 +518,10 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           );
         }}
       >
-        {/* Обращённые к нам грани дают тело: без заливки чертёж читался бы как каркас. */}
+        {/* Обращённые к нам грани дают тело: без заливки чертёж читается как каркас,
+            и это тот же переключатель, что снимает заливку в сцене. */}
         <g>
-          {projection.faces.map((face, index) =>
+          {(props.filled ? projection.faces : []).map((face, index) =>
             face.front ? (
               <polygon
                 key={face.ids.join()}

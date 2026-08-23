@@ -1,12 +1,17 @@
+import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   addPointByCoords,
   canvas,
   clickScene,
+  closeDisplayMenu,
   copyShareLink,
+  displaySwitch,
+  findPointSpot,
   openBodyForm,
   openFigureEditor,
   openObjectCatalog,
+  pointDefs,
   previewAt,
   waitForScene,
   openTaskFields
@@ -40,6 +45,23 @@ async function findRoundBodyPreview(
     if (label && surface) return { spot, label, surface };
   }
   throw new Error('No round-solid surface preview was found');
+}
+
+/**
+ * Место на очерке круглого тела.
+ *
+ * Внутри залитой грани щелчок достаётся ближайшей заливке, а очерк — тонкая цель и
+ * выигрывает на любой глубине (D-073). Где он проходит, знает сама сцена: она называет
+ * поверхность тела под указателем. Требует режима «Поставить точку».
+ */
+async function bodyOutlineSpot(page: Page, fy = 0.5): Promise<[number, number]> {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('The scene canvas is not visible');
+  for (let fx = 0.52; fx < 0.95; fx += 0.01) {
+    await previewAt(page, [fx, fy], box);
+    if (await canvas(page).getAttribute('data-hovered-body-surface')) return [fx, fy];
+  }
+  throw new Error('Очерк круглого тела не нашёлся');
 }
 
 /**
@@ -347,11 +369,16 @@ test('щелчок по телу вставляет его в условие', a
   const statement = page.locator('.statement-editor');
   await expect(statement).not.toContainText('шар с центром M');
 
+  // Заливка вписанного шара стоит за гранью куба, и щелчок в неё достаётся ближайшей
+  // заливке — самой грани. Шар называется своим очерком: куб его не закрывает (D-073).
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const spot = await bodyOutlineSpot(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре', exact: true }).click();
   await expect(page.getByText(/Выберите на чертеже.*круглое тело/)).toBeVisible();
-  // Stay away from centre M: point references intentionally have priority over bodies.
-  await clickScene(page, [0.5, 0.38]);
+  await clickScene(page, spot);
 
   await expect(page.locator('.statement-token--body')).toHaveCount(1);
   await expect(statement).toContainText('шар с центром M');
@@ -519,4 +546,105 @@ test('удаление точки, на которой держится пост
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Вместе с ней исчезнет');
   await expect(dialog).toContainText('цилиндр');
+});
+
+/**
+ * Выбор по отрисованному (D-073).
+ *
+ * Тонкая цель — линия, точка, очерк тела — выбирается на любой глубине: она нарисована
+ * там, куда целятся. Заливки соревнуются глубиной: ближайшая закрывает собой остальные.
+ * Ни одно из этих правил не проверяется модульно — там нет ни луча, ни камеры.
+ */
+
+/** Шар с центром в новой точке M: куб ребра 4 стоит в сцене с самого начала. */
+async function addSphere(page: Page, centre: [string, string, string], radius: string): Promise<void> {
+  await addPointByCoords(page, ...centre);
+  await openBodyForm(page);
+  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Центр').selectOption({ label: 'M' });
+  await page.getByLabel('Радиус тела').fill(radius);
+  await page.getByRole('button', { name: 'Построить тело' }).click();
+}
+
+/** Экранные места вершин ищем по подписям — тем же приёмом, что проверки отрезков. */
+async function vertexSpots(page: Page, names: string[]): Promise<[number, number][]> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' }).click();
+  const spots: [number, number][] = [];
+  for (const name of names) spots.push(await findPointSpot(page, name));
+  return spots;
+}
+
+test('точка ставится на отрезке, проведённом внутри шара', async ({ page }) => {
+  await addSphere(page, ['2', '2', '2'], '2');
+
+  const [a, c1] = await vertexSpots(page, ['A', 'C1']);
+  await page.locator('.toolrail').getByRole('button', { name: 'Построить отрезок' }).click();
+  await clickScene(page, a);
+  await clickScene(page, c1);
+
+  // Треть диагонали от A лежит внутри вписанного шара, а перед ней стоят и поверхность
+  // шара, и грань куба. Отрезок нарисован сквозь них обеих — значит он и выбирается.
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await clickScene(page, [a[0] + (c1[0] - a[0]) / 3, a[1] + (c1[1] - a[1]) / 3]);
+
+  await openObjectCatalog(page);
+  await expect(pointDefs(page).filter({ hasText: 'AC₁' })).toHaveCount(1);
+  await expect(pointDefs(page).filter({ hasText: /сфере|на грани/ })).toHaveCount(0);
+});
+
+test('шар перед многогранником выигрывает у грани за ним', async ({ page }) => {
+  // Центр шара вынесен из куба вдоль взгляда — навстречу зрителю. На экране шар
+  // поэтому стоит там же, где куб, но ближе него.
+  await addSphere(page, ['3.535', '-0.181', '3.373'], '1.5');
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const { spot } = await findRoundBodyPreview(page);
+
+  // За этим местом стоит грань куба: спрятанное тело открывает её.
+  const body = page.locator('.object-row-line').filter({ has: page.getByTestId('body-row') });
+  await openObjectCatalog(page);
+  await body.getByTestId('visibility-toggle').click();
+  expect(await previewAt(page, spot)).toMatch(/ по /);
+
+  // Шар вернулся и выиграл: он ближе, и щелчок достаётся ему, а не грани за ним.
+  await body.getByTestId('visibility-toggle').click();
+  await clickScene(page, spot);
+  await expect(pointDefs(page).filter({ hasText: /шар|сфер/ })).toHaveCount(1);
+  await expect(pointDefs(page).filter({ hasText: 'на грани' })).toHaveCount(0);
+});
+
+test('снятая заливка оставляет очерк тела и делает выбираемым его', async ({ page }) => {
+  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('The scene canvas is not visible');
+
+  // Где проходит очерк, знает сама сцена: с заливкой она обещает точку внутри диска
+  // и молчит снаружи. Граница между «обещает» и «молчит» и есть очерк.
+  let inside = 0.5;
+  let outside = 0.99;
+  for (let step = 0; step < 7; step += 1) {
+    const middle = (inside + outside) / 2;
+    if (await previewAt(page, [middle, 0.5], box)) inside = middle;
+    else outside = middle;
+  }
+  const outline: [number, number] = [inside, 0.5];
+  const within: [number, number] = [(0.5 + inside) / 2, 0.5];
+  expect(await previewAt(page, within, box)).not.toBeNull();
+
+  await (await displaySwitch(page, 'Заливка поверхностей')).click();
+  await closeDisplayMenu(page);
+
+  // Заливки нет — внутренность очерка перестала быть областью щелчка, сам очерк остался.
+  expect(await previewAt(page, within, box)).toBeNull();
+  await clickScene(page, within);
+  await openObjectCatalog(page);
+  // В каталоге остаётся один центр O заготовки: щелчок мимо чертежа точки не создал.
+  await expect(pointDefs(page)).toHaveCount(1);
+  await expect(pointDefs(page).filter({ hasText: /сфер|шар/ })).toHaveCount(0);
+  expect(await previewAt(page, outline, box)).not.toBeNull();
+
+  // И тело в каркасном виде выбирается именно очерком.
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await clickScene(page, outline);
+  await expect(page.locator('.column--left .object-inspector .context-panel__head')).toContainText('Шар');
 });
