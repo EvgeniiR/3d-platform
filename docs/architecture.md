@@ -212,14 +212,18 @@ segments that genuinely lie on one developable piece are copied to that sheet.
 Default round-solid rendering uses `PALETTE.solid`, distinct from the default colour of
 teacher-drawn segments. A sphere silhouette is a conceptual outline: containing
 polyhedron faces do not dash it, while the equator, ordinary construction lines, and
-occlusion by another solid still use the normal visibility pipeline. Coordinate axes are
-solid reference decoration and sit below constructions rather than entering that
-hidden-line pipeline.
+occlusion by another solid still use the normal visibility pipeline. The equator is the
+horizontal great circle through the centre (D-083); `sphereEquator` omits it entirely
+when the view runs almost along its axis (`EQUATOR_EDGE_ON`), because there its
+projection differs from the silhouette by under two percent of the radius and the far
+half would lay dashes over a solid outline. Coordinate axes are solid reference
+decoration and sit below constructions rather than entering that hidden-line pipeline.
 
 `axialSectionPlan` describes one exact, undoable construction for a cylinder or cone.
 Its vertices are semantic `on-body` points at `u = ±1` plus the cone apex where needed;
-its sides are ordinary drawn segments. There is deliberately no plan for a sphere because
-the model has no stored axis from which a unique plane could be derived.
+its sides are ordinary drawn segments. There is deliberately no plan for a sphere: it has a
+distinguished vertical direction but no distinguished plane through it (D-083), so no unique
+axial section can be derived.
 
 У круглой заготовки нет вершин многогранника. Поэтому её редактор заменяет обычное
 добавление вершины явным действием «Начать отдельный многогранник»: новые вершины строят
@@ -745,8 +749,8 @@ constructions under one click.
 A transverse section is task preparation rather than a fake persisted polygon. The
 `prepare-transverse-section` store action creates three exact `on-body` points at `t=1/2`,
 selects the body, fills the section plane, and rebuilds the linked statement as one undo
-step. No triangle is drawn as if it were the circular section. A sphere has no preferred
-axis and therefore has no such command.
+step. No triangle is drawn as if it were the circular section. A sphere has no distinguished
+plane through its vertical direction (D-083) and therefore has no such command.
 
 The inspector answers with exact measurements, not only with styling: `src/model/measures.ts`
 returns them for a selected segment, face, circle, or solid from the same exact core the

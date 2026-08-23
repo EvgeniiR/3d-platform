@@ -85,6 +85,12 @@ lets hidden objects intercept clicks and makes the 3D scene, net, and projection
 All drawings therefore consume the same semantic render record, with per-object hiding
 removed once before both rendering and picking (D-055).
 
+A filled surface is pickable as a region; an unfilled one is not. Removing the fill removes
+the region from the drawing, and in a see-through drawing the same screen area belongs to
+both the near and the far surface, so a click there has no unambiguous target. Edges,
+outlines, and points that remain drawn stay pickable, including the silhouette of a round
+solid: that outline is how an unfilled solid is selected.
+
 ## Model boundaries
 
 ## D-001. Polyhedra are convex; round solids are separate bodies
@@ -186,6 +192,23 @@ approximations, and cannot maintain dependencies. A body therefore has a stable 
 independent of its editable dimensions, and body deletion participates in the same
 dependency graph as other constructions.
 
+## D-083. A sphere has a distinguished vertical direction and no distinguished meridian
+
+The model stores no axis for a sphere, yet every drawing and every surface chart uses one
+global vertical direction: the equator lies in the horizontal plane through the centre, and
+the surface chart splits hemispheres by that same direction. This is a choice, not a property
+of the sphere. In a coordinate task `z` is height, so the equator lands in the plane that
+already carries the base of a cylinder standing beside it.
+
+No meridian is distinguished. Every plane through the vertical direction is equally valid, so
+the platform draws none and asserts no absolute longitude. The rejected alternative fixes one
+meridian by convention and draws it; that would claim a particular great circle belongs to the
+body while nothing in the model could justify the choice.
+
+The accepted cost is asymmetric naming. A latitude is verifiable against the drawn equator and
+the poles, so it may enter a point's name. A longitude is meaningful only against the task's
+coordinate frame or relative to another named point, and it is named only in that form.
+
 ## D-039. A construction is identified by its definition, not its position
 
 A construction toggle finds its object by semantic definition. A point that happens to
@@ -196,6 +219,12 @@ The rejected position-based identity gives geometrically coincident objects the 
 behavior after an edit. For the same reason, the model does not introduce a new definition
 when an existing definition already expresses the construction: aliases would duplicate
 migration, validation, solution naming, and dependency behavior.
+
+A definition that records a different mathematical assertion is not an alias. An angle on a
+circle or a sphere is such a case: a chart coordinate locates the same point, but only the
+angle lets the drawing and the solution call it by the quantity the statement names (D-013).
+The test is whether the new definition asserts something the old one cannot, not whether the
+two resolve to the same coordinates.
 
 ## D-047. Deletion that removes dependants asks first
 
@@ -570,8 +599,10 @@ applicable, now lives at the destination named below.
 - D-034 — moved to the current round-solid and section capabilities in
   `architecture.md`; exact refusal remains D-069.
 - D-038 — replaced by D-059.
-- D-040 — merged into D-070 and the sphere-rendering architecture.
-- D-041 — merged into D-036.
+- D-040 — split: the school convention is in D-070, the sphere's frame and the refusal to
+  distinguish a meridian are in D-083, and the rendering detail is in `architecture.md`.
+- D-041 — retired; the snapping rationale it recorded is superseded, and only the cost it
+  named — unreadable rational approximations — survives in D-036.
 - D-043 — moved to the construction description in `architecture.md`.
 - D-044 — merged into the automated testing rules.
 - D-045 — merged into D-042.

@@ -1,4 +1,4 @@
-# Automated testing rules (D-031)
+# Automated testing rules
 
 Automated checks must assert product behaviour without encoding the machine or a
 hand-picked example into the result. The suite expresses this rule through its mechanics,
