@@ -31,7 +31,15 @@ import {
   type SurfaceSegment,
   type Unfolding,
 } from '../geometry/unfold';
+import {
+  coneFoldSidePoint,
+  coneFoldSourcePlacement,
+  coneFoldSurfacePoint,
+  type ConeFoldComponent,
+  type FoldPlan,
+} from '../geometry/foldPlan';
 import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
+import { FOLD_VIEW_MIN_NORMAL_SHARE, readableFoldDirection } from '../geometry/foldView';
 import { centroid, type Vec } from '../geometry/vec';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
 import { axisSpan, type AxisFrame } from './axes';
@@ -243,8 +251,7 @@ export interface FoldSurface {
 }
 
 export interface FoldState {
-  unfolding: Unfolding;
-  surface: FoldSurface;
+  plan: FoldPlan;
   /** Степень раскрытия: 0 — фигура, 1 — плоская развёртка. */
   t: number;
 }
@@ -257,6 +264,7 @@ interface FoldSpan {
 }
 
 interface FoldBuffers {
+  plan: FoldPlan;
   unfolding: Unfolding;
   surface: FoldSurface;
   spans: FoldSpan[];
@@ -270,6 +278,27 @@ interface FoldBuffers {
   edges: THREE.LineSegments;
   drawn: THREE.LineSegments;
   circles: THREE.LineSegments;
+  cones: ConeFoldBuffers[];
+}
+
+interface ConeFoldBuffers {
+  component: ConeFoldComponent;
+  /** Fixed source frame: the cone develops in place around its material apex. */
+  matrix: THREE.Matrix4;
+  sideSamples: { around: number; along: number }[];
+  sidePositions: Float32Array;
+  side: THREE.Mesh;
+  outlineSamples: [number, number][];
+  outlinePositions: Float32Array;
+  outline: THREE.LineSegments;
+  diskSamples: { u: number; v: number }[];
+  diskPositions: Float32Array;
+  disk: THREE.Mesh;
+  diskOutlinePositions: Float32Array;
+  diskOutline: THREE.LineSegments;
+  segmentPositions: Float32Array;
+  segments: THREE.LineSegments;
+  labels: CSS2DObject[];
 }
 
 interface CameraFrame {
@@ -466,7 +495,10 @@ export class Viewport {
   private foldLabels: CSS2DObject[] = [];
   /** The authored 3D view is restored exactly when the net is folded back. */
   private foldCamera: CameraFrame | null = null;
-  private foldFitted = false;
+  /** Optional minimal final frame, blended late instead of snapped onto the last frame. */
+  private foldCameraTarget: CameraFrame | null = null;
+  private foldCameraPrepared = false;
+  private foldSheetNormal: THREE.Vector3 | null = null;
 
   private frameHandle = 0;
   private readonly resizeObserver: ResizeObserver;
@@ -567,6 +599,7 @@ export class Viewport {
       this.markersGroup,
       this.previewGroup,
       this.pickGroup,
+      this.foldGroup,
     ]) {
       this.clear(group);
     }
@@ -964,6 +997,7 @@ export class Viewport {
     for (const body of this.figure.bodies) {
       const mesh = solidMesh(body.solid);
       if (mesh) {
+        mesh.userData.foldBodyId = body.id;
         this.bodyFillGroup.add(mesh);
         // Отдельный невидимый меш для луча: у видимого выключена запись глубины и
         // включена прозрачность, а пикеру нужна только форма.
@@ -979,6 +1013,8 @@ export class Viewport {
       const width = 3.4 * (body.bold ? 1.85 : 1);
       const solid = this.fatSegments([], body.color, width);
       const dashed = this.fatSegments([], body.color, width, true, false, 1.2);
+      solid.userData.foldBodyId = body.id;
+      dashed.userData.foldBodyId = body.id;
       this.bodyOutlineGroup.add(solid);
       this.bodyOutlineGroup.add(dashed);
       this.bodyOutlines.push({ body, solid, dashed, spans: [] });
@@ -1552,7 +1588,7 @@ export class Viewport {
       return;
     }
 
-    if (this.fold?.unfolding !== state.unfolding || this.fold?.surface !== state.surface) {
+    if (this.fold?.plan !== state.plan) {
       if (this.fold) this.clearFold(false);
       if (!this.foldCamera) {
         this.foldCamera = {
@@ -1565,12 +1601,13 @@ export class Viewport {
       this.buildFold(state);
     }
     this.updateFold(state.t);
-    if (state.t >= 1 - 1e-6 && !this.foldFitted) this.fitFoldView();
+    if (!this.foldCameraPrepared) this.prepareFoldCamera();
+    this.updateFoldCamera(state.t);
 
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
-    // The hinge animation belongs to polyhedron faces. Round solids have their own net
-    // beside it and stay in place as spatial context instead of disappearing mid-fold.
+    // Unsupported round solids stay as spatial context; cones represented by the plan
+    // are replaced by their moving developable copies.
     for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
       group.visible = false;
     }
@@ -1579,6 +1616,7 @@ export class Viewport {
     this.gridGroup.visible = false;
     this.axesGroup.visible = false;
     this.pickGroup.visible = false;
+    this.hideFoldBodies();
   }
 
   private clearFold(restoreView = true): void {
@@ -1587,7 +1625,10 @@ export class Viewport {
     this.foldLabels = [];
     this.fold = null;
     this.foldGroup.visible = false;
-    this.foldFitted = false;
+    this.foldCameraTarget = null;
+    this.foldCameraPrepared = false;
+    this.foldSheetNormal = null;
+    delete this.renderer.domElement.dataset.foldSheetNormalShare;
 
     this.gridGroup.visible = this.flags.grid;
     this.axesGroup.visible = this.flags.axes;
@@ -1599,6 +1640,9 @@ export class Viewport {
       group.visible = true;
     }
     this.pickGroup.visible = true;
+    for (const child of [...this.bodyFillGroup.children, ...this.bodyOutlineGroup.children]) {
+      child.visible = true;
+    }
 
     if (restoreView && this.foldCamera) {
       this.camera.position.copy(this.foldCamera.position);
@@ -1610,11 +1654,16 @@ export class Viewport {
       this.labelsDirty = true;
       this.foldCamera = null;
     }
+    // The cone outline had been hidden child-by-child. Recompute its solid/dashed split
+    // from the restored camera instead of leaving both line copies visible.
+    this.dashedFrom = null;
+    this.applyDashed();
   }
 
   /** Геометрия под складывание: буферы выделяются один раз на фигуру. */
   private buildFold(state: FoldState): void {
-    const { unfolding, surface } = state;
+    const { plan } = state;
+    const { unfolding, polyhedron: surface } = plan;
 
     // Грани веером: у каждой n вершин дают n − 2 треугольника, и все они лежат подряд,
     // поэтому одну грань можно двигать, зная только её отрезок в общем буфере.
@@ -1703,7 +1752,10 @@ export class Viewport {
       this.foldLabels.push(label);
     }
 
+    const cones = plan.cones.map((component) => this.buildConeFold(component));
+
     this.fold = {
+      plan,
       unfolding,
       surface,
       spans,
@@ -1717,43 +1769,315 @@ export class Viewport {
       edges,
       drawn,
       circles,
+      cones,
     };
     this.foldGroup.visible = true;
   }
 
-  /** Frame the complete planar net while preserving the teacher's viewing direction. */
-  private fitFoldView(): void {
-    const fold = this.fold;
-    if (!fold || fold.positions.length === 0) return;
-    const box = new THREE.Box3();
-    for (let index = 0; index < fold.positions.length; index += 3) {
-      box.expandByPoint(new THREE.Vector3(
-        fold.positions[index],
-        fold.positions[index + 1],
-        fold.positions[index + 2],
-      ));
+  /** Allocate one deformable side and one rigid base disk for a cone. */
+  private buildConeFold(component: ConeFoldComponent): ConeFoldBuffers {
+    const sector = component.net.sectors[0];
+    if (!sector) throw new Error('A cone fold component requires its sector');
+
+    const source = coneFoldSourcePlacement(component);
+    if (!source) throw new Error('A cone fold component requires a non-degenerate source frame');
+    const sourceX = new THREE.Vector3(...source.ex);
+    const sourceY = new THREE.Vector3(...source.ey);
+    const sourceAxis = new THREE.Vector3(...source.ez);
+    const sourceRotation = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(sourceX, sourceY, sourceAxis),
+    );
+    const sourcePosition = new THREE.Vector3(...source.origin);
+
+    const matrix = new THREE.Matrix4().compose(
+      sourcePosition,
+      sourceRotation,
+      new THREE.Vector3(1, 1, 1),
+    );
+
+    const aroundSteps = 72;
+    const alongSteps = 12;
+    const sideSamples: { around: number; along: number }[] = [];
+    for (let along = 0; along <= alongSteps; along += 1) {
+      for (let around = 0; around <= aroundSteps; around += 1) {
+        sideSamples.push({
+          around: 2 * Math.PI * around / aroundSteps,
+          along: along / alongSteps,
+        });
+      }
     }
+    const sideIndices: number[] = [];
+    for (let along = 0; along < alongSteps; along += 1) {
+      for (let around = 0; around < aroundSteps; around += 1) {
+        const a = along * (aroundSteps + 1) + around;
+        const b = a + aroundSteps + 1;
+        sideIndices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    const sidePositions = new Float32Array(sideSamples.length * 3);
+    const sideGeometry = new THREE.BufferGeometry();
+    sideGeometry.setAttribute('position', new THREE.BufferAttribute(sidePositions, 3));
+    sideGeometry.setIndex(sideIndices);
+    const side = new THREE.Mesh(sideGeometry, new THREE.MeshStandardMaterial({
+      color: PALETTE.face,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0,
+    }));
+    side.frustumCulled = false;
+
+    const outlineSamples: [number, number][] = [];
+    for (let around = 0; around < aroundSteps; around += 1) {
+      outlineSamples.push(
+        [2 * Math.PI * around / aroundSteps, 0],
+        [2 * Math.PI * (around + 1) / aroundSteps, 0],
+      );
+    }
+    outlineSamples.push([0, 0], [0, 1], [2 * Math.PI, 0], [2 * Math.PI, 1]);
+    const outlinePositions = new Float32Array(outlineSamples.length * 3);
+    const outlineGeometry = new THREE.BufferGeometry();
+    outlineGeometry.setAttribute('position', new THREE.BufferAttribute(outlinePositions, 3));
+    const outline = new THREE.LineSegments(
+      outlineGeometry,
+      new THREE.LineBasicMaterial({ color: component.color }),
+    );
+    outline.frustumCulled = false;
+
+    const diskSteps = 72;
+    const diskSamples = [{ u: 0, v: 0 }];
+    for (let index = 0; index < diskSteps; index += 1) {
+      const angle = 2 * Math.PI * index / diskSteps;
+      diskSamples.push({ u: Math.cos(angle), v: Math.sin(angle) });
+    }
+    const diskIndices: number[] = [];
+    for (let index = 0; index < diskSteps; index += 1) {
+      diskIndices.push(0, index + 1, (index + 1) % diskSteps + 1);
+    }
+    const diskPositions = new Float32Array(diskSamples.length * 3);
+    const diskGeometry = new THREE.BufferGeometry();
+    diskGeometry.setAttribute('position', new THREE.BufferAttribute(diskPositions, 3));
+    diskGeometry.setIndex(diskIndices);
+    const disk = new THREE.Mesh(diskGeometry, new THREE.MeshStandardMaterial({
+      color: PALETTE.face,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0,
+    }));
+    disk.frustumCulled = false;
+
+    const diskOutlinePositions = new Float32Array(diskSteps * 6);
+    const diskOutlineGeometry = new THREE.BufferGeometry();
+    diskOutlineGeometry.setAttribute('position', new THREE.BufferAttribute(diskOutlinePositions, 3));
+    const diskOutline = new THREE.LineSegments(
+      diskOutlineGeometry,
+      new THREE.LineBasicMaterial({ color: component.color }),
+    );
+    diskOutline.frustumCulled = false;
+
+    const segmentPositions = new Float32Array(component.segments.length * 6);
+    const segmentGeometry = new THREE.BufferGeometry();
+    segmentGeometry.setAttribute('position', new THREE.BufferAttribute(segmentPositions, 3));
+    const segments = new THREE.LineSegments(
+      segmentGeometry,
+      new THREE.LineBasicMaterial({ color: PALETTE.drawn }),
+    );
+    segments.frustumCulled = false;
+
+    const labels = component.marks.map((mark) => {
+      const element = document.createElement('div');
+      element.className = `scene-label scene-label--${mark.role}`;
+      const name = document.createElement('span');
+      name.className = 'scene-label__name';
+      name.textContent = mark.name;
+      element.append(name);
+      const label = new CSS2DObject(element);
+      label.center.set(0.5, 0.5);
+      this.foldGroup.add(label);
+      this.foldLabels.push(label);
+      return label;
+    });
+
+    this.foldGroup.add(side, outline, disk, diskOutline, segments);
+    return {
+      component,
+      matrix,
+      sideSamples,
+      sidePositions,
+      side,
+      outlineSamples,
+      outlinePositions,
+      outline,
+      diskSamples,
+      diskPositions,
+      disk,
+      diskOutlinePositions,
+      diskOutline,
+      segmentPositions,
+      segments,
+      labels,
+    };
+  }
+
+  private hideFoldBodies(): void {
+    if (!this.fold) return;
+    const ids = new Set(this.fold.plan.cones.map((cone) => cone.id));
+    for (const child of [...this.bodyFillGroup.children, ...this.bodyOutlineGroup.children]) {
+      if (ids.has(child.userData.foldBodyId as string)) child.visible = false;
+    }
+  }
+
+  /** Bounds of the final geometry, independent of the current scrubber position. */
+  private finalFoldBox(): THREE.Box3 {
+    const fold = this.fold;
+    const box = new THREE.Box3();
+    if (!fold) return box;
+    const placements = foldTransforms(fold.unfolding, 1);
+    for (const [faceIndex, face] of fold.unfolding.faces.entries()) {
+      for (const at of face.flat) box.expandByPoint(new THREE.Vector3(...placeAt(placements[faceIndex], at)));
+    }
+    for (const cone of fold.cones) {
+      for (const sample of cone.sideSamples) {
+        const at = coneFoldSidePoint(cone.component, sample.around, sample.along, 1);
+        if (at) box.expandByPoint(new THREE.Vector3(...at).applyMatrix4(cone.matrix));
+      }
+      for (const sample of cone.diskSamples) {
+        const at = coneFoldSurfacePoint(cone.component, { surface: 'base', ...sample }, 1);
+        if (at) box.expandByPoint(new THREE.Vector3(...at).applyMatrix4(cone.matrix));
+      }
+    }
+    return box;
+  }
+
+  private cameraFrameFitsBox(frame: CameraFrame, box: THREE.Box3): boolean {
+    if (box.isEmpty()) return true;
+    const probe = this.camera.clone();
+    probe.position.copy(frame.position);
+    probe.near = frame.near;
+    probe.far = frame.far;
+    probe.lookAt(frame.target);
+    probe.updateProjectionMatrix();
+    probe.updateMatrixWorld(true);
+    const points = [
+      [box.min.x, box.min.y, box.min.z], [box.min.x, box.min.y, box.max.z],
+      [box.min.x, box.max.y, box.min.z], [box.min.x, box.max.y, box.max.z],
+      [box.max.x, box.min.y, box.min.z], [box.max.x, box.min.y, box.max.z],
+      [box.max.x, box.max.y, box.min.z], [box.max.x, box.max.y, box.max.z],
+    ];
+    return points.every((point) => {
+      const projected = new THREE.Vector3(...point).project(probe);
+      return Number.isFinite(projected.x) && Number.isFinite(projected.y) && Number.isFinite(projected.z)
+        && Math.abs(projected.x) <= 0.9 && Math.abs(projected.y) <= 0.9
+        && projected.z >= -1 && projected.z <= 1;
+    });
+  }
+
+  /** Prepare the smallest final camera change; a readable, framed view needs none. */
+  private prepareFoldCamera(): void {
+    const fold = this.fold;
+    const source = this.foldCamera;
+    if (!fold || !source) return;
+    const box = this.finalFoldBox();
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const direction = this.camera.position.clone().sub(this.controls.target);
+    const direction = source.position.clone().sub(source.target);
     if (direction.lengthSq() < 1e-12) direction.set(0.95, -1.35, 0.85);
+    const placements = foldTransforms(fold.unfolding, 1);
+    const root = fold.unfolding.faces.findIndex((face) => face.parent === null);
+    const firstConePlacement = fold.plan.cones[0]
+      ? coneFoldSourcePlacement(fold.plan.cones[0])
+      : null;
+    const sheetNormal = root >= 0 && placements[root]
+      ? new THREE.Vector3(...placements[root].ez).normalize()
+      : firstConePlacement
+        ? new THREE.Vector3(...firstConePlacement.ez).normalize()
+        : new THREE.Vector3(0, 0, 1);
+    this.foldSheetNormal = sheetNormal;
+    const readable = readableFoldDirection(
+      [direction.x, direction.y, direction.z],
+      [sheetNormal.x, sheetNormal.y, sheetNormal.z],
+    );
     direction.normalize();
+    const adjusted = readable ? new THREE.Vector3(...readable) : direction.clone();
+    const alreadyReadable = Math.abs(direction.dot(sheetNormal)) >= FOLD_VIEW_MIN_NORMAL_SHARE - 1e-9;
+    if (alreadyReadable && this.cameraFrameFitsBox(source, box)) {
+      this.foldCameraTarget = null;
+      this.foldCameraPrepared = true;
+      return;
+    }
+
+    // First try only the required tilt around the existing target and at the existing
+    // distance. It changes less than recentering and refitting the whole drawing.
+    const distance = source.position.distanceTo(source.target);
+    const tilted: CameraFrame = {
+      position: source.target.clone().addScaledVector(adjusted, distance),
+      target: source.target.clone(),
+      near: source.near,
+      far: source.far,
+    };
+    if (this.cameraFrameFitsBox(tilted, box)) {
+      this.foldCameraTarget = tilted;
+      this.foldCameraPrepared = true;
+      return;
+    }
+
     const radius = Math.max(sphere.radius, 1);
-    this.camera.near = Math.max(0.02, radius / 200);
-    this.camera.far = radius * 60;
+    this.foldCameraTarget = {
+      position: sphere.center.clone().addScaledVector(adjusted, this.fitDistance(radius)),
+      target: sphere.center.clone(),
+      near: Math.max(0.02, radius / 200),
+      far: radius * 60,
+    };
+    this.foldCameraPrepared = true;
+  }
+
+  private applyCameraFrame(frame: CameraFrame): void {
+    this.camera.position.copy(frame.position);
+    this.controls.target.copy(frame.target);
+    this.camera.near = frame.near;
+    this.camera.far = frame.far;
     this.camera.updateProjectionMatrix();
-    this.controls.target.copy(sphere.center);
-    this.camera.position.copy(sphere.center).addScaledVector(direction, this.fitDistance(radius));
     this.controls.update();
-    this.foldFitted = true;
     this.labelsDirty = true;
+  }
+
+  /** Blend the optional correction late, with zero velocity at the final frame. */
+  private updateFoldCamera(t: number): void {
+    const source = this.foldCamera;
+    if (!source) return;
+    const target = this.foldCameraTarget;
+    if (target) {
+      const share = Math.max(0, Math.min(1, (t - 0.75) / 0.25));
+      const eased = share ** 3 * (share * (share * 6 - 15) + 10);
+      this.applyCameraFrame({
+        position: source.position.clone().lerp(target.position, eased),
+        target: source.target.clone().lerp(target.target, eased),
+        near: source.near + (target.near - source.near) * eased,
+        far: source.far + (target.far - source.far) * eased,
+      });
+    }
+    if (t >= 1 - 1e-6 && this.foldSheetNormal) {
+      const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+      this.renderer.domElement.dataset.foldSheetNormalShare = Math.abs(direction.dot(this.foldSheetNormal)).toFixed(6);
+    }
+  }
+
+  /** The explicit fit command applies the already prepared final frame immediately. */
+  private fitFoldView(): void {
+    if (!this.foldCameraPrepared) this.prepareFoldCamera();
+    if (this.foldCameraTarget) this.applyCameraFrame(this.foldCameraTarget);
   }
 
   /** Пересчёт координат под новую степень раскрытия — без единого выделения памяти. */
   private updateFold(t: number): void {
     const fold = this.fold;
     if (!fold) return;
-    if (t < 1 - 1e-6) this.foldFitted = false;
+    if (t < 1 - 1e-6) {
+      delete this.renderer.domElement.dataset.foldSheetNormalShare;
+    }
     const placements = foldTransforms(fold.unfolding, t);
 
     for (const span of fold.spans) {
@@ -1801,6 +2125,95 @@ export class Viewport {
       label.position.set(x, y, z);
       label.visible = this.flags.labels;
     }
+
+    const local = new THREE.Vector3();
+    const world = new THREE.Vector3();
+    const write = (target: Float32Array, offset: number, point: Vec | null, matrix: THREE.Matrix4): void => {
+      if (!point) return;
+      local.set(...point);
+      world.copy(local).applyMatrix4(matrix);
+      target[offset] = world.x;
+      target[offset + 1] = world.y;
+      target[offset + 2] = world.z;
+    };
+
+    for (const cone of fold.cones) {
+      for (const [index, sample] of cone.sideSamples.entries()) {
+        write(
+          cone.sidePositions,
+          index * 3,
+          coneFoldSidePoint(cone.component, sample.around, sample.along, t),
+          cone.matrix,
+        );
+      }
+      cone.side.geometry.attributes.position.needsUpdate = true;
+      cone.side.geometry.computeVertexNormals();
+
+      for (const [index, sample] of cone.outlineSamples.entries()) {
+        write(
+          cone.outlinePositions,
+          index * 3,
+          coneFoldSidePoint(cone.component, sample[0], sample[1], t),
+          cone.matrix,
+        );
+      }
+      cone.outline.geometry.attributes.position.needsUpdate = true;
+
+      for (const [index, sample] of cone.diskSamples.entries()) {
+        write(
+          cone.diskPositions,
+          index * 3,
+          coneFoldSurfacePoint(cone.component, { surface: 'base', ...sample }, t),
+          cone.matrix,
+        );
+      }
+      cone.disk.geometry.attributes.position.needsUpdate = true;
+      cone.disk.geometry.computeVertexNormals();
+
+      for (let index = 0; index < cone.diskSamples.length - 1; index += 1) {
+        const current = cone.diskSamples[index + 1];
+        const next = cone.diskSamples[(index + 1) % (cone.diskSamples.length - 1) + 1];
+        write(
+          cone.diskOutlinePositions,
+          index * 6,
+          coneFoldSurfacePoint(cone.component, { surface: 'base', ...current }, t),
+          cone.matrix,
+        );
+        write(
+          cone.diskOutlinePositions,
+          index * 6 + 3,
+          coneFoldSurfacePoint(cone.component, { surface: 'base', ...next }, t),
+          cone.matrix,
+        );
+      }
+      cone.diskOutline.geometry.attributes.position.needsUpdate = true;
+
+      for (const [index, segment] of cone.component.segments.entries()) {
+        write(
+          cone.segmentPositions,
+          index * 6,
+          coneFoldSurfacePoint(cone.component, segment.first, t),
+          cone.matrix,
+        );
+        write(
+          cone.segmentPositions,
+          index * 6 + 3,
+          coneFoldSurfacePoint(cone.component, segment.second, t),
+          cone.matrix,
+        );
+      }
+      cone.segments.geometry.attributes.position.needsUpdate = true;
+
+      for (const [index, mark] of cone.component.marks.entries()) {
+        const at = coneFoldSurfacePoint(cone.component, mark.position, t);
+        const label = cone.labels[index];
+        if (!at || !label) continue;
+        local.set(...at).applyMatrix4(cone.matrix);
+        label.position.copy(local);
+        label.visible = this.flags.labels;
+      }
+    }
+    this.hideFoldBodies();
   }
 
   private rebuildMarkers(): void {
@@ -3249,6 +3662,7 @@ export class Viewport {
     // Штриховка зависит от того, откуда смотрят, поэтому проверяется каждый кадр —
     // но сам пересчёт идёт, только если камера сдвинулась.
     if (this.flags.dashed) this.applyDashed();
+    if (this.fold) this.hideFoldBodies();
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
     this.layoutLabels();

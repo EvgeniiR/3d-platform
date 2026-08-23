@@ -246,6 +246,11 @@ function chartAngle(chart: NetSurfacePosition['chart'], q: number): number {
   return angle < 0 ? angle + TAU : angle;
 }
 
+/** The angle around a round-solid side represented by its stable rational chart. */
+export function solidNetAngle(position: NetSurfacePosition): number {
+  return chartAngle(position.chart, position.u);
+}
+
 /** Identify the exact surface represented by a point on a cylinder or cone net. */
 export function solidNetHit(net: SolidNet, solid: NetSolid, at: Pt2): NetSurfacePosition | null {
   for (let index = 0; index < net.circles.length; index += 1) {
@@ -322,7 +327,7 @@ export function solidNetPoint(net: SolidNet, solid: NetSolid, point: NetSurfaceP
     const circle = net.circles[index];
     return circle ? [circle.center[0] + circle.radius * point.u, circle.center[1] + circle.radius * point.v] : null;
   }
-  const angle = chartAngle(point.chart, point.u);
+  const angle = solidNetAngle(point);
   if (solid.kind === 'cylinder') {
     const rect = net.rects[0];
     return rect && point.t !== undefined

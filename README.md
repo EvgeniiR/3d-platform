@@ -36,6 +36,8 @@ is discussing.
   approximations.
 - **Three connected drawings.** The spatial scene, net, and orthographic projection
   share semantic selection, visibility, construction, and solution cues.
+- **Classroom unfolding.** Polyhedron faces hinge open and cone surfaces roll out
+  isometrically into the same net layout, with a scrubber for stopping mid-motion.
 - **Geometry that survives editing.** A midpoint, projection, surface point, inscribed
   body, or section is stored as a definition rather than a snapshot of screen
   coordinates.
@@ -74,7 +76,8 @@ The scene supports:
   exact section constructions;
 - exact dependent surface points on round solids, with named 15° snapping for latitude,
   longitude, base-circle angles, and lateral angles;
-- nets and orthographic drawings with exact length labels.
+- nets and orthographic drawings with exact length labels, including animated
+  polyhedron and cone unfolding.
 
 A built-in task library provides ready-to-open examples for school stereometry and
 Unified State Exam practice.

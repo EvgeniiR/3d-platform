@@ -6,8 +6,8 @@
  * появлении формы — а значит, щелчок попадает туда, куда целились.
  */
 
-import { type ReactNode, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
-import { surfaceCircles, surfaceMarks, surfaceSegments, type Unfolding, type Vec } from '../geometry/unfold';
+import { type ReactNode, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
+import type { FoldPlan } from '../geometry/foldPlan';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
@@ -59,8 +59,8 @@ export interface ScenePanelProps {
   /** Состояние сцены для общей строки состояния: меняется редко, не покадрово. */
   onReport: (report: SceneReport) => void;
   figure: RenderFigure;
-  /** Развёртка этой же фигуры — по ней считается складывание. */
-  unfolding: Unfolding;
+  /** Every developable component that moves under the one fold control. */
+  foldPlan: FoldPlan;
   cues: readonly Cue[];
   selection: readonly string[];
   selectedObject: SceneObjectSelection | null;
@@ -270,43 +270,26 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
    */
   const [foldOpen, setFoldOpen] = useState(false);
   const foldPlay = useRef(0);
+  const foldPlanKey = useRef(props.foldPlan.key);
 
-  /** Что рисовать при складывании — то же самое, что показывает и плоская развёртка. */
-  const foldSurface = useMemo(
-    () => ({
-      marks: surfaceMarks(
-        props.unfolding,
-        props.figure.points.map((point) => ({
-          id: point.id,
-          name: point.name,
-          role: point.role,
-          at: point.xyz as Vec,
-        })),
-      ),
-      segments: surfaceSegments(
-        props.unfolding,
-        props.figure.segments
-          .filter((segment) => segment.kind === 'drawn')
-          .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec })),
-      ),
-      circles: surfaceCircles(
-        props.unfolding,
-        props.figure.circles.map((circle) => ({
-          id: circle.id,
-          faceIds: circle.faceIds,
-          center: circle.center as Vec,
-          radius: circle.radius,
-        })),
-      ),
-    }),
-    [props.unfolding, props.figure],
-  );
+  const activeFoldT = foldPlanKey.current === props.foldPlan.key ? foldT : 0;
 
   useEffect(() => {
     viewportRef.current?.setFold(
-      foldT > 0 ? { unfolding: props.unfolding, surface: foldSurface, t: foldT } : null,
+      activeFoldT > 0 ? { plan: props.foldPlan, t: activeFoldT } : null,
     );
-  }, [foldT, props.unfolding, foldSurface]);
+  }, [activeFoldT, props.foldPlan]);
+
+  // Replacing fold geometry closes the demonstration immediately. Comparing the key
+  // during render makes the old progress inactive before effects get a chance to run.
+  useEffect(() => {
+    if (foldPlanKey.current === props.foldPlan.key) return;
+    cancelAnimationFrame(foldPlay.current);
+    foldPlanKey.current = props.foldPlan.key;
+    viewportRef.current?.setFold(null);
+    setFoldT(0);
+    setFoldOpen(false);
+  }, [props.foldPlan.key]);
 
   // Взялись за работу — фигура складывается сама. Иначе учитель у доски остаётся
   // с раскрытой фигурой, по которой ничего не ставится, и не знает почему.
@@ -327,7 +310,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       setFoldT(to);
       return;
     }
-    const from = foldT;
+    const from = activeFoldT;
     const started = performance.now();
     const duration = 1200 * Math.max(0.25, Math.abs(to - from));
     const step = (now: number) => {
@@ -344,8 +327,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // гонять шестьдесят перерисовок страницы в секунду ради ползунка незачем.
   useImperativeHandle(props.controller, () => ({
     toggleFold: () => {
+      foldPlanKey.current = props.foldPlan.key;
       setFoldOpen(true);
-      playFold(foldT > 0.5 ? 0 : 1);
+      playFold(activeFoldT > 0.5 ? 0 : 1);
     },
     setStandardView: (view: StandardView) => viewportRef.current?.setStandardView(view),
     fitView: () => viewportRef.current?.fitView(),
@@ -355,8 +339,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // Строка состояния — общая для сцены и плоских чертежей, поэтому то, что о себе
   // знает только сцена, она сообщает наружу. Значения булевы: пока ползунок едет,
   // ни одно из них не меняется, и страница не перерисовывается.
-  const unfolded = foldT > 0;
-  const folded = foldT > 0.5;
+  const unfolded = activeFoldT > 0;
+  const folded = activeFoldT > 0.5;
   const { onReport } = props;
   useEffect(() => {
     onReport({ unfolded, folded, freeze: dragFreeze, dragging });
@@ -397,9 +381,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                 className="fold-range"
                 min={0}
                 max={100}
-                value={Math.round(foldT * 100)}
+                value={Math.round(activeFoldT * 100)}
                 onChange={(event) => {
                   cancelAnimationFrame(foldPlay.current);
+                  foldPlanKey.current = props.foldPlan.key;
                   setFoldT(Number(event.target.value) / 100);
                 }}
                 aria-label="Степень раскрытия фигуры"
