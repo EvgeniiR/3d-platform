@@ -174,14 +174,12 @@ export async function faceSpot(page: Page): Promise<[number, number]> {
   return first;
 }
 
-/** Колонка построения видна: на узком экране она выдвижная и открывается кнопкой. */
+/** Ensure the construction drawer is open on compact workspaces. */
 async function openFigurePanel(page: Page): Promise<void> {
   const panelTab = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true });
   if (!(await panelTab.isVisible())) return;
-  const column = page.locator('.column--left');
-  const bounds = await column.boundingBox();
-  const viewport = page.viewportSize();
-  if (!bounds || bounds.x + bounds.width <= 0 || (viewport && bounds.x >= viewport.width)) await panelTab.click();
+  if ((await panelTab.getAttribute('aria-expanded')) !== 'true') await panelTab.click();
+  await expect(panelTab).toHaveAttribute('aria-expanded', 'true');
 }
 
 /** Куда ведут маршруты колонки: обзор, редактор фигуры, каталог объектов, добавление. */
