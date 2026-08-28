@@ -42,8 +42,45 @@ test('открывается в пустом документе, без объё
   await expect(page.locator('.viewport canvas')).toHaveCount(0);
   await expect(page.getByTestId('sketch')).toBeVisible();
   await expect(sketchPointNames(page)).toHaveCount(0);
-  // «Фигура рядом» — переключатель, которого у наброска нет вовсе.
+  // «Фигура рядом» здесь не предлагается: ставить рядом нечего — в документе нет фигуры.
   await expect(page.locator('.center-tabs').getByText('фигура рядом')).toHaveCount(0);
+});
+
+/**
+ * «Фигура рядом» на «Наброске»: условный чертёж и сама фигура в одном кадре — то, ради чего
+ * страница и задумывалась (размечать уже построенную фигуру, глядя на неё). Переключатель
+ * общий с развёрткой и проекцией, поэтому проверяется здесь только своё: что он вообще есть,
+ * когда фигура в документе есть, что обе панели действительно стоят рядом и что набросок
+ * при этом продолжает рисоваться и не трогает фигуру.
+ */
+test('«фигура рядом» ставит набросок рядом с фигурой и не мешает на нём рисовать', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+  const figurePoints = await page.locator('.viewport-labels .scene-label__name').count();
+
+  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  await expect(page.getByTestId('sketch')).toBeVisible();
+
+  const toggle = page.locator('.center-tabs').locator('label.switch').filter({ hasText: 'фигура рядом' });
+  await expect(toggle).toBeVisible();
+  // Переключатель общий на все плоские чертежи и включён по умолчанию — фигура уже рядом.
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+
+  await toggle.click();
+  await expect(page.locator('.viewport canvas')).toHaveCount(0);
+  await expect(page.getByTestId('sketch')).toBeVisible();
+
+  await toggle.click();
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+
+  // Рисуем на наброске, пока фигура стоит рядом: точка встаёт на набросок, фигура цела.
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.6);
+  await expect(sketchPointNames(page)).toHaveCount(1);
+  expect(await page.locator('.viewport-labels .scene-label__name').count()).toBe(figurePoints);
 });
 
 test.describe('касанием', () => {

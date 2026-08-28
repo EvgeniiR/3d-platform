@@ -11,9 +11,11 @@ export const DOCUMENT_VERSION = 13 as const;
 /**
  * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.
  *
- * `'sketch'` opens the flat, non-exact «Набросок» page (`Scene.sketch`). It never pairs
- * with the 3D figure — `withFigure` is meaningless there, exactly like at `'figure'` — and
- * it is the one view that works in a document with no figure at all.
+ * `'sketch'` opens the flat, non-exact «Набросок» page (`Scene.sketch`). It honours
+ * `withFigure` like the net and the projection do, with one difference of its own: it is
+ * the view that also works in a document with no figure at all, and there the pairing is
+ * not offered, because there would be nothing to put beside it (`pairAvailable` in
+ * `App.tsx`).
  */
 export type CenterView = 'figure' | 'net' | 'projection' | 'sketch';
 
