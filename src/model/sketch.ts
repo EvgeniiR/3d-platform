@@ -172,6 +172,22 @@ export function addSketchPoint(
   return { sketch: { ...sketch, points: [...sketch.points, point] }, id };
 }
 
+/**
+ * The point already standing exactly at `x, y`, if any — the one "this spot is taken" test
+ * the page has, shared by every caller that puts a point somewhere: a tap with «Поставить
+ * точку» (`add-sketch-point`) and «Добавить середину» (`add-sketch-midpoint`), both in
+ * `app/store.ts`, plus the inspector button that greys itself out rather than offering an
+ * action that could only refuse.
+ *
+ * Exact equality, not a radius: this answers "would this be a second point at the very same
+ * coordinate", which is a question about the numbers, not about how near the teacher aimed.
+ * How near counts as aiming *at* a point is a different question with a different answer,
+ * and it lives where the pointer is (`pointUnderPointer` in `ui/sketchSnap.ts`).
+ */
+export function sketchPointAt(sketch: Sketch, x: number, y: number): SketchPoint | undefined {
+  return sketch.points.find((point) => point.x === x && point.y === y);
+}
+
 export function moveSketchPoint(sketch: Sketch, id: string, x: number, y: number): Sketch {
   return { ...sketch, points: sketch.points.map((point) => (point.id === id ? { ...point, x, y } : point)) };
 }
@@ -214,6 +230,29 @@ export function addSketchLine(sketch: Sketch, a: string, b: string): { sketch: S
   const id = nextId('sk-l', new Set(sketch.lines.map((line) => line.id)));
   const line: SketchLine = { id, a, b, dashed: false, equalMarks: 0, parallelMarks: 0 };
   return { sketch: { ...sketch, lines: [...sketch.lines, line] }, id };
+}
+
+/**
+ * Where the middle of a line is, or `null` when there is no such line (or an end of it has
+ * gone missing). A plain average of the two ends — see `addSketchPoint`'s callers for what
+ * is done with it.
+ *
+ * Nothing in this module ever stores "the midpoint of AB" as a *relationship*: the point
+ * «Добавить середину» places is an ordinary sketch point, put once where the middle is at
+ * that moment, and dragging an end afterwards leaves it where it was. That is the same rule
+ * the whole page runs on — a sketch coordinate is never computed from another coordinate
+ * (see this module's own doc comment) — and it is the honest one here: the exact scene's own
+ * midpoint *is* a relationship (`PointDef: { kind: 'midpoint' }`), and it stays the midpoint
+ * because a solver recomputes it. A schematic has no solver to keep such a promise with, so
+ * it does not make one.
+ */
+export function sketchLineMidpoint(sketch: Sketch, id: string): [number, number] | null {
+  const line = sketch.lines.find((candidate) => candidate.id === id);
+  if (!line) return null;
+  const a = sketch.points.find((point) => point.id === line.a);
+  const b = sketch.points.find((point) => point.id === line.b);
+  if (!a || !b) return null;
+  return [(a.x + b.x) / 2, (a.y + b.y) / 2];
 }
 
 export function deleteSketchLine(sketch: Sketch, id: string): Sketch {

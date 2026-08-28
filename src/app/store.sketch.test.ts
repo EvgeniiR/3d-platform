@@ -632,3 +632,56 @@ describe('sketch: «Выделить цветом»', () => {
     expect(state.scene.sketch).toEqual(before);
   });
 });
+
+describe('sketch: «Добавить середину»', () => {
+  /** Две точки и линия между ними, с их id. */
+  function joined(ax: number, ay: number, bx: number, by: number): { state: AppState; lineId: string } {
+    let state = addPoint(addPoint(createInitialState(), ax, ay), bx, by);
+    const [a, b] = state.scene.sketch.points.map((point) => point.id);
+    state = run(state, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b });
+    return { state, lineId: state.scene.sketch.lines[0].id };
+  }
+
+  it('places an ordinary named point exactly halfway along the line', () => {
+    const { state, lineId } = joined(-3, 1, 5, -4);
+    const after = reducer(state, { type: 'add-sketch-midpoint', id: lineId });
+    expect(after.scene.sketch.points).toHaveLength(3);
+    const placed = after.scene.sketch.points[2];
+    expect([placed.x, placed.y]).toEqual([1, -1.5]);
+    // Поставлена нарочно, а не как побочный конец линии: удаление линии её не тронет.
+    expect(placed.origin).toBeUndefined();
+    expect(placed.name).toBe('C');
+    expect(after.message?.text).toContain(placed.name);
+  });
+
+  it('survives the line it was taken from, and stays where it was put when an end moves', () => {
+    const { state, lineId } = joined(0, 0, 4, 0);
+    const withMiddle = reducer(state, { type: 'add-sketch-midpoint', id: lineId });
+    const [a] = withMiddle.scene.sketch.points.map((point) => point.id);
+
+    // Набросок не хранит связей: середина — обычная точка, поставленная один раз.
+    const moved = run(
+      withMiddle,
+      { type: 'sketch-drag-start', target: { kind: 'point', id: a } },
+      { type: 'sketch-drag-move', target: { kind: 'point', id: a }, dx: -4, dy: 0 },
+      { type: 'sketch-drag-end' },
+    );
+    expect(moved.scene.sketch.points[2]).toMatchObject({ x: 2, y: 0 });
+
+    const withoutLine = reducer(withMiddle, { type: 'remove-sketch-line', id: lineId });
+    expect(withoutLine.scene.sketch.points.map((point) => point.name)).toContain('C');
+  });
+
+  it('refuses a second point on top of one already standing there, in the same words as a tap does', () => {
+    const { state, lineId } = joined(0, 0, 4, 0);
+    const once = reducer(state, { type: 'add-sketch-midpoint', id: lineId });
+    const twice = reducer(once, { type: 'add-sketch-midpoint', id: lineId });
+    expect(twice.scene.sketch.points).toHaveLength(3);
+    expect(twice.message?.text).toBe('Здесь уже есть точка C');
+  });
+
+  it('does nothing for a line that is not there', () => {
+    const { state } = joined(0, 0, 4, 0);
+    expect(reducer(state, { type: 'add-sketch-midpoint', id: 'sk-l-99' })).toBe(state);
+  });
+});

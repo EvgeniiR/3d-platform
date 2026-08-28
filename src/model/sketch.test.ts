@@ -37,6 +37,8 @@ import {
   reshapeSketchBlob,
   setSketchAccent,
   sketchBounds,
+  sketchLineMidpoint,
+  sketchPointAt,
   toggleSketchAngleSquare,
   toggleSketchLineDashed,
   toggleSketchStrokeDashed,
@@ -711,5 +713,35 @@ describe('isSketchEmpty and sketchBounds with the newer objects', () => {
     expect(sketchBounds(stroke.sketch)).toEqual({ minX: -2, minY: -4, maxX: 3, maxY: 1 });
     const circle = addSketchCircle(emptySketch(), 1, -1, 3, 2)!;
     expect(sketchBounds(circle.sketch)).toEqual({ minX: -2, minY: -3, maxX: 4, maxY: 1 });
+  });
+});
+
+describe('sketchLineMidpoint and sketchPointAt', () => {
+  function joined(ax: number, ay: number, bx: number, by: number): { sketch: Sketch; lineId: string } {
+    const a = addSketchPoint(emptySketch(), ax, ay);
+    const b = addSketchPoint(a.sketch, bx, by);
+    const line = addSketchLine(b.sketch, a.id, b.id);
+    if (!line) throw new Error('линия не построилась');
+    return { sketch: line.sketch, lineId: line.id };
+  }
+
+  it('averages the two ends, whichever way round the line was drawn', () => {
+    const { sketch, lineId } = joined(-3, 1, 5, -4);
+    expect(sketchLineMidpoint(sketch, lineId)).toEqual([1, -1.5]);
+    const other = joined(5, -4, -3, 1);
+    expect(sketchLineMidpoint(other.sketch, other.lineId)).toEqual([1, -1.5]);
+  });
+
+  it('has no midpoint for a line that is not there', () => {
+    const { sketch } = joined(0, 0, 2, 2);
+    expect(sketchLineMidpoint(sketch, 'sk-l-99')).toBeNull();
+    expect(sketchLineMidpoint(emptySketch(), 'sk-l-1')).toBeNull();
+  });
+
+  it('finds a point standing at exactly that spot, and only there', () => {
+    const one = addSketchPoint(emptySketch(), 1.5, -2);
+    expect(sketchPointAt(one.sketch, 1.5, -2)?.id).toBe(one.id);
+    expect(sketchPointAt(one.sketch, 1.5, -2.0001)).toBeUndefined();
+    expect(sketchPointAt(emptySketch(), 0, 0)).toBeUndefined();
   });
 });
