@@ -63,6 +63,22 @@ import {
   relabelSketchBlob,
   renameSketchPoint,
   toggleSketchLineDashed,
+  addSketchAngle,
+  addSketchCircle,
+  addSketchStroke,
+  captionSketchLine,
+  cycleSketchAngleArcs,
+  cycleSketchCircleStyle,
+  deleteSketchAngle,
+  deleteSketchCircle,
+  deleteSketchStroke,
+  moveSketchCircle,
+  moveSketchStroke,
+  relabelSketchAngle,
+  setSketchAccent,
+  toggleSketchAngleSquare,
+  toggleSketchStrokeDashed,
+  type SketchObjectKind,
 } from '../model/sketch';
 import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
@@ -124,20 +140,31 @@ export type { DraftHistory as History, DraftSnapshot as Snapshot } from './histo
  * 'draw'   — построение отрезков,
  * 'move'   — перетаскивание точек мышью,
  * 'blob'   — набросок: нарисовать облако условной плоскости (только вкладка «Набросок»),
- * 'label'  — набросок: поставить произвольную надпись (только вкладка «Набросок»).
+ * 'label'  — набросок: поставить произвольную надпись (только вкладка «Набросок»),
+ * 'pencil' — набросок: рисовать от руки (только вкладка «Набросок»),
+ * 'circle' — набросок: окружность или эллипс от центра (только вкладка «Набросок»),
+ * 'angle'  — набросок: пометка угла по трём точкам (только вкладка «Набросок»).
  *
- * The last two exist only for the sketch page: `select`/`points`/`draw`/`move` mean the
+ * The last five exist only for the sketch page: `select`/`points`/`draw`/`move` mean the
  * same act there as on the figure — a teacher does not learn a second vocabulary — but a
- * schematic also needs a cloud "plane" and free text, which have no counterpart on the
- * exact model. `ToolRail` shows only the tools that belong to the current `CenterView`.
+ * schematic also needs a cloud "plane", free text, a freehand mark, a circle and an angle
+ * mark, none of which have a counterpart on the exact model. `ToolRail` shows only the
+ * tools that belong to the current `CenterView`.
  */
-export type InteractionMode = 'select' | 'points' | 'draw' | 'move' | 'blob' | 'label';
+export type InteractionMode = 'select' | 'points' | 'draw' | 'move' | 'blob' | 'label' | 'pencil' | 'circle' | 'angle';
 
-/** What a sketch drag gesture moves — a point, a free label, or a whole cloud blob. */
+/**
+ * What a sketch drag gesture moves. Every kind here is one that moves as a whole: a point
+ * and a label by their own spot, a cloud, a freehand stroke and a circle by an offset. A
+ * line and an angle mark are missing on purpose — both are written in terms of points, and
+ * dragging one means dragging the points it names.
+ */
 export type SketchDragTarget =
   | { kind: 'point'; id: string }
   | { kind: 'label'; id: string }
-  | { kind: 'blob'; id: string };
+  | { kind: 'blob'; id: string }
+  | { kind: 'stroke'; id: string }
+  | { kind: 'circle'; id: string };
 
 // Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
 export type { CenterView } from './document';
@@ -193,6 +220,13 @@ export interface AppState {
   pendingSegmentPointIds: string[];
   /** То же для наброска: первая точка незавершённой линии наброска. */
   pendingSketchLineStart: string | null;
+  /**
+   * The points «Пометка угла» has collected so far — the vertex first, then one point on
+   * each side, at which moment the mark is created and this empties again. Transient
+   * workspace state exactly like `pendingSketchLineStart` beside it: it never reaches the
+   * document, and switching tools throws it away (`cancelPendingSketchAngle`).
+   */
+  pendingSketchAnglePointIds: string[];
   /** Новые точки незавершённой линии наброска. */
   pendingSketchLinePointIds: string[];
   taskKind: TaskKind;
@@ -358,12 +392,33 @@ export type Action =
   | { type: 'insert-sketch-preset'; id: string }
   /** Wipes the whole sketch back to empty — one dispatch, one undo step. Refused (no-op) when it is already empty. */
   | { type: 'clear-sketch' }
+  | { type: 'caption-sketch-line'; id: string; caption: string }
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
   | { type: 'remove-sketch-blob'; id: string }
   | { type: 'add-sketch-label'; x: number; y: number }
   | { type: 'edit-sketch-label'; id: string; text: string }
   | { type: 'remove-sketch-label'; id: string }
+  /** Freehand: the traced path, already thinned by `simplifyStroke` (`ui/sketchStroke.ts`). */
+  | { type: 'add-sketch-stroke'; path: readonly [number, number][] }
+  | { type: 'toggle-sketch-stroke-dashed'; id: string }
+  | { type: 'remove-sketch-stroke'; id: string }
+  /** A circle or ellipse from its centre out — `rx`/`ry` are half-extents, not a drag corner. */
+  | { type: 'add-sketch-circle'; cx: number; cy: number; rx: number; ry: number }
+  | { type: 'cycle-sketch-circle-style'; id: string }
+  | { type: 'remove-sketch-circle'; id: string }
+  /**
+   * One tap of «Пометка угла» on an existing point: the vertex, then a point on each side.
+   * The mark appears on the third — see `pendingSketchAnglePointIds`.
+   */
+  | { type: 'sketch-angle-pick'; id: string }
+  | { type: 'cancel-sketch-angle' }
+  | { type: 'relabel-sketch-angle'; id: string; label: string }
+  | { type: 'toggle-sketch-angle-square'; id: string }
+  | { type: 'cycle-sketch-angle-arcs'; id: string }
+  | { type: 'remove-sketch-angle'; id: string }
+  /** «Выделить цветом» — see `SketchAccent` in `model/types.ts`. */
+  | { type: 'set-sketch-accent'; kind: SketchObjectKind; id: string; value: boolean }
   | { type: 'sketch-drag-start'; target: SketchDragTarget }
   | { type: 'sketch-drag-move'; target: SketchDragTarget; dx: number; dy: number }
   | { type: 'sketch-drag-end' }
@@ -508,6 +563,7 @@ export function createInitialState(): AppState {
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    pendingSketchAnglePointIds: [],
     taskKind: kind,
     slots: emptySlots(kind),
     // Нейтральный старт: слот активируется явным действием пользователя (выбор
@@ -730,8 +786,18 @@ function cancelPendingSketchLine(state: AppState): AppState {
     scene: { ...state.scene, sketch },
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    pendingSketchAnglePointIds: [],
     message: null,
   };
+}
+
+/**
+ * Отмена незавершённой пометки угла — просто забыть набранные точки: в отличие от линии
+ * наброска, пометка ничего не создаёт до третьего тапа, поэтому убирать за ней нечего.
+ */
+function cancelPendingSketchAngle(state: AppState): AppState {
+  if (state.pendingSketchAnglePointIds.length === 0) return state;
+  return { ...state, pendingSketchAnglePointIds: [], message: null };
 }
 
 /** Общая для точек и линий наброска логика построения по двум тапам — see `continueSegment`. */
@@ -748,6 +814,7 @@ function continueSketchLine(state: AppState, sketch: Sketch, id: string, created
     scene: { ...state.scene, sketch: added ? added.sketch : sketch },
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    pendingSketchAnglePointIds: [],
     message: null,
   };
 }
@@ -945,6 +1012,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    pendingSketchAnglePointIds: [],
     // Кадр подбирается заново только для другой фигуры: правка размера не должна
     // отбирать у учителя поворот, который он выставил. Заметный рост или сжатие
     // сцена подхватит сама — по отношению радиусов в `setFigure`.
@@ -1331,7 +1399,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-mode': {
-      const cancelled = cancelPendingSketchLine(cancelPendingSegment(state));
+      const cancelled = cancelPendingSketchAngle(cancelPendingSketchLine(cancelPendingSegment(state)));
       return { ...cancelled, mode: action.mode };
     }
 
@@ -1632,6 +1700,12 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: cycleSketchLineParallelMarks(state.scene.sketch, action.id) },
       };
 
+    case 'caption-sketch-line':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: captionSketchLine(state.scene.sketch, action.id, action.caption.trim()) },
+      };
+
     case 'add-sketch-blob': {
       const added = addSketchBlob(state.scene.sketch, action.path);
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
@@ -1675,6 +1749,119 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case 'add-sketch-stroke': {
+      const added = addSketchStroke(state.scene.sketch, action.path);
+      if (!added) return state;
+      return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
+    }
+
+    case 'toggle-sketch-stroke-dashed':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: toggleSketchStrokeDashed(state.scene.sketch, action.id) },
+      };
+
+    case 'remove-sketch-stroke': {
+      if (!state.scene.sketch.strokes.some((stroke) => stroke.id === action.id)) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: deleteSketchStroke(state.scene.sketch, action.id) },
+        message: undoable('Карандашный штрих удалён'),
+      };
+    }
+
+    case 'add-sketch-circle': {
+      // A drag too small to be a circle leaves nothing behind rather than a dot-sized
+      // outline nobody can see or select — `addSketchCircle`'s own `MIN_CIRCLE_RADIUS`.
+      const added = addSketchCircle(state.scene.sketch, action.cx, action.cy, action.rx, action.ry);
+      if (!added) return state;
+      return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
+    }
+
+    case 'cycle-sketch-circle-style':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: cycleSketchCircleStyle(state.scene.sketch, action.id) },
+      };
+
+    case 'remove-sketch-circle': {
+      if (!state.scene.sketch.circles.some((circle) => circle.id === action.id)) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: deleteSketchCircle(state.scene.sketch, action.id) },
+        message: undoable('Окружность удалена'),
+      };
+    }
+
+    /**
+     * The three taps of «Пометка угла», in the order the mark is named: the vertex, then a
+     * point on each side. Tapping the same point again takes it back — the same "tap the
+     * start again to cancel" the line tool already has — and the running hint says which
+     * tap comes next, because a tool that silently wants two more taps is a tool a teacher
+     * abandons halfway.
+     */
+    case 'sketch-angle-pick': {
+      if (!state.scene.sketch.points.some((point) => point.id === action.id)) return state;
+      const picked = state.pendingSketchAnglePointIds;
+      if (picked.includes(action.id)) {
+        return { ...state, pendingSketchAnglePointIds: picked.filter((id) => id !== action.id), message: null };
+      }
+      if (picked.length < 2) {
+        const next = [...picked, action.id];
+        return {
+          ...state,
+          pendingSketchAnglePointIds: next,
+          message: note(next.length === 1
+            ? 'Вершина отмечена: щёлкните точку на одной стороне угла'
+            : 'Теперь точку на второй стороне угла'),
+        };
+      }
+      const added = addSketchAngle(state.scene.sketch, picked[0], picked[1], action.id);
+      if (!added) return { ...state, pendingSketchAnglePointIds: [], message: null };
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: added.sketch },
+        pendingSketchAnglePointIds: [],
+        message: null,
+      };
+    }
+
+    case 'cancel-sketch-angle':
+      return cancelPendingSketchAngle(state);
+
+    case 'relabel-sketch-angle':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: relabelSketchAngle(state.scene.sketch, action.id, action.label) },
+      };
+
+    case 'toggle-sketch-angle-square':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: toggleSketchAngleSquare(state.scene.sketch, action.id) },
+      };
+
+    case 'cycle-sketch-angle-arcs':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: cycleSketchAngleArcs(state.scene.sketch, action.id) },
+      };
+
+    case 'remove-sketch-angle': {
+      if (!state.scene.sketch.angles.some((angle) => angle.id === action.id)) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: deleteSketchAngle(state.scene.sketch, action.id) },
+        message: undoable('Пометка угла удалена'),
+      };
+    }
+
+    case 'set-sketch-accent':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchAccent(state.scene.sketch, action.kind, action.id, action.value) },
+      };
+
     case 'sketch-drag-start':
       return { ...state, dragging: true, message: null };
 
@@ -1690,6 +1877,12 @@ function baseReducer(state: AppState, action: Action): AppState {
         const label = sketch.labels.find((l) => l.id === target.id);
         if (!label) return state;
         nextSketch = moveSketchLabel(sketch, target.id, label.x + dx, label.y + dy);
+      } else if (target.kind === 'stroke') {
+        if (!sketch.strokes.some((stroke) => stroke.id === target.id)) return state;
+        nextSketch = moveSketchStroke(sketch, target.id, dx, dy);
+      } else if (target.kind === 'circle') {
+        if (!sketch.circles.some((circle) => circle.id === target.id)) return state;
+        nextSketch = moveSketchCircle(sketch, target.id, dx, dy);
       } else {
         if (!sketch.blobs.some((b) => b.id === target.id)) return state;
         nextSketch = moveSketchBlob(sketch, target.id, dx, dy);
@@ -1910,6 +2103,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSegmentPointIds: [],
         pendingSketchLineStart: null,
         pendingSketchLinePointIds: [],
+        pendingSketchAnglePointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
         message: null,
@@ -1940,6 +2134,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSegmentPointIds: [],
         pendingSketchLineStart: null,
         pendingSketchLinePointIds: [],
+        pendingSketchAnglePointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
         message: action.title ? note(action.title) : null,
@@ -2390,6 +2585,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    pendingSketchAnglePointIds: [],
     solved: sameQuestion ? state.solved : false,
     solutionStale: sameQuestion ? state.solutionStale : state.solved || state.solutionStale,
     revealed: sameQuestion ? state.revealed : 0,
@@ -2541,6 +2737,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    pendingSketchAnglePointIds: [],
     refitToken: state.refitToken + 1,
     figureEdited: document.figureEdited,
     message: null,

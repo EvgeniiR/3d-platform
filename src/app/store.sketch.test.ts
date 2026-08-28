@@ -524,3 +524,111 @@ describe('sketch: isolation from the task and the solver', () => {
     expect(state.history.past).toHaveLength(1);
   });
 });
+
+describe('sketch: the pencil, the circle and the angle mark', () => {
+  it('keeps a traced stroke as handed over, and refuses one that is not a path', () => {
+    const path: [number, number][] = [[0, 0], [1, 2], [3, 1]];
+    const drawn = reducer(createInitialState(), { type: 'add-sketch-stroke', path });
+    expect(drawn.scene.sketch.strokes[0].path).toEqual(path);
+    const nothing = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[1, 1]] });
+    expect(nothing.scene.sketch.strokes).toEqual([]);
+  });
+
+  it('refuses a circle too small to see instead of leaving one behind', () => {
+    const start = createInitialState();
+    expect(reducer(start, { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 0.001, ry: 0.001 })
+      .scene.sketch.circles).toEqual([]);
+    expect(reducer(start, { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 2, ry: 1 })
+      .scene.sketch.circles).toHaveLength(1);
+  });
+
+  it('marks an angle on the third tap, and says which tap comes next before that', () => {
+    let state = createInitialState();
+    state = addPoint(state, 0, 0);
+    state = addPoint(state, 4, 0);
+    state = addPoint(state, 4, 3);
+    const [a, b, c] = state.scene.sketch.points.map((point) => point.id);
+
+    state = reducer(state, { type: 'sketch-angle-pick', id: b });
+    expect(state.pendingSketchAnglePointIds).toEqual([b]);
+    expect(state.message?.text).toContain('Вершина');
+    expect(state.scene.sketch.angles).toEqual([]);
+
+    state = reducer(state, { type: 'sketch-angle-pick', id: a });
+    expect(state.pendingSketchAnglePointIds).toEqual([b, a]);
+    expect(state.scene.sketch.angles).toEqual([]);
+
+    state = reducer(state, { type: 'sketch-angle-pick', id: c });
+    expect(state.pendingSketchAnglePointIds).toEqual([]);
+    expect(state.scene.sketch.angles).toHaveLength(1);
+    expect(state.scene.sketch.angles[0]).toMatchObject({ vertex: b, a, b: c });
+  });
+
+  it('takes a tap back when it lands on a point already picked', () => {
+    let state = addPoint(addPoint(createInitialState(), 0, 0), 4, 0);
+    const [a, b] = state.scene.sketch.points.map((point) => point.id);
+    state = run(state, { type: 'sketch-angle-pick', id: b }, { type: 'sketch-angle-pick', id: a });
+    state = reducer(state, { type: 'sketch-angle-pick', id: b });
+    expect(state.pendingSketchAnglePointIds).toEqual([a]);
+  });
+
+  it('ignores a tap on a point that is not in the sketch at all', () => {
+    const state = reducer(createInitialState(), { type: 'sketch-angle-pick', id: 'sk-p-99' });
+    expect(state.pendingSketchAnglePointIds).toEqual([]);
+  });
+
+  it('drops a half-picked angle when the tool changes, leaving nothing behind', () => {
+    let state = addPoint(createInitialState(), 0, 0);
+    const [a] = state.scene.sketch.points.map((point) => point.id);
+    state = reducer(state, { type: 'sketch-angle-pick', id: a });
+    expect(state.pendingSketchAnglePointIds).toEqual([a]);
+    state = reducer(state, { type: 'set-mode', mode: 'select' });
+    expect(state.pendingSketchAnglePointIds).toEqual([]);
+    expect(state.scene.sketch.points).toHaveLength(1);
+    expect(state.scene.sketch.angles).toEqual([]);
+  });
+});
+
+describe('sketch: dragging the objects that move as a whole', () => {
+  it('slides a stroke and a circle by the gesture’s own offset', () => {
+    let state = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[0, 0], [2, 1]] });
+    state = reducer(state, { type: 'add-sketch-circle', cx: 1, cy: 1, rx: 2, ry: 2 });
+    const strokeId = state.scene.sketch.strokes[0].id;
+    const circleId = state.scene.sketch.circles[0].id;
+
+    state = run(
+      state,
+      { type: 'sketch-drag-start', target: { kind: 'stroke', id: strokeId } },
+      { type: 'sketch-drag-move', target: { kind: 'stroke', id: strokeId }, dx: 1, dy: -2 },
+      { type: 'sketch-drag-end' },
+      { type: 'sketch-drag-start', target: { kind: 'circle', id: circleId } },
+      { type: 'sketch-drag-move', target: { kind: 'circle', id: circleId }, dx: -3, dy: 0.5 },
+      { type: 'sketch-drag-end' },
+    );
+    expect(state.scene.sketch.strokes[0].path).toEqual([[1, -2], [3, -1]]);
+    expect(state.scene.sketch.circles[0]).toMatchObject({ cx: -2, cy: 1.5, rx: 2, ry: 2 });
+  });
+
+  it('ignores a drag aimed at something that is no longer there', () => {
+    const state = reducer(createInitialState(), {
+      type: 'sketch-drag-move', target: { kind: 'stroke', id: 'gone' }, dx: 1, dy: 1,
+    });
+    expect(state.scene.sketch).toEqual(emptySketch());
+  });
+});
+
+describe('sketch: «Выделить цветом»', () => {
+  it('marks the object it names and nothing else, and clears back to the document it started as', () => {
+    let state = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
+    const [a, b] = state.scene.sketch.points.map((point) => point.id);
+    const before = state.scene.sketch;
+
+    state = reducer(state, { type: 'set-sketch-accent', kind: 'point', id: a, value: true });
+    expect(state.scene.sketch.points[0].accent).toBe(true);
+    expect(state.scene.sketch.points[1].accent).toBeUndefined();
+    expect(b).toBeTruthy();
+
+    state = reducer(state, { type: 'set-sketch-accent', kind: 'point', id: a, value: false });
+    expect(state.scene.sketch).toEqual(before);
+  });
+});

@@ -3393,6 +3393,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 selection={sketchSelection}
                 onSelect={setSketchSelection}
                 lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
+                anglePicks={state.mode === 'angle' ? state.pendingSketchAnglePointIds : []}
                 anchorSnap={state.sketchAnchorSnap}
                 onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}
                 gridSnap={state.sketchGridSnap}

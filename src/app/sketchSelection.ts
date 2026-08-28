@@ -10,13 +10,16 @@
  * document, undo history, or autosave.
  */
 
+import type { SketchObjectKind } from '../model/sketch';
 import type { Sketch } from '../model/types';
 
-export type SketchSelection =
-  | { kind: 'point'; id: string }
-  | { kind: 'line'; id: string }
-  | { kind: 'blob'; id: string }
-  | { kind: 'label'; id: string };
+/**
+ * One object of the sketch, named by its kind and id. The kinds are `SketchObjectKind`
+ * (`model/sketch.ts`) one for one — the model's list of what a sketch holds is the list of
+ * what can be selected on it, so a kind added there is a compile error here until it is
+ * given a route in `SketchInspector` and a way to be picked in `SketchPanel`.
+ */
+export type SketchSelection = { kind: SketchObjectKind; id: string };
 
 export function sameSketchSelection(one: SketchSelection, two: SketchSelection): boolean {
   return one.kind === two.kind && one.id === two.id;
@@ -29,14 +32,14 @@ export function sameSketchSelection(one: SketchSelection, two: SketchSelection):
  */
 export function liveSketchSelection(selection: SketchSelection | null, sketch: Sketch): SketchSelection | null {
   if (!selection) return null;
-  switch (selection.kind) {
-    case 'point':
-      return sketch.points.some((point) => point.id === selection.id) ? selection : null;
-    case 'line':
-      return sketch.lines.some((line) => line.id === selection.id) ? selection : null;
-    case 'blob':
-      return sketch.blobs.some((blob) => blob.id === selection.id) ? selection : null;
-    case 'label':
-      return sketch.labels.some((label) => label.id === selection.id) ? selection : null;
-  }
+  const alive: Record<SketchObjectKind, readonly { id: string }[]> = {
+    point: sketch.points,
+    line: sketch.lines,
+    blob: sketch.blobs,
+    label: sketch.labels,
+    stroke: sketch.strokes,
+    circle: sketch.circles,
+    angle: sketch.angles,
+  };
+  return alive[selection.kind].some((object) => object.id === selection.id) ? selection : null;
 }

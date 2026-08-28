@@ -2742,6 +2742,14 @@ kbd {
   font-size: var(--fs-caption);
 }
 
+/* Подпись рядом с переключателем — например текущий шаг сетки наброска. Не кнопка и не
+   поле: только то, к чему сейчас притягивается точка. */
+.overlay-note {
+  color: var(--muted);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+
 /* Пустая группа не рисует пустую плашку и не ловит нажатия. */
 .overlay-group:empty {
   display: none;
@@ -3249,11 +3257,28 @@ kbd {
   width: 100%;
   touch-action: none;
   cursor: grab;
+  /*
+   * Just the paper. The squares used to be painted here as a CSS background sized in
+   * percentages of the element — a texture that neither panned nor zoomed with the
+   * drawing, and had nothing to do with the coordinates «Привязка к сетке» rounds to. The
+   * grid is now drawn inside the SVG, in the drawing's own coordinates (`ui/sketchGrid.ts`).
+   */
   background: #fbf7ee;
-  background-image:
-    linear-gradient(color-mix(in srgb, #a67c3d 10%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, #a67c3d 10%, transparent) 1px, transparent 1px);
-  background-size: 5% 5%;
+}
+
+/*
+ * The coordinate grid under the drawing. Faint enough that the drawing reads over it
+ * without competition — it is squared paper, not part of the schematic — with every
+ * fourth line a shade stronger so the eye can count cells without following each one.
+ */
+.sketch-grid-line {
+  stroke: color-mix(in srgb, #a67c3d 16%, transparent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.sketch-grid-line--major {
+  stroke: color-mix(in srgb, #a67c3d 32%, transparent);
 }
 
 .sketch-svg--placing,
@@ -3360,6 +3385,125 @@ kbd {
   stroke-linejoin: round;
 }
 
+/*
+ * Свободный карандашный штрих: та же «карандашная» палитра, но чуть тоньше линии
+ * построения — это пометка от руки, а не часть схемы.
+ */
+.sketch-stroke {
+  stroke: #5b4636;
+  stroke-width: 1.8;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-stroke--dashed {
+  stroke-dasharray: 7 5;
+}
+
+.sketch-stroke.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3.2;
+}
+
+.sketch-stroke--preview {
+  opacity: 0.75;
+}
+
+.sketch-circle {
+  stroke: #5b4636;
+  stroke-width: 2;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-circle--dashed {
+  stroke-dasharray: 7 5;
+}
+
+.sketch-circle.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+}
+
+.sketch-circle--preview {
+  stroke-dasharray: 5 4;
+  opacity: 0.8;
+}
+
+/* Дуга угла и квадратик прямого угла — тоньше самих линий: пометка поверх чертежа. */
+.sketch-angle-mark {
+  stroke: #5b4636;
+  stroke-width: 1.8;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-angle-mark.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-angle-label,
+.sketch-line-caption {
+  font-family: var(--sans);
+  font-style: italic;
+  fill: #5b4636;
+  paint-order: stroke;
+  stroke: #fbf7ee;
+  stroke-linejoin: round;
+}
+
+.sketch-angle-label.is-selected {
+  fill: var(--accent);
+  stroke: #fbf7ee;
+}
+
+/*
+ * «Выделить цветом» — одна вторая раскраска на весь набросок (`SketchAccent` в
+ * `model/types.ts`). Красный учебника, а не акцент интерфейса: подчёркнутый отрезок
+ * должен читаться как часть чертежа, а не как выбранный в приложении объект — тот уже
+ * занят `var(--accent)`, и два разных «выделено» на одном рисунке не различить.
+ */
+.sketch-dot.is-accent {
+  fill: #c0392b;
+}
+
+.sketch-line.is-accent,
+.sketch-stroke.is-accent,
+.sketch-circle.is-accent,
+.sketch-angle-mark.is-accent {
+  stroke: #c0392b;
+}
+
+.sketch-blob.is-accent {
+  stroke: #c0392b;
+  fill: #e8a08a;
+}
+
+.sketch-label-text.is-accent,
+.sketch-angle-label.is-accent {
+  fill: #c0392b;
+}
+
+/* Выбор в приложении перекрывает выделение цветом: это разные вопросы, и «что сейчас
+   открыто в свойствах» важнее, пока панель открыта. */
+.sketch-dot.is-accent.is-selected {
+  fill: var(--accent);
+}
+
+.sketch-line.is-accent.is-selected,
+.sketch-stroke.is-accent.is-selected,
+.sketch-circle.is-accent.is-selected,
+.sketch-angle-mark.is-accent.is-selected,
+.sketch-blob.is-accent.is-selected {
+  stroke: var(--accent);
+}
+
+.sketch-label-text.is-accent.is-selected,
+.sketch-angle-label.is-accent.is-selected {
+  fill: var(--accent);
+}
+
 /**
  * Preview markers for the construction aids on «Набросок» (`ui/sketchSnap.ts`'s own doc
  * comment covers what each snap kind means). Deliberately three visually distinct tiers,
@@ -3389,7 +3533,8 @@ kbd {
 .sketch-snap-marker--angle,
 .sketch-snap-marker--parallel,
 .sketch-snap-marker--extension,
-.sketch-snap-marker--align {
+.sketch-snap-marker--align,
+.sketch-snap-marker--on-line {
   fill: var(--accent);
   stroke: var(--accent);
   stroke-width: 1.5;
@@ -3426,6 +3571,25 @@ kbd {
   opacity: 0.3;
   pointer-events: none;
   vector-effect: non-scaling-stroke;
+}
+
+/*
+ * Точки, уже набранные «Пометкой угла». Вершина обведена плотнее остальных: на третьем
+ * щелчке важно видеть не только «эти две уже выбраны», но и какая из них — угол.
+ */
+.sketch-angle-pick {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+  opacity: 0.8;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-angle-pick--vertex {
+  stroke-width: 2.4;
+  stroke-dasharray: none;
 }
 
 /** The segment being drawn right now, following the pointer — not yet a committed line. */
