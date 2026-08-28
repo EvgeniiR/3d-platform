@@ -66,6 +66,8 @@ import {
   addSketchAngle,
   addSketchCircle,
   addSketchStroke,
+  sketchLineMidpoint,
+  sketchPointAt,
   captionSketchLine,
   cycleSketchAngleArcs,
   cycleSketchCircleStyle,
@@ -393,6 +395,8 @@ export type Action =
   /** Wipes the whole sketch back to empty — one dispatch, one undo step. Refused (no-op) when it is already empty. */
   | { type: 'clear-sketch' }
   | { type: 'caption-sketch-line'; id: string; caption: string }
+  /** «Добавить середину»: обычная точка наброска ровно посередине линии — see the reducer case. */
+  | { type: 'add-sketch-midpoint'; id: string }
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
   | { type: 'remove-sketch-blob'; id: string }
@@ -1612,10 +1616,33 @@ function baseReducer(state: AppState, action: Action): AppState {
       // (`docs/architecture.md`). A place that already names an existing point exactly —
       // the anchor snap's own "existing point" candidate — is not a second, unnamed twin:
       // same refusal and message as `pointAtHit` gives the exact scene for the same case.
-      const twin = state.scene.sketch.points.find((p) => p.x === action.x && p.y === action.y);
+      const twin = sketchPointAt(state.scene.sketch, action.x, action.y);
       if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
       const added = addSketchPoint(state.scene.sketch, action.x, action.y);
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
+    }
+
+    /**
+     * «Добавить середину» на выбранной линии. Точка ставится обыкновенная, как рукой, — у
+     * наброска нет связей, и середина не поедет за концами, если их потом подвинуть
+     * (`sketchLineMidpoint` в `model/sketch.ts` объясняет, почему это честнее обещания,
+     * которое нечем держать). Отказ ровно тот же и теми же словами, что и у тапа по месту,
+     * где точка уже стоит: одна и та же проверка `sketchPointAt`.
+     */
+    case 'add-sketch-midpoint': {
+      const middle = sketchLineMidpoint(state.scene.sketch, action.id);
+      if (!middle) return state;
+      const twin = sketchPointAt(state.scene.sketch, middle[0], middle[1]);
+      if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
+      const added = addSketchPoint(state.scene.sketch, middle[0], middle[1]);
+      const placed = added.sketch.points.find((point) => point.id === added.id);
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: added.sketch },
+        // Точка появляется не под курсором, а на чертеже — сказать, как её зовут, это то же
+        // самое, что сказать «Отрезок проведён к точке B» при построении не глядя.
+        message: placed ? note(`Поставлена точка ${displayName(placed.name)} — середина линии`) : null,
+      };
     }
 
     case 'rename-sketch-point': {

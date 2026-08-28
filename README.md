@@ -74,7 +74,8 @@ current argument.
   length labels;
 - a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points
   and lines with no required figure, solid or dashed lines, equal-length tick marks and
-  parallelism chevrons, a caption that rides with a line's own middle, angle marks written
+  parallelism chevrons, a caption that rides with a line's own middle, a one-click point at
+  a line's midpoint, angle marks written
   in terms of three points (arcs, or the square of a right angle, with a caption of their
   own), circles and ellipses drawn out from their centre — whole, hidden, or with the far
   half dashed the way a textbook draws the base of a standing solid — a freehand pencil for

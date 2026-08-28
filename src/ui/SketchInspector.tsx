@@ -15,7 +15,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
 import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '../app/sketchPresetChange';
-import { isSketchEmpty, sketchBounds, type SketchObjectKind } from '../model/sketch';
+import { isSketchEmpty, sketchBounds, sketchLineMidpoint, sketchPointAt, type SketchObjectKind } from '../model/sketch';
 import { SKETCH_PRESETS, type SketchPresetDef } from '../model/sketchPresets';
 import type { Sketch, SketchCircle } from '../model/types';
 import { Button, Field, TextInput } from './atoms';
@@ -190,6 +190,11 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     const a = sketch.points.find((p) => p.id === line.a);
     const b = sketch.points.find((p) => p.id === line.b);
     const title = a && b ? `Линия ${a.name}${b.name}` : 'Линия';
+    // «Добавить середину» гаснет, когда точка там уже стоит: действие, которое может
+    // только отказать, не должно выглядеть доступным — тот же приём, что у одноимённого
+    // действия точной сцены (`midpointActions` в `app/objectActions.ts`).
+    const middle = sketchLineMidpoint(sketch, line.id);
+    const atMiddle = middle ? sketchPointAt(sketch, middle[0], middle[1]) : undefined;
     return (
       <div className="context-panel object-inspector" data-sketch-route="line">
         <ContextHead title={title} onBack={() => onSelect(null)} />
@@ -209,6 +214,15 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           </Button>
           <Button onClick={() => dispatch({ type: 'cycle-sketch-line-parallel-marks', id: line.id })}>
             Параллельность: {PARALLEL_MARK_LABEL[line.parallelMarks]}
+          </Button>
+          <Button
+            disabled={Boolean(atMiddle)}
+            onClick={() => dispatch({ type: 'add-sketch-midpoint', id: line.id })}
+            title={atMiddle
+              ? `Здесь уже стоит точка ${atMiddle.name}.`
+              : 'Ставит обычную точку наброска ровно посередине линии. Она останется там, где поставлена: у наброска нет связей, и за концами линии она не поедет.'}
+          >
+            Добавить середину
           </Button>
           <Field label="Подпись у линии">
             <TextInput

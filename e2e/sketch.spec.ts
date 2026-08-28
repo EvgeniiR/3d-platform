@@ -1087,6 +1087,36 @@ test.describe('линии, сетка и новые инструменты', () 
     await expect(page.locator('[data-sketch-route="circle"]')).toBeVisible();
   });
 
+  test('«Добавить середину» ставит точку посередине выбранной линии и гаснет, когда она уже там', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.65);
+    await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.65);
+    const a = await dotAt(page, 'A');
+    const b = await dotAt(page, 'B');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.mouse.click(a.x, a.y);
+    await page.mouse.click(b.x, b.y);
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await page.mouse.click((a.x + b.x) / 2, (a.y + b.y) / 2);
+    await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
+    const middleButton = page.getByRole('button', { name: 'Добавить середину' });
+    await middleButton.click();
+
+    await expect(sketchPointNames(page)).toHaveCount(3);
+    const c = await dotAt(page, 'C');
+    expect(c.x).toBeCloseTo((a.x + b.x) / 2, 0);
+    expect(c.y).toBeCloseTo((a.y + b.y) / 2, 0);
+
+    // Второй раз предлагать нечего — кнопка гаснет, а не отказывает нажатием.
+    await expect(middleButton).toBeDisabled();
+  });
+
   test('пометка угла собирается тремя щелчками и открывается в свойствах', async ({ page }) => {
     const sketch = page.getByTestId('sketch');
     const box = await sketch.boundingBox();
