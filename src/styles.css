@@ -3098,6 +3098,7 @@ kbd {
   min-height: 0;
   width: 100%;
   touch-action: none;
+  user-select: none;
   cursor: grab;
   background: var(--panel);
 }
@@ -3270,6 +3271,7 @@ kbd {
   min-height: 0;
   width: 100%;
   touch-action: none;
+  user-select: none;
   cursor: grab;
   /*
    * Just the paper. The squares used to be painted here as a CSS background sized in
