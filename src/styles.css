@@ -521,6 +521,17 @@ kbd {
   gap: 7px;
 }
 
+/*
+ * A destructive whole-sketch action stands behind a visible split from the safe one
+ * above it — the same «last, behind a separator» idiom the context menu applies to its
+ * own destructive entries (`docs/architecture.md`), carried into a static button row
+ * instead of a menu.
+ */
+.overview-actions--destructive {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 .object-counts span {
   padding: 3px 8px;
   border-radius: 999px;
@@ -2247,9 +2258,9 @@ kbd {
 .center-tabs__views .segmented__item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-height: var(--target);
-  padding: 5px 11px;
+  padding: 5px 8px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: var(--radius) var(--radius) 0 0;
@@ -2321,8 +2332,11 @@ kbd {
 .center-tabs__camera .btn {
   min-height: var(--target);
   /* Четыре текстовых ракурса должны оставаться в одной строке с вкладками даже
-     в узком центре трёхколоночной раскладки. Высота цели при этом не меняется. */
-  padding: 6px 8px;
+     в узком центре трёхколоночной раскладки — теперь рядом с четырьмя вкладками
+     чертежа, а не тремя, и рядом с более широким рельсом на грубом указателе
+     (`--rail` растёт вместе с `--target`). Высота цели при этом не меняется: зону
+     касания держит `.hit-target`, а не видимая заливка кнопки. */
+  padding: 6px 3px;
   border-radius: 0;
   font-size: 13px;
   font-weight: 500;
@@ -2701,6 +2715,18 @@ kbd {
 
 .overlay-group--wrap {
   flex-wrap: wrap;
+}
+
+/*
+ * The sketch's two placement-precision toggles («К опорным направлениям» и «Привязка к
+ * сетке»): one bordered box reads as one group of related settings rather than two
+ * floating labels crowding the drawing. Kept to a single row — `hit-target::after`
+ * expands each switch's touch zone to at least `--target` regardless of its own visible
+ * height, so two rows this close together would need real row spacing of their own or
+ * their touch zones would overlap; a single row sidesteps that instead of fighting it.
+ */
+.overlay-group--snap {
+  flex-wrap: nowrap;
 }
 
 /*
@@ -3200,6 +3226,264 @@ kbd {
 .net-warning {
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+/*
+ * «Набросок» — условный чертёж, и его палитра нарочно не пересекается ни со сценой
+ * (`scene/palette.ts`), ни с развёрткой/проекцией: тёплые «карандашные» тона вместо
+ * холодных синих точной модели, чтобы условная картинка не читалась даже мельком как
+ * снимок посчитанной фигуры (AGENTS.md, «не выдавайте приближённую визуализацию за
+ * точную математику»).
+ */
+.sketch-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.sketch-svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+  background: #fbf7ee;
+  background-image:
+    linear-gradient(color-mix(in srgb, #a67c3d 10%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, #a67c3d 10%, transparent) 1px, transparent 1px);
+  background-size: 5% 5%;
+}
+
+.sketch-svg--placing,
+.sketch-svg--blob {
+  cursor: crosshair;
+}
+
+.sketch-dot {
+  fill: #6b3f1d;
+  stroke: none;
+}
+
+.sketch-dot.is-selected {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-name {
+  font-family: var(--sans);
+  font-style: italic;
+  font-weight: 600;
+  fill: #5b4636;
+  paint-order: stroke;
+  stroke: #fbf7ee;
+  stroke-linejoin: round;
+}
+
+.sketch-line {
+  stroke: #5b4636;
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-line--dashed {
+  stroke-dasharray: 7 5;
+}
+
+.sketch-line.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+}
+
+.sketch-mark {
+  stroke: #5b4636;
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-blob {
+  fill: #e8c78a;
+  fill-opacity: 0.4;
+  stroke: #a67c3d;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-blob.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-blob--preview {
+  fill-opacity: 0.24;
+  stroke-dasharray: 5 4;
+}
+
+.sketch-blob-label {
+  font-family: var(--sans);
+  font-style: italic;
+  font-weight: 700;
+  fill: #7a5326;
+  paint-order: stroke;
+  stroke: #fbf7ee;
+  stroke-linejoin: round;
+}
+
+.sketch-label-text {
+  font-family: var(--sans);
+  font-style: italic;
+  fill: #5b4636;
+  paint-order: stroke;
+  stroke: #fbf7ee;
+  stroke-linejoin: round;
+}
+
+.sketch-label-empty {
+  fill: color-mix(in srgb, #a67c3d 12%, transparent);
+  stroke: #a67c3d;
+  stroke-dasharray: 3 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-label-placeholder {
+  font-family: var(--sans);
+  font-style: italic;
+  fill: #a67c3d;
+  opacity: 0.85;
+  paint-order: stroke;
+  stroke: #fbf7ee;
+  stroke-linejoin: round;
+}
+
+/**
+ * Preview markers for the construction aids on «Набросок» (`ui/sketchSnap.ts`'s own doc
+ * comment covers what each snap kind means). Deliberately three visually distinct tiers,
+ * not shades of the same mark: `--none`/`--grid` (nothing worth announcing beyond where
+ * the coordinate itself will land) stay faint and dashed, so a teacher can tell at a
+ * glance that no lock is engaged; `--angle`/`--parallel`/`--extension`/`--align`/`--point`
+ * (a real lock) turn solid and full-strength — the same colour the guide and highlighted
+ * source line/point use — so a *snapped* result reads as unmistakably different from a
+ * merely *close* one, which is the whole point of showing this before the tap commits it.
+ */
+.sketch-snap-marker {
+  pointer-events: none;
+}
+
+.sketch-snap-marker--none {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cue-focus) 55%, transparent);
+  stroke-dasharray: 2 2;
+}
+
+.sketch-snap-marker--grid {
+  fill: none;
+  stroke: var(--cue-focus);
+  stroke-dasharray: 3 2;
+}
+
+.sketch-snap-marker--angle,
+.sketch-snap-marker--parallel,
+.sketch-snap-marker--extension,
+.sketch-snap-marker--align {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.sketch-snap-marker--point {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+/** The direction/alignment ray a lock draws — through the line's own start point for a direction lock, or through the other point it is level with for an alignment. Never the final segment itself. */
+.sketch-guide {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-dasharray: 6 4;
+  opacity: 0.75;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/** The already-drawn line a new one is about to become parallel to or a continuation of, picked out from the rest. */
+.sketch-guide-source {
+  stroke: var(--accent);
+  stroke-width: 4;
+  opacity: 0.35;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/** The existing point an alignment guide is level with — a halo behind it, the point-shaped counterpart to `.sketch-guide-source`'s highlighted line. */
+.sketch-align-source {
+  fill: var(--accent);
+  opacity: 0.3;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/** The segment being drawn right now, following the pointer — not yet a committed line. */
+.sketch-draw-preview {
+  stroke: #5b4636;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+  opacity: 0.8;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-preset-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sketch-preset-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 10px;
+  cursor: pointer;
+}
+
+.sketch-preset-item:hover {
+  border-color: var(--accent);
+  background: #fbfdff;
+}
+
+.sketch-preset-item__preview {
+  width: 100%;
+  height: 128px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* Same warm canvas as the real sketch, so a preview never reads as a different tool. */
+  background: #fbf7ee;
+}
+
+.sketch-preset-item__title {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sketch-preset-item__note {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
 }
 
 .status {

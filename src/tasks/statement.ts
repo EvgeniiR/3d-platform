@@ -212,15 +212,23 @@ function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
 export function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
   // Сцена без многогранника начинается со своего тела: «фигура не задана» там было бы
   // не подсказкой, а неправдой — фигура задана, она просто не многогранник.
-  const solid = state.scene.points.some((point) => point.role === 'vertex')
-    ? null
-    : state.scene.bodies[0];
-  const chunks: TemplateChunk[] = solid
-    ? ['Дан ', { kind: 'body', bodyId: solid.id }]
-    : ['Для фигуры ', { kind: 'figure' }];
+  const hasVertices = state.scene.points.some((point) => point.role === 'vertex');
+  const solid = hasVertices ? null : state.scene.bodies[0];
+  // A scene with neither a polyhedron nor a round body — `set-template('empty')`, reached
+  // through «Пустая сцена» in the template picker — lands here routinely and has nothing to
+  // open the sentence with either.
+  // «Для фигуры {фигура не задана}» would not be a placeholder waiting to be filled in;
+  // it would be a permanent, self-contradicting claim (see `docs/architecture.md`,
+  // «Набросок»). The statement starts at the task's own clause instead.
+  const figureless = !hasVertices && !solid;
+  const chunks: TemplateChunk[] = figureless
+    ? []
+    : solid
+      ? ['Дан ', { kind: 'body', bodyId: solid.id }]
+      : ['Для фигуры ', { kind: 'figure' }];
   // У тела размеры уже названы в нём самом — «шар с центром O и радиусом 5»; повторять их
   // отдельным списком значит писать радиус дважды и разрывать фразу на «, Радиус = 5 найдите».
-  const parameters = solid
+  const parameters = solid || figureless
     ? []
     : getTemplate(state.scene.template?.id ?? '')?.params.filter(
       (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
@@ -233,7 +241,16 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
     });
   }
   if (solid) chunks.push(',');
-  chunks.push(...TASK_CLAUSES[kind]);
+  const clause = [...TASK_CLAUSES[kind]];
+  // Every clause opens with a lowercase verb after the space that used to follow «Для
+  // фигуры X» or «Дан тело,». Opening the sentence with the clause itself needs that
+  // space and the case of its first letter fixed, or the statement would start
+  // « найдите …» — a leading space and a verb with no capital.
+  if (figureless && typeof clause[0] === 'string') {
+    const trimmed = clause[0].trimStart();
+    clause[0] = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  }
+  chunks.push(...clause);
   return nodesFromChunks(chunks);
 }
 
@@ -291,4 +308,43 @@ export function statementReferences(statement: StatementState): StatementReferen
   return statement.mode === 'scene'
     ? statement.nodes.flatMap((node) => node.kind === 'reference' ? [node.reference] : [])
     : [];
+}
+
+/**
+ * A reference that names the figure itself rather than something built on top of it: its
+ * own label (`{kind: 'figure'}`) or one of its own size parameters (`{kind: 'parameter'}`,
+ * e.g. «Длина ребра = a» — meaningless once there is no figure to measure). Both vanish
+ * together with the figure, unlike a point, line, face or body the teacher separately
+ * built and could separately delete.
+ */
+function namesFigureItself(reference: StatementReference): boolean {
+  return reference.kind === 'figure' || reference.kind === 'parameter';
+}
+
+/** Does a scene-mode statement name the figure itself or one of its own parameters? A plain-text statement is never analysed. */
+export function statementReferencesFigure(statement: StatementState): boolean {
+  return statement.mode === 'scene'
+    && statement.nodes.some((node) => node.kind === 'reference' && namesFigureItself(node.reference));
+}
+
+/**
+ * Drop every reference to the figure itself from a scene-mode statement — used when the
+ * figure is removed (`set-template('empty')`), so the document does not keep a placeholder
+ * that can only ever resolve to "фигура не задана" or "параметр недоступен" going forward.
+ * This is the same idiom `objectActions.ts` uses for any other dependent: the action that
+ * deletes an object takes what depends on it in the same step, rather than leaving a stale
+ * reference for a warning to catch later.
+ *
+ * Only what names the figure itself is touched. A reference to a point, line, face or body
+ * the teacher built and then deleted is left exactly as it was — `broken`, and repaired by
+ * hand in the statement editor — because that loss belongs to the object the teacher
+ * removed, not to removing the figure.
+ */
+export function statementWithoutFigureReference(statement: StatementState): StatementState {
+  if (statement.mode !== 'scene') return statement;
+  const nodes = statement.nodes.filter((node) => !(node.kind === 'reference' && namesFigureItself(node.reference)));
+  if (nodes.length === statement.nodes.length) return statement;
+  if (nodes.length === 0 || nodes[0].kind === 'reference') nodes.unshift(statementTextNode(''));
+  if (nodes.at(-1)?.kind === 'reference') nodes.push(statementTextNode(''));
+  return { ...statement, nodes };
 }

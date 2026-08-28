@@ -1,0 +1,526 @@
+import { describe, expect, it } from 'vitest';
+import { emptySketch } from '../model/sketch';
+import { SKETCH_PRESETS } from '../model/sketchPresets';
+import { createInitialState, reducer, type Action, type AppState } from './store';
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
+
+function addPoint(state: AppState, x: number, y: number): AppState {
+  return reducer(state, { type: 'add-sketch-point', x, y });
+}
+
+describe('sketch: placing and naming points', () => {
+  it('stores the coordinate exactly as given, with no implicit rounding of its own', () => {
+    // Grid rounding moved to `SketchPanel`'s own snap preview (`ui/sketchSnap.ts`,
+    // gated by `state.sketchGridSnap`) so it can be turned off — see that module's unit
+    // tests for the grid-quantisation property itself. The reducer's own job now is only
+    // to store whatever coordinate it was handed, unrounded, across a grid of inputs that
+    // are deliberately off the half-unit grid.
+    const start = createInitialState();
+    for (let x = -3; x <= 3; x += 0.3) {
+      for (let y = -3; y <= 3; y += 0.3) {
+        const state = addPoint(start, x, y);
+        const point = state.scene.sketch.points.at(-1)!;
+        expect(point.x).toBeCloseTo(x, 9);
+        expect(point.y).toBeCloseTo(y, 9);
+      }
+    }
+  });
+
+  it('refuses a literal duplicate coordinate, naming the point already there — same message the exact scene gives', () => {
+    const withA = addPoint(createInitialState(), 2, -1.5);
+    const a = withA.scene.sketch.points[0];
+    const again = addPoint(withA, 2, -1.5);
+    expect(again.scene.sketch.points).toHaveLength(1);
+    expect(again.message?.text).toBe(`Здесь уже есть точка ${a.name}`);
+    // A different spot still gets a genuinely new point.
+    const b = addPoint(withA, 3, -1.5);
+    expect(b.scene.sketch.points).toHaveLength(2);
+  });
+
+  it('names points in their own namespace, starting at A regardless of the figure', () => {
+    const start = createInitialState();
+    // The figure already has vertices named A..H (a cube); the sketch starts over.
+    expect(start.scene.points.some((point) => point.name === 'A')).toBe(true);
+    const state = addPoint(start, 0, 0);
+    expect(state.scene.sketch.points.at(-1)!.name).toBe('A');
+  });
+
+  it('assigns a fresh id and the next free letter on every add, in sequence', () => {
+    let state = createInitialState();
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i += 1) {
+      state = addPoint(state, i, -i);
+      const point = state.scene.sketch.points.at(-1)!;
+      expect(seen.has(point.id)).toBe(false);
+      seen.add(point.id);
+    }
+    expect(state.scene.sketch.points.map((p) => p.name)).toEqual(
+      'ABCDEFGHKL'.split(''),
+    );
+  });
+});
+
+describe('sketch: renaming and deleting a point', () => {
+  it('renames only the targeted point, and refuses a name already taken', () => {
+    const withTwo = run(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }, { type: 'add-sketch-point', x: 1, y: 1 });
+    const [a, b] = withTwo.scene.sketch.points;
+    const renamed = reducer(withTwo, { type: 'rename-sketch-point', id: a.id, name: 'M' });
+    expect(renamed.scene.sketch.points.find((p) => p.id === a.id)?.name).toBe('M');
+    expect(renamed.scene.sketch.points.find((p) => p.id === b.id)?.name).toBe('B');
+
+    const clash = reducer(renamed, { type: 'rename-sketch-point', id: b.id, name: 'M' });
+    expect(clash.scene.sketch.points.find((p) => p.id === b.id)?.name).toBe('B');
+    expect(clash.message?.text).toContain('занято');
+  });
+
+  it('deleting a point cascades to every line naming it, and only those', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 1, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+    );
+    const [a, b, c] = state.scene.sketch.points;
+    state = run(
+      state,
+      { type: 'sketch-draw-point', id: a.id },
+      { type: 'sketch-draw-point', id: b.id },
+      { type: 'sketch-draw-point', id: b.id },
+      { type: 'sketch-draw-point', id: c.id },
+    );
+    expect(state.scene.sketch.lines).toHaveLength(2);
+
+    const afterDelete = reducer(state, { type: 'remove-sketch-point', id: b.id });
+    expect(afterDelete.scene.sketch.points.map((p) => p.id)).toEqual([a.id, c.id]);
+    expect(afterDelete.scene.sketch.lines).toHaveLength(0);
+    expect(afterDelete.message?.undo).toBe(true);
+  });
+});
+
+describe('sketch: drawing a line with the "draw" tool', () => {
+  it('two taps on existing points join them; the same point twice cancels', () => {
+    const withPoints = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 3, y: 0 },
+    );
+    const [a, b] = withPoints.scene.sketch.points;
+
+    const started = reducer(withPoints, { type: 'sketch-draw-point', id: a.id });
+    expect(started.pendingSketchLineStart).toBe(a.id);
+
+    const cancelled = reducer(started, { type: 'sketch-draw-point', id: a.id });
+    expect(cancelled.pendingSketchLineStart).toBeNull();
+    expect(cancelled.scene.sketch.lines).toHaveLength(0);
+
+    const joined = run(withPoints, { type: 'sketch-draw-point', id: a.id }, { type: 'sketch-draw-point', id: b.id });
+    expect(joined.scene.sketch.lines).toHaveLength(1);
+    expect(joined.pendingSketchLineStart).toBeNull();
+    const line = joined.scene.sketch.lines[0];
+    expect([line.a, line.b].sort()).toEqual([a.id, b.id].sort());
+  });
+
+  it('a tap on empty space creates a point and continues the line — same act as an existing point', () => {
+    const withPoint = addPoint(createInitialState(), 0, 0);
+    const a = withPoint.scene.sketch.points[0];
+    const started = reducer(withPoint, { type: 'sketch-draw-point', id: a.id });
+    const finished = reducer(started, { type: 'sketch-draw-at', x: 4, y: 4 });
+    expect(finished.scene.sketch.points).toHaveLength(2);
+    expect(finished.scene.sketch.lines).toHaveLength(1);
+  });
+
+  it('switching tool cancels an unfinished line and removes the point drawn only for it', () => {
+    // `sketch-draw-at` on empty space, with nothing pending, both creates a point and
+    // starts the line there — the exact counterpart of `pendingSegmentPointIds` on the
+    // scene's draw tool. Switching tool before a second tap must undo the creation.
+    const started = reducer(createInitialState(), { type: 'sketch-draw-at', x: 3, y: 3 });
+    expect(started.scene.sketch.points).toHaveLength(1);
+    expect(started.pendingSketchLineStart).toBe(started.scene.sketch.points[0].id);
+
+    const switched = reducer(started, { type: 'set-mode', mode: 'select' });
+    expect(switched.pendingSketchLineStart).toBeNull();
+    expect(switched.scene.sketch.points).toHaveLength(0);
+  });
+
+  it('switching tool never removes a point that already existed before the line started', () => {
+    const withPoint = addPoint(createInitialState(), 0, 0);
+    const a = withPoint.scene.sketch.points[0];
+    const started = reducer(withPoint, { type: 'sketch-draw-point', id: a.id });
+    expect(started.pendingSketchLineStart).toBe(a.id);
+
+    const switched = reducer(started, { type: 'set-mode', mode: 'select' });
+    expect(switched.pendingSketchLineStart).toBeNull();
+    expect(switched.scene.sketch.points).toHaveLength(1);
+  });
+});
+
+describe('sketch: line properties are toggles on the selected line', () => {
+  function lineState(): { state: AppState; id: string } {
+    const joined = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+    );
+    const [a, b] = joined.scene.sketch.points;
+    const withLine = run(
+      joined,
+      { type: 'sketch-draw-point', id: a.id },
+      { type: 'sketch-draw-point', id: b.id },
+    );
+    return { state: withLine, id: withLine.scene.sketch.lines[0].id };
+  }
+
+  it('dashed toggles back and forth', () => {
+    const { state, id } = lineState();
+    const once = reducer(state, { type: 'toggle-sketch-line-dashed', id });
+    const twice = reducer(once, { type: 'toggle-sketch-line-dashed', id });
+    expect(once.scene.sketch.lines.find((l) => l.id === id)?.dashed).toBe(true);
+    expect(twice.scene.sketch.lines.find((l) => l.id === id)?.dashed).toBe(false);
+  });
+
+  it('equal marks cycle 0..3 and parallel marks cycle 0..2, wrapping around', () => {
+    const { state, id } = lineState();
+    let equal = state;
+    for (let step = 1; step <= 5; step += 1) {
+      equal = reducer(equal, { type: 'cycle-sketch-line-equal-marks', id });
+      expect(equal.scene.sketch.lines.find((l) => l.id === id)?.equalMarks).toBe(step % 4);
+    }
+    let parallel = state;
+    for (let step = 1; step <= 4; step += 1) {
+      parallel = reducer(parallel, { type: 'cycle-sketch-line-parallel-marks', id });
+      expect(parallel.scene.sketch.lines.find((l) => l.id === id)?.parallelMarks).toBe(step % 3);
+    }
+  });
+
+  it('deleting the line leaves its deliberately placed endpoints untouched', () => {
+    // `lineState` joins two points placed with «Поставить точку» — neither is a
+    // by-product of the line, so both must survive it, and the message must not claim
+    // any point went with it.
+    const { state, id } = lineState();
+    const pointCount = state.scene.sketch.points.length;
+    const after = reducer(state, { type: 'remove-sketch-line', id });
+    expect(after.scene.sketch.lines).toHaveLength(0);
+    expect(after.scene.sketch.points).toHaveLength(pointCount);
+    expect(after.message?.text).toBe('Линия наброска удалена');
+    expect(after.message?.undo).toBe(true);
+  });
+});
+
+describe('sketch: deleting a line removes only the endpoints it created for itself', () => {
+  /** Draws a line by tapping empty canvas twice — both ends are the draw tool's own by-product. */
+  function drawByTapping(state: AppState, ends: [[number, number], [number, number]]): AppState {
+    return run(
+      state,
+      { type: 'sketch-draw-at', x: ends[0][0], y: ends[0][1] },
+      { type: 'sketch-draw-at', x: ends[1][0], y: ends[1][1] },
+    );
+  }
+
+  it('both taps on empty canvas: the line and both its points disappear together', () => {
+    const drawn = drawByTapping(createInitialState(), [[0, 0], [3, 0]]);
+    expect(drawn.scene.sketch.points).toHaveLength(2);
+    expect(drawn.scene.sketch.lines).toHaveLength(1);
+    expect(drawn.scene.sketch.points.every((p) => p.origin === 'line')).toBe(true);
+
+    const line = drawn.scene.sketch.lines[0];
+    const after = reducer(drawn, { type: 'remove-sketch-line', id: line.id });
+    expect(after.scene.sketch.lines).toHaveLength(0);
+    expect(after.scene.sketch.points).toHaveLength(0);
+    expect(after.message?.text).toBe('Линия наброска удалена; вместе с ней 2 точки');
+    expect(after.message?.undo).toBe(true);
+
+    // One undo step restores the line and both its points, not one step per object.
+    const undone = reducer(after, { type: 'undo' });
+    expect(undone.scene.sketch).toEqual(drawn.scene.sketch);
+  });
+
+  it('one tap on an existing, deliberately placed point: only the tapped-empty end goes', () => {
+    const placed = addPoint(createInitialState(), 0, 0);
+    const a = placed.scene.sketch.points[0];
+    const drawn = run(
+      placed,
+      { type: 'sketch-draw-point', id: a.id },
+      { type: 'sketch-draw-at', x: 3, y: 3 },
+    );
+    expect(drawn.scene.sketch.points).toHaveLength(2);
+    const b = drawn.scene.sketch.points.find((p) => p.id !== a.id)!;
+    expect(a.origin).toBeUndefined();
+    expect(b.origin).toBe('line');
+
+    const line = drawn.scene.sketch.lines[0];
+    const after = reducer(drawn, { type: 'remove-sketch-line', id: line.id });
+    expect(after.scene.sketch.points.map((p) => p.id)).toEqual([a.id]);
+    expect(after.message?.text).toBe('Линия наброска удалена; вместе с ней 1 точка');
+  });
+
+  it('a point shared by two drawn lines survives deleting one of them, and goes with the other', () => {
+    // A (deliberate) — B (implicit, drawn tapping empty canvas) — C (implicit, same): B
+    // is the shared point, born from the first line and reused by the second.
+    const placed = addPoint(createInitialState(), 0, 0);
+    const a = placed.scene.sketch.points[0];
+    const withFirstLine = run(
+      placed,
+      { type: 'sketch-draw-point', id: a.id },
+      { type: 'sketch-draw-at', x: 2, y: 0 },
+    );
+    const b = withFirstLine.scene.sketch.points.find((p) => p.id !== a.id)!;
+    const withSecondLine = run(
+      withFirstLine,
+      { type: 'sketch-draw-point', id: b.id },
+      { type: 'sketch-draw-at', x: 4, y: 0 },
+    );
+    const c = withSecondLine.scene.sketch.points.find((p) => p.id !== a.id && p.id !== b.id)!;
+    expect(withSecondLine.scene.sketch.lines).toHaveLength(2);
+    const [lineAB, lineBC] = withSecondLine.scene.sketch.lines;
+
+    // Deleting A–B first: A was placed on purpose and B is still named by B–C, so both survive.
+    const afterFirst = reducer(withSecondLine, { type: 'remove-sketch-line', id: lineAB.id });
+    expect(afterFirst.scene.sketch.points.map((p) => p.id).sort()).toEqual([a.id, b.id, c.id].sort());
+    expect(afterFirst.message?.text).toBe('Линия наброска удалена');
+
+    // Deleting B–C next: nothing names B or C any more (B's other line is already gone),
+    // so both — implicit endpoints of this now-last line — go with it. A stays: it was
+    // placed on purpose and never was this line's own endpoint.
+    const afterSecond = reducer(afterFirst, { type: 'remove-sketch-line', id: lineBC.id });
+    expect(afterSecond.scene.sketch.points.map((p) => p.id)).toEqual([a.id]);
+    expect(afterSecond.message?.text).toBe('Линия наброска удалена; вместе с ней 2 точки');
+  });
+});
+
+describe('sketch: blobs and labels', () => {
+  it('adds, relabels and removes a blob independently of others', () => {
+    const path: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+    const withTwo = run(
+      createInitialState(),
+      { type: 'add-sketch-blob', path },
+      { type: 'add-sketch-blob', path },
+    );
+    const [first, second] = withTwo.scene.sketch.blobs;
+    // A plane is born named, the way a sketch point is born «A»: the textbook always
+    // says «плоскость α», never «this unlabelled cloud».
+    expect([first.label, second.label]).toEqual(['α', 'β']);
+
+    const relabelled = reducer(withTwo, { type: 'relabel-sketch-blob', id: first.id, label: 'γ' });
+    expect(relabelled.scene.sketch.blobs.find((b) => b.id === first.id)?.label).toBe('γ');
+    expect(relabelled.scene.sketch.blobs.find((b) => b.id === second.id)?.label).toBe('β');
+
+    const removed = reducer(relabelled, { type: 'remove-sketch-blob', id: first.id });
+    expect(removed.scene.sketch.blobs.map((b) => b.id)).toEqual([second.id]);
+  });
+
+  it('names each new plane with the first Greek letter nothing else is using', () => {
+    const path: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+    // Enumerated rather than sampled: the defect would live in which letter is free, so
+    // every prefix of the alphabet is grown, and then a gap is opened at each position in
+    // turn and the freed letter must be the one the next plane takes.
+    for (let count = 1; count <= 6; count += 1) {
+      let state = createInitialState();
+      for (let i = 0; i < count; i += 1) state = reducer(state, { type: 'add-sketch-blob', path });
+      expect(state.scene.sketch.blobs.map((b) => b.label)).toEqual(['α', 'β', 'γ', 'δ', 'ε', 'σ'].slice(0, count));
+
+      for (let gap = 0; gap < count; gap += 1) {
+        const freed = state.scene.sketch.blobs[gap];
+        const withGap = reducer(state, { type: 'remove-sketch-blob', id: freed.id });
+        const refilled = reducer(withGap, { type: 'add-sketch-blob', path });
+        expect(refilled.scene.sketch.blobs.at(-1)?.label).toBe(freed.label);
+      }
+    }
+  });
+
+  it('adds, edits and removes a label independently of others', () => {
+    const withTwo = run(
+      createInitialState(),
+      { type: 'add-sketch-label', x: 0, y: 0 },
+      { type: 'add-sketch-label', x: 1, y: 1 },
+    );
+    const [first, second] = withTwo.scene.sketch.labels;
+    const edited = reducer(withTwo, { type: 'edit-sketch-label', id: first.id, text: 'AB ∥ CD' });
+    expect(edited.scene.sketch.labels.find((l) => l.id === first.id)?.text).toBe('AB ∥ CD');
+    expect(edited.scene.sketch.labels.find((l) => l.id === second.id)?.text).toBe('');
+
+    const removed = reducer(edited, { type: 'remove-sketch-label', id: first.id });
+    expect(removed.scene.sketch.labels.map((l) => l.id)).toEqual([second.id]);
+  });
+});
+
+describe('sketch: inserting a ready-made preset', () => {
+  it('fills an empty sketch with every preset, each in one undo step', () => {
+    for (const preset of SKETCH_PRESETS) {
+      const start = createInitialState();
+      expect(start.scene.sketch.points).toHaveLength(0);
+      const historyBefore = start.history.past.length;
+
+      const inserted = reducer(start, { type: 'insert-sketch-preset', id: preset.id });
+      expect(inserted.scene.sketch.points.length).toBeGreaterThan(0);
+      expect(inserted.history.past).toHaveLength(historyBefore + 1);
+
+      const undone = reducer(inserted, { type: 'undo' });
+      expect(undone.scene.sketch).toEqual(start.scene.sketch);
+    }
+  });
+
+  it('replaces existing sketch content rather than merging into it', () => {
+    const withPoint = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
+    const preset = SKETCH_PRESETS[0];
+    const inserted = reducer(withPoint, { type: 'insert-sketch-preset', id: preset.id });
+    // The hand-placed point is gone: the sketch is exactly the preset's own content.
+    expect(inserted.scene.sketch).toEqual(preset.build());
+  });
+
+  it('does nothing for an unknown preset id', () => {
+    const start = createInitialState();
+    const after = reducer(start, { type: 'insert-sketch-preset', id: 'not-a-real-preset' });
+    expect(after).toBe(start);
+  });
+
+  it('never invalidates an already computed solution, like every other sketch edit', () => {
+    const solved = reducer(createInitialState(), { type: 'solve' });
+    const inserted = reducer(solved, { type: 'insert-sketch-preset', id: SKETCH_PRESETS[0].id });
+    expect(inserted.solved).toBe(true);
+    expect(inserted.taskKind).toBe(solved.taskKind);
+    expect(inserted.slots).toBe(solved.slots);
+  });
+});
+
+describe('sketch: clearing («Очистить набросок»)', () => {
+  it('empties every drawn point, line, blob and label in one undo step', () => {
+    const drawn = reducer(
+      reducer(
+        reducer(createInitialState(), { type: 'insert-sketch-preset', id: SKETCH_PRESETS[0].id }),
+        { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [1, 1], [0, 1]] },
+      ),
+      { type: 'add-sketch-label', x: 2, y: 2 },
+    );
+    expect(drawn.scene.sketch.points.length).toBeGreaterThan(0);
+    expect(drawn.scene.sketch.blobs.length).toBeGreaterThan(0);
+    expect(drawn.scene.sketch.labels.length).toBeGreaterThan(0);
+    const historyBefore = drawn.history.past.length;
+
+    const cleared = reducer(drawn, { type: 'clear-sketch' });
+    expect(cleared.scene.sketch).toEqual(emptySketch());
+    expect(cleared.history.past).toHaveLength(historyBefore + 1);
+
+    const undone = reducer(cleared, { type: 'undo' });
+    expect(undone.scene.sketch).toEqual(drawn.scene.sketch);
+  });
+
+  it('does nothing to an already-empty sketch', () => {
+    const start = createInitialState();
+    expect(start.scene.sketch.points).toHaveLength(0);
+    const after = reducer(start, { type: 'clear-sketch' });
+    expect(after).toBe(start);
+  });
+
+  it('never invalidates an already computed solution, like every other sketch edit', () => {
+    const solved = reducer(
+      reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }),
+      { type: 'solve' },
+    );
+    const cleared = reducer(solved, { type: 'clear-sketch' });
+    expect(cleared.solved).toBe(true);
+    expect(cleared.taskKind).toBe(solved.taskKind);
+    expect(cleared.slots).toBe(solved.slots);
+  });
+});
+
+describe('sketch: dragging is one undo step per gesture', () => {
+  it('a whole point drag — begin, several moves, end — undoes in one step', () => {
+    const withPoint = addPoint(createInitialState(), 0, 0);
+    const point = withPoint.scene.sketch.points[0];
+    const before = withPoint.scene;
+
+    let state = reducer(withPoint, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
+    for (const step of [0.5, 0.5, 0.5, 0.5]) {
+      state = reducer(state, { type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: step, dy: 0 });
+    }
+    state = reducer(state, { type: 'sketch-drag-end' });
+
+    expect(state.scene.sketch.points[0].x).toBeCloseTo(2, 9);
+    // One step for placing the point, one more for the whole drag gesture — not one per move.
+    expect(state.history.past).toHaveLength(2);
+    expect(reducer(state, { type: 'undo' }).scene).toBe(before);
+  });
+
+  it('an aborted drag returns the point and leaves no undo step of its own', () => {
+    const withPoint = addPoint(createInitialState(), 0, 0);
+    const point = withPoint.scene.sketch.points[0];
+    const before = withPoint.scene;
+    const historyBeforeDrag = withPoint.history.past.length;
+
+    let state = reducer(withPoint, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
+    state = reducer(state, { type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: 3, dy: 0 });
+    expect(state.scene).not.toBe(before);
+
+    state = reducer(state, { type: 'sketch-drag-cancel' });
+    expect(state.scene).toBe(before);
+    expect(state.dragging).toBe(false);
+    expect(state.history.past).toHaveLength(historyBeforeDrag);
+  });
+
+  it('dragging a label and a blob both work the same way', () => {
+    const withLabel = run(createInitialState(), { type: 'add-sketch-label', x: 0, y: 0 });
+    const label = withLabel.scene.sketch.labels[0];
+    const draggedLabel = run(
+      withLabel,
+      { type: 'sketch-drag-start', target: { kind: 'label', id: label.id } },
+      { type: 'sketch-drag-move', target: { kind: 'label', id: label.id }, dx: 2, dy: -1 },
+      { type: 'sketch-drag-end' },
+    );
+    expect(draggedLabel.scene.sketch.labels[0]).toMatchObject({ x: 2, y: -1 });
+
+    const path: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+    const withBlob = run(createInitialState(), { type: 'add-sketch-blob', path });
+    const blob = withBlob.scene.sketch.blobs[0];
+    const draggedBlob = run(
+      withBlob,
+      { type: 'sketch-drag-start', target: { kind: 'blob', id: blob.id } },
+      { type: 'sketch-drag-move', target: { kind: 'blob', id: blob.id }, dx: 1, dy: 1 },
+      { type: 'sketch-drag-end' },
+    );
+    expect(draggedBlob.scene.sketch.blobs[0].path).toEqual(path.map(([x, y]): [number, number] => [x + 1, y + 1]));
+  });
+});
+
+describe('sketch: isolation from the task and the solver', () => {
+  it('sketch edits never touch task kind, slots, statement or the solved flag', () => {
+    const start = createInitialState();
+    const solved = reducer(start, { type: 'solve' });
+    const withSketch = run(
+      solved,
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-label', x: 1, y: 1 },
+      { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [1, 1]] },
+    );
+    expect(withSketch.taskKind).toBe(solved.taskKind);
+    expect(withSketch.slots).toBe(solved.slots);
+    expect(withSketch.statement).toBe(solved.statement);
+    expect(withSketch.solved).toBe(true);
+  });
+
+  it('dragging a sketch point also leaves a computed solution alone', () => {
+    const start = createInitialState();
+    const withPoint = addPoint(start, 0, 0);
+    const solved = reducer(withPoint, { type: 'solve' });
+    const point = solved.scene.sketch.points[0];
+
+    const dragged = run(
+      solved,
+      { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } },
+      { type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: 2, dy: 2 },
+      { type: 'sketch-drag-end' },
+    );
+    expect(dragged.solved).toBe(true);
+    expect(dragged.revealed).toBe(solved.revealed);
+  });
+
+  it('every sketch action still counts as an ordinary undoable document edit', () => {
+    const start = createInitialState();
+    const before = start.revision;
+    const state = addPoint(start, 0, 0);
+    expect(state.revision).toBe(before + 1);
+    expect(state.history.past).toHaveLength(1);
+  });
+});

@@ -1,0 +1,429 @@
+/**
+ * Left column ("Построение") for the «Набросок» page.
+ *
+ * Mirrors the shape of `FigurePanel`'s overview + object inspector — the same place the
+ * platform already puts per-object properties and actions — but is its own component
+ * rather than a branch inside `FigurePanel`. `FigurePanel` and its
+ * `SceneObjectSelection`/`objectActions.ts` machinery belong to the exact model: task
+ * slots, `StatementReference`, and every solver read through that one selection type. A
+ * sketch object must never reach any of those (see `model/sketch.ts`'s doc comment), so
+ * giving it a parallel, independent inspector keeps that boundary a structural fact
+ * instead of a promise kept by convention inside one large switch.
+ */
+
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import type { Action } from '../app/store';
+import type { SketchSelection } from '../app/sketchSelection';
+import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '../app/sketchPresetChange';
+import { isSketchEmpty, sketchBounds } from '../model/sketch';
+import { SKETCH_PRESETS, type SketchPresetDef } from '../model/sketchPresets';
+import type { Sketch } from '../model/types';
+import { Button, Field, TextInput } from './atoms';
+import { ConfirmModal } from './Modals';
+import { SketchArtwork } from './SketchArtwork';
+
+export interface SketchInspectorProps {
+  sketch: Sketch;
+  selection: SketchSelection | null;
+  onSelect: (selection: SketchSelection | null) => void;
+  brand: ReactNode;
+  /** Presentation keeps the drawing visible but removes every editing surface. */
+  authoringDisabled?: boolean;
+  dispatch: (action: Action) => void;
+}
+
+function ContextHead({
+  title,
+  onBack,
+  focusOnMount = true,
+}: {
+  title: string;
+  onBack: () => void;
+  /**
+   * The label route passes `false`: it puts the caret straight into the text field
+   * instead (see `SketchInspector`'s own `labelTextInput` effect), and this heading's
+   * mount-time focus would otherwise compete with it for the caret.
+   */
+  focusOnMount?: boolean;
+}): ReactNode {
+  const heading = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focusOnMount) heading.current?.focus();
+  }, [focusOnMount]);
+  return (
+    <header className="context-panel__head">
+      <Button size="sm" variant="ghost" onClick={onBack}>
+        <span className="context-panel__back-icon" aria-hidden="true">←</span>
+        <span>К обзору</span>
+      </Button>
+      <strong ref={heading} tabIndex={-1}>{title}</strong>
+    </header>
+  );
+}
+
+const EQUAL_MARK_LABEL = ['нет', '1 засечка', '2 засечки', '3 засечки'];
+const PARALLEL_MARK_LABEL = ['нет', '1 стрелка', '2 стрелки'];
+
+/** Русское склонение после числа — тот же алгоритм, что и в `app/store.ts`. */
+function plural(count: number, one: string, few: string, many: string): string {
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+}
+
+export function SketchInspector(props: SketchInspectorProps): ReactNode {
+  const { sketch, selection, onSelect, dispatch } = props;
+  const [presetsOpen, setPresetsOpen] = useState(false);
+
+  // Picking an object on the canvas (still reachable while the picker is open) should
+  // land on that object's own route next time the sidebar has a chance to render it, not
+  // reopen a stale picker the moment the selection is cleared again.
+  useEffect(() => {
+    if (selection) setPresetsOpen(false);
+  }, [selection]);
+
+  // A label is only its text, so landing on its route must land the caret in the text
+  // field, not just open the panel (see `SketchPanel.handleTap`'s doc comment for why a
+  // freshly placed label selects itself). A plain `autoFocus` on the field would only
+  // fire the first time — placing a second label in the same session reuses the same DOM
+  // node (same route, same shape of the tree) rather than remounting it, so a second
+  // `autoFocus` would never fire. Keying this effect on the label's own id instead
+  // re-focuses on every distinct label the teacher lands on, created or merely
+  // reselected. The label route also passes `focusOnMount={false}` to `ContextHead` so
+  // its own heading-focus effect does not fight this one for the caret.
+  const labelTextInput = useRef<HTMLInputElement>(null);
+  const focusedLabelId = selection?.kind === 'label' ? selection.id : null;
+  useEffect(() => {
+    if (focusedLabelId) labelTextInput.current?.focus();
+  }, [focusedLabelId]);
+
+  const overview = <SketchOverview {...props} onOpenPresets={() => setPresetsOpen(true)} />;
+
+  if (props.authoringDisabled || !selection) {
+    if (presetsOpen) {
+      return <SketchPresetPicker sketch={sketch} dispatch={dispatch} onClose={() => setPresetsOpen(false)} />;
+    }
+    return overview;
+  }
+
+  if (selection.kind === 'point') {
+    const point = sketch.points.find((p) => p.id === selection.id);
+    if (!point) return overview;
+    const dependentLines = sketch.lines.filter((line) => line.a === point.id || line.b === point.id).length;
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="point">
+        <ContextHead title={`Точка ${point.name}`} onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <Field label="Имя точки">
+            <TextInput
+              value={point.name}
+              onChange={(name) => dispatch({ type: 'rename-sketch-point', id: point.id, name })}
+              ariaLabel="Имя точки наброска"
+            />
+          </Field>
+          <p className="hint">Точка — часть схемы, не точная координата: её можно свободно перетащить инструментом «Перенести».</p>
+          {dependentLines > 0 ? (
+            <p className="hint">
+              Вместе с точкой пропадёт {dependentLines} {plural(dependentLines, 'линия', 'линии', 'линий')} наброска.
+            </p>
+          ) : null}
+          <Button
+            variant="danger"
+            onClick={() => { dispatch({ type: 'remove-sketch-point', id: point.id }); onSelect(null); }}
+          >
+            Удалить точку
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (selection.kind === 'line') {
+    const line = sketch.lines.find((l) => l.id === selection.id);
+    if (!line) return overview;
+    const a = sketch.points.find((p) => p.id === line.a);
+    const b = sketch.points.find((p) => p.id === line.b);
+    const title = a && b ? `Линия ${a.name}${b.name}` : 'Линия';
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="line">
+        <ContextHead title={title} onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <p className="hint">
+            Штрих означает «скрыто за плоскостью или телом»; засечки и стрелки — условные
+            отметки равенства и параллельности, а не измеренные величины.
+          </p>
+          <Button
+            active={line.dashed}
+            onClick={() => dispatch({ type: 'toggle-sketch-line-dashed', id: line.id })}
+          >
+            {line.dashed ? 'Штриховая (скрытая)' : 'Сплошная линия'}
+          </Button>
+          <Button onClick={() => dispatch({ type: 'cycle-sketch-line-equal-marks', id: line.id })}>
+            Засечки равенства: {EQUAL_MARK_LABEL[line.equalMarks]}
+          </Button>
+          <Button onClick={() => dispatch({ type: 'cycle-sketch-line-parallel-marks', id: line.id })}>
+            Параллельность: {PARALLEL_MARK_LABEL[line.parallelMarks]}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => { dispatch({ type: 'remove-sketch-line', id: line.id }); onSelect(null); }}
+          >
+            Удалить линию
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (selection.kind === 'blob') {
+    const blob = sketch.blobs.find((b) => b.id === selection.id);
+    if (!blob) return overview;
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="blob">
+        <ContextHead title={blob.label ? `Плоскость ${blob.label}` : 'Плоскость-облако'} onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <Field label="Буква плоскости">
+            <TextInput
+              value={blob.label}
+              onChange={(label) => dispatch({ type: 'relabel-sketch-blob', id: blob.id, label })}
+              placeholder="α"
+              ariaLabel="Подпись условной плоскости"
+              width="6em"
+            />
+          </Field>
+          <p className="hint">Облако — метка, а не грань: оно двигается и удаляется целиком, без вершин.</p>
+          <Button
+            variant="danger"
+            onClick={() => { dispatch({ type: 'remove-sketch-blob', id: blob.id }); onSelect(null); }}
+          >
+            Удалить плоскость
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const label = sketch.labels.find((l) => l.id === selection.id);
+  if (!label) return overview;
+  return (
+    <div className="context-panel object-inspector" data-sketch-route="label">
+      <ContextHead title="Надпись" onBack={() => onSelect(null)} focusOnMount={false} />
+      <div className="object-inspector__body">
+        <Field label="Текст">
+          <TextInput
+            value={label.text}
+            onChange={(text) => dispatch({ type: 'edit-sketch-label', id: label.id, text })}
+            placeholder="Произвольная надпись"
+            ariaLabel="Текст надписи наброска"
+            inputRef={labelTextInput}
+          />
+        </Field>
+        <Button
+          variant="danger"
+          onClick={() => { dispatch({ type: 'remove-sketch-label', id: label.id }); onSelect(null); }}
+        >
+          Удалить надпись
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The two whole-sketch actions.
+ *
+ * «Готовые схемы» inserts; «Очистить набросок» discards a drawing, so it stands alone
+ * after a separator, the same idiom the context menu uses for its own destructive entries
+ * (`docs/architecture.md`, UI section: «Destructive actions sit last, behind a
+ * separator»).
+ *
+ * «Очистить набросок» (`clear-sketch` in `app/store.ts`) only appears once there is
+ * something to clear (`isSketchEmpty`) — an action that could only ever do nothing must
+ * not sit there looking available — and asks first through `sketchClearConfirmation`
+ * exactly when that would discard a drawing, the same empty-sketch guard
+ * `sketchPresetReplacementConfirmation` already uses for inserting a preset over one.
+ *
+ * There is deliberately no figure-removal action here. A document without a figure is
+ * reached only through «Изменить → Шаблон многогранника → Пустая сцена» in the template
+ * list — that remains the right door for its own, different scenario (building an
+ * arbitrary convex polyhedron vertex by vertex, per the in-app help), and is not this
+ * page's concern: the sketch works independently of the figure, never reads its points,
+ * and has nothing of its own to say about starting a document without one.
+ */
+function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => void }): ReactNode {
+  const { sketch, dispatch } = props;
+  const empty = isSketchEmpty(sketch);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const clearConfirmation = sketchClearConfirmation(sketch);
+
+  const clearSketch = (): void => dispatch({ type: 'clear-sketch' });
+  const handleClearSketch = (): void => {
+    if (!clearConfirmation) clearSketch();
+    else setConfirmClear(true);
+  };
+
+  return (
+    <div className="panel figure-overview" data-sketch-route="overview">
+      {confirmClear && clearConfirmation ? (
+        <ConfirmModal
+          title={clearConfirmation.title}
+          consequence={clearConfirmation.consequence}
+          confirmLabel={clearConfirmation.confirmLabel}
+          onConfirm={clearSketch}
+          onClose={() => setConfirmClear(false)}
+        />
+      ) : null}
+      {props.brand}
+      <section className="overview-card" aria-labelledby="sketch-overview-heading">
+        <div className="overview-card__head">
+          <div>
+            <span className="overview-card__eyebrow">Условный чертёж</span>
+            <h3 id="sketch-overview-heading">Набросок</h3>
+          </div>
+        </div>
+        <p className="overview-card__summary">
+          По образцу учебника: точки и линии без единой фигуры, «облако» плоскости с
+          подписью буквой, штрих для скрытых частей, засечки равенства и стрелки
+          параллельности. Это иллюстрация к условию, а не точная геометрия — набросок не
+          участвует ни в решателях, ни в «Выбрать на чертеже».
+        </p>
+        {props.authoringDisabled ? (
+          <p className="overview-card__summary">Свойства объектов наброска скрыты в режиме показа.</p>
+        ) : empty ? (
+          <p className="overview-card__summary">
+            Выберите инструмент в рельсе слева от чертежа: «Поставить точку», «Построить
+            линию», «Облако плоскости» или «Надпись». Щелчок по уже поставленному объекту
+            в режиме «Выбрать» открывает его свойства здесь. Или начните с готовой схемы
+            кнопкой ниже.
+          </p>
+        ) : (
+          <div className="object-counts">
+            <span>точки: {sketch.points.length}</span>
+            <span>линии: {sketch.lines.length}</span>
+            <span>плоскости: {sketch.blobs.length}</span>
+            <span>надписи: {sketch.labels.length}</span>
+          </div>
+        )}
+        {props.authoringDisabled ? null : (
+          <div className="overview-actions">
+            <Button onClick={props.onOpenPresets}>Готовые схемы</Button>
+          </div>
+        )}
+        {!props.authoringDisabled && !empty ? (
+          <div className="overview-actions overview-actions--destructive">
+            <Button variant="danger" onClick={handleClearSketch}>Очистить набросок</Button>
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+/**
+ * The library of ready-made configurations (`model/sketchPresets.ts`), each shown with a
+ * small non-interactive preview drawn by the very same `SketchArtwork` the live canvas
+ * uses — a name alone would not tell «две скрещивающиеся прямые» from «три параллельные»
+ * apart, and a picture is the honest way to show what a preset actually is before a
+ * teacher commits to it.
+ *
+ * Inserting a preset replaces the whole sketch (`insert-sketch-preset` in `app/store.ts`
+ * is one dispatch, one undo step). When there is already something to lose,
+ * `sketchPresetReplacementConfirmation` gates it behind the same confirm/cancel modal
+ * `taskReplacementConfirmation` uses for replacing a task — the precedent this follows
+ * for "meaningful work would be silently discarded" (AGENTS.md, destructive actions).
+ */
+function SketchPresetPicker({
+  sketch,
+  dispatch,
+  onClose,
+}: {
+  sketch: Sketch;
+  dispatch: (action: Action) => void;
+  onClose: () => void;
+}): ReactNode {
+  const heading = useRef<HTMLElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+
+  const previews = useMemo(
+    () => SKETCH_PRESETS.map((preset) => ({ preset, built: preset.build() })),
+    [],
+  );
+  const [pending, setPending] = useState<SketchPresetDef | null>(null);
+  const confirmation = pending ? sketchPresetReplacementConfirmation(sketch, pending.title) : null;
+
+  const insert = (preset: SketchPresetDef): void => {
+    dispatch({ type: 'insert-sketch-preset', id: preset.id });
+    onClose();
+  };
+
+  const choose = (preset: SketchPresetDef): void => {
+    if (sketchPresetReplacementConfirmation(sketch, preset.title)) setPending(preset);
+    else insert(preset);
+  };
+
+  return (
+    <div className="context-panel sketch-preset-picker" data-sketch-route="presets">
+      {pending && confirmation ? (
+        <ConfirmModal
+          title={confirmation.title}
+          consequence={confirmation.consequence}
+          confirmLabel={confirmation.confirmLabel}
+          onConfirm={() => insert(pending)}
+          onClose={() => setPending(null)}
+        />
+      ) : null}
+      <header className="context-panel__head">
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          <span className="context-panel__back-icon" aria-hidden="true">←</span>
+          <span>К обзору</span>
+        </Button>
+        <strong ref={heading} tabIndex={-1}>Готовые схемы</strong>
+      </header>
+      <div className="object-inspector__body">
+        <p className="hint">
+          Вставка заменяет весь набросок целиком — одним нажатием «Отменить» под чертежом
+          можно вернуть прежний рисунок.
+        </p>
+        <ul className="sketch-preset-list">
+          {previews.map(({ preset, built }) => (
+            <li key={preset.id}>
+              <button
+                type="button"
+                className="sketch-preset-item hit-target"
+                onClick={() => choose(preset)}
+              >
+                <svg
+                  className="sketch-preset-item__preview"
+                  viewBox={previewViewBox(built)}
+                  preserveAspectRatio="xMidYMid meet"
+                  role="img"
+                  aria-label={`Схема: ${preset.note}`}
+                >
+                  <SketchArtwork sketch={built} />
+                </svg>
+                <span className="sketch-preset-item__title">{preset.title}</span>
+                <span className="sketch-preset-item__note">{preset.note}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** The preview's own small frame around a preset's content — same margin rule as `SketchPanel`'s «вписать» (`fitToSketch`), sized for a card rather than the full canvas. */
+function previewViewBox(sketch: Sketch): string {
+  const bounds = sketchBounds(sketch);
+  if (!bounds) return '-5 -5 10 10';
+  const { minX, minY, maxX, maxY } = bounds;
+  const w = Math.max(maxX - minX, 2);
+  const h = Math.max(maxY - minY, 2);
+  const pad = Math.max(w, h) * 0.18 + 1;
+  const x0 = (minX + maxX) / 2 - w / 2 - pad;
+  const y0 = -(minY + maxY) / 2 - h / 2 - pad;
+  return `${x0} ${y0} ${w + pad * 2} ${h + pad * 2}`;
+}

@@ -1,7 +1,7 @@
 /** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
 
 import katex from 'katex';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
   const html = useMemo(() => {
@@ -178,6 +178,7 @@ export function TextInput({
   width,
   title,
   ariaLabel,
+  inputRef,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -189,9 +190,17 @@ export function TextInput({
   width?: string;
   title?: string;
   ariaLabel?: string;
+  /**
+   * Lets a caller focus this field imperatively from its own effect — e.g. `SketchInspector`
+   * putting the caret straight into a freshly placed label's text field, where a plain
+   * `autoFocus` prop would only ever fire once (React applies it at mount, and re-selecting
+   * a different object of the same kind reuses the same DOM node instead of remounting it).
+   */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }): ReactNode {
   return (
     <input
+      ref={inputRef}
       type="text"
       className={`text-input${mono ? ' text-input--mono' : ''}${invalid ? ' is-invalid' : ''}`}
       value={value}

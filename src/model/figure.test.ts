@@ -5,6 +5,7 @@ import { TEMPLATES, defaultParams } from './templates';
 import { bodyRefs } from './bodies';
 import { computeFigure, describeFacesMismatch, faceBoundaryEdges, type FigureFace } from './figure';
 import { resolveScene, sceneFromTemplate } from './scene';
+import { emptySketch } from './sketch';
 import type { Scene, ScenePoint } from './types';
 
 function cube(): Scene {
@@ -31,7 +32,7 @@ function vertex(name: string, x: string, y: string, z: string): ScenePoint {
 }
 
 function sceneOf(points: ScenePoint[]): Scene {
-  return { title: '', template: null, points, segments: [], circles: [], bodies: [], edgeStyles: [] };
+  return { title: '', template: null, points, segments: [], circles: [], bodies: [], edgeStyles: [], sketch: emptySketch() };
 }
 
 /** Плоская ли грань: смешанное произведение равно нулю точно, без epsilon. */

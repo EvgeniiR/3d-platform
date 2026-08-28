@@ -42,7 +42,29 @@ import {
   withoutPoint,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment } from '../model/types';
+import { getSketchPreset } from '../model/sketchPresets';
+import {
+  addSketchBlob,
+  addSketchLabel,
+  addSketchLine,
+  addSketchPoint,
+  cycleSketchLineEqualMarks,
+  cycleSketchLineParallelMarks,
+  deleteSketchBlob,
+  deleteSketchLabel,
+  deleteSketchLineWithOwnedPoints,
+  deleteSketchPoint,
+  editSketchLabel,
+  emptySketch,
+  isSketchEmpty,
+  moveSketchBlob,
+  moveSketchLabel,
+  moveSketchPoint,
+  relabelSketchBlob,
+  renameSketchPoint,
+  toggleSketchLineDashed,
+} from '../model/sketch';
+import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
 import {
   FIGURE_TARGET,
@@ -73,7 +95,9 @@ import { PLAIN_SCALE, sameScale, type MeasureScale } from '../math/dimension';
 import {
   createSceneStatement,
   statementReferences,
+  statementReferencesFigure,
   statementText,
+  statementWithoutFigureReference,
   statementWithTaskFieldMention,
 } from '../tasks/statement';
 import {
@@ -98,9 +122,22 @@ export type { DraftHistory as History, DraftSnapshot as Snapshot } from './histo
  * 'select' — выбор объектов для условия задачи,
  * 'points' — постановка точек щелчком по грани,
  * 'draw'   — построение отрезков,
- * 'move'   — перетаскивание точек мышью.
+ * 'move'   — перетаскивание точек мышью,
+ * 'blob'   — набросок: нарисовать облако условной плоскости (только вкладка «Набросок»),
+ * 'label'  — набросок: поставить произвольную надпись (только вкладка «Набросок»).
+ *
+ * The last two exist only for the sketch page: `select`/`points`/`draw`/`move` mean the
+ * same act there as on the figure — a teacher does not learn a second vocabulary — but a
+ * schematic also needs a cloud "plane" and free text, which have no counterpart on the
+ * exact model. `ToolRail` shows only the tools that belong to the current `CenterView`.
  */
-export type InteractionMode = 'select' | 'points' | 'draw' | 'move';
+export type InteractionMode = 'select' | 'points' | 'draw' | 'move' | 'blob' | 'label';
+
+/** What a sketch drag gesture moves — a point, a free label, or a whole cloud blob. */
+export type SketchDragTarget =
+  | { kind: 'point'; id: string }
+  | { kind: 'label'; id: string }
+  | { kind: 'blob'; id: string };
 
 // Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
 export type { CenterView } from './document';
@@ -154,6 +191,10 @@ export interface AppState {
   pendingSegmentStart: string | null;
   /** Новые точки незавершённого отрезка; после завершения владение перейдёт к нему. */
   pendingSegmentPointIds: string[];
+  /** То же для наброска: первая точка незавершённой линии наброска. */
+  pendingSketchLineStart: string | null;
+  /** Новые точки незавершённой линии наброска. */
+  pendingSketchLinePointIds: string[];
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   activeSlot: string | null;
@@ -170,6 +211,21 @@ export interface AppState {
   hideAnswer: boolean;
   /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
   faceSnap: boolean;
+  /**
+   * «Набросок»: притягивать ли рисуемую линию к чистому углу от начальной точки (по
+   * сторонам света и диагоналям), к направлению уже нарисованной линии или к её
+   * продолжению — тот же дух, что и `faceSnap`, только для условного чертежа. Включено
+   * по умолчанию: чертёж из задачника почти весь состоит из прямых углов, параллелей и
+   * горизонтальных оснований, а без подсказки провести их на глаз — дело случая.
+   */
+  sketchAnchorSnap: boolean;
+  /**
+   * «Набросок»: округлять ли новую точку до полушага сетки (`COORD_STEP` в
+   * `model/drag.ts`) — независимый от `sketchAnchorSnap` переключатель, потому что
+   * координата наброска простое число без алгебры, и сетка тут вопрос вида, а не точности
+   * (сравните с `faceSnap`, где округление также защищает решатель от некрасивой дроби).
+   */
+  sketchGridSnap: boolean;
   /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
   dragAxis: DragAxis;
   flags: ViewportFlags;
@@ -259,6 +315,8 @@ export type Action =
     }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
+  | { type: 'set-sketch-anchor-snap'; value: boolean }
+  | { type: 'set-sketch-grid-snap'; value: boolean }
   | { type: 'set-drag-axis'; axis: DragAxis }
   | { type: 'pick-point'; id: string }
   | { type: 'pick-segment'; ids: [string, string]; at?: [number, number, number]; crossings?: readonly SegmentCrossing[] }
@@ -284,6 +342,32 @@ export type Action =
   | { type: 'toggle-segment-bold'; id: string }
   | { type: 'set-edge-color'; key: string; color: SegmentColor }
   | { type: 'toggle-edge-bold'; key: string }
+  // ─────────────────────── набросок («Набросок»): один жест, один шаг отмены ───────────────────────
+  | { type: 'add-sketch-point'; x: number; y: number }
+  | { type: 'rename-sketch-point'; id: string; name: string }
+  | { type: 'remove-sketch-point'; id: string }
+  /** Тап по уже существующей точке наброска инструментом «Построить отрезок». */
+  | { type: 'sketch-draw-point'; id: string }
+  /** Тап по пустому месту тем же инструментом: сперва там ставится точка. */
+  | { type: 'sketch-draw-at'; x: number; y: number }
+  | { type: 'cancel-sketch-line' }
+  | { type: 'remove-sketch-line'; id: string }
+  | { type: 'toggle-sketch-line-dashed'; id: string }
+  | { type: 'cycle-sketch-line-equal-marks'; id: string }
+  | { type: 'cycle-sketch-line-parallel-marks'; id: string }
+  | { type: 'insert-sketch-preset'; id: string }
+  /** Wipes the whole sketch back to empty — one dispatch, one undo step. Refused (no-op) when it is already empty. */
+  | { type: 'clear-sketch' }
+  | { type: 'add-sketch-blob'; path: readonly [number, number][] }
+  | { type: 'relabel-sketch-blob'; id: string; label: string }
+  | { type: 'remove-sketch-blob'; id: string }
+  | { type: 'add-sketch-label'; x: number; y: number }
+  | { type: 'edit-sketch-label'; id: string; text: string }
+  | { type: 'remove-sketch-label'; id: string }
+  | { type: 'sketch-drag-start'; target: SketchDragTarget }
+  | { type: 'sketch-drag-move'; target: SketchDragTarget; dx: number; dy: number }
+  | { type: 'sketch-drag-end' }
+  | { type: 'sketch-drag-cancel' }
   | { type: 'set-task-kind'; kind: TaskKind }
   /** Build a supported task directly from the two transiently selected objects. */
   | { type: 'set-task-from-selection'; selections: SceneObjectSelections }
@@ -422,6 +506,8 @@ export function createInitialState(): AppState {
     mode: 'select',
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
+    pendingSketchLineStart: null,
+    pendingSketchLinePointIds: [],
     taskKind: kind,
     slots: emptySlots(kind),
     // Нейтральный старт: слот активируется явным действием пользователя (выбор
@@ -436,6 +522,8 @@ export function createInitialState(): AppState {
     activeStepId: null,
     hideAnswer: true,
     faceSnap: true,
+    sketchAnchorSnap: true,
+    sketchGridSnap: true,
     dragAxis: 'plane',
     flags: DEFAULT_PRESENTATION.flags,
     centerView: DEFAULT_PRESENTATION.centerView,
@@ -632,6 +720,38 @@ function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
   };
 }
 
+/** Отмена незавершённой линии наброска убирает созданную ею, но ещё ничему не нужную точку. */
+function cancelPendingSketchLine(state: AppState): AppState {
+  if (state.pendingSketchLineStart === null) return state;
+  let sketch = state.scene.sketch;
+  for (const id of state.pendingSketchLinePointIds) sketch = deleteSketchPoint(sketch, id);
+  return {
+    ...state,
+    scene: { ...state.scene, sketch },
+    pendingSketchLineStart: null,
+    pendingSketchLinePointIds: [],
+    message: null,
+  };
+}
+
+/** Общая для точек и линий наброска логика построения по двум тапам — see `continueSegment`. */
+function continueSketchLine(state: AppState, sketch: Sketch, id: string, created = false): AppState {
+  const createdNow = created ? [id] : [];
+  const withSketch: AppState = { ...state, scene: { ...state.scene, sketch } };
+  if (state.pendingSketchLineStart === null) {
+    return { ...withSketch, pendingSketchLineStart: id, pendingSketchLinePointIds: createdNow, message: null };
+  }
+  if (state.pendingSketchLineStart === id) return cancelPendingSketchLine(withSketch);
+  const added = addSketchLine(sketch, state.pendingSketchLineStart, id);
+  return {
+    ...withSketch,
+    scene: { ...state.scene, sketch: added ? added.sketch : sketch },
+    pendingSketchLineStart: null,
+    pendingSketchLinePointIds: [],
+    message: null,
+  };
+}
+
 /**
  * Рёбра многогранника для сцены: их знает не сцена, а её геометрия, поэтому
  * спрашивать приходится в момент действия. Щелчок — не кадр анимации, и оболочка
@@ -771,6 +891,31 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     parts.push(`${dropped.segments} ${plural(dropped.segments, 'отрезок', 'отрезка', 'отрезков')}`);
   }
 
+  // The figure disappearing outright (no vertices, no round body left at all — the target
+  // `set-template('empty')` reaches through «Пустая сцена» in the template picker) breaks
+  // any reference the statement makes to the figure itself: its label (`{kind: 'figure'}`)
+  // or one of its own size parameters
+  // (`{kind: 'parameter'}`) can only ever resolve to «фигура не задана»/«параметр
+  // недоступен» from here on. Take those references out in this same step, the way
+  // `objectActions.ts` removes a dependent alongside the object it depends on, instead of
+  // leaving the statement to contradict the very state this action produced.
+  // `options.keepWork` (not the identity-gated `keepWork` above) is the right gate: an
+  // explicit reset («Новая задача») still wants the ordinary fresh default statement.
+  //
+  // Gated on `state.statement.edited` too: an untouched default statement (`edited:
+  // false`) is regenerated wholesale below regardless of this flag — the same move
+  // `createSceneStatement` already makes for any other different template — so nothing is
+  // actually lost for it. Without this gate, every fresh document's own default statement
+  // (which always opens with «Для фигуры {kind: 'figure'}» or names a body parameter)
+  // read as a "loss" here, and the confirm dialog this flag drives
+  // (`rebuildLoss`/`isLossless` below) fired on the very first click a teacher who has
+  // touched nothing at all makes — exactly the noise AGENTS.md's "silence when there is
+  // nothing to lose" rule exists to prevent.
+  const figureless = !scene.points.some((point) => point.role === 'vertex') && scene.bodies.length === 0;
+  const losesFigureReference = options.keepWork && figureless && state.statement.edited
+    && statementReferencesFigure(state.statement);
+  if (losesFigureReference) parts.push('упоминание фигуры в условии');
+
   // Условие задачи держится на тех же точках: пережившие остаются на местах.
   // Replacing a template first removes targets that belonged to the old scene, then
   // applies the same sole-body rule as an explicit task-kind choice. This keeps the
@@ -798,6 +943,8 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     provenance: keepWork ? state.provenance : { source: 'new', templateId: state.templateId, libraryTaskId: null },
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
+    pendingSketchLineStart: null,
+    pendingSketchLinePointIds: [],
     // Кадр подбирается заново только для другой фигуры: правка размера не должна
     // отбирать у учителя поворот, который он выставил. Заметный рост или сжатие
     // сцена подхватит сама — по отношению радиусов в `setFigure`.
@@ -805,7 +952,20 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     figureEdited: false,
     message: parts.length > 0 ? note(`Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт`) : null,
   };
-  return keepWork ? next : { ...next, statement: createSceneStatement(next) };
+  if (keepWork) return next;
+  // A statement the teacher never touched (`edited: false`) is the platform's own default
+  // wording, not the teacher's — regenerating it for the new, figureless scene is the same
+  // move `createSceneStatement` already makes for any other different template, and it
+  // produces a clean sentence (`createTaskStatementNodes` itself knows how to open one with
+  // no figure to name) instead of a hand-edited one with a hole cut into it. A statement the
+  // teacher did write (`edited: true`) is preserved instead, and only stripped of the
+  // reference that names the figure itself — silently replacing the teacher's own words
+  // would be the more surprising move (see `docs/architecture.md`, «Набросок»).
+  // `losesFigureReference` already implies `state.statement.edited` (see above).
+  if (losesFigureReference) {
+    return { ...next, statement: statementWithoutFigureReference(state.statement) };
+  }
+  return { ...next, statement: createSceneStatement(next) };
 }
 
 /** Что пропадёт, если собрать фигуру по этим параметрам. `null` — значения не читаются. */
@@ -814,6 +974,15 @@ export interface RebuildLoss {
   segments: number;
   /** Сколько мест в условии задачи опустеет. */
   slots: number;
+  /**
+   * Пропадает ли вместе с фигурой ссылка на неё саму в условии — обозначение
+   * (`{kind: 'figure'}`) или один из её параметров (`{kind: 'parameter'}`) — то есть
+   * фигура исчезает целиком (ни вершин, ни круглого тела), условие сейчас называет её
+   * или её размер, и условие — не нетронутый умолчательный текст (`edited: true`):
+   * умолчательный тот же `rebuild` пересобирает целиком заново без вопросов, так что
+   * терять в нём нечего (см. `rebuild`).
+   */
+  figureReference: boolean;
 }
 
 export function rebuildLoss(
@@ -828,12 +997,15 @@ export function rebuildLoss(
   for (const [key, ids] of Object.entries(state.slots)) {
     slots += Math.max(0, ids.length - (keptSlots[key]?.length ?? 0));
   }
-  return { ...built.rebuilt.dropped, slots };
+  const figureless = !built.rebuilt.scene.points.some((point) => point.role === 'vertex')
+    && built.rebuilt.scene.bodies.length === 0;
+  const figureReference = figureless && state.statement.edited && statementReferencesFigure(state.statement);
+  return { ...built.rebuilt.dropped, slots, figureReference };
 }
 
 /** Пересборка без потерь проходит молча; всё остальное сначала спрашивают у пользователя. */
 export function isLossless(loss: RebuildLoss | null): boolean {
-  return loss !== null && loss.points === 0 && loss.segments === 0 && loss.slots === 0;
+  return loss !== null && loss.points === 0 && loss.segments === 0 && loss.slots === 0 && !loss.figureReference;
 }
 
 /** Что именно пропадёт — строкой для диалога подтверждения. */
@@ -843,6 +1015,7 @@ export function describeLoss(loss: RebuildLoss): string {
   if (loss.segments > 0) {
     parts.push(`${loss.segments} ${plural(loss.segments, 'отрезок', 'отрезка', 'отрезков')}`);
   }
+  if (loss.figureReference) parts.push('упоминание фигуры в условии');
   if (loss.slots > 0) parts.push('условие задачи');
   return parts.join(', ');
 }
@@ -1158,12 +1331,18 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-mode': {
-      const cancelled = cancelPendingSegment(state);
+      const cancelled = cancelPendingSketchLine(cancelPendingSegment(state));
       return { ...cancelled, mode: action.mode };
     }
 
     case 'set-face-snap':
       return { ...state, faceSnap: action.value };
+
+    case 'set-sketch-anchor-snap':
+      return { ...state, sketchAnchorSnap: action.value };
+
+    case 'set-sketch-grid-snap':
+      return { ...state, sketchGridSnap: action.value };
 
     case 'set-drag-axis':
       return { ...state, dragAxis: action.axis };
@@ -1355,6 +1534,186 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'toggle-edge-bold':
       return styleEdge(state, action.key, (style) => ({ ...style, bold: !style.bold }));
+
+    // ─────────────────────── набросок ───────────────────────
+
+    case 'add-sketch-point': {
+      // The coordinate arrives already resolved — grid, anchor or free — by
+      // `SketchPanel`'s own snap preview (`ui/sketchSnap.ts`), the same «resolve once,
+      // reuse for both preview and commit» rule the round-solid surface ladder follows
+      // (`docs/architecture.md`). A place that already names an existing point exactly —
+      // the anchor snap's own "existing point" candidate — is not a second, unnamed twin:
+      // same refusal and message as `pointAtHit` gives the exact scene for the same case.
+      const twin = state.scene.sketch.points.find((p) => p.x === action.x && p.y === action.y);
+      if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
+      const added = addSketchPoint(state.scene.sketch, action.x, action.y);
+      return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
+    }
+
+    case 'rename-sketch-point': {
+      const trimmed = action.name.trim();
+      if (trimmed === '') return state;
+      const taken = state.scene.sketch.points.some((p) => p.id !== action.id && p.name === trimmed);
+      if (taken) return { ...state, message: note(`Имя «${trimmed}» уже занято`) };
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: renameSketchPoint(state.scene.sketch, action.id, trimmed) },
+        message: null,
+      };
+    }
+
+    case 'remove-sketch-point': {
+      const point = state.scene.sketch.points.find((p) => p.id === action.id);
+      if (!point) return state;
+      const sketch = deleteSketchPoint(state.scene.sketch, action.id);
+      const lost = state.scene.sketch.lines.length - sketch.lines.length;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch },
+        message: undoable(
+          `Точка ${point.name} удалена`
+          + (lost > 0 ? `; вместе с ней ${lost} ${plural(lost, 'линия', 'линии', 'линий')} наброска` : ''),
+        ),
+      };
+    }
+
+    case 'sketch-draw-point':
+      if (!state.scene.sketch.points.some((p) => p.id === action.id)) return state;
+      return continueSketchLine(state, state.scene.sketch, action.id);
+
+    case 'sketch-draw-at': {
+      // Already resolved by `SketchPanel` — see `add-sketch-point`'s own comment above.
+      // Landing on an existing point does not reach this action at all: the panel
+      // dispatches `sketch-draw-point` with that point's id instead, the same reuse the
+      // draw tool already gave a tap on an existing point before this feature.
+      //
+      // `origin: 'line'` marks this point as the line's own by-product, not something the
+      // teacher asked for in its own right — `deleteSketchLineWithOwnedPoints` reads it
+      // back when the line goes (see `SketchPoint.origin`).
+      const added = addSketchPoint(state.scene.sketch, action.x, action.y, undefined, 'line');
+      return continueSketchLine(state, added.sketch, added.id, true);
+    }
+
+    case 'cancel-sketch-line':
+      return cancelPendingSketchLine(state);
+
+    case 'remove-sketch-line': {
+      const exists = state.scene.sketch.lines.some((l) => l.id === action.id);
+      if (!exists) return state;
+      // Endpoints drawn just for this line go with it, the same "what disappears with
+      // this" the exact scene tells for `removeSegmentsWithOwnedPoints` — a point placed
+      // on purpose, or still an end of another line, stays untouched.
+      const { sketch, removedPointIds } = deleteSketchLineWithOwnedPoints(state.scene.sketch, action.id);
+      const withPoints = removedPointIds.length > 0
+        ? `; вместе с ней ${removedPointIds.length} ${plural(removedPointIds.length, 'точка', 'точки', 'точек')}`
+        : '';
+      return {
+        ...state,
+        scene: { ...state.scene, sketch },
+        message: undoable(`Линия наброска удалена${withPoints}`),
+      };
+    }
+
+    case 'toggle-sketch-line-dashed':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: toggleSketchLineDashed(state.scene.sketch, action.id) },
+      };
+
+    case 'cycle-sketch-line-equal-marks':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: cycleSketchLineEqualMarks(state.scene.sketch, action.id) },
+      };
+
+    case 'cycle-sketch-line-parallel-marks':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: cycleSketchLineParallelMarks(state.scene.sketch, action.id) },
+      };
+
+    case 'add-sketch-blob': {
+      const added = addSketchBlob(state.scene.sketch, action.path);
+      return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
+    }
+
+    case 'relabel-sketch-blob':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: relabelSketchBlob(state.scene.sketch, action.id, action.label) },
+      };
+
+    case 'remove-sketch-blob': {
+      if (!state.scene.sketch.blobs.some((b) => b.id === action.id)) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: deleteSketchBlob(state.scene.sketch, action.id) },
+        message: undoable('Плоскость-облако удалена'),
+      };
+    }
+
+    case 'add-sketch-label': {
+      // Already resolved by `SketchPanel` — see `add-sketch-point`'s own comment above;
+      // a label shares the same grid-precision policy as a point, gated by the same
+      // `sketchGridSnap` toggle, so turning it off gives genuinely freehand text too.
+      const added = addSketchLabel(state.scene.sketch, action.x, action.y);
+      return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
+    }
+
+    case 'edit-sketch-label':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: editSketchLabel(state.scene.sketch, action.id, action.text) },
+      };
+
+    case 'remove-sketch-label': {
+      if (!state.scene.sketch.labels.some((l) => l.id === action.id)) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: deleteSketchLabel(state.scene.sketch, action.id) },
+        message: undoable('Надпись удалена'),
+      };
+    }
+
+    case 'sketch-drag-start':
+      return { ...state, dragging: true, message: null };
+
+    case 'sketch-drag-move': {
+      const { target, dx, dy } = action;
+      const sketch = state.scene.sketch;
+      let nextSketch: Sketch;
+      if (target.kind === 'point') {
+        const point = sketch.points.find((p) => p.id === target.id);
+        if (!point) return state;
+        nextSketch = moveSketchPoint(sketch, target.id, point.x + dx, point.y + dy);
+      } else if (target.kind === 'label') {
+        const label = sketch.labels.find((l) => l.id === target.id);
+        if (!label) return state;
+        nextSketch = moveSketchLabel(sketch, target.id, label.x + dx, label.y + dy);
+      } else {
+        if (!sketch.blobs.some((b) => b.id === target.id)) return state;
+        nextSketch = moveSketchBlob(sketch, target.id, dx, dy);
+      }
+      return { ...state, scene: { ...state.scene, sketch: nextSketch } };
+    }
+
+    case 'sketch-drag-end':
+    case 'sketch-drag-cancel':
+      return state.dragging ? { ...state, dragging: false } : state;
+
+    case 'insert-sketch-preset': {
+      const preset = getSketchPreset(action.id);
+      if (!preset) return state;
+      return { ...state, scene: { ...state.scene, sketch: preset.build() }, message: null };
+    }
+
+    // «Очистить набросок» (`SketchOverview`): the UI only offers this button while
+    // `!isSketchEmpty`, but the guard is repeated here so a stray dispatch can never turn
+    // an already-empty sketch into a spurious undo step.
+    case 'clear-sketch': {
+      if (isSketchEmpty(state.scene.sketch)) return state;
+      return { ...state, scene: { ...state.scene, sketch: emptySketch() }, message: undoable('Набросок очищен') };
+    }
 
     case 'set-task-kind': {
       const next: AppState = {
@@ -1549,6 +1908,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         mode: 'select',
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
+        pendingSketchLineStart: null,
+        pendingSketchLinePointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
         message: null,
@@ -1577,6 +1938,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         libraryTaskId: null,
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
+        pendingSketchLineStart: null,
+        pendingSketchLinePointIds: [],
         refitToken: state.refitToken + 1,
         figureEdited: false,
         message: action.title ? note(action.title) : null,
@@ -1779,6 +2142,12 @@ function editKey(action: Action): string | null {
       return 'statement:plain';
     case 'set-scene-statement':
       return 'statement:scene';
+    case 'rename-sketch-point':
+      return `sketch-name:${action.id}`;
+    case 'edit-sketch-label':
+      return `sketch-label-text:${action.id}`;
+    case 'relabel-sketch-blob':
+      return `sketch-blob-label:${action.id}`;
     default:
       return null;
   }
@@ -1793,6 +2162,37 @@ function editKey(action: Action): string | null {
  * Поэтому шаг истории и новая ревизия им положены, а сброс готового решения — нет.
  */
 const VISIBILITY_ACTIONS = new Set<Action['type']>(['set-object-hidden', 'show-all-objects']);
+
+/**
+ * Every action that only touches `scene.sketch`. A sketch is illustration, not
+ * mathematics (`model/sketch.ts`'s doc comment): it must not invalidate an already
+ * computed solution or force «Решить» again, exactly as hiding a construction does not
+ * (`VISIBILITY_ACTIONS`) — the drawing changed, the question did not.
+ */
+const SKETCH_ACTIONS = new Set<Action['type']>([
+  'insert-sketch-preset',
+  'clear-sketch',
+  'add-sketch-point',
+  'rename-sketch-point',
+  'remove-sketch-point',
+  'sketch-draw-point',
+  'sketch-draw-at',
+  'cancel-sketch-line',
+  'remove-sketch-line',
+  'toggle-sketch-line-dashed',
+  'cycle-sketch-line-equal-marks',
+  'cycle-sketch-line-parallel-marks',
+  'add-sketch-blob',
+  'relabel-sketch-blob',
+  'remove-sketch-blob',
+  'add-sketch-label',
+  'edit-sketch-label',
+  'remove-sketch-label',
+  'sketch-drag-start',
+  'sketch-drag-move',
+  'sketch-drag-end',
+  'sketch-drag-cancel',
+]);
 
 const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-flag',
@@ -1810,18 +2210,46 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
  * Состояние с историей. Снимок кладётся только когда сцена действительно изменилась,
  * поэтому выбор точек, смена режима и подобное историю не засоряют.
  */
+/**
+ * Which of the four drag-lifecycle actions this is, scene or sketch alike.
+ *
+ * Both drag families end up here for the same reason: begin snapshots history once, the
+ * per-frame moves never touch it, cancel rewinds to that snapshot, and end turns it into
+ * an ordinary revision only if the gesture actually changed anything. One phase table
+ * keeps that rule single-sourced instead of duplicated per family.
+ */
+function dragPhase(type: Action['type']): 'start' | 'move' | 'end' | 'cancel' | null {
+  switch (type) {
+    case 'drag-start':
+    case 'sketch-drag-start':
+      return 'start';
+    case 'drag-move':
+    case 'sketch-drag-move':
+      return 'move';
+    case 'drag-end':
+    case 'sketch-drag-end':
+      return 'end';
+    case 'drag-cancel':
+    case 'sketch-drag-cancel':
+      return 'cancel';
+    default:
+      return null;
+  }
+}
+
 export function reducer(state: AppState, action: Action): AppState {
   if (action.type === 'undo' || action.type === 'redo') return travel(state, action.type);
 
+  const phase = dragPhase(action.type);
   // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
   // промежуточные кадры историю не трогают.
-  if (action.type === 'drag-start') {
+  if (phase === 'start') {
     return { ...baseReducer(state, action), history: remember(state.history, snapshot(state)), lastEdit: null };
   }
-  if (action.type === 'drag-move') return baseReducer(state, action);
+  if (phase === 'move') return baseReducer(state, action);
   // Жест оборвали: точка возвращается туда, где её взяли, и шага отмены не остаётся —
   // документ побайтово тот же, что был до нажатия.
-  if (action.type === 'drag-cancel') {
+  if (phase === 'cancel') {
     if (!state.dragging) return state;
     const next = baseReducer(state, action);
     const last = next.history.past[next.history.past.length - 1];
@@ -1834,16 +2262,19 @@ export function reducer(state: AppState, action: Action): AppState {
       lastEdit: null,
     };
   }
-  if (action.type === 'drag-end') {
+  if (phase === 'end') {
     const next = baseReducer(state, action);
     const last = next.history.past[next.history.past.length - 1];
     // Потащили и вернули на место: сцена та же, отменять нечего.
     if (last && last.scene === next.scene) {
       return { ...next, history: { ...next.history, past: next.history.past.slice(0, -1) } };
     }
-    return last
-      ? { ...next, revision: state.revision + 1, solved: false, revealed: 0, activeStepId: null }
-      : next;
+    if (!last) return next;
+    // Перетаскивание наброска не трогает задачу — как и его любая другая правка
+    // (см. `SKETCH_ACTIONS`), поэтому готовое решение здесь не портится.
+    return SKETCH_ACTIONS.has(action.type)
+      ? { ...next, revision: state.revision + 1 }
+      : { ...next, revision: state.revision + 1, solved: false, revealed: 0, activeStepId: null };
   }
 
   const next = baseReducer(state, action);
@@ -1879,8 +2310,9 @@ export function reducer(state: AppState, action: Action): AppState {
   // и решение пересчитывается синхронно, не устаревая. Видимость — тоже: убрать
   // построение с чертежа перед разбором у доски не значит решить задачу иначе, а
   // потерять готовое решение ровно в этот момент было бы худшим ответом на «скрыть».
+  // Набросок — третье такое исключение: он иллюстрирует условие, а не решает его.
   const invalidatesSolution =
-    (next.scene !== state.scene && !VISIBILITY_ACTIONS.has(action.type))
+    (next.scene !== state.scene && !VISIBILITY_ACTIONS.has(action.type) && !SKETCH_ACTIONS.has(action.type))
     || next.taskKind !== state.taskKind
     || next.slots !== state.slots;
   const consistent = invalidatesSolution
@@ -1922,8 +2354,10 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   // Visibility flags change the prepared drawing, not the mathematical question. They
   // are ordinary undoable document edits, so an undo/redo that only changes `hidden`
   // must preserve an already computed solution just like the original hide/show action.
+  // The sketch is the same story: it is illustration, not the question (`SKETCH_ACTIONS`),
+  // so an undo/redo that only changes `scene.sketch` must not touch a computed solution.
   const questionScene = (scene: Scene): string => JSON.stringify(scene, (key, value) =>
-    key === 'hidden' ? undefined : value);
+    key === 'hidden' || key === 'sketch' ? undefined : value);
   const sameQuestion =
     (entry.scene === state.scene || questionScene(entry.scene) === questionScene(state.scene))
     && entry.taskKind === state.taskKind
@@ -1954,6 +2388,8 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     dragging: false,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
+    pendingSketchLineStart: null,
+    pendingSketchLinePointIds: [],
     solved: sameQuestion ? state.solved : false,
     solutionStale: sameQuestion ? state.solutionStale : state.solved || state.solutionStale,
     revealed: sameQuestion ? state.revealed : 0,
@@ -2103,6 +2539,8 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     hideAnswer: true,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
+    pendingSketchLineStart: null,
+    pendingSketchLinePointIds: [],
     refitToken: state.refitToken + 1,
     figureEdited: document.figureEdited,
     message: null,

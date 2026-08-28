@@ -3,7 +3,7 @@ import { SYMBOL_SCALE } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { createInitialState, reducer } from '../app/store';
 import { LIBRARY, libraryStatementText } from './library';
-import { statementParts, statementText } from './statement';
+import { statementParts, statementText, statementReferencesFigure, statementWithoutFigureReference } from './statement';
 
 describe('условие документа', () => {
   it('новая задача получает редактируемый шаблон с полями решателя', () => {
@@ -119,5 +119,76 @@ describe('условие сцены с круглым телом', () => {
     expect(text).toContain(', найдите объём');
     // И единственное тело сцены уже подставлено в поле задачи.
     expect(text).not.toContain('тело не выбрано');
+  });
+});
+
+describe('условие сцены без фигуры', () => {
+  it('фигура убрана в сцене без правок — условие начинается с вопроса, а не с «Для фигуры»', () => {
+    // Default statement is untouched (edited: false), so removing the figure regenerates
+    // it from scratch instead of leaving a hole where «Для фигуры» used to be.
+    const emptied = reducer(createInitialState(), { type: 'set-template', id: 'empty' });
+    expect(emptied.statement).toMatchObject({ mode: 'scene', edited: false });
+    const text = statementText(emptied);
+    expect(text).not.toContain('фигура не задана');
+    expect(text.startsWith('Найдите')).toBe(true);
+  });
+
+  it('фигура убрана из документа, чьё условие правил учитель — ссылка на фигуру уходит вместе с ней', () => {
+    const initial = createInitialState();
+    const withFigureMention = reducer(initial, {
+      type: 'set-scene-statement',
+      nodes: [
+        statementTextNode('В фигуре '),
+        statementReferenceNode({ kind: 'figure' }),
+        statementTextNode(' найдите что-нибудь.'),
+      ],
+    });
+    expect(withFigureMention.statement).toMatchObject({ mode: 'scene', edited: true });
+    expect(statementReferencesFigure(withFigureMention.statement)).toBe(true);
+
+    const emptied = reducer(withFigureMention, { type: 'set-template', id: 'empty' });
+    // The teacher's own wording is kept — only the reference that can now only ever
+    // resolve to «фигура не задана» is removed, not the whole hand-written sentence.
+    expect(emptied.statement).toMatchObject({ mode: 'scene', edited: true });
+    expect(statementReferencesFigure(emptied.statement)).toBe(false);
+    expect(statementParts(emptied).some((part) => part.kind === 'reference' && part.broken)).toBe(false);
+    expect(statementText(emptied)).toBe('В фигуре  найдите что-нибудь.');
+  });
+
+  it('рядом со ссылкой на фигуру уцелевшая ссылка на удалённую точку остаётся сломанной — эта потеря принадлежит точке, а не фигуре', () => {
+    const initial = createInitialState();
+    const point = initial.scene.points[0];
+    const withBothMentions = reducer(initial, {
+      type: 'set-scene-statement',
+      nodes: [
+        statementTextNode('В фигуре '),
+        statementReferenceNode({ kind: 'figure' }),
+        statementTextNode(' дана точка '),
+        statementReferenceNode({ kind: 'point', pointId: point.id }),
+        statementTextNode('.'),
+      ],
+    });
+
+    const emptied = reducer(withBothMentions, { type: 'set-template', id: 'empty' });
+    // The figure reference is removed proactively (it can only ever say «фигура не
+    // задана» from here on), but the point reference is left exactly as it was — that
+    // loss belongs to the point the teacher built and `set-template('empty')` deleted,
+    // not to removing the figure, and stays broken for the warning and the statement
+    // editor's own repair path to catch.
+    expect(statementReferencesFigure(emptied.statement)).toBe(false);
+    const references = statementParts(emptied).filter((part) => part.kind === 'reference');
+    expect(references).toHaveLength(1);
+    expect(references[0]).toMatchObject({ valid: false, text: 'удалённая точка' });
+  });
+
+  it('statementWithoutFigureReference не трогает условие, которое не называет фигуру саму по себе', () => {
+    const initial = createInitialState();
+    const point = initial.scene.points[0];
+    const withPointMention = reducer(initial, {
+      type: 'set-scene-statement',
+      nodes: [statementTextNode('Дана точка '), statementReferenceNode({ kind: 'point', pointId: point.id }), statementTextNode('.')],
+    });
+    if (withPointMention.statement.mode !== 'scene') throw new Error('expected scene statement');
+    expect(statementWithoutFigureReference(withPointMention.statement)).toBe(withPointMention.statement);
   });
 });

@@ -71,10 +71,12 @@ import {
 } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
 import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
+import { SketchPanel } from '../ui/SketchPanel';
+import { SketchInspector } from '../ui/SketchInspector';
 import { flatStyles } from '../ui/flat';
 import { ScenePanel, type SceneController, type SceneReport } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
-import { ToolRail, TOOL_ORDER } from '../ui/ToolRail';
+import { ToolRail, toolOrderFor } from '../ui/ToolRail';
 import { Button, Popover, Segmented, Switch, TextInput } from '../ui/atoms';
 import {
   describeIssues,
@@ -140,6 +142,7 @@ import {
   type SceneObjectSelection,
   type SceneObjectSelections,
 } from './selection';
+import { liveSketchSelection, type SketchSelection } from './sketchSelection';
 import {
   describeSelection,
   objectActions,
@@ -378,6 +381,15 @@ const CENTER_VIEW_ICONS: Record<CenterView, ReactNode> = {
       <path d="M4 19L20 5" strokeDasharray="2.6 2.6" />
     </svg>
   ),
+  sketch: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+      {/* Условный чертёж от руки: точки, линия между ними и облако плоскости —
+          силуэт, который не спутаешь с гранёной фигурой соседних вкладок. */}
+      <path d="M5 18c-1.6-.3-2-2.2-.6-3 -.5-1.7 1.3-3.1 2.9-2.2 1-1.5 3.4-1.1 3.9.6 1.8-.1 2.7 2 1.5 3.2.9 1.3-.3 3.1-1.9 2.8-.7 1.3-2.6 1.5-3.5.3-1.5.7-3.1-.4-2.3-1.7z" />
+      <circle cx="18" cy="6" r="1.15" fill="currentColor" stroke="none" />
+      <path d="M15.5 9.5L17.3 7" strokeDasharray="1.8 1.8" />
+    </svg>
+  ),
 };
 
 /** Виды камеры для панели вкладок: подпись и что она делает. */
@@ -527,6 +539,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const [secondSelectionArmed, setSecondSelectionArmed] = useState(false);
   // Наведение в списке объектов: не выбор, а вопрос «который это на чертеже».
   const [hoveredObject, setHoveredObject] = useState<SceneObjectSelection | null>(null);
+  /**
+   * Selection on the «Набросок» page — its own state, deliberately apart from
+   * `selectedObjects`: see the doc comment on `SketchSelection` for why the two must
+   * never merge into one type.
+   */
+  const [sketchSelection, setSketchSelection] = useState<SketchSelection | null>(null);
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
   const [contextMenu, setContextMenu] = useState<{
     selection: SceneObjectSelection | null;
@@ -816,6 +834,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     setSelectedObjects((current) => liveSelections(current, state.scene, geometry.faces));
     setHoveredObject((current) => liveSelections(current ? [current] : [], state.scene, geometry.faces)[0] ?? null);
   }, [geometry.faces, state.scene]);
+
+  // Same rule for the sketch's own selection, against its own model.
+  useEffect(() => {
+    setSketchSelection((current) => liveSketchSelection(current, state.scene.sketch));
+  }, [state.scene.sketch]);
 
   useEffect(() => {
     if (selectedObjects.length === 0) setSecondSelectionArmed(false);
@@ -1669,14 +1692,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */
   const flatPanel = state.centerView === 'figure' ? null : state.centerView;
-  const withFigure = state.centerView === 'figure' || state.withFigure;
+  /**
+   * A sketch never pairs with the 3D figure — it is its own drawing, and pairing it with
+   * the exact solid is exactly the confusion this page must avoid (see `SketchPanel.tsx`).
+   * Unlike the net and the projection it also works with no figure in the document at
+   * all, so it does not fall through to `state.withFigure` the way they do.
+   */
+  const withFigure = state.centerView === 'figure'
+    || (state.centerView !== 'sketch' && state.withFigure);
   const foldAvailable = withFigure
     && (foldPlan.unfolding.faces.length > 0 || foldPlan.cones.length > 0);
   const flatAvailable = flatPanel === 'net'
     ? unfolding.faces.length > 0 || solidNetSheet.nets.length > 0
     : flatPanel === 'projection'
       ? projection.faces.length > 0 || projection.bodies.length > 0
-      : false;
+      : flatPanel === 'sketch';
   const flatUnavailableMessage = flatPanel === 'net'
     ? solidNetSheet.warnings[0] ?? unfolding.warning ?? 'Для этой фигуры развёртка недоступна'
     : flatPanel === 'projection'
@@ -1685,6 +1715,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // An unavailable companion must not reserve half of the central stage: the useful
   // 3D scene remains full-size and the refusal is shown as an explicit overlay.
   const layout = flatPanel && withFigure && flatAvailable ? 'both' : withFigure ? 'figure' : state.centerView;
+  /**
+   * The net and the projection compute a dragged point's new place via the 3D scene's own
+   * ray math, so «Перенести» needs the figure sitting beside them. A sketch has no such
+   * dependency — it drags itself, in its own flat coordinates — so it is never disabled.
+   */
+  const moveDisabled = (flatPanel === 'net' || flatPanel === 'projection') && !withFigure;
 
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flat();
@@ -1772,6 +1808,31 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     }
     if (figureWarning) {
       return sceneStatus('Фигура', figureWarning.message, figureIncomplete ? 'action' : 'warning');
+    }
+    // Наброску не подходят подсказки точной модели («щёлкните по грани», перенос без
+    // фигуры рядом): у него свой словарь инструментов, и переключатели типа задачи здесь
+    // не действуют вовсе.
+    if (state.centerView === 'sketch') {
+      if (state.mode === 'points') return sceneStatus('Точка', 'Щёлкните по холсту, чтобы поставить точку наброска', 'action');
+      if (state.mode === 'draw') {
+        return state.pendingSketchLineStart ? (
+          sceneStatus(null, 'Линия начата — укажите вторую точку щелчком', 'action')
+        ) : (
+          sceneStatus('Линия', 'Щёлкните по двум точкам наброска, чтобы соединить их линией')
+        );
+      }
+      if (state.mode === 'move') {
+        return sceneStatus('Перенос', 'Перетащите точку, облако плоскости или надпись пальцем или мышью');
+      }
+      if (state.mode === 'blob') {
+        return sceneStatus('Облако', 'Протяните от угла до угла — облако плоскости впишется в этот прямоугольник', 'action');
+      }
+      if (state.mode === 'label') return sceneStatus('Надпись', 'Щёлкните по холсту, чтобы поставить надпись', 'action');
+      if (sketchSelection) return sceneStatus('Набросок', 'Свойства объекта — в колонке «Набросок» слева', 'action');
+      // В режиме показа рельс пуст намеренно: строить во время урока нечем. Совет
+      // «выберите инструмент» указывал бы классу на кнопки, которых на экране нет.
+      if (presentationMode) return null;
+      return sceneStatus(null, 'Выберите инструмент в рельсе слева от чертежа');
     }
     if (state.mode === 'points') {
       return sceneStatus(
@@ -2493,16 +2554,17 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * «Выбрать» excepted; fitting builds nothing and stays.
    */
   useEffect(() => {
+    const toolOrder = toolOrderFor(state.centerView);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (keyBelongsElsewhere(event.target)) return;
-      const tool = TOOL_ORDER.findIndex(
+      const tool = toolOrder.findIndex(
         (_, at) => event.code === `Digit${at + 1}` || event.key === String(at + 1),
       );
       if (tool >= 0) {
-        const mode = TOOL_ORDER[tool];
+        const mode = toolOrder[tool];
         if (mode !== 'select' && presentationMode) return;
-        if (mode === 'move' && !withFigure) return;
+        if (mode === 'move' && moveDisabled) return;
         event.preventDefault();
         dispatch({ type: 'set-mode', mode });
         return;
@@ -2514,13 +2576,14 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, presentationMode, sceneReport.dragging, withFigure]);
+  }, [contextMenu, presentationMode, sceneReport.dragging, state.centerView, moveDisabled]);
 
   const enterPresentation = (): void => {
     presentationPreviousMode.current = state.mode;
     dispatch({ type: 'set-mode', mode: 'select' });
     setPresentationMode(true);
     setSelectedObjects([]);
+    setSketchSelection(null);
     setSecondSelectionArmed(false);
     setHoveredObject(null);
     setFigureRoute('overview');
@@ -2905,45 +2968,63 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             переживают её прокрутка, фокус и смонтированное содержимое. */}
         <aside className="column column--left" id="column-figure">
           <div className="column__head">
-            <span>Построение</span>
-            <button type="button" className="column__collapse hit-target" onClick={() => setLeftOpen(false)} aria-label="Скрыть колонку «Построение»">
+            <span>{state.centerView === 'sketch' ? 'Набросок' : 'Построение'}</span>
+            <button
+              type="button"
+              className="column__collapse hit-target"
+              onClick={() => setLeftOpen(false)}
+              aria-label={state.centerView === 'sketch' ? 'Скрыть колонку «Набросок»' : 'Скрыть колонку «Построение»'}
+            >
               <span aria-hidden="true">‹</span>
               <span className="column__collapse-label">Скрыть</span>
             </button>
           </div>
           <div className="column__scroll">
-            <FigurePanel
-              state={state}
-              resolved={resolved}
-              circles={circles}
-              bodies={bodies}
-              figureAnalysis={geometry.analysis}
-              faces={geometry.faces}
-              projectionBase={projectionBase}
-              edges={topologyEdges}
-              selection={selectedObject}
-              secondarySelection={secondarySelectedObject}
-              onSelect={(selection) => selectObject(selection)}
-              secondSelectionArmed={secondSelectionArmed}
-              onStartSecondSelection={armSecondSelection}
-              onHover={setHoveredObject}
-              route={figureRoute}
-              onRoute={setFigureRoute}
-              brand={<AppBrand />}
-              authoringDisabled={presentationMode}
-              dispatch={(action) => {
-                if (!presentationMode) dispatch(action);
-              }}
-            />
+            {state.centerView === 'sketch' ? (
+              <SketchInspector
+                sketch={state.scene.sketch}
+                selection={sketchSelection}
+                onSelect={setSketchSelection}
+                brand={<AppBrand />}
+                authoringDisabled={presentationMode}
+                dispatch={(action) => {
+                  if (!presentationMode) dispatch(action);
+                }}
+              />
+            ) : (
+              <FigurePanel
+                state={state}
+                resolved={resolved}
+                circles={circles}
+                bodies={bodies}
+                figureAnalysis={geometry.analysis}
+                faces={geometry.faces}
+                projectionBase={projectionBase}
+                edges={topologyEdges}
+                selection={selectedObject}
+                secondarySelection={secondarySelectedObject}
+                onSelect={(selection) => selectObject(selection)}
+                secondSelectionArmed={secondSelectionArmed}
+                onStartSecondSelection={armSecondSelection}
+                onHover={setHoveredObject}
+                route={figureRoute}
+                onRoute={setFigureRoute}
+                brand={<AppBrand />}
+                authoringDisabled={presentationMode}
+                dispatch={(action) => {
+                  if (!presentationMode) dispatch(action);
+                }}
+              />
+            )}
           </div>
         </aside>
         <button
           type="button"
           className="column-stub column-stub--left hit-target"
           onClick={() => setLeftOpen(true)}
-          title="Показать колонку «Построение»"
+          title={state.centerView === 'sketch' ? 'Показать колонку «Набросок»' : 'Показать колонку «Построение»'}
         >
-          Построение ›
+          {state.centerView === 'sketch' ? 'Набросок' : 'Построение'} ›
         </button>
 
         <section className="column column--center">
@@ -2981,12 +3062,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     title: 'Выносной чертёж: вид на выбранную грань или из выбранной вершины',
                     icon: CENTER_VIEW_ICONS.projection,
                   },
+                  {
+                    value: 'sketch',
+                    label: 'Набросок',
+                    title: 'Условный чертёж по образцу учебника — не точная геометрия',
+                    icon: CENTER_VIEW_ICONS.sketch,
+                  },
                 ]}
               />
             </div>
 
-            {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. */}
-            {state.centerView === 'figure' ? null : (
+            {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. У наброска
+                тоже: пара с точной фигурой — ровно та путаница, которую эта страница обязана
+                исключать (см. `SketchPanel.tsx`). */}
+            {state.centerView === 'figure' || state.centerView === 'sketch' ? null : (
               <Switch
                 checked={state.withFigure}
                 onChange={(value) => dispatch({ type: 'set-with-figure', value })}
@@ -3032,12 +3121,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             {/* Инструмент один на оба чертежа: на развёртке точки ставят теми же
                 режимами, что и на фигуре. */}
             <ToolRail
+              view={state.centerView}
               mode={state.mode}
               onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
               folded={sceneReport.folded}
               onToggleFold={() => sceneController.current?.toggleFold()}
               foldAvailable={foldAvailable}
-              moveDisabled={!withFigure}
+              moveDisabled={moveDisabled}
               authoringDisabled={presentationMode}
             />
 
@@ -3292,6 +3382,23 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
                   return corners ? previewFace(ids, { corners, at: [...at] }) : null;
+                }}
+              />
+            ) : null}
+
+            {flatPanel === 'sketch' ? (
+              <SketchPanel
+                sketch={state.scene.sketch}
+                mode={state.mode}
+                selection={sketchSelection}
+                onSelect={setSketchSelection}
+                lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
+                anchorSnap={state.sketchAnchorSnap}
+                onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}
+                gridSnap={state.sketchGridSnap}
+                onGridSnapChange={(value) => dispatch({ type: 'set-sketch-grid-snap', value })}
+                dispatch={(action) => {
+                  if (!presentationMode) dispatch(action);
                 }}
               />
             ) : null}

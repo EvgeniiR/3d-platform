@@ -24,8 +24,9 @@ import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, idFromName, parseAnglePart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
+import { emptySketch } from '../model/sketch';
 import { getTemplate } from '../model/templates';
-import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchBlob, SketchLabel, SketchLine, SketchPoint } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
@@ -739,6 +740,235 @@ function parseEdgeStyles(
   return styles;
 }
 
+// ───────────────────────────── набросок ─────────────────────────────
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function coord(value: unknown, path: string, issues: Issues): number | null {
+  if (!isFiniteNumber(value)) return issues.error(path, 'нужно конечное число');
+  return value;
+}
+
+function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPoint[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список точек наброска');
+    return [];
+  }
+  const points: SketchPoint[] = [];
+  const usedIds = new Set<string>();
+  const usedNames = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект точки наброска');
+      continue;
+    }
+    const name = optionalString(item.name)?.trim();
+    if (!name) {
+      issues.error(`${at}.name`, 'у точки наброска должно быть имя');
+      continue;
+    }
+    if (usedNames.has(name)) {
+      issues.error(`${at}.name`, `имя «${name}» уже занято другой точкой наброска`);
+      continue;
+    }
+    const x = coord(item.x, `${at}.x`, issues);
+    const y = coord(item.y, `${at}.y`, issues);
+    if (x === null || y === null) continue;
+    let id = optionalString(item.id)?.trim() || `sk-p-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    usedNames.add(name);
+    points.push({
+      id,
+      name,
+      x,
+      y,
+      // Same read as `ScenePoint.origin` above (~line 374): only the exact tag counts,
+      // anything else — including an absent field, true of every document written
+      // before this — reads as a point the teacher placed on purpose.
+      ...(item.origin === 'line' ? { origin: 'line' as const } : {}),
+    });
+  }
+  return points;
+}
+
+function markCount(value: unknown, path: string, max: number, issues: Issues): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) {
+    return issues.error(path, `нужно целое число от 0 до ${max}`);
+  }
+  return value;
+}
+
+function parseSketchLines(
+  raw: unknown,
+  path: string,
+  pointIds: ReadonlySet<string>,
+  issues: Issues,
+): SketchLine[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список линий наброска');
+    return [];
+  }
+  const lines: SketchLine[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект линии наброска');
+      continue;
+    }
+    if (!isString(item.a) || !isString(item.b)) {
+      issues.error(at, 'нужны концы a и b');
+      continue;
+    }
+    if (item.a === item.b) {
+      issues.error(at, 'концы линии совпадают');
+      continue;
+    }
+    if (!pointIds.has(item.a) || !pointIds.has(item.b)) {
+      issues.error(at, 'линия ссылается на точку, которой нет в наброске');
+      continue;
+    }
+    if (typeof item.dashed !== 'boolean') {
+      issues.error(`${at}.dashed`, 'нужно true или false');
+      continue;
+    }
+    const equalMarks = markCount(item.equalMarks, `${at}.equalMarks`, 3, issues);
+    const parallelMarks = markCount(item.parallelMarks, `${at}.parallelMarks`, 2, issues);
+    if (equalMarks === null || parallelMarks === null) continue;
+    let id = optionalString(item.id)?.trim() || `sk-l-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    lines.push({
+      id,
+      a: item.a,
+      b: item.b,
+      dashed: item.dashed,
+      equalMarks: equalMarks as 0 | 1 | 2 | 3,
+      parallelMarks: parallelMarks as 0 | 1 | 2,
+    });
+  }
+  return lines;
+}
+
+function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlob[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список облаков наброска');
+    return [];
+  }
+  const blobs: SketchBlob[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект облака наброска');
+      continue;
+    }
+    if (!isString(item.label)) {
+      issues.error(`${at}.label`, 'нужна подпись строкой');
+      continue;
+    }
+    if (!Array.isArray(item.path) || item.path.length < 3) {
+      issues.error(`${at}.path`, 'нужен контур не менее чем из трёх точек');
+      continue;
+    }
+    const path2: [number, number][] = [];
+    let broken = false;
+    for (const [pointIndex, point] of item.path.entries()) {
+      if (!Array.isArray(point) || point.length !== 2 || !isFiniteNumber(point[0]) || !isFiniteNumber(point[1])) {
+        issues.error(`${at}.path[${pointIndex}]`, 'нужна пара конечных чисел');
+        broken = true;
+        continue;
+      }
+      path2.push([point[0], point[1]]);
+    }
+    if (broken) continue;
+    let id = optionalString(item.id)?.trim() || `sk-b-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    blobs.push({ id, label: item.label, path: path2 });
+  }
+  return blobs;
+}
+
+function parseSketchLabels(raw: unknown, path: string, issues: Issues): SketchLabel[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список надписей наброска');
+    return [];
+  }
+  const labels: SketchLabel[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект надписи наброска');
+      continue;
+    }
+    if (!isString(item.text)) {
+      issues.error(`${at}.text`, 'нужен текст строкой');
+      continue;
+    }
+    const x = coord(item.x, `${at}.x`, issues);
+    const y = coord(item.y, `${at}.y`, issues);
+    if (x === null || y === null) continue;
+    let id = optionalString(item.id)?.trim() || `sk-t-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    labels.push({ id, x, y, text: item.text });
+  }
+  return labels;
+}
+
+/**
+ * The strict, all-or-nothing reading every other field of the scene gets: `raw.sketch`
+ * decoded field by field, every malformed item logged against `issues`. Kept apart from
+ * `parseSketch` below so that function can run this against a private `Issues` of its own
+ * and decide, once, what a failure here should cost — see its doc comment.
+ */
+function parseSketchFields(raw: unknown, path: string, issues: Issues): Sketch {
+  if (!isRecord(raw)) {
+    issues.error(path, 'нужен объект наброска');
+    return emptySketch();
+  }
+  const points = parseSketchPoints(raw.points, `${path}.points`, issues);
+  const pointIds = new Set(points.map((point) => point.id));
+  const lines = parseSketchLines(raw.lines, `${path}.lines`, pointIds, issues);
+  const blobs = parseSketchBlobs(raw.blobs, `${path}.blobs`, issues);
+  const labels = parseSketchLabels(raw.labels, `${path}.labels`, issues);
+  return { points, lines, blobs, labels };
+}
+
+/**
+ * The sketch is illustration, not model data: `model/sketch.ts`'s import boundary keeps
+ * it off every solver, `StatementReference`, and coordinate export, so nothing else in
+ * the document can be wrong as a consequence of the sketch being wrong. That is exactly
+ * the line the rest of this file draws around the whole-document refusal (see the file's
+ * opening comment and D-012's stale-reference `warn` above): the all-or-nothing rule is
+ * for data other parts of the document depend on — a dangling segment endpoint, a
+ * duplicate id — where reading half of it and pretending the rest is fine would produce a
+ * scene that quietly doesn't mean what it says. A malformed sketch item can't do that to
+ * anything outside itself, so it does not get to fail a lesson that otherwise opens clean:
+ * it drops to an empty sketch, and the drop is reported as one `warn`, not an `error` —
+ * the teacher keeps the figure, the task and the statement, and redraws the schematic.
+ */
+function parseSketch(raw: unknown, path: string, issues: Issues): Sketch {
+  if (raw === undefined) return emptySketch();
+  const local = new Issues();
+  const sketch = parseSketchFields(raw, path, local);
+  if (local.failed) {
+    issues.warn(path, `набросок повреждён и был очищен — ${describeIssues(local.errors)}`);
+    return emptySketch();
+  }
+  return sketch;
+}
+
 function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   if (!isRecord(raw)) return issues.error(path, 'нужен объект сцены');
 
@@ -820,6 +1050,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     }
   }
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
+  const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, 'название должно быть строкой');
 
@@ -832,6 +1063,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     circles,
     bodies,
     edgeStyles,
+    sketch,
   };
 }
 
@@ -1049,7 +1281,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     issues.warn(path, 'подготовка показа не прочитана — взяты значения по умолчанию');
     return DEFAULT_PRESENTATION;
   }
-  const views = new Set<CenterView>(['figure', 'net', 'projection']);
+  const views = new Set<CenterView>(['figure', 'net', 'projection', 'sketch']);
   const rawFlags = isRecord(value.flags) ? value.flags : {};
   const flag = (key: keyof ViewportFlags): boolean => {
     const given = rawFlags[key];
@@ -1146,6 +1378,11 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // definition stays legal and is what an older document holds, so the step only moves the
   // number and every saved lesson opens with its points exactly where they were.
   11: (raw) => ({ ...raw, version: 12 }),
+  // v13 adds the flat «Набросок» page (`Scene.sketch`) beside the exact figure. A
+  // document written before it has none, and `parseSketch` reads an absent field as an
+  // empty sketch — so, like v7's circles and v8's round solids, the step only moves the
+  // number and every saved lesson opens exactly as it was.
+  12: (raw) => ({ ...raw, version: 13 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

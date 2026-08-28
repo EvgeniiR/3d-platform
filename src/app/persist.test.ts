@@ -281,6 +281,124 @@ describe('новые виды точек переживают запись до�
   });
 });
 
+describe('набросок в документе', () => {
+  it('migrates a version 12 document with an empty sketch', () => {
+    const older = authored({
+      version: 12,
+      scene: { template: { id: 'cube', params: { a: '4' } } },
+    });
+    const parsed = parseDocument(older);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
+    expect(parsed.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+  });
+
+  it('round-trips a populated sketch through save and load unchanged', () => {
+    const sketch = {
+      points: [
+        { id: 'sk-p-1', name: 'A', x: 1, y: 2 },
+        { id: 'sk-p-2', name: 'B', x: -3.5, y: 0 },
+      ],
+      lines: [
+        { id: 'sk-l-1', a: 'sk-p-1', b: 'sk-p-2', dashed: true, equalMarks: 2, parallelMarks: 1 },
+      ],
+      blobs: [
+        { id: 'sk-b-1', label: 'α', path: [[0, 0], [4, 0], [4, 3], [0, 3]] as [number, number][] },
+      ],
+      labels: [
+        { id: 'sk-t-1', x: 5, y: 5, text: 'AB ∥ CD' },
+      ],
+    };
+    const parsed = parseDocument(authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, sketch },
+    }));
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+    expect(parsed.document.scene.sketch).toEqual(sketch);
+
+    const written = JSON.parse(JSON.stringify(canonicalDocument(parsed.document)));
+    const again = parseDocument(written);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.document.scene.sketch).toEqual(sketch);
+  });
+
+  // The sketch is illustration (`model/sketch.ts`'s import boundary keeps it off every
+  // solver, `StatementReference`, and coordinate export), so nothing outside it can be
+  // wrong as a consequence of it being corrupt. D-012 already draws this exact line for a
+  // stale `StatementReference`: a `warn`, not an `error`, so the lesson still opens. A
+  // corrupt sketch item gets the same treatment — dropped to an empty sketch, reported
+  // once — rather than the all-or-nothing refusal the rest of the scene follows.
+  it('drops a corrupt sketch to empty with a warning instead of refusing the whole document', () => {
+    const withCorruptPoint = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: { points: [{ id: 'sk-p-1', name: 'A', x: 'два', y: 0 }] },
+      },
+    }));
+    expect(withCorruptPoint.ok).toBe(true);
+    if (!withCorruptPoint.ok) return;
+    expect(withCorruptPoint.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    // The figure itself parsed fine and survives untouched.
+    expect(withCorruptPoint.document.scene.points).toHaveLength(8);
+    expect(withCorruptPoint.warnings.map((issue) => issue.path)).toContain('scene.sketch');
+    expect(withCorruptPoint.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
+      .toContain('scene.sketch.points[0].x');
+
+    const withDanglingLine = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [{ id: 'sk-p-1', name: 'A', x: 0, y: 0 }],
+          lines: [{ id: 'sk-l-1', a: 'sk-p-1', b: 'ghost', dashed: false, equalMarks: 0, parallelMarks: 0 }],
+        },
+      },
+    }));
+    expect(withDanglingLine.ok).toBe(true);
+    if (!withDanglingLine.ok) return;
+    expect(withDanglingLine.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    expect(withDanglingLine.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
+      .toContain('scene.sketch.lines[0]');
+
+    const withBrokenBlob = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: { blobs: [{ id: 'sk-b-1', label: 'α', path: [[0, 0], [1, 1]] }] },
+      },
+    }));
+    expect(withBrokenBlob.ok).toBe(true);
+    if (!withBrokenBlob.ok) return;
+    expect(withBrokenBlob.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    expect(withBrokenBlob.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
+      .toContain('scene.sketch.blobs[0].path');
+  });
+
+  // The document itself still refuses to open when the corruption is not in the sketch —
+  // the sketch's own recovery must not spill into general leniency for the rest of the
+  // scene, which other objects' identity and references still depend on.
+  it('still refuses a document whose corruption sits outside the sketch', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        segments: [{ a: 'A', b: 'ghost' }],
+        sketch: { points: [{ id: 'sk-p-1', name: 'A', x: 0, y: 0 }] },
+      },
+    }))).toContain('scene.segments[0]');
+  });
+
+  // Isolation: a sketch is illustration, not the task's data (see model/sketch.test.ts
+  // for the solver/coordinate-export side of the same boundary). A reference into it must
+  // be as impossible as any other unknown reference kind, not merely unused by the app.
+  it('never accepts a statement reference into the sketch', () => {
+    expect(errorPaths(authored({
+      statement: {
+        mode: 'scene',
+        nodes: [{ kind: 'reference', reference: { kind: 'sketch', sketchId: 'sk-p-1' } }],
+      },
+    }))).toContain('statement.nodes[0].reference.kind');
+  });
+});
+
 describe('скрытые построения в документе', () => {
   /** Работа прежнего формата поля не имеет: значит, всё видно (D-055). */
   it('документ без поля читается, и ничего не скрыто', () => {

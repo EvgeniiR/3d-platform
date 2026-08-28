@@ -60,8 +60,14 @@ function cross(a: Vec, b: Vec): Vec {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
-/** Ближайшее кратное шагу — так, чтобы −0 не попал в запись. */
-function snapTo(value: number, step: number): number {
+/**
+ * Ближайшее кратное шагу — так, чтобы −0 не попал в запись.
+ *
+ * Exported for the flat «Набросок» page too: a sketch point drags on the same grid step
+ * as a scene point (`COORD_STEP`), so the two pages feel like one document even though a
+ * sketch coordinate is a plain number, not a `Rad` (see `SketchPoint` in `model/types.ts`).
+ */
+export function snapTo(value: number, step: number): number {
   const snapped = Math.round(value / step) * step;
   return Object.is(snapped, -0) ? 0 : snapped;
 }
