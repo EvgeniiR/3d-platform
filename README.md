@@ -42,8 +42,8 @@ current argument.
   labels, and solution cues coherent.
 - **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
   view is a flat, non-rotating page for the loose points, dashed hidden lines, freehand
-  "cloud" planes, and equality/parallel tick marks a textbook uses to illustrate a
-  problem. It is deliberately outside the exact model: no convex hull, no solver, no
+  "cloud" planes, circles and foreshortened base ellipses, angle marks, and
+  equality/parallel tick marks a textbook uses to illustrate a problem. It is deliberately outside the exact model: no convex hull, no solver, no
   coordinate export — see [Deliberate limits](#deliberate-limits).
 - **Relationships survive edits.** A midpoint, projection, point on a surface, section,
   or inscribed body is stored by its definition instead of frozen screen coordinates.
@@ -74,10 +74,15 @@ current argument.
   length labels;
 - a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points
   and lines with no required figure, solid or dashed lines, equal-length tick marks and
-  parallelism chevrons, a freehand "cloud" for an unspecified plane (the smallest of
-  several nested clouds under a click always wins, so one drawn inside another stays
-  selectable), and free text (placed and selected in one tap, ready to type into
-  immediately) — available even in a document with no figure at all, reached through
+  parallelism chevrons, a caption that rides with a line's own middle, angle marks written
+  in terms of three points (arcs, or the square of a right angle, with a caption of their
+  own), circles and ellipses drawn out from their centre — whole, hidden, or with the far
+  half dashed the way a textbook draws the base of a standing solid — a freehand pencil for
+  the marks no object type will ever have a name for, a freehand "cloud" for an unspecified
+  plane (the smallest of several nested clouds under a click always wins, so one drawn
+  inside another stays selectable), free text (placed and selected in one tap, ready to type
+  into immediately), and a single accent colour on any object to pick out what is being
+  talked about — available even in a document with no figure at all, reached through
   «Пустая сцена» in the polyhedron template list. The page's overview keeps two
   whole-sketch actions together: «Готовые схемы» to insert, and — behind a separator,
   since it discards work — «Очистить набросок» to wipe the drawing back to empty; it
@@ -90,8 +95,12 @@ current argument.
   catches a clean angle from its own start (horizontal, vertical, the two diagonals), the
   direction of an already-drawn line — genuinely parallel, or a straight continuation — or
   an existing point, so a right angle or a level base line no longer depends on a lucky
-  tap; on by default («К опорным направлениям»), paired on the canvas with a «Привязка к
-  сетке» toggle for the coordinate grid, which also rounds a placed label's position;
+  tap; a point can also land *on* a line already drawn, at any angle, or exactly where two
+  of them cross; on by default («К опорным направлениям»), paired on the canvas with a
+  «Привязка к сетке» toggle whose grid is drawn under the drawing in the drawing's own
+  coordinates — it pans and zooms with it, its step halves or doubles with the zoom so the
+  cells stay readable, and a placed point lands exactly on the crossings the teacher can
+  see; it rounds a placed label's position too;
 - a library of six ready-made sketch configurations («Готовые схемы», inside the Sketch
   page) covering the recurring textbook setups — perpendiculars to a plane, a triangle cut
   by a parallel line, a line crossing a plane with a parallel pair, a square and a

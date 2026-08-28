@@ -942,3 +942,182 @@ test.describe('опорные направления и сетка при рис
     });
   });
 });
+
+/**
+ * Инструменты, добавленные вслед за первым заходом: точка на наклонной линии (её нельзя
+ * было поставить вовсе), настоящая сетка вместо фоновой картинки, карандаш, окружность и
+ * пометка угла. Проверяется то, чего не видно на скриншоте: куда именно встаёт точка,
+ * что переживает перезагрузку и что открывается в колонке свойств.
+ */
+test.describe('линии, сетка и новые инструменты', () => {
+  test.beforeEach(async ({ page }) => {
+    await openEmptySketch(page);
+  });
+
+  /** Экранное место точки по её подписи — щёлкать нужно туда, куда точка встала, а не туда, куда целились. */
+  async function dotAt(page: import('@playwright/test').Page, name: string): Promise<{ x: number; y: number }> {
+    const dot = page.getByTestId('sketch').locator('[data-testid="sketch-point"]')
+      .filter({ hasText: name }).first().locator('circle');
+    const box = await dot.boundingBox();
+    if (!box) throw new Error(`Точка ${name} не отрисована`);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+
+  test('ставит точку ровно на наклонной линии, а не рядом с ней', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.72);
+    await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.36);
+    const a = await dotAt(page, 'A');
+    const b = await dotAt(page, 'B');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.mouse.click(a.x, a.y);
+    await page.mouse.click(b.x, b.y);
+    await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+
+    // Наводимся на середину наклонной линии: превью обязано объявить именно «на линии».
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    await page.mouse.move(middle.x, middle.y);
+    await expect(page.getByTestId('sketch-snap-marker')).toHaveAttribute('data-snap-kind', 'on-line');
+    await page.mouse.click(middle.x, middle.y);
+
+    // И встала она на самой линии: третья точка лежит между первыми двумя на одной прямой.
+    const c = await dotAt(page, 'C');
+    const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    expect(Math.abs(cross) / length).toBeLessThan(1.5);
+  });
+
+  test('сетка настоящая: её шаг меняется с приближением и совпадает с объявленным шагом привязки', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+    const grid = page.getByTestId('sketch-grid');
+    await expect(grid).toBeVisible();
+    const before = Number(await grid.getAttribute('data-step'));
+    expect(before).toBeGreaterThan(0);
+
+    // Подпись рядом с переключателем называет тот же шаг, к которому идёт округление.
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    const label = page.getByTestId('sketch-grid-step');
+    await expect(label).toHaveText(`шаг ${String(before).replace('.', ',')}`);
+
+    // Пятикратное приближение: одна ступень лесенки — это ровно вдвое, а кадр по умолчанию
+    // стоит в середине своей ступени, поэтому меньшего увеличения может не хватить, чтобы
+    // перевалить на соседнюю, и проверка молча ничего не проверяла бы.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let step = 0; step < 17; step += 1) await page.mouse.wheel(0, -120);
+    await expect
+      .poll(async () => Number(await grid.getAttribute('data-step')))
+      .toBeLessThan(before);
+    const after = Number(await grid.getAttribute('data-step'));
+    await expect(label).toHaveText(`шаг ${String(after).replace('.', ',')}`);
+    // Двоичная лесенка: всё, что стояло на крупном шаге, лежит и на мелком.
+    expect(Math.log2(before / after) % 1).toBe(0);
+  });
+
+  test('карандаш оставляет штрих, он выбирается и переживает перезагрузку', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Карандаш' }).click();
+    const from = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.3 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let step = 1; step <= 20; step += 1) {
+      await page.mouse.move(from.x + step * 6, from.y + Math.sin(step / 3) * 20);
+    }
+    await page.mouse.up();
+    await expect(page.getByTestId('sketch-stroke')).toHaveCount(1);
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await page.mouse.click(from.x, from.y);
+    await expect(page.locator('[data-sketch-route="stroke"]')).toBeVisible();
+
+    await waitForStoredWork(page);
+    await page.reload();
+    await expect(page.getByTestId('sketch')).toBeVisible();
+    await expect(page.getByTestId('sketch-stroke')).toHaveCount(1);
+  });
+
+  test('окружность рисуется от центра: почти круглая выправляется, а на сетке встаёт целыми шагами', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+    const outlines = page.getByTestId('sketch-circle').locator('ellipse');
+
+    const drawFrom = async (centre: { x: number; y: number }, dx: number, dy: number): Promise<void> => {
+      await page.mouse.move(centre.x, centre.y);
+      await page.mouse.down();
+      await page.mouse.move(centre.x + dx * 0.6, centre.y + dy * 0.6);
+      await page.mouse.move(centre.x + dx, centre.y + dy);
+      await page.mouse.up();
+    };
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Окружность' }).click();
+    // Без привязки к сетке остаётся ровно то, что решает «К опорным направлениям»: почти
+    // круглый след выправляется в настоящую окружность.
+    await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
+    await drawFrom({ x: box.x + box.width * 0.3, y: box.y + box.height * 0.35 }, 90, 88);
+    await expect(outlines).toHaveCount(1);
+    expect(Number(await outlines.nth(0).getAttribute('rx')))
+      .toBeCloseTo(Number(await outlines.nth(0).getAttribute('ry')), 9);
+
+    // С привязкой обе полуоси — целые шаги видимой сетки: очертание проходит по её узлам.
+    await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
+    const step = Number(await page.getByTestId('sketch-grid').getAttribute('data-step'));
+    await drawFrom({ x: box.x + box.width * 0.66, y: box.y + box.height * 0.66 }, 120, 60);
+    await expect(outlines).toHaveCount(2);
+    for (const axis of ['rx', 'ry']) {
+      const value = Number(await outlines.nth(1).getAttribute(axis)) / step;
+      expect(value).toBeCloseTo(Math.round(value), 6);
+    }
+
+    // Щелчок по самому очертанию — окружность наброска это линия, а не залитый круг.
+    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    const outlineBox = await outlines.nth(0).boundingBox();
+    if (!outlineBox) throw new Error('Окружность не отрисована');
+    await page.mouse.click(outlineBox.x + outlineBox.width / 2, outlineBox.y);
+    await expect(page.locator('[data-sketch-route="circle"]')).toBeVisible();
+  });
+
+  test('пометка угла собирается тремя щелчками и открывается в свойствах', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.7);
+    await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.7);
+    await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
+    const a = await dotAt(page, 'A');
+    const b = await dotAt(page, 'B');
+    const c = await dotAt(page, 'C');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Пометка угла' }).click();
+    await page.mouse.click(b.x, b.y);
+    // После первого щелчка вершина отмечена, а пометки ещё нет — подсказка называет следующий шаг.
+    await expect(page.getByTestId('sketch-angle-pick')).toHaveCount(1);
+    await expect(page.getByTestId('sketch-angle')).toHaveCount(0);
+    await page.mouse.click(a.x, a.y);
+    await expect(page.getByTestId('sketch-angle')).toHaveCount(0);
+    await page.mouse.click(c.x, c.y);
+    await expect(page.getByTestId('sketch-angle')).toHaveCount(1);
+    await expect(page.getByTestId('sketch-angle-pick')).toHaveCount(0);
+
+    // Щелчок по самой дуге открывает её свойства — не по всему углу, а по нарисованному штриху.
+    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    const arc = await page.locator('[data-testid="sketch-angle"] path').first().boundingBox();
+    if (!arc) throw new Error('Дуга не отрисована');
+    await page.mouse.click(arc.x + arc.width * 0.293, arc.y + arc.height * 0.293);
+    await expect(page.locator('[data-sketch-route="angle"]')).toBeVisible();
+    await page.getByLabel('Подпись пометки угла').fill('30°');
+    await expect(page.getByTestId('sketch-angle-label')).toHaveText('30°');
+  });
+});

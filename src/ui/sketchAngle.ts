@@ -30,6 +30,8 @@ const LABEL_REACH = 1.45;
 export interface SketchAngleMark {
   /** One `d` per concentric arc, innermost first — empty while `square` is set. */
   arcs: string[];
+  /** The radius of each of those arcs, in the same order — what a hit test needs, and what a path string will not give back. */
+  radii: number[];
   /** The three corners of the right-angle square, or `null` when the mark is arcs. */
   square: Pt2[] | null;
   /** Where the caption goes, on the bisector, outside the mark. */
@@ -77,6 +79,7 @@ export function angleMark(
     const side = reach * SQUARE_SIDE;
     return {
       arcs: [],
+      radii: [],
       square: [
         at(ua, side),
         [vertex[0] + ua[0] * side + ub[0] * side, vertex[1] + ua[1] * side + ub[1] * side],
@@ -91,15 +94,71 @@ export function angleMark(
   // one swept, whichever way round the two rays were given.
   const sweep = ua[0] * ub[1] - ua[1] * ub[0] > 0 ? 1 : 0;
   const paths: string[] = [];
+  const radii: number[] = [];
   for (let index = 0; index < count; index += 1) {
     const r = reach * ARC_SPACING ** index;
+    radii.push(r);
     const from = at(ua, r);
     const to = at(ub, r);
     paths.push(`M ${from[0]} ${from[1]} A ${r} ${r} 0 0 ${sweep} ${to[0]} ${to[1]}`);
   }
   return {
     arcs: paths,
+    radii,
     square: null,
     labelAt: at(bisector, reach * ARC_SPACING ** (count - 1) * LABEL_REACH),
   };
+}
+
+/** Distance from `p` to the segment `a`–`b`. */
+function toSegment(p: Pt2, a: Pt2, b: Pt2): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared < 1e-18) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+  const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lengthSquared));
+  return Math.hypot(p[0] - (a[0] + dx * t), p[1] - (a[1] + dy * t));
+}
+
+/**
+ * Whether `p` lands on the mark itself — the stroke a teacher can see, not the whole corner
+ * behind it. An angle mark is a thin arc (or a small square) drawn over the two lines that
+ * form the corner, and those lines are pickable in their own right; a hit test covering the
+ * whole wedge would quietly take every click near the vertex away from them.
+ *
+ * For arcs that means within `tolerance` of one of the arcs' own radii *and* inside the
+ * wedge the arc actually spans — a ring is a full circle, and the three quarters of it the
+ * mark does not draw must not be clickable. Everything is in the caller's own coordinates:
+ * pass screen positions and a screen tolerance to pick, drawing positions to draw.
+ */
+export function angleMarkHit(
+  vertex: Pt2,
+  a: Pt2,
+  b: Pt2,
+  radius: number,
+  options: { arcs?: number; square?: boolean },
+  p: Pt2,
+  tolerance: number,
+): boolean {
+  const mark = angleMark(vertex, a, b, radius, options);
+  if (!mark) return false;
+  if (mark.square) {
+    return toSegment(p, mark.square[0], mark.square[1]) <= tolerance
+      || toSegment(p, mark.square[1], mark.square[2]) <= tolerance;
+  }
+  const reach = Math.hypot(p[0] - vertex[0], p[1] - vertex[1]);
+  if (reach < 1e-9) return false;
+  const onSomeArc = mark.radii.some((r) => Math.abs(reach - r) <= tolerance);
+  if (!onSomeArc) return false;
+  const unit = (q: Pt2): Pt2 => {
+    const length = Math.hypot(q[0] - vertex[0], q[1] - vertex[1]) || 1;
+    return [(q[0] - vertex[0]) / length, (q[1] - vertex[1]) / length];
+  };
+  const ua = unit(a);
+  const ub = unit(b);
+  const up: Pt2 = [(p[0] - vertex[0]) / reach, (p[1] - vertex[1]) / reach];
+  const side = (one: Pt2, two: Pt2): number => one[0] * two[1] - one[1] * two[0];
+  // Inside the wedge means "on the same side of each ray as the other ray is" — with a
+  // small slack so the very ends of the arc, which sit exactly on a ray, still count.
+  return side(ua, up) * side(ua, ub) >= -1e-9 && side(ub, up) * side(ub, ua) >= -1e-9;
 }

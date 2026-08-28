@@ -32,7 +32,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
 import { nextSketchLabelId, sketchBounds } from '../model/sketch';
-import type { Sketch, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
+import type { Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
   advanceGesture,
   beginGesture,
@@ -44,6 +44,7 @@ import {
 import { screenSegmentDistance, svgScreenPoint } from './flat';
 import { cloudPath, smoothClosedPathD } from './sketchCloud';
 import { gridLines, gridStepFor, gridStepLabel } from './sketchGrid';
+import { angleMarkHit } from './sketchAngle';
 import { pickBlob } from './sketchPick';
 import { simplifyStroke, smoothOpenPathD } from './sketchStroke';
 import { resolveDrawSnap, type SketchLineRef, type SketchSnapResult } from './sketchSnap';
@@ -224,6 +225,12 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * exactly round, the same service the direction ladder does for a line that came out
    * nearly horizontal. It is the same kind of promise, and it is behind the same switch:
    * off, the ellipse stays exactly as it was drawn.
+   *
+   * Both ends of the drag are resolved placements — the centre when the press lands, the
+   * rim on every move and again on release — so the two are measured against each other in
+   * the same coordinates. Measuring a rounded centre against a raw pointer instead let the
+   * two axes disagree by up to half a grid step each, which turned a drag traced square
+   * into a visibly lopsided ellipse.
    */
   const circleFrom = (centre: Pt2, spot: Pt2): { cx: number; cy: number; rx: number; ry: number } => {
     let rx = Math.abs(spot[0] - centre[0]);
@@ -302,6 +309,41 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return nearest?.line ?? null;
   };
 
+  /**
+   * Пометка угла под указателем — попадание считается по самой дуге (или по квадратику), а
+   * не по всему углу: `angleMarkHit`, в экранных точках, тем же радиусом, что и остальные
+   * попадания. Пометка нарисована поверх линий, поэтому и в списке проверяется раньше них.
+   */
+  const angleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchAngle | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const radius = pickRadiusPx(event.pointerType);
+    const perUnit = unitsPerPixel();
+    if (perUnit <= 0) return null;
+    for (const angle of sketch.angles) {
+      const vertex = byId.get(angle.vertex);
+      const a = byId.get(angle.a);
+      const b = byId.get(angle.b);
+      if (!vertex || !a || !b) continue;
+      const screen = (point: SketchPoint): Pt2 | null => {
+        const spot = svgScreenPoint(svg, toSvg([point.x, point.y]));
+        return spot ? [spot[0], spot[1]] : null;
+      };
+      const sv = screen(vertex);
+      const sa = screen(a);
+      const sb = screen(b);
+      if (!sv || !sa || !sb) continue;
+      // Тот же радиус пометки, что и при отрисовке, переведённый в экранные точки: рисунок
+      // и попадание должны говорить об одной и той же дуге.
+      const markRadius = (UNIT * 1.1) / perUnit;
+      if (angleMarkHit(sv, sa, sb, markRadius, { arcs: angle.arcs, square: angle.square }, pointer, radius)) {
+        return angle;
+      }
+    }
+    return null;
+  };
+
   /** Ближайший карандашный штрих под указателем — по звеньям ломаной, как линия по своему отрезку. */
   const strokeAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchStroke | null => {
     const svg = svgRef.current;
@@ -375,6 +417,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   ): SketchSelection | null => {
     const point = pointAt(event);
     if (point) return { kind: 'point', id: point.id };
+    const angle = angleAt(event);
+    if (angle) return { kind: 'angle', id: angle.id };
     const line = lineAt(event);
     if (line) return { kind: 'line', id: line.id };
     const stroke = strokeAt(event);
@@ -494,8 +538,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     if (circleDraw.current) {
       const move = advanceGesture(circleDraw.current, event, 'drag');
       if (move.kind === 'below-slop') return;
-      const spot = at(event);
-      if (spot) setCirclePreview(circleFrom(circleDraw.current.payload, spot));
+      // The rim resolves through the same snap the centre did, so a circle can be drawn
+      // *through* an existing point, and so both half-extents come out as whole grid steps
+      // rather than as the raw pixel distance from a centre that has since been rounded.
+      const rim = resolvePlacement(event);
+      if (rim) {
+        setPreview(rim);
+        setCirclePreview(circleFrom(circleDraw.current.payload, rim.point as Pt2));
+      }
       return;
     }
     if (placeDraw.current) {
@@ -553,10 +603,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       setCirclePreview(null);
       setPreview(null);
       if (isTap(held, event)) return;
-      const spot = at(event);
-      if (!spot) return;
-      const shape = circleFrom(held.payload, spot);
-      props.dispatch({ type: 'add-sketch-circle', ...shape });
+      const rim = resolvePlacement(event);
+      if (!rim) return;
+      props.dispatch({ type: 'add-sketch-circle', ...circleFrom(held.payload, rim.point as Pt2) });
       return;
     }
     if (placeDraw.current) {
@@ -725,7 +774,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               масштабируется вместе с ним, и её шаг — тот самый, к которому округляет
               «Привязка к сетке» (`ui/sketchGrid.ts`). */}
           {grid && gridSpan ? (
-            <g className="sketch-grid" data-testid="sketch-grid" data-step={gridStep} aria-hidden="true">
+            <g
+              className="sketch-grid"
+              data-testid="sketch-grid"
+              data-step={gridStep}
+              // Бумага, а не чертёж: сетка не участвует в обмере «вписать» (`inkOf` в `flatFrame.ts`).
+              data-ink="none"
+              aria-hidden="true"
+            >
               {grid.verticals.map((line) => (
                 <line
                   key={`v${line.at}`}

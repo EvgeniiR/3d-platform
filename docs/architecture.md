@@ -137,13 +137,40 @@ than suggesting the number lies outside the set.
 снятой ссылки на фигуру — молчаливая правка остального текста задачи в обход открытого
 редактора была бы более удивительным поведением, чем оставленное на виду предупреждение.
 
-**Модель.** `Sketch` (`src/model/types.ts`) — `points`, `lines`, `blobs`, `labels`, поле
-`Scene.sketch`. Координаты точек и вершины облака — простые `number`, а не `Rad`: у
-наброска нет точной алгебры (радикалы `Rad` существуют для величин, которые доказывает
-решатель, а набросок ничего не доказывает), а простые числа переживают `JSON.stringify`
-целиком — экспорт файла, ссылку, отмену действия. Один и тот же шаг сетки
-(`COORD_STEP` в `model/drag.ts`), которым щёлкает точка сцены, привязывает и точку
-наброска — обе страницы одного документа ощущаются одним и тем же местом. Точки
+**Модель.** `Sketch` (`src/model/types.ts`) — `points`, `lines`, `blobs`, `labels`,
+`strokes`, `circles`, `angles`, поле `Scene.sketch`. Координаты точек и вершины облака —
+простые `number`, а не `Rad`: у наброска нет точной алгебры (радикалы `Rad` существуют для
+величин, которые доказывает решатель, а набросок ничего не доказывает), а простые числа
+переживают `JSON.stringify` целиком — экспорт файла, ссылку, отмену действия. Сетка, к
+которой щёлкает точка наброска, построена на том же шаге (`COORD_STEP` в `model/drag.ts`),
+которым щёлкает точка сцены, — на том масштабе, в котором страница открывается, обе
+страницы одного документа ощущаются одним и тем же местом (лесенка шага — ниже, «Сетка»).
+
+Три списка сверх исходных четырёх, и каждый отвечает своей нужде задачника:
+
+* `strokes` — свободный карандашный штрих: то, что учитель провёл рукой, ломаной, какой
+  провёл (`simplifyStroke` в `ui/sketchStroke.ts` только прореживает точки, никогда не
+  выпрямляет), нарисованное гладкой открытой кривой. Он никого не называет и никем не
+  назван — в этом и смысл инструмента: стрелка к обсуждаемому месту, фигурная скобка,
+  штриховка уголка, то есть пометки, для которых ни один тип модели никогда не заведёт
+  имени.
+* `circles` — окружность и эллипс одним типом, потому что на схеме это один предмет с двух
+  сторон: анфас — окружность планиметрической задачи, в ракурсе — основание конуса или
+  цилиндра, которое учебник рисует эллипсом. `style` отвечает на единственный вопрос
+  «какая часть очертания скрыта»: `'solid'`, `'dashed'` целиком, или `'far-dashed'` —
+  ближняя половина сплошная, дальняя штрихом, как рисуют основание стоящего тела.
+* `angles` — пометка угла: дуги (или квадратик прямого угла) при вершине с необязательной
+  подписью, записанная тремя точками наброска, поэтому едущая вместе с ними. Она ничего не
+  утверждает о чертеже: `square` — это «считаем угол прямым», а не измеренные координаты,
+  ровно как `equalMarks` на линии утверждает равенство, которого рисунок соблюдать не
+  обязан. Без своих трёх точек угол нечем нарисовать, поэтому `deleteSketchPoint` уносит
+  пометку вместе с любой из них.
+
+`SketchLine.caption` — подпись, едущая с серединой линии («a», «5 см», «h»), в отличие от
+`SketchLabel`, который стоит там, где его поставили. Флаг `accent` (`SketchAccent`) есть у
+объекта любого вида и означает везде одно: «это то, о чём идёт речь». Именно флаг, а не
+палитра: палитра пригласила бы чертёж в пяти цветах, который не подчёркивает ничего, а
+один акцент оставляет страницу читаемой и оставляет выбор цвета теме, а не документу. Точки
 наброска именуются в собственном пространстве имён (`nextSketchPointName` в
 `model/sketch.ts`), начиная заново с «A», а не продолжая буквы фигуры: подпись — это то,
 что отличает условную точку от настоящей вершины, и общий счётчик стёр бы этот сигнал.
@@ -177,6 +204,12 @@ than suggesting the number lies outside the set.
 Поскольку история хранит `DraftSnapshot.scene` целиком, отмена и автосохранение наброска
 работают без отдельного кода. Документ версии 12 и старше при чтении получает пустой
 `Sketch` (`parseSketch` в `persist.ts`); `DOCUMENT_VERSION` — 13.
+
+Списки `strokes`, `circles` и `angles`, `SketchLine.caption` и флаг `accent` не потребовали
+нового номера версии тем же рассуждением, что и `SketchPoint.origin` ниже: документ,
+записанный раньше них, просто не содержит этих полей, а разбор читает отсутствующий список
+как пустой и отсутствующий флаг как «не выделено». Ни одно из значений по умолчанию не
+меняет того, что такой документ уже показывал.
 
 `SketchPoint.origin` не потребовало нового номера версии, тем же рассуждением, что и его
 образец: `ScenePoint.origin: 'segment'` тоже был добавлен без бампа. Документ, записанный
@@ -242,14 +275,31 @@ SVG-текста читается в пользовательских едини
 заливки соседние точки и линии целиком (пройдено на глаз при ручной проверке этой
 страницы).
 
-**Инструменты.** `InteractionMode` (`src/app/store.ts`) расширен двумя режимами только
-для наброска — `'blob'` и `'label'` — а `select`/`points`/`draw`/`move` означают на
-условном чертеже ровно то же действие, что на точной модели: учитель не учит второй
-словарь. `ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
-текущего вида (`toolsFor(view)`), и клавиши 1–6 берутся из того же списка
+**Инструменты.** `InteractionMode` (`src/app/store.ts`) расширен пятью режимами только для
+наброска — `'blob'`, `'label'`, `'pencil'`, `'circle'`, `'angle'` — а
+`select`/`points`/`draw`/`move` означают на условном чертеже ровно то же действие, что на
+точной модели: учитель не учит второй словарь. Эти четыре и стоят в начале рельса, поэтому
+клавиши 1–4 на обеих страницах означают одно и то же, а собственные инструменты схемы идут
+следом. `ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
+текущего вида (`toolsFor(view)`), и клавиши 1–9 берутся из того же списка
 (`toolOrderFor(view)`) — так же, как раньше 1–4 брались из единственного списка `TOOLS`
 (теперь `STANDARD_TOOLS`/`SKETCH_TOOLS`).
-Штрих, засечки равенства и стрелки параллельности — переключатели на выбранной линии, а
+
+«Карандаш» ведёт штрих протяжкой и прореживает его один раз, на отпускании: порог
+прореживания задан в экранных точках и переводится в координаты чертежа текущим масштабом,
+поэтому рука, проведшая по стеклу одно и то же расстояние, оставляет один и тот же штрих на
+любом увеличении. «Окружность» тянется от центра, и оба конца протяжки — и центр, и обод —
+проходят через ту же привязку, что и любая другая постановка: окружность можно построить с
+центром ровно в точке и провести ровно через другую точку, а обе полуоси выходят целыми
+шагами сетки, а не пиксельным расстоянием до центра, который с тех пор округлился.
+Почти круглая протяжка выправляется в настоящую окружность — той же услугой и за тем же
+переключателем «К опорным направлениям», что и почти горизонтальная линия. «Пометка угла»
+собирается тремя щелчками по уже поставленным точкам (вершина, затем по точке на каждой
+стороне), показывает набранные точки прямо на чертеже и называет следующий шаг в строке
+сообщений: инструмент, который молча ждёт ещё двух щелчков, учитель бросает на полпути.
+
+Штрих, засечки равенства, стрелки параллельности, подпись у линии, вид очертания
+окружности, дуги и квадратик угла, выделение цветом — переключатели на выбранном объекте, а
 не отдельные инструменты, ровно как в задачнике штрих значит «скрыто», а не «другая
 сущность».
 
@@ -262,11 +312,18 @@ node test suite cannot reach a `.tsx` component at all) resolves where the point
 in priority order:
 
 1. **An existing point**, within the ordinary pick radius (`pickRadiusPx`: 10 px mouse,
-   20 px touch) converted into sketch-coordinate units. Landing on one reuses it —
+   20 px touch) converted into sketch-coordinate units — or, while the grid is on, anywhere
+   inside the grid cell that point sits at the centre of, which is exactly the region the
+   grid would round onto its coordinates anyway (`pointUnderPointer`). Landing on one reuses it —
    `sketch-draw-point` for the draw tool's own existing reuse, or a refusal with «Здесь уже
    есть точка N» for a standalone point (`add-sketch-point`'s own duplicate guard in
    `store.ts`, the same message `pointAtHit` already gives the exact scene for the same
-   case) — rather than planting an unnamed twin on top of a named point.
+   case) — rather than planting an unnamed twin on top of a named point. Any *other* rule
+   below that happens to resolve exactly onto an existing point reuses it too
+   (`reusingExistingPoint`): two alignment axes crossing at the very point that supplied
+   both, a locked direction running through a point too far away for the pick radius. An
+   unnamed second point at the identical coordinate is indistinguishable on screen, and a
+   line built to it would silently be built to the wrong one of the two.
 2. **A clean direction from the line's own start**, only while drawing a line's free end:
    the fixed 45° ladder (horizontal, vertical, both diagonals — `ANGLE_STEP_DEG`), or the
    direction of an already-drawn line, matched within `ANGLE_TOLERANCE_DEG` (6°) of the
@@ -275,7 +332,18 @@ in priority order:
    `'parallel'`; the ladder itself as `'angle'`. Nearer-in-angle wins on its own; an exact
    tie prefers `'extension'` over `'parallel'` over `'angle'`, since reusing a line the
    teacher already drew is a stronger signal than an arbitrary clean angle.
-3. **Level alignment with another point already on the sketch** (`kind: 'align'`) —
+3. **A line already drawn** (`kind: 'on-line'`), when the pointer is within the pick radius
+   of one, with the perpendicular foot *between* its two endpoints rather than out on its
+   continuation. A point marked *on* a line is the commonest thing a schematic asks for —
+   the foot of a height, where a section crosses an edge, the point a segment is divided at
+   — and before this the page could only place one on a horizontal or a vertical line, and
+   then only by accident: the row or column alignment through that line's own endpoint
+   happened to run along it. On a slanted line there was no candidate at all, so no amount
+   of care let a teacher put a point on one. Unlike the alignment below, this is **not**
+   gated behind «К опорным направлениям»: it belongs with rule 1, landing on geometry that
+   is already drawn and visible, not with the construction aids. A teacher who taps a line
+   means the line.
+4. **Level alignment with another point already on the sketch** (`kind: 'align'`) —
    horizontal (level row) and/or vertical (level column), the way a layout tool's "smart
    guides" offer an alignment as the cursor nears it. Only named, model-level points are
    candidates, never a line's midpoint (a computed position the teacher never placed) or a
@@ -306,15 +374,29 @@ in priority order:
    other* instead, the classic "point level with one thing, beside another" case; that,
    too, is the same rule, not a special case: at most two guides ever draw, because a point
    in the plane has exactly two degrees of freedom and every guide claims one of them.
-4. **The coordinate grid** (`COORD_STEP` in `model/drag.ts`, the same half-unit step a
-   scene point's free drag already uses) — only once none of the above matched, never on
-   top of a direction or alignment lock: a locked point is already exact enough that
-   rounding it to the grid afterwards would nudge it visibly off the very angle or
-   alignment just caught.
-5. Otherwise the raw pointer position, unrounded.
+5. **The coordinate grid**, at the step the grid on screen is actually drawn at
+   (`SketchSnapOptions.gridStep`, chosen by `gridStepFor` — see «Сетка» below) — only once
+   none of the above matched, never on top of a direction, line or alignment lock: a locked
+   point is already exact enough that rounding it to the grid afterwards would nudge it
+   visibly off the very line, angle or alignment just caught.
+6. Otherwise the raw pointer position, unrounded.
 
-Two independent toggles gate steps 2–4 (`sketchAnchorSnap` gates 2 and 3, `sketchGridSnap`
-gates 4), both new `AppState` fields alongside
+Rules 3, 4 and 5 are not three ideas but one. A row through another point, a column through
+another point and a drawn line are the same kind of thing: a straight line the resolved
+point has to lie on, claiming exactly one of its two degrees of freedom (`Constraint` in
+`sketchSnap.ts`). Everything the module does with them is stated once over that type — one
+constraint gives the pointer's perpendicular foot on it, two give their crossing, and an
+active direction lock crosses whichever one the ray meets. Two of the cases that falls out
+of were the whole point of writing it that way: **the crossing of two drawn lines** (the
+intersection of the diagonals, a section meeting an edge) and **a line drawn at a locked
+angle ending exactly on another line**. `MIN_COMPOSE_ANGLE_DEG` guards every crossing
+against the near-parallel case, and a drawn line only ever counts between its own endpoints
+— extending one past its end is what the `'extension'` direction lock is for, and it says
+so with a guide ray.
+
+Two independent toggles gate steps 2, 4 and 5 (`sketchAnchorSnap` gates 2 and 4,
+`sketchGridSnap` gates 5; rule 3 is behind neither, see its own paragraph), both `AppState`
+fields alongside
 `faceSnap`, neither persisted (workspace-only, like `faceSnap`). Both live together in one
 `overlay-group` inside `SketchPanel`'s own overlay, over the top-left corner of the canvas
 — the platform's own idiom for "a few short words boxed together read as one group"
@@ -333,7 +415,7 @@ switch already uses in `ScenePanel`: a label has no direction to lock onto
 (`resolveDrawSnap`'s own doc comment above), so the toggle would do nothing in `label`
 mode and a teacher placing one has no use for it. `sketchGridSnap` («Привязка к сетке») is
 also on by default, preserving the always-quantised behaviour this feature started from,
-but follows its own, *wider* mode gate — `points`/`draw`/`label` — rather than copying the
+but follows its own, *wider* mode gate — `points`/`draw`/`label`/`circle` — rather than copying the
 anchor toggle's: the grid rounds a label's position exactly as it rounds a point's or a
 line's free end (`resolveDrawSnap`'s call from `label` mode passes `grid: props.gridSnap`
 unconditionally, see step 4 above), so narrowing it to `points`/`draw` would hide a control
@@ -351,6 +433,44 @@ described below), so the grid here is purely a look, not a guarantee, and a teac
 angle help without forced rounding — or the reverse — has no reason to be denied one without
 the other.
 
+**Сетка.** Клетка под чертежом — настоящая геометрия, нарисованная в SVG в координатах
+самого чертежа: она едет при панораме и масштабируется при увеличении вместе с ним. Раньше
+её рисовал CSS-фон с размером клетки в процентах от элемента — картинка, которая не ехала и
+не масштабировалась, а «Привязка к сетке» тем временем округляла точку до `COORD_STEP`
+координат чертежа. Общего между двумя «сетками» не было ничего, поэтому точка, обещанная «на
+сетке», вставала на виду между клетками, а переключатель обещал то, что учитель не мог
+проверить глазами. Теперь шаг выбирает `gridStepFor` (`src/ui/sketchGrid.ts`), и это тот же
+самый шаг, к которому округляет привязка: одно значение считается один раз за отрисовку и
+уходит и в разметку, и в `resolveDrawSnap` — расходиться им негде.
+
+Шаг не постоянный, а лесенкой из степеней двойки вокруг `COORD_STEP`. Постоянный обязан быть
+неправ на одном из концов: на кадре, в котором страница открывается, полушаг даёт удобную
+клетку, при отдалении — серую кашу, в которой уже ничего не выцелить, при приближении —
+огромную клетку, мельче которой ничего не поставить. Именно двойки, а не «красивые» 0.5 →
+1 → 2.5: каждая ступень вдвое мельче соседней, поэтому всякая линия крупной сетки есть и
+линия мелкой, и точка, поставленная на отдалении, после приближения лежит ровно на сетке, а
+не между её линий. Лесенка привязана к `COORD_STEP`, поэтому на кадре, которым страница
+открывается, шаг равен ровно тому, которым щёлкает точка сцены.
+
+Размер клетки, к которому стремится лесенка (`TARGET_CELL_PX`), выбран не на глаз, а тем
+кадром, которым страница открывается: в нём около 46 экранных точек на единицу, и ступень
+там обязана выйти ровно `COORD_STEP` — тем же шагом, каким щёлкает точка сцены. Значение
+выбрано так, чтобы этот кадр попал в *середину* ступени, а не к её краю: ступень держится
+примерно от 33 до 65 точек на единицу, поэтому обычная разница в размере холста не роняет
+страницу на соседнюю.
+
+Полклетки при этом чуть больше радиуса попадания мышью, то есть привязка способна утащить
+точку немного дальше, чем до неё дотянется следующий щелчок. Это закрыто с другой стороны:
+точка владеет своей клеткой (`pointUnderPointer` в `ui/sketchSnap.ts`, шаг 1 выше) — щелчок
+внутри клетки достаётся точке, потому что сетка и так округлила бы его на её же координаты.
+Без этого учитель, поставивший точку и щёлкнувший то же место снова, чтобы построить от неё
+линию, получал безымянного двойника рядом.
+
+Сетка не участвует в обмере «вписать»: она помечена `data-ink="none"`, и `inkOf`
+(`ui/flatFrame.ts`) прячет такие элементы на время замера. Иначе посадка вписывала бы кадр в
+им же нарисованную сетку — та нарочно выходит за края кадра, чтобы не обрываться у края
+холста, — и кадр отъезжал бы от чертежа.
+
 The preview is the other half of the feature: what is about to happen must be visible
 *before* it happens, or a lock feels like the editor jerking the teacher's hand. `SketchPanel`
 calls `resolveDrawSnap` from the same place twice — once on every pointer move, to render a
@@ -364,8 +484,9 @@ through the other point's row or column, with that point itself haloed
 (`.sketch-align-source`) the same way a direction's source line is. When a direction and an
 alignment compose, both guides and both highlighted sources draw at once — the ray through
 `start` *and* the rail through the aligned point — so it reads as two things explaining the
-position, not one lock silently overriding the other. A locked result
-(`'point'`/`'angle'`/`'parallel'`/`'extension'`/`'align'`) and a near miss (`'grid'`/`'none'`)
+position, not one lock silently overriding the other. Landing on a drawn line highlights that line the same way, and the crossing of two of them
+highlights both. A locked result
+(`'point'`/`'angle'`/`'parallel'`/`'extension'`/`'align'`/`'on-line'`) and a near miss (`'grid'`/`'none'`)
 render as genuinely different markers — solid and full-colour for a lock, faint and dashed
 otherwise (`.sketch-snap-marker--*` in `styles.css`) — because a teacher who cannot tell a
 locked right angle from an almost-right one cannot trust the tool at all. While drawing a

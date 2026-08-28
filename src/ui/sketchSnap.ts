@@ -647,11 +647,69 @@ function buildDirectionGuide(start: Pt2, ux: number, uy: number, reach: number, 
 }
 
 /**
+ * The existing point the pointer counts as being *on*, or `null`.
+ *
+ * Two regions, and the pointer only has to be in one of them. The first is the ordinary
+ * pick radius every other hit test on this page uses — a circle around the point. The
+ * second exists only while the grid is on: the square cell of side `gridStep` centred on
+ * the point, which is exactly the region the grid would round onto that point's own
+ * coordinates anyway. Claiming it up front is not an extra favour, it is consistency —
+ * without it the pointer could sit in a place the grid was about to round onto a named
+ * point and instead get an unnamed second point a hair away from it, because some other
+ * rule (a row alignment, say) resolved first and moved it by less than the full step.
+ *
+ * The cell matters because the grid step follows the zoom (`gridStepFor` in
+ * `ui/sketchGrid.ts`) and is a little wider on screen than the pick radius: a teacher who
+ * places a point and then taps the same spot again to build a line from it is a hair
+ * outside the circle and well inside the cell, and used to get a twin for it. `0` for
+ * `gridStep` turns the second region off entirely, which is what a caller with the grid
+ * switched off passes.
+ */
+function pointUnderPointer(
+  raw: Pt2,
+  points: readonly SketchSnapPoint[],
+  pointRadius: number,
+  gridStep: number,
+): { id: string; at: Pt2 } | null {
+  const half = gridStep / 2;
+  let best: { id: string; at: Pt2; distance: number } | null = null;
+  for (const point of points) {
+    const dx = Math.abs(raw[0] - point.at[0]);
+    const dy = Math.abs(raw[1] - point.at[1]);
+    const d = Math.hypot(dx, dy);
+    const inCircle = d <= pointRadius;
+    const inCell = half > 0 && dx <= half + 1e-9 && dy <= half + 1e-9;
+    if (!inCircle && !inCell) continue;
+    if (!best || d < best.distance) best = { id: point.id, at: point.at, distance: d };
+  }
+  return best;
+}
+
+/**
+ * A resolution that landed exactly on a point already in the sketch *is* that point.
+ *
+ * Every rule above can end there: an alignment on two axes crosses at a point that is
+ * itself the source of both, a locked direction runs through a far point too distant for
+ * the pick radius. Without this, the caller would plant a second, unnamed point at exactly
+ * the same coordinates as a named one — indistinguishable on screen, and a line built to it
+ * would silently be built to the wrong one of the two.
+ */
+function reusingExistingPoint(result: SketchSnapResult, points: readonly SketchSnapPoint[]): SketchSnapResult {
+  for (const point of points) {
+    if (samePoint(point.at, result.point)) return { point: point.at, kind: 'point', pointId: point.id };
+  }
+  return result;
+}
+
+/**
  * Where the pointer resolves to while placing a point on the sketch.
  *
- * Priority: an existing point under the pointer always wins outright — a teacher aiming
+ * Priority: an existing point under the pointer always wins outright (`pointUnderPointer`,
+ * whose own doc comment covers the two regions that count as "under") — a teacher aiming
  * near a named point almost never means "a new, unnamed twin one pixel away," and taking
- * it keeps a line built from it exact rather than off by a fraction of a grid step. Next,
+ * it keeps a line built from it exact rather than off by a fraction of a grid step. Any
+ * *other* rule that happens to resolve exactly onto an existing point reuses it too
+ * (`reusingExistingPoint`), for the same reason. Next,
  * with a `start` and `options.anchor` on, the direction candidate whose angle is nearest
  * the pointer's own current direction from `start`, provided it is within
  * `ANGLE_TOLERANCE_DEG`: a line already touching `start` resolves as `'extension'`, any
@@ -672,14 +730,12 @@ function buildDirectionGuide(start: Pt2, ux: number, uy: number, reach: number, 
  */
 export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
   const { raw, start, points, lines, pointRadius, options } = input;
+  const step = options.gridStep ?? COORD_STEP;
 
-  let nearestPoint: { id: string; at: Pt2; distance: number } | null = null;
-  for (const point of points) {
-    const d = distance(raw, point.at);
-    if (d <= pointRadius && (!nearestPoint || d < nearestPoint.distance)) {
-      nearestPoint = { id: point.id, at: point.at, distance: d };
-    }
-  }
+  // The pick radius, widened to the grid cell a point owns whenever the grid is on: see
+  // `pointUnderPointer`. Everything below resolves against this one answer to "is the
+  // pointer on a point", including the coincidence check at the very end.
+  const nearestPoint = pointUnderPointer(raw, points, pointRadius, options.grid ? step : 0);
   if (nearestPoint) return { point: nearestPoint.at, kind: 'point', pointId: nearestPoint.id };
 
   // Tolerance is measured against `raw` (the pointer), never against a point already moved
@@ -730,26 +786,25 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
         const composed = composeDirection(start, [ux, uy], constraints);
         if (composed) {
           const directionGuide = buildDirectionGuide(start, ux, uy, composed.reach, best.candidate.sourceLineId);
-          return {
+          return reusingExistingPoint({
             point: composed.point,
             kind: best.candidate.kind,
             guides: [directionGuide, constraintGuide(composed.constraint, composed.point)],
-          };
+          }, points);
         }
 
         const reach = Math.max(dx * ux + dy * uy, 0);
         const point: Pt2 = [start[0] + ux * reach, start[1] + uy * reach];
         const guide = buildDirectionGuide(start, ux, uy, reach, best.candidate.sourceLineId);
-        return { point, kind: best.candidate.kind, guides: [guide] };
+        return reusingExistingPoint({ point, kind: best.candidate.kind, guides: [guide] }, points);
       }
     }
   }
 
   const constrained = resolveConstraints(raw, constraints);
-  if (constrained) return constrained;
+  if (constrained) return reusingExistingPoint(constrained, points);
 
   if (options.grid) {
-    const step = options.gridStep ?? COORD_STEP;
     return { point: [snapTo(raw[0], step), snapTo(raw[1], step)], kind: 'grid' };
   }
   return { point: raw, kind: 'none' };

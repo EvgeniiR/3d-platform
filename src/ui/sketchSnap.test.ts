@@ -30,7 +30,13 @@ describe('resolveDrawSnap: existing point', () => {
             pointRadius: radius,
             options: ANCHOR_ONLY,
           });
-          if (within) {
+          // Outside the circle, both alignment axes can still match — the row and the
+          // column of this very point — and their crossing *is* the point. Landing there
+          // reports the point rather than planting an unnamed twin on top of it
+          // (`reusingExistingPoint`), so that corner of the sweep is the one exception to
+          // "outside the radius is not a point snap".
+          const crossesOnIt = Math.abs(dx) <= radius && Math.abs(dy) <= radius;
+          if (within || crossesOnIt) {
             expect(result.kind).toBe('point');
             expect(result.pointId).toBe('p1');
             expect(result.point).toEqual(anchor);
@@ -898,5 +904,88 @@ describe('resolveDrawSnap: grid step', () => {
       expect(result.point[1] / step).toBeCloseTo(Math.round(result.point[1] / step), 9);
       expect(distanceBetween(result.point, [3.3, -1.7])).toBeLessThanOrEqual(step * Math.SQRT1_2 + 1e-9);
     }
+  });
+});
+
+describe('resolveDrawSnap: the grid landing on a point that is already there', () => {
+  it('resolves to the existing point rather than a twin on top of it, at every step', () => {
+    for (const step of [0.5, 1, 2]) {
+      const on: Pt2 = [2 * step, -step];
+      // Far enough from the point to miss the pick radius, but rounded onto it all the same:
+      // a coarse grid pulls further than `pointRadius`, which is what made the twin.
+      const raw: Pt2 = [on[0] + step * 0.4, on[1] - step * 0.4];
+      const result = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [{ id: 'p1', at: on }],
+        lines: [],
+        pointRadius: step * 0.1,
+        options: { anchor: false, grid: true, gridStep: step },
+      });
+      expect(result.kind).toBe('point');
+      expect(result.pointId).toBe('p1');
+      expect(result.point).toEqual(on);
+    }
+  });
+
+  it('still reports a plain grid landing when no point is on that node', () => {
+    const result = resolveDrawSnap({
+      raw: [0.4, 0.4],
+      start: null,
+      points: [{ id: 'p1', at: [3, 3] }],
+      lines: [],
+      pointRadius: 0.05,
+      options: { anchor: false, grid: true, gridStep: 0.5 },
+    });
+    expect(result.kind).toBe('grid');
+    expect(result.point).toEqual([0.5, 0.5]);
+  });
+});
+
+describe('resolveDrawSnap: a point owns its grid cell', () => {
+  it('reuses a point the grid would have rounded onto anyway, even beyond the pick radius', () => {
+    const on: Pt2 = [2, -1];
+    for (const step of [0.5, 1, 2]) {
+      // Just inside the cell on both axes, but comfortably outside a pick radius a tenth
+      // its size: the tap a teacher makes at the spot they clicked to place the point.
+      const raw: Pt2 = [on[0] + step * 0.49, on[1] - step * 0.49];
+      const result = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [{ id: 'p1', at: on }],
+        lines: [],
+        pointRadius: step * 0.1,
+        options: { anchor: false, grid: true, gridStep: step },
+      });
+      expect(result.kind).toBe('point');
+      expect(result.pointId).toBe('p1');
+    }
+  });
+
+  it('lets go just outside the cell, landing on the neighbouring grid node instead', () => {
+    const step = 1;
+    const on: Pt2 = [2, -1];
+    const result = resolveDrawSnap({
+      raw: [on[0] + step * 0.6, on[1]],
+      start: null,
+      points: [{ id: 'p1', at: on }],
+      lines: [],
+      pointRadius: step * 0.1,
+      options: { anchor: false, grid: true, gridStep: step },
+    });
+    expect(result.kind).toBe('grid');
+    expect(result.point).toEqual([3, -1]);
+  });
+
+  it('claims no cell at all while the grid is off', () => {
+    const result = resolveDrawSnap({
+      raw: [2.4, -1],
+      start: null,
+      points: [{ id: 'p1', at: [2, -1] }],
+      lines: [],
+      pointRadius: 0.1,
+      options: { anchor: false, grid: false, gridStep: 1 },
+    });
+    expect(result.kind).toBe('none');
   });
 });

@@ -22,11 +22,24 @@
 import { COORD_STEP } from '../model/drag';
 
 /**
- * The on-screen cell size the ladder aims for, in CSS pixels. Chosen so a cell is big
- * enough to aim inside with a finger and small enough that a default frame shows a few
- * dozen of them rather than a handful.
+ * The on-screen cell size the ladder aims for, in CSS pixels.
+ *
+ * Not a free choice: it is pinned by the frame this page opens at. That frame puts roughly
+ * 46 screen pixels to the unit, and there the ladder has to come out at exactly `COORD_STEP`
+ * — the step a scene point's own drag uses — so the two pages of one document agree on their
+ * grid where a teacher meets them, and so this feature changes no placement anyone was
+ * already used to. Half of 46 is the target that puts that frame in the *middle* of `COORD_STEP`'s
+ * own rung rather than near one of its edges: the rung then holds from about 33 to 65 px to
+ * the unit, so an ordinary difference in canvas size cannot tip the page onto a neighbour.
+ *
+ * The cell then runs about 16–33 px across the ladder — squared exercise-book paper, which is
+ * what it should read as: background texture the drawing sits on, not a second drawing
+ * competing with it. Note that half a cell is a little more than the mouse pick radius, so
+ * the grid can pull a placed point slightly further than a later click would reach; that is
+ * exactly what `pointUnderPointer` in `ui/sketchSnap.ts` covers by letting a point claim its
+ * own cell.
  */
-export const TARGET_CELL_PX = 26;
+export const TARGET_CELL_PX = 23;
 
 /**
  * How far the step is allowed to travel from `COORD_STEP` in either direction — three

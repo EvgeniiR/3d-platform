@@ -42,9 +42,12 @@ describe('gridStepFor', () => {
     }
   });
 
-  it('uses exactly the scene drag step at the zoom the page opens at', () => {
-    // The default frame is 18 units across a stage around 900 px wide.
-    expect(gridStepFor(18 / 900)).toBe(COORD_STEP);
+  it('uses exactly the scene drag step at the zoom the page opens at, with room either side', () => {
+    // The sketch opens at a frame of roughly 46 screen pixels to the unit. There the two
+    // pages of one document have to agree on their step — the point of anchoring the ladder
+    // at `COORD_STEP` at all — and an ordinary difference in canvas size must not tip the
+    // page onto a neighbouring rung, so the whole band around that zoom is checked.
+    for (const pixelsPerUnit of [34, 40, 46, 55, 63]) expect(gridStepFor(1 / pixelsPerUnit)).toBe(COORD_STEP);
   });
 
   it('clamps at both ends and never returns something undrawable', () => {

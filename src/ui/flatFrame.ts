@@ -177,7 +177,15 @@ function clearOfControls(
 function inkOf(svg: SVGSVGElement, at: ViewBox): ViewBox | null {
   const shown = svg.getAttribute('viewBox');
   svg.setAttribute('viewBox', `${at.x} ${at.y} ${at.w} ${at.h}`);
+  // Оформление холста не считается нарисованным. `getBBox` меряет всех потомков без
+  // разбора, а элемент с `data-ink="none"` — не чертёж, а бумага под ним: клетчатая сетка
+  // наброска нарочно выходит за кадр, чтобы не обрываться у края холста, и если бы она шла
+  // в обмер, «вписать» вписывало бы кадр в им же нарисованную сетку и отъезжало бы от
+  // чертежа с каждым разом.
+  const decoration = svg.querySelectorAll<SVGElement>('[data-ink="none"]');
+  for (const node of decoration) node.style.display = 'none';
   const box = svg.getBBox();
+  for (const node of decoration) node.style.removeProperty('display');
   if (shown === null) svg.removeAttribute('viewBox');
   else svg.setAttribute('viewBox', shown);
   return box.width > 0 && box.height > 0

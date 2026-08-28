@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { angleMark } from './sketchAngle';
+import { angleMark, angleMarkHit } from './sketchAngle';
 
 type Pt2 = [number, number];
 
@@ -116,5 +116,58 @@ describe('angleMark', () => {
   it('has nothing to draw when a ray has no length', () => {
     expect(angleMark(vertex, vertex, at(vertex, 45, 3), 0.5)).toBeNull();
     expect(angleMark(vertex, at(vertex, 45, 3), vertex, 0.5)).toBeNull();
+  });
+});
+
+describe('angleMarkHit', () => {
+  const vertex: Pt2 = [0, 0];
+  const a: Pt2 = [6, 0];
+  const b: Pt2 = [0, 6];
+
+  it('catches a pointer on the arc and lets go a little off it', () => {
+    const mark = angleMark(vertex, a, b, 0.6)!;
+    const r = mark.radii[0];
+    const on: Pt2 = [r * Math.SQRT1_2, r * Math.SQRT1_2];
+    expect(angleMarkHit(vertex, a, b, 0.6, {}, on, 0.05)).toBe(true);
+    const off: Pt2 = [(r + 0.2) * Math.SQRT1_2, (r + 0.2) * Math.SQRT1_2];
+    expect(angleMarkHit(vertex, a, b, 0.6, {}, off, 0.05)).toBe(false);
+  });
+
+  it('is not a full ring: the three quarters the arc never draws stay unclickable', () => {
+    const r = angleMark(vertex, a, b, 0.6)!.radii[0];
+    for (const bearing of [135, 200, 270, 315]) {
+      const rad = (bearing * Math.PI) / 180;
+      const outside: Pt2 = [Math.cos(rad) * r, Math.sin(rad) * r];
+      expect(angleMarkHit(vertex, a, b, 0.6, {}, outside, 0.05)).toBe(false);
+    }
+    for (const bearing of [5, 45, 85]) {
+      const rad = (bearing * Math.PI) / 180;
+      const inside: Pt2 = [Math.cos(rad) * r, Math.sin(rad) * r];
+      expect(angleMarkHit(vertex, a, b, 0.6, {}, inside, 0.05)).toBe(true);
+    }
+  });
+
+  it('catches any of the concentric arcs, not only the outermost', () => {
+    const mark = angleMark(vertex, a, b, 0.6, { arcs: 3 })!;
+    for (const r of mark.radii) {
+      const on: Pt2 = [r * Math.SQRT1_2, r * Math.SQRT1_2];
+      expect(angleMarkHit(vertex, a, b, 0.6, { arcs: 3 }, on, 0.02)).toBe(true);
+    }
+  });
+
+  it('catches the right-angle square along its two sides, not at its empty middle', () => {
+    const mark = angleMark(vertex, a, b, 0.6, { square: true })!;
+    const [onA, corner, onB] = mark.square as Pt2[];
+    expect(angleMarkHit(vertex, a, b, 0.6, { square: true }, corner, 0.02)).toBe(true);
+    const midSide: Pt2 = [(onA[0] + corner[0]) / 2, (onA[1] + corner[1]) / 2];
+    expect(angleMarkHit(vertex, a, b, 0.6, { square: true }, midSide, 0.02)).toBe(true);
+    const middle: Pt2 = [corner[0] / 2, corner[1] / 2];
+    expect(angleMarkHit(vertex, a, b, 0.6, { square: true }, middle, 0.02)).toBe(false);
+    expect(onB).toBeTruthy();
+  });
+
+  it('never claims a hit where there is no mark at all', () => {
+    expect(angleMarkHit(vertex, vertex, b, 0.6, {}, [1, 1], 0.5)).toBe(false);
+    expect(angleMarkHit(vertex, a, b, 0.6, {}, vertex, 0.5)).toBe(false);
   });
 });
