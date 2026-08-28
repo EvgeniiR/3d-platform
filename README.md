@@ -40,6 +40,11 @@ current argument.
 - **One construction in three views.** The spatial scene, net, and orthographic
   projection share the same mathematical objects and keep selection, constructions,
   labels, and solution cues coherent.
+- **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
+  view is a flat, non-rotating page for the loose points, dashed hidden lines, freehand
+  "cloud" planes, and equality/parallel tick marks a textbook uses to illustrate a
+  problem. It is deliberately outside the exact model: no convex hull, no solver, no
+  coordinate export — see [Deliberate limits](#deliberate-limits).
 - **Relationships survive edits.** A midpoint, projection, point on a surface, section,
   or inscribed body is stored by its definition instead of frozen screen coordinates.
 - **Answers appear deliberately.** Computed measurements, solution steps, and the final
@@ -66,7 +71,32 @@ current argument.
 - segments, vectors, perpendiculars, projections, symmetries, face circles, and exact
   plane sections;
 - animated unfolding for polyhedra and cones, plus orthographic drawings and exact
-  length labels.
+  length labels;
+- a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points
+  and lines with no required figure, solid or dashed lines, equal-length tick marks and
+  parallelism chevrons, a freehand "cloud" for an unspecified plane (the smallest of
+  several nested clouds under a click always wins, so one drawn inside another stays
+  selectable), and free text (placed and selected in one tap, ready to type into
+  immediately) — available even in a document with no figure at all, reached through
+  «Пустая сцена» in the polyhedron template list. The page's overview keeps two
+  whole-sketch actions together: «Готовые схемы» to insert, and — behind a separator,
+  since it discards work — «Очистить набросок» to wipe the drawing back to empty; it
+  asks for confirmation only when it would discard work; deleting a line drawn by
+  tapping empty canvas with «Построить линию» removes the
+  endpoint(s) it created for itself once no other line still names them, while a point
+  placed on purpose with «Поставить точку» — or still shared with a surviving line —
+  is never touched, and the undo message names how many points went with the line;
+- construction aids while drawing on the Sketch page: a line being drawn previews live and
+  catches a clean angle from its own start (horizontal, vertical, the two diagonals), the
+  direction of an already-drawn line — genuinely parallel, or a straight continuation — or
+  an existing point, so a right angle or a level base line no longer depends on a lucky
+  tap; on by default («К опорным направлениям»), paired on the canvas with a «Привязка к
+  сетке» toggle for the coordinate grid, which also rounds a placed label's position;
+- a library of six ready-made sketch configurations («Готовые схемы», inside the Sketch
+  page) covering the recurring textbook setups — perpendiculars to a plane, a triangle cut
+  by a parallel line, a line crossing a plane with a parallel pair, a square and a
+  trapezoid outside one plane, three parallel segments through a plane, and a
+  quadrilateral's midpoints — each shown with a preview before it replaces the sketch.
 
 ### Exact solution types
 
@@ -92,6 +122,13 @@ system.
 - Some oblique sections of round solids lie outside the current exact domain.
 - Unsupported operations stop with an explanation instead of returning a plausible but
   mathematically false picture or answer.
+- The «Набросок» page is illustration, not mathematics. Its points sit at plain screen
+  coordinates, not the exact rationals and radicals the rest of the model uses, and its
+  objects never pass through a convex hull or algebra of any kind; they never enter a
+  solver, never appear in the statement's "pick on the drawing," and are never exported
+  as coordinates. Its visual language (a freehand cloud, a warm ink palette) is
+  deliberately unlike the exact scene, so a schematic is never mistaken for a computed
+  figure.
 - Desktop is the primary authoring workspace; an interactive board is the secondary
   classroom workspace. Mobile authoring is not a target workflow.
 

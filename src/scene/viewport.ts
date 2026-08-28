@@ -42,7 +42,7 @@ import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
 import { FOLD_VIEW_MIN_NORMAL_SHARE, readableFoldDirection } from '../geometry/foldView';
 import { centroid, type Vec } from '../geometry/vec';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
-import { axisSpan, type AxisFrame } from './axes';
+import { axisSpan, resolveFigureBox, type AxisFrame } from './axes';
 import {
   edgeKey,
   frontFaces,
@@ -792,7 +792,16 @@ export class Viewport {
 
   // ────────────────────────────── построение ──────────────────────────────
 
-  private updateBounds(): void {
+  /**
+   * Коробка фигуры вместе с телами — общий источник правды для камеры (`updateBounds`) и
+   * для сетки с осями (`rebuildGridAndAxes`). Раньше у каждой из них была своя копия этого
+   * расчёта со своим запасным случаем для пустой сцены — они разошлись, и переход к
+   * фигуре без точек и тел давал то центр орбиты не в начале координат, то оси длиной в
+   * одну клетку. Пустой и граничный случаи (начало координат внутри коробки) решает
+   * `resolveFigureBox` — числами, без three.js, и потому проверяется перебором фигур в
+   * `axes.test.ts`.
+   */
+  private figureBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
     // Круглое тело в кадр входит целиком, а не одной своей осью: у сцены с единственным
@@ -800,8 +809,14 @@ export class Viewport {
     for (const body of this.figure.bodies) {
       for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
     }
-    if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(4, 4, 4));
-    box.expandByPoint(new THREE.Vector3(0, 0, 0));
+    const resolved = resolveFigureBox(
+      box.isEmpty() ? null : { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] },
+    );
+    return new THREE.Box3(new THREE.Vector3(...resolved.min), new THREE.Vector3(...resolved.max));
+  }
+
+  private updateBounds(): void {
+    const box = this.figureBox();
     this.sceneCentre = box.getCenter(new THREE.Vector3());
     this.sceneRadius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
   }
@@ -812,15 +827,10 @@ export class Viewport {
   }
 
   private rebuildGridAndAxes(): void {
-    const box = new THREE.Box3();
-    for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
-    // Круглое тело тоже мерит оси: у сцены с одним шаром вершин нет вовсе, и оси
-    // прежде строились по пустой коробке — их отрицательные половины обрывались
-    // внутри тела, а положительные не доставали до его края.
-    for (const body of this.figure.bodies) {
-      for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
-    }
-    box.expandByPoint(new THREE.Vector3(0, 0, 0));
+    // Та же коробка, что и у камеры (`figureBox`) — круглые тела мерят оси наравне с
+    // вершинами, а пустая сцена даёт симметричную коробку вокруг начала координат
+    // вместо вырожденной в точку, из-за которой оси схлопывались до одной клетки.
+    const box = this.figureBox();
     const size = box.getSize(new THREE.Vector3());
     const span = Math.max(4, Math.ceil(Math.max(size.x, size.y)) + 2);
 

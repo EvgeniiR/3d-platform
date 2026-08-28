@@ -78,6 +78,448 @@ than suggesting the number lies outside the set.
 Слово «точно» в коде и документации должно относиться к точной модели или точному
 предикату, но не к положению пикселя.
 
+## Набросок: условный чертёж вне точной модели
+
+Школьный задачник часто иллюстрирует условие не точной фигурой, а условным чертежом:
+точки и отрезки без единой замкнутой поверхности, «плоскость», нарисованная как
+подписанное буквой облако, штрих для частей, скрытых «за» телом, засечки равенства и
+стрелки параллельности вместо измеренных величин. Это не частный случай сегодняшних
+заготовок — референс не фиксирует одно тело, а иллюстрирует утверждение, часть данных
+которого сознательно не определена.
+
+Четвёртая вкладка центральной колонки, «Набросок» (`CenterView: 'sketch'`,
+`src/app/document.ts`), — плоская, не вращаемая страница документа для такого чертежа,
+рядом с «Фигурой», «Развёрткой» и «Проекцией». Она никогда не встаёт рядом с объёмной
+фигурой (`withFigure` в `App.tsx` всегда ложно при `centerView === 'sketch'`, независимо
+от сохранённого `state.withFigure`) — сочетание условного и точного чертежа в одном кадре
+есть именно та путаница, которую эта страница обязана исключать. В отличие от развёртки
+и проекции набросок работает и в документе без единой фигуры вовсе: это основной сценарий
+— учитель открывает пустую сцену и сразу рисует условный чертёж из задачника, не дожидаясь
+готового тела.
+
+**Дверь в документ без фигуры.** Вкладка «Набросок» открыта всегда, вне зависимости от
+того, есть ли в документе фигура. Документ без единой точки и без круглого тела
+(`scene.points.length === 0`) достигается через «Изменить → Шаблон многогранника →
+Пустая сцена» (`set-template('empty')`, `store.ts`) — единственная дверь к этому
+состоянию. «Пустая сцена» остаётся в списке заготовок, рядом с кубом и призмой, потому
+что отвечает своему, другому сценарию: ручной сбор произвольного выпуклого многогранника
+по одной вершине (см. `HelpModal`), а не рисование условной схемы. Рисовать схему учитель
+начинает прямо на странице «Набросок», без похода в «Изменить» вовсе, — набросок работает
+независимо от того, какая фигура (или её отсутствие) сейчас в сцене, и никогда не читает
+её точки.
+
+Опустошение фигуры (`set-template('empty')`) в документе, у которого условие уже называет
+саму фигуру — ссылкой `{kind: 'figure'}` (обозначение вроде «ABCD») или
+`{kind: 'parameter'}` (её собственный размер, «ребро a») — раньше оставляло такую ссылку
+дальше, годной только на то, чтобы вечно значить «фигура не задана» или «параметр
+недоступен». Это не временная нехватка данных, которую предупреждение «В условии есть
+недоступные объекты» обязано ждать, — это постоянное противоречие. `rebuild` (`store.ts`)
+убирает такую ссылку в том же шаге, что убирает саму фигуру
+(`statementReferencesFigure`/`statementWithoutFigureReference`, `tasks/statement.ts`) —
+тот же приём, которым `objectActions.ts` берёт с собой зависимое при удалении того, от
+чего оно зависит, а не оставляет его сломанную ссылку предупреждению на потом. Нетронутое
+условие по умолчанию (`edited: false`) целиком пересобирается заново —
+`createTaskStatementNodes` само умеет открыть фразу без фигуры («Найдите …» вместо «Для
+фигуры {фигура не задана}, найдите…»). Условие, которое учитель уже правил рукой
+(`edited: true`), не переписывается целиком — трогается только ссылка на саму фигуру, а
+сама формулировка остаётся: свою работу площадка не выбрасывает по умолчанию.
+`rebuildLoss`/`isLossless`/`describeLoss` (`store.ts`) знают про эту потерю отдельным
+полем `figureReference` и называют её в том же диалоге подтверждения, что и пропавшие
+точки или отрезки, — тот самый диалог «Это другая фигура», которым `FigureEditor`
+(`ui/FigurePanel.tsx`) уже спрашивает перед сменой заготовки, одной фразой говорит всё,
+что уйдёт вместе со сменой.
+
+Ссылка на точку, грань или тело, которые учитель построил и удалил отдельно от фигуры,
+этим не тронута — предупреждение «В условии есть недоступные объекты» по-прежнему
+появляется и остаётся честным для неё: это чужая потеря, а не потеря фигуры, и чинится
+она как раньше — в редакторе условия (щёлкнуть недоступную ссылку и заменить или удалить,
+либо переключить условие на «Обычный текст»). `rebuild` ничего в условии не трогает сверх
+снятой ссылки на фигуру — молчаливая правка остального текста задачи в обход открытого
+редактора была бы более удивительным поведением, чем оставленное на виду предупреждение.
+
+**Модель.** `Sketch` (`src/model/types.ts`) — `points`, `lines`, `blobs`, `labels`, поле
+`Scene.sketch`. Координаты точек и вершины облака — простые `number`, а не `Rad`: у
+наброска нет точной алгебры (радикалы `Rad` существуют для величин, которые доказывает
+решатель, а набросок ничего не доказывает), а простые числа переживают `JSON.stringify`
+целиком — экспорт файла, ссылку, отмену действия. Один и тот же шаг сетки
+(`COORD_STEP` в `model/drag.ts`), которым щёлкает точка сцены, привязывает и точку
+наброска — обе страницы одного документа ощущаются одним и тем же местом. Точки
+наброска именуются в собственном пространстве имён (`nextSketchPointName` в
+`model/sketch.ts`), начиная заново с «A», а не продолжая буквы фигуры: подпись — это то,
+что отличает условную точку от настоящей вершины, и общий счётчик стёр бы этот сигнал.
+
+Точка наброска, появившаяся щелчком по пустому месту в инструменте «Построить линию»
+(`sketch-draw-at`, `app/store.ts`), помечена `origin: 'line'` — та же мысль, что у
+`ScenePoint.origin: 'segment'` в точной сцене: конец построения, а не отдельно
+запрошенная точка. Точка, поставленная инструментом «Поставить точку», и точка готовой
+схемы (`model/sketchPresets.ts`) этого поля не несут — учитель попросил их отдельно, и
+удаление линии их не касается. Удаление линии (`remove-sketch-line`) снимает её саму и
+каждый её конец с этой пометкой, если конец не назван никакой другой линией —
+`deleteSketchLineWithOwnedPoints` в `model/sketch.ts`, зеркало
+`removeSegmentsWithOwnedPoints` из `app/store.ts` для точной сцены: одна и та же точка,
+общая для двух линий, переживает удаление одной из них, если вторая её ещё держит.
+Сообщение об отмене называет обе потери одной фразой («Линия наброска удалена; вместе с
+ней N точка/точки/точек»), как и `removeSegmentsWithOwnedPoints` называет отрезок и
+точки вместе. Удаление самой точки (`remove-sketch-point`) снимает линии, которые её
+называли, но не идёт дальше вторым концом — то же однослойное правило, что и
+`withoutPoint` в `model/scene.ts` применяет к точной сцене.
+
+`src/model/sketch.ts` — чистые функции по образцу `model/scene.ts`, без единого импорта
+из `./scene`, `../solve` или `../geometry`. Это не только обещание, а структурный факт:
+у модуля нет дороги ни к решателю, ни к `StatementReference`, ни к экспорту координат.
+Продуктовая граница «Граница с точной моделью» из предложения о наброске (см. рабочие
+доки) реализована как граница импортов, а не как правило, которое можно забыть
+соблюсти в новом месте.
+
+**Персистентность.** `Sketch` живёт в `Scene`, а не в `PresentationState`: последнее
+явно исключено из истории отмены (см. «Состояние и сохранение» ниже), а набросок рисует
+рука учителя и обязан отменяться и автосохраняться наравне с точками и отрезками фигуры.
+Поскольку история хранит `DraftSnapshot.scene` целиком, отмена и автосохранение наброска
+работают без отдельного кода. Документ версии 12 и старше при чтении получает пустой
+`Sketch` (`parseSketch` в `persist.ts`); `DOCUMENT_VERSION` — 13.
+
+`SketchPoint.origin` не потребовало нового номера версии, тем же рассуждением, что и его
+образец: `ScenePoint.origin: 'segment'` тоже был добавлен без бампа. Документ, записанный
+раньше этого поля, не содержит его у своих точек наброска, и `parseSketchPoints` читает
+отсутствующее поле как «поставлена нарочно» — безопасное значение по умолчанию: точка
+такого документа просто продолжает не удаляться вместе с линией, как и до этого
+исправления, а не начинает исчезать неожиданно для документа, который его не предвидел.
+
+Чтение испорченного наброска не отказывает всему документу. `parseSketch` разбирает
+`raw.sketch` в свой собственный, приватный `Issues` (`parseSketchFields`), и если там
+нашлась хоть одна ошибка, весь набросок целиком заменяется на `emptySketch()`, а находка
+всплывает в общий список одним `issues.warn`, а не `issues.error` — документ открывается.
+Это тот же манёвр, которым D-012 уже лечит исчезнувшую ссылку `StatementReference`
+(`parseStatementReference` там же), доведённый до предмета целиком: граница строгости в
+файле проходит не «сцена целиком свята», а «то, от чего зависит остальной документ, свято
+— то, от чего не зависит ничего, кроме себя самого, можно потерять, но не ценой всего
+документа». Набросок как раз такой: `model/sketch.ts`'s собственная граница импортов
+гарантирует, что ни один другой объект документа никогда не читает поле наброска, поэтому
+сломанный набросок физически не может испортить ничего снаружи себя — в отличие от
+дублирующегося id точки или отрезка на несуществующую вершину, которые всё ещё отказывают
+документу целиком, потому что от них зависят другие объекты сцены.
+
+**Панель.** `src/ui/SketchPanel.tsx` — плоская SVG-панель по образцу `NetPanel`/
+`ProjectionPanel` (общий кадр `useFlatView` из `flatFrame.ts`), не WebGL: чертёж не
+вращается, поэтому метка, поставленная один раз, не «уезжает» при повороте камеры — то,
+чего вращаемая сцена дать не может в принципе, а не только не даёт сегодня. Панель рисует
+ровно то, что лежит в модели, координата в координату: без вычислений, без оболочки, без
+резолвера. Кадр по умолчанию — фиксированный запас координат, а не подгонка под пустой
+чертёж: значение `content`, которое передаётся в `useFlatView`, никогда не пересчитывается
+на лету (в отличие от `NetPanel`/`ProjectionPanel`, где новая фигура — новый чертёж и
+законный повод перекадрировать). У наброска положение точек не образует «фигуры», ради
+которой стоит перекадровать вид при каждой правке — переезд кадра на каждый клик или, хуже,
+на каждый кадр перетаскивания выглядел бы как чертёж, дёргающийся под пальцем. Свежий обмер
+по актуальному содержимому наброска считает отдельная функция и делает это только по явному
+нажатию «вписать».
+
+Визуальный язык наброска нарочно не пересекается ни со сценой (`scene/palette.ts`), ни с
+развёрткой и проекцией: тёплая «карандашная» палитра, курсивные подписи, неровная
+рукописная кривая вместо эллипса для облака плоскости (`cloudPath` в `SketchPanel.tsx`,
+кривая Catmull-Rom через детерминированно «дрожащий» контур — не `Math.random`, чтобы
+результат был воспроизводим). Условный чертёж не должен даже мельком читаться как снимок
+посчитанной модели (AGENTS.md: «не выдавайте приближённую визуализацию за точную
+математику»).
+
+У облака при этом два ограничения, и оба взяты с чертежей задачника, а не из вкуса.
+Ширина и высота берутся из протяжки по отдельности, контур в неё вписан и не
+поворачивается по направлению жеста: плоскость рисуют широкой и плоской, а высота,
+выведенная из длины диагональной протяжки, давала облако во всю высоту холста и уводила
+его далеко за обведённое место. Размах «дрожания» балансирует между двумя провалами,
+оба найдены только на глаз, не тестом: изначальный размах в районе ±44% резал контур
+впадинами и выбрасывал шипы — облако читалось как пятно, а не плоскость; исправление,
+уменьшившее его до нескольких процентов, перестаралось в другую сторону — контур стал
+чистым эллипсом, и «неровная рукописная кривая» осталась только в комментарии, а не на
+экране. Текущая амплитуда (`wobble` в `sketchCloud.ts`) даёт пик около четверти радиуса
+и заметную рукописную волну по всему кругу, не срезая контур и не выбрасывая шипов —
+её собственный тест проверяет обе границы, а не только числа.
+
+Ореол подписи (заливка фона под текстом, чтобы буква читалась поверх линии) обязан
+приходить инлайновым числом в координатах чертежа, как на развёртке и проекции
+(`strokeWidth={halo}`), а не значением в стилях с суффиксом `px`: `stroke-width` у
+SVG-текста читается в пользовательских единицах чертежа, и «3px» в стилях означало бы три
+единицы чертежа — во много раз больше самой подписи, и её ореол утаскивал под фон
+заливки соседние точки и линии целиком (пройдено на глаз при ручной проверке этой
+страницы).
+
+**Инструменты.** `InteractionMode` (`src/app/store.ts`) расширен двумя режимами только
+для наброска — `'blob'` и `'label'` — а `select`/`points`/`draw`/`move` означают на
+условном чертеже ровно то же действие, что на точной модели: учитель не учит второй
+словарь. `ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
+текущего вида (`toolsFor(view)`), и клавиши 1–6 берутся из того же списка
+(`toolOrderFor(view)`) — так же, как раньше 1–4 брались из единственного списка `TOOLS`
+(теперь `STANDARD_TOOLS`/`SKETCH_TOOLS`).
+Штрих, засечки равенства и стрелки параллельности — переключатели на выбранной линии, а
+не отдельные инструменты, ровно как в задачнике штрих значит «скрыто», а не «другая
+сущность».
+
+**Construction aids: preview and snap while placing a point or drawing a line.** A
+schematic drawing is made almost entirely of right angles (a perpendicular to a plane), a
+level base line, and parallels — and a raw tap, quantised only to the coordinate grid, gets
+none of these right by luck. `resolveDrawSnap` (`src/ui/sketchSnap.ts`, a plain module with
+no React or DOM, for the same reason `sketchCloud.ts` and `sketchPick.ts` are split out: the
+node test suite cannot reach a `.tsx` component at all) resolves where the pointer lands,
+in priority order:
+
+1. **An existing point**, within the ordinary pick radius (`pickRadiusPx`: 10 px mouse,
+   20 px touch) converted into sketch-coordinate units. Landing on one reuses it —
+   `sketch-draw-point` for the draw tool's own existing reuse, or a refusal with «Здесь уже
+   есть точка N» for a standalone point (`add-sketch-point`'s own duplicate guard in
+   `store.ts`, the same message `pointAtHit` already gives the exact scene for the same
+   case) — rather than planting an unnamed twin on top of a named point.
+2. **A clean direction from the line's own start**, only while drawing a line's free end:
+   the fixed 45° ladder (horizontal, vertical, both diagonals — `ANGLE_STEP_DEG`), or the
+   direction of an already-drawn line, matched within `ANGLE_TOLERANCE_DEG` (6°) of the
+   pointer's own angle from the start. A line touching the start point resolves as
+   `'extension'` (continuing it collinearly); any other line's own direction as
+   `'parallel'`; the ladder itself as `'angle'`. Nearer-in-angle wins on its own; an exact
+   tie prefers `'extension'` over `'parallel'` over `'angle'`, since reusing a line the
+   teacher already drew is a stronger signal than an arbitrary clean angle.
+3. **Level alignment with another point already on the sketch** (`kind: 'align'`) —
+   horizontal (level row) and/or vertical (level column), the way a layout tool's "smart
+   guides" offer an alignment as the cursor nears it. Only named, model-level points are
+   candidates, never a line's midpoint (a computed position the teacher never placed) or a
+   plane cloud's wobbly boundary (`sketchSnap.ts`'s own doc comment has the full defence of
+   both exclusions, plus why a second 45° ladder anchored at other points was rejected too).
+   Tolerance reuses `pointRadius`, but as a perpendicular offset from the point's own row or
+   column — a straight corridor along the guide, not a circle around the point. When a
+   direction lock (step 2) is also active, the two no longer compete for the same point:
+   they **compose**. A direction constrains which way the segment points; an alignment
+   constrains one coordinate of where it ends — different degrees of freedom, so the ray
+   from `start` and the alignment line through the other point simply cross, and that
+   crossing is the resolved point (`kind` still reports the direction, since it picked the
+   ray; `guides.length === 2` is what shows a viewer that two things composed). This is what
+   lets a teacher draw level with an earlier horizontal line *and* land exactly under its far
+   end in one gesture — the bug composition exists to fix: the direction lock used to win
+   outright and alignment never got a say once one had already fired. Composition only fires
+   when the ray is not (near-)parallel to the alignment line — `MIN_COMPOSE_ANGLE_DEG` (10°)
+   is the least angle between them, chosen so the intersection's reach along the ray never
+   exceeds roughly 5.8× the plain gap between `start` and the alignment's row/column
+   (`sin(10°) ≈ 0.174`); below the threshold the alignment candidate is simply dropped and
+   the direction lock alone resolves, same as if no candidate had been nearby. Only one
+   alignment axis can ever compose with an active direction (the ray already pins the point
+   down to one free parameter, so a second axis would generically ask it to also pass
+   through an unrelated line); when both a row and a column candidate qualify, the same
+   "nearest to the pointer" comparator that picks a winner within one axis picks which axis
+   composes. A standalone point (`start === null`) has no direction to compose with, so its
+   own two alignment axes — row and column from two different points — compose with *each
+   other* instead, the classic "point level with one thing, beside another" case; that,
+   too, is the same rule, not a special case: at most two guides ever draw, because a point
+   in the plane has exactly two degrees of freedom and every guide claims one of them.
+4. **The coordinate grid** (`COORD_STEP` in `model/drag.ts`, the same half-unit step a
+   scene point's free drag already uses) — only once none of the above matched, never on
+   top of a direction or alignment lock: a locked point is already exact enough that
+   rounding it to the grid afterwards would nudge it visibly off the very angle or
+   alignment just caught.
+5. Otherwise the raw pointer position, unrounded.
+
+Two independent toggles gate steps 2–4 (`sketchAnchorSnap` gates 2 and 3, `sketchGridSnap`
+gates 4), both new `AppState` fields alongside
+`faceSnap`, neither persisted (workspace-only, like `faceSnap`). Both live together in one
+`overlay-group` inside `SketchPanel`'s own overlay, over the top-left corner of the canvas
+— the platform's own idiom for "a few short words boxed together read as one group"
+(`.overlay-group`, `styles.css`), the same bordered box `ScenePanel`/`NetPanel` already use
+for their own overlay controls. They were first split across two different surfaces (the
+canvas and the shared «Оформление» popover), reasoned as "the angle lock is reached for
+mid-construction, grid precision is a quiet background preference set once" — overturned
+by product judgement: two settings that both answer "where does a new point land" read as
+one mental model, and splitting them across two homes cost more than the difference in how
+often each is touched was worth.
+
+`sketchAnchorSnap` («К опорным направлениям») is on by default — the product ask was an
+opt-out, not an opt-in, because a schematic without it is mostly luck — and its own
+`Switch` is shown only in `points`/`draw` mode, the same mode-gating `faceSnap`'s own
+switch already uses in `ScenePanel`: a label has no direction to lock onto
+(`resolveDrawSnap`'s own doc comment above), so the toggle would do nothing in `label`
+mode and a teacher placing one has no use for it. `sketchGridSnap` («Привязка к сетке») is
+also on by default, preserving the always-quantised behaviour this feature started from,
+but follows its own, *wider* mode gate — `points`/`draw`/`label` — rather than copying the
+anchor toggle's: the grid rounds a label's position exactly as it rounds a point's or a
+line's free end (`resolveDrawSnap`'s call from `label` mode passes `grid: props.gridSnap`
+unconditionally, see step 4 above), so narrowing it to `points`/`draw` would hide a control
+that still visibly changes what happens in `label` mode — a control vanishing exactly where
+a teacher would look for it is its own defect, the same one the mode-gating already avoids
+in the other direction (not showing it in `select`/`move`/`blob`, where neither toggle
+changes anything). The shared «Оформление» popover no longer carries a «Набросок» group at
+all: the grid toggle was its only member, and moving it out of the popover left nothing
+else there to gate on `centerView === 'sketch'`.
+
+Rejected: bundling both under one switch, the way `faceSnap` covers both an exact scene's
+angle ladder and its grid together — a sketch coordinate is a plain number with no algebra
+to protect (unlike the exact scene's ℚ(√2,√3) motive for the same round-solid ladder,
+described below), so the grid here is purely a look, not a guarantee, and a teacher wanting
+angle help without forced rounding — or the reverse — has no reason to be denied one without
+the other.
+
+The preview is the other half of the feature: what is about to happen must be visible
+*before* it happens, or a lock feels like the editor jerking the teacher's hand. `SketchPanel`
+calls `resolveDrawSnap` from the same place twice — once on every pointer move, to render a
+preview, and once more, fresh, on the tap that commits — never reusing the preview state for
+the actual dispatch, so a preview can never promise a placement the tap does not deliver
+(the same click/preview symmetry the round-solid surface ladder below already keeps). A
+resolved direction lock draws a dashed guide ray through the start point along the locked
+direction, and — for `'parallel'`/`'extension'` — a second, highlighted overlay traces the
+existing line the new one is locking onto; a resolved alignment draws its own dashed rail
+through the other point's row or column, with that point itself haloed
+(`.sketch-align-source`) the same way a direction's source line is. When a direction and an
+alignment compose, both guides and both highlighted sources draw at once — the ray through
+`start` *and* the rail through the aligned point — so it reads as two things explaining the
+position, not one lock silently overriding the other. A locked result
+(`'point'`/`'angle'`/`'parallel'`/`'extension'`/`'align'`) and a near miss (`'grid'`/`'none'`)
+render as genuinely different markers — solid and full-colour for a lock, faint and dashed
+otherwise (`.sketch-snap-marker--*` in `styles.css`) — because a teacher who cannot tell a
+locked right angle from an almost-right one cannot trust the tool at all. While drawing a
+line, a rubber-band segment (`.sketch-draw-preview`) follows the resolved point from the
+start, live.
+
+An interactive board has no hover, so a preview needs the moves inside one press-to-release
+contact to appear at all — the only window before the tap commits. Placing a point or
+drawing a line therefore claims its whole press-drag-release gesture (`placeDraw` in
+`SketchPanel.tsx`), the same way `'blob'` mode already claims its own drag: no slop
+arbitration, and no falling back to a canvas pan once the finger travels past the ordinary
+click/pan threshold — the click/pan slop (14 px on a coarse pointer) is far short of a
+natural drag toward "straight up", and treating that drag as a pan would spend the gesture
+before a preview ever showed. The trade-off is the one `'blob'` mode already accepted:
+`points`/`draw`/`label` give up click-drag-to-pan while active, with the wheel, the `+`/`−`
+buttons and «вписать» still free to navigate, and «Выбрать» still panning normally.
+
+Postponed rather than built: a finer angle ladder than 45° (rejected — the request named
+"horizontal, vertical, and 45°," and a schematic's own oblique-projection convention already
+uses exactly those directions; a finer ladder invites more false locks for a page that
+should feel calm under the pointer, not possessed by it); and extending the grid/anchor
+policy to the freehand blob tool's own drag (rejected — a plane cloud is deliberately
+wobbly and approximate, `sketchCloud.ts` above, and snapping its corners would fight the
+tool's own point).
+
+Постановка «Надписи» выбирает поставленный объект и заходит в его собственный маршрут
+сразу, одним тапом: пустая надпись бессмысленна, пока в неё не напечатан текст, — в
+отличие от точки или облака, у которых есть буквенное имя и видимая форма сама по себе. Id
+новой надписи предсказывается в `SketchPanel.handleTap` той же чистой функцией
+(`nextSketchLabelId` в `model/sketch.ts`), которую мгновение спустя использует и сам
+`add-sketch-label` при разборе того же `sketch` — гонки нет, потому что оба вызова читают
+одно и то же состояние в одном и том же синхронном обработчике события. `SketchInspector`
+сам переводит фокус клавиатуры в поле «Текст» (`useEffect`, ключ — id выбранной надписи, а
+не факт монтирования: `TextInput`'s `autoFocus` сработал бы только один раз за сеанс,
+потому что повторный выбор надписи того же вида переиспользует тот же DOM-узел, а не
+пересоздаёт его) — учитель печатает без единого лишнего щелчка. Пустая ещё не набранная
+надпись рисуется не точкой-призраком, а подписанным контуром («надпись…», курсивом, в
+`SketchArtwork.tsx`): невидимый объект, который всё же можно нажать, — ровно то, что
+AGENTS.md запрещает отдельной строкой.
+
+Облако, вложенное в другое, обязано остаться выбираемым — большое облако, нарисованное
+позже, не должно навсегда проглотить маленькое. `blobAt` в `SketchPanel.tsx` делегирует в
+`pickBlob` (`src/ui/sketchPick.ts`, чистая функция вне `.tsx`, поэтому проверяемая юнит-
+тестами напрямую): среди облаков, чей контур содержит точку щелчка, выигрывает то, чья
+площадь МЕНЬШЕ, а не то, что нарисовано последним. Площадь считается точно, по формуле
+шнурования (`polygonArea`) над самим контуром, а не приближением по ограничивающему
+прямоугольнику — вытянутое узкое облако имеет большой прямоугольник и маленькую истинную
+площадь, и наоборот для почти круглого. При равной площади (совпадающие контуры) выигрывает
+последнее нарисованное — то же правило, что уже действовало для щелчка без вложенности.
+
+**Выделение и свойства объекта.** `SketchSelection` (`src/app/sketchSelection.ts`) —
+намеренно отдельный от `SceneObjectSelection` тип, с собственным `liveSketchSelection`,
+а не четвёртый вариант в существующем объединении. `SceneObjectSelection` — вход в
+`objectActions.ts`, в поля условия задачи и в `StatementReference`; общий тип с одним
+случайно забытым `case` стал бы единственным, что удерживает набросок вне решателя.
+Свойства выбранного объекта наброска показывает `src/ui/SketchInspector.tsx` — тем же
+местом колонки «Построение», что и `FigurePanel` для точной модели (левая колонка
+переключается между ними по `centerView`), но отдельным компонентом со своим списком
+действий, а не веткой внутри `objectActions.ts`.
+
+**Изоляция от задачи.** Действия наброска (`SKETCH_ACTIONS` в `store.ts`) не считаются
+правкой задачи: они не сбрасывают уже посчитанное решение, не помечают его устаревшим и
+не меняют «тот же вопрос» при отмене (`questionScene` в `travel()` игнорирует поле
+`sketch` точно так же, как игнорирует `hidden`). Иллюстрация условия — не то же самое,
+что решение задачи иначе.
+
+**Ready-made presets.** `src/model/sketchPresets.ts` holds a fixed library of six
+configurations modelled on the reference page the whole feature started from (two
+perpendiculars to a plane, a triangle cut by a parallel line, a line crossing a plane with
+a parallel pair, a square and a trapezoid outside one plane, three parallel segments
+through a plane, a quadrilateral with the midpoints of its sides). Each entry is an id, a
+Russian title, a short Russian note and a `build(): Sketch` — no parameters, no solver,
+unlike `model/templates.ts`. A preset is built with the ordinary point/line operations from
+`model/sketch.ts` rather than written as an object literal, so its ids and point names come
+out exactly as if a teacher had placed them by hand.
+
+A plane cloud is a label for "here is a plane," not an opaque sheet — the reference
+textbook page draws a segment lying *in* the plane (`A₁B₁` in the two-perpendiculars
+problem, `A₁M₁B₁` in the three-parallels problem) solid, exactly like the points that sit
+in the same plane and are drawn as ordinary dots. An earlier version of this library dashed
+any segment whose both ends sat inside the cloud, on the theory that the plane's own sheet
+hides what lies in it; that both disagreed with the reference (which draws those very
+segments solid) and was internally inconsistent (the points at the same location were
+already drawn solid). Lying in an unmarked plane is not a reason to dash a segment — only
+genuine occlusion by something nearer is, and dashing is reserved for the rare configuration
+that actually has one drawn object in front of another (`square-trapezoid`'s trapezoid edge
+`BC`, which the drawing places behind the square's plane; `quad-midpoints`' far side of its
+non-planar quadrilateral). The cloud's own outline is never dashed either — reproducing the
+reference's "far half of the plane's outline is dashed where a nearer solid crosses it"
+would mean inventing a depth/occlusion concept this flat, coordinate-for-coordinate
+schematic does not otherwise have, for a library where only one preset out of six has any
+occlusion to show at all (see the doc comment on `SketchArtwork.tsx`'s blob layer). Equal
+and parallel marks are added only where a preset's own statement names the relation (a
+square's four equal sides, a stated parallelism, a midpoint's two equal halves): a preset
+with everything solid and unmarked would not show what a schematic is *for*. An early
+version of two presets placed a trace point almost exactly at the plane cloud's centroid —
+the point where `SketchArtwork` (below) always draws the blob's Greek label — and the label
+sat directly on top of the point's own name; this was found only by rendering every preset
+and looking, not by a passing assertion (`src/model/sketchPresets.test.ts` checks marks and
+graph well-formedness, not label geometry). A later version of the same idea recurred as a
+line rather than a point: `plane-perpendiculars`' own trace `A₁B₁` passes close enough to
+the cloud's centroid that the label sat on the line itself, prominent once that segment
+stopped being dashed (`docs`, «Не выдавайте приближённую визуализацию…» is not the rule at
+stake here — this is legibility, not exactness). The fix is general rather than a
+per-preset nudge: `blobLabelAnchor` (`src/ui/sketchPick.ts`) steps the label away from
+whichever drawn line sits closest to the plain centroid, along the direction that line's
+own geometry already suggests, so any preset — or any plane a teacher draws and traces by
+hand — clears its own lines without a hand-placed offset. `sketchPick.test.ts` checks this
+by enumerating every preset's own blob against its own lines, not just the one preset that
+first showed the collision.
+
+`square-trapezoid` draws its square `MKLN` and trapezoid `ABCD` as one spatial
+configuration rather than two shapes stacked with a gap: they overlap exactly where `M`/`N`
+(the square's near side) meet `B`/`C` (the trapezoid's far side), and `MKLN` is a true
+parallelogram — one pair of sides foreshortened and drawn at an angle, the ordinary oblique-
+projection convention for a plane that leans away from the viewer — rather than an
+axis-aligned square, which would visually contradict the statement that the square does not
+lie in the trapezoid's own plane. An earlier version drew the two shapes as separate,
+unrelated pictures with a true square parallel to the page; a teacher would have had to
+rearrange the whole thing by hand, defeating the point of a ready-made schematic.
+
+**Shared rendering.** `src/ui/SketchArtwork.tsx` is the pure drawing of a `Sketch` — blobs,
+lines with their tick marks, points, labels, in that stacking order — pulled out of
+`SketchPanel.tsx` so a second, static consumer draws with exactly the same rules instead of
+a drifting copy. `SketchPanel` wraps it with pointer handling, hover, pan/zoom and the
+in-progress blob preview; the preset picker (below) wraps it with nothing at all. A point's
+displayed name runs through `displayName` (`math/format.ts`, `A1` → `A₁`) here, matching how
+the exact scene labels its own vertices — a preset is the first place a sketch point is
+routinely named with a subscript, and the raw string had looked wrong next to the scene's
+subscripted labels until this was added.
+
+**Choosing a preset.** «Готовые схемы» lives inside `SketchInspector.tsx`'s own overview
+(`SketchOverview`), not in the document-wide template list (`FigurePanel`'s `TEMPLATES`
+picker): a preset belongs to the sketch page the way `model/sketchPresets.ts`'s import
+boundary keeps a sketch off every exact-model surface, so a sketch-only choice does not
+leak onto the figure's own chooser. Picking one opens `SketchPresetPicker`, a local route
+inside the same component (`presetsOpen` state, reset if the canvas selection changes
+under it) showing every preset as a card with its title, its note, and a small
+non-interactive `<SketchArtwork>` preview — a name alone does not distinguish «две
+скрещивающиеся прямые» from «три параллельные», and a picture is the honest way to show
+what a preset actually is before a teacher commits to it.
+
+Inserting a preset **replaces** the whole sketch — `insert-sketch-preset` in `store.ts`
+overwrites `scene.sketch` outright, one dispatch, one undo step (`SKETCH_ACTIONS` again, so
+it neither invalidates a computed solution nor forces «Решить» again). Replacing, rather
+than merging a preset's points into the existing coordinate space, keeps every preset's
+hand-placed geometry intact and avoids inventing a merge policy nobody asked for. Because
+this can silently discard a teacher's own drawing, it follows the same precedent
+`taskReplacementConfirmation` (`app/taskChange.ts`) set for replacing a task: silence while
+there is nothing to lose (`isSketchEmpty` in `model/sketch.ts`), a confirm/cancel modal
+otherwise (`sketchPresetReplacementConfirmation` in the new `app/sketchPresetChange.ts`,
+`ConfirmModal` from `ui/Modals.tsx`). The picker itself stays open after a decline, so a
+teacher can try another preset without reopening the chooser.
+
 ## Размерности и величина длины
 
 Геометрия всегда считается в безразмерных коэффициентах, а величина возвращается на
@@ -689,7 +1131,9 @@ capture remain higher-priority status states. Thus a neutral hint cannot obscure
 in progress, and presentation mode is unchanged because it clears authoring selection.
 
 One list of actions per object, computed in `src/app/objectActions.ts` from the scene
-alone, feeds both surfaces that offer them. The inspector draws the whole list; the
+alone, feeds both surfaces that offer them. (The sketch page keeps its own small,
+parallel version of this pattern in `SketchInspector.tsx` rather than a fourth case here
+— see «Набросок» above for why sharing the type would have been the wrong kind of reuse.) The inspector draws the whole list; the
 context menu draws the entries marked for the menu, in the same order and with the same
 wording, and adds «Свойства…» as the door back into the inspector. A menu item is
 therefore derived rather than picked: it is the inspector's own action performed on the
@@ -1106,7 +1550,9 @@ pointer.
 сопровождается подписью: у интерактивной доски нет hover-подсказки, которая могла бы назвать
 неочевидную пиктограмму.
 
-Верхняя полоса центра объединяет вкладки «Фигура | Развёртка | Проекция» и ракурсы камеры.
+Верхняя полоса центра объединяет вкладки «Фигура | Развёртка | Проекция | Набросок» и
+ракурсы камеры (ракурсы и «фигура рядом» стоят только там, где рядом действительно есть
+объёмная сцена — у наброска её нет никогда, см. раздел «Набросок»).
 При ширине контейнера от 840 px выбранная вкладка визуально продолжается в поверхность
 чертежа; в более узкой колонке остаётся обычной вкладкой, потому что полоса может перенестись.
 Нижняя полоса содержит текущий режим, ровно следующее действие и меню «Оформление» с

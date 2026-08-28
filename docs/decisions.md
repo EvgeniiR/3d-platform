@@ -12,6 +12,25 @@ A decision belongs here only when all three conditions hold:
 - without the rationale, a maintainer could reasonably mistake the choice for a defect
   and "fix" it.
 
+Four kinds of writing keep sliding in under that test and do not belong here, however
+carefully reasoned:
+
+- the wording or placement of a single control — that belongs in `architecture.md`'s UI
+  section, or in the control's own code comment;
+- an ordinary defect fix — a stale reference cleaned up, a corrupted-state guard added —
+  belongs in `architecture.md` and in the test that pins the fix down;
+- a detail of one feature's own implementation — the walkthrough belongs beside the code
+  and in `architecture.md`, not as a standing decision;
+- above all, a decision that merely applies an already-recorded decision to a new field,
+  feature, or case. That is implementation of the original decision, not a second one:
+  cite the original instead of writing a new number for it.
+
+D-085 through D-088 (see "Retired decisions" below) are a worked example, all four
+committed in one feature: D-085 was a routing detail of that feature dressed up as a
+product boundary, D-086 applied D-012's already-recorded warn-rather-than-refuse rule to
+a new field, D-087 was an ordinary correctness fix, and D-088 was a control's wording and
+placement.
+
 The record keeps the choice, its reason, and its accepted cost. Architecture documents
 describe how the choice is implemented, and tests enforce its executable invariants.
 Those roles may refer to the same rule without duplicating one another.
@@ -644,3 +663,17 @@ applicable, now lives at the destination named below.
 - D-071 — moved to the repository terminology policy and the semantic naming decisions.
 - D-074 — merged into D-039.
 - D-080 — moved to the document-model description and its tests.
+- D-085 — retired; it recorded a second, sketch-page route to a figureless document,
+  which turned out to be product decoration rather than a constraint on future work and
+  has since been removed. The one door into a figureless document — «Пустая сцена» in the
+  template picker — is described in `architecture.md`, «Набросок».
+- D-086 — retired; it applied D-012's already-recorded warn-rather-than-refuse rule to a
+  new field, which is implementation of that rule, not a decision of its own. Current
+  sketch-parsing behavior is described in `architecture.md`, «Набросок»; the governing
+  rule remains D-012.
+- D-087 — retired; it recorded an ordinary correctness fix in statement generation (a
+  stale reference removed alongside the figure it named), not a rejected alternative or a
+  constraint on future work. Current behavior is described in `architecture.md`,
+  «Набросок».
+- D-088 — retired; it recorded the wording and placement of a single control, later
+  removed along with that control. No content survives it.

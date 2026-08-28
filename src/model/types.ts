@@ -231,6 +231,92 @@ export interface TemplateState {
   params: Record<string, string>;
 }
 
+/**
+ * A point on the flat «Набросок» (sketch) page — a schematic textbook-style drawing,
+ * not a vertex of the figure.
+ *
+ * Its coordinates are plain numbers, not the `Rad` the rest of the scene uses for exact
+ * algebra. That is a deliberate departure from the product note that first sketched this
+ * shape (it asked for `Rad`, "one document format, one drag grid"): `Rad`'s terms carry
+ * `bigint`, and the document travels through `JSON.stringify` whole and often — file
+ * export, share links, cloud sync, and an undo/redo equality check on every step
+ * (`questionScene` in `app/store.ts`) — none of which can serialize a `bigint`. A sketch
+ * never needs exact algebra (D-013's radicals exist for lengths and angles a solver
+ * proves; a sketch proves nothing), so a plain number loses nothing while staying
+ * JSON-safe. It still snaps to the same grid step a scene-point drag uses
+ * (`COORD_STEP` in `model/drag.ts`), so the two pages feel like one document.
+ */
+export interface SketchPoint {
+  id: string;
+  /** Own namespace, starting at «A» again — see `nextSketchPointName` in `model/sketch.ts`. */
+  name: string;
+  x: number;
+  y: number;
+  /**
+   * The point appeared as a line's own endpoint and is deleted once nothing else needs
+   * it — the sketch's own version of `ScenePoint.origin: 'segment'` above, set exactly
+   * where that one is: tapping empty canvas with «Построить линию» (`sketch-draw-at` in
+   * `app/store.ts`), never «Поставить точку» (`add-sketch-point`) or a preset
+   * (`model/sketchPresets.ts`, built from named points on purpose). See
+   * `deleteSketchLineWithOwnedPoints` below for the "nothing else needs it" test.
+   */
+  origin?: 'line';
+}
+
+/**
+ * A line between two sketch points: solid or dashed (textbook shorthand for "hidden
+ * behind the plane/body"), carrying the tick marks a schematic uses instead of measured
+ * lengths — equal-length ticks and parallelism arrows.
+ */
+export interface SketchLine {
+  id: string;
+  /** Ids of two `SketchPoint`s — this sketch's own namespace, never a `ScenePoint`. */
+  a: string;
+  b: string;
+  dashed: boolean;
+  /** Equal-length tick marks: none, or one to three strokes across the line. */
+  equalMarks: 0 | 1 | 2 | 3;
+  /** Parallelism arrows: none, single or double chevrons. */
+  parallelMarks: 0 | 1 | 2;
+}
+
+/**
+ * The freehand "cloud" a textbook draws for an unspecified plane: a labelled area, not
+ * a polygon with vertices that participate in anything. `path` is display-only — moving
+ * or reshaping the blob never touches a point or a line.
+ */
+export interface SketchBlob {
+  id: string;
+  /** A Greek letter the teacher typed in, e.g. «α» — not a computed name. */
+  label: string;
+  path: [number, number][];
+}
+
+/** Free text placed and dragged like a point. */
+export interface SketchLabel {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+}
+
+/**
+ * The «Набросок» page: a schematic, textbook-style drawing kept beside the exact scene.
+ *
+ * This is the hard boundary the product decision drew (schematic-diagrams-proposal,
+ * "Граница с точной моделью"): a sketch has no expressions, no convex hull, and never
+ * resolves to `ResolvedScene`. It never enters a solver, never appears in a
+ * `StatementReference`, and is never exported as coordinates — illustrating a problem
+ * statement is not the same claim as measuring one, and the platform must not blur the
+ * two (AGENTS.md: "не выдавайте приближённую визуализацию за точную математику").
+ */
+export interface Sketch {
+  points: SketchPoint[];
+  lines: SketchLine[];
+  blobs: SketchBlob[];
+  labels: SketchLabel[];
+}
+
 export interface Scene {
   title: string;
   /** Шаблон, из которого получена фигура (для повторной генерации по параметрам). */
@@ -241,6 +327,8 @@ export interface Scene {
   /** Круглые тела рядом с многогранником: он остаётся телом вершин, они — своим. */
   bodies: SceneBody[];
   edgeStyles: EdgeStyleOverride[];
+  /** The flat schematic page beside the exact figure — see `Sketch` for the boundary. */
+  sketch: Sketch;
 }
 
 export interface ResolvedPoint {

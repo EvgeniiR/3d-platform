@@ -32,6 +32,9 @@ task library — because the audience is Russian school teachers.
   пользователя. Обычные локальные решения принимайте самостоятельно.
 - Предпочитайте согласованную архитектуру минимальному патчу, который оставляет
   противоречивую модель или дублирует правила.
+- Do not treat a minimal diff as a goal in itself. Deliver a complete, high-quality
+  solution; when it needs refactoring or coordinated changes across several parts of the
+  project, carry those out too.
 - Не выдавайте приближённую визуализацию за точную математику. Неподдерживаемая операция
   должна блокироваться с объяснением, а не возвращать правдоподобный неверный результат.
 - Пользовательские термины должны быть математическими. Не выносите внутренние поля

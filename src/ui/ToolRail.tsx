@@ -9,6 +9,7 @@
  */
 
 import type { ReactNode } from 'react';
+import type { CenterView } from '../app/document';
 import type { InteractionMode } from '../app/store';
 import { ToolButton } from './atoms';
 
@@ -44,23 +45,65 @@ const ICONS: Record<InteractionMode | 'fold', ReactNode> = {
       <path d="M11 4.5v11l7 4" />
     </svg>
   ),
+  blob: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+      {/* Неровное «облако»: то же, чем набросок рисует условную плоскость — не эллипс. */}
+      <path d="M6 15c-2.4-.4-3-3.4-.9-4.6-.7-2.6 2-4.7 4.3-3.4 1.6-2.3 5.2-1.7 5.9.9 2.7-.1 4.1 3 2.3 4.9 1.4 2-.4 4.7-2.8 4.3-1 2-3.9 2.3-5.3.5-2.2 1-4.7-.6-4.6-2.6z" />
+    </svg>
+  ),
+  label: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 6h16M8 6v13M6 19h4" />
+    </svg>
+  ),
 };
+
+interface ToolSpec {
+  value: InteractionMode;
+  label: string;
+  ariaLabel: string;
+  title: string;
+}
 
 /**
  * The tools in the order they stand in the rail. That order is also the order of keys
- * 1–4: there is one list, so rearranging the buttons rearranges the keys and the two
- * have nowhere to diverge.
+ * 1–4 (1–6 on the sketch page): there is one list per view, so rearranging the buttons
+ * rearranges the keys and the two have nowhere to diverge.
  */
-const TOOLS: { value: InteractionMode; label: string; ariaLabel: string; title: string }[] = [
+const STANDARD_TOOLS: ToolSpec[] = [
   { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов', title: 'Щелчок по объекту открывает его свойства' },
   { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку', title: 'Щелчок по грани ставит на ней точку' },
   { value: 'draw', label: 'Построить отрезок', ariaLabel: 'Построить отрезок — строить отрезки', title: 'Щелчок по двум точкам проводит между ними отрезок' },
   { value: 'move', label: 'Перенести точку', ariaLabel: 'Перенести точку — двигать точки', title: 'Перетаскивайте точки мышью или пальцем' },
 ];
 
-export const TOOL_ORDER: readonly InteractionMode[] = TOOLS.map((tool) => tool.value);
+/**
+ * The sketch page's own tool set. `select`/`points`/`draw`/`move` keep the wording of the
+ * exact model wherever the act is the same one — a teacher does not learn a second
+ * vocabulary — but their titles name the sketch's own objects, and two tools are added for
+ * the schematic's own primitives that have no counterpart on the figure: the cloud "plane"
+ * and free text.
+ */
+const SKETCH_TOOLS: ToolSpec[] = [
+  { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов наброска', title: 'Щелчок по объекту наброска открывает его свойства' },
+  { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку наброска', title: 'Щелчок по холсту ставит точку наброска' },
+  { value: 'draw', label: 'Построить линию', ariaLabel: 'Построить линию — соединить точки наброска', title: 'Щелчок по двум точкам проводит между ними линию' },
+  { value: 'move', label: 'Перенести', ariaLabel: 'Перенести — двигать объекты наброска', title: 'Перетаскивайте точки, облако и надписи мышью или пальцем' },
+  { value: 'blob', label: 'Облако плоскости', ariaLabel: 'Облако плоскости — нарисовать условную плоскость', title: 'Протяните от одного угла до другого — облако впишется в это направление' },
+  { value: 'label', label: 'Надпись', ariaLabel: 'Надпись — поставить произвольный текст', title: 'Щелчок по холсту ставит надпись' },
+];
+
+function toolsFor(view: CenterView): readonly ToolSpec[] {
+  return view === 'sketch' ? SKETCH_TOOLS : STANDARD_TOOLS;
+}
+
+/** Key order 1..N for the tool set of this view — see `toolsFor`. */
+export function toolOrderFor(view: CenterView): readonly InteractionMode[] {
+  return toolsFor(view).map((tool) => tool.value);
+}
 
 export function ToolRail({
+  view,
   mode,
   onModeChange,
   folded,
@@ -69,6 +112,8 @@ export function ToolRail({
   moveDisabled,
   authoringDisabled,
 }: {
+  /** Which tool set to show — see `toolsFor`. */
+  view: CenterView;
   mode: InteractionMode;
   onModeChange: (mode: InteractionMode) => void;
   /** The figure is unfolded right now, so the same button folds it back. */
@@ -94,7 +139,7 @@ export function ToolRail({
    * removed buttons take no reachable state with them, and keys 1–4 are already inert
    * there for exactly the same reason.
    */
-  const visibleTools = authoringDisabled ? [] : TOOLS;
+  const visibleTools = authoringDisabled ? [] : toolsFor(view);
   /* A figure with no faces has nothing to unfold either, so during a presentation the rail
      can hold nothing at all. Then it is a strip of layout and not a landmark: a navigation
      region named «Инструменты» that leads nowhere is worse than no region. */

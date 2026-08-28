@@ -4,7 +4,7 @@ import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
 import { canonicalEdgeKey, faceRefsForDisplay, resolveScene, sceneFromTemplate } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
-import { statementText } from '../tasks/statement';
+import { statementReferencesFigure, statementText } from '../tasks/statement';
 import { parseDocument, validateDocumentState } from './persist';
 import { liveSelection, type SceneObjectSelection } from './selection';
 import {
@@ -1317,8 +1317,37 @@ describe('пересборка фигуры', () => {
 
     // А число сторон основания меняет саму фигуру.
     const loss = rebuildLoss(withPoint, 'prism', { ...withPoint.templateParams, n: '6' });
-    expect(loss).toEqual({ points: 1, segments: 0, slots: 0 });
+    expect(loss).toEqual({ points: 1, segments: 0, slots: 0, figureReference: false });
     expect(describeLoss(loss!)).toBe('1 точка');
+  });
+
+  it('на нетронутом документе переход к «Пустой сцене» проходит молча — умолчательное условие пересобирается заново, а не теряется', () => {
+    // Regression: the very first document a teacher opens already has a default,
+    // never-edited statement naming the figure («Дан куб ABCDA1B1C1D1, ...»). Removing
+    // the figure regenerates that statement from scratch (see `rebuild`) rather than
+    // stripping anything the teacher wrote — there is nothing to warn about, and
+    // `set-template('empty')` must not stop to ask on the very first click.
+    const fresh = createInitialState();
+    expect(fresh.statement).toMatchObject({ mode: 'scene', edited: false });
+    expect(statementReferencesFigure(fresh.statement)).toBe(true);
+
+    const loss = rebuildLoss(fresh, 'empty', {});
+    expect(loss?.figureReference).toBe(false);
+    expect(isLossless(loss)).toBe(true);
+
+    const emptied = reducer(fresh, { type: 'set-template', id: 'empty' });
+    expect(emptied.message?.text ?? '').not.toContain('упоминание фигуры');
+
+    // Contrast: once the teacher has actually written the statement themselves, the same
+    // action on the same figure-less target genuinely does lose something and must ask.
+    const written = reducer(fresh, {
+      type: 'set-scene-statement',
+      nodes: fresh.statement.mode === 'scene' ? fresh.statement.nodes : [],
+    });
+    expect(written.statement.edited).toBe(true);
+    const writtenLoss = rebuildLoss(written, 'empty', {});
+    expect(writtenLoss?.figureReference).toBe(true);
+    expect(isLossless(writtenLoss)).toBe(false);
   });
 
   it('«Новая задача» чистит всё даже при том же числе вершин', () => {

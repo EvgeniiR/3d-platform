@@ -511,6 +511,58 @@ export async function svgTouchDrag(target: Locator, from: { x: number; y: number
 }
 
 /**
+ * A held touch, broken into separate `down`/`moveTo`/`up` steps rather than one batch —
+ * `svgTouchDrag` dispatches its whole down/move/up sequence synchronously and only
+ * returns once the finger has already lifted, so it cannot be used to assert what a live
+ * preview shows *before* release (a board has no hover, so that in-gesture moment is the
+ * only place a placement preview ever appears — see `ui/sketchSnap.ts`). Same native
+ * `PointerEvent` dispatch directly on the target element that `svgTouchDrag` uses
+ * (`svgPointerPath`'s technique), not the CDP touch path `touchFinger` uses elsewhere,
+ * for the same reason that helper exists: CDP's touch hit-testing on an SVG element is
+ * flaky.
+ */
+export async function svgTouchHold(target: Locator): Promise<{
+  down: (at: { x: number; y: number }) => Promise<void>;
+  moveTo: (at: { x: number; y: number }) => Promise<void>;
+  up: (at?: { x: number; y: number }) => Promise<void>;
+}> {
+  await expect(target).toHaveAttribute('data-native-pointer-stream', 'ready');
+  let last = { x: 0, y: 0 };
+  const emit = (type: string, point: { x: number; y: number }, buttons: number) =>
+    target.evaluate((element, input) => {
+      element.dispatchEvent(new PointerEvent(input.type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: input.point.x,
+        clientY: input.point.y,
+        pointerId: 41,
+        pointerType: 'touch',
+        isPrimary: true,
+        button: 0,
+        buttons: input.buttons,
+      }));
+    }, { type, point, buttons });
+
+  return {
+    down: async (at) => {
+      last = at;
+      await emit('pointerdown', at, 1);
+      await nextFrames(target.page(), 2);
+    },
+    moveTo: async (at) => {
+      last = at;
+      await emit('pointermove', at, 1);
+      await nextFrames(target.page(), 2);
+    },
+    up: async (at) => {
+      const point = at ?? last;
+      await emit('pointerup', point, 0);
+      await nextFrames(target.page(), 3);
+    },
+  };
+}
+
+/**
  * Дрожание от центра SVG-многоугольника. Центр и события вычисляются в одной
  * browser task: responsive container query не успевает сделать экранную
  * координату устаревшей между измерением грани и pointerdown.

@@ -139,6 +139,11 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   points: ['segment', 'face', 'body'],
   draw: ['point', 'segment', 'face', 'body'],
   move: ['point'],
+  // Only the sketch page's own flat SVG (`SketchPanel.tsx`) ever sees these two modes —
+  // the 3D scene is never shown while it is open (see `withFigure` in `App.tsx`) — so
+  // there is nothing for a click here to pick.
+  blob: [],
+  label: [],
 };
 const REFERENCE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'body', 'face'];
 const TASK_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'face'];

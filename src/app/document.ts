@@ -6,10 +6,16 @@ import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 12 as const;
+export const DOCUMENT_VERSION = 13 as const;
 
-/** На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`. */
-export type CenterView = 'figure' | 'net' | 'projection';
+/**
+ * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.
+ *
+ * `'sketch'` opens the flat, non-exact «Набросок» page (`Scene.sketch`). It never pairs
+ * with the 3D figure — `withFigure` is meaningless there, exactly like at `'figure'` — and
+ * it is the one view that works in a document with no figure at all.
+ */
+export type CenterView = 'figure' | 'net' | 'projection' | 'sketch';
 
 export type DocumentSource = 'new' | 'library' | 'import' | 'share' | 'user' | 'recovery';
 

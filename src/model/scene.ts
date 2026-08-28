@@ -12,6 +12,7 @@ import { type BuildContext, getTemplate } from './templates';
 import { type BodyGeometry, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
+import { emptySketch } from './sketch';
 import type { BodyRadius, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from './types';
 
 /**
@@ -268,7 +269,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], circles: [], bodies: [], edgeStyles: [] };
+  return { title, template: null, points: [], segments: [], circles: [], bodies: [], edgeStyles: [], sketch: emptySketch() };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -338,7 +339,7 @@ export function sceneFromTemplate(
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies, edgeStyles: [] },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies, edgeStyles: [], sketch: emptySketch() },
   };
 }
 
@@ -399,7 +400,10 @@ export function rebuildFromTemplate(
     return {
       ok: true,
       rebuilt: {
-        scene: fresh,
+        // The sketch names no scene point, so a different figure never makes it stale —
+        // it survives whenever the caller asked to keep work at all. `keepWork: false`
+        // means «Новая задача»: the whole document restarts, sketch included.
+        scene: options.keepWork ? { ...fresh, sketch: scene.sketch } : fresh,
         dropped: { points: oldExtras.length, segments: oldDrawn.length },
         keptIdentity: false,
       },
@@ -484,6 +488,9 @@ export function rebuildFromTemplate(
           const [a, b] = style.key.split('|');
           return alive.has(a) && alive.has(b);
         }),
+        // The sketch names no scene point, so resizing or restoring the same figure
+        // never touches it — this branch is only reached with `keepWork: true`.
+        sketch: scene.sketch,
       },
       dropped: {
         points: oldExtras.length - extras.length,

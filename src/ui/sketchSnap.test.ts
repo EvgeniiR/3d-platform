@@ -1,0 +1,674 @@
+import { describe, expect, it } from 'vitest';
+import { ANGLE_STEP_DEG, ANGLE_TOLERANCE_DEG, MIN_COMPOSE_ANGLE_DEG, resolveDrawSnap, type Pt2, type SketchSnapOptions } from './sketchSnap';
+
+const ANCHOR_ONLY: SketchSnapOptions = { anchor: true, grid: false };
+const GRID_ONLY: SketchSnapOptions = { anchor: false, grid: true };
+const NEITHER: SketchSnapOptions = { anchor: false, grid: false };
+
+function pointerAt(start: Pt2, angleDeg: number, length: number): Pt2 {
+  const rad = (angleDeg * Math.PI) / 180;
+  return [start[0] + Math.cos(rad) * length, start[1] + Math.sin(rad) * length];
+}
+
+describe('resolveDrawSnap: existing point', () => {
+  it('takes an existing point within radius over every other candidate, at a grid of offsets and radii', () => {
+    const anchor: Pt2 = [3, -2];
+    for (const radius of [0.1, 0.3, 0.6, 1.2]) {
+      for (let dx = -1.5; dx <= 1.5; dx += 0.25) {
+        for (let dy = -1.5; dy <= 1.5; dy += 0.25) {
+          const raw: Pt2 = [anchor[0] + dx, anchor[1] + dy];
+          const within = Math.hypot(dx, dy) <= radius;
+          const result = resolveDrawSnap({
+            raw,
+            start: null,
+            points: [{ id: 'p1', at: anchor }],
+            lines: [],
+            pointRadius: radius,
+            options: ANCHOR_ONLY,
+          });
+          if (within) {
+            expect(result.kind).toBe('point');
+            expect(result.pointId).toBe('p1');
+            expect(result.point).toEqual(anchor);
+          } else {
+            expect(result.kind).not.toBe('point');
+          }
+        }
+      }
+    }
+  });
+
+  it('picks the nearer of two points within radius', () => {
+    const near: Pt2 = [0, 0];
+    const far: Pt2 = [0.5, 0];
+    const result = resolveDrawSnap({
+      raw: [0.1, 0],
+      start: null,
+      points: [
+        { id: 'far', at: far },
+        { id: 'near', at: near },
+      ],
+      lines: [],
+      pointRadius: 1,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.pointId).toBe('near');
+  });
+});
+
+describe('resolveDrawSnap: clean-angle ladder', () => {
+  const start: Pt2 = [0, 0];
+
+  it('locks onto every ladder direction within tolerance, and lets go just outside it', () => {
+    for (let k = 0; k * ANGLE_STEP_DEG < 360; k += 1) {
+      const target = k * ANGLE_STEP_DEG;
+      for (const delta of [0, 1, ANGLE_TOLERANCE_DEG - 0.5, ANGLE_TOLERANCE_DEG]) {
+        for (const sign of [-1, 1]) {
+          const angle = target + sign * delta;
+          const raw = pointerAt(start, angle, 5);
+          const result = resolveDrawSnap({
+            raw,
+            start,
+            points: [],
+            lines: [],
+            pointRadius: 0,
+            options: ANCHOR_ONLY,
+          });
+          expect(result.kind, `angle ${angle}° toward ladder ${target}°`).toBe('angle');
+          // The resolved point still lies on the exact ladder ray, regardless of how far
+          // off (within tolerance) the raw pointer angle was.
+          const resolvedAngle = (Math.atan2(result.point[1] - start[1], result.point[0] - start[0]) * 180) / Math.PI;
+          const normalised = resolvedAngle < 0 ? resolvedAngle + 360 : resolvedAngle;
+          const diff = Math.min(Math.abs(normalised - target), 360 - Math.abs(normalised - target));
+          expect(diff).toBeLessThan(1e-6);
+        }
+      }
+      for (const delta of [ANGLE_TOLERANCE_DEG + 1, ANGLE_STEP_DEG / 2]) {
+        const angle = target + delta;
+        const raw = pointerAt(start, angle, 5);
+        const result = resolveDrawSnap({ raw, start, points: [], lines: [], pointRadius: 0, options: ANCHOR_ONLY });
+        expect(result.kind, `angle ${angle}° should be free of ladder ${target}°`).toBe('none');
+        expect(result.point).toEqual(raw);
+      }
+    }
+  });
+
+  it('places the resolved point at the pointer’s own distance along the locked direction', () => {
+    for (const length of [0.5, 1, 3.7, 10]) {
+      const raw = pointerAt(start, 90, length);
+      const result = resolveDrawSnap({ raw, start, points: [], lines: [], pointRadius: 0, options: ANCHOR_ONLY });
+      expect(result.kind).toBe('angle');
+      expect(result.point[0]).toBeCloseTo(0, 9);
+      expect(result.point[1]).toBeCloseTo(length, 9);
+    }
+  });
+
+  it('never locks an angle when the anchor option is off, regardless of how exact the angle is', () => {
+    for (const angle of [0, 45, 90, 135, 180, 225, 270, 315]) {
+      const raw = pointerAt(start, angle, 4);
+      const result = resolveDrawSnap({ raw, start, points: [], lines: [], pointRadius: 0, options: GRID_ONLY });
+      expect(result.kind).not.toBe('angle');
+    }
+  });
+});
+
+describe('resolveDrawSnap: parallel and extension', () => {
+  it('reads a line touching the start point as an extension, and any other line as parallel, at a grid of directions', () => {
+    const start: Pt2 = [1, 1];
+    for (const lineAngle of [10, 37, 63, 100, 142, 200, 260, 300]) {
+      const other: Pt2 = pointerAt(start, lineAngle, 3) as Pt2;
+      const incidentLine = { id: 'incident', a: start, b: other };
+      const detachedA: Pt2 = [start[0] + 5, start[1] + 5];
+      const detachedB: Pt2 = pointerAt(detachedA, lineAngle, 3) as Pt2;
+      const detachedLine = { id: 'detached', a: detachedA, b: detachedB };
+
+      for (const testAngle of [lineAngle, lineAngle + 180]) {
+        const raw = pointerAt(start, testAngle, 4);
+        const withIncident = resolveDrawSnap({
+          raw,
+          start,
+          points: [],
+          lines: [incidentLine],
+          pointRadius: 0,
+          options: ANCHOR_ONLY,
+        });
+        expect(withIncident.kind, `incident, line ${lineAngle}°, test ${testAngle}°`).toBe('extension');
+        expect(withIncident.guides?.[0]?.sourceLineId).toBe('incident');
+        expect(withIncident.guides).toHaveLength(1);
+
+        const withDetached = resolveDrawSnap({
+          raw,
+          start,
+          points: [],
+          lines: [detachedLine],
+          pointRadius: 0,
+          options: ANCHOR_ONLY,
+        });
+        expect(withDetached.kind, `detached, line ${lineAngle}°, test ${testAngle}°`).toBe('parallel');
+        expect(withDetached.guides?.[0]?.sourceLineId).toBe('detached');
+        expect(withDetached.guides).toHaveLength(1);
+      }
+    }
+  });
+
+  it('prefers extension/parallel over the ladder when a real line and the ladder tie in angle', () => {
+    // A horizontal existing line touching the start coincides with the 0° ladder rung.
+    const start: Pt2 = [0, 0];
+    const line = { id: 'horizontal', a: start, b: [4, 0] as Pt2 };
+    const raw = pointerAt(start, 1, 5);
+    const result = resolveDrawSnap({ raw, start, points: [], lines: [line], pointRadius: 0, options: ANCHOR_ONLY });
+    expect(result.kind).toBe('extension');
+  });
+
+  it('prefers the closer-in-angle candidate when a ladder rung and a line direction disagree', () => {
+    const start: Pt2 = [0, 0];
+    // A line at 20° never enters the ladder's own tolerance band around 0° or 45°.
+    const line = { id: 'oblique', a: start, b: pointerAt(start, 20, 4) as Pt2 };
+    const nearLadder = resolveDrawSnap({
+      raw: pointerAt(start, 2, 5),
+      start,
+      points: [],
+      lines: [line],
+      pointRadius: 0,
+      options: ANCHOR_ONLY,
+    });
+    expect(nearLadder.kind).toBe('angle');
+    const nearLine = resolveDrawSnap({
+      raw: pointerAt(start, 21, 5),
+      start,
+      points: [],
+      lines: [line],
+      pointRadius: 0,
+      options: ANCHOR_ONLY,
+    });
+    expect(nearLine.kind).toBe('extension');
+  });
+
+  it('ignores a degenerate zero-length line as a direction candidate', () => {
+    const start: Pt2 = [0, 0];
+    const degenerate = { id: 'dot', a: [2, 2] as Pt2, b: [2, 2] as Pt2 };
+    const raw = pointerAt(start, 20, 4);
+    const result = resolveDrawSnap({ raw, start, points: [], lines: [degenerate], pointRadius: 0, options: ANCHOR_ONLY });
+    expect(result.kind).not.toBe('extension');
+    expect(result.kind).not.toBe('parallel');
+  });
+});
+
+describe('resolveDrawSnap: point alignment', () => {
+  const TOLERANCE = 0.4;
+
+  it('locks the row to another point within tolerance across a grid of offsets, rows and pointer columns, and releases just outside it', () => {
+    for (const rowY of [-2, 0, 3.5]) {
+      const source: Pt2 = [1, rowY];
+      // Offsets deliberately never land at exactly ±TOLERANCE (see the dedicated boundary
+      // test below for that edge) and columns deliberately stay far enough from the
+      // source's own x that Euclidean distance never enters the point-hit radius, so this
+      // grid tests the alignment path alone, not a mix of it and priority 1.
+      for (const dy of [-0.6, -0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45, 0.6]) {
+        for (const dx of [2, -2, 5]) {
+          const raw: Pt2 = [source[0] + dx, rowY + dy];
+          const within = Math.abs(dy) <= TOLERANCE;
+          const result = resolveDrawSnap({
+            raw,
+            start: null,
+            points: [{ id: 'row', at: source }],
+            lines: [],
+            pointRadius: TOLERANCE,
+            options: ANCHOR_ONLY,
+          });
+          if (within) {
+            expect(result.kind, `dy ${dy}, dx ${dx}`).toBe('align');
+            expect(result.point[1]).toBeCloseTo(rowY, 9);
+            expect(result.point[0]).toBeCloseTo(raw[0], 9); // the free axis keeps the pointer's own value
+            expect(result.guides).toHaveLength(1);
+            const guide = result.guides?.[0];
+            expect(guide?.sourcePointId).toBe('row');
+            // A row (horizontal) lock must draw a HORIZONTAL rail — both ends at the same
+            // y, spanning a real range of x — never the other axis.
+            expect(guide?.from[1]).toBeCloseTo(rowY, 9);
+            expect(guide?.to[1]).toBeCloseTo(rowY, 9);
+            expect(Math.abs((guide?.to[0] ?? 0) - (guide?.from[0] ?? 0))).toBeGreaterThan(0.5);
+          } else {
+            expect(result.kind, `dy ${dy}, dx ${dx}`).not.toBe('align');
+          }
+        }
+      }
+    }
+  });
+
+  it('locks the column to another point within tolerance across the same grid, mirrored onto the other axis', () => {
+    for (const colX of [-2, 0, 3.5]) {
+      const source: Pt2 = [colX, 1];
+      for (const dx of [-0.6, -0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45, 0.6]) {
+        for (const dy of [2, -2, 5]) {
+          const raw: Pt2 = [colX + dx, source[1] + dy];
+          const within = Math.abs(dx) <= TOLERANCE;
+          const result = resolveDrawSnap({
+            raw,
+            start: null,
+            points: [{ id: 'col', at: source }],
+            lines: [],
+            pointRadius: TOLERANCE,
+            options: ANCHOR_ONLY,
+          });
+          if (within) {
+            expect(result.kind, `dx ${dx}, dy ${dy}`).toBe('align');
+            expect(result.point[0]).toBeCloseTo(colX, 9);
+            expect(result.point[1]).toBeCloseTo(raw[1], 9);
+            expect(result.guides).toHaveLength(1);
+            const guide = result.guides?.[0];
+            expect(guide?.sourcePointId).toBe('col');
+            // A column (vertical) lock must draw a VERTICAL rail — both ends at the same
+            // x, spanning a real range of y — never the other axis.
+            expect(guide?.from[0]).toBeCloseTo(colX, 9);
+            expect(guide?.to[0]).toBeCloseTo(colX, 9);
+            expect(Math.abs((guide?.to[1] ?? 0) - (guide?.from[1] ?? 0))).toBeGreaterThan(0.5);
+          } else {
+            expect(result.kind, `dx ${dx}, dy ${dy}`).not.toBe('align');
+          }
+        }
+      }
+    }
+  });
+
+  it('locks exactly at the tolerance boundary and releases just beyond it, on both sides', () => {
+    const source: Pt2 = [0, 0];
+    for (const sign of [-1, 1]) {
+      const atBoundary: Pt2 = [4, sign * TOLERANCE];
+      const justBeyond: Pt2 = [4, sign * (TOLERANCE + 0.02)];
+      const locked = resolveDrawSnap({
+        raw: atBoundary,
+        start: null,
+        points: [{ id: 's', at: source }],
+        lines: [],
+        pointRadius: TOLERANCE,
+        options: ANCHOR_ONLY,
+      });
+      expect(locked.kind).toBe('align');
+      const released = resolveDrawSnap({
+        raw: justBeyond,
+        start: null,
+        points: [{ id: 's', at: source }],
+        lines: [],
+        pointRadius: TOLERANCE,
+        options: ANCHOR_ONLY,
+      });
+      expect(released.kind).not.toBe('align');
+    }
+  });
+
+  it('resolves to the crossing when a horizontal and a vertical candidate both match, from two different points, with both guides present', () => {
+    const rowPoint: Pt2 = [10, 2]; // offers the row, y = 2
+    const colPoint: Pt2 = [-3, -10]; // offers the column, x = -3
+    const raw: Pt2 = [-3.05, 2.05];
+    const result = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [
+        { id: 'row', at: rowPoint },
+        { id: 'col', at: colPoint },
+      ],
+      lines: [],
+      pointRadius: 0.3,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('align');
+    expect(result.point[0]).toBeCloseTo(-3, 9);
+    expect(result.point[1]).toBeCloseTo(2, 9);
+    expect(result.guides).toHaveLength(2);
+    expect(result.guides?.map((g) => g.sourcePointId).sort()).toEqual(['col', 'row']);
+
+    const rowGuide = result.guides?.find((g) => g.sourcePointId === 'row');
+    const colGuide = result.guides?.find((g) => g.sourcePointId === 'col');
+    // The row guide is horizontal (constant y = 2), the column guide is vertical
+    // (constant x = -3) — the exact bug this shape of assertion is meant to catch:
+    // an axis mix-up renders each guide perpendicular to what it claims to explain.
+    expect(rowGuide?.from[1]).toBeCloseTo(2, 9);
+    expect(rowGuide?.to[1]).toBeCloseTo(2, 9);
+    expect(Math.abs((rowGuide?.to[0] ?? 0) - (rowGuide?.from[0] ?? 0))).toBeGreaterThan(0.5);
+    expect(colGuide?.from[0]).toBeCloseTo(-3, 9);
+    expect(colGuide?.to[0]).toBeCloseTo(-3, 9);
+    expect(Math.abs((colGuide?.to[1] ?? 0) - (colGuide?.from[1] ?? 0))).toBeGreaterThan(0.5);
+  });
+
+  it('breaks a tie between two same-axis candidates by the smaller perpendicular offset, then by distance to the pointer, then by array order', () => {
+    const raw: Pt2 = [0, 0];
+
+    const near: Pt2 = [5, 0.1];
+    const far: Pt2 = [5, 0.3];
+    const byOffset = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [
+        { id: 'far', at: far },
+        { id: 'near', at: near },
+      ],
+      lines: [],
+      pointRadius: 0.5,
+      options: ANCHOR_ONLY,
+    });
+    expect(byOffset.guides?.[0]?.sourcePointId).toBe('near');
+
+    const closer: Pt2 = [1, 0.1];
+    const farther: Pt2 = [8, 0.1];
+    const byReach = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [
+        { id: 'farther', at: farther },
+        { id: 'closer', at: closer },
+      ],
+      lines: [],
+      pointRadius: 0.5,
+      options: ANCHOR_ONLY,
+    });
+    expect(byReach.guides?.[0]?.sourcePointId).toBe('closer');
+
+    // Same offset, same reach (mirrored across the pointer) — array order breaks the tie.
+    const twinA: Pt2 = [3, 0.1];
+    const twinB: Pt2 = [-3, 0.1];
+    const byOrder = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [
+        { id: 'first', at: twinA },
+        { id: 'second', at: twinB },
+      ],
+      lines: [],
+      pointRadius: 0.5,
+      options: ANCHOR_ONLY,
+    });
+    expect(byOrder.guides?.[0]?.sourcePointId).toBe('first');
+  });
+
+  it('composes the direction-from-start lock with a well-conditioned alignment axis instead of one blocking the other', () => {
+    const start: Pt2 = [0, 0];
+    const raw = pointerAt(start, 90, 5); // dead vertical from start — locks the 90° rung
+    // A second point whose row nearly matches raw's own y, well off to the side. The
+    // vertical ray from `start` is perpendicular to a row alignment (well-conditioned), so
+    // rather than the direction lock silently discarding this candidate, the two compose:
+    // the resolved point stays exactly on the vertical ray (x = 0) AND exactly level with
+    // `other` (y = other.y), the kind still reported as the direction that picked the ray.
+    const other: Pt2 = [3, raw[1] + 0.05];
+    const result = resolveDrawSnap({
+      raw,
+      start,
+      points: [{ id: 'other', at: other }],
+      lines: [],
+      pointRadius: 0.5,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('angle');
+    expect(result.point[0]).toBeCloseTo(0, 9);
+    expect(result.point[1]).toBeCloseTo(other[1], 9);
+    expect(result.guides).toHaveLength(2);
+    expect(result.guides?.some((g) => g.sourcePointId === 'other')).toBe(true);
+  });
+
+  it('aligns the free end of a line to another point once no direction lock applies', () => {
+    const start: Pt2 = [0, 0];
+    // ~26.8° from start — comfortably outside the ladder's tolerance band around 0°/45°,
+    // and no other line to be parallel to.
+    const raw: Pt2 = [4, 2.02];
+    const other: Pt2 = [10, 2];
+    const result = resolveDrawSnap({
+      raw,
+      start,
+      points: [{ id: 'other', at: other }],
+      lines: [],
+      pointRadius: 0.5,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('align');
+    expect(result.point[1]).toBeCloseTo(2, 9);
+    expect(result.point[0]).toBeCloseTo(4, 9);
+  });
+
+  it('never aligns when the anchor option is off, even exactly on another point\'s row', () => {
+    const raw: Pt2 = [5, 2];
+    const other: Pt2 = [0, 2];
+    const result = resolveDrawSnap({ raw, start: null, points: [{ id: 'o', at: other }], lines: [], pointRadius: 0.5, options: GRID_ONLY });
+    expect(result.kind).not.toBe('align');
+  });
+
+  it('never aligns when the pick radius is zero, matching the point-hit test at the same radius', () => {
+    const raw: Pt2 = [5, 2];
+    const other: Pt2 = [0, 2];
+    const result = resolveDrawSnap({ raw, start: null, points: [{ id: 'o', at: other }], lines: [], pointRadius: 0, options: ANCHOR_ONLY });
+    expect(result.kind).not.toBe('align');
+  });
+
+  it('never applies the grid on top of an alignment lock', () => {
+    const raw: Pt2 = [5.13, 2.05]; // 5.13 is not a half-unit multiple, so a later grid pass would move it
+    const other: Pt2 = [0, 2.13]; // 2.13 is not a half-unit multiple either
+    const result = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [{ id: 'o', at: other }],
+      lines: [],
+      pointRadius: 0.3,
+      options: { anchor: true, grid: true },
+    });
+    expect(result.kind).toBe('align');
+    expect(result.point[0]).toBeCloseTo(5.13, 9);
+    expect(result.point[1]).toBeCloseTo(2.13, 9);
+  });
+});
+
+describe('resolveDrawSnap: direction × alignment composition', () => {
+  it('composes a locked ladder direction with a well-conditioned alignment axis into a point exactly on the ray AND exactly on the axis, across angles, axes, starts and distances', () => {
+    const starts: Pt2[] = [
+      [0, 0],
+      [2, -3],
+      [-1.5, 1],
+    ];
+    // A wide safety margin above MIN_COMPOSE_ANGLE_DEG, so this test is purely about the
+    // well-conditioned case; the boundary itself gets its own dedicated test below.
+    const marginDeg = MIN_COMPOSE_ANGLE_DEG + 15;
+    const minComponent = Math.sin((marginDeg * Math.PI) / 180);
+
+    for (const start of starts) {
+      for (let k = 0; k * ANGLE_STEP_DEG < 360; k += 1) {
+        const angleDeg = k * ANGLE_STEP_DEG;
+        const rad = (angleDeg * Math.PI) / 180;
+        const ux = Math.cos(rad);
+        const uy = Math.sin(rad);
+        for (const axis of [0, 1] as const) {
+          const component = axis === 0 ? ux : uy;
+          if (Math.abs(component) < minComponent) continue; // degenerate for this axis — skip
+          for (const pointerDist of [2, 5]) {
+            const raw = pointerAt(start, angleDeg, pointerDist);
+            for (const delta of [-0.2, -0.1, 0, 0.1, 0.2]) {
+              const sourceValue = raw[axis] + delta;
+              const free = axis === 0 ? 1 : 0;
+              const sourceAt: Pt2 = axis === 0 ? [sourceValue, raw[free] + 6] : [raw[free] + 6, sourceValue];
+              const label = `start ${start}, angle ${angleDeg}, axis ${axis}, dist ${pointerDist}, delta ${delta}`;
+              const result = resolveDrawSnap({
+                raw,
+                start,
+                points: [{ id: 'src', at: sourceAt }],
+                lines: [],
+                pointRadius: 0.5,
+                options: ANCHOR_ONLY,
+              });
+              expect(result.kind, label).toBe('angle');
+              expect(result.guides, label).toHaveLength(2);
+              expect(result.guides?.some((g) => g.sourcePointId === 'src'), label).toBe(true);
+              // Locked exactly onto the alignment's own row/column...
+              expect(result.point[axis], label).toBeCloseTo(sourceValue, 9);
+              // ...while staying exactly on the direction ray from `start` (collinearity).
+              const cross = (result.point[0] - start[0]) * uy - (result.point[1] - start[1]) * ux;
+              expect(Math.abs(cross), label).toBeLessThan(1e-9);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('reproduces the reported bug: a new line drawn a hair off dead-level, near an earlier horizontal line, locks BOTH level with its own start AND onto the earlier line\'s far endpoint', () => {
+    // The existing horizontal line the teacher drew first, and its two named points — a
+    // line's endpoints are ordinary sketch points too, and alignment only ever considers
+    // named points, never a line as such (this module's own doc comment above).
+    const upperLine = { id: 'upper', a: [0, 3] as Pt2, b: [6, 3] as Pt2 };
+    const upperPoints = [
+      { id: 'upperA', at: upperLine.a },
+      { id: 'upperEnd', at: upperLine.b },
+    ];
+    // The new line's own start, a bit below and to the left.
+    const newStart: Pt2 = [0, 1];
+    // The teacher drags a hair off dead-level while aiming to land under the upper line's
+    // right endpoint (6, 3) — i.e. at x = 6 — in one gesture: comfortably inside
+    // ANGLE_TOLERANCE_DEG of both the 0° ladder rung and the upper line's own (identical)
+    // direction, so the lock fires regardless of the jitter's sign.
+    for (const verticalJitter of [-0.05, 0, 0.05]) {
+      const raw: Pt2 = [6.1, newStart[1] + verticalJitter];
+      const result = resolveDrawSnap({
+        raw,
+        start: newStart,
+        points: upperPoints,
+        lines: [upperLine],
+        pointRadius: 0.4,
+        options: ANCHOR_ONLY,
+      });
+      // Parallel to the upper line wins the direction lock (it ties the ladder's own 0°
+      // rung, and KIND_PRIORITY prefers a real drawn line)...
+      expect(result.kind, `jitter ${verticalJitter}`).toBe('parallel');
+      // ...and composes with the column alignment onto the upper line's own right endpoint:
+      // level with the new line's own start (unchanged by the direction) AND under (6, 3),
+      // both at once — the exact combination the bug report says today's code refuses.
+      expect(result.point[0], `jitter ${verticalJitter}`).toBeCloseTo(6, 9);
+      expect(result.point[1], `jitter ${verticalJitter}`).toBeCloseTo(newStart[1], 9);
+      expect(result.guides, `jitter ${verticalJitter}`).toHaveLength(2);
+      expect(result.guides?.some((g) => g.sourceLineId === 'upper'), `jitter ${verticalJitter}`).toBe(true);
+      expect(result.guides?.some((g) => g.sourcePointId === 'upperEnd'), `jitter ${verticalJitter}`).toBe(true);
+    }
+  });
+
+  it('drops the row alignment when the locked direction runs within MIN_COMPOSE_ANGLE_DEG of horizontal, and composes with it just past the threshold', () => {
+    const start: Pt2 = [0, 0];
+    for (const [lineAngleDeg, shouldCompose] of [
+      [MIN_COMPOSE_ANGLE_DEG - 3, false],
+      [MIN_COMPOSE_ANGLE_DEG + 3, true],
+    ] as const) {
+      const other = pointerAt(start, lineAngleDeg, 3) as Pt2;
+      const line = { id: 'incident', a: start, b: other };
+      const raw = pointerAt(start, lineAngleDeg, 5); // exactly on the line's own angle — locks 'extension'
+      const rowSource: Pt2 = [raw[0] + 8, raw[1] + 0.15]; // offers a row just within tolerance of raw's own y
+      const label = `line angle ${lineAngleDeg}`;
+      const result = resolveDrawSnap({
+        raw,
+        start,
+        points: [{ id: 'row', at: rowSource }],
+        lines: [line],
+        pointRadius: 0.5,
+        options: ANCHOR_ONLY,
+      });
+      expect(result.kind, label).toBe('extension');
+      if (shouldCompose) {
+        expect(result.guides, label).toHaveLength(2);
+        expect(result.point[1], label).toBeCloseTo(rowSource[1], 9);
+      } else {
+        // The alignment is dropped entirely, exactly as if no candidate had been nearby —
+        // the plain direction-only point, dead on the extension ray at the pointer's own
+        // distance, not some average or a jump toward the discarded row.
+        expect(result.guides, label).toHaveLength(1);
+        expect(result.point[0], label).toBeCloseTo(raw[0], 9);
+        expect(result.point[1], label).toBeCloseTo(raw[1], 9);
+      }
+    }
+  });
+
+  it('picks whichever alignment axis is nearer to the pointer when a diagonal direction could compose with either', () => {
+    const start: Pt2 = [0, 0];
+    const raw = pointerAt(start, 45, 5); // the 45° ladder rung — equally well-conditioned for both axes
+
+    const nearRow: Pt2 = [raw[0] + 4, raw[1] + 0.1];
+    const farColumn: Pt2 = [raw[0] + 0.3, raw[1] + 4];
+    const rowWins = resolveDrawSnap({
+      raw,
+      start,
+      points: [
+        { id: 'row', at: nearRow },
+        { id: 'col', at: farColumn },
+      ],
+      lines: [],
+      pointRadius: 1,
+      options: ANCHOR_ONLY,
+    });
+    expect(rowWins.guides?.find((g) => g.sourcePointId)?.sourcePointId).toBe('row');
+    expect(rowWins.point[1]).toBeCloseTo(nearRow[1], 9);
+
+    const farRow: Pt2 = [raw[0] + 4, raw[1] + 0.3];
+    const nearColumn: Pt2 = [raw[0] + 0.1, raw[1] + 4];
+    const colWins = resolveDrawSnap({
+      raw,
+      start,
+      points: [
+        { id: 'row', at: farRow },
+        { id: 'col', at: nearColumn },
+      ],
+      lines: [],
+      pointRadius: 1,
+      options: ANCHOR_ONLY,
+    });
+    expect(colWins.guides?.find((g) => g.sourcePointId)?.sourcePointId).toBe('col');
+    expect(colWins.point[0]).toBeCloseTo(nearColumn[0], 9);
+  });
+
+  it('falls back to the plain direction lock, never flipping the segment backward, when the only composable axis would need a negative reach', () => {
+    const start: Pt2 = [0, 0];
+    // A very short pointer travel, still within ANGLE_TOLERANCE_DEG of the 0° ladder rung.
+    const raw = pointerAt(start, 0, 0.05);
+    // A column candidate close enough to raw's own x to pass the tolerance gate, but on the
+    // opposite side of `start` from the direction the pointer is actually pointing — solving
+    // for the intersection would need to travel backward along the ray.
+    const behind: Pt2 = [-0.25, 5];
+    const result = resolveDrawSnap({
+      raw,
+      start,
+      points: [{ id: 'behind', at: behind }],
+      lines: [],
+      pointRadius: 0.5,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('angle');
+    expect(result.guides).toHaveLength(1);
+    expect(result.point[0]).toBeCloseTo(raw[0], 9);
+    expect(result.point[1]).toBeCloseTo(raw[1], 9);
+  });
+});
+
+describe('resolveDrawSnap: grid fallback', () => {
+  it('snaps a free point (no start) to the half-unit grid across a fine sweep, only when the option is on', () => {
+    for (let x = -3; x <= 3; x += 0.3) {
+      for (let y = -3; y <= 3; y += 0.3) {
+        const raw: Pt2 = [x, y];
+        const snapped = resolveDrawSnap({ raw, start: null, points: [], lines: [], pointRadius: 0, options: GRID_ONLY });
+        expect(snapped.kind).toBe('grid');
+        expect(snapped.point[0] * 2).toBeCloseTo(Math.round(snapped.point[0] * 2), 9);
+        expect(snapped.point[1] * 2).toBeCloseTo(Math.round(snapped.point[1] * 2), 9);
+
+        const free = resolveDrawSnap({ raw, start: null, points: [], lines: [], pointRadius: 0, options: NEITHER });
+        expect(free.kind).toBe('none');
+        expect(free.point).toEqual(raw);
+      }
+    }
+  });
+
+  it('never applies the grid on top of an angle lock', () => {
+    const start: Pt2 = [0, 0];
+    // A pointer angle that locks to 90° but whose distance is not a multiple of the grid step.
+    const raw = pointerAt(start, 90, 3.13);
+    const result = resolveDrawSnap({
+      raw,
+      start,
+      points: [],
+      lines: [],
+      pointRadius: 0,
+      options: { anchor: true, grid: true },
+    });
+    expect(result.kind).toBe('angle');
+    expect(result.point[1]).toBeCloseTo(3.13, 9);
+  });
+});
