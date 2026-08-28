@@ -14,11 +14,29 @@
  * made structural rather than just promised.
  */
 
-import type { Sketch, SketchBlob, SketchLabel, SketchLine, SketchPoint } from './types';
+import type {
+  Sketch,
+  SketchAngle,
+  SketchBlob,
+  SketchCircle,
+  SketchLabel,
+  SketchLine,
+  SketchPoint,
+  SketchStroke,
+} from './types';
 
 export function emptySketch(): Sketch {
-  return { points: [], lines: [], blobs: [], labels: [] };
+  return { points: [], lines: [], blobs: [], labels: [], strokes: [], circles: [], angles: [] };
 }
+
+/**
+ * The kinds of object a sketch holds — the one list every "which object is this" switch
+ * in the feature is written against: the workspace selection (`app/sketchSelection.ts`),
+ * the drag targets (`SketchDragTarget` in `app/store.ts`), and `setSketchAccent` below.
+ * Naming them once here is what makes adding a kind a compile error in each of those
+ * places rather than a silently missing branch.
+ */
+export type SketchObjectKind = 'point' | 'line' | 'blob' | 'label' | 'stroke' | 'circle' | 'angle';
 
 /**
  * True when a teacher has drawn nothing yet. Lines never need a check of their own: a
@@ -32,7 +50,11 @@ export function emptySketch(): Sketch {
  * nothing must not sit there looking available.
  */
 export function isSketchEmpty(sketch: Sketch): boolean {
-  return sketch.points.length === 0 && sketch.blobs.length === 0 && sketch.labels.length === 0;
+  return sketch.points.length === 0
+    && sketch.blobs.length === 0
+    && sketch.labels.length === 0
+    && sketch.strokes.length === 0
+    && sketch.circles.length === 0;
 }
 
 /**
@@ -45,7 +67,15 @@ export function sketchBounds(sketch: Sketch): { minX: number; minY: number; maxX
     ...sketch.points.map((point): [number, number] => [point.x, point.y]),
     ...sketch.labels.map((label): [number, number] => [label.x, label.y]),
     ...sketch.blobs.flatMap((blob) => blob.path),
+    ...sketch.strokes.flatMap((stroke) => stroke.path),
+    // A circle is bounded by its own box, not by its centre: fitting to a drawing that is
+    // one big circle must show the circle, not a point in the middle of it.
+    ...sketch.circles.flatMap((circle): [number, number][] => [
+      [circle.cx - circle.rx, circle.cy - circle.ry],
+      [circle.cx + circle.rx, circle.cy + circle.ry],
+    ]),
   ];
+  // Angle marks sit at points that are already in the list above, so they add nothing.
   if (spots.length === 0) return null;
   let minX = Infinity;
   let minY = Infinity;
@@ -151,16 +181,19 @@ export function renameSketchPoint(sketch: Sketch, id: string, name: string): Ske
 }
 
 /**
- * Deleting a point also deletes every line that named it as an end — the same "what
- * disappears with this" question `withoutPoint` in `model/scene.ts` asks about a scene
- * point, asked here about a sketch point instead. Blobs and labels never reference a
- * point id, so they are never touched by this.
+ * Deleting a point also deletes every line that named it as an end, and every angle mark
+ * written in terms of it — the same "what disappears with this" question `withoutPoint` in
+ * `model/scene.ts` asks about a scene point, asked here about a sketch point instead. An
+ * angle mark has no meaning at all without its three points (there is no corner left to
+ * draw an arc in), so it goes whichever of the three is deleted. Blobs, labels, strokes and
+ * circles never reference a point id, so they are never touched by this.
  */
 export function deleteSketchPoint(sketch: Sketch, id: string): Sketch {
   return {
     ...sketch,
     points: sketch.points.filter((point) => point.id !== id),
     lines: sketch.lines.filter((line) => line.a !== id && line.b !== id),
+    angles: sketch.angles.filter((angle) => angle.vertex !== id && angle.a !== id && angle.b !== id),
   };
 }
 
@@ -245,6 +278,21 @@ export function cycleSketchLineParallelMarks(sketch: Sketch, id: string): Sketch
   }));
 }
 
+/**
+ * The caption riding at the middle of the line (`SketchLine.caption`). Empty text drops
+ * the field rather than storing `''`: a line without a caption and a line whose caption
+ * was cleared are the same line, and keeping them equal keeps the undo/redo document
+ * comparison (`questionScene` in `app/store.ts`) from seeing a change that is not one.
+ */
+export function captionSketchLine(sketch: Sketch, id: string, caption: string): Sketch {
+  return updateSketchLine(sketch, id, (line) => {
+    const next = { ...line };
+    if (caption === '') delete next.caption;
+    else next.caption = caption;
+    return next;
+  });
+}
+
 // ───────────────────────────── blobs ─────────────────────────────
 
 export function addSketchBlob(sketch: Sketch, path: readonly [number, number][], label?: string): { sketch: Sketch; id: string } {
@@ -308,4 +356,172 @@ export function editSketchLabel(sketch: Sketch, id: string, text: string): Sketc
 
 export function deleteSketchLabel(sketch: Sketch, id: string): Sketch {
   return { ...sketch, labels: sketch.labels.filter((label) => label.id !== id) };
+}
+
+// ───────────────────────────── strokes ─────────────────────────────
+
+/**
+ * A freehand stroke, exactly as traced. The path arrives already thinned
+ * (`simplifyStroke` in `ui/sketchStroke.ts`) — this layer stores what it is given and
+ * refuses only what could not be drawn at all.
+ */
+export function addSketchStroke(
+  sketch: Sketch,
+  path: readonly [number, number][],
+): { sketch: Sketch; id: string } | null {
+  if (path.length < 2) return null;
+  const id = nextId('sk-s', new Set(sketch.strokes.map((stroke) => stroke.id)));
+  const stroke: SketchStroke = { id, path: path.map(([x, y]): [number, number] => [x, y]), dashed: false };
+  return { sketch: { ...sketch, strokes: [...sketch.strokes, stroke] }, id };
+}
+
+/** Slides the whole stroke — it moves as one mark, not by its points, exactly like a cloud. */
+export function moveSketchStroke(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
+  return {
+    ...sketch,
+    strokes: sketch.strokes.map((stroke) =>
+      stroke.id === id ? { ...stroke, path: stroke.path.map(([x, y]): [number, number] => [x + dx, y + dy]) } : stroke),
+  };
+}
+
+export function toggleSketchStrokeDashed(sketch: Sketch, id: string): Sketch {
+  return {
+    ...sketch,
+    strokes: sketch.strokes.map((stroke) => (stroke.id === id ? { ...stroke, dashed: !stroke.dashed } : stroke)),
+  };
+}
+
+export function deleteSketchStroke(sketch: Sketch, id: string): Sketch {
+  return { ...sketch, strokes: sketch.strokes.filter((stroke) => stroke.id !== id) };
+}
+
+// ───────────────────────────── circles ─────────────────────────────
+
+/** The smallest half-extent a circle keeps, so a stray click never leaves an invisible object behind. */
+export const MIN_CIRCLE_RADIUS = 0.15;
+
+/**
+ * A circle or ellipse from its centre and half-extents — `null` when the drag was too
+ * small to mean anything, which is how a tap that merely missed another object stops
+ * short of littering the page with a dot-sized outline.
+ */
+export function addSketchCircle(
+  sketch: Sketch,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+): { sketch: Sketch; id: string } | null {
+  if (!(rx >= MIN_CIRCLE_RADIUS) || !(ry >= MIN_CIRCLE_RADIUS)) return null;
+  const id = nextId('sk-c', new Set(sketch.circles.map((circle) => circle.id)));
+  const circle: SketchCircle = { id, cx, cy, rx, ry, style: 'solid' };
+  return { sketch: { ...sketch, circles: [...sketch.circles, circle] }, id };
+}
+
+export function moveSketchCircle(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
+  return {
+    ...sketch,
+    circles: sketch.circles.map((circle) =>
+      circle.id === id ? { ...circle, cx: circle.cx + dx, cy: circle.cy + dy } : circle),
+  };
+}
+
+/** Solid → dashed → far half dashed → solid: the three answers to "which part is hidden" (see `SketchCircle.style`). */
+export function cycleSketchCircleStyle(sketch: Sketch, id: string): Sketch {
+  const order: SketchCircle['style'][] = ['solid', 'dashed', 'far-dashed'];
+  return {
+    ...sketch,
+    circles: sketch.circles.map((circle) =>
+      circle.id === id ? { ...circle, style: order[(order.indexOf(circle.style) + 1) % order.length] } : circle),
+  };
+}
+
+export function deleteSketchCircle(sketch: Sketch, id: string): Sketch {
+  return { ...sketch, circles: sketch.circles.filter((circle) => circle.id !== id) };
+}
+
+// ───────────────────────────── angle marks ─────────────────────────────
+
+/**
+ * An angle mark at `vertex`, between the rays to `a` and to `b` — `null` when there is no
+ * angle to mark: the three ids are not three distinct points of this sketch. Marking the
+ * same corner twice returns the mark already there, the same way `addSketchLine` hands
+ * back the line that already joins two points instead of stacking a second one on it; the
+ * two rays are unordered for that test, because ∠ABC and ∠CBA are the same corner.
+ */
+export function addSketchAngle(
+  sketch: Sketch,
+  vertex: string,
+  a: string,
+  b: string,
+): { sketch: Sketch; id: string } | null {
+  if (vertex === a || vertex === b || a === b) return null;
+  const ids = new Set(sketch.points.map((point) => point.id));
+  if (!ids.has(vertex) || !ids.has(a) || !ids.has(b)) return null;
+  const existing = sketch.angles.find((angle) =>
+    angle.vertex === vertex && ((angle.a === a && angle.b === b) || (angle.a === b && angle.b === a)));
+  if (existing) return { sketch, id: existing.id };
+  const id = nextId('sk-a', new Set(sketch.angles.map((angle) => angle.id)));
+  const angle: SketchAngle = { id, vertex, a, b, label: '', square: false, arcs: 1 };
+  return { sketch: { ...sketch, angles: [...sketch.angles, angle] }, id };
+}
+
+function updateSketchAngle(sketch: Sketch, id: string, change: (angle: SketchAngle) => SketchAngle): Sketch {
+  return { ...sketch, angles: sketch.angles.map((angle) => (angle.id === id ? change(angle) : angle)) };
+}
+
+export function relabelSketchAngle(sketch: Sketch, id: string, label: string): Sketch {
+  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, label }));
+}
+
+/** «Прямой угол»: the square instead of arcs — the teacher's assertion, not a measurement (see `SketchAngle`). */
+export function toggleSketchAngleSquare(sketch: Sketch, id: string): Sketch {
+  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, square: !angle.square }));
+}
+
+/** One more concentric arc, wrapping from three back to one — an angle always draws at least one. */
+export function cycleSketchAngleArcs(sketch: Sketch, id: string): Sketch {
+  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, arcs: ((angle.arcs % 3) + 1) as 1 | 2 | 3 }));
+}
+
+export function deleteSketchAngle(sketch: Sketch, id: string): Sketch {
+  return { ...sketch, angles: sketch.angles.filter((angle) => angle.id !== id) };
+}
+
+// ───────────────────────────── accent ─────────────────────────────
+
+/**
+ * Sets (or clears) the accent flag on one object of any kind — see `SketchAccent` in
+ * `model/types.ts` for what the flag means and why there is one rather than a palette.
+ *
+ * `false` deletes the field instead of storing it, for the same reason
+ * `captionSketchLine` drops an empty caption: an object that was never accented and one
+ * whose accent was turned off are the same object, and the document comparison behind
+ * undo/redo must not see a difference between them.
+ */
+export function setSketchAccent(sketch: Sketch, kind: SketchObjectKind, id: string, accent: boolean): Sketch {
+  const apply = <T extends { id: string; accent?: boolean }>(items: T[]): T[] =>
+    items.map((item) => {
+      if (item.id !== id) return item;
+      const next = { ...item };
+      if (accent) next.accent = true;
+      else delete next.accent;
+      return next;
+    });
+  switch (kind) {
+    case 'point':
+      return { ...sketch, points: apply(sketch.points) };
+    case 'line':
+      return { ...sketch, lines: apply(sketch.lines) };
+    case 'blob':
+      return { ...sketch, blobs: apply(sketch.blobs) };
+    case 'label':
+      return { ...sketch, labels: apply(sketch.labels) };
+    case 'stroke':
+      return { ...sketch, strokes: apply(sketch.strokes) };
+    case 'circle':
+      return { ...sketch, circles: apply(sketch.circles) };
+    case 'angle':
+      return { ...sketch, angles: apply(sketch.angles) };
+  }
 }

@@ -243,8 +243,10 @@ export interface TemplateState {
  * (`questionScene` in `app/store.ts`) — none of which can serialize a `bigint`. A sketch
  * never needs exact algebra (D-013's radicals exist for lengths and angles a solver
  * proves; a sketch proves nothing), so a plain number loses nothing while staying
- * JSON-safe. It still snaps to the same grid step a scene-point drag uses
- * (`COORD_STEP` in `model/drag.ts`), so the two pages feel like one document.
+ * JSON-safe. It still snaps to a grid built on the same step a scene-point drag
+ * uses (`COORD_STEP` in `model/drag.ts`) — the sketch's own grid subdivides and doubles
+ * that step with the zoom (`ui/sketchGrid.ts`), so the two pages feel like one document
+ * at the scale a sketch opens at.
  */
 export interface SketchPoint {
   id: string;
@@ -261,6 +263,8 @@ export interface SketchPoint {
    * `deleteSketchLineWithOwnedPoints` below for the "nothing else needs it" test.
    */
   origin?: 'line';
+  /** Marked out in the accent colour — see `SketchAccent` below. */
+  accent?: boolean;
 }
 
 /**
@@ -278,6 +282,89 @@ export interface SketchLine {
   equalMarks: 0 | 1 | 2 | 3;
   /** Parallelism arrows: none, single or double chevrons. */
   parallelMarks: 0 | 1 | 2;
+  /**
+   * A caption riding at the middle of the line — «a», «5 см», «h» — offset just off the
+   * stroke so it never sits on it. Unlike a `SketchLabel`, which is placed at a spot of
+   * its own and stays there, this one is stored on the line and therefore follows both
+   * ends wherever they are dragged: the whole reason a length or a name written beside a
+   * segment exists as its own field rather than as free text parked next to it.
+   */
+  caption?: string;
+  /** Marked out in the accent colour — see `SketchAccent` below. */
+  accent?: boolean;
+}
+
+/**
+ * A freehand stroke: whatever the teacher traced with «Карандаш», kept as the polyline
+ * it was drawn as (thinned by `simplifyStroke` in `ui/sketchStroke.ts`, never resampled
+ * into anything regular) and rendered as a smooth open curve.
+ *
+ * It names no points and nothing names it. That is the point of the tool: an arrow to
+ * the thing being discussed, a wavy brace, a hatched corner — the marks a teacher makes
+ * at the board that no object type in this model will ever have a name for. Being
+ * nobody's endpoint, it moves and deletes as one whole, exactly like a `SketchBlob`.
+ */
+export interface SketchStroke {
+  id: string;
+  /** At least two points, in sketch coordinates. */
+  path: [number, number][];
+  dashed: boolean;
+  accent?: boolean;
+}
+
+/**
+ * A circle or an ellipse — one type, because in a schematic they are the same object
+ * seen from two places: head-on it is the circle of a planimetry problem, and tilted
+ * away it is the foreshortened base of a cone or a cylinder, which a textbook draws as
+ * an ellipse. Drawn out from its centre, so `rx` and `ry` are independent half-extents;
+ * they are equal exactly when the teacher drew (or snapped to) a true circle.
+ *
+ * It has no centre point and no radius segment in the model. A circle here is a mark on
+ * the page like every other sketch object, not a locus: nothing is computed from it, and
+ * a point placed on its outline is placed there by the teacher's own hand.
+ */
+export interface SketchCircle {
+  id: string;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  /**
+   * `'solid'` — the whole outline; `'dashed'` — the whole outline hidden behind
+   * something; `'far-dashed'` — the near half solid and the far half dashed, which is how
+   * a textbook draws the base of a solid standing on the page. The three are one control
+   * rather than a boolean plus an extra flag because they are three mutually exclusive
+   * answers to one question: which part of this outline is hidden.
+   */
+  style: 'solid' | 'dashed' | 'far-dashed';
+  accent?: boolean;
+}
+
+/**
+ * An angle mark at a vertex: the arc (or the little square of a right angle) a textbook
+ * draws between two rays, with an optional caption — «α», «30°», «?».
+ *
+ * It is written in terms of three existing sketch points, so it follows them when they
+ * are dragged; deleting any of the three deletes the mark (`deleteSketchPoint` in
+ * `model/sketch.ts`), the same way a line goes with its endpoint. The three points do
+ * not have to be joined by lines — a teacher marks the angle between two rays that are
+ * often only implied — and the mark asserts nothing: `square` is the teacher saying "this
+ * is a right angle", not a measurement of the drawn coordinates, exactly as `equalMarks`
+ * on a line asserts equality the drawing does not have to honour.
+ */
+export interface SketchAngle {
+  id: string;
+  /** Ids of three distinct `SketchPoint`s: the corner, and one point on each ray. */
+  vertex: string;
+  a: string;
+  b: string;
+  /** Free text at the mark — empty when the angle is left unnamed. */
+  label: string;
+  /** Draw the right-angle square instead of arcs. */
+  square: boolean;
+  /** How many concentric arcs, the angle counterpart of `equalMarks`: one to three. Ignored while `square`. */
+  arcs: 1 | 2 | 3;
+  accent?: boolean;
 }
 
 /**
@@ -290,6 +377,7 @@ export interface SketchBlob {
   /** A Greek letter the teacher typed in, e.g. «α» — not a computed name. */
   label: string;
   path: [number, number][];
+  accent?: boolean;
 }
 
 /** Free text placed and dragged like a point. */
@@ -298,6 +386,7 @@ export interface SketchLabel {
   x: number;
   y: number;
   text: string;
+  accent?: boolean;
 }
 
 /**
@@ -315,7 +404,22 @@ export interface Sketch {
   lines: SketchLine[];
   blobs: SketchBlob[];
   labels: SketchLabel[];
+  strokes: SketchStroke[];
+  circles: SketchCircle[];
+  angles: SketchAngle[];
 }
+
+/**
+ * Every sketch object carries an optional `accent` flag, and it means one thing
+ * everywhere: «это то, о чём идёт речь». A schematic is read at a distance, in one look,
+ * and the one thing a teacher needs to do to it that the pencil palette cannot express is
+ * to lift a part of it out of the rest — the segment being proved equal, the plane the
+ * section cuts. It is deliberately a flag and not a colour: a palette would invite a
+ * drawing in five colours that means nothing in particular, while one accent keeps the
+ * page readable and keeps the choice of colour with the theme rather than with the
+ * document.
+ */
+export type SketchAccent = boolean;
 
 export interface Scene {
   title: string;

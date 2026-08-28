@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { angleMark } from './sketchAngle';
+
+type Pt2 = [number, number];
+
+function at(vertex: Pt2, angleDeg: number, length: number): Pt2 {
+  const rad = (angleDeg * Math.PI) / 180;
+  return [vertex[0] + Math.cos(rad) * length, vertex[1] + Math.sin(rad) * length];
+}
+
+/** The endpoints an SVG elliptical-arc `d` runs between, and its sweep flag. */
+function readArc(d: string): { from: Pt2; to: Pt2; sweep: number; r: number } {
+  const match = d.match(/^M (\S+) (\S+) A (\S+) \S+ 0 0 (\d) (\S+) (\S+)$/);
+  if (!match) throw new Error(`not an arc: ${d}`);
+  return {
+    from: [Number(match[1]), Number(match[2])],
+    to: [Number(match[5]), Number(match[6])],
+    sweep: Number(match[4]),
+    r: Number(match[3]),
+  };
+}
+
+describe('angleMark', () => {
+  const vertex: Pt2 = [2, -1];
+
+  it('puts both arc ends on the two rays, at one radius from the vertex', () => {
+    for (const first of [0, 40, 130, 250, 340]) {
+      for (const spread of [20, 60, 90, 140, 179]) {
+        const a = at(vertex, first, 3);
+        const b = at(vertex, first + spread, 5);
+        const mark = angleMark(vertex, a, b, 0.6);
+        expect(mark).not.toBeNull();
+        if (!mark) continue;
+        const arc = readArc(mark.arcs[0]);
+        expect(Math.hypot(arc.from[0] - vertex[0], arc.from[1] - vertex[1])).toBeCloseTo(arc.r, 9);
+        expect(Math.hypot(arc.to[0] - vertex[0], arc.to[1] - vertex[1])).toBeCloseTo(arc.r, 9);
+        // On the rays themselves, not merely at the right distance.
+        const cross = (p: Pt2, q: Pt2): number => (p[0] - vertex[0]) * (q[1] - vertex[1]) - (p[1] - vertex[1]) * (q[0] - vertex[0]);
+        expect(Math.abs(cross(arc.from, a))).toBeLessThan(1e-9);
+        expect(Math.abs(cross(arc.to, b))).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('always sweeps the lesser angle, never the reflex one, whichever order the rays come in', () => {
+    for (const first of [0, 55, 155, 285]) {
+      for (const spread of [15, 75, 120, 170]) {
+        const a = at(vertex, first, 4);
+        const b = at(vertex, first + spread, 4);
+        for (const [one, two] of [[a, b], [b, a]] as [Pt2, Pt2][]) {
+          const mark = angleMark(vertex, one, two, 0.5);
+          const arc = readArc((mark as NonNullable<typeof mark>).arcs[0]);
+          // An SVG arc with large-arc 0 spans at most 180°; the mark is right only if the
+          // chord it spans matches the lesser angle between the rays.
+          const chord = Math.hypot(arc.to[0] - arc.from[0], arc.to[1] - arc.from[1]);
+          const expected = 2 * arc.r * Math.sin((Math.min(spread, 360 - spread) * Math.PI) / 360);
+          expect(chord).toBeCloseTo(expected, 9);
+        }
+      }
+    }
+  });
+
+  it('draws one to three concentric arcs, growing outward', () => {
+    const a = at(vertex, 10, 6);
+    const b = at(vertex, 80, 6);
+    for (const arcs of [1, 2, 3]) {
+      const mark = angleMark(vertex, a, b, 0.5, { arcs });
+      expect(mark?.arcs).toHaveLength(arcs);
+      const radii = (mark?.arcs ?? []).map((d) => readArc(d).r);
+      for (let i = 1; i < radii.length; i += 1) expect(radii[i]).toBeGreaterThan(radii[i - 1]);
+    }
+  });
+
+  it('never lets the mark outgrow the corner it marks, however short the rays', () => {
+    for (const shorter of [0.2, 0.5, 1, 3, 10]) {
+      const a = at(vertex, 0, shorter);
+      const b = at(vertex, 70, 8);
+      const mark = angleMark(vertex, a, b, 0.6, { arcs: 3 });
+      const outer = Math.max(...(mark?.arcs ?? []).map((d) => readArc(d).r));
+      expect(outer).toBeLessThanOrEqual(shorter * 0.4);
+    }
+  });
+
+  it('draws the right-angle square as three corners on the two rays, and no arc', () => {
+    const a = at(vertex, 0, 5);
+    const b = at(vertex, 90, 5);
+    const mark = angleMark(vertex, a, b, 0.6, { square: true });
+    expect(mark?.arcs).toEqual([]);
+    expect(mark?.square).toHaveLength(3);
+    const [onA, corner, onB] = mark?.square as Pt2[];
+    const side = Math.hypot(onA[0] - vertex[0], onA[1] - vertex[1]);
+    expect(Math.hypot(onB[0] - vertex[0], onB[1] - vertex[1])).toBeCloseTo(side, 9);
+    expect(Math.hypot(corner[0] - onA[0], corner[1] - onA[1])).toBeCloseTo(side, 9);
+    expect(Math.hypot(corner[0] - onB[0], corner[1] - onB[1])).toBeCloseTo(side, 9);
+  });
+
+  it('places the caption outside the mark, on the bisector', () => {
+    const a = at(vertex, 20, 6);
+    const b = at(vertex, 100, 6);
+    const mark = angleMark(vertex, a, b, 0.5);
+    const label = mark?.labelAt as Pt2;
+    const reach = Math.hypot(label[0] - vertex[0], label[1] - vertex[1]);
+    expect(reach).toBeGreaterThan(readArc((mark as NonNullable<typeof mark>).arcs[0]).r);
+    const bearing = (Math.atan2(label[1] - vertex[1], label[0] - vertex[0]) * 180) / Math.PI;
+    expect(((bearing % 360) + 360) % 360).toBeCloseTo(60, 6);
+  });
+
+  it('marks a straight angle on one side rather than dividing by an undefined bisector', () => {
+    const mark = angleMark(vertex, at(vertex, 0, 4), at(vertex, 180, 4), 0.5);
+    expect(mark).not.toBeNull();
+    const label = mark?.labelAt as Pt2;
+    expect(Number.isFinite(label[0]) && Number.isFinite(label[1])).toBe(true);
+    expect(Math.hypot(label[0] - vertex[0], label[1] - vertex[1])).toBeGreaterThan(0);
+  });
+
+  it('has nothing to draw when a ray has no length', () => {
+    expect(angleMark(vertex, vertex, at(vertex, 45, 3), 0.5)).toBeNull();
+    expect(angleMark(vertex, at(vertex, 45, 3), vertex, 0.5)).toBeNull();
+  });
+});

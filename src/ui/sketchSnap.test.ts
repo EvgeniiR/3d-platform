@@ -5,6 +5,10 @@ const ANCHOR_ONLY: SketchSnapOptions = { anchor: true, grid: false };
 const GRID_ONLY: SketchSnapOptions = { anchor: false, grid: true };
 const NEITHER: SketchSnapOptions = { anchor: false, grid: false };
 
+function distanceBetween(a: Pt2, b: Pt2): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
 function pointerAt(start: Pt2, angleDeg: number, length: number): Pt2 {
   const rad = (angleDeg * Math.PI) / 180;
   return [start[0] + Math.cos(rad) * length, start[1] + Math.sin(rad) * length];
@@ -670,5 +674,229 @@ describe('resolveDrawSnap: grid fallback', () => {
     });
     expect(result.kind).toBe('angle');
     expect(result.point[1]).toBeCloseTo(3.13, 9);
+  });
+});
+
+describe('resolveDrawSnap: landing on a drawn line', () => {
+  /** Perpendicular distance from `p` to the infinite line through `a` and `b`. */
+  function offLine(p: Pt2, a: Pt2, b: Pt2): number {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy);
+    return Math.abs(((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / length);
+  }
+
+  /** `raw` offset perpendicularly from the point `t` of the way along `a`→`b`. */
+  function besideLine(a: Pt2, b: Pt2, t: number, off: number): Pt2 {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy);
+    return [a[0] + dx * t - (dy / length) * off, a[1] + dy * t + (dx / length) * off];
+  }
+
+  it('puts the point exactly on a slanted line at every slope, wherever along it the pointer is, with the anchors off', () => {
+    // The reported bug: only a horizontal or a vertical line ever caught a point, and then
+    // only because a row/column alignment through its own endpoint happened to run along it.
+    const a: Pt2 = [-2, -1];
+    for (const angleDeg of [0, 17, 33, 45, 62, 90, 118, 151]) {
+      const b = pointerAt(a, angleDeg, 6);
+      for (const t of [0.05, 0.25, 0.5, 0.8, 0.95]) {
+        for (const off of [-0.2, -0.05, 0, 0.05, 0.2]) {
+          const raw = besideLine(a, b, t, off);
+          const result = resolveDrawSnap({
+            raw,
+            start: null,
+            points: [],
+            lines: [{ id: 'l1', a, b }],
+            pointRadius: 0.3,
+            options: NEITHER,
+          });
+          expect(result.kind).toBe('on-line');
+          expect(offLine(result.point, a, b)).toBeLessThan(1e-9);
+          // Straight onto the line, not slid along it: the foot of the perpendicular.
+          expect(distanceBetween(result.point, raw)).toBeCloseTo(Math.abs(off), 9);
+          expect(result.guides?.[0]?.sourceLineId).toBe('l1');
+        }
+      }
+    }
+  });
+
+  it('lets go of the line just outside the pick radius, at a sweep of radii', () => {
+    const a: Pt2 = [0, 0];
+    const b: Pt2 = [4, 2];
+    for (const radius of [0.1, 0.25, 0.5, 1]) {
+      const inside = resolveDrawSnap({
+        raw: besideLine(a, b, 0.5, radius - 1e-6),
+        start: null,
+        points: [],
+        lines: [{ id: 'l1', a, b }],
+        pointRadius: radius,
+        options: NEITHER,
+      });
+      expect(inside.kind).toBe('on-line');
+      const outside = resolveDrawSnap({
+        raw: besideLine(a, b, 0.5, radius + 1e-3),
+        start: null,
+        points: [],
+        lines: [{ id: 'l1', a, b }],
+        pointRadius: radius,
+        options: NEITHER,
+      });
+      expect(outside.kind).toBe('none');
+    }
+  });
+
+  it('never catches on the continuation past either end of the segment', () => {
+    const a: Pt2 = [0, 0];
+    const b: Pt2 = [4, 2];
+    for (const t of [-0.6, -0.2, -0.05, 1.05, 1.2, 1.6]) {
+      const raw = besideLine(a, b, t, 0);
+      const result = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [],
+        lines: [{ id: 'l1', a, b }],
+        pointRadius: 0.3,
+        options: NEITHER,
+      });
+      // Just off the end, the endpoint itself is within the radius and wins as a point;
+      // further out, nothing catches at all. Neither is ever `'on-line'`.
+      expect(result.kind).not.toBe('on-line');
+    }
+  });
+
+  it('beats the grid: a point aimed at a line lands on the line, not on the nearest grid node', () => {
+    const a: Pt2 = [0, 0];
+    const b: Pt2 = [4, 2];
+    const raw = besideLine(a, b, 0.37, 0.04);
+    const result = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [],
+      lines: [{ id: 'l1', a, b }],
+      pointRadius: 0.3,
+      options: GRID_ONLY,
+    });
+    expect(result.kind).toBe('on-line');
+    expect(offLine(result.point, a, b)).toBeLessThan(1e-9);
+  });
+
+  it('loses to an existing point sitting on the same line', () => {
+    const a: Pt2 = [0, 0];
+    const b: Pt2 = [4, 2];
+    const on: Pt2 = [2, 1];
+    const result = resolveDrawSnap({
+      raw: [2.02, 1.01],
+      start: null,
+      points: [{ id: 'p1', at: on }],
+      lines: [{ id: 'l1', a, b }],
+      pointRadius: 0.3,
+      options: NEITHER,
+    });
+    expect(result.kind).toBe('point');
+    expect(result.point).toEqual(on);
+  });
+
+  it('resolves to the crossing of two drawn lines when the pointer is near both', () => {
+    const one = { id: 'l1', a: [-3, -3] as Pt2, b: [3, 3] as Pt2 };
+    const two = { id: 'l2', a: [-3, 3] as Pt2, b: [3, -3] as Pt2 };
+    const result = resolveDrawSnap({
+      raw: [0.06, -0.04],
+      start: null,
+      points: [],
+      lines: [one, two],
+      pointRadius: 0.3,
+      options: NEITHER,
+    });
+    expect(result.kind).toBe('on-line');
+    expect(result.point[0]).toBeCloseTo(0, 9);
+    expect(result.point[1]).toBeCloseTo(0, 9);
+    expect(result.guides?.map((guide) => guide.sourceLineId).sort()).toEqual(['l1', 'l2']);
+  });
+
+  it('does not cross two near-parallel lines into a far-off point, resolving onto the nearer one instead', () => {
+    const one = { id: 'l1', a: [-5, 0] as Pt2, b: [5, 0] as Pt2 };
+    // 4° apart: well inside MIN_COMPOSE_ANGLE_DEG, so their crossing is numerical noise.
+    const two = { id: 'l2', a: [-5, -0.1] as Pt2, b: [5, 0.6] as Pt2 };
+    const result = resolveDrawSnap({
+      raw: [0, 0.02],
+      start: null,
+      points: [],
+      lines: [one, two],
+      pointRadius: 0.3,
+      options: NEITHER,
+    });
+    expect(result.kind).toBe('on-line');
+    expect(result.guides).toHaveLength(1);
+    expect(Math.abs(result.point[0])).toBeLessThan(1);
+  });
+
+  it('crosses a drawn line with a point alignment when the pointer is near both', () => {
+    const line = { id: 'l1', a: [0, -4] as Pt2, b: [0, 4] as Pt2 }; // the column x = 0
+    const other: Pt2 = [6, 2]; // offers the row y = 2
+    const result = resolveDrawSnap({
+      raw: [0.05, 2.04],
+      start: null,
+      points: [{ id: 'other', at: other }],
+      lines: [line],
+      pointRadius: 0.3,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('on-line');
+    expect(result.point[0]).toBeCloseTo(0, 9);
+    expect(result.point[1]).toBeCloseTo(2, 9);
+    expect(result.guides?.some((guide) => guide.sourceLineId === 'l1')).toBe(true);
+    expect(result.guides?.some((guide) => guide.sourcePointId === 'other')).toBe(true);
+  });
+
+  it('ends a line drawn at a locked angle exactly where the ray meets another line', () => {
+    const start: Pt2 = [0, 0];
+    const crossing = { id: 'l1', a: [3, -2] as Pt2, b: [3, 6] as Pt2 }; // the column x = 3
+    // A hair off dead-horizontal: the 0° rung locks, and the ray meets the column at (3, 0).
+    const raw: Pt2 = [2.97, 0.06];
+    const result = resolveDrawSnap({
+      raw,
+      start,
+      points: [],
+      lines: [crossing],
+      pointRadius: 0.3,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('angle');
+    expect(result.point[0]).toBeCloseTo(3, 9);
+    expect(result.point[1]).toBeCloseTo(0, 9);
+    expect(result.guides).toHaveLength(2);
+    expect(result.guides?.some((guide) => guide.sourceLineId === 'l1')).toBe(true);
+  });
+
+  it('ignores a degenerate zero-length line as a place to land', () => {
+    const result = resolveDrawSnap({
+      raw: [1, 1],
+      start: null,
+      points: [],
+      lines: [{ id: 'l1', a: [1, 1], b: [1, 1] }],
+      pointRadius: 0.5,
+      options: NEITHER,
+    });
+    expect(result.kind).toBe('none');
+  });
+});
+
+describe('resolveDrawSnap: grid step', () => {
+  it('rounds to whatever step the visible grid is drawn at, not to a fixed one', () => {
+    for (const step of [0.125, 0.25, 0.5, 1, 2, 4]) {
+      const result = resolveDrawSnap({
+        raw: [3.3, -1.7],
+        start: null,
+        points: [],
+        lines: [],
+        pointRadius: 0.2,
+        options: { anchor: false, grid: true, gridStep: step },
+      });
+      expect(result.kind).toBe('grid');
+      expect(result.point[0] / step).toBeCloseTo(Math.round(result.point[0] / step), 9);
+      expect(result.point[1] / step).toBeCloseTo(Math.round(result.point[1] / step), 9);
+      expect(distanceBetween(result.point, [3.3, -1.7])).toBeLessThanOrEqual(step * Math.SQRT1_2 + 1e-9);
+    }
   });
 });
