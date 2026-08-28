@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState, toDocumentState } from './store';
 import { canonicalDocument, parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
+import { emptySketch } from '../model/sketch';
 
 function base() {
   return toDocumentState(createInitialState());
@@ -291,7 +292,7 @@ describe('набросок в документе', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.document.version).toBe(DOCUMENT_VERSION);
-    expect(parsed.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    expect(parsed.document.scene.sketch).toEqual(emptySketch());
   });
 
   it('round-trips a populated sketch through save and load unchanged', () => {
@@ -299,15 +300,25 @@ describe('набросок в документе', () => {
       points: [
         { id: 'sk-p-1', name: 'A', x: 1, y: 2 },
         { id: 'sk-p-2', name: 'B', x: -3.5, y: 0 },
+        { id: 'sk-p-3', name: 'C', x: 4, y: -1 },
       ],
       lines: [
-        { id: 'sk-l-1', a: 'sk-p-1', b: 'sk-p-2', dashed: true, equalMarks: 2, parallelMarks: 1 },
+        { id: 'sk-l-1', a: 'sk-p-1', b: 'sk-p-2', dashed: true, equalMarks: 2, parallelMarks: 1, caption: '5 см', accent: true },
       ],
       blobs: [
         { id: 'sk-b-1', label: 'α', path: [[0, 0], [4, 0], [4, 3], [0, 3]] as [number, number][] },
       ],
       labels: [
         { id: 'sk-t-1', x: 5, y: 5, text: 'AB ∥ CD' },
+      ],
+      strokes: [
+        { id: 'sk-s-1', path: [[0, 0], [1, 1.5], [2.25, 1]] as [number, number][], dashed: true },
+      ],
+      circles: [
+        { id: 'sk-c-1', cx: 1, cy: -2, rx: 3, ry: 1.25, style: 'far-dashed' as const, accent: true },
+      ],
+      angles: [
+        { id: 'sk-a-1', vertex: 'sk-p-1', a: 'sk-p-2', b: 'sk-p-3', label: '30°', square: false, arcs: 2 },
       ],
     };
     const parsed = parseDocument(authored({
@@ -338,7 +349,7 @@ describe('набросок в документе', () => {
     }));
     expect(withCorruptPoint.ok).toBe(true);
     if (!withCorruptPoint.ok) return;
-    expect(withCorruptPoint.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    expect(withCorruptPoint.document.scene.sketch).toEqual(emptySketch());
     // The figure itself parsed fine and survives untouched.
     expect(withCorruptPoint.document.scene.points).toHaveLength(8);
     expect(withCorruptPoint.warnings.map((issue) => issue.path)).toContain('scene.sketch');
@@ -356,7 +367,7 @@ describe('набросок в документе', () => {
     }));
     expect(withDanglingLine.ok).toBe(true);
     if (!withDanglingLine.ok) return;
-    expect(withDanglingLine.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    expect(withDanglingLine.document.scene.sketch).toEqual(emptySketch());
     expect(withDanglingLine.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
       .toContain('scene.sketch.lines[0]');
 
@@ -368,7 +379,7 @@ describe('набросок в документе', () => {
     }));
     expect(withBrokenBlob.ok).toBe(true);
     if (!withBrokenBlob.ok) return;
-    expect(withBrokenBlob.document.scene.sketch).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+    expect(withBrokenBlob.document.scene.sketch).toEqual(emptySketch());
     expect(withBrokenBlob.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
       .toContain('scene.sketch.blobs[0].path');
   });

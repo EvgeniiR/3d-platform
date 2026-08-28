@@ -14,8 +14,10 @@ import { type ReactNode, useMemo } from 'react';
 import type { SketchSelection } from '../app/sketchSelection';
 import { displayName } from '../math/format';
 import type { Sketch } from '../model/types';
+import { angleMark } from './sketchAngle';
 import { smoothClosedPathD } from './sketchCloud';
 import { blobLabelAnchor } from './sketchPick';
+import { smoothOpenPathD } from './sketchStroke';
 
 type Pt2 = [number, number];
 
@@ -35,6 +37,39 @@ export function toSketchSvg([x, y]: Pt2): Pt2 {
 
 function sameSelection(a: SketchSelection | null, kind: SketchSelection['kind'], id: string): boolean {
   return a?.kind === kind && a.id === id;
+}
+
+/**
+ * The two state classes every drawn object carries: selected (a workspace state) and
+ * accented (a property of the document — `SketchAccent` in `model/types.ts`). They are
+ * independent, and both are plain modifier classes on the object's own class, so the warm
+ * pencil palette stays in `styles.css` and nothing here reaches for a colour by value.
+ */
+function marks(base: string, selected: boolean, accent: boolean | undefined): string {
+  return `${base}${selected ? ' is-selected' : ''}${accent ? ' is-accent' : ''}`;
+}
+
+/**
+ * Where a line's caption sits: off the middle of the line, on the perpendicular, always on
+ * the upper side when there is one. It is not rotated to the line. A textbook writes «5 см»
+ * upright beside a slanted segment rather than lying along it, and upright text is the only
+ * kind that stays legible at every angle a schematic uses — including upside down, which a
+ * rotated caption reaches as soon as a teacher drags an endpoint past the vertical.
+ */
+function captionAnchor(a: Pt2, b: Pt2): Pt2 {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy) || 1;
+  let px = -dy / length;
+  let py = dx / length;
+  // In SVG coordinates «up» is negative y; a caption below the line reads as belonging to
+  // whatever is under it instead.
+  if (py > 0) {
+    px = -px;
+    py = -py;
+  }
+  const reach = SKETCH_UNIT * 0.62;
+  return [(a[0] + b[0]) / 2 + px * reach, (a[1] + b[1]) / 2 + py * reach];
 }
 
 /**
@@ -103,9 +138,10 @@ export interface SketchArtworkProps {
 }
 
 /**
- * The four layers of a sketch, bottom to top: plane clouds, lines with their marks,
- * points, labels — the same order `SketchPanel` always drew them in, so a point or a
- * label never ends up hidden under a cloud.
+ * The layers of a sketch, bottom to top: plane clouds, circles, freehand strokes, lines
+ * with their marks and captions, angle marks, points, labels — so a point or a label never
+ * ends up hidden under a cloud, and the marks that explain a corner always draw over the
+ * lines forming it.
  *
  * A cloud's own outline is always drawn as one solid stroke, never partially dashed. The
  * reference textbook page dashes the far half of a plane's outline where a nearer solid
@@ -148,7 +184,7 @@ export function SketchArtwork({ sketch, selection = null }: SketchArtworkProps):
           return (
             <g key={blob.id} data-testid="sketch-blob" data-selected={sameSelection(selection, 'blob', blob.id)}>
               <path
-                className={`sketch-blob${sameSelection(selection, 'blob', blob.id) ? ' is-selected' : ''}`}
+                className={marks('sketch-blob', sameSelection(selection, 'blob', blob.id), blob.accent)}
                 d={smoothClosedPathD(svgPath)}
                 strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
@@ -172,6 +208,66 @@ export function SketchArtwork({ sketch, selection = null }: SketchArtworkProps):
       </g>
 
       <g>
+        {sketch.circles.map((circle) => {
+          const selected = sameSelection(selection, 'circle', circle.id);
+          const [cx, cy] = toSketchSvg([circle.cx, circle.cy]);
+          const className = marks('sketch-circle', selected, circle.accent);
+          // «Дальняя половина штрихом» is two arcs rather than one outline: the half of the
+          // base a solid stands on that runs behind it is hidden, and that is a different
+          // statement from the whole circle being hidden. Sweep 1 in SVG's y-down space
+          // runs left → top → right, which is the far half of a base seen from above.
+          return (
+            <g key={circle.id} data-testid="sketch-circle" data-selected={selected}>
+              {circle.style === 'far-dashed' ? (
+                <>
+                  <path
+                    className={`${className} sketch-circle--dashed`}
+                    d={`M ${cx - circle.rx} ${cy} A ${circle.rx} ${circle.ry} 0 0 1 ${cx + circle.rx} ${cy}`}
+                    fill="none"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <path
+                    className={className}
+                    d={`M ${cx - circle.rx} ${cy} A ${circle.rx} ${circle.ry} 0 0 0 ${cx + circle.rx} ${cy}`}
+                    fill="none"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </>
+              ) : (
+                <ellipse
+                  className={`${className}${circle.style === 'dashed' ? ' sketch-circle--dashed' : ''}`}
+                  cx={cx}
+                  cy={cy}
+                  rx={circle.rx}
+                  ry={circle.ry}
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
+            </g>
+          );
+        })}
+      </g>
+
+      <g>
+        {sketch.strokes.map((stroke) => {
+          const selected = sameSelection(selection, 'stroke', stroke.id);
+          return (
+            <path
+              key={stroke.id}
+              data-testid="sketch-stroke"
+              data-selected={selected}
+              className={marks(`sketch-stroke${stroke.dashed ? ' sketch-stroke--dashed' : ''}`, selected, stroke.accent)}
+              d={smoothOpenPathD(stroke.path.map(toSketchSvg))}
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          );
+        })}
+      </g>
+
+      <g>
         {sketch.lines.map((line) => {
           const a = byId.get(line.a);
           const b = byId.get(line.b);
@@ -182,7 +278,7 @@ export function SketchArtwork({ sketch, selection = null }: SketchArtworkProps):
           return (
             <g key={line.id} data-testid="sketch-line" data-selected={selected}>
               <line
-                className={`sketch-line${line.dashed ? ' sketch-line--dashed' : ''}${selected ? ' is-selected' : ''}`}
+                className={marks(`sketch-line${line.dashed ? ' sketch-line--dashed' : ''}`, selected, line.accent)}
                 x1={svgA[0]}
                 y1={svgA[1]}
                 x2={svgB[0]}
@@ -214,6 +310,69 @@ export function SketchArtwork({ sketch, selection = null }: SketchArtworkProps):
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
+              {line.caption ? (
+                <text
+                  className="sketch-line-caption"
+                  data-testid="sketch-line-caption"
+                  x={captionAnchor(svgA, svgB)[0]}
+                  y={captionAnchor(svgA, svgB)[1]}
+                  fontSize={SKETCH_UNIT * 0.9}
+                  strokeWidth={SKETCH_HALO}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {line.caption}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </g>
+
+      <g>
+        {sketch.angles.map((angle) => {
+          const vertex = byId.get(angle.vertex);
+          const a = byId.get(angle.a);
+          const b = byId.get(angle.b);
+          if (!vertex || !a || !b) return null;
+          const mark = angleMark(
+            toSketchSvg([vertex.x, vertex.y]),
+            toSketchSvg([a.x, a.y]),
+            toSketchSvg([b.x, b.y]),
+            SKETCH_UNIT * 1.1,
+            { arcs: angle.arcs, square: angle.square },
+          );
+          if (!mark) return null;
+          const selected = sameSelection(selection, 'angle', angle.id);
+          const className = marks('sketch-angle-mark', selected, angle.accent);
+          return (
+            <g key={angle.id} data-testid="sketch-angle" data-selected={selected}>
+              {mark.square ? (
+                <polyline
+                  className={className}
+                  points={mark.square.map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ) : (
+                mark.arcs.map((d, index) => (
+                  <path key={index} className={className} d={d} fill="none" vectorEffect="non-scaling-stroke" />
+                ))
+              )}
+              {angle.label ? (
+                <text
+                  className={marks('sketch-angle-label', selected, angle.accent)}
+                  data-testid="sketch-angle-label"
+                  x={mark.labelAt[0]}
+                  y={mark.labelAt[1]}
+                  fontSize={SKETCH_UNIT * 0.9}
+                  strokeWidth={SKETCH_HALO}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {angle.label}
+                </text>
+              ) : null}
             </g>
           );
         })}
@@ -227,7 +386,7 @@ export function SketchArtwork({ sketch, selection = null }: SketchArtworkProps):
             <g key={point.id} data-testid="sketch-point" data-selected={selected}>
               <circle
                 data-point-id={point.id}
-                className={`sketch-dot${selected ? ' is-selected' : ''}`}
+                className={marks('sketch-dot', selected, point.accent)}
                 cx={spot[0]}
                 cy={spot[1]}
                 r={SKETCH_UNIT * 0.22}
@@ -272,7 +431,13 @@ export function SketchArtwork({ sketch, selection = null }: SketchArtworkProps):
                   </text>
                 </>
               ) : (
-                <text className="sketch-label-text" x={spot[0]} y={spot[1]} fontSize={SKETCH_UNIT * 0.95} strokeWidth={SKETCH_HALO}>
+                <text
+                className={marks('sketch-label-text', selected, label.accent)}
+                x={spot[0]}
+                y={spot[1]}
+                fontSize={SKETCH_UNIT * 0.95}
+                strokeWidth={SKETCH_HALO}
+              >
                   {label.text}
                 </text>
               )}

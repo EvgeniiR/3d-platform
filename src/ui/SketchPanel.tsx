@@ -14,6 +14,11 @@
  * а не эллипс. Условный чертёж не должен даже мельком читаться как снимок посчитанной
  * модели (AGENTS.md: «не выдавайте приближённую визуализацию за точную математику»).
  *
+ * The squared paper under the drawing is a real grid in the drawing's own coordinates —
+ * it pans and zooms with it, and its step is `gridStepFor` (`ui/sketchGrid.ts`), the very
+ * number «Привязка к сетке» rounds to. The two come from one variable computed here, in
+ * one render, so what is drawn and what is snapped to can never be two different grids.
+ *
  * Placing a point or drawing a line previews and snaps through `resolveDrawSnap`
  * (`ui/sketchSnap.ts`) — see that module's own doc comment for what is snapped to and
  * why. This component's job is only to feed it the current pointer, sketch and toggle
@@ -23,11 +28,11 @@
  * preview state — so a preview can never promise a placement the tap does not deliver.
  */
 
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
 import { nextSketchLabelId, sketchBounds } from '../model/sketch';
-import type { Sketch, SketchBlob, SketchLabel, SketchLine, SketchPoint } from '../model/types';
+import type { Sketch, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
   advanceGesture,
   beginGesture,
@@ -38,7 +43,9 @@ import {
 } from '../input/gesture';
 import { screenSegmentDistance, svgScreenPoint } from './flat';
 import { cloudPath, smoothClosedPathD } from './sketchCloud';
+import { gridLines, gridStepFor, gridStepLabel } from './sketchGrid';
 import { pickBlob } from './sketchPick';
+import { simplifyStroke, smoothOpenPathD } from './sketchStroke';
 import { resolveDrawSnap, type SketchLineRef, type SketchSnapResult } from './sketchSnap';
 import { SketchArtwork, SKETCH_UNIT as UNIT } from './SketchArtwork';
 import { useNativePointerStream } from './nativePointer';
@@ -55,6 +62,32 @@ type Pt2 = [number, number];
  * has no per-object colour choice: every point, line, cloud and label shares one look.
  */
 
+/**
+ * How far off round a circle drag may be and still be pulled onto a true circle — a
+ * relative tolerance, so it means the same thing for a small circle and a big one. Wide
+ * enough that a hand tracing a circle by eye lands on one; far short of the flattening any
+ * useful base ellipse has (a base foreshortened enough to read as one is under half as tall
+ * as it is wide).
+ */
+const CIRCLE_ROUND_TOLERANCE = 0.12;
+
+/**
+ * How far past the visible frame the grid is drawn, as a fraction of it. `preserveAspectRatio`
+ * letterboxes the frame when the canvas and the frame disagree on proportions, and the strip
+ * that appears is outside the `viewBox` — without this margin the grid would stop short of
+ * the canvas edge there, which reads as the paper ending rather than as the frame fitting.
+ */
+const GRID_MARGIN = 0.15;
+
+function paddedFrame(box: ViewBox): ViewBox {
+  return {
+    x: box.x - box.w * GRID_MARGIN,
+    y: box.y - box.h * GRID_MARGIN,
+    w: box.w * (1 + GRID_MARGIN * 2),
+    h: box.h * (1 + GRID_MARGIN * 2),
+  };
+}
+
 /** Стартовый кадр пустого наброска — с запасом, чтобы поставить с десяток точек без панорамы. */
 const DEFAULT_CONTENT: ViewBox = { x: -9, y: -9, w: 18, h: 18 };
 
@@ -65,6 +98,8 @@ export interface SketchPanelProps {
   onSelect: (selection: SketchSelection | null) => void;
   /** Первая точка ещё не завершённой линии наброска — `null`, если построение не начато или инструмент другой. Тот же приём, что `segmentStart` у `ScenePanel`. */
   lineStart: string | null;
+  /** Точки, уже набранные «Пометкой угла» — вершина, затем первая сторона. See `AppState.pendingSketchAnglePointIds`. */
+  anglePicks: readonly string[];
   /** «К опорным направлениям» — see `AppState.sketchAnchorSnap`'s own doc comment. */
   anchorSnap: boolean;
   onAnchorSnapChange: (value: boolean) => void;
@@ -87,10 +122,34 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
   const [blobPreview, setBlobPreview] = useState<{ start: Pt2; end: Pt2 } | null>(null);
   const [preview, setPreview] = useState<SketchSnapResult | null>(null);
+  const [strokePreview, setStrokePreview] = useState<Pt2[] | null>(null);
+  const [circlePreview, setCirclePreview] = useState<{ cx: number; cy: number; rx: number; ry: number } | null>(null);
+
+  /**
+   * The canvas width in CSS pixels, tracked as state rather than read from the ref on
+   * demand: the grid is *rendered*, so the scale it is drawn at has to be part of what a
+   * render depends on. `useFlatView` keeps its own frame in step with this same element,
+   * but does not expose the size it measured.
+   */
+  const [stageWidth, setStageWidth] = useState(0);
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const measure = (): void => setStageWidth(svg.getBoundingClientRect().width);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
 
   const panDrag = useRef<GestureSession<ViewBox> | null>(null);
   const objectDrag = useRef<{ session: GestureSession<SketchDragTarget>; last: Pt2 } | null>(null);
   const blobDraw = useRef<GestureSession<Pt2> | null>(null);
+  /** «Карандаш»: the raw trail so far, thinned only once, on release (`simplifyStroke`). */
+  const pencilDraw = useRef<{ session: GestureSession<null>; trail: Pt2[] } | null>(null);
+  /** «Окружность»: the centre the drag started from, already snapped like any other placement. */
+  const circleDraw = useRef<GestureSession<Pt2> | null>(null);
   /**
    * A points/draw/label press claims its whole gesture, exactly like `blobDraw` already
    * claims a blob drag: an interactive board has no hover, so the only place left to show
@@ -104,7 +163,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    */
   const placeDraw = useRef<GestureSession<null> | null>(null);
 
+  /** Tools that resolve a single spot through `resolveDrawSnap` and preview it before the tap. */
   const placing = mode === 'points' || mode === 'draw' || mode === 'label';
+  /** Tools drawn by a drag rather than a tap — the cursor says so, and none of them pans. */
+  const dragging = mode === 'blob' || mode === 'pencil' || mode === 'circle';
 
   const byId = useMemo(() => new Map(sketch.points.map((point) => [point.id, point])), [sketch.points]);
 
@@ -144,6 +206,36 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   };
 
   /**
+   * The grid step for the frame as it is right now — one value per render, used both to
+   * draw the grid below and to round a placement onto it (`SketchSnapOptions.gridStep`).
+   * Coming from one variable is the whole guarantee: the toggle promises the point lands on
+   * a line the teacher can see, and it can only keep that promise if the two numbers are
+   * the same number.
+   */
+  const gridStep = gridStepFor(box && stageWidth > 0 ? box.w / stageWidth : 0);
+
+  /**
+   * The circle a drag from `centre` out to `spot` describes: the two half-extents are read
+   * off the two axes separately, so one gesture draws both shapes the page needs — a true
+   * circle for a planimetry problem, and the flattened ellipse a textbook draws for the
+   * base of a cone or a cylinder standing on the page.
+   *
+   * With «К опорным направлениям» on, a drag that came out nearly round is rounded to
+   * exactly round, the same service the direction ladder does for a line that came out
+   * nearly horizontal. It is the same kind of promise, and it is behind the same switch:
+   * off, the ellipse stays exactly as it was drawn.
+   */
+  const circleFrom = (centre: Pt2, spot: Pt2): { cx: number; cy: number; rx: number; ry: number } => {
+    let rx = Math.abs(spot[0] - centre[0]);
+    let ry = Math.abs(spot[1] - centre[1]);
+    if (props.anchorSnap && Math.abs(rx - ry) <= Math.max(rx, ry) * CIRCLE_ROUND_TOLERANCE) {
+      rx = (rx + ry) / 2;
+      ry = rx;
+    }
+    return { cx: centre[0], cy: centre[1], rx, ry };
+  };
+
+  /**
    * Where a placing gesture resolves right now — the single entry point `handleMove`
    * (preview) and `handleTap` (commit) both call, on the event each actually has, so the
    * two can never disagree (this module's own doc comment).
@@ -161,7 +253,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         points: [],
         lines: [],
         pointRadius: 0,
-        options: { anchor: false, grid: props.gridSnap },
+        options: { anchor: false, grid: props.gridSnap, gridStep },
       });
     }
     const startPoint = mode === 'draw' && props.lineStart ? byId.get(props.lineStart) : undefined;
@@ -172,7 +264,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       points: sketch.points.map((point) => ({ id: point.id, at: [point.x, point.y] as Pt2 })),
       lines: lineRefs,
       pointRadius: pickRadiusPx(event.pointerType) * unitsPerPixel(),
-      options: { anchor: props.anchorSnap, grid: props.gridSnap },
+      options: { anchor: props.anchorSnap, grid: props.gridSnap, gridStep },
     });
   };
 
@@ -210,6 +302,51 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return nearest?.line ?? null;
   };
 
+  /** Ближайший карандашный штрих под указателем — по звеньям ломаной, как линия по своему отрезку. */
+  const strokeAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchStroke | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const radius = pickRadiusPx(event.pointerType);
+    let nearest: { stroke: SketchStroke; distance: number } | null = null;
+    for (const stroke of sketch.strokes) {
+      for (let index = 0; index < stroke.path.length - 1; index += 1) {
+        const from = svgScreenPoint(svg, toSvg(stroke.path[index]));
+        const to = svgScreenPoint(svg, toSvg(stroke.path[index + 1]));
+        if (!from || !to) continue;
+        const distance = screenSegmentDistance(pointer, from, to);
+        if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { stroke, distance };
+      }
+    }
+    return nearest?.stroke ?? null;
+  };
+
+  /**
+   * Ближайшая окружность — по её очертанию, не по кругу внутри: окружность наброска это
+   * линия, а не заливка, и щелчок в её середине должен доставаться тому, что там нарисовано.
+   */
+  const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchCircle | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const spot = at(event);
+    if (!spot) return null;
+    const radius = pickRadiusPx(event.pointerType) * unitsPerPixel();
+    let nearest: { circle: SketchCircle; distance: number } | null = null;
+    for (const circle of sketch.circles) {
+      // Расстояние до эллипса точно не выражается; берётся обычное приближение — снос
+      // точки на эллипс по лучу из центра. У пологих эллипсов оно занижает промах у
+      // концов малой оси, но радиус захвата и без того в несколько раз шире штриха.
+      const dx = (spot[0] - circle.cx) / circle.rx;
+      const dy = (spot[1] - circle.cy) / circle.ry;
+      const reach = Math.hypot(dx, dy);
+      if (reach < 1e-9) continue;
+      const onOutline: Pt2 = [circle.cx + (dx / reach) * circle.rx, circle.cy + (dy / reach) * circle.ry];
+      const distance = Math.hypot(spot[0] - onOutline[0], spot[1] - onOutline[1]);
+      if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { circle, distance };
+    }
+    return nearest?.circle ?? null;
+  };
+
   const labelAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchLabel | null => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -240,6 +377,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     if (point) return { kind: 'point', id: point.id };
     const line = lineAt(event);
     if (line) return { kind: 'line', id: line.id };
+    const stroke = strokeAt(event);
+    if (stroke) return { kind: 'stroke', id: stroke.id };
+    const circle = circleAt(event);
+    if (circle) return { kind: 'circle', id: circle.id };
     const label = labelAt(event);
     if (label) return { kind: 'label', id: label.id };
     const spot = at(event);
@@ -253,6 +394,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   ): SketchDragTarget | null => {
     const point = pointAt(event);
     if (point) return { kind: 'point', id: point.id };
+    const stroke = strokeAt(event);
+    if (stroke) return { kind: 'stroke', id: stroke.id };
+    const circle = circleAt(event);
+    if (circle) return { kind: 'circle', id: circle.id };
     const label = labelAt(event);
     if (label) return { kind: 'label', id: label.id };
     const spot = at(event);
@@ -264,6 +409,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const handleTap = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): void => {
     if (mode === 'select') {
       props.onSelect(objectAt(event));
+      return;
+    }
+    if (mode === 'angle') {
+      // An angle mark is written in terms of three points that already exist, so this tool
+      // never creates one: a tap on empty canvas has nothing to mark and does nothing. The
+      // running hint in the message bar says which of the three taps comes next.
+      const point = pointAt(event);
+      if (point) props.dispatch({ type: 'sketch-angle-pick', id: point.id });
       return;
     }
     if (mode === 'points') {
@@ -328,6 +481,23 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       if (spot) setBlobPreview({ start: blobDraw.current.payload, end: spot });
       return;
     }
+    if (pencilDraw.current) {
+      // Every move is kept, however small: the trail is what the teacher drew, and it is
+      // thinned once, on release, where the whole shape is known (`simplifyStroke`).
+      // Thinning as it goes would decide about a point before seeing what follows it.
+      const spot = at(event);
+      if (!spot) return;
+      pencilDraw.current.trail.push(spot);
+      setStrokePreview([...pencilDraw.current.trail]);
+      return;
+    }
+    if (circleDraw.current) {
+      const move = advanceGesture(circleDraw.current, event, 'drag');
+      if (move.kind === 'below-slop') return;
+      const spot = at(event);
+      if (spot) setCirclePreview(circleFrom(circleDraw.current.payload, spot));
+      return;
+    }
     if (placeDraw.current) {
       // No slop gating and no pan fallback — every move while the press lasts updates the
       // live preview (this is the only chance a touch gesture gets to show one at all;
@@ -367,6 +537,28 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       if (spot) props.dispatch({ type: 'add-sketch-blob', path: cloudPath(held.payload, spot) });
       return;
     }
+    if (pencilDraw.current) {
+      const held = pencilDraw.current;
+      pencilDraw.current = null;
+      setStrokePreview(null);
+      const spot = at(event);
+      if (spot) held.trail.push(spot);
+      const path = simplifyStroke(held.trail, unitsPerPixel());
+      if (path) props.dispatch({ type: 'add-sketch-stroke', path });
+      return;
+    }
+    if (circleDraw.current) {
+      const held = circleDraw.current;
+      circleDraw.current = null;
+      setCirclePreview(null);
+      setPreview(null);
+      if (isTap(held, event)) return;
+      const spot = at(event);
+      if (!spot) return;
+      const shape = circleFrom(held.payload, spot);
+      props.dispatch({ type: 'add-sketch-circle', ...shape });
+      return;
+    }
     if (placeDraw.current) {
       // Always commits at the resolved final position, tap or drag alike: unlike a blob
       // (meaningless at zero size, so a tap there cancels it), a single decisive tap is
@@ -380,6 +572,25 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     panDrag.current = null;
     if (!held || !isTap(held, event)) return;
     handleTap(event);
+  };
+
+  /**
+   * Everything in flight, dropped: the two ways a gesture can end without a release
+   * (`pointercancel`, and losing the capture) mean exactly the same thing here, and used to
+   * say it twice in two copies that had to be kept in step by hand.
+   */
+  const abandonGesture = (): void => {
+    if (objectDrag.current) props.dispatch({ type: 'sketch-drag-cancel' });
+    objectDrag.current = null;
+    blobDraw.current = null;
+    pencilDraw.current = null;
+    circleDraw.current = null;
+    placeDraw.current = null;
+    panDrag.current = null;
+    setBlobPreview(null);
+    setStrokePreview(null);
+    setCirclePreview(null);
+    setPreview(null);
   };
 
   useNativePointerStream(svgRef, true, {
@@ -400,6 +611,22 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           blobDraw.current = beginGesture(event, spot);
           return;
         }
+      } else if (mode === 'pencil') {
+        const spot = at(event);
+        if (spot) {
+          pencilDraw.current = { session: beginGesture(event, null), trail: [spot] };
+          setStrokePreview([spot]);
+          return;
+        }
+      } else if (mode === 'circle') {
+        // The centre is placed like any other spot — on a point, on a line, on the grid —
+        // so a circle can be centred exactly on something rather than near it.
+        const placement = resolvePlacement(event);
+        if (placement) {
+          circleDraw.current = beginGesture(event, [placement.point[0], placement.point[1]]);
+          setPreview(placement);
+          return;
+        }
       } else if (placing) {
         placeDraw.current = beginGesture(event, null);
         setPreview(resolvePlacement(event));
@@ -409,24 +636,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     },
     move: handleMove,
     up: handleUp,
-    cancel: () => {
-      if (objectDrag.current) props.dispatch({ type: 'sketch-drag-cancel' });
-      objectDrag.current = null;
-      blobDraw.current = null;
-      setBlobPreview(null);
-      placeDraw.current = null;
-      panDrag.current = null;
-      setPreview(null);
-    },
-    lostCapture: () => {
-      if (objectDrag.current) props.dispatch({ type: 'sketch-drag-cancel' });
-      objectDrag.current = null;
-      blobDraw.current = null;
-      setBlobPreview(null);
-      placeDraw.current = null;
-      panDrag.current = null;
-      setPreview(null);
-    },
+    cancel: abandonGesture,
+    lostCapture: abandonGesture,
     leave: () => setPreview(null),
   });
 
@@ -479,10 +690,17 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   // two lookups are independent, not mutually exclusive: a composed result highlights the
   // drawn line AND the aligned point together, exactly the "two things explain this" cue a
   // teacher needs to trust that both locks actually engaged.
-  const guideSourceId = guides.find((g) => g.sourceLineId)?.sourceLineId;
-  const sourceLine = guideSourceId ? sketch.lines.find((line) => line.id === guideSourceId) : undefined;
-  const sourceLineA = sourceLine ? byId.get(sourceLine.a) : undefined;
-  const sourceLineB = sourceLine ? byId.get(sourceLine.b) : undefined;
+  // Two guides can now name two *different* lines at once — the crossing of two drawn
+  // lines — so every named line is highlighted, not the first one found.
+  const sourceLines = guides
+    .map((g) => (g.sourceLineId ? sketch.lines.find((line) => line.id === g.sourceLineId) : undefined))
+    .map((line) => (line ? { id: line.id, a: byId.get(line.a), b: byId.get(line.b) } : undefined))
+    .filter((line): line is { id: string; a: SketchPoint; b: SketchPoint } => !!line?.a && !!line.b);
+  const grid = box ? gridLines(paddedFrame(box), gridStep) : null;
+  const gridSpan = box ? paddedFrame(box) : null;
+  const anglePicks = props.anglePicks
+    .map((id) => byId.get(id))
+    .filter((point): point is SketchPoint => point !== undefined);
   const alignSourcePoints = guides
     .filter((g) => g.sourcePointId)
     .map((g) => byId.get(g.sourcePointId as string))
@@ -494,7 +712,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       <div className="flat-stage">
         <svg
           ref={svgRef}
-          className={`sketch-svg${placing ? ' sketch-svg--placing' : ''}${mode === 'blob' ? ' sketch-svg--blob' : ''}`}
+          className={`sketch-svg${placing || mode === 'angle' ? ' sketch-svg--placing' : ''}${dragging ? ' sketch-svg--blob' : ''}`}
           viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
           preserveAspectRatio="xMidYMid meet"
           role="graphics-document"
@@ -503,9 +721,63 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           data-testid="sketch"
           onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
         >
+          {/* Клетчатая бумага под чертежом — настоящая, в координатах чертежа: она едет и
+              масштабируется вместе с ним, и её шаг — тот самый, к которому округляет
+              «Привязка к сетке» (`ui/sketchGrid.ts`). */}
+          {grid && gridSpan ? (
+            <g className="sketch-grid" data-testid="sketch-grid" data-step={gridStep} aria-hidden="true">
+              {grid.verticals.map((line) => (
+                <line
+                  key={`v${line.at}`}
+                  className={line.major ? 'sketch-grid-line sketch-grid-line--major' : 'sketch-grid-line'}
+                  x1={line.at}
+                  y1={gridSpan.y}
+                  x2={line.at}
+                  y2={gridSpan.y + gridSpan.h}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {grid.horizontals.map((line) => (
+                <line
+                  key={`h${line.at}`}
+                  className={line.major ? 'sketch-grid-line sketch-grid-line--major' : 'sketch-grid-line'}
+                  x1={gridSpan.x}
+                  y1={line.at}
+                  x2={gridSpan.x + gridSpan.w}
+                  y2={line.at}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+            </g>
+          ) : null}
+
           {/* Облака-плоскости лежат в самом низу: на них можно поставить точки и линии сверху.
               Точки, линии, засечки и подписи рисует общий с превью пресетов `SketchArtwork`. */}
           <SketchArtwork sketch={sketch} selection={selection} />
+
+          {strokePreview && strokePreview.length > 1 ? (
+            <path
+              className="sketch-stroke sketch-stroke--preview"
+              data-testid="sketch-stroke-preview"
+              d={smoothOpenPathD(strokePreview.map(toSvg))}
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
+
+          {circlePreview ? (
+            <ellipse
+              className="sketch-circle sketch-circle--preview"
+              data-testid="sketch-circle-preview"
+              cx={toSvg([circlePreview.cx, circlePreview.cy])[0]}
+              cy={toSvg([circlePreview.cx, circlePreview.cy])[1]}
+              rx={circlePreview.rx}
+              ry={circlePreview.ry}
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
 
           {blobPreview ? (
             <path
@@ -521,17 +793,32 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               приляжет и что именно за это отвечает — направляющая, а на «продолжении» и
               «параллели» ещё и сама исходная линия, подсвеченная отдельно от остальных;
               на выравнивании — сама исходная точка, тем же приёмом. */}
-          {sourceLineA && sourceLineB ? (
+          {sourceLines.map((line) => (
             <line
+              key={line.id}
               className="sketch-guide-source"
               data-testid="sketch-guide-source"
-              x1={toSvg([sourceLineA.x, sourceLineA.y])[0]}
-              y1={toSvg([sourceLineA.x, sourceLineA.y])[1]}
-              x2={toSvg([sourceLineB.x, sourceLineB.y])[0]}
-              y2={toSvg([sourceLineB.x, sourceLineB.y])[1]}
+              x1={toSvg([line.a.x, line.a.y])[0]}
+              y1={toSvg([line.a.x, line.a.y])[1]}
+              x2={toSvg([line.b.x, line.b.y])[0]}
+              y2={toSvg([line.b.x, line.b.y])[1]}
               vectorEffect="non-scaling-stroke"
             />
-          ) : null}
+          ))}
+
+          {/* «Пометка угла» набирает три точки подряд, и без отметки уже выбранных
+              учитель на третьем щелчке не помнит, какая из них была вершиной. */}
+          {anglePicks.map((point, index) => (
+            <circle
+              key={point.id}
+              className={`sketch-angle-pick${index === 0 ? ' sketch-angle-pick--vertex' : ''}`}
+              data-testid="sketch-angle-pick"
+              cx={toSvg([point.x, point.y])[0]}
+              cy={toSvg([point.x, point.y])[1]}
+              r={UNIT * (index === 0 ? 0.8 : 0.62)}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
 
           {alignSourcePoints.map((point) => (
             <circle
@@ -585,7 +872,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
         <div className="canvas-overlay canvas-overlay--top">
           <div className="overlay-group overlay-group--snap">
-            {mode === 'points' || mode === 'draw' ? (
+            {mode === 'points' || mode === 'draw' || mode === 'circle' ? (
               <Switch
                 checked={props.anchorSnap}
                 onChange={props.onAnchorSnapChange}
@@ -595,22 +882,29 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                   + 'диагоналям), к направлению уже нарисованной линии — так линия выходит по-настоящему '
                   + 'параллельной ей — или к её продолжению. Направляющая и захваченная точка видны, пока '
                   + 'указатель ведёт линию, до самого тапа. Выключение возвращает линию на то место, куда '
-                  + 'указывает палец или курсор, без подсказки.'
+                  + 'указывает палец или курсор, без подсказки. Для окружности этот же переключатель '
+                  + 'выправляет почти круглый эллипс в ровную окружность.'
                 }
               />
             ) : null}
-            {placing ? (
-              <Switch
-                checked={props.gridSnap}
-                onChange={props.onGridSnapChange}
-                label="Привязка к сетке"
-                title={
-                  'Новая точка округляется до ближайшего полушага сетки — того же шага, что и '
-                  + 'перетаскивание точки фигуры. Независимо от «К опорным направлениям»: там — чистые '
-                  + 'углы и параллели, здесь — координата. Действует и для надписи: у неё нет направления, '
-                  + 'но есть место.'
-                }
-              />
+            {placing || mode === 'circle' ? (
+              <>
+                <Switch
+                  checked={props.gridSnap}
+                  onChange={props.onGridSnapChange}
+                  label="Привязка к сетке"
+                  title={
+                    'Новая точка встаёт ровно на пересечение линий сетки, которые видно под чертежом. '
+                    + 'Шаг сетки меняется с приближением — вдвое мельче или вдвое крупнее, — поэтому '
+                    + 'точка, поставленная на крупном шаге, лежит на сетке и после приближения. '
+                    + 'Независимо от «К опорным направлениям»: там — чистые углы и параллели, здесь — '
+                    + 'координата. Действует и для надписи: у неё нет направления, но есть место.'
+                  }
+                />
+                {props.gridSnap ? (
+                  <span className="overlay-note" data-testid="sketch-grid-step">шаг {gridStepLabel(gridStep)}</span>
+                ) : null}
+              </>
             ) : null}
           </div>
           <div className="overlay-group">

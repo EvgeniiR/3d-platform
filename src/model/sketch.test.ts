@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { computeFigure, toSolvePoints } from './figure';
 import { resolveScene, sceneFromTemplate } from './scene';
 import {
+  addSketchAngle,
   addSketchBlob,
+  addSketchCircle,
   addSketchLabel,
   addSketchLine,
   addSketchPoint,
+  addSketchStroke,
+  captionSketchLine,
+  cycleSketchAngleArcs,
+  cycleSketchCircleStyle,
   cycleSketchLineEqualMarks,
   cycleSketchLineParallelMarks,
   deleteSketchBlob,
@@ -13,19 +19,28 @@ import {
   deleteSketchLine,
   deleteSketchLineWithOwnedPoints,
   deleteSketchPoint,
+  deleteSketchStroke,
   editSketchLabel,
   emptySketch,
   isSketchEmpty,
+  MIN_CIRCLE_RADIUS,
   moveSketchBlob,
+  moveSketchCircle,
   moveSketchLabel,
   moveSketchPoint,
+  moveSketchStroke,
   nextSketchLabelId,
   nextSketchPointName,
+  relabelSketchAngle,
   relabelSketchBlob,
   renameSketchPoint,
   reshapeSketchBlob,
+  setSketchAccent,
   sketchBounds,
+  toggleSketchAngleSquare,
   toggleSketchLineDashed,
+  toggleSketchStrokeDashed,
+  type SketchObjectKind,
 } from './sketch';
 import type { Scene, Sketch } from './types';
 
@@ -34,8 +49,10 @@ function sketchWithNames(names: readonly string[]): Sketch {
 }
 
 describe('emptySketch', () => {
-  it('has nothing in any of its four lists', () => {
-    expect(emptySketch()).toEqual({ points: [], lines: [], blobs: [], labels: [] });
+  it('has nothing in any of its lists', () => {
+    expect(emptySketch()).toEqual({
+      points: [], lines: [], blobs: [], labels: [], strokes: [], circles: [], angles: [],
+    });
   });
 });
 
@@ -503,5 +520,196 @@ describe('a sketch never reaches the solvers or coordinate export', () => {
     // None of a sketch's own ids ever appear among the points solvers see.
     const solveIds = new Set(toSolvePoints(decoratedFigure).map((p) => p.id));
     for (const point of sketch.points) expect(solveIds.has(point.id)).toBe(false);
+  });
+});
+
+describe('freehand strokes', () => {
+  it('stores the traced path as given, and refuses one that is not a path', () => {
+    const traced: [number, number][] = [[0, 0], [1, 2], [3, 1]];
+    const added = addSketchStroke(emptySketch(), traced);
+    expect(added?.sketch.strokes[0].path).toEqual(traced);
+    expect(added?.sketch.strokes[0].dashed).toBe(false);
+    expect(addSketchStroke(emptySketch(), [[0, 0]])).toBeNull();
+    expect(addSketchStroke(emptySketch(), [])).toBeNull();
+  });
+
+  it('copies the path rather than keeping the caller’s array', () => {
+    const traced: [number, number][] = [[0, 0], [1, 1]];
+    const added = addSketchStroke(emptySketch(), traced);
+    traced[0][0] = 99;
+    expect(added?.sketch.strokes[0].path[0][0]).toBe(0);
+  });
+
+  it('moves as one mark, every point by the same offset', () => {
+    const added = addSketchStroke(emptySketch(), [[0, 0], [2, 1], [4, -3]]);
+    const moved = moveSketchStroke(added!.sketch, added!.id, 1.5, -0.5);
+    expect(moved.strokes[0].path).toEqual([[1.5, -0.5], [3.5, 0.5], [5.5, -3.5]]);
+  });
+
+  it('toggles dashed and deletes without touching anything else', () => {
+    const one = addSketchStroke(emptySketch(), [[0, 0], [1, 1]])!;
+    const two = addSketchStroke(one.sketch, [[2, 2], [3, 3]])!;
+    const dashed = toggleSketchStrokeDashed(two.sketch, one.id);
+    expect(dashed.strokes[0].dashed).toBe(true);
+    expect(dashed.strokes[1].dashed).toBe(false);
+    expect(deleteSketchStroke(dashed, one.id).strokes.map((stroke) => stroke.id)).toEqual([two.id]);
+  });
+});
+
+describe('circles', () => {
+  it('refuses a drag too small to be a circle at all', () => {
+    expect(addSketchCircle(emptySketch(), 0, 0, MIN_CIRCLE_RADIUS / 2, 3)).toBeNull();
+    expect(addSketchCircle(emptySketch(), 0, 0, 3, 0)).toBeNull();
+    expect(addSketchCircle(emptySketch(), 0, 0, MIN_CIRCLE_RADIUS, MIN_CIRCLE_RADIUS)).not.toBeNull();
+  });
+
+  it('keeps the two half-extents apart, so one tool draws both a circle and a base ellipse', () => {
+    const added = addSketchCircle(emptySketch(), 1, -2, 4, 1.5)!;
+    expect(added.sketch.circles[0]).toMatchObject({ cx: 1, cy: -2, rx: 4, ry: 1.5, style: 'solid' });
+  });
+
+  it('cycles the three answers to «which part is hidden» and comes back round', () => {
+    const added = addSketchCircle(emptySketch(), 0, 0, 2, 2)!;
+    let sketch = added.sketch;
+    const seen: string[] = [sketch.circles[0].style];
+    for (let step = 0; step < 3; step += 1) {
+      sketch = cycleSketchCircleStyle(sketch, added.id);
+      seen.push(sketch.circles[0].style);
+    }
+    expect(seen).toEqual(['solid', 'dashed', 'far-dashed', 'solid']);
+  });
+
+  it('moves by an offset, keeping its size', () => {
+    const added = addSketchCircle(emptySketch(), 1, 1, 2, 3)!;
+    const moved = moveSketchCircle(added.sketch, added.id, -4, 0.5);
+    expect(moved.circles[0]).toMatchObject({ cx: -3, cy: 1.5, rx: 2, ry: 3 });
+  });
+});
+
+describe('angle marks', () => {
+  /** Three points named A, B, C — the corner is at B. */
+  function triangle(): { sketch: Sketch; ids: [string, string, string] } {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 4, 0);
+    const c = addSketchPoint(b.sketch, 4, 3);
+    return { sketch: c.sketch, ids: [a.id, b.id, c.id] };
+  }
+
+  it('needs three distinct points of this very sketch', () => {
+    const { sketch, ids } = triangle();
+    expect(addSketchAngle(sketch, ids[1], ids[1], ids[2])).toBeNull();
+    expect(addSketchAngle(sketch, ids[1], ids[0], ids[0])).toBeNull();
+    expect(addSketchAngle(sketch, ids[1], ids[0], 'sk-p-99')).toBeNull();
+    expect(addSketchAngle(sketch, ids[1], ids[0], ids[2])).not.toBeNull();
+  });
+
+  it('is born as one arc, unnamed and not square', () => {
+    const { sketch, ids } = triangle();
+    const added = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
+    expect(added.sketch.angles[0]).toMatchObject({ vertex: ids[1], label: '', square: false, arcs: 1 });
+  });
+
+  it('hands back the mark already at that corner rather than stacking a second one, either way round', () => {
+    const { sketch, ids } = triangle();
+    const first = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
+    const again = addSketchAngle(first.sketch, ids[1], ids[2], ids[0])!;
+    expect(again.id).toBe(first.id);
+    expect(again.sketch.angles).toHaveLength(1);
+    // A different corner is a different mark.
+    const other = addSketchAngle(again.sketch, ids[0], ids[1], ids[2])!;
+    expect(other.sketch.angles).toHaveLength(2);
+  });
+
+  it('cycles one to three arcs without ever showing none', () => {
+    const { sketch, ids } = triangle();
+    const added = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
+    let current = added.sketch;
+    const seen: number[] = [current.angles[0].arcs];
+    for (let step = 0; step < 3; step += 1) {
+      current = cycleSketchAngleArcs(current, added.id);
+      seen.push(current.angles[0].arcs);
+    }
+    expect(seen).toEqual([1, 2, 3, 1]);
+  });
+
+  it('takes a caption and the right-angle square', () => {
+    const { sketch, ids } = triangle();
+    const added = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
+    const named = relabelSketchAngle(added.sketch, added.id, '30°');
+    expect(named.angles[0].label).toBe('30°');
+    expect(toggleSketchAngleSquare(named, added.id).angles[0].square).toBe(true);
+    expect(toggleSketchAngleSquare(toggleSketchAngleSquare(named, added.id), added.id).angles[0].square).toBe(false);
+  });
+
+  it('goes with whichever of its three points is deleted — there is no corner left to draw', () => {
+    const { sketch, ids } = triangle();
+    const added = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
+    for (const id of ids) {
+      expect(deleteSketchPoint(added.sketch, id).angles).toEqual([]);
+    }
+    // A fourth point, named by nothing, leaves it standing.
+    const spare = addSketchPoint(added.sketch, 9, 9);
+    expect(deleteSketchPoint(spare.sketch, spare.id).angles).toHaveLength(1);
+  });
+});
+
+describe('line captions', () => {
+  it('stores a caption and drops the field entirely when it is cleared', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 3, 0);
+    const line = addSketchLine(b.sketch, a.id, b.id)!;
+    const named = captionSketchLine(line.sketch, line.id, '5 см');
+    expect(named.lines[0].caption).toBe('5 см');
+    // Cleared, the line must equal the line that never had one: undo/redo compares documents.
+    expect(captionSketchLine(named, line.id, '').lines[0]).toEqual(line.sketch.lines[0]);
+  });
+});
+
+describe('setSketchAccent', () => {
+  it('marks and unmarks an object of every kind, leaving nothing behind when it is off', () => {
+    let sketch = emptySketch();
+    const a = addSketchPoint(sketch, 0, 0);
+    const b = addSketchPoint(a.sketch, 4, 0);
+    const c = addSketchPoint(b.sketch, 4, 3);
+    sketch = c.sketch;
+    const line = addSketchLine(sketch, a.id, b.id)!;
+    sketch = line.sketch;
+    const blob = addSketchBlob(sketch, [[0, 0], [1, 0], [1, 1]]);
+    sketch = blob.sketch;
+    const label = addSketchLabel(sketch, 2, 2, 'подпись');
+    sketch = label.sketch;
+    const stroke = addSketchStroke(sketch, [[0, 0], [1, 1]])!;
+    sketch = stroke.sketch;
+    const circle = addSketchCircle(sketch, 0, 0, 2, 2)!;
+    sketch = circle.sketch;
+    const angle = addSketchAngle(sketch, b.id, a.id, c.id)!;
+    sketch = angle.sketch;
+
+    const each: [SketchObjectKind, string][] = [
+      ['point', a.id], ['line', line.id], ['blob', blob.id], ['label', label.id],
+      ['stroke', stroke.id], ['circle', circle.id], ['angle', angle.id],
+    ];
+    for (const [kind, id] of each) {
+      const on = setSketchAccent(sketch, kind, id, true);
+      const found = [...on.points, ...on.lines, ...on.blobs, ...on.labels, ...on.strokes, ...on.circles, ...on.angles]
+        .find((object) => object.id === id);
+      expect(found?.accent).toBe(true);
+      // Off again is the document it was before, field and all.
+      expect(setSketchAccent(on, kind, id, false)).toEqual(sketch);
+    }
+  });
+});
+
+describe('isSketchEmpty and sketchBounds with the newer objects', () => {
+  it('counts a lone stroke or circle as a drawing worth confirming before it is discarded', () => {
+    expect(isSketchEmpty(addSketchStroke(emptySketch(), [[0, 0], [1, 1]])!.sketch)).toBe(false);
+    expect(isSketchEmpty(addSketchCircle(emptySketch(), 0, 0, 1, 1)!.sketch)).toBe(false);
+  });
+
+  it('fits a stroke by its path and a circle by its box, not by its centre', () => {
+    const stroke = addSketchStroke(emptySketch(), [[-2, 1], [3, -4]])!;
+    expect(sketchBounds(stroke.sketch)).toEqual({ minX: -2, minY: -4, maxX: 3, maxY: 1 });
+    const circle = addSketchCircle(emptySketch(), 1, -1, 3, 2)!;
+    expect(sketchBounds(circle.sketch)).toEqual({ minX: -2, minY: -3, maxX: 4, maxY: 1 });
   });
 });

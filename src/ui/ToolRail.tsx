@@ -56,6 +56,27 @@ const ICONS: Record<InteractionMode | 'fold', ReactNode> = {
       <path d="M4 6h16M8 6v13M6 19h4" />
     </svg>
   ),
+  pencil: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      {/* Карандаш с гранёным кончиком — и волнистый след под ним. */}
+      <path d="M16.5 3.7l3.8 3.8-9.6 9.6-4.8 1 1-4.8z" />
+      <path d="M14.4 5.8l3.8 3.8" />
+      <path d="M3 21c1.6-1.6 3.2-1.6 4.8 0s3.2 1.6 4.8 0" />
+    </svg>
+  ),
+  circle: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      {/* Окружность и вписанный в неё эллипс основания — тот же инструмент рисует оба. */}
+      <circle cx="12" cy="12" r="8.5" />
+      <ellipse cx="12" cy="12" rx="8.5" ry="3.4" />
+    </svg>
+  ),
+  angle: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 19h16M4 19L17 6" />
+      <path d="M12.5 19a8.5 8.5 0 00-2.5-6" />
+    </svg>
+  ),
 };
 
 interface ToolSpec {
@@ -67,7 +88,7 @@ interface ToolSpec {
 
 /**
  * The tools in the order they stand in the rail. That order is also the order of keys
- * 1–4 (1–6 on the sketch page): there is one list per view, so rearranging the buttons
+ * 1–4 (1–9 on the sketch page): there is one list per view, so rearranging the buttons
  * rearranges the keys and the two have nowhere to diverge.
  */
 const STANDARD_TOOLS: ToolSpec[] = [
@@ -81,14 +102,20 @@ const STANDARD_TOOLS: ToolSpec[] = [
  * The sketch page's own tool set. `select`/`points`/`draw`/`move` keep the wording of the
  * exact model wherever the act is the same one — a teacher does not learn a second
  * vocabulary — but their titles name the sketch's own objects, and two tools are added for
- * the schematic's own primitives that have no counterpart on the figure: the cloud "plane"
- * and free text.
+ * the schematic's own primitives that have no counterpart on the figure: freehand pencil,
+ * a circle, an angle mark, the cloud "plane" and free text. The four shared tools keep
+ * their places at the head of the rail — and with them keys 1–4 — so the two pages agree
+ * on the tools they do share; the schematic's own follow in the order a drawing is
+ * usually built up.
  */
 const SKETCH_TOOLS: ToolSpec[] = [
   { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов наброска', title: 'Щелчок по объекту наброска открывает его свойства' },
   { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку наброска', title: 'Щелчок по холсту ставит точку наброска' },
   { value: 'draw', label: 'Построить линию', ariaLabel: 'Построить линию — соединить точки наброска', title: 'Щелчок по двум точкам проводит между ними линию' },
-  { value: 'move', label: 'Перенести', ariaLabel: 'Перенести — двигать объекты наброска', title: 'Перетаскивайте точки, облако и надписи мышью или пальцем' },
+  { value: 'move', label: 'Перенести', ariaLabel: 'Перенести — двигать объекты наброска', title: 'Перетаскивайте точки, облако, штрихи, окружности и надписи мышью или пальцем' },
+  { value: 'pencil', label: 'Карандаш', ariaLabel: 'Карандаш — рисовать от руки', title: 'Ведите мышью или пальцем — штрих останется таким, как нарисован' },
+  { value: 'circle', label: 'Окружность', ariaLabel: 'Окружность — нарисовать окружность или эллипс', title: 'Протяните от центра: получится эллипс, а вблизи круга — ровная окружность' },
+  { value: 'angle', label: 'Пометка угла', ariaLabel: 'Пометка угла — отметить угол дугой', title: 'Щёлкните вершину, затем точку на каждой стороне угла' },
   { value: 'blob', label: 'Облако плоскости', ariaLabel: 'Облако плоскости — нарисовать условную плоскость', title: 'Протяните от одного угла до другого — облако впишется в это направление' },
   { value: 'label', label: 'Надпись', ariaLabel: 'Надпись — поставить произвольный текст', title: 'Щелчок по холсту ставит надпись' },
 ];

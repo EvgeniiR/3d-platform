@@ -15,9 +15,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
 import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '../app/sketchPresetChange';
-import { isSketchEmpty, sketchBounds } from '../model/sketch';
+import { isSketchEmpty, sketchBounds, type SketchObjectKind } from '../model/sketch';
 import { SKETCH_PRESETS, type SketchPresetDef } from '../model/sketchPresets';
-import type { Sketch } from '../model/types';
+import type { Sketch, SketchCircle } from '../model/types';
 import { Button, Field, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { SketchArtwork } from './SketchArtwork';
@@ -63,6 +63,39 @@ function ContextHead({
 
 const EQUAL_MARK_LABEL = ['нет', '1 засечка', '2 засечки', '3 засечки'];
 const PARALLEL_MARK_LABEL = ['нет', '1 стрелка', '2 стрелки'];
+const ARC_LABEL = ['', '1 дуга', '2 дуги', '3 дуги'];
+const CIRCLE_STYLE_LABEL: Record<SketchCircle['style'], string> = {
+  solid: 'Сплошная',
+  dashed: 'Штриховая (скрытая)',
+  'far-dashed': 'Дальняя половина штрихом',
+};
+
+/**
+ * «Выделить цветом» — the one control every object route ends with, before its own delete.
+ * One flag, not a palette: see `SketchAccent` in `model/types.ts` for why, and
+ * `setSketchAccent` in `model/sketch.ts` for what it does to the document.
+ */
+function AccentToggle({
+  kind,
+  id,
+  accent,
+  dispatch,
+}: {
+  kind: SketchObjectKind;
+  id: string;
+  accent: boolean | undefined;
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  return (
+    <Button
+      active={!!accent}
+      onClick={() => dispatch({ type: 'set-sketch-accent', kind, id, value: !accent })}
+      title="Красным выделяют то, о чём идёт речь: доказываемый отрезок, секущую плоскость. Цвет один — чертёж в пяти цветах перестаёт что-либо подчёркивать."
+    >
+      {accent ? 'Выделено цветом' : 'Выделить цветом'}
+    </Button>
+  );
+}
 
 /** Русское склонение после числа — тот же алгоритм, что и в `app/store.ts`. */
 function plural(count: number, one: string, few: string, many: string): string {
@@ -113,6 +146,9 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     const point = sketch.points.find((p) => p.id === selection.id);
     if (!point) return overview;
     const dependentLines = sketch.lines.filter((line) => line.a === point.id || line.b === point.id).length;
+    const dependentAngles = sketch.angles.filter(
+      (angle) => angle.vertex === point.id || angle.a === point.id || angle.b === point.id,
+    ).length;
     return (
       <div className="context-panel object-inspector" data-sketch-route="point">
         <ContextHead title={`Точка ${point.name}`} onBack={() => onSelect(null)} />
@@ -130,6 +166,13 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               Вместе с точкой пропадёт {dependentLines} {plural(dependentLines, 'линия', 'линии', 'линий')} наброска.
             </p>
           ) : null}
+          {dependentAngles > 0 ? (
+            <p className="hint">
+              И {dependentAngles} {plural(dependentAngles, 'пометка угла', 'пометки угла', 'пометок угла')}: без своих
+              трёх точек угол нечем нарисовать.
+            </p>
+          ) : null}
+          <AccentToggle kind="point" id={point.id} accent={point.accent} dispatch={dispatch} />
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-point', id: point.id }); onSelect(null); }}
@@ -167,6 +210,17 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           <Button onClick={() => dispatch({ type: 'cycle-sketch-line-parallel-marks', id: line.id })}>
             Параллельность: {PARALLEL_MARK_LABEL[line.parallelMarks]}
           </Button>
+          <Field label="Подпись у линии">
+            <TextInput
+              value={line.caption ?? ''}
+              onChange={(caption) => dispatch({ type: 'caption-sketch-line', id: line.id, caption })}
+              placeholder="a, 5 см, h"
+              ariaLabel="Подпись у линии наброска"
+              width="8em"
+            />
+          </Field>
+          <p className="hint">Подпись держится середины линии и едет вместе с её концами — в отличие от «Надписи», которая стоит там, где её поставили.</p>
+          <AccentToggle kind="line" id={line.id} accent={line.accent} dispatch={dispatch} />
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-line', id: line.id }); onSelect(null); }}
@@ -195,11 +249,121 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             />
           </Field>
           <p className="hint">Облако — метка, а не грань: оно двигается и удаляется целиком, без вершин.</p>
+          <AccentToggle kind="blob" id={blob.id} accent={blob.accent} dispatch={dispatch} />
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-blob', id: blob.id }); onSelect(null); }}
           >
             Удалить плоскость
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (selection.kind === 'stroke') {
+    const stroke = sketch.strokes.find((s) => s.id === selection.id);
+    if (!stroke) return overview;
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="stroke">
+        <ContextHead title="Карандашный штрих" onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <p className="hint">
+            Штрих остаётся таким, как нарисован: у него нет концов-точек и он никуда не
+            привязан. Двигается и удаляется целиком, инструментом «Перенести».
+          </p>
+          <Button
+            active={stroke.dashed}
+            onClick={() => dispatch({ type: 'toggle-sketch-stroke-dashed', id: stroke.id })}
+          >
+            {stroke.dashed ? 'Штриховой' : 'Сплошной'}
+          </Button>
+          <AccentToggle kind="stroke" id={stroke.id} accent={stroke.accent} dispatch={dispatch} />
+          <Button
+            variant="danger"
+            onClick={() => { dispatch({ type: 'remove-sketch-stroke', id: stroke.id }); onSelect(null); }}
+          >
+            Удалить штрих
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (selection.kind === 'circle') {
+    const circle = sketch.circles.find((c) => c.id === selection.id);
+    if (!circle) return overview;
+    const round = Math.abs(circle.rx - circle.ry) < 1e-9;
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="circle">
+        <ContextHead title={round ? 'Окружность' : 'Эллипс'} onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <p className="hint">
+            {round
+              ? 'Ровная окружность — например, вписанная или описанная в планиметрической задаче.'
+              : 'Сплюснутая окружность — так в учебнике рисуют основание конуса или цилиндра, видимое под углом.'}
+          </p>
+          <Button onClick={() => dispatch({ type: 'cycle-sketch-circle-style', id: circle.id })}>
+            Линия: {CIRCLE_STYLE_LABEL[circle.style]}
+          </Button>
+          <p className="hint">
+            «Дальняя половина штрихом» — для основания тела, стоящего на плоскости: ближняя
+            половина видна, дальняя проходит за телом.
+          </p>
+          <AccentToggle kind="circle" id={circle.id} accent={circle.accent} dispatch={dispatch} />
+          <Button
+            variant="danger"
+            onClick={() => { dispatch({ type: 'remove-sketch-circle', id: circle.id }); onSelect(null); }}
+          >
+            Удалить окружность
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (selection.kind === 'angle') {
+    const angle = sketch.angles.find((a) => a.id === selection.id);
+    if (!angle) return overview;
+    const vertex = sketch.points.find((p) => p.id === angle.vertex);
+    const sideA = sketch.points.find((p) => p.id === angle.a);
+    const sideB = sketch.points.find((p) => p.id === angle.b);
+    const title = vertex && sideA && sideB ? `Угол ${sideA.name}${vertex.name}${sideB.name}` : 'Пометка угла';
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="angle">
+        <ContextHead title={title} onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <p className="hint">
+            Пометка — условная, как засечки равенства: «прямой угол» здесь означает «считаем
+            его прямым», а не измеренный на чертеже. Она держится своих трёх точек и едет
+            вместе с ними.
+          </p>
+          <Field label="Подпись угла">
+            <TextInput
+              value={angle.label}
+              onChange={(text) => dispatch({ type: 'relabel-sketch-angle', id: angle.id, label: text })}
+              placeholder="α, 30°"
+              ariaLabel="Подпись пометки угла"
+              width="7em"
+            />
+          </Field>
+          <Button
+            active={angle.square}
+            onClick={() => dispatch({ type: 'toggle-sketch-angle-square', id: angle.id })}
+          >
+            {angle.square ? 'Прямой угол (квадратик)' : 'Дугой'}
+          </Button>
+          {angle.square ? null : (
+            <Button onClick={() => dispatch({ type: 'cycle-sketch-angle-arcs', id: angle.id })}>
+              Дуг равенства: {ARC_LABEL[angle.arcs]}
+            </Button>
+          )}
+          <AccentToggle kind="angle" id={angle.id} accent={angle.accent} dispatch={dispatch} />
+          <Button
+            variant="danger"
+            onClick={() => { dispatch({ type: 'remove-sketch-angle', id: angle.id }); onSelect(null); }}
+          >
+            Удалить пометку
           </Button>
         </div>
       </div>
@@ -221,6 +385,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             inputRef={labelTextInput}
           />
         </Field>
+        <AccentToggle kind="label" id={label.id} accent={label.accent} dispatch={dispatch} />
         <Button
           variant="danger"
           onClick={() => { dispatch({ type: 'remove-sketch-label', id: label.id }); onSelect(null); }}
@@ -285,24 +450,28 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
           </div>
         </div>
         <p className="overview-card__summary">
-          По образцу учебника: точки и линии без единой фигуры, «облако» плоскости с
-          подписью буквой, штрих для скрытых частей, засечки равенства и стрелки
-          параллельности. Это иллюстрация к условию, а не точная геометрия — набросок не
-          участвует ни в решателях, ни в «Выбрать на чертеже».
+          По образцу учебника: точки и линии без единой фигуры, окружности и эллипсы
+          оснований, пометки углов, «облако» плоскости с подписью буквой, штрих для
+          скрытых частей, засечки равенства и стрелки параллельности, свободный карандаш.
+          Это иллюстрация к условию, а не точная геометрия — набросок не участвует ни в
+          решателях, ни в «Выбрать на чертеже».
         </p>
         {props.authoringDisabled ? (
           <p className="overview-card__summary">Свойства объектов наброска скрыты в режиме показа.</p>
         ) : empty ? (
           <p className="overview-card__summary">
             Выберите инструмент в рельсе слева от чертежа: «Поставить точку», «Построить
-            линию», «Облако плоскости» или «Надпись». Щелчок по уже поставленному объекту
-            в режиме «Выбрать» открывает его свойства здесь. Или начните с готовой схемы
-            кнопкой ниже.
+            линию», «Карандаш», «Окружность», «Пометка угла», «Облако плоскости» или
+            «Надпись». Щелчок по уже поставленному объекту в режиме «Выбрать» открывает его
+            свойства здесь. Или начните с готовой схемы кнопкой ниже.
           </p>
         ) : (
           <div className="object-counts">
             <span>точки: {sketch.points.length}</span>
             <span>линии: {sketch.lines.length}</span>
+            {sketch.circles.length > 0 ? <span>окружности: {sketch.circles.length}</span> : null}
+            {sketch.angles.length > 0 ? <span>углы: {sketch.angles.length}</span> : null}
+            {sketch.strokes.length > 0 ? <span>штрихи: {sketch.strokes.length}</span> : null}
             <span>плоскости: {sketch.blobs.length}</span>
             <span>надписи: {sketch.labels.length}</span>
           </div>
