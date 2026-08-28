@@ -3,10 +3,10 @@
  *
  * A tap on the flat sketch page already lands on a plain `[x, y]`; this module decides
  * whether that raw position is worth pulling onto something more exact first — an
- * existing point, a clean direction from where a line started, level alignment with some
- * other point already on the sketch, the direction of a line already drawn, or the
- * coordinate grid — before `SketchPanel.tsx` either shows it as a live preview or turns it
- * into a dispatched action.
+ * existing point, a line already drawn, a clean direction from where a line started, level
+ * alignment with some other point already on the sketch, the direction of a line already
+ * drawn, or the coordinate grid — before `SketchPanel.tsx` either shows it as a live
+ * preview or turns it into a dispatched action.
  *
  * Pure arithmetic, no React and no DOM, for the same reason `sketchCloud.ts` and
  * `sketchPick.ts` are pure: a `.tsx` module cannot be reached by the node-environment unit
@@ -113,6 +113,41 @@
  * When several points tie for the same axis, only the winner draws — showing two competing
  * horizontal rails without saying which one the pointer will actually land on would be the
  * unexplained-jerk failure mode with an extra step.
+ *
+ * **Landing on a drawn line — design.** A point marked *on* a line is the commonest thing a
+ * schematic asks for: the foot of a height, where a section crosses an edge, the point a
+ * segment is divided at. Before this existed, the page could only place a point on a
+ * horizontal or a vertical line, and then only by accident — the row/column alignment
+ * through the line's own endpoint happened to run along it. On a slanted line there was no
+ * candidate at all, so a teacher could not put a point on one however carefully they aimed
+ * (the bug this rule fixes).
+ *
+ * An existing line is therefore a snap candidate in its own right, and — this is the whole
+ * simplification — the *same kind* of candidate an alignment already was. A row alignment is
+ * the horizontal line through another point; a column alignment is the vertical one; a drawn
+ * line is a line through two points. All three are one thing: a straight line the resolved
+ * point must lie on, claiming exactly one of the point's two degrees of freedom
+ * (`Constraint` below). Every rule this module already had is stated over that one type
+ * instead of over alignments alone, so the cases it now covers are not new special cases:
+ *  - one constraint alone → the pointer's perpendicular foot on it (an alignment locks a
+ *    row or a column, exactly as before; a line puts the point on the line);
+ *  - two constraints → their crossing (two alignment axes, exactly as before; a line and an
+ *    alignment; **two lines**, which is how a teacher marks the point where two drawn lines
+ *    cross — the intersection of the diagonals, a section meeting an edge);
+ *  - a direction lock plus one constraint → where the ray crosses it (an alignment, exactly
+ *    as before; or a drawn line, which is how a line being drawn at a locked angle ends
+ *    exactly on another line).
+ * `MIN_COMPOSE_ANGLE_DEG` guards every one of those crossings against the near-parallel case,
+ * for the reason its own doc comment gives, and a drawn line only ever counts where the
+ * teacher can see it: both the pointer's own foot and any crossing must land *between* the
+ * segment's two endpoints, never on its imagined continuation. Extending a line past its end
+ * is what the `'extension'` direction lock is for, and it says so with a guide ray.
+ *
+ * A line candidate is **not** gated behind `options.anchor`, unlike an alignment. It belongs
+ * with the "land on the existing point rather than a twin a pixel away" rule, which is not
+ * gated either: both are about landing on geometry that is already drawn and visible, not
+ * about the construction aids «К опорным направлениям» offers. A teacher who taps a line
+ * means the line.
  */
 
 import { COORD_STEP, snapTo } from '../model/drag';
@@ -130,7 +165,7 @@ export interface SketchLineRef {
   b: Pt2;
 }
 
-export type SketchSnapKind = 'point' | 'extension' | 'parallel' | 'angle' | 'align' | 'grid' | 'none';
+export type SketchSnapKind = 'point' | 'extension' | 'parallel' | 'angle' | 'align' | 'on-line' | 'grid' | 'none';
 
 export interface SketchSnapGuide {
   /** The direction ray to draw, already extended to read as a rail, in sketch coordinates. */
@@ -181,6 +216,15 @@ export interface SketchSnapOptions {
    * without losing the angle and parallel help.
    */
   grid: boolean;
+  /**
+   * The grid step to round to, in sketch units — the spacing of the grid the teacher can
+   * actually see, which `ui/sketchGrid.ts` chooses from the current zoom. Defaults to
+   * `COORD_STEP`, the step a scene-point drag uses and the one this page shows at the
+   * scale it opens at. It is a parameter rather than a constant because a promise of
+   * "on the grid" is only worth anything if the point lands on a line the teacher can
+   * point at: see `gridStepFor`'s own doc comment.
+   */
+  gridStep?: number;
 }
 
 export interface SketchSnapInput {
@@ -277,38 +321,52 @@ interface DirectionCandidate {
 const KIND_PRIORITY: Record<DirectionKind, number> = { extension: 0, parallel: 1, angle: 2 };
 
 /**
- * Which coordinate of the *source point* is being matched. 0 tests/locks `x` (a vertical,
- * column alignment — the candidate offers "level in x"); 1 tests/locks `y` (a horizontal,
- * row alignment). It indexes straight into a `Pt2`, and doubles as the index of the
- * coordinate `bestAlignCandidate` reads off both `raw` and the candidate point to measure
- * the offset — was previously (and wrongly) documented the other way around; the code below
- * (`resolveAlignment` calling `bestAlignCandidate(raw, points, 1, …)` for its `horizontal`
- * result) has always used this direction.
+ * Which coordinate of the *source point* an alignment matches. 0 locks `x` (a vertical,
+ * column alignment — the candidate offers "level in x"); 1 locks `y` (a horizontal, row
+ * alignment). It indexes straight into a `Pt2`, and doubles as the index of the coordinate
+ * `alignConstraint` reads off both `raw` and the candidate point to measure the offset.
  */
 type AlignAxis = 0 | 1;
 
-interface AlignCandidate {
-  axis: AlignAxis;
-  /** The locked coordinate — the source point's own `x` or `y`. */
-  value: number;
-  /** Perpendicular offset from the pointer to the candidate's row/column — the tie-break metric, and the tolerance test. */
-  offset: number;
-  /** Full distance from the pointer to the source point — the second tie-break, once `offset` ties. */
-  reach: number;
-  /** Position in the input `points` array — the third, final tie-break. */
-  index: number;
-  pointId: string;
+/** Where a constraint came from — what `SketchPanel` highlights to explain the lock. */
+type ConstraintSource =
+  | { kind: 'align'; axis: AlignAxis; pointId: string; at: Pt2 }
+  | { kind: 'line'; lineId: string; a: Pt2; b: Pt2 };
+
+/**
+ * One straight line the resolved point is asked to lie on — a row or a column through some
+ * other point, or a line the teacher has already drawn. See this module's own doc comment
+ * for why those are one type: each claims exactly one of the point's two degrees of
+ * freedom, so every rule about combining them is written once, over this.
+ */
+interface Constraint {
+  /** A point the line passes through: the source point, or a drawn line's own `a` end. */
   at: Pt2;
+  /** Unit direction of the line. */
+  dir: Pt2;
+  /** Perpendicular offset from the pointer to the line — the tolerance test and the first tie-break. */
+  offset: number;
+  /** Distance from the pointer to the source itself, once `offset` ties — the second tie-break. */
+  reach: number;
+  /** Position in the candidate order, the third and final tie-break: see `collectConstraints`. */
+  index: number;
+  /**
+   * How far along `dir` from `at` the constraint actually exists, or `null` for one that
+   * runs forever. A drawn line is only a candidate *between* its endpoints — see this
+   * module's doc comment on why its imagined continuation must not catch anything.
+   */
+  span: number | null;
+  source: ConstraintSource;
 }
 
 /**
  * Smaller perpendicular offset wins; a tie broken by overall distance to the pointer; a
- * further tie by earlier position in `points` (stable and reproducible, rather than
- * "whichever the loop happened to see last"). The one comparator both `bestAlignCandidate`
- * (choosing the winner within one axis) and `resolveDrawSnap` (choosing which axis composes
- * with an active direction lock, see its own doc comment) use — one rule, not two.
+ * further tie by earlier position in the candidate order (stable and reproducible, rather
+ * than "whichever the loop happened to see last"). One comparator for every choice this
+ * module makes between candidates: the winner within one alignment axis, which of two
+ * constraints a direction lock composes with, and which two constraints cross.
  */
-function alignCandidateBetter(a: AlignCandidate, b: AlignCandidate): boolean {
+function constraintBetter(a: Constraint, b: Constraint): boolean {
   if (a.offset < b.offset - 1e-9) return true;
   if (a.offset > b.offset + 1e-9) return false;
   if (a.reach < b.reach - 1e-9) return true;
@@ -316,21 +374,123 @@ function alignCandidateBetter(a: AlignCandidate, b: AlignCandidate): boolean {
   return a.index < b.index;
 }
 
+function cross(a: Pt2, b: Pt2): number {
+  return a[0] * b[1] - a[1] * b[0];
+}
+
+/** How far along the constraint's own direction, from `at`, the perpendicular foot of `p` falls. */
+function alongConstraint(constraint: Constraint, p: Pt2): number {
+  return (p[0] - constraint.at[0]) * constraint.dir[0] + (p[1] - constraint.at[1]) * constraint.dir[1];
+}
+
+/** Whether a position along the constraint is one it actually covers (always true for an endless one). */
+function withinSpan(constraint: Constraint, along: number): boolean {
+  if (constraint.span === null) return true;
+  return along >= -1e-9 && along <= constraint.span + 1e-9;
+}
+
+function footOnConstraint(constraint: Constraint, p: Pt2): Pt2 {
+  const along = alongConstraint(constraint, p);
+  return [constraint.at[0] + constraint.dir[0] * along, constraint.at[1] + constraint.dir[1] * along];
+}
+
 /**
  * The nearest point offering an alignment on one axis, within `tolerance` measured against
  * `raw` itself. Only one winner per axis: see this module's own doc comment above for why a
  * second, losing candidate on the same axis must not draw its own guide.
  */
-function bestAlignCandidate(raw: Pt2, points: readonly SketchSnapPoint[], axis: AlignAxis, tolerance: number): AlignCandidate | null {
-  let best: AlignCandidate | null = null;
+function bestAlignConstraint(
+  raw: Pt2,
+  points: readonly SketchSnapPoint[],
+  axis: AlignAxis,
+  tolerance: number,
+  indexBase: number,
+): Constraint | null {
+  let best: Constraint | null = null;
   points.forEach((point, index) => {
     const offset = Math.abs(raw[axis] - point.at[axis]);
     if (offset > tolerance + 1e-9) return;
-    const reach = distance(raw, point.at);
-    const candidate: AlignCandidate = { axis, value: point.at[axis], offset, reach, index, pointId: point.id, at: point.at };
-    if (!best || alignCandidateBetter(candidate, best)) best = candidate;
+    const candidate: Constraint = {
+      at: point.at,
+      dir: axis === 0 ? [0, 1] : [1, 0],
+      offset,
+      reach: distance(raw, point.at),
+      index: indexBase + index,
+      span: null,
+      source: { kind: 'align', axis, pointId: point.id, at: point.at },
+    };
+    if (!best || constraintBetter(candidate, best)) best = candidate;
   });
   return best;
+}
+
+/**
+ * Every drawn line the pointer is currently *on*: within `tolerance` of the segment, with
+ * the perpendicular foot between the two endpoints rather than out on the continuation.
+ *
+ * Unlike an alignment, all of them are kept rather than one winner. Two lines are not two
+ * offers of the same thing the way two points offering the same row are — they are two
+ * different objects, and being near both at once is exactly the case that matters: it is
+ * how a teacher asks for the point where they cross.
+ *
+ * `reach` is the same perpendicular offset rather than a distance to some anchor: a line
+ * has no single "source" spot to be near, and its distance to the pointer *is* that offset.
+ */
+function lineConstraints(
+  raw: Pt2,
+  lines: readonly SketchLineRef[],
+  tolerance: number,
+  indexBase: number,
+): Constraint[] {
+  const found: Constraint[] = [];
+  lines.forEach((line, index) => {
+    const dx = line.b[0] - line.a[0];
+    const dy = line.b[1] - line.a[1];
+    const length = Math.hypot(dx, dy);
+    if (length < 1e-9) return;
+    const dir: Pt2 = [dx / length, dy / length];
+    const along = (raw[0] - line.a[0]) * dir[0] + (raw[1] - line.a[1]) * dir[1];
+    if (along < -1e-9 || along > length + 1e-9) return;
+    const offset = Math.abs(cross([raw[0] - line.a[0], raw[1] - line.a[1]], dir));
+    if (offset > tolerance + 1e-9) return;
+    found.push({
+      at: line.a,
+      dir,
+      offset,
+      reach: offset,
+      index: indexBase + index,
+      span: length,
+      source: { kind: 'line', lineId: line.id, a: line.a, b: line.b },
+    });
+  });
+  return found;
+}
+
+/**
+ * Every candidate constraint for one pointer position, in tie-break order: drawn lines
+ * first, then at most one alignment per axis.
+ *
+ * Lines come first so that a drawn line wins an exact tie against an alignment corridor of
+ * the same width — a line is an object on the page the teacher can point at, an alignment
+ * is an aid inferred from a point somewhere else. They are also collected regardless of
+ * `anchor`, while alignments are not: see this module's doc comment for that split.
+ */
+function collectConstraints(
+  raw: Pt2,
+  points: readonly SketchSnapPoint[],
+  lines: readonly SketchLineRef[],
+  tolerance: number,
+  anchor: boolean,
+): Constraint[] {
+  if (tolerance <= 0) return [];
+  const constraints = lineConstraints(raw, lines, tolerance, 0);
+  if (anchor) {
+    const horizontal = bestAlignConstraint(raw, points, 1, tolerance, lines.length);
+    const vertical = bestAlignConstraint(raw, points, 0, tolerance, lines.length);
+    if (horizontal) constraints.push(horizontal);
+    if (vertical) constraints.push(vertical);
+  }
+  return constraints;
 }
 
 /**
@@ -352,82 +512,130 @@ function alignGuide(axis: AlignAxis, source: Pt2, resolved: Pt2, pointId: string
 }
 
 /**
- * Where a direction ray from `start` along the unit vector `(ux, uy)` crosses one alignment
- * axis's row or column (`value`) — `null` when the ray is too close to parallel with that
- * axis's own guide line (`MIN_COMPOSE_ANGLE_DEG`'s own doc comment covers why and how the
- * threshold was chosen) or when the crossing falls behind `start` (a negative reach): the
- * alignment candidate would then sit on the opposite side of `start` from the direction the
- * pointer actually chose, which would silently flip the segment instead of placing its free
- * end further along the way the teacher pointed.
+ * The guide that explains one constraint. An alignment gets its rail (above); a drawn line
+ * gets *itself* — the segment, end to end, named by `sourceLineId` so the panel highlights
+ * the real line underneath it. A line is already visible, so a rail stretching past its
+ * ends would claim reach the lock does not have: the point landed between these two ends,
+ * and the guide says exactly that much.
  */
-function directionAlignIntersection(start: Pt2, ux: number, uy: number, axis: AlignAxis, value: number): { reach: number; point: Pt2 } | null {
-  const component = axis === 0 ? ux : uy; // how much the locked coordinate moves per unit of reach
-  if (Math.abs(component) < MIN_COMPOSE_COMPONENT - 1e-9) return null;
-  const startCoord = axis === 0 ? start[0] : start[1];
-  const reach = (value - startCoord) / component;
-  if (reach < -1e-9) return null;
-  const clamped = Math.max(reach, 0);
-  return { reach: clamped, point: [start[0] + ux * clamped, start[1] + uy * clamped] };
+function constraintGuide(constraint: Constraint, resolved: Pt2): SketchSnapGuide {
+  const source = constraint.source;
+  if (source.kind === 'align') return alignGuide(source.axis, source.at, resolved, source.pointId);
+  return { from: source.a, to: source.b, sourceLineId: source.lineId };
+}
+
+/** `'on-line'` as soon as a drawn line is one of the constraints that resolved the point; `'align'` otherwise. */
+function constraintKind(constraints: readonly Constraint[]): SketchSnapKind {
+  return constraints.some((constraint) => constraint.source.kind === 'line') ? 'on-line' : 'align';
 }
 
 /**
- * Which alignment axis, if any, a locked direction ray should compose with — at most one:
- * see this module's own doc comment above for why a direction and a *second* alignment axis
- * can never both apply. When both a row and a column candidate are available and neither is
- * degenerate for this direction, `alignCandidateBetter` — the same comparator that already
- * picks the winner within one axis — picks between them, so choosing *which* alignment wins
- * here is not a second, bespoke rule.
+ * Where two constraints cross — `null` when they run too close to parallel to have a
+ * meaningful crossing (`MIN_COMPOSE_ANGLE_DEG`'s own doc comment covers why and how the
+ * threshold was chosen), or when the crossing falls outside the stretch either of them
+ * actually covers (a drawn line's own two ends).
  */
-function composeDirectionWithAlignment(
+function constraintCrossing(one: Constraint, two: Constraint): Pt2 | null {
+  const denominator = cross(one.dir, two.dir);
+  if (Math.abs(denominator) < MIN_COMPOSE_COMPONENT - 1e-9) return null;
+  const gap: Pt2 = [two.at[0] - one.at[0], two.at[1] - one.at[1]];
+  const along = cross(gap, two.dir) / denominator;
+  if (!withinSpan(one, along)) return null;
+  const point: Pt2 = [one.at[0] + one.dir[0] * along, one.at[1] + one.dir[1] * along];
+  if (!withinSpan(two, alongConstraint(two, point))) return null;
+  return point;
+}
+
+/**
+ * Where a direction ray from `start` along the unit vector `u` crosses one constraint —
+ * `null` when the ray is too close to parallel with it (`MIN_COMPOSE_ANGLE_DEG`), when the
+ * crossing falls behind `start` (a negative reach: the candidate would sit on the opposite
+ * side of `start` from the direction the pointer actually chose, silently flipping the
+ * segment instead of placing its free end further along the way the teacher pointed), or
+ * when it falls outside the stretch the constraint covers.
+ */
+function rayCrossing(start: Pt2, u: Pt2, constraint: Constraint): { reach: number; point: Pt2 } | null {
+  const denominator = cross(u, constraint.dir);
+  if (Math.abs(denominator) < MIN_COMPOSE_COMPONENT - 1e-9) return null;
+  const gap: Pt2 = [constraint.at[0] - start[0], constraint.at[1] - start[1]];
+  const raw = cross(gap, constraint.dir) / denominator;
+  if (raw < -1e-9) return null;
+  const reach = Math.max(raw, 0);
+  const point: Pt2 = [start[0] + u[0] * reach, start[1] + u[1] * reach];
+  if (!withinSpan(constraint, alongConstraint(constraint, point))) return null;
+  return { reach, point };
+}
+
+/**
+ * Which constraint, if any, a locked direction ray should compose with — at most one: see
+ * this module's own doc comment above for why a direction plus a *second* constraint can
+ * never both apply. `constraintBetter` — the same comparator used everywhere else — picks
+ * between the ones the ray actually crosses, so choosing *which* is not a second rule.
+ */
+function composeDirection(
   start: Pt2,
-  ux: number,
-  uy: number,
-  horizontal: AlignCandidate | null,
-  vertical: AlignCandidate | null,
-): { axis: AlignAxis; candidate: AlignCandidate; reach: number; point: Pt2 } | null {
-  let best: { axis: AlignAxis; candidate: AlignCandidate; reach: number; point: Pt2 } | null = null;
-  const attempts: ReadonlyArray<{ axis: AlignAxis; candidate: AlignCandidate | null }> = [
-    { axis: 0, candidate: vertical },
-    { axis: 1, candidate: horizontal },
-  ];
-  for (const { axis, candidate } of attempts) {
-    if (!candidate) continue;
-    const hit = directionAlignIntersection(start, ux, uy, axis, candidate.value);
+  u: Pt2,
+  constraints: readonly Constraint[],
+): { constraint: Constraint; reach: number; point: Pt2 } | null {
+  let best: { constraint: Constraint; reach: number; point: Pt2 } | null = null;
+  for (const constraint of constraints) {
+    const hit = rayCrossing(start, u, constraint);
     if (!hit) continue;
-    if (!best || alignCandidateBetter(candidate, best.candidate)) {
-      best = { axis, candidate, reach: hit.reach, point: hit.point };
-    }
+    if (!best || constraintBetter(constraint, best.constraint)) best = { constraint, ...hit };
   }
   return best;
 }
 
 /**
- * Alignment with another point already on the sketch — horizontal (level row) and/or
- * vertical (level column), see this module's own doc comment above for the full design.
- * `null` when neither axis found a candidate within `tolerance`.
+ * The placement the constraints alone give, with no direction lock in play: the nearest
+ * one, crossed with the best other one it actually crosses, or — when nothing crosses it
+ * usefully — the pointer's own perpendicular foot on it. `null` when there is no candidate
+ * at all.
+ *
+ * "The best other one" skips a constraint that would be the same claim twice: a second
+ * alignment on the same axis (already impossible — `collectConstraints` keeps one per axis)
+ * and, more to the point, anything running parallel to the winner, which `constraintCrossing`
+ * rejects on its own. Two lines that cross, or a line and an alignment axis, resolve to
+ * their crossing — the intersection of two drawn lines is a place a teacher aims for.
  */
-function resolveAlignment(raw: Pt2, points: readonly SketchSnapPoint[], tolerance: number): SketchSnapResult | null {
-  if (tolerance <= 0) return null;
-  const horizontal = bestAlignCandidate(raw, points, 1, tolerance);
-  const vertical = bestAlignCandidate(raw, points, 0, tolerance);
-  if (!horizontal && !vertical) return null;
+function resolveConstraints(raw: Pt2, constraints: readonly Constraint[]): SketchSnapResult | null {
+  let first: Constraint | null = null;
+  for (const constraint of constraints) {
+    if (!first || constraintBetter(constraint, first)) first = constraint;
+  }
+  if (!first) return null;
+  const winner: Constraint = first;
 
-  const point: Pt2 = [vertical ? vertical.value : raw[0], horizontal ? horizontal.value : raw[1]];
-  const guides: SketchSnapGuide[] = [];
-  // `alignGuide`'s own `axis` means the same thing `bestAlignCandidate`'s does: which
-  // coordinate is the locked one. A horizontal (row) candidate locks `y` — axis 1; a
-  // vertical (column) candidate locks `x` — axis 0.
-  if (horizontal) guides.push(alignGuide(1, horizontal.at, point, horizontal.pointId));
-  if (vertical) guides.push(alignGuide(0, vertical.at, point, vertical.pointId));
-  return { point, kind: 'align', guides };
+  let second: Constraint | null = null;
+  let crossed: Pt2 | null = null;
+  for (const constraint of constraints) {
+    if (constraint === winner) continue;
+    const point = constraintCrossing(winner, constraint);
+    if (!point) continue;
+    if (!second || constraintBetter(constraint, second)) {
+      second = constraint;
+      crossed = point;
+    }
+  }
+
+  if (second && crossed) {
+    const both = [winner, second];
+    return {
+      point: crossed,
+      kind: constraintKind(both),
+      guides: both.map((constraint) => constraintGuide(constraint, crossed)),
+    };
+  }
+  const point = footOnConstraint(winner, raw);
+  return { point, kind: constraintKind([winner]), guides: [constraintGuide(winner, point)] };
 }
 
 /**
  * The direction-from-start guide: a ray through `start` along `(ux, uy)`, reaching `reach`
  * units before the resolved point, extended a bit further past it (`GUIDE_OVERSHOOT`) and a
  * bit back past `start` (`GUIDE_BACK`) so it reads as the line the segment sits on. Shared
- * by the plain direction lock and by a direction composed with an alignment axis — the
- * guide itself does not care which supplied `reach`.
+ * by the plain direction lock and by a direction composed with a constraint — the guide
+ * itself does not care which supplied `reach`.
  */
 function buildDirectionGuide(start: Pt2, ux: number, uy: number, reach: number, sourceLineId: string | undefined): SketchSnapGuide {
   const guideLength = Math.max(reach + GUIDE_OVERSHOOT, GUIDE_MIN_LENGTH);
@@ -448,19 +656,19 @@ function buildDirectionGuide(start: Pt2, ux: number, uy: number, reach: number, 
  * the pointer's own current direction from `start`, provided it is within
  * `ANGLE_TOLERANCE_DEG`: a line already touching `start` resolves as `'extension'`, any
  * other existing line's own direction as `'parallel'`, and the fixed 45° ladder as
- * `'angle'`. When that direction locks, it no longer wins outright over an alignment: any
- * row/column candidate within `pointRadius` of the *pointer* (`bestAlignCandidate`, the same
- * call `resolveAlignment` below makes) composes with it into their intersection, unless the
- * ray is too near parallel with that alignment's own line (`MIN_COMPOSE_ANGLE_DEG`) — in
- * which case the direction lock alone resolves, exactly as if no alignment had been nearby.
+ * `'angle'`. When that direction locks, it does not win outright over the constraints
+ * (`collectConstraints`: the drawn lines the pointer is on, plus the row/column alignments
+ * it is level with): whichever of them the ray actually crosses composes with it into that
+ * crossing, unless the ray runs too near parallel to it (`MIN_COMPOSE_ANGLE_DEG`) — in which
+ * case the direction lock alone resolves, exactly as if no constraint had been nearby.
  * If the direction lock did not fire at all — no `start` (the point tool), or a line's free
- * end whose current angle from `start` matches nothing — alignment is tried on its own next,
- * still gated by `options.anchor`, composing its own two axes when both match (`resolveAlignment`,
- * unchanged from the direction-free case). Only once none of point, direction or alignment
+ * end whose current angle from `start` matches nothing — the constraints resolve on their
+ * own next (`resolveConstraints`): the nearest one crossed with the best other, or the
+ * pointer's foot on the nearest one alone. Only once none of point, direction or constraint
  * matched does the coordinate grid apply, and only if `options.grid` is on — a locked point
  * is already exact enough that rounding it to the grid on top would nudge it visibly off the
- * very angle or alignment just caught, so grid and anchor snaps never both act on the same
- * point.
+ * very line, angle or alignment just caught, so grid and the other snaps never both act on
+ * the same point.
  */
 export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
   const { raw, start, points, lines, pointRadius, options } = input;
@@ -473,6 +681,11 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
     }
   }
   if (nearestPoint) return { point: nearestPoint.at, kind: 'point', pointId: nearestPoint.id };
+
+  // Tolerance is measured against `raw` (the pointer), never against a point already moved
+  // by some other lock — this module's own doc comment on tolerance explains why that order
+  // matters, and it is why the candidates are collected once, here, before anything resolves.
+  const constraints = collectConstraints(raw, points, lines, pointRadius, options.anchor);
 
   if (start && options.anchor) {
     const dx = raw[0] - start[0];
@@ -512,17 +725,16 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
         const ux = Math.cos(rad);
         const uy = Math.sin(rad);
 
-        // The direction lock is set; see whether an alignment axis composes with it before
-        // falling back to the plain direction-only placement below. Tolerance is measured
-        // against `raw` (the pointer), never against the not-yet-computed composed point —
-        // this module's own doc comment on tolerance explains why that order matters.
-        const horizontal = bestAlignCandidate(raw, points, 1, pointRadius);
-        const vertical = bestAlignCandidate(raw, points, 0, pointRadius);
-        const composed = composeDirectionWithAlignment(start, ux, uy, horizontal, vertical);
+        // The direction lock is set; see whether a constraint composes with it before
+        // falling back to the plain direction-only placement below.
+        const composed = composeDirection(start, [ux, uy], constraints);
         if (composed) {
           const directionGuide = buildDirectionGuide(start, ux, uy, composed.reach, best.candidate.sourceLineId);
-          const alignmentGuide = alignGuide(composed.axis, composed.candidate.at, composed.point, composed.candidate.pointId);
-          return { point: composed.point, kind: best.candidate.kind, guides: [directionGuide, alignmentGuide] };
+          return {
+            point: composed.point,
+            kind: best.candidate.kind,
+            guides: [directionGuide, constraintGuide(composed.constraint, composed.point)],
+          };
         }
 
         const reach = Math.max(dx * ux + dy * uy, 0);
@@ -533,13 +745,12 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
     }
   }
 
-  if (options.anchor) {
-    const aligned = resolveAlignment(raw, points, pointRadius);
-    if (aligned) return aligned;
-  }
+  const constrained = resolveConstraints(raw, constraints);
+  if (constrained) return constrained;
 
   if (options.grid) {
-    return { point: [snapTo(raw[0], COORD_STEP), snapTo(raw[1], COORD_STEP)], kind: 'grid' };
+    const step = options.gridStep ?? COORD_STEP;
+    return { point: [snapTo(raw[0], step), snapTo(raw[1], step)], kind: 'grid' };
   }
   return { point: raw, kind: 'none' };
 }

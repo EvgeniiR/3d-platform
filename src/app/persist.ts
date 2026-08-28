@@ -26,7 +26,7 @@ import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, defi
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { emptySketch } from '../model/sketch';
 import { getTemplate } from '../model/templates';
-import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchBlob, SketchLabel, SketchLine, SketchPoint } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
@@ -791,9 +791,21 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
       // anything else — including an absent field, true of every document written
       // before this — reads as a point the teacher placed on purpose.
       ...(item.origin === 'line' ? { origin: 'line' as const } : {}),
+      ...accentFlag(item.accent),
     });
   }
   return points;
+}
+
+/**
+ * The accent flag, read the same way `SketchPoint.origin` is: only a literal `true`
+ * counts, and anything else — an absent field, true of every document written before the
+ * flag existed — reads as "not accented". A malformed value is never worth failing a
+ * whole sketch over: unlike a dangling endpoint, the worst it can do is draw one object
+ * in the ordinary colour.
+ */
+function accentFlag(value: unknown): { accent: true } | Record<string, never> {
+  return value === true ? { accent: true as const } : {};
 }
 
 function markCount(value: unknown, path: string, max: number, issues: Issues): number | null {
@@ -841,6 +853,7 @@ function parseSketchLines(
     const equalMarks = markCount(item.equalMarks, `${at}.equalMarks`, 3, issues);
     const parallelMarks = markCount(item.parallelMarks, `${at}.parallelMarks`, 2, issues);
     if (equalMarks === null || parallelMarks === null) continue;
+    const caption = optionalString(item.caption)?.trim() ?? '';
     let id = optionalString(item.id)?.trim() || `sk-l-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
@@ -851,6 +864,8 @@ function parseSketchLines(
       dashed: item.dashed,
       equalMarks: equalMarks as 0 | 1 | 2 | 3,
       parallelMarks: parallelMarks as 0 | 1 | 2,
+      ...(caption ? { caption } : {}),
+      ...accentFlag(item.accent),
     });
   }
   return lines;
@@ -874,25 +889,12 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
       issues.error(`${at}.label`, 'нужна подпись строкой');
       continue;
     }
-    if (!Array.isArray(item.path) || item.path.length < 3) {
-      issues.error(`${at}.path`, 'нужен контур не менее чем из трёх точек');
-      continue;
-    }
-    const path2: [number, number][] = [];
-    let broken = false;
-    for (const [pointIndex, point] of item.path.entries()) {
-      if (!Array.isArray(point) || point.length !== 2 || !isFiniteNumber(point[0]) || !isFiniteNumber(point[1])) {
-        issues.error(`${at}.path[${pointIndex}]`, 'нужна пара конечных чисел');
-        broken = true;
-        continue;
-      }
-      path2.push([point[0], point[1]]);
-    }
-    if (broken) continue;
+    const path2 = parsePath(item.path, `${at}.path`, 3, issues);
+    if (!path2) continue;
     let id = optionalString(item.id)?.trim() || `sk-b-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
-    blobs.push({ id, label: item.label, path: path2 });
+    blobs.push({ id, label: item.label, path: path2, ...accentFlag(item.accent) });
   }
   return blobs;
 }
@@ -921,9 +923,144 @@ function parseSketchLabels(raw: unknown, path: string, issues: Issues): SketchLa
     let id = optionalString(item.id)?.trim() || `sk-t-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
-    labels.push({ id, x, y, text: item.text });
+    labels.push({ id, x, y, text: item.text, ...accentFlag(item.accent) });
   }
   return labels;
+}
+
+/** A `[[x, y], …]` path of at least `least` points, or `null` once anything in it is malformed. */
+function parsePath(raw: unknown, path: string, least: number, issues: Issues): [number, number][] | null {
+  if (!Array.isArray(raw) || raw.length < least) {
+    issues.error(path, `нужен путь не менее чем из ${least} точек`);
+    return null;
+  }
+  const points: [number, number][] = [];
+  for (const [index, point] of raw.entries()) {
+    if (!Array.isArray(point) || point.length !== 2 || !isFiniteNumber(point[0]) || !isFiniteNumber(point[1])) {
+      issues.error(`${path}[${index}]`, 'нужна пара конечных чисел');
+      return null;
+    }
+    points.push([point[0], point[1]]);
+  }
+  return points;
+}
+
+function parseSketchStrokes(raw: unknown, path: string, issues: Issues): SketchStroke[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список карандашных штрихов наброска');
+    return [];
+  }
+  const strokes: SketchStroke[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект карандашного штриха');
+      continue;
+    }
+    if (typeof item.dashed !== 'boolean') {
+      issues.error(`${at}.dashed`, 'нужно true или false');
+      continue;
+    }
+    const traced = parsePath(item.path, `${at}.path`, 2, issues);
+    if (!traced) continue;
+    let id = optionalString(item.id)?.trim() || `sk-s-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    strokes.push({ id, path: traced, dashed: item.dashed, ...accentFlag(item.accent) });
+  }
+  return strokes;
+}
+
+const CIRCLE_STYLES: ReadonlySet<string> = new Set(['solid', 'dashed', 'far-dashed']);
+
+function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchCircle[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список окружностей наброска');
+    return [];
+  }
+  const circles: SketchCircle[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект окружности наброска');
+      continue;
+    }
+    const cx = coord(item.cx, `${at}.cx`, issues);
+    const cy = coord(item.cy, `${at}.cy`, issues);
+    const rx = coord(item.rx, `${at}.rx`, issues);
+    const ry = coord(item.ry, `${at}.ry`, issues);
+    if (cx === null || cy === null || rx === null || ry === null) continue;
+    if (rx <= 0 || ry <= 0) {
+      issues.error(at, 'полуоси окружности должны быть положительными');
+      continue;
+    }
+    if (!isString(item.style) || !CIRCLE_STYLES.has(item.style)) {
+      issues.error(`${at}.style`, 'нужно solid, dashed или far-dashed');
+      continue;
+    }
+    let id = optionalString(item.id)?.trim() || `sk-c-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    circles.push({ id, cx, cy, rx, ry, style: item.style as SketchCircle['style'], ...accentFlag(item.accent) });
+  }
+  return circles;
+}
+
+function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<string>, issues: Issues): SketchAngle[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список пометок углов наброска');
+    return [];
+  }
+  const angles: SketchAngle[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект пометки угла');
+      continue;
+    }
+    if (!isString(item.vertex) || !isString(item.a) || !isString(item.b)) {
+      issues.error(at, 'нужны вершина vertex и точки сторон a и b');
+      continue;
+    }
+    if (item.vertex === item.a || item.vertex === item.b || item.a === item.b) {
+      issues.error(at, 'вершина и стороны угла должны быть тремя разными точками');
+      continue;
+    }
+    if (!pointIds.has(item.vertex) || !pointIds.has(item.a) || !pointIds.has(item.b)) {
+      issues.error(at, 'пометка угла ссылается на точку, которой нет в наброске');
+      continue;
+    }
+    if (typeof item.square !== 'boolean') {
+      issues.error(`${at}.square`, 'нужно true или false');
+      continue;
+    }
+    const arcs = markCount(item.arcs, `${at}.arcs`, 3, issues);
+    if (arcs === null) continue;
+    if (arcs < 1) {
+      issues.error(`${at}.arcs`, 'нужно целое число от 1 до 3');
+      continue;
+    }
+    let id = optionalString(item.id)?.trim() || `sk-a-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    angles.push({
+      id,
+      vertex: item.vertex,
+      a: item.a,
+      b: item.b,
+      label: optionalString(item.label) ?? '',
+      square: item.square,
+      arcs: arcs as 1 | 2 | 3,
+      ...accentFlag(item.accent),
+    });
+  }
+  return angles;
 }
 
 /**
@@ -942,7 +1079,10 @@ function parseSketchFields(raw: unknown, path: string, issues: Issues): Sketch {
   const lines = parseSketchLines(raw.lines, `${path}.lines`, pointIds, issues);
   const blobs = parseSketchBlobs(raw.blobs, `${path}.blobs`, issues);
   const labels = parseSketchLabels(raw.labels, `${path}.labels`, issues);
-  return { points, lines, blobs, labels };
+  const strokes = parseSketchStrokes(raw.strokes, `${path}.strokes`, issues);
+  const circles = parseSketchCircles(raw.circles, `${path}.circles`, issues);
+  const angles = parseSketchAngles(raw.angles, `${path}.angles`, pointIds, issues);
+  return { points, lines, blobs, labels, strokes, circles, angles };
 }
 
 /**
