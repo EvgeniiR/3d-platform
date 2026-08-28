@@ -43,7 +43,9 @@ current argument.
 - **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
   view is a flat, non-rotating page for the loose points, dashed hidden lines, freehand
   "cloud" planes, circles and foreshortened base ellipses, angle marks, and
-  equality/parallel tick marks a textbook uses to illustrate a problem. It is deliberately outside the exact model: no convex hull, no solver, no
+  equality/parallel tick marks a textbook uses to illustrate a problem. It can stand beside
+  the 3D figure — the «фигура рядом» toggle the net and the projection already use — so a
+  schematic can be drawn while looking at the solid it describes. It is deliberately outside the exact model: no convex hull, no solver, no
   coordinate export — see [Deliberate limits](#deliberate-limits).
 - **Relationships survive edits.** A midpoint, projection, point on a surface, section,
   or inscribed body is stored by its definition instead of frozen screen coordinates.

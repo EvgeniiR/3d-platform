@@ -233,6 +233,20 @@ function describeRadius(scene: Scene, radius: BodyRadius): string {
   }
 }
 
+/**
+ * True when the document has no figure at all — no vertex, no round solid, nothing the 3D
+ * stage could show. Reached through «Изменить → Шаблон многогранника → Пустая сцена», and
+ * the ordinary state of a document a teacher starts on the «Набросок» page.
+ *
+ * Used to decide whether pairing a flat drawing with the figure is an offer worth making:
+ * «фигура рядом» on the sketch page would otherwise hand half the stage to an empty stage
+ * (`App.tsx`). The sketch itself has its own, separate `isSketchEmpty` — a document can
+ * easily have one of the two and not the other, which is the whole point of the page.
+ */
+export function isSceneEmpty(scene: Scene): boolean {
+  return scene.points.length === 0 && scene.bodies.length === 0 && scene.circles.length === 0;
+}
+
 /** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
 const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 

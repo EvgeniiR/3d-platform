@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
 import { computeFigure, topologyEdgeKeys } from './figure';
-import { addPoint, allocateId, describeBody, describeDefinition, edgeName, faceName, faceRefsForDisplay, idFromName, pointName, resolveScene, sceneFromTemplate, segmentId, storedPointName, withSegment, withoutBody, withoutPoint } from './scene';
+import { addPoint, allocateId, isSceneEmpty, describeBody, describeDefinition, edgeName, faceName, faceRefsForDisplay, idFromName, pointName, resolveScene, sceneFromTemplate, segmentId, storedPointName, withSegment, withoutBody, withoutPoint } from './scene';
+import { addSketchPoint } from './sketch';
 import type { Scene } from './types';
 
 /** Куб с ребром 2: вершины A…H, грани выводятся из координат. */
@@ -485,5 +486,30 @@ describe('имя, показанное человеку', () => {
     if (!built.ok) return;
     const body = built.scene.bodies[0];
     expect(describeBody(built.scene, body)).toContain('O₁');
+  });
+});
+
+/** Документ без фигуры — та самая «Пустая сцена» из списка заготовок. */
+function emptyScene(): Scene {
+  const built = sceneFromTemplate('empty', {});
+  if (!built.ok) throw new Error(built.error);
+  return built.scene;
+}
+
+describe('isSceneEmpty', () => {
+  it('is true only when there is nothing the 3D stage could show', () => {
+    const empty = emptyScene();
+    expect(isSceneEmpty(empty)).toBe(true);
+    expect(isSceneEmpty(cube())).toBe(false);
+
+    // Одна построенная вручную вершина — уже фигура, рядом с которой есть что поставить.
+    const withOne = addPoint(empty, { name: 'A', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } });
+    expect(isSceneEmpty(withOne.scene)).toBe(false);
+  });
+
+  it('does not confuse a drawn sketch with a figure — they are counted apart', () => {
+    const empty = emptyScene();
+    const drawn = addSketchPoint(empty.sketch, 1, 2);
+    expect(isSceneEmpty({ ...empty, sketch: drawn.sketch })).toBe(true);
   });
 });

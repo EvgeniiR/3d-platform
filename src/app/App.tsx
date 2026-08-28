@@ -48,6 +48,7 @@ import {
   edgeName,
   faceEdges,
   faceRefsForDisplay,
+  isSceneEmpty,
   pointName,
   resolveScene,
 } from '../model/scene';
@@ -1693,13 +1694,24 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */
   const flatPanel = state.centerView === 'figure' ? null : state.centerView;
   /**
-   * A sketch never pairs with the 3D figure — it is its own drawing, and pairing it with
-   * the exact solid is exactly the confusion this page must avoid (see `SketchPanel.tsx`).
-   * Unlike the net and the projection it also works with no figure in the document at
-   * all, so it does not fall through to `state.withFigure` the way they do.
+   * Может ли этот чертёж вообще стоять рядом со сценой.
+   *
+   * У развёртки и проекции ответ всегда «да»: они и есть виды на фигуру, и без неё им
+   * нечего показывать самим. Набросок — единственный чертёж, который живёт и в документе
+   * без единой вершины (это его основной сценарий), и там ставить рядом нечего: пустой
+   * трёхмерный станок отобрал бы половину холста, ничего не показав. Поэтому у наброска
+   * пара предлагается ровно тогда, когда фигура в документе есть.
+   *
+   * Раньше набросок не вставал рядом с фигурой никогда, и это было сказано как принцип:
+   * пара условного чертежа с точным будто бы и есть та путаница, которую страница обязана
+   * исключать. Путаница — в том, чтобы принять схему за посчитанное, и от неё защищает
+   * другое: своя палитра, свой рукописный язык, своя колонка свойств и запрет наброску
+   * доходить до решателя. Две отдельные панели рядом ничего из этого не отменяют, зато
+   * дают то, ради чего страница и задумывалась, — размечать уже построенную фигуру, глядя
+   * на неё, а не по памяти.
    */
-  const withFigure = state.centerView === 'figure'
-    || (state.centerView !== 'sketch' && state.withFigure);
+  const pairAvailable = state.centerView !== 'sketch' || !isSceneEmpty(state.scene);
+  const withFigure = state.centerView === 'figure' || (state.withFigure && pairAvailable);
   const foldAvailable = withFigure
     && (foldPlan.unfolding.faces.length > 0 || foldPlan.cones.length > 0);
   const flatAvailable = flatPanel === 'net'
@@ -1813,7 +1825,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     // фигуры рядом): у него свой словарь инструментов, и переключатели типа задачи здесь
     // не действуют вовсе.
     if (state.centerView === 'sketch') {
-      if (state.mode === 'points') return sceneStatus('Точка', 'Щёлкните по холсту, чтобы поставить точку наброска', 'action');
+      // Со включённой «фигурой рядом» на экране два чертежа, и общий для них инструмент
+      // делает на каждом своё: щелчок по холсту наброска ставит точку наброска, щелчок по
+      // грани — точку фигуры. Подсказка обязана называть оба, иначе она описывает половину
+      // экрана и умалчивает о том, что учитель увидит, ткнув не туда.
+      const alsoFigure = withFigure;
+      if (state.mode === 'points') {
+        return sceneStatus(
+          'Точка',
+          alsoFigure
+            ? 'Щелчок по холсту наброска ставит точку наброска, по грани фигуры — точку фигуры'
+            : 'Щёлкните по холсту, чтобы поставить точку наброска',
+          'action',
+        );
+      }
       if (state.mode === 'draw') {
         return state.pendingSketchLineStart ? (
           sceneStatus(null, 'Линия начата — укажите вторую точку щелчком', 'action')
@@ -1822,12 +1847,27 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         );
       }
       if (state.mode === 'move') {
-        return sceneStatus('Перенос', 'Перетащите точку, облако плоскости или надпись пальцем или мышью');
+        return sceneStatus('Перенос', 'Перетащите точку, штрих, окружность, облако плоскости или надпись пальцем или мышью');
       }
       if (state.mode === 'blob') {
         return sceneStatus('Облако', 'Протяните от угла до угла — облако плоскости впишется в этот прямоугольник', 'action');
       }
       if (state.mode === 'label') return sceneStatus('Надпись', 'Щёлкните по холсту, чтобы поставить надпись', 'action');
+      if (state.mode === 'pencil') {
+        return sceneStatus('Карандаш', 'Ведите мышью или пальцем — штрих останется таким, как нарисован', 'action');
+      }
+      if (state.mode === 'circle') {
+        return sceneStatus('Окружность', 'Протяните от центра — получится эллипс, а вблизи круга ровная окружность', 'action');
+      }
+      if (state.mode === 'angle') {
+        const picked = state.pendingSketchAnglePointIds.length;
+        if (picked === 0) return sceneStatus('Угол', 'Щёлкните по точке наброска — она станет вершиной угла', 'action');
+        return sceneStatus(
+          null,
+          picked === 1 ? 'Вершина отмечена — щёлкните точку на одной стороне' : 'Теперь точку на второй стороне',
+          'action',
+        );
+      }
       if (sketchSelection) return sceneStatus('Набросок', 'Свойства объекта — в колонке «Набросок» слева', 'action');
       // В режиме показа рельс пуст намеренно: строить во время урока нечем. Совет
       // «выберите инструмент» указывал бы классу на кнопки, которых на экране нет.
@@ -3073,9 +3113,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             </div>
 
             {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. У наброска
-                тоже: пара с точной фигурой — ровно та путаница, которую эта страница обязана
-                исключать (см. `SketchPanel.tsx`). */}
-            {state.centerView === 'figure' || state.centerView === 'sketch' ? null : (
+                он есть, но только когда фигура в документе действительно есть: см.
+                `pairAvailable` выше. */}
+            {state.centerView === 'figure' || !pairAvailable ? null : (
               <Switch
                 checked={state.withFigure}
                 onChange={(value) => dispatch({ type: 'set-with-figure', value })}
