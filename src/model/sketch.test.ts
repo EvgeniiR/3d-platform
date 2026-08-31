@@ -18,15 +18,18 @@ import {
   deleteSketchLabel,
   deleteSketchLine,
   deleteSketchLineWithOwnedPoints,
+  deleteSketchObjects,
   deleteSketchPoint,
   deleteSketchStroke,
   editSketchLabel,
+  duplicateSketchObjects,
   emptySketch,
   isSketchEmpty,
   MIN_CIRCLE_RADIUS,
   moveSketchBlob,
   moveSketchCircle,
   moveSketchLabel,
+  moveSketchObjects,
   moveSketchPoint,
   moveSketchStroke,
   nextSketchLabelId,
@@ -36,12 +39,16 @@ import {
   renameSketchPoint,
   reshapeSketchBlob,
   setSketchAccent,
+  setSketchLineKind,
+  setSketchLineOccludedBy,
+  setSketchLinePerpendicularTo,
   sketchBounds,
   sketchLineMidpoint,
   sketchPointAt,
   toggleSketchAngleSquare,
   toggleSketchLineDashed,
   toggleSketchStrokeDashed,
+  transformSketchCircle,
   type SketchObjectKind,
 } from './sketch';
 import type { Scene, Sketch } from './types';
@@ -267,6 +274,102 @@ describe('sketch lines', () => {
         expect(current.lines.find((l) => l.id === id)?.parallelMarks).toBe((start + step + 1) % 3);
       }
     }
+  });
+});
+
+describe('line types and plane relations', () => {
+  function relatedLine(): { sketch: Sketch; lineId: string; blobId: string; a: string; b: string } {
+    const a = addSketchPoint(emptySketch(), -2, 0);
+    const b = addSketchPoint(a.sketch, 2, 0);
+    const blob = addSketchBlob(b.sketch, [[-1, -1], [1, -1], [1, 1], [-1, 1]], 'α');
+    const line = addSketchLine(blob.sketch, a.id, b.id)!;
+    return { sketch: line.sketch, lineId: line.id, blobId: blob.id, a: a.id, b: b.id };
+  }
+
+  it('stores the authored kind, partial occlusion and perpendicular endpoint independently', () => {
+    const source = relatedLine();
+    let sketch = setSketchLineKind(source.sketch, source.lineId, 'vector');
+    sketch = setSketchLineOccludedBy(sketch, source.lineId, source.blobId, true);
+    sketch = setSketchLinePerpendicularTo(sketch, source.lineId, { blobId: source.blobId, at: 'b' });
+    expect(sketch.lines[0]).toMatchObject({
+      kind: 'vector',
+      occludedBy: [source.blobId],
+      perpendicularTo: { blobId: source.blobId, at: 'b' },
+    });
+    expect(sketch.lines[0].dashed).toBe(false);
+  });
+
+  it('removing a plane scrubs every relation that named it but leaves the line', () => {
+    const source = relatedLine();
+    let sketch = setSketchLineOccludedBy(source.sketch, source.lineId, source.blobId, true);
+    sketch = setSketchLinePerpendicularTo(sketch, source.lineId, { blobId: source.blobId, at: 'a' });
+    sketch = deleteSketchBlob(sketch, source.blobId);
+    expect(sketch.lines).toHaveLength(1);
+    expect(sketch.lines[0].occludedBy).toBeUndefined();
+    expect(sketch.lines[0].perpendicularTo).toBeUndefined();
+  });
+});
+
+describe('sketch object groups', () => {
+  it('moves shared defining points once when a connected pair of lines is selected', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 2, 0);
+    const c = addSketchPoint(b.sketch, 4, 0);
+    const ab = addSketchLine(c.sketch, a.id, b.id)!;
+    const bc = addSketchLine(ab.sketch, b.id, c.id)!;
+    const moved = moveSketchObjects(bc.sketch, [
+      { kind: 'line', id: ab.id },
+      { kind: 'line', id: bc.id },
+    ], 1, -2);
+    expect(moved.points.find((point) => point.id === b.id)).toMatchObject({ x: 3, y: -2 });
+    expect(moved.points.map((point) => [point.x, point.y])).toEqual([[1, -2], [3, -2], [5, -2]]);
+  });
+
+  it('duplicates a line and plane with new ids and remaps their occlusion relation', () => {
+    const a = addSketchPoint(emptySketch(), -2, 0);
+    const b = addSketchPoint(a.sketch, 2, 0);
+    const plane = addSketchBlob(b.sketch, [[-1, -1], [1, -1], [1, 1], [-1, 1]], 'α');
+    const line = addSketchLine(plane.sketch, a.id, b.id)!;
+    const related = setSketchLineOccludedBy(line.sketch, line.id, plane.id, true);
+    const result = duplicateSketchObjects(related, [
+      { kind: 'blob', id: plane.id },
+      { kind: 'line', id: line.id },
+    ]);
+    expect(result.refs).toHaveLength(2);
+    expect(result.sketch.blobs).toHaveLength(2);
+    expect(result.sketch.lines).toHaveLength(2);
+    const copiedBlob = result.refs.find((ref) => ref.kind === 'blob')!;
+    const copiedLine = result.refs.find((ref) => ref.kind === 'line')!;
+    expect(result.sketch.lines.find((item) => item.id === copiedLine.id)?.occludedBy).toEqual([copiedBlob.id]);
+    expect(result.sketch.lines.find((item) => item.id === copiedLine.id)?.a).not.toBe(a.id);
+  });
+
+  it('deletes a heterogeneous group and leaves no dangling line-to-plane relation', () => {
+    const point = addSketchPoint(emptySketch(), 0, 0);
+    const plane = addSketchBlob(point.sketch, [[-1, -1], [1, -1], [1, 1]], 'α');
+    const label = addSketchLabel(plane.sketch, 3, 3, 'x');
+    const after = deleteSketchObjects(label.sketch, [
+      { kind: 'point', id: point.id },
+      { kind: 'blob', id: plane.id },
+      { kind: 'label', id: label.id },
+    ]);
+    expect(after.points).toEqual([]);
+    expect(after.blobs).toEqual([]);
+    expect(after.labels).toEqual([]);
+  });
+});
+
+describe('circle transforms', () => {
+  it('resizes, moves and rotates one ellipse while preserving its style', () => {
+    const circle = addSketchCircle(emptySketch(), 0, 0, 2, 1)!;
+    const transformed = transformSketchCircle(circle.sketch, circle.id, {
+      cx: 3,
+      cy: -2,
+      rx: 4,
+      ry: 0.5,
+      rotation: 35,
+    });
+    expect(transformed.circles[0]).toMatchObject({ cx: 3, cy: -2, rx: 4, ry: 0.5, rotation: 35, style: 'solid' });
   });
 });
 

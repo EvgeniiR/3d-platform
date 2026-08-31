@@ -819,6 +819,7 @@ function parseSketchLines(
   raw: unknown,
   path: string,
   pointIds: ReadonlySet<string>,
+  blobIds: ReadonlySet<string>,
   issues: Issues,
 ): SketchLine[] {
   if (raw === undefined) return [];
@@ -853,6 +854,37 @@ function parseSketchLines(
     const equalMarks = markCount(item.equalMarks, `${at}.equalMarks`, 3, issues);
     const parallelMarks = markCount(item.parallelMarks, `${at}.parallelMarks`, 2, issues);
     if (equalMarks === null || parallelMarks === null) continue;
+    const kinds = new Set(['segment', 'ray', 'line', 'vector']);
+    if (item.kind !== undefined && (!isString(item.kind) || !kinds.has(item.kind))) {
+      issues.error(`${at}.kind`, 'нужно segment, ray, line или vector');
+      continue;
+    }
+    let occludedBy: string[] = [];
+    if (item.occludedBy !== undefined) {
+      if (!Array.isArray(item.occludedBy) || !item.occludedBy.every(isString)) {
+        issues.error(`${at}.occludedBy`, 'нужен список id плоскостей');
+        continue;
+      }
+      occludedBy = [...new Set(item.occludedBy)];
+      if (occludedBy.some((blobId) => !blobIds.has(blobId))) {
+        issues.error(`${at}.occludedBy`, 'линия ссылается на плоскость, которой нет в наброске');
+        continue;
+      }
+    }
+    let perpendicularTo: SketchLine['perpendicularTo'];
+    if (item.perpendicularTo !== undefined) {
+      if (!isRecord(item.perpendicularTo)
+        || !isString(item.perpendicularTo.blobId)
+        || (item.perpendicularTo.at !== 'a' && item.perpendicularTo.at !== 'b')) {
+        issues.error(`${at}.perpendicularTo`, 'нужны blobId и конец a или b');
+        continue;
+      }
+      if (!blobIds.has(item.perpendicularTo.blobId)) {
+        issues.error(`${at}.perpendicularTo.blobId`, 'линия ссылается на плоскость, которой нет в наброске');
+        continue;
+      }
+      perpendicularTo = { blobId: item.perpendicularTo.blobId, at: item.perpendicularTo.at };
+    }
     const caption = optionalString(item.caption)?.trim() ?? '';
     let id = optionalString(item.id)?.trim() || `sk-l-${index + 1}`;
     while (usedIds.has(id)) id += '_';
@@ -864,6 +896,9 @@ function parseSketchLines(
       dashed: item.dashed,
       equalMarks: equalMarks as 0 | 1 | 2 | 3,
       parallelMarks: parallelMarks as 0 | 1 | 2,
+      ...(item.kind && item.kind !== 'segment' ? { kind: item.kind as NonNullable<SketchLine['kind']> } : {}),
+      ...(occludedBy.length > 0 ? { occludedBy } : {}),
+      ...(perpendicularTo ? { perpendicularTo } : {}),
       ...(caption ? { caption } : {}),
       ...accentFlag(item.accent),
     });
@@ -993,7 +1028,8 @@ function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchC
     const cy = coord(item.cy, `${at}.cy`, issues);
     const rx = coord(item.rx, `${at}.rx`, issues);
     const ry = coord(item.ry, `${at}.ry`, issues);
-    if (cx === null || cy === null || rx === null || ry === null) continue;
+    const rotation = item.rotation === undefined ? 0 : coord(item.rotation, `${at}.rotation`, issues);
+    if (cx === null || cy === null || rx === null || ry === null || rotation === null) continue;
     if (rx <= 0 || ry <= 0) {
       issues.error(at, 'полуоси окружности должны быть положительными');
       continue;
@@ -1005,7 +1041,16 @@ function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchC
     let id = optionalString(item.id)?.trim() || `sk-c-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
-    circles.push({ id, cx, cy, rx, ry, style: item.style as SketchCircle['style'], ...accentFlag(item.accent) });
+    circles.push({
+      id,
+      cx,
+      cy,
+      rx,
+      ry,
+      style: item.style as SketchCircle['style'],
+      ...(Math.abs(rotation) > 1e-9 ? { rotation } : {}),
+      ...accentFlag(item.accent),
+    });
   }
   return circles;
 }
@@ -1076,8 +1121,9 @@ function parseSketchFields(raw: unknown, path: string, issues: Issues): Sketch {
   }
   const points = parseSketchPoints(raw.points, `${path}.points`, issues);
   const pointIds = new Set(points.map((point) => point.id));
-  const lines = parseSketchLines(raw.lines, `${path}.lines`, pointIds, issues);
   const blobs = parseSketchBlobs(raw.blobs, `${path}.blobs`, issues);
+  const blobIds = new Set(blobs.map((blob) => blob.id));
+  const lines = parseSketchLines(raw.lines, `${path}.lines`, pointIds, blobIds, issues);
   const labels = parseSketchLabels(raw.labels, `${path}.labels`, issues);
   const strokes = parseSketchStrokes(raw.strokes, `${path}.strokes`, issues);
   const circles = parseSketchCircles(raw.circles, `${path}.circles`, issues);

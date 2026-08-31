@@ -38,6 +38,9 @@ export function emptySketch(): Sketch {
  */
 export type SketchObjectKind = 'point' | 'line' | 'blob' | 'label' | 'stroke' | 'circle' | 'angle';
 
+/** A transient reference used by marquee selection and group actions. */
+export type SketchObjectRef = { kind: SketchObjectKind; id: string };
+
 /**
  * True when a teacher has drawn nothing yet. Lines never need a check of their own: a
  * line only ever names points that exist (`deleteSketchPoint` removes every line that
@@ -301,6 +304,61 @@ export function toggleSketchLineDashed(sketch: Sketch, id: string): Sketch {
   return updateSketchLine(sketch, id, (line) => ({ ...line, dashed: !line.dashed }));
 }
 
+export function setSketchLineDashed(sketch: Sketch, id: string, dashed: boolean): Sketch {
+  return updateSketchLine(sketch, id, (line) => ({ ...line, dashed }));
+}
+
+export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<SketchLine['kind']>): Sketch {
+  return updateSketchLine(sketch, id, (line) => {
+    const next = { ...line };
+    if (kind === 'segment') delete next.kind;
+    else next.kind = kind;
+    return next;
+  });
+}
+
+/** Explicitly assigns how many equal-length marks are visible instead of cycling blindly. */
+export function setSketchLineEqualMarks(sketch: Sketch, id: string, marks: SketchLine['equalMarks']): Sketch {
+  return updateSketchLine(sketch, id, (line) => ({ ...line, equalMarks: marks }));
+}
+
+/** Explicitly assigns how many parallel chevrons are visible instead of cycling blindly. */
+export function setSketchLineParallelMarks(sketch: Sketch, id: string, marks: SketchLine['parallelMarks']): Sketch {
+  return updateSketchLine(sketch, id, (line) => ({ ...line, parallelMarks: marks }));
+}
+
+/**
+ * Shows or hides the fragment of one line that falls under a named plane cloud. The
+ * relation is kept as a unique, stable list because the inspector exposes every plane as
+ * an independent checkbox and a line may pass behind more than one of them.
+ */
+export function setSketchLineOccludedBy(sketch: Sketch, id: string, blobId: string, occluded: boolean): Sketch {
+  if (!sketch.blobs.some((blob) => blob.id === blobId)) return sketch;
+  return updateSketchLine(sketch, id, (line) => {
+    const ids = new Set(line.occludedBy ?? []);
+    if (occluded) ids.add(blobId);
+    else ids.delete(blobId);
+    const next = { ...line };
+    if (ids.size > 0) next.occludedBy = [...ids];
+    else delete next.occludedBy;
+    return next;
+  });
+}
+
+export function setSketchLinePerpendicularTo(
+  sketch: Sketch,
+  id: string,
+  perpendicularTo: SketchLine['perpendicularTo'] | undefined,
+): Sketch {
+  if (perpendicularTo && !sketch.blobs.some((blob) => blob.id === perpendicularTo.blobId)) return sketch;
+  return updateSketchLine(sketch, id, (line) => {
+    const next = { ...line };
+    if (perpendicularTo) next.perpendicularTo = perpendicularTo;
+    else delete next.perpendicularTo;
+    return next;
+  });
+}
+
 /** One more equal-length tick, wrapping from three strokes back to none. */
 export function cycleSketchLineEqualMarks(sketch: Sketch, id: string): Sketch {
   return updateSketchLine(sketch, id, (line) => ({
@@ -362,7 +420,18 @@ export function relabelSketchBlob(sketch: Sketch, id: string, label: string): Sk
 }
 
 export function deleteSketchBlob(sketch: Sketch, id: string): Sketch {
-  return { ...sketch, blobs: sketch.blobs.filter((blob) => blob.id !== id) };
+  return {
+    ...sketch,
+    blobs: sketch.blobs.filter((blob) => blob.id !== id),
+    lines: sketch.lines.map((line) => {
+      const next = { ...line };
+      const occludedBy = (line.occludedBy ?? []).filter((blobId) => blobId !== id);
+      if (occludedBy.length > 0) next.occludedBy = occludedBy;
+      else delete next.occludedBy;
+      if (next.perpendicularTo?.blobId === id) delete next.perpendicularTo;
+      return next;
+    }),
+  };
 }
 
 // ───────────────────────────── labels ─────────────────────────────
@@ -465,6 +534,39 @@ export function moveSketchCircle(sketch: Sketch, id: string, dx: number, dy: num
   };
 }
 
+export function setSketchCircleStyle(sketch: Sketch, id: string, style: SketchCircle['style']): Sketch {
+  return {
+    ...sketch,
+    circles: sketch.circles.map((circle) => (circle.id === id ? { ...circle, style } : circle)),
+  };
+}
+
+/** Resize and rotate an ellipse from direct-manipulation handles. */
+export function transformSketchCircle(
+  sketch: Sketch,
+  id: string,
+  geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry'> & { rotation?: number },
+): Sketch {
+  if (![geometry.cx, geometry.cy, geometry.rx, geometry.ry, geometry.rotation ?? 0].every(Number.isFinite)) return sketch;
+  return {
+    ...sketch,
+    circles: sketch.circles.map((circle) => {
+      if (circle.id !== id) return circle;
+      const next: SketchCircle = {
+        ...circle,
+        cx: geometry.cx,
+        cy: geometry.cy,
+        rx: Math.max(MIN_CIRCLE_RADIUS, Math.abs(geometry.rx)),
+        ry: Math.max(MIN_CIRCLE_RADIUS, Math.abs(geometry.ry)),
+      };
+      const rotation = geometry.rotation ?? 0;
+      if (Math.abs(rotation) > 1e-9) next.rotation = rotation;
+      else delete next.rotation;
+      return next;
+    }),
+  };
+}
+
 /** Solid → dashed → far half dashed → solid: the three answers to "which part is hidden" (see `SketchCircle.style`). */
 export function cycleSketchCircleStyle(sketch: Sketch, id: string): Sketch {
   const order: SketchCircle['style'][] = ['solid', 'dashed', 'far-dashed'];
@@ -523,8 +625,259 @@ export function cycleSketchAngleArcs(sketch: Sketch, id: string): Sketch {
   return updateSketchAngle(sketch, id, (angle) => ({ ...angle, arcs: ((angle.arcs % 3) + 1) as 1 | 2 | 3 }));
 }
 
+export function setSketchAngleArcs(sketch: Sketch, id: string, arcs: SketchAngle['arcs']): Sketch {
+  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, arcs }));
+}
+
+export function setSketchAngleSquare(sketch: Sketch, id: string, square: boolean): Sketch {
+  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, square }));
+}
+
 export function deleteSketchAngle(sketch: Sketch, id: string): Sketch {
   return { ...sketch, angles: sketch.angles.filter((angle) => angle.id !== id) };
+}
+
+// ───────────────────────────── object groups ─────────────────────────────
+
+function refKey(ref: SketchObjectRef): string {
+  return `${ref.kind}:${ref.id}`;
+}
+
+/**
+ * Moves every explicitly selected object as one group. Lines and angle marks contribute
+ * their defining points; a shared point is moved once, so connected constructions keep
+ * their joins instead of tearing apart during a group drag.
+ */
+export function moveSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[], dx: number, dy: number): Sketch {
+  if ((!dx && !dy) || refs.length === 0) return sketch;
+  const selected = new Set(refs.map(refKey));
+  const pointIds = new Set(refs.filter((ref) => ref.kind === 'point').map((ref) => ref.id));
+  for (const line of sketch.lines) {
+    if (!selected.has(refKey({ kind: 'line', id: line.id }))) continue;
+    pointIds.add(line.a);
+    pointIds.add(line.b);
+  }
+  for (const angle of sketch.angles) {
+    if (!selected.has(refKey({ kind: 'angle', id: angle.id }))) continue;
+    pointIds.add(angle.vertex);
+    pointIds.add(angle.a);
+    pointIds.add(angle.b);
+  }
+  return {
+    ...sketch,
+    points: sketch.points.map((point) => pointIds.has(point.id) ? { ...point, x: point.x + dx, y: point.y + dy } : point),
+    blobs: sketch.blobs.map((blob) => selected.has(refKey({ kind: 'blob', id: blob.id }))
+      ? { ...blob, path: blob.path.map(([x, y]): [number, number] => [x + dx, y + dy]) }
+      : blob),
+    labels: sketch.labels.map((label) => selected.has(refKey({ kind: 'label', id: label.id }))
+      ? { ...label, x: label.x + dx, y: label.y + dy }
+      : label),
+    strokes: sketch.strokes.map((stroke) => selected.has(refKey({ kind: 'stroke', id: stroke.id }))
+      ? { ...stroke, path: stroke.path.map(([x, y]): [number, number] => [x + dx, y + dy]) }
+      : stroke),
+    circles: sketch.circles.map((circle) => selected.has(refKey({ kind: 'circle', id: circle.id }))
+      ? { ...circle, cx: circle.cx + dx, cy: circle.cy + dy }
+      : circle),
+  };
+}
+
+/** Deletes a heterogeneous selection in one undo step and cleans every dangling relation. */
+export function deleteSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[]): Sketch {
+  if (refs.length === 0) return sketch;
+  const ids = (kind: SketchObjectKind): Set<string> =>
+    new Set(refs.filter((ref) => ref.kind === kind).map((ref) => ref.id));
+  const pointIds = ids('point');
+  const lineIds = ids('line');
+  const blobIds = ids('blob');
+  const labelIds = ids('label');
+  const strokeIds = ids('stroke');
+  const circleIds = ids('circle');
+  const angleIds = ids('angle');
+
+  const ownedCandidates = new Set<string>();
+  for (const line of sketch.lines) {
+    if (!lineIds.has(line.id)) continue;
+    ownedCandidates.add(line.a);
+    ownedCandidates.add(line.b);
+  }
+  let lines = sketch.lines.filter((line) => !lineIds.has(line.id) && !pointIds.has(line.a) && !pointIds.has(line.b));
+  let angles = sketch.angles.filter((angle) =>
+    !angleIds.has(angle.id)
+    && !pointIds.has(angle.vertex)
+    && !pointIds.has(angle.a)
+    && !pointIds.has(angle.b));
+  const stillUsed = new Set<string>();
+  for (const line of lines) {
+    stillUsed.add(line.a);
+    stillUsed.add(line.b);
+  }
+  for (const angle of angles) {
+    stillUsed.add(angle.vertex);
+    stillUsed.add(angle.a);
+    stillUsed.add(angle.b);
+  }
+  const points = sketch.points.filter((point) =>
+    !pointIds.has(point.id)
+    && !(ownedCandidates.has(point.id) && point.origin === 'line' && !stillUsed.has(point.id)));
+  const livePointIds = new Set(points.map((point) => point.id));
+  lines = lines.filter((line) => livePointIds.has(line.a) && livePointIds.has(line.b));
+  angles = angles.filter((angle) => livePointIds.has(angle.vertex) && livePointIds.has(angle.a) && livePointIds.has(angle.b));
+
+  lines = lines.map((line) => {
+    const next = { ...line };
+    const occludedBy = (line.occludedBy ?? []).filter((blobId) => !blobIds.has(blobId));
+    if (occludedBy.length > 0) next.occludedBy = occludedBy;
+    else delete next.occludedBy;
+    if (next.perpendicularTo && blobIds.has(next.perpendicularTo.blobId)) delete next.perpendicularTo;
+    return next;
+  });
+  return {
+    ...sketch,
+    points,
+    lines,
+    blobs: sketch.blobs.filter((blob) => !blobIds.has(blob.id)),
+    labels: sketch.labels.filter((label) => !labelIds.has(label.id)),
+    strokes: sketch.strokes.filter((stroke) => !strokeIds.has(stroke.id)),
+    circles: sketch.circles.filter((circle) => !circleIds.has(circle.id)),
+    angles,
+  };
+}
+
+/**
+ * Copies a heterogeneous selection by one offset and returns refs for the visible copies.
+ * Defining points of copied lines/angles are copied once and remapped, as are relations to
+ * a copied plane. Relations to an unselected plane keep pointing to that original plane.
+ */
+export function duplicateSketchObjects(
+  sketch: Sketch,
+  refs: readonly SketchObjectRef[],
+  dx = 1,
+  dy = -1,
+): { sketch: Sketch; refs: SketchObjectRef[] } {
+  const unique = refs.filter((ref, index) => refs.findIndex((item) => refKey(item) === refKey(ref)) === index);
+  if (unique.length === 0) return { sketch, refs: [] };
+  const selected = new Set(unique.map(refKey));
+  const pointsNeeded = new Set<string>();
+  const linePointIds = new Set<string>();
+  for (const ref of unique) if (ref.kind === 'point') pointsNeeded.add(ref.id);
+  for (const line of sketch.lines) {
+    if (!selected.has(refKey({ kind: 'line', id: line.id }))) continue;
+    pointsNeeded.add(line.a);
+    pointsNeeded.add(line.b);
+    linePointIds.add(line.a);
+    linePointIds.add(line.b);
+  }
+  for (const angle of sketch.angles) {
+    if (!selected.has(refKey({ kind: 'angle', id: angle.id }))) continue;
+    pointsNeeded.add(angle.vertex);
+    pointsNeeded.add(angle.a);
+    pointsNeeded.add(angle.b);
+  }
+
+  let next = sketch;
+  const pointMap = new Map<string, string>();
+  const blobMap = new Map<string, string>();
+  const copied = new Map<string, SketchObjectRef>();
+
+  // Planes first: copied lines can immediately remap their occlusion/perpendicular refs.
+  for (const blob of sketch.blobs) {
+    const source: SketchObjectRef = { kind: 'blob', id: blob.id };
+    if (!selected.has(refKey(source))) continue;
+    const added = addSketchBlob(next, blob.path.map(([x, y]): [number, number] => [x + dx, y + dy]));
+    next = added.sketch;
+    if (blob.accent) next = setSketchAccent(next, 'blob', added.id, true);
+    blobMap.set(blob.id, added.id);
+    copied.set(refKey(source), { kind: 'blob', id: added.id });
+  }
+
+  for (const point of sketch.points) {
+    if (!pointsNeeded.has(point.id)) continue;
+    const explicitlySelected = selected.has(refKey({ kind: 'point', id: point.id }));
+    const added = addSketchPoint(next, point.x + dx, point.y + dy, undefined, linePointIds.has(point.id) && !explicitlySelected ? 'line' : undefined);
+    next = added.sketch;
+    if (point.accent) next = setSketchAccent(next, 'point', added.id, true);
+    pointMap.set(point.id, added.id);
+    if (explicitlySelected) copied.set(refKey({ kind: 'point', id: point.id }), { kind: 'point', id: added.id });
+  }
+
+  for (const label of sketch.labels) {
+    const source: SketchObjectRef = { kind: 'label', id: label.id };
+    if (!selected.has(refKey(source))) continue;
+    const added = addSketchLabel(next, label.x + dx, label.y + dy, label.text);
+    next = added.sketch;
+    if (label.accent) next = setSketchAccent(next, 'label', added.id, true);
+    copied.set(refKey(source), { kind: 'label', id: added.id });
+  }
+
+  for (const stroke of sketch.strokes) {
+    const source: SketchObjectRef = { kind: 'stroke', id: stroke.id };
+    if (!selected.has(refKey(source))) continue;
+    const added = addSketchStroke(next, stroke.path.map(([x, y]): [number, number] => [x + dx, y + dy]));
+    if (!added) continue;
+    next = added.sketch;
+    if (stroke.dashed) next = toggleSketchStrokeDashed(next, added.id);
+    if (stroke.accent) next = setSketchAccent(next, 'stroke', added.id, true);
+    copied.set(refKey(source), { kind: 'stroke', id: added.id });
+  }
+
+  for (const circle of sketch.circles) {
+    const source: SketchObjectRef = { kind: 'circle', id: circle.id };
+    if (!selected.has(refKey(source))) continue;
+    const added = addSketchCircle(next, circle.cx + dx, circle.cy + dy, circle.rx, circle.ry);
+    if (!added) continue;
+    next = added.sketch;
+    next = setSketchCircleStyle(next, added.id, circle.style);
+    next = transformSketchCircle(next, added.id, {
+      cx: circle.cx + dx,
+      cy: circle.cy + dy,
+      rx: circle.rx,
+      ry: circle.ry,
+      rotation: circle.rotation,
+    });
+    if (circle.accent) next = setSketchAccent(next, 'circle', added.id, true);
+    copied.set(refKey(source), { kind: 'circle', id: added.id });
+  }
+
+  for (const line of sketch.lines) {
+    const source: SketchObjectRef = { kind: 'line', id: line.id };
+    if (!selected.has(refKey(source))) continue;
+    const a = pointMap.get(line.a);
+    const b = pointMap.get(line.b);
+    if (!a || !b) continue;
+    const added = addSketchLine(next, a, b);
+    if (!added) continue;
+    next = added.sketch;
+    next = updateSketchLine(next, added.id, () => ({
+      ...line,
+      id: added.id,
+      a,
+      b,
+      ...(line.occludedBy ? { occludedBy: line.occludedBy.map((id) => blobMap.get(id) ?? id) } : {}),
+      ...(line.perpendicularTo ? {
+        perpendicularTo: {
+          ...line.perpendicularTo,
+          blobId: blobMap.get(line.perpendicularTo.blobId) ?? line.perpendicularTo.blobId,
+        },
+      } : {}),
+    }));
+    copied.set(refKey(source), { kind: 'line', id: added.id });
+  }
+
+  for (const angle of sketch.angles) {
+    const source: SketchObjectRef = { kind: 'angle', id: angle.id };
+    if (!selected.has(refKey(source))) continue;
+    const vertex = pointMap.get(angle.vertex);
+    const a = pointMap.get(angle.a);
+    const b = pointMap.get(angle.b);
+    if (!vertex || !a || !b) continue;
+    const added = addSketchAngle(next, vertex, a, b);
+    if (!added) continue;
+    next = added.sketch;
+    next = updateSketchAngle(next, added.id, () => ({ ...angle, id: added.id, vertex, a, b }));
+    copied.set(refKey(source), { kind: 'angle', id: added.id });
+  }
+
+  return { sketch: next, refs: unique.flatMap((ref) => copied.get(refKey(ref)) ?? []) };
 }
 
 // ───────────────────────────── accent ─────────────────────────────

@@ -15,10 +15,9 @@
  * follows draws a segment lying *in* the plane — A₁B₁ in the two-perpendiculars problem,
  * A₁M₁B₁ in the three-parallels problem — solid, exactly like the points A₁, B₁ that sit
  * in the same plane and are drawn as ordinary solid dots. Nothing about lying in a plane
- * makes a segment hidden; only genuine occlusion by something nearer does, and none of
- * these configurations has one object passing in front of another (see the header comment
- * on `SketchArtwork.tsx`'s blob layer for why the cloud outline itself is not dashed
- * either). So no preset dashes a segment for "lying in the cloud" — dashing is reserved for
+ * makes a segment hidden. Partial hiding is always an explicit line-to-plane relation;
+ * mere overlap is never enough (see the header comment on `SketchArtwork.tsx`). So no
+ * preset dashes a segment merely for "lying in the cloud" — dashing is reserved for
  * the rare case an object is genuinely drawn behind another (`quad-midpoints`' far side of
  * a non-planar quadrilateral, `square-trapezoid`'s trapezoid base passing behind the square
  * plane). Equal and parallel marks are added only for a relation the configuration's
@@ -27,7 +26,16 @@
  * brief).
  */
 
-import { addSketchBlob, addSketchLine, addSketchPoint, cycleSketchLineEqualMarks, cycleSketchLineParallelMarks, emptySketch, toggleSketchLineDashed } from './sketch';
+import {
+  addSketchBlob,
+  addSketchLine,
+  addSketchPoint,
+  cycleSketchLineEqualMarks,
+  cycleSketchLineParallelMarks,
+  emptySketch,
+  setSketchLinePerpendicularTo,
+  toggleSketchLineDashed,
+} from './sketch';
 import type { Sketch } from './types';
 
 export interface SketchPresetDef {
@@ -51,6 +59,7 @@ interface LineOptions {
   dashed?: boolean;
   equalMarks?: 0 | 1 | 2 | 3;
   parallelMarks?: 0 | 1 | 2;
+  perpendicularTo?: { blobId: string; at: 'a' | 'b' };
 }
 
 /**
@@ -69,6 +78,7 @@ function line(sketch: Sketch, nameA: string, nameB: string, opts: LineOptions = 
   if (opts.dashed) next = toggleSketchLineDashed(next, added.id);
   for (let i = 0; i < (opts.equalMarks ?? 0); i += 1) next = cycleSketchLineEqualMarks(next, added.id);
   for (let i = 0; i < (opts.parallelMarks ?? 0); i += 1) next = cycleSketchLineParallelMarks(next, added.id);
+  if (opts.perpendicularTo) next = setSketchLinePerpendicularTo(next, added.id, opts.perpendicularTo);
   return next;
 }
 
@@ -97,14 +107,15 @@ function planeCloud(cx: number, cy: number, rx: number, ry: number, steps = 16):
  */
 function buildPerpendicularsToPlane(): Sketch {
   const b = pointNamer();
-  b.use(addSketchBlob(b.sketch(), planeCloud(0, -3, 5, 1.8)).sketch);
+  const plane = addSketchBlob(b.sketch(), planeCloud(0, -3, 5, 1.8));
+  b.use(plane.sketch);
   b.point('A', -2.6, 3);
   b.point('B', 2.8, 2.2);
   b.point('A1', -2, -2.6);
   b.point('B1', 2.4, -3.3);
   let sketch = b.sketch();
-  sketch = line(sketch, 'A', 'A1');
-  sketch = line(sketch, 'B', 'B1');
+  sketch = line(sketch, 'A', 'A1', { perpendicularTo: { blobId: plane.id, at: 'b' } });
+  sketch = line(sketch, 'B', 'B1', { perpendicularTo: { blobId: plane.id, at: 'b' } });
   sketch = line(sketch, 'A1', 'B1');
   sketch = line(sketch, 'A', 'B');
   return sketch;

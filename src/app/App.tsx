@@ -143,7 +143,12 @@ import {
   type SceneObjectSelection,
   type SceneObjectSelections,
 } from './selection';
-import { liveSketchSelection, type SketchSelection } from './sketchSelection';
+import {
+  liveSketchSelections,
+  selectSketchObject,
+  type SketchSelection,
+  type SketchSelections,
+} from './sketchSelection';
 import {
   describeSelection,
   objectActions,
@@ -545,7 +550,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * `selectedObjects`: see the doc comment on `SketchSelection` for why the two must
    * never merge into one type.
    */
-  const [sketchSelection, setSketchSelection] = useState<SketchSelection | null>(null);
+  const [sketchSelections, setSketchSelections] = useState<SketchSelections>([]);
+  const sketchSelection = sketchSelections[0] ?? null;
+  const chooseSketchObject = (selection: SketchSelection | null, additive = false): void => {
+    setSketchSelections((current) => selectSketchObject(current, selection, additive));
+  };
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
   const [contextMenu, setContextMenu] = useState<{
     selection: SceneObjectSelection | null;
@@ -838,7 +847,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   // Same rule for the sketch's own selection, against its own model.
   useEffect(() => {
-    setSketchSelection((current) => liveSketchSelection(current, state.scene.sketch));
+    setSketchSelections((current) => liveSketchSelections(current, state.scene.sketch));
   }, [state.scene.sketch]);
 
   useEffect(() => {
@@ -1841,13 +1850,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       }
       if (state.mode === 'draw') {
         return state.pendingSketchLineStart ? (
-          sceneStatus(null, 'Линия начата — укажите вторую точку щелчком', 'action')
+          sceneStatus(null, 'Укажите следующую точку; «Завершить ломаную» или Escape остановит построение', 'action')
         ) : (
-          sceneStatus('Линия', 'Щёлкните по двум точкам наброска, чтобы соединить их линией')
+          sceneStatus('Линия', 'Щёлкните начальную точку, затем ведите ломаную следующими щелчками')
         );
       }
       if (state.mode === 'move') {
-        return sceneStatus('Перенос', 'Перетащите точку, штрих, окружность, облако плоскости или надпись пальцем или мышью');
+        return sceneStatus('Перенос', 'Перетащите объект или выбранную группу пальцем или мышью');
       }
       if (state.mode === 'blob') {
         return sceneStatus('Облако', 'Протяните от угла до угла — облако плоскости впишется в этот прямоугольник', 'action');
@@ -1868,7 +1877,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           'action',
         );
       }
-      if (sketchSelection) return sceneStatus('Набросок', 'Свойства объекта — в колонке «Набросок» слева', 'action');
+      if (sketchSelections.length > 1) return sceneStatus('Группа', `Выбрано объектов: ${sketchSelections.length}; тяните любой из них, чтобы двигать вместе`, 'action');
+      if (sketchSelection) return sceneStatus('Набросок', 'Быстрые пометки — под чертежом, все свойства — в колонке слева', 'action');
       // В режиме показа рельс пуст намеренно: строить во время урока нечем. Совет
       // «выберите инструмент» указывал бы классу на кнопки, которых на экране нет.
       if (presentationMode) return null;
@@ -2502,6 +2512,14 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         dispatch({ type: 'cancel-segment' });
         return;
       }
+      if (state.pendingSketchLineStart !== null) {
+        dispatch({ type: 'cancel-sketch-line' });
+        return;
+      }
+      if (state.pendingSketchAnglePointIds.length > 0) {
+        dispatch({ type: 'cancel-sketch-angle' });
+        return;
+      }
       // Идущий перенос точки — тоже ступенька, и отменяет его сама сцена: жест живёт
       // там. Здесь важно не перескочить через него к выходу из режима.
       if (sceneReport.dragging) return;
@@ -2512,6 +2530,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       // В поле ввода Escape принадлежит полю: менять инструмент под руками у того,
       // кто набирает координату, площадка не станет.
       if (isTyping(event.target)) return;
+      if (sketchSelections.length > 0) {
+        setSketchSelections([]);
+        return;
+      }
       if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
       setSelectedObjects([]);
       setSecondSelectionArmed(false);
@@ -2528,7 +2550,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     state.activeSlot,
     state.mode,
     state.pendingSegmentStart,
+    state.pendingSketchAnglePointIds.length,
+    state.pendingSketchLineStart,
     statementPickActive,
+    sketchSelections.length,
   ]);
 
   /**
@@ -2560,8 +2585,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       // A pair has no visually distinguished deletion target: both objects use the same
       // selection highlight and the pair inspector speaks about them together. Deleting
       // only the primary member here would therefore be a hidden destructive choice.
-      if (presentationMode || !selectedObject || secondarySelectedObject) return;
+      if (presentationMode) return;
       if (keyBelongsElsewhere(event.target)) return;
+      if (state.centerView === 'sketch' && sketchSelections.length > 0) {
+        event.preventDefault();
+        dispatch({ type: 'remove-sketch-objects', refs: sketchSelections });
+        setSketchSelections([]);
+        return;
+      }
+      if (!selectedObject || secondarySelectedObject) return;
       const removal = objectActions({ state, faces: geometry.faces }, selectedObject)
         .find((action) => action.danger && !action.disabled);
       if (!removal) return;
@@ -2581,6 +2613,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     sceneReport.dragging,
     secondarySelectedObject,
     selectedObject,
+    sketchSelections,
     state,
   ]);
 
@@ -2623,7 +2656,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     dispatch({ type: 'set-mode', mode: 'select' });
     setPresentationMode(true);
     setSelectedObjects([]);
-    setSketchSelection(null);
+    setSketchSelections([]);
     setSecondSelectionArmed(false);
     setHoveredObject(null);
     setFigureRoute('overview');
@@ -3024,7 +3057,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               <SketchInspector
                 sketch={state.scene.sketch}
                 selection={sketchSelection}
-                onSelect={setSketchSelection}
+                selections={sketchSelections}
+                onSelect={chooseSketchObject}
+                onSelectionsChange={setSketchSelections}
                 brand={<AppBrand />}
                 authoringDisabled={presentationMode}
                 dispatch={(action) => {
@@ -3452,7 +3487,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 sketch={state.scene.sketch}
                 mode={state.mode}
                 selection={sketchSelection}
-                onSelect={setSketchSelection}
+                selections={sketchSelections}
+                onSelect={chooseSketchObject}
+                onSelectionsChange={setSketchSelections}
                 lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
                 anglePicks={state.mode === 'angle' ? state.pendingSketchAnglePointIds : []}
                 anchorSnap={state.sketchAnchorSnap}

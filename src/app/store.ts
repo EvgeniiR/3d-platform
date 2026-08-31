@@ -74,15 +74,30 @@ import {
   deleteSketchAngle,
   deleteSketchCircle,
   deleteSketchStroke,
+  deleteSketchObjects,
+  duplicateSketchObjects,
   moveSketchCircle,
+  moveSketchObjects,
   moveSketchStroke,
   relabelSketchAngle,
+  reshapeSketchBlob,
+  setSketchAngleArcs,
+  setSketchAngleSquare,
   setSketchAccent,
+  setSketchCircleStyle,
+  setSketchLineDashed,
+  setSketchLineEqualMarks,
+  setSketchLineKind,
+  setSketchLineOccludedBy,
+  setSketchLineParallelMarks,
+  setSketchLinePerpendicularTo,
   toggleSketchAngleSquare,
   toggleSketchStrokeDashed,
+  transformSketchCircle,
   type SketchObjectKind,
+  type SketchObjectRef,
 } from '../model/sketch';
-import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch } from '../model/types';
+import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch, SketchCircle, SketchLine } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
 import {
   FIGURE_TARGET,
@@ -166,7 +181,8 @@ export type SketchDragTarget =
   | { kind: 'label'; id: string }
   | { kind: 'blob'; id: string }
   | { kind: 'stroke'; id: string }
-  | { kind: 'circle'; id: string };
+  | { kind: 'circle'; id: string }
+  | { kind: 'objects'; refs: readonly SketchObjectRef[] };
 
 // Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
 export type { CenterView } from './document';
@@ -389,6 +405,12 @@ export type Action =
   | { type: 'cancel-sketch-line' }
   | { type: 'remove-sketch-line'; id: string }
   | { type: 'toggle-sketch-line-dashed'; id: string }
+  | { type: 'set-sketch-line-dashed'; id: string; value: boolean }
+  | { type: 'set-sketch-line-kind'; id: string; kind: NonNullable<SketchLine['kind']> }
+  | { type: 'set-sketch-line-equal-marks'; id: string; value: SketchLine['equalMarks'] }
+  | { type: 'set-sketch-line-parallel-marks'; id: string; value: SketchLine['parallelMarks'] }
+  | { type: 'set-sketch-line-occluded-by'; id: string; blobId: string; value: boolean }
+  | { type: 'set-sketch-line-perpendicular-to'; id: string; value?: SketchLine['perpendicularTo'] }
   | { type: 'cycle-sketch-line-equal-marks'; id: string }
   | { type: 'cycle-sketch-line-parallel-marks'; id: string }
   | { type: 'insert-sketch-preset'; id: string }
@@ -399,6 +421,7 @@ export type Action =
   | { type: 'add-sketch-midpoint'; id: string }
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
+  | { type: 'reshape-sketch-blob'; id: string; path: readonly [number, number][] }
   | { type: 'remove-sketch-blob'; id: string }
   | { type: 'add-sketch-label'; x: number; y: number }
   | { type: 'edit-sketch-label'; id: string; text: string }
@@ -410,6 +433,7 @@ export type Action =
   /** A circle or ellipse from its centre out — `rx`/`ry` are half-extents, not a drag corner. */
   | { type: 'add-sketch-circle'; cx: number; cy: number; rx: number; ry: number }
   | { type: 'cycle-sketch-circle-style'; id: string }
+  | { type: 'set-sketch-circle-style'; id: string; style: SketchCircle['style'] }
   | { type: 'remove-sketch-circle'; id: string }
   /**
    * One tap of «Пометка угла» on an existing point: the vertex, then a point on each side.
@@ -420,11 +444,17 @@ export type Action =
   | { type: 'relabel-sketch-angle'; id: string; label: string }
   | { type: 'toggle-sketch-angle-square'; id: string }
   | { type: 'cycle-sketch-angle-arcs'; id: string }
+  | { type: 'set-sketch-angle-square'; id: string; value: boolean }
+  | { type: 'set-sketch-angle-arcs'; id: string; value: 1 | 2 | 3 }
   | { type: 'remove-sketch-angle'; id: string }
   /** «Выделить цветом» — see `SketchAccent` in `model/types.ts`. */
   | { type: 'set-sketch-accent'; kind: SketchObjectKind; id: string; value: boolean }
+  | { type: 'duplicate-sketch-objects'; refs: readonly SketchObjectRef[]; dx?: number; dy?: number }
+  | { type: 'remove-sketch-objects'; refs: readonly SketchObjectRef[] }
   | { type: 'sketch-drag-start'; target: SketchDragTarget }
   | { type: 'sketch-drag-move'; target: SketchDragTarget; dx: number; dy: number }
+  | { type: 'sketch-circle-transform-move'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'> }
+  | { type: 'sketch-blob-reshape-move'; id: string; path: readonly [number, number][] }
   | { type: 'sketch-drag-end' }
   | { type: 'sketch-drag-cancel' }
   | { type: 'set-task-kind'; kind: TaskKind }
@@ -804,7 +834,11 @@ function cancelPendingSketchAngle(state: AppState): AppState {
   return { ...state, pendingSketchAnglePointIds: [], message: null };
 }
 
-/** Общая для точек и линий наброска логика построения по двум тапам — see `continueSegment`. */
+/**
+ * Polyline construction: after the second tap the new endpoint immediately becomes the
+ * start of the next segment. Tapping it again, Escape, or the visible «Завершить» action
+ * ends the chain; a lone point created before any segment is still removed on cancel.
+ */
 function continueSketchLine(state: AppState, sketch: Sketch, id: string, created = false): AppState {
   const createdNow = created ? [id] : [];
   const withSketch: AppState = { ...state, scene: { ...state.scene, sketch } };
@@ -816,10 +850,10 @@ function continueSketchLine(state: AppState, sketch: Sketch, id: string, created
   return {
     ...withSketch,
     scene: { ...state.scene, sketch: added ? added.sketch : sketch },
-    pendingSketchLineStart: null,
+    pendingSketchLineStart: id,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
-    message: null,
+    message: note('Линия построена — укажите следующую точку или завершите ломаную'),
   };
 }
 
@@ -1715,6 +1749,48 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: toggleSketchLineDashed(state.scene.sketch, action.id) },
       };
 
+    case 'set-sketch-line-dashed':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchLineDashed(state.scene.sketch, action.id, action.value) },
+      };
+
+    case 'set-sketch-line-kind':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchLineKind(state.scene.sketch, action.id, action.kind) },
+      };
+
+    case 'set-sketch-line-equal-marks':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchLineEqualMarks(state.scene.sketch, action.id, action.value) },
+      };
+
+    case 'set-sketch-line-parallel-marks':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchLineParallelMarks(state.scene.sketch, action.id, action.value) },
+      };
+
+    case 'set-sketch-line-occluded-by':
+      return {
+        ...state,
+        scene: {
+          ...state.scene,
+          sketch: setSketchLineOccludedBy(state.scene.sketch, action.id, action.blobId, action.value),
+        },
+      };
+
+    case 'set-sketch-line-perpendicular-to':
+      return {
+        ...state,
+        scene: {
+          ...state.scene,
+          sketch: setSketchLinePerpendicularTo(state.scene.sketch, action.id, action.value),
+        },
+      };
+
     case 'cycle-sketch-line-equal-marks':
       return {
         ...state,
@@ -1742,6 +1818,12 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: relabelSketchBlob(state.scene.sketch, action.id, action.label) },
+      };
+
+    case 'reshape-sketch-blob':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path) },
       };
 
     case 'remove-sketch-blob': {
@@ -1811,6 +1893,12 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: cycleSketchCircleStyle(state.scene.sketch, action.id) },
       };
 
+    case 'set-sketch-circle-style':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchCircleStyle(state.scene.sketch, action.id, action.style) },
+      };
+
     case 'remove-sketch-circle': {
       if (!state.scene.sketch.circles.some((circle) => circle.id === action.id)) return state;
       return {
@@ -1874,6 +1962,18 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: cycleSketchAngleArcs(state.scene.sketch, action.id) },
       };
 
+    case 'set-sketch-angle-square':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchAngleSquare(state.scene.sketch, action.id, action.value) },
+      };
+
+    case 'set-sketch-angle-arcs':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: setSketchAngleArcs(state.scene.sketch, action.id, action.value) },
+      };
+
     case 'remove-sketch-angle': {
       if (!state.scene.sketch.angles.some((angle) => angle.id === action.id)) return state;
       return {
@@ -1889,6 +1989,26 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: setSketchAccent(state.scene.sketch, action.kind, action.id, action.value) },
       };
 
+    case 'duplicate-sketch-objects': {
+      const duplicated = duplicateSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
+      if (duplicated.sketch === state.scene.sketch) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: duplicated.sketch },
+        message: note(duplicated.refs.length > 1 ? `Создано копий: ${duplicated.refs.length}` : 'Создана копия'),
+      };
+    }
+
+    case 'remove-sketch-objects': {
+      const sketch = deleteSketchObjects(state.scene.sketch, action.refs);
+      if (sketch === state.scene.sketch) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, sketch },
+        message: undoable(action.refs.length > 1 ? `Удалено объектов: ${action.refs.length}` : 'Объект наброска удалён'),
+      };
+    }
+
     case 'sketch-drag-start':
       return { ...state, dragging: true, message: null };
 
@@ -1896,7 +2016,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       const { target, dx, dy } = action;
       const sketch = state.scene.sketch;
       let nextSketch: Sketch;
-      if (target.kind === 'point') {
+      if (target.kind === 'objects') {
+        nextSketch = moveSketchObjects(sketch, target.refs, dx, dy);
+      } else if (target.kind === 'point') {
         const point = sketch.points.find((p) => p.id === target.id);
         if (!point) return state;
         nextSketch = moveSketchPoint(sketch, target.id, point.x + dx, point.y + dy);
@@ -1916,6 +2038,18 @@ function baseReducer(state: AppState, action: Action): AppState {
       }
       return { ...state, scene: { ...state.scene, sketch: nextSketch } };
     }
+
+    case 'sketch-circle-transform-move':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: transformSketchCircle(state.scene.sketch, action.id, action.geometry) },
+      };
+
+    case 'sketch-blob-reshape-move':
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path) },
+      };
 
     case 'sketch-drag-end':
     case 'sketch-drag-cancel':
@@ -2402,16 +2536,45 @@ const SKETCH_ACTIONS = new Set<Action['type']>([
   'cancel-sketch-line',
   'remove-sketch-line',
   'toggle-sketch-line-dashed',
+  'set-sketch-line-dashed',
+  'set-sketch-line-kind',
+  'set-sketch-line-equal-marks',
+  'set-sketch-line-parallel-marks',
+  'set-sketch-line-occluded-by',
+  'set-sketch-line-perpendicular-to',
   'cycle-sketch-line-equal-marks',
   'cycle-sketch-line-parallel-marks',
+  'caption-sketch-line',
+  'add-sketch-midpoint',
   'add-sketch-blob',
   'relabel-sketch-blob',
+  'reshape-sketch-blob',
   'remove-sketch-blob',
   'add-sketch-label',
   'edit-sketch-label',
   'remove-sketch-label',
+  'add-sketch-stroke',
+  'toggle-sketch-stroke-dashed',
+  'remove-sketch-stroke',
+  'add-sketch-circle',
+  'cycle-sketch-circle-style',
+  'set-sketch-circle-style',
+  'remove-sketch-circle',
+  'sketch-angle-pick',
+  'cancel-sketch-angle',
+  'relabel-sketch-angle',
+  'toggle-sketch-angle-square',
+  'cycle-sketch-angle-arcs',
+  'set-sketch-angle-square',
+  'set-sketch-angle-arcs',
+  'remove-sketch-angle',
+  'set-sketch-accent',
+  'duplicate-sketch-objects',
+  'remove-sketch-objects',
   'sketch-drag-start',
   'sketch-drag-move',
+  'sketch-circle-transform-move',
+  'sketch-blob-reshape-move',
   'sketch-drag-end',
   'sketch-drag-cancel',
 ]);
@@ -2447,6 +2610,8 @@ function dragPhase(type: Action['type']): 'start' | 'move' | 'end' | 'cancel' | 
       return 'start';
     case 'drag-move':
     case 'sketch-drag-move':
+    case 'sketch-circle-transform-move':
+    case 'sketch-blob-reshape-move':
       return 'move';
     case 'drag-end':
     case 'sketch-drag-end':
