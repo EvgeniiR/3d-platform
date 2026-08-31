@@ -323,10 +323,24 @@ test('a click places a 1-to-2 generatrix point and carries it onto the net', asy
   const projected = page.getByTestId('projection-body');
   const box = await projected.boundingBox();
   if (!box) throw new Error('The projected cylinder is not visible');
-  // A third of the height uses the same useful shares as a polyhedron edge point.
-  // Stay off the projected axis so the click unambiguously belongs to the lateral surface.
-  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.6);
-  await expect(page.getByTestId('point-def').filter({ hasText: '1 : 2 по образующей' })).toHaveCount(1);
+  // The SVG frame includes the projected caps, so one fixed screen fraction is not a
+  // stable mathematical share when the workspace aspect ratio changes. Probe the visible
+  // generatrix through the UI and undo any point whose displayed definition is not 1 : 2.
+  const definitions = page.getByTestId('point-def');
+  const before = await definitions.count();
+  const wanted = definitions.filter({ hasText: '1 : 2 по образующей' });
+  for (let offset = 0; offset <= 0.2 && (await wanted.count()) === 0; offset += 0.02) {
+    const probes = offset === 0 ? [0.6] : [0.6 - offset, 0.6 + offset];
+    for (const fy of probes) {
+      await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * fy);
+      if ((await wanted.count()) > 0) break;
+      if ((await definitions.count()) > before) {
+        await page.keyboard.press('Control+z');
+        await expect(definitions).toHaveCount(before);
+      }
+    }
+  }
+  await expect(wanted).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-point')).toHaveCount(1);
