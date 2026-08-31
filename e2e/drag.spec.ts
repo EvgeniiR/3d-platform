@@ -5,6 +5,7 @@ import {
   addPointByCoords,
   canvas,
   clickScene,
+  chooseCameraView,
   dragScene,
   findPointSpot,
   nextFrames,
@@ -185,7 +186,7 @@ test('скользящий луч не начинает скрытый жест 
   const before = await pointDefs(page).first().textContent();
 
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  await page.getByRole('button', { name: 'спереди' }).click();
+  await chooseCameraView(page, 'спереди');
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.15, spot[1]]);
 

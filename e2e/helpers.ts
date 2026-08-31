@@ -736,3 +736,13 @@ export async function openTaskFields(page: Page): Promise<void> {
   const open = page.getByRole('button', { name: 'Показать поля' });
   if (await open.count() > 0) await open.first().click();
 }
+
+/** Chooses a standard camera view through whichever responsive control is visible. */
+export async function chooseCameraView(page: Page, name: string): Promise<void> {
+  const compact = page.getByRole('combobox', { name: 'Вид камеры' });
+  if (await compact.isVisible()) {
+    await compact.selectOption({ label: name });
+    return;
+  }
+  await page.getByRole('button', { name, exact: true }).click();
+}
