@@ -22,6 +22,11 @@ import type { Sketch } from '../model/types';
 export type SketchSelection = { kind: SketchObjectKind; id: string };
 export type SketchSelections = SketchSelection[];
 
+/** Visible transient workflow for assigning a line-to-plane schematic relation on canvas. */
+export type SketchRelationPick =
+  | { kind: 'occlusion'; lineId: string; blobIds: string[] }
+  | { kind: 'perpendicular'; lineId: string; blobId: string | null; at: 'a' | 'b' };
+
 export function sameSketchSelection(one: SketchSelection, two: SketchSelection): boolean {
   return one.kind === two.kind && one.id === two.id;
 }

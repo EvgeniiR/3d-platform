@@ -3367,6 +3367,31 @@ kbd {
   fill: var(--accent-soft);
 }
 
+.sketch-geometry-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.text-input--geometry {
+  width: 100%;
+  min-width: 0;
+}
+
+.sketch-object-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-object-list .btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
 .sketch-dot {
   fill: #6b3f1d;
   stroke: none;
@@ -3428,6 +3453,16 @@ kbd {
 .sketch-blob.is-selected {
   stroke: var(--accent);
   stroke-width: 3;
+}
+
+.sketch-blob.is-relation-target {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: 10 5;
+}
+
+.sketch-relation-picker {
+  z-index: 4;
 }
 
 .sketch-blob--preview {

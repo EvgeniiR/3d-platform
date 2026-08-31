@@ -146,6 +146,7 @@ import {
 import {
   liveSketchSelections,
   selectSketchObject,
+  type SketchRelationPick,
   type SketchSelection,
   type SketchSelections,
 } from './sketchSelection';
@@ -551,9 +552,32 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * never merge into one type.
    */
   const [sketchSelections, setSketchSelections] = useState<SketchSelections>([]);
+  const [sketchRelationPick, setSketchRelationPick] = useState<SketchRelationPick | null>(null);
   const sketchSelection = sketchSelections[0] ?? null;
   const chooseSketchObject = (selection: SketchSelection | null, additive = false): void => {
     setSketchSelections((current) => selectSketchObject(current, selection, additive));
+  };
+  const pickSketchRelationBlob = (blobId: string): void => {
+    setSketchRelationPick((current) => {
+      if (!current) return null;
+      if (current.kind === 'perpendicular') return { ...current, blobId };
+      return current.blobIds.includes(blobId)
+        ? { ...current, blobIds: current.blobIds.filter((id) => id !== blobId) }
+        : { ...current, blobIds: [...current.blobIds, blobId] };
+    });
+  };
+  const finishSketchRelationPick = (): void => {
+    if (!sketchRelationPick) return;
+    if (sketchRelationPick.kind === 'occlusion') {
+      dispatch({ type: 'set-sketch-line-occluded-by-list', id: sketchRelationPick.lineId, blobIds: sketchRelationPick.blobIds });
+    } else {
+      dispatch({
+        type: 'set-sketch-line-perpendicular-to',
+        id: sketchRelationPick.lineId,
+        value: sketchRelationPick.blobId ? { blobId: sketchRelationPick.blobId, at: sketchRelationPick.at } : undefined,
+      });
+    }
+    setSketchRelationPick(null);
   };
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
   const [contextMenu, setContextMenu] = useState<{
@@ -848,7 +872,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Same rule for the sketch's own selection, against its own model.
   useEffect(() => {
     setSketchSelections((current) => liveSketchSelections(current, state.scene.sketch));
+    setSketchRelationPick((current) => {
+      if (!current || !state.scene.sketch.lines.some((line) => line.id === current.lineId)) return null;
+      const liveBlobs = new Set(state.scene.sketch.blobs.map((blob) => blob.id));
+      return current.kind === 'occlusion'
+        ? { ...current, blobIds: current.blobIds.filter((id) => liveBlobs.has(id)) }
+        : { ...current, blobId: current.blobId && liveBlobs.has(current.blobId) ? current.blobId : null };
+    });
   }, [state.scene.sketch]);
+
+  useEffect(() => {
+    if (state.centerView !== 'sketch') setSketchRelationPick(null);
+  }, [state.centerView]);
 
   useEffect(() => {
     if (selectedObjects.length === 0) setSecondSelectionArmed(false);
@@ -1834,6 +1869,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     // фигуры рядом): у него свой словарь инструментов, и переключатели типа задачи здесь
     // не действуют вовсе.
     if (state.centerView === 'sketch') {
+      if (sketchRelationPick) {
+        return sceneStatus(
+          sketchRelationPick.kind === 'occlusion' ? 'Линия за плоскостью' : 'Перпендикуляр к плоскости',
+          sketchRelationPick.kind === 'occlusion'
+            ? 'Щёлкайте плоскости на холсте; выбранные контуры подсвечены. Затем нажмите «Готово»'
+            : 'Щёлкните нужную плоскость на холсте и нажмите «Готово»',
+          'action',
+        );
+      }
       // Со включённой «фигурой рядом» на экране два чертежа, и общий для них инструмент
       // делает на каждом своё: щелчок по холсту наброска ставит точку наброска, щелчок по
       // грани — точку фигуры. Подсказка обязана называть оба, иначе она описывает половину
@@ -2505,6 +2549,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         setSecondSelectionArmed(false);
         return;
       }
+      if (sketchRelationPick) {
+        setSketchRelationPick(null);
+        return;
+      }
       if (state.pendingSegmentStart !== null) {
         dispatch({ type: 'cancel-segment' });
         return;
@@ -2551,6 +2599,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     state.pendingSketchAnglePointIds.length,
     state.pendingSketchLineStart,
     statementPickActive,
+    sketchRelationPick,
     sketchSelections.length,
   ]);
 
@@ -2657,6 +2706,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     setPresentationMode(true);
     setSelectedObjects([]);
     setSketchSelections([]);
+    setSketchRelationPick(null);
     setSecondSelectionArmed(false);
     setHoveredObject(null);
     setFigureRoute('overview');
@@ -3062,6 +3112,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onSelectionsChange={setSketchSelections}
                 brand={<AppBrand />}
                 authoringDisabled={presentationMode}
+                onStartRelationPick={(pick) => {
+                  dispatch({ type: 'set-mode', mode: 'select' });
+                  setSketchRelationPick(pick);
+                }}
                 dispatch={(action) => {
                   if (!presentationMode) dispatch(action);
                 }}
@@ -3499,6 +3553,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 gridSnap={state.sketchGridSnap}
                 onGridSnapChange={(value) => dispatch({ type: 'set-sketch-grid-snap', value })}
                 dragging={state.dragging}
+                relationPick={sketchRelationPick}
+                onRelationBlobPick={pickSketchRelationBlob}
+                onRelationPickFinish={finishSketchRelationPick}
+                onRelationPickCancel={() => setSketchRelationPick(null)}
                 dispatch={(action) => {
                   if (!presentationMode) dispatch(action);
                 }}

@@ -104,8 +104,8 @@ const STANDARD_TOOLS: ToolSpec[] = [
  * exact model wherever the act is the same one — a teacher does not learn a second
  * vocabulary — but their titles name the sketch's own objects, and two tools are added for
  * the schematic's own primitives that have no counterpart on the figure: freehand pencil,
- * a circle, an angle mark, the cloud "plane" and free text. The four shared tools keep
- * their places at the head of the rail — and with them keys 1–4 — so the two pages agree
+ * a circle, an angle mark, the cloud "plane" and free text. The three shared tools keep
+ * their places at the head of the rail — and with them keys 1–3 — so the two pages agree
  * on the tools they do share; the schematic's own follow in the order a drawing is
  * usually built up.
  */

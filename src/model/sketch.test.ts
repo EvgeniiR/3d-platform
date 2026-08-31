@@ -49,6 +49,7 @@ import {
   setSketchLineEqualMarks,
   setSketchLineKind,
   setSketchLineOccludedBy,
+  setSketchLineOccludedByList,
   setSketchLinePerpendicularTo,
   setSketchStrokeArrow,
   sketchBounds,
@@ -57,6 +58,7 @@ import {
   toggleSketchAngleSquare,
   toggleSketchLineDashed,
   toggleSketchStrokeDashed,
+  transformSketchBlob,
   transformSketchCircle,
   type SketchObjectKind,
 } from './sketch';
@@ -879,6 +881,42 @@ describe('closed sketch areas', () => {
     expect(addSketchArea(c.sketch, [a.id, b.id, a.id])).toBeNull();
     const area = addSketchArea(c.sketch, [a.id, b.id, c.id])!;
     expect(deleteSketchPoint(area.sketch, b.id).areas).toEqual([]);
+  });
+});
+
+describe('numeric sketch transforms and relation assignment', () => {
+  it('resizes and rotates a plane cloud, preserving the rotation on a duplicate', () => {
+    const added = addSketchBlob(emptySketch(), [[-1, -0.5], [1, -0.5], [1, 0.5], [-1, 0.5]]);
+    const transformed = transformSketchBlob(added.sketch, added.id, { width: 4, height: 2, rotation: 90 });
+    const blob = transformed.blobs[0];
+    expect(blob.rotation).toBe(90);
+    expect(Math.max(...blob.path.map(([x]) => x)) - Math.min(...blob.path.map(([x]) => x))).toBeCloseTo(2, 9);
+    expect(Math.max(...blob.path.map(([, y]) => y)) - Math.min(...blob.path.map(([, y]) => y))).toBeCloseTo(4, 9);
+
+    const duplicated = duplicateSketchObjects(transformed, [{ kind: 'blob', id: added.id }]);
+    expect(duplicated.sketch.blobs[1].rotation).toBe(90);
+  });
+
+  it('rejects invalid numeric geometry and leaves already-applied values idempotent', () => {
+    const circle = addSketchCircle(emptySketch(), 1, 2, 3, 2)!;
+    const geometry = { cx: 1, cy: 2, rx: 4, ry: 1, rotation: 25 };
+    const changed = transformSketchCircle(circle.sketch, circle.id, geometry);
+    expect(transformSketchCircle(changed, circle.id, geometry)).toBe(changed);
+    expect(transformSketchCircle(changed, circle.id, { ...geometry, rx: 0 })).toBe(changed);
+
+    const blob = addSketchBlob(emptySketch(), [[0, 0], [2, 0], [2, 1], [0, 1]]);
+    expect(transformSketchBlob(blob.sketch, blob.id, { width: 0, height: 1, rotation: 0 })).toBe(blob.sketch);
+  });
+
+  it('replaces a line’s full occlusion set atomically and filters stale plane ids', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 3, 0);
+    const line = addSketchLine(b.sketch, a.id, b.id)!;
+    const alpha = addSketchBlob(line.sketch, [[0, 0], [1, 0], [1, 1]]);
+    const beta = addSketchBlob(alpha.sketch, [[2, 0], [3, 0], [3, 1]]);
+    const assigned = setSketchLineOccludedByList(beta.sketch, line.id, [beta.id, 'gone', alpha.id, beta.id]);
+    expect(assigned.lines[0].occludedBy).toEqual([alpha.id, beta.id]);
+    expect(setSketchLineOccludedByList(assigned, line.id, [beta.id, alpha.id])).toBe(assigned);
   });
 });
 

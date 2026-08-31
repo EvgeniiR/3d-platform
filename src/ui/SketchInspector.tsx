@@ -13,22 +13,23 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '../app/store';
-import type { SketchSelection } from '../app/sketchSelection';
+import { selectSketchObject, sameSketchSelection, type SketchRelationPick, type SketchSelection } from '../app/sketchSelection';
 import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '../app/sketchPresetChange';
 import {
   addSketchArea,
   duplicateSketchObjects,
   isSketchEmpty,
+  MIN_CIRCLE_RADIUS,
   sketchLineMidpoint,
   sketchPointAt,
   type SketchObjectKind,
 } from '../model/sketch';
 import { SKETCH_PRESETS, type SketchPresetDef } from '../model/sketchPresets';
 import type { Sketch } from '../model/types';
-import { Button, Field, Segmented, Select, Switch, TextInput } from './atoms';
+import { Button, Field, Segmented, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { SketchArtwork } from './SketchArtwork';
-import { sketchDisplayBounds } from './sketchGeometry';
+import { pathBounds, sketchDisplayBounds } from './sketchGeometry';
 
 export interface SketchInspectorProps {
   sketch: Sketch;
@@ -39,6 +40,7 @@ export interface SketchInspectorProps {
   brand: ReactNode;
   /** Presentation keeps the drawing visible but removes every editing surface. */
   authoringDisabled?: boolean;
+  onStartRelationPick?: (pick: SketchRelationPick) => void;
   dispatch: (action: Action) => void;
 }
 
@@ -108,10 +110,41 @@ function plural(count: number, one: string, few: string, many: string): string {
   return many;
 }
 
+function GeometryNumber({
+  label,
+  value,
+  min,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  onChange: (value: number) => void;
+}): ReactNode {
+  return (
+    <Field label={label}>
+      <input
+        className="text-input text-input--geometry"
+        type="number"
+        inputMode="decimal"
+        step="0.1"
+        min={min}
+        value={Number(value.toFixed(3))}
+        aria-label={label}
+        onChange={(event) => {
+          const next = event.currentTarget.valueAsNumber;
+          if (Number.isFinite(next) && (min === undefined || next >= min)) onChange(next);
+        }}
+      />
+    </Field>
+  );
+}
+
 export function SketchInspector(props: SketchInspectorProps): ReactNode {
   const { sketch, selection, onSelect, dispatch } = props;
   const activeSelections = props.selections ?? (selection ? [selection] : []);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [objectsOpen, setObjectsOpen] = useState(false);
 
   // Picking an object on the canvas (still reachable while the picker is open) should
   // land on that object's own route next time the sidebar has a chance to render it, not
@@ -135,7 +168,27 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     if (focusedLabelId) labelTextInput.current?.focus();
   }, [focusedLabelId]);
 
-  const overview = <SketchOverview {...props} onOpenPresets={() => setPresetsOpen(true)} />;
+  const overview = (
+    <SketchOverview
+      {...props}
+      onOpenPresets={() => setPresetsOpen(true)}
+      onOpenObjects={() => setObjectsOpen(true)}
+    />
+  );
+
+  if (!props.authoringDisabled && objectsOpen) {
+    return (
+      <SketchObjectPicker
+        sketch={sketch}
+        selections={activeSelections}
+        onSelectionsChange={(next) => {
+          if (props.onSelectionsChange) props.onSelectionsChange(next);
+          else onSelect(next[0] ?? null);
+        }}
+        onClose={() => setObjectsOpen(false)}
+      />
+    );
+  }
 
   if (props.authoringDisabled || !selection) {
     if (presetsOpen) {
@@ -210,7 +263,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               ariaLabel="Имя точки наброска"
             />
           </Field>
-          <p className="hint">Точка — часть схемы, не точная координата: её можно свободно перетащить инструментом «Перенести».</p>
+          <p className="hint">Точка — часть схемы, не точная координата: её можно свободно перетащить инструментом «Выбрать».</p>
           {dependentLines > 0 ? (
             <p className="hint">
               Вместе с точкой пропадёт {dependentLines} {plural(dependentLines, 'линия', 'линии', 'линий')} наброска.
@@ -315,16 +368,21 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               <span className="field__label">Проходит за плоскостью</span>
               {line.dashed ? (
                 <p className="hint">Вся линия уже скрытая. Сделайте её сплошной, чтобы указать только части за плоскостью.</p>
-              ) : null}
-              {sketch.blobs.map((blob) => (
-                <Switch
-                  key={blob.id}
-                  checked={(line.occludedBy ?? []).includes(blob.id)}
-                  onChange={(value) => dispatch({ type: 'set-sketch-line-occluded-by', id: line.id, blobId: blob.id, value })}
-                  label={blob.label ? `Плоскость ${blob.label}` : 'Плоскость без подписи'}
-                  disabled={line.dashed}
-                />
-              ))}
+              ) : (
+                <>
+                  <p className="hint">
+                    Выбрано: {(line.occludedBy ?? []).length}. Плоскости подсвечиваются на
+                    холсте — список не разрастается с чертежом.
+                  </p>
+                  <Button onClick={() => props.onStartRelationPick?.({
+                    kind: 'occlusion',
+                    lineId: line.id,
+                    blobIds: [...(line.occludedBy ?? [])],
+                  })}>
+                    Выбрать плоскости на чертеже
+                  </Button>
+                </>
+              )}
             </div>
           ) : null}
           {line.kind === 'ray' || line.kind === 'vector' ? (
@@ -335,19 +393,24 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           {sketch.blobs.length > 0 ? (
             <div className="field">
               <span className="field__label">Перпендикуляр к плоскости</span>
-              <Select
-                value={line.perpendicularTo?.blobId ?? ''}
-                onChange={(blobId) => dispatch({
-                  type: 'set-sketch-line-perpendicular-to',
-                  id: line.id,
-                  value: blobId ? { blobId, at: line.perpendicularTo?.at ?? 'a' } : undefined,
-                })}
-                ariaLabel="Плоскость для отметки перпендикулярности"
-                options={[
-                  { value: '', label: 'Нет отметки' },
-                  ...sketch.blobs.map((blob) => ({ value: blob.id, label: blob.label ? `Плоскость ${blob.label}` : 'Плоскость' })),
-                ]}
-              />
+              <p className="hint">
+                {line.perpendicularTo
+                  ? `Выбрана плоскость ${sketch.blobs.find((blob) => blob.id === line.perpendicularTo?.blobId)?.label || 'без подписи'}.`
+                  : 'Плоскость не выбрана.'}
+              </p>
+              <Button onClick={() => props.onStartRelationPick?.({
+                kind: 'perpendicular',
+                lineId: line.id,
+                blobId: line.perpendicularTo?.blobId ?? null,
+                at: line.perpendicularTo?.at ?? 'a',
+              })}>
+                Выбрать плоскость на чертеже
+              </Button>
+              {line.perpendicularTo ? (
+                <Button onClick={() => dispatch({ type: 'set-sketch-line-perpendicular-to', id: line.id, value: undefined })}>
+                  Убрать отметку
+                </Button>
+              ) : null}
               {line.perpendicularTo ? (
                 <Segmented
                   value={line.perpendicularTo.at}
@@ -400,6 +463,12 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
   if (selection.kind === 'blob') {
     const blob = sketch.blobs.find((b) => b.id === selection.id);
     if (!blob) return overview;
+    const bounds = pathBounds(blob.path);
+    const blobGeometry = bounds ? {
+      width: bounds.maxX - bounds.minX,
+      height: bounds.maxY - bounds.minY,
+      rotation: blob.rotation ?? 0,
+    } : null;
     return (
       <div className="context-panel object-inspector" data-sketch-route="blob">
         <ContextHead title={blob.label ? `Плоскость ${blob.label}` : 'Плоскость-облако'} onBack={() => onSelect(null)} />
@@ -414,22 +483,35 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             />
           </Field>
           <p className="hint">Облако — метка, а не грань: оно двигается и удаляется целиком, без вершин.</p>
+          {blobGeometry ? (
+            <div className="sketch-geometry-fields" aria-label="Размер и поворот плоскости">
+              <GeometryNumber
+                label="Ширина"
+                value={blobGeometry.width}
+                min={0.1}
+                onChange={(width) => dispatch({ type: 'set-sketch-blob-geometry', id: blob.id, geometry: { ...blobGeometry, width } })}
+              />
+              <GeometryNumber
+                label="Высота"
+                value={blobGeometry.height}
+                min={0.1}
+                onChange={(height) => dispatch({ type: 'set-sketch-blob-geometry', id: blob.id, geometry: { ...blobGeometry, height } })}
+              />
+              <GeometryNumber
+                label="Поворот, °"
+                value={blobGeometry.rotation}
+                onChange={(rotation) => dispatch({ type: 'set-sketch-blob-geometry', id: blob.id, geometry: { ...blobGeometry, rotation } })}
+              />
+            </div>
+          ) : null}
           {sketch.lines.length > 0 ? (
             <div className="field">
               <span className="field__label">Линии за этой плоскостью</span>
-              <p className="hint">Внутри контура выбранные линии будут штриховыми; линии в самой плоскости оставьте выключенными.</p>
-              {sketch.lines.map((line) => {
-                const a = sketch.points.find((point) => point.id === line.a);
-                const b = sketch.points.find((point) => point.id === line.b);
-                return (
-                  <Switch
-                    key={line.id}
-                    checked={(line.occludedBy ?? []).includes(blob.id)}
-                    onChange={(value) => dispatch({ type: 'set-sketch-line-occluded-by', id: line.id, blobId: blob.id, value })}
-                    label={a && b ? `${a.name}${b.name}` : 'Линия'}
-                  />
-                );
-              })}
+              <p className="hint">
+                За плоскостью проходят линий: {sketch.lines.filter((line) => (line.occludedBy ?? []).includes(blob.id)).length}.
+                Выберите нужную линию на холсте и нажмите «Выбрать плоскости на чертеже» —
+                так даже большой чертёж не превращается в длинный неоднозначный список.
+              </p>
             </div>
           ) : null}
           <AccentToggle kind="blob" id={blob.id} accent={blob.accent} dispatch={dispatch} />
@@ -499,6 +581,37 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               ? 'Ровная окружность — например, вписанная или описанная в планиметрической задаче.'
               : 'Сплюснутая окружность — так в учебнике рисуют основание конуса или цилиндра, видимое под углом.'}
           </p>
+          <div className="sketch-geometry-fields" aria-label="Размер и поворот окружности">
+            <GeometryNumber
+              label="Ширина"
+              value={circle.rx * 2}
+              min={MIN_CIRCLE_RADIUS * 2}
+              onChange={(width) => dispatch({
+                type: 'set-sketch-circle-geometry',
+                id: circle.id,
+                geometry: { ...circle, rx: width / 2 },
+              })}
+            />
+            <GeometryNumber
+              label="Высота"
+              value={circle.ry * 2}
+              min={MIN_CIRCLE_RADIUS * 2}
+              onChange={(height) => dispatch({
+                type: 'set-sketch-circle-geometry',
+                id: circle.id,
+                geometry: { ...circle, ry: height / 2 },
+              })}
+            />
+            <GeometryNumber
+              label="Поворот, °"
+              value={circle.rotation ?? 0}
+              onChange={(rotation) => dispatch({
+                type: 'set-sketch-circle-geometry',
+                id: circle.id,
+                geometry: { ...circle, rotation },
+              })}
+            />
+          </div>
           <div className="field">
             <span className="field__label">Видимость контура</span>
             <Segmented
@@ -670,7 +783,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
  * page's concern: the sketch works independently of the figure, never reads its points,
  * and has nothing of its own to say about starting a document without one.
  */
-function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => void }): ReactNode {
+function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => void; onOpenObjects: () => void }): ReactNode {
   const { sketch, dispatch } = props;
   const empty = isSketchEmpty(sketch);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -732,6 +845,7 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
         {props.authoringDisabled ? null : (
           <div className="overview-actions">
             <Button onClick={props.onOpenPresets}>Готовые схемы</Button>
+            {!empty ? <Button onClick={props.onOpenObjects}>Объекты наброска</Button> : null}
           </div>
         )}
         {!props.authoringDisabled && !empty ? (
@@ -740,6 +854,90 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
           </div>
         ) : null}
       </section>
+    </div>
+  );
+}
+
+function SketchObjectPicker({
+  sketch,
+  selections,
+  onSelectionsChange,
+  onClose,
+}: {
+  sketch: Sketch;
+  selections: readonly SketchSelection[];
+  onSelectionsChange: (selections: SketchSelection[]) => void;
+  onClose: () => void;
+}): ReactNode {
+  const headingRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  const pointName = (id: string): string => sketch.points.find((point) => point.id === id)?.name ?? '?';
+  const objects: { ref: SketchSelection; label: string }[] = [
+    ...sketch.points.map((point) => ({ ref: { kind: 'point', id: point.id } as const, label: `Точка ${point.name}` })),
+    ...sketch.lines.map((line) => ({
+      ref: { kind: 'line', id: line.id } as const,
+      label: `${line.kind === 'vector' ? 'Вектор' : line.kind === 'ray' ? 'Луч' : line.kind === 'line' ? 'Прямая' : 'Отрезок'} ${pointName(line.a)}${pointName(line.b)}`,
+    })),
+    ...sketch.circles.map((circle, index) => ({
+      ref: { kind: 'circle', id: circle.id } as const,
+      label: `${Math.abs(circle.rx - circle.ry) < 1e-9 ? 'Окружность' : 'Эллипс'} ${index + 1}`,
+    })),
+    ...sketch.blobs.map((blob) => ({
+      ref: { kind: 'blob', id: blob.id } as const,
+      label: blob.label ? `Плоскость ${blob.label}` : 'Плоскость без подписи',
+    })),
+    ...sketch.angles.map((angle) => ({
+      ref: { kind: 'angle', id: angle.id } as const,
+      label: `Угол ${pointName(angle.a)}${pointName(angle.vertex)}${pointName(angle.b)}`,
+    })),
+    ...sketch.areas.map((area, index) => ({ ref: { kind: 'area', id: area.id } as const, label: `Область ${index + 1}` })),
+    ...sketch.strokes.map((stroke, index) => ({
+      ref: { kind: 'stroke', id: stroke.id } as const,
+      label: stroke.arrow ? `Выноска ${index + 1}` : `Карандашный штрих ${index + 1}`,
+    })),
+    ...sketch.labels.map((label, index) => ({
+      ref: { kind: 'label', id: label.id } as const,
+      label: `Надпись ${label.text.trim() || index + 1}`,
+    })),
+  ];
+
+  return (
+    <div className="context-panel sketch-object-picker" data-sketch-route="objects">
+      <header className="context-panel__head">
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          <span className="context-panel__back-icon" aria-hidden="true">←</span>
+          <span>Готово</span>
+        </Button>
+        <strong ref={headingRef} tabIndex={-1}>Объекты наброска</strong>
+      </header>
+      <div className="object-inspector__body">
+        <p className="hint">
+          Выберите один объект для свойств или несколько для общего перемещения,
+          дублирования и удаления. Список полностью доступен с клавиатуры.
+        </p>
+        <p className="hint" aria-live="polite">Выбрано: {selections.length}</p>
+        <div className="overview-actions">
+          <Button size="sm" disabled={selections.length === 0} onClick={() => onSelectionsChange([])}>Снять выделение</Button>
+        </div>
+        <ul className="sketch-object-list" aria-label="Все объекты наброска">
+          {objects.map(({ ref, label }) => {
+            const selected = selections.some((item) => sameSketchSelection(item, ref));
+            return (
+              <li key={`${ref.kind}:${ref.id}`}>
+                <Button
+                  active={selected}
+                  onClick={() => onSelectionsChange(selectSketchObject(selections, ref, true))}
+                >
+                  {label}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }
