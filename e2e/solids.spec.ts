@@ -324,7 +324,8 @@ test('a click places a 1-to-2 generatrix point and carries it onto the net', asy
   const box = await projected.boundingBox();
   if (!box) throw new Error('The projected cylinder is not visible');
   // A third of the height uses the same useful shares as a polyhedron edge point.
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.6);
+  // Stay off the projected axis so the click unambiguously belongs to the lateral surface.
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.6);
   await expect(page.getByTestId('point-def').filter({ hasText: '1 : 2 по образующей' })).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();

@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { FOLD_VIEW_MIN_NORMAL_SHARE } from '../src/geometry/foldView';
-import { SPOT, canvas, clickScene, nextFrames, openFigureEditor, openObjectCatalog, pointDefs, waitForScene } from './helpers';
+import { SPOT, canvas, clickScene, chooseCameraView, nextFrames, openFigureEditor, openObjectCatalog, pointDefs, waitForScene } from './helpers';
 
 /**
  * Складывание фигуры в развёртку. Проверяется то, чего не видно модулю: что сцена
@@ -173,7 +173,7 @@ test('front and side views frame the final cone net above an edge-on angle', asy
   await page.getByLabel('Шаблон многогранника').selectOption('cone');
 
   for (const view of ['спереди', 'сбоку']) {
-    await page.getByRole('button', { name: view, exact: true }).click();
+    await chooseCameraView(page, view);
     await page.getByRole('button', { name: 'Разложить' }).click();
     await expect(slider(page)).toBeVisible();
     await slider(page).fill('100');
