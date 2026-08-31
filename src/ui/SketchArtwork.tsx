@@ -18,11 +18,11 @@ import { angleMark } from './sketchAngle';
 import { smoothClosedPathD } from './sketchCloud';
 import { blobLabelAnchor } from './sketchPick';
 import { smoothOpenPathD } from './sketchStroke';
+import { lineDisplayEnds, sketchDisplayBounds, SKETCH_UNIT } from './sketchGeometry';
+
+export { SKETCH_UNIT } from './sketchGeometry';
 
 type Pt2 = [number, number];
-
-/** Единица оформления: размер засечек, стрелок и подписей в координатах чертежа. */
-export const SKETCH_UNIT = 0.6;
 
 /**
  * Ореол подписи, в координатах чертежа — обязательно инлайновое число, а не CSS:
@@ -131,18 +131,6 @@ function parallelChevrons(a: Pt2, b: Pt2, count: number, centerT = 0.5): Pt2[][]
   return chevrons;
 }
 
-function lineDisplayEnds(a: Pt2, b: Pt2, kind: NonNullable<Sketch['lines'][number]['kind']>): [Pt2, Pt2] {
-  if (kind === 'segment' || kind === 'vector') return [a, b];
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const length = Math.hypot(dx, dy) || 1;
-  const ux = dx / length;
-  const uy = dy / length;
-  const reach = Math.max(SKETCH_UNIT * 3, length * 0.35);
-  if (kind === 'ray') return [a, [b[0] + ux * reach, b[1] + uy * reach]];
-  return [[a[0] - ux * reach, a[1] - uy * reach], [b[0] + ux * reach, b[1] + uy * reach]];
-}
-
 function perpendicularGlyph(a: Pt2, b: Pt2, at: 'a' | 'b'): Pt2[] {
   const foot = at === 'a' ? a : b;
   const toward = at === 'a' ? b : a;
@@ -197,11 +185,53 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
         .map((line) => {
           const a = byId.get(line.a);
           const b = byId.get(line.b);
-          return a && b ? { a: toSketchSvg([a.x, a.y]), b: toSketchSvg([b.x, b.y]) } : null;
+          if (!a || !b) return null;
+          const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
+          return { a: toSketchSvg(from), b: toSketchSvg(to) };
         })
         .filter((segment): segment is { a: Pt2; b: Pt2 } => segment !== null),
     [sketch.lines, byId],
   );
+
+  /**
+   * Lines that pass behind the same set of planes share the same pair of masks. Plane
+   * paths are defined once and referenced with `<use>` from those masks, so a dense
+   * construction does not duplicate every cloud for every line. Numeric indices keep
+   * document-authored ids out of SVG fragment URLs, and the mask rectangle follows the
+   * actual drawing instead of silently clipping sketches outside a fixed ±10000 box.
+   */
+  const maskData = useMemo(() => {
+    const blobIndex = new Map(sketch.blobs.map((blob, index) => [blob.id, index]));
+    const groups: { planes: number[] }[] = [];
+    const groupByKey = new Map<string, number>();
+    const lineGroups = sketch.lines.map((line): number | null => {
+      if (line.dashed) return null;
+      const planes = [...new Set((line.occludedBy ?? []).flatMap((blobId) => {
+        const index = blobIndex.get(blobId);
+        return index === undefined ? [] : [index];
+      }))].sort((one, two) => one - two);
+      if (planes.length === 0) return null;
+      const key = planes.join(',');
+      const existing = groupByKey.get(key);
+      if (existing !== undefined) return existing;
+      const index = groups.length;
+      groups.push({ planes });
+      groupByKey.set(key, index);
+      return index;
+    });
+    const bounds = sketchDisplayBounds(sketch) ?? { minX: -10, minY: -10, maxX: 10, maxY: 10 };
+    const padding = SKETCH_UNIT * 4;
+    return {
+      groups,
+      lineGroups,
+      bounds: {
+        x: bounds.minX - padding,
+        y: -bounds.maxY - padding,
+        width: Math.max(1, bounds.maxX - bounds.minX + padding * 2),
+        height: Math.max(1, bounds.maxY - bounds.minY + padding * 2),
+      },
+    };
+  }, [sketch]);
 
   return (
     <>
@@ -224,23 +254,51 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
             strokeLinejoin="round"
           />
         </marker>
-        {sketch.lines.map((line) => {
-          const planes = (line.occludedBy ?? []).flatMap((blobId) => blobById.get(blobId) ?? []);
-          if (planes.length === 0) return null;
-          const shapes = planes.map((blob) => smoothClosedPathD(blob.path.map(toSketchSvg)));
-          return (
-            <g key={line.id}>
-              <mask id={`${idPrefix}-${line.id}-inside`} maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">
-                <rect x="-10000" y="-10000" width="20000" height="20000" fill="black" />
-                {shapes.map((d, index) => <path key={index} d={d} fill="white" stroke="white" strokeWidth={SKETCH_UNIT * 0.15} />)}
-              </mask>
-              <mask id={`${idPrefix}-${line.id}-outside`} maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">
-                <rect x="-10000" y="-10000" width="20000" height="20000" fill="white" />
-                {shapes.map((d, index) => <path key={index} d={d} fill="black" stroke="black" strokeWidth={SKETCH_UNIT * 0.15} />)}
-              </mask>
-            </g>
-          );
-        })}
+        {sketch.blobs.map((blob, index) => (
+          <path
+            key={blob.id}
+            id={`${idPrefix}-plane-${index}`}
+            d={smoothClosedPathD(blob.path.map(toSketchSvg))}
+          />
+        ))}
+        {maskData.groups.map((group, groupIndex) => (
+          <g key={groupIndex}>
+            <mask
+              id={`${idPrefix}-mask-${groupIndex}-inside`}
+              maskUnits="userSpaceOnUse"
+              maskContentUnits="userSpaceOnUse"
+              {...maskData.bounds}
+            >
+              <rect {...maskData.bounds} fill="black" />
+              {group.planes.map((planeIndex) => (
+                <use
+                  key={planeIndex}
+                  href={`#${idPrefix}-plane-${planeIndex}`}
+                  fill="white"
+                  stroke="white"
+                  strokeWidth={SKETCH_UNIT * 0.15}
+                />
+              ))}
+            </mask>
+            <mask
+              id={`${idPrefix}-mask-${groupIndex}-outside`}
+              maskUnits="userSpaceOnUse"
+              maskContentUnits="userSpaceOnUse"
+              {...maskData.bounds}
+            >
+              <rect {...maskData.bounds} fill="white" />
+              {group.planes.map((planeIndex) => (
+                <use
+                  key={planeIndex}
+                  href={`#${idPrefix}-plane-${planeIndex}`}
+                  fill="black"
+                  stroke="black"
+                  strokeWidth={SKETCH_UNIT * 0.15}
+                />
+              ))}
+            </mask>
+          </g>
+        ))}
       </defs>
       <g>
         {sketch.blobs.map((blob) => {
@@ -338,7 +396,7 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
       </g>
 
       <g>
-        {sketch.lines.map((line) => {
+        {sketch.lines.map((line, lineIndex) => {
           const a = byId.get(line.a);
           const b = byId.get(line.b);
           if (!a || !b) return null;
@@ -347,10 +405,11 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
           const kind = line.kind ?? 'segment';
           const [displayA, displayB] = lineDisplayEnds(svgA, svgB, kind);
           const selected = sameSelection(activeSelections, 'line', line.id);
-          const occluded = !line.dashed && (line.occludedBy ?? []).some((blobId) => blobById.has(blobId));
+          const groupIndex = maskData.lineGroups[lineIndex];
+          const occluded = groupIndex !== null;
           const baseClass = marks('sketch-line', selected, line.accent);
-          const outsideMask = occluded ? `url(#${idPrefix}-${line.id}-outside)` : undefined;
-          const insideMask = occluded ? `url(#${idPrefix}-${line.id}-inside)` : undefined;
+          const outsideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-outside)` : undefined;
+          const insideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-inside)` : undefined;
           const markerEnd = kind === 'vector' || kind === 'ray' ? `url(#${idPrefix}-arrow)` : undefined;
           return (
             <g key={line.id} data-testid="sketch-line" data-selected={selected}>

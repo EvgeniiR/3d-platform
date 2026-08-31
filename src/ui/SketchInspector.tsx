@@ -18,7 +18,6 @@ import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '..
 import {
   duplicateSketchObjects,
   isSketchEmpty,
-  sketchBounds,
   sketchLineMidpoint,
   sketchPointAt,
   type SketchObjectKind,
@@ -28,6 +27,7 @@ import type { Sketch } from '../model/types';
 import { Button, Field, Segmented, Select, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { SketchArtwork } from './SketchArtwork';
+import { sketchDisplayBounds } from './sketchGeometry';
 
 export interface SketchInspectorProps {
   sketch: Sketch;
@@ -777,7 +777,7 @@ function SketchPresetPicker({
 
 /** The preview's own small frame around a preset's content — same margin rule as `SketchPanel`'s «вписать» (`fitToSketch`), sized for a card rather than the full canvas. */
 function previewViewBox(sketch: Sketch): string {
-  const bounds = sketchBounds(sketch);
+  const bounds = sketchDisplayBounds(sketch);
   if (!bounds) return '-5 -5 10 10';
   const { minX, minY, maxX, maxY } = bounds;
   const w = Math.max(maxX - minX, 2);

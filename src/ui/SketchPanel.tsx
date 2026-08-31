@@ -31,7 +31,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
-import { duplicateSketchObjects, nextSketchLabelId, sketchBounds, type SketchObjectRef } from '../model/sketch';
+import { duplicateSketchObjects, nextSketchLabelId, type SketchObjectRef } from '../model/sketch';
 import type { Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
   advanceGesture,
@@ -49,6 +49,18 @@ import { pickBlob } from './sketchPick';
 import { simplifyStroke, smoothOpenPathD } from './sketchStroke';
 import { resolveDrawSnap, type SketchLineRef, type SketchSnapResult } from './sketchSnap';
 import { SketchArtwork, SKETCH_UNIT as UNIT } from './SketchArtwork';
+import {
+  ellipseOutlineDistance,
+  ellipseOutlineIntersectsRect,
+  lineDisplayEnds,
+  pathBounds,
+  pointInRect,
+  polygonIntersectsRect,
+  polylineIntersectsRect,
+  rectFromPoints,
+  segmentIntersectsRect,
+  sketchDisplayBounds,
+} from './sketchGeometry';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { Button, Switch } from './atoms';
@@ -72,16 +84,6 @@ function rotateAround(point: Pt2, centre: Pt2, degrees: number): Pt2 {
     centre[0] + dx * Math.cos(radians) - dy * Math.sin(radians),
     centre[1] + dx * Math.sin(radians) + dy * Math.cos(radians),
   ];
-}
-
-function pathBounds(path: readonly Pt2[]): { minX: number; minY: number; maxX: number; maxY: number } | null {
-  if (path.length === 0) return null;
-  return {
-    minX: Math.min(...path.map((point) => point[0])),
-    minY: Math.min(...path.map((point) => point[1])),
-    maxX: Math.max(...path.map((point) => point[0])),
-    maxY: Math.max(...path.map((point) => point[1])),
-  };
 }
 
 /**
@@ -363,16 +365,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       const a = byId.get(line.a);
       const b = byId.get(line.b);
       if (!a || !b) continue;
-      let fromModel: Pt2 = [a.x, a.y];
-      let toModel: Pt2 = [b.x, b.y];
-      if (line.kind === 'ray' || line.kind === 'line') {
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const length = Math.hypot(dx, dy) || 1;
-        const reach = Math.max(UNIT * 3, length * 0.35);
-        toModel = [b.x + (dx / length) * reach, b.y + (dy / length) * reach];
-        if (line.kind === 'line') fromModel = [a.x - (dx / length) * reach, a.y - (dy / length) * reach];
-      }
+      const [fromModel, toModel] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
       const from = svgScreenPoint(svg, toSvg(fromModel));
       const to = svgScreenPoint(svg, toSvg(toModel));
       if (!from || !to) continue;
@@ -448,25 +441,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     const radius = pickRadiusPx(event.pointerType) * unitsPerPixel();
     let nearest: { circle: SketchCircle; distance: number } | null = null;
     for (const circle of sketch.circles) {
-      // Расстояние до эллипса точно не выражается; берётся обычное приближение — снос
-      // точки на эллипс по лучу из центра. У пологих эллипсов оно занижает промах у
-      // концов малой оси, но радиус захвата и без того в несколько раз шире штриха.
-      const radians = -(circle.rotation ?? 0) * Math.PI / 180;
-      const rawX = spot[0] - circle.cx;
-      const rawY = spot[1] - circle.cy;
-      const localX = rawX * Math.cos(radians) - rawY * Math.sin(radians);
-      const localY = rawX * Math.sin(radians) + rawY * Math.cos(radians);
-      const dx = localX / circle.rx;
-      const dy = localY / circle.ry;
-      const reach = Math.hypot(dx, dy);
-      if (reach < 1e-9) continue;
-      const localOn: Pt2 = [(dx / reach) * circle.rx, (dy / reach) * circle.ry];
-      const forward = (circle.rotation ?? 0) * Math.PI / 180;
-      const onOutline: Pt2 = [
-        circle.cx + localOn[0] * Math.cos(forward) - localOn[1] * Math.sin(forward),
-        circle.cy + localOn[0] * Math.sin(forward) + localOn[1] * Math.cos(forward),
-      ];
-      const distance = Math.hypot(spot[0] - onOutline[0], spot[1] - onOutline[1]);
+      const distance = ellipseOutlineDistance(spot, circle);
       if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { circle, distance };
     }
     return nearest?.circle ?? null;
@@ -558,49 +533,32 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
   /** Every object whose model-space bounds touch a drag rectangle, for board marquee selection. */
   const objectsInRect = (one: Pt2, two: Pt2): SketchSelection[] => {
-    const area = {
-      minX: Math.min(one[0], two[0]),
-      minY: Math.min(one[1], two[1]),
-      maxX: Math.max(one[0], two[0]),
-      maxY: Math.max(one[1], two[1]),
-    };
-    const intersects = (points: readonly Pt2[]): boolean => {
-      if (points.length === 0) return false;
-      const xs = points.map((point) => point[0]);
-      const ys = points.map((point) => point[1]);
-      return Math.max(...xs) >= area.minX
-        && Math.min(...xs) <= area.maxX
-        && Math.max(...ys) >= area.minY
-        && Math.min(...ys) <= area.maxY;
-    };
+    const area = rectFromPoints(one, two);
     const picked: SketchSelection[] = [];
     for (const point of sketch.points) {
-      if (intersects([[point.x, point.y]])) picked.push({ kind: 'point', id: point.id });
+      if (pointInRect([point.x, point.y], area)) picked.push({ kind: 'point', id: point.id });
     }
     for (const line of sketch.lines) {
       const a = byId.get(line.a);
       const b = byId.get(line.b);
-      if (a && b && intersects([[a.x, a.y], [b.x, b.y]])) picked.push({ kind: 'line', id: line.id });
+      if (a && b) {
+        const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
+        if (segmentIntersectsRect(from, to, area)) picked.push({ kind: 'line', id: line.id });
+      }
     }
-    for (const blob of sketch.blobs) if (intersects(blob.path)) picked.push({ kind: 'blob', id: blob.id });
+    for (const blob of sketch.blobs) if (polygonIntersectsRect(blob.path, area)) picked.push({ kind: 'blob', id: blob.id });
     for (const label of sketch.labels) {
-      if (intersects([[label.x, label.y]])) picked.push({ kind: 'label', id: label.id });
+      if (pointInRect([label.x, label.y], area)) picked.push({ kind: 'label', id: label.id });
     }
-    for (const stroke of sketch.strokes) if (intersects(stroke.path)) picked.push({ kind: 'stroke', id: stroke.id });
+    for (const stroke of sketch.strokes) if (polylineIntersectsRect(stroke.path, area)) picked.push({ kind: 'stroke', id: stroke.id });
     for (const circle of sketch.circles) {
-      const radians = (circle.rotation ?? 0) * Math.PI / 180;
-      const extentX = Math.hypot(circle.rx * Math.cos(radians), circle.ry * Math.sin(radians));
-      const extentY = Math.hypot(circle.rx * Math.sin(radians), circle.ry * Math.cos(radians));
-      if (intersects([
-        [circle.cx - extentX, circle.cy - extentY],
-        [circle.cx + extentX, circle.cy + extentY],
-      ])) picked.push({ kind: 'circle', id: circle.id });
+      if (ellipseOutlineIntersectsRect(circle, area)) picked.push({ kind: 'circle', id: circle.id });
     }
     for (const angle of sketch.angles) {
       const points = [byId.get(angle.vertex), byId.get(angle.a), byId.get(angle.b)]
         .filter((point): point is SketchPoint => point !== undefined)
         .map((point): Pt2 => [point.x, point.y]);
-      if (intersects(points)) picked.push({ kind: 'angle', id: angle.id });
+      if (points.some((point) => pointInRect(point, area))) picked.push({ kind: 'angle', id: angle.id });
     }
     return picked;
   };
@@ -1075,7 +1033,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       fit();
       return;
     }
-    const bounds = sketchBounds(sketch);
+    const bounds = sketchDisplayBounds(sketch);
     if (!bounds) {
       setBox(DEFAULT_CONTENT);
       return;
@@ -1155,6 +1113,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
           preserveAspectRatio="xMidYMid meet"
           role="graphics-document"
+          tabIndex={0}
           aria-roledescription="условный чертёж"
           aria-label="Набросок: условный чертёж по образцу учебника. Управляется мышью или пальцем; не является точной геометрией."
           data-testid="sketch"
