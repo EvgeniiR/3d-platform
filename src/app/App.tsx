@@ -2522,7 +2522,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       }
       // Идущий перенос точки — тоже ступенька, и отменяет его сама сцена: жест живёт
       // там. Здесь важно не перескочить через него к выходу из режима.
-      if (sceneReport.dragging) return;
+      if (sceneReport.dragging || state.dragging) return;
       if (state.activeSlot !== null) {
         dispatch({ type: 'set-active-slot', key: null });
         return;
@@ -2548,6 +2548,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     sceneReport.dragging,
     secondSelectionArmed,
     state.activeSlot,
+    state.dragging,
     state.mode,
     state.pendingSegmentStart,
     state.pendingSketchAnglePointIds.length,
@@ -2586,13 +2587,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       // selection highlight and the pair inspector speaks about them together. Deleting
       // only the primary member here would therefore be a hidden destructive choice.
       if (presentationMode) return;
-      if (keyBelongsElsewhere(event.target)) return;
       if (state.centerView === 'sketch' && sketchSelections.length > 0) {
+        if (isTyping(event.target) || event.target instanceof HTMLSelectElement) return;
         event.preventDefault();
+        if (state.dragging) dispatch({ type: 'sketch-drag-cancel' });
         dispatch({ type: 'remove-sketch-objects', refs: sketchSelections });
         setSketchSelections([]);
         return;
       }
+      if (keyBelongsElsewhere(event.target)) return;
       if (!selectedObject || secondarySelectedObject) return;
       const removal = objectActions({ state, faces: geometry.faces }, selectedObject)
         .find((action) => action.danger && !action.disabled);
@@ -3496,6 +3499,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}
                 gridSnap={state.sketchGridSnap}
                 onGridSnapChange={(value) => dispatch({ type: 'set-sketch-grid-snap', value })}
+                dragging={state.dragging}
                 dispatch={(action) => {
                   if (!presentationMode) dispatch(action);
                 }}

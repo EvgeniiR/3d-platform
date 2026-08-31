@@ -798,6 +798,30 @@ function withoutPoints(scene: Scene, ids: readonly string[]): Scene {
   return next;
 }
 
+/** Preserve the scene reference when a sketch operation is an exact no-op. */
+function sceneWithSketch(scene: Scene, sketch: Sketch): Scene {
+  return sketch === scene.sketch ? scene : { ...scene, sketch };
+}
+
+function reconciledSketchPicks(state: AppState, sketch: Sketch): Pick<
+  AppState,
+  'pendingSketchLineStart' | 'pendingSketchLinePointIds' | 'pendingSketchAnglePointIds'
+> {
+  const live = new Set(sketch.points.map((point) => point.id));
+  const lineStart = state.pendingSketchLineStart && live.has(state.pendingSketchLineStart)
+    ? state.pendingSketchLineStart
+    : null;
+  return {
+    pendingSketchLineStart: lineStart,
+    pendingSketchLinePointIds: lineStart
+      ? state.pendingSketchLinePointIds.filter((id) => live.has(id))
+      : [],
+    pendingSketchAnglePointIds: state.pendingSketchAnglePointIds.every((id) => live.has(id))
+      ? state.pendingSketchAnglePointIds
+      : [],
+  };
+}
+
 /** Отмена незавершённого построения убирает созданный им, но ещё ничему не нужный конец. */
 function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
   if (state.pendingSegmentStart === null) return state;
@@ -817,7 +841,7 @@ function cancelPendingSketchLine(state: AppState): AppState {
   for (const id of state.pendingSketchLinePointIds) sketch = deleteSketchPoint(sketch, id);
   return {
     ...state,
-    scene: { ...state.scene, sketch },
+    scene: sceneWithSketch(state.scene, sketch),
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
@@ -841,15 +865,16 @@ function cancelPendingSketchAngle(state: AppState): AppState {
  */
 function continueSketchLine(state: AppState, sketch: Sketch, id: string, created = false): AppState {
   const createdNow = created ? [id] : [];
-  const withSketch: AppState = { ...state, scene: { ...state.scene, sketch } };
+  const withSketch: AppState = { ...state, scene: sceneWithSketch(state.scene, sketch) };
   if (state.pendingSketchLineStart === null) {
     return { ...withSketch, pendingSketchLineStart: id, pendingSketchLinePointIds: createdNow, message: null };
   }
   if (state.pendingSketchLineStart === id) return cancelPendingSketchLine(withSketch);
   const added = addSketchLine(sketch, state.pendingSketchLineStart, id);
+  const nextSketch = added?.sketch ?? sketch;
   return {
     ...withSketch,
-    scene: { ...state.scene, sketch: added ? added.sketch : sketch },
+    scene: sceneWithSketch(state.scene, nextSketch),
     pendingSketchLineStart: id,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
@@ -1699,6 +1724,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch },
+        ...reconciledSketchPicks(state, sketch),
         message: undoable(
           `Точка ${point.name} удалена`
           + (lost > 0 ? `; вместе с ней ${lost} ${plural(lost, 'линия', 'линии', 'линий')} наброска` : ''),
@@ -1739,6 +1765,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch },
+        ...reconciledSketchPicks(state, sketch),
         message: undoable(`Линия наброска удалена${withPoints}`),
       };
     }
@@ -1749,47 +1776,37 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: toggleSketchLineDashed(state.scene.sketch, action.id) },
       };
 
-    case 'set-sketch-line-dashed':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchLineDashed(state.scene.sketch, action.id, action.value) },
-      };
+    case 'set-sketch-line-dashed': {
+      const sketch = setSketchLineDashed(state.scene.sketch, action.id, action.value);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'set-sketch-line-kind':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchLineKind(state.scene.sketch, action.id, action.kind) },
-      };
+    case 'set-sketch-line-kind': {
+      const sketch = setSketchLineKind(state.scene.sketch, action.id, action.kind);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'set-sketch-line-equal-marks':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchLineEqualMarks(state.scene.sketch, action.id, action.value) },
-      };
+    case 'set-sketch-line-equal-marks': {
+      const sketch = setSketchLineEqualMarks(state.scene.sketch, action.id, action.value);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'set-sketch-line-parallel-marks':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchLineParallelMarks(state.scene.sketch, action.id, action.value) },
-      };
+    case 'set-sketch-line-parallel-marks': {
+      const sketch = setSketchLineParallelMarks(state.scene.sketch, action.id, action.value);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'set-sketch-line-occluded-by':
-      return {
-        ...state,
-        scene: {
-          ...state.scene,
-          sketch: setSketchLineOccludedBy(state.scene.sketch, action.id, action.blobId, action.value),
-        },
-      };
+      {
+        const sketch = setSketchLineOccludedBy(state.scene.sketch, action.id, action.blobId, action.value);
+        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+      }
 
     case 'set-sketch-line-perpendicular-to':
-      return {
-        ...state,
-        scene: {
-          ...state.scene,
-          sketch: setSketchLinePerpendicularTo(state.scene.sketch, action.id, action.value),
-        },
-      };
+      {
+        const sketch = setSketchLinePerpendicularTo(state.scene.sketch, action.id, action.value);
+        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+      }
 
     case 'cycle-sketch-line-equal-marks':
       return {
@@ -1894,10 +1911,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
 
     case 'set-sketch-circle-style':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchCircleStyle(state.scene.sketch, action.id, action.style) },
-      };
+      {
+        const sketch = setSketchCircleStyle(state.scene.sketch, action.id, action.style);
+        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+      }
 
     case 'remove-sketch-circle': {
       if (!state.scene.sketch.circles.some((circle) => circle.id === action.id)) return state;
@@ -1963,16 +1980,16 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
 
     case 'set-sketch-angle-square':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchAngleSquare(state.scene.sketch, action.id, action.value) },
-      };
+      {
+        const sketch = setSketchAngleSquare(state.scene.sketch, action.id, action.value);
+        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+      }
 
     case 'set-sketch-angle-arcs':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchAngleArcs(state.scene.sketch, action.id, action.value) },
-      };
+      {
+        const sketch = setSketchAngleArcs(state.scene.sketch, action.id, action.value);
+        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+      }
 
     case 'remove-sketch-angle': {
       if (!state.scene.sketch.angles.some((angle) => angle.id === action.id)) return state;
@@ -1984,10 +2001,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-accent':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: setSketchAccent(state.scene.sketch, action.kind, action.id, action.value) },
-      };
+      {
+        const sketch = setSketchAccent(state.scene.sketch, action.kind, action.id, action.value);
+        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+      }
 
     case 'duplicate-sketch-objects': {
       const duplicated = duplicateSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
@@ -2005,6 +2022,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch },
+        ...reconciledSketchPicks(state, sketch),
         message: undoable(action.refs.length > 1 ? `Удалено объектов: ${action.refs.length}` : 'Объект наброска удалён'),
       };
     }
@@ -2509,76 +2527,7 @@ function editKey(action: Action): string | null {
   }
 }
 
-/**
- * Правки подготовки показа: сохраняются вместе с документом, но отменой не считаются
- * и решение не портят.
- */
-/**
- * Правки видимости: они меняют документ и отменяются, но задачу не переписывают.
- * Поэтому шаг истории и новая ревизия им положены, а сброс готового решения — нет.
- */
-const VISIBILITY_ACTIONS = new Set<Action['type']>(['set-object-hidden', 'show-all-objects']);
-
-/**
- * Every action that only touches `scene.sketch`. A sketch is illustration, not
- * mathematics (`model/sketch.ts`'s doc comment): it must not invalidate an already
- * computed solution or force «Решить» again, exactly as hiding a construction does not
- * (`VISIBILITY_ACTIONS`) — the drawing changed, the question did not.
- */
-const SKETCH_ACTIONS = new Set<Action['type']>([
-  'insert-sketch-preset',
-  'clear-sketch',
-  'add-sketch-point',
-  'rename-sketch-point',
-  'remove-sketch-point',
-  'sketch-draw-point',
-  'sketch-draw-at',
-  'cancel-sketch-line',
-  'remove-sketch-line',
-  'toggle-sketch-line-dashed',
-  'set-sketch-line-dashed',
-  'set-sketch-line-kind',
-  'set-sketch-line-equal-marks',
-  'set-sketch-line-parallel-marks',
-  'set-sketch-line-occluded-by',
-  'set-sketch-line-perpendicular-to',
-  'cycle-sketch-line-equal-marks',
-  'cycle-sketch-line-parallel-marks',
-  'caption-sketch-line',
-  'add-sketch-midpoint',
-  'add-sketch-blob',
-  'relabel-sketch-blob',
-  'reshape-sketch-blob',
-  'remove-sketch-blob',
-  'add-sketch-label',
-  'edit-sketch-label',
-  'remove-sketch-label',
-  'add-sketch-stroke',
-  'toggle-sketch-stroke-dashed',
-  'remove-sketch-stroke',
-  'add-sketch-circle',
-  'cycle-sketch-circle-style',
-  'set-sketch-circle-style',
-  'remove-sketch-circle',
-  'sketch-angle-pick',
-  'cancel-sketch-angle',
-  'relabel-sketch-angle',
-  'toggle-sketch-angle-square',
-  'cycle-sketch-angle-arcs',
-  'set-sketch-angle-square',
-  'set-sketch-angle-arcs',
-  'remove-sketch-angle',
-  'set-sketch-accent',
-  'duplicate-sketch-objects',
-  'remove-sketch-objects',
-  'sketch-drag-start',
-  'sketch-drag-move',
-  'sketch-circle-transform-move',
-  'sketch-blob-reshape-move',
-  'sketch-drag-end',
-  'sketch-drag-cancel',
-]);
-
+/** Presentation edits are saved, but do not create undo entries or invalidate a solution. */
 const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-flag',
   'set-flags',
@@ -2590,6 +2539,21 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-lengths',
   'set-projection-heights',
 ]);
+
+/**
+ * The part of a scene that changes the mathematical question. Sketch ink and per-object
+ * visibility are lesson presentation, so a reducer action is never trusted to classify
+ * itself: mixed actions such as `set-mode` may finish a polyline while changing only that
+ * presentation layer.
+ */
+function questionScene(scene: Scene): string {
+  return JSON.stringify(scene, (key, value) => key === 'hidden' || key === 'sketch' ? undefined : value);
+}
+
+/** Structural equality is only needed at gesture boundaries, never per pointer frame. */
+function sameDocumentScene(one: Scene, two: Scene): boolean {
+  return one === two || JSON.stringify(one) === JSON.stringify(two);
+}
 
 /**
  * Состояние с историей. Снимок кладётся только когда сцена действительно изменилась,
@@ -2624,44 +2588,63 @@ function dragPhase(type: Action['type']): 'start' | 'move' | 'end' | 'cancel' | 
   }
 }
 
+function cancelDragTransaction(state: AppState): AppState {
+  if (!state.dragging) return state;
+  const last = state.history.past[state.history.past.length - 1];
+  if (!last) return { ...state, dragging: false, lastEdit: null };
+  return {
+    ...state,
+    scene: last.scene,
+    figureEdited: last.figureEdited,
+    dragging: false,
+    history: { ...state.history, past: state.history.past.slice(0, -1) },
+    lastEdit: null,
+  };
+}
+
 export function reducer(state: AppState, action: Action): AppState {
-  if (action.type === 'undo' || action.type === 'redo') return travel(state, action.type);
+  if (action.type === 'undo' || action.type === 'redo') {
+    return state.dragging ? cancelDragTransaction(state) : travel(state, action.type);
+  }
 
   const phase = dragPhase(action.type);
   // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
   // промежуточные кадры историю не трогают.
   if (phase === 'start') {
+    if (state.dragging) return state;
     return { ...baseReducer(state, action), history: remember(state.history, snapshot(state)), lastEdit: null };
   }
-  if (phase === 'move') return baseReducer(state, action);
+  if (phase === 'move') return state.dragging ? baseReducer(state, action) : state;
   // Жест оборвали: точка возвращается туда, где её взяли, и шага отмены не остаётся —
   // документ побайтово тот же, что был до нажатия.
   if (phase === 'cancel') {
+    return cancelDragTransaction(state);
+  }
+  if (phase === 'end') {
     if (!state.dragging) return state;
     const next = baseReducer(state, action);
     const last = next.history.past[next.history.past.length - 1];
-    if (!last) return next;
-    return {
-      ...next,
-      scene: last.scene,
-      figureEdited: last.figureEdited,
-      history: { ...next.history, past: next.history.past.slice(0, -1) },
-      lastEdit: null,
-    };
-  }
-  if (phase === 'end') {
-    const next = baseReducer(state, action);
-    const last = next.history.past[next.history.past.length - 1];
     // Потащили и вернули на место: сцена та же, отменять нечего.
-    if (last && last.scene === next.scene) {
-      return { ...next, history: { ...next.history, past: next.history.past.slice(0, -1) } };
+    if (last && sameDocumentScene(last.scene, next.scene)) {
+      return {
+        ...next,
+        scene: last.scene,
+        history: { ...next.history, past: next.history.past.slice(0, -1) },
+      };
     }
     if (!last) return next;
-    // Перетаскивание наброска не трогает задачу — как и его любая другая правка
-    // (см. `SKETCH_ACTIONS`), поэтому готовое решение здесь не портится.
-    return SKETCH_ACTIONS.has(action.type)
+    // Classify the result by the actual mathematical projection, not by the action name:
+    // a mixed action may change sketch presentation and exact geometry together.
+    return questionScene(last.scene) === questionScene(next.scene)
       ? { ...next, revision: state.revision + 1 }
-      : { ...next, revision: state.revision + 1, solved: false, revealed: 0, activeStepId: null };
+      : {
+          ...next,
+          revision: state.revision + 1,
+          solved: false,
+          solutionStale: state.solved || state.solutionStale,
+          revealed: 0,
+          activeStepId: null,
+        };
   }
 
   const next = baseReducer(state, action);
@@ -2699,7 +2682,7 @@ export function reducer(state: AppState, action: Action): AppState {
   // потерять готовое решение ровно в этот момент было бы худшим ответом на «скрыть».
   // Набросок — третье такое исключение: он иллюстрирует условие, а не решает его.
   const invalidatesSolution =
-    (next.scene !== state.scene && !VISIBILITY_ACTIONS.has(action.type) && !SKETCH_ACTIONS.has(action.type))
+    (next.scene !== state.scene && questionScene(next.scene) !== questionScene(state.scene))
     || next.taskKind !== state.taskKind
     || next.slots !== state.slots;
   const consistent = invalidatesSolution
@@ -2741,10 +2724,8 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   // Visibility flags change the prepared drawing, not the mathematical question. They
   // are ordinary undoable document edits, so an undo/redo that only changes `hidden`
   // must preserve an already computed solution just like the original hide/show action.
-  // The sketch is the same story: it is illustration, not the question (`SKETCH_ACTIONS`),
+  // The sketch is the same story: it is illustration, not the question,
   // so an undo/redo that only changes `scene.sketch` must not touch a computed solution.
-  const questionScene = (scene: Scene): string => JSON.stringify(scene, (key, value) =>
-    key === 'hidden' || key === 'sketch' ? undefined : value);
   const sameQuestion =
     (entry.scene === state.scene || questionScene(entry.scene) === questionScene(state.scene))
     && entry.taskKind === state.taskKind

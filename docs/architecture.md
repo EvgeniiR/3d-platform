@@ -233,15 +233,17 @@ than suggesting the number lies outside the set.
 явно исключено из истории отмены (см. «Состояние и сохранение» ниже), а набросок рисует
 рука учителя и обязан отменяться и автосохраняться наравне с точками и отрезками фигуры.
 Поскольку история хранит `DraftSnapshot.scene` целиком, отмена и автосохранение наброска
-работают без отдельного кода. Документ версии 12 и старше при чтении получает пустой
-`Sketch` (`parseSketch` в `persist.ts`); `DOCUMENT_VERSION` — 13.
+работают без отдельного кода. A version 12 or older document receives an empty `Sketch`
+while migrating; a version 13 document migrates its existing sketch unchanged.
+`DOCUMENT_VERSION` is 14.
 
-Списки `strokes`, `circles` и `angles`, необязательные `SketchLine.kind`, `occludedBy`,
-`perpendicularTo`, `SketchCircle.rotation`, `SketchLine.caption` и флаг `accent` не
-потребовали нового номера версии тем же рассуждением, что и `SketchPoint.origin` ниже: документ,
-записанный раньше них, просто не содержит этих полей, а разбор читает отсутствующий список
-как пустой и отсутствующий флаг как «не выделено». Ни одно из значений по умолчанию не
-меняет того, что такой документ уже показывал.
+Version 14 is an explicit compatibility boundary for `SketchLine.kind`, `occludedBy`,
+`perpendicularTo`, `SketchCircle.rotation`, and the other extended sketch presentation
+fields. Their defaults are backward-compatible, so the v13→v14 migration is an identity
+rewrite. The new number is still required in the other direction: a v13 application must
+refuse a v14 lesson instead of opening it and silently erasing fields it does not know
+when it saves. This follows D-076: migration is forward-only, and newer documents remain
+recoverable rather than being guessed at.
 
 `SketchPoint.origin` не потребовало нового номера версии, тем же рассуждением, что и его
 образец: `ScenePoint.origin: 'segment'` тоже был добавлен без бампа. Документ, записанный

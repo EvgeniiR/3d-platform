@@ -39,6 +39,11 @@ import {
   renameSketchPoint,
   reshapeSketchBlob,
   setSketchAccent,
+  setSketchAngleArcs,
+  setSketchAngleSquare,
+  setSketchCircleStyle,
+  setSketchLineDashed,
+  setSketchLineEqualMarks,
   setSketchLineKind,
   setSketchLineOccludedBy,
   setSketchLinePerpendicularTo,
@@ -428,6 +433,21 @@ describe('deleteSketchLineWithOwnedPoints', () => {
     }
   });
 
+  it('keeps implicit endpoints that define an angle when their line is deleted', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0, undefined, 'line');
+    const b = addSketchPoint(a.sketch, 3, 0, undefined, 'line');
+    const c = addSketchPoint(b.sketch, 0, 2);
+    const line = addSketchLine(c.sketch, a.id, b.id)!;
+    const angle = addSketchAngle(line.sketch, a.id, b.id, c.id)!;
+
+    const removed = deleteSketchLineWithOwnedPoints(angle.sketch, line.id);
+
+    expect(removed.removedPointIds).toEqual([]);
+    expect(removed.sketch.lines).toEqual([]);
+    expect(removed.sketch.points.map((point) => point.id)).toEqual([a.id, b.id, c.id]);
+    expect(removed.sketch.angles).toEqual(angle.sketch.angles);
+  });
+
   it('does nothing for an unknown line id', () => {
     const { sketch } = twoPointLine('implicit', 'implicit');
     const result = deleteSketchLineWithOwnedPoints(sketch, 'ghost');
@@ -458,6 +478,25 @@ describe('deleteSketchLineWithOwnedPoints', () => {
       expect(sketch.points.map((p) => p.id).sort()).toEqual([a.id, c.id].sort());
       expect(sketch.lines).toEqual([]);
     }
+  });
+});
+
+describe('explicit sketch setters', () => {
+  it('return the original sketch for an already active value', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 2, 0);
+    const c = addSketchPoint(b.sketch, 0, 2);
+    const line = addSketchLine(c.sketch, a.id, b.id)!;
+    const circle = addSketchCircle(line.sketch, 0, 0, 2, 1)!;
+    const angle = addSketchAngle(circle.sketch, a.id, b.id, c.id)!;
+    const sketch = angle.sketch;
+
+    expect(setSketchLineDashed(sketch, line.id, false)).toBe(sketch);
+    expect(setSketchLineKind(sketch, line.id, 'segment')).toBe(sketch);
+    expect(setSketchLineEqualMarks(sketch, line.id, 0)).toBe(sketch);
+    expect(setSketchCircleStyle(sketch, circle.id, 'solid')).toBe(sketch);
+    expect(setSketchAngleSquare(sketch, angle.id, false)).toBe(sketch);
+    expect(setSketchAngleArcs(sketch, angle.id, 1)).toBe(sketch);
   });
 });
 
