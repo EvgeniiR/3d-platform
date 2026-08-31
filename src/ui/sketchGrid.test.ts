@@ -4,10 +4,12 @@ import {
   gridLines,
   gridStepFor,
   gridStepLabel,
+  gridUnitsPerPixel,
   MAJOR_EVERY,
   MAX_GRID_STEP,
   MIN_GRID_STEP,
   TARGET_CELL_PX,
+  visibleGridFrame,
 } from './sketchGrid';
 
 describe('gridStepFor', () => {
@@ -85,6 +87,35 @@ describe('gridLines', () => {
     expect(gridLines({ x: 0, y: 0, w: 100000, h: 100000 }, 0.5).verticals).toEqual([]);
     expect(gridLines({ x: 0, y: 0, w: 0, h: 0 }, 0.5).verticals).toEqual([]);
     expect(gridLines({ x: 0, y: 0, w: 10, h: 10 }, 0).verticals).toEqual([]);
+  });
+});
+
+describe('visibleGridFrame', () => {
+  it('covers every viewport aspect ratio with the same uniform SVG scale', () => {
+    const frame = { x: -5, y: -10, w: 10, h: 20 };
+    for (const stage of [
+      { width: 300, height: 900 },
+      { width: 600, height: 600 },
+      { width: 1200, height: 400 },
+    ]) {
+      const visible = visibleGridFrame(frame, stage);
+      const units = gridUnitsPerPixel(frame, stage);
+      expect(visible.w / stage.width).toBeCloseTo(units, 12);
+      expect(visible.h / stage.height).toBeCloseTo(units, 12);
+      expect(visible.x + visible.w / 2).toBeCloseTo(frame.x + frame.w / 2, 12);
+      expect(visible.y + visible.h / 2).toBeCloseTo(frame.y + frame.h / 2, 12);
+      expect(visible.x).toBeLessThanOrEqual(frame.x);
+      expect(visible.y).toBeLessThanOrEqual(frame.y);
+      expect(visible.x + visible.w).toBeGreaterThanOrEqual(frame.x + frame.w);
+      expect(visible.y + visible.h).toBeGreaterThanOrEqual(frame.y + frame.h);
+    }
+  });
+
+  it('leaves an already matching frame unchanged', () => {
+    expect(visibleGridFrame(
+      { x: -9, y: -9, w: 18, h: 18 },
+      { width: 500, height: 500 },
+    )).toEqual({ x: -9, y: -9, w: 18, h: 18 });
   });
 });
 

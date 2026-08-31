@@ -3130,29 +3130,50 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 aria-label names it for a screen reader. */}
             {withFigure ? (
               <div className="center-tabs__camera" role="group" aria-label="Вид камеры">
-                {STANDARD_VIEWS.map((view) => (
+                <div className="center-tabs__camera-buttons">
+                  {STANDARD_VIEWS.map((view) => (
+                    <Button
+                      key={view.value}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => sceneController.current?.setStandardView(view.value)}
+                      title={view.title}
+                    >
+                      {view.label}
+                    </Button>
+                  ))}
+                  {/* Fitting answers the same question as "isometry" — how am I looking at
+                      the figure — so it stands with the viewpoints instead of a plate on top
+                      of the drawing. No "+" and "−" beside it: the wheel and a pinch change
+                      the zoom, and at a board one press of "вписать" settles it. */}
                   <Button
-                    key={view.value}
                     size="sm"
                     variant="ghost"
-                    onClick={() => sceneController.current?.setStandardView(view.value)}
-                    title={view.title}
+                    onClick={() => sceneController.current?.fitView()}
+                    title="Показать фигуру целиком"
                   >
-                    {view.label}
+                    вписать
                   </Button>
-                ))}
-                {/* Fitting answers the same question as "isometry" — how am I looking at
-                    the figure — so it stands with the viewpoints instead of a plate on top
-                    of the drawing. No "+" and "−" beside it: the wheel and a pinch change
-                    the zoom, and at a board one press of "вписать" settles it. */}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => sceneController.current?.fitView()}
-                  title="Показать фигуру целиком"
+                </div>
+                <select
+                  className="center-tabs__camera-select"
+                  aria-label="Вид камеры"
+                  value=""
+                  onChange={(event) => {
+                    const command = event.currentTarget.value;
+                    if (command === 'fit') sceneController.current?.fitView();
+                    else {
+                      const view = STANDARD_VIEWS.find((candidate) => candidate.value === command);
+                      if (view) sceneController.current?.setStandardView(view.value);
+                    }
+                  }}
                 >
-                  вписать
-                </Button>
+                  <option value="" disabled>Вид камеры…</option>
+                  {STANDARD_VIEWS.map((view) => (
+                    <option key={view.value} value={view.value}>{view.label}</option>
+                  ))}
+                  <option value="fit">вписать</option>
+                </select>
               </div>
             ) : null}
           </div>

@@ -43,7 +43,7 @@ import {
 } from '../input/gesture';
 import { screenSegmentDistance, svgScreenPoint } from './flat';
 import { cloudPath, smoothClosedPathD } from './sketchCloud';
-import { gridLines, gridStepFor, gridStepLabel } from './sketchGrid';
+import { gridLines, gridStepFor, gridStepLabel, gridUnitsPerPixel, visibleGridFrame } from './sketchGrid';
 import { angleMarkHit } from './sketchAngle';
 import { pickBlob } from './sketchPick';
 import { simplifyStroke, smoothOpenPathD } from './sketchStroke';
@@ -72,20 +72,13 @@ type Pt2 = [number, number];
  */
 const CIRCLE_ROUND_TOLERANCE = 0.12;
 
-/**
- * How far past the visible frame the grid is drawn, as a fraction of it. `preserveAspectRatio`
- * letterboxes the frame when the canvas and the frame disagree on proportions, and the strip
- * that appears is outside the `viewBox` — without this margin the grid would stop short of
- * the canvas edge there, which reads as the paper ending rather than as the frame fitting.
- */
-const GRID_MARGIN = 0.15;
-
-function paddedFrame(box: ViewBox): ViewBox {
+/** One cell of overscan keeps the outermost line beyond the clipped SVG edge. */
+function paddedGridFrame(box: ViewBox, step: number): ViewBox {
   return {
-    x: box.x - box.w * GRID_MARGIN,
-    y: box.y - box.h * GRID_MARGIN,
-    w: box.w * (1 + GRID_MARGIN * 2),
-    h: box.h * (1 + GRID_MARGIN * 2),
+    x: box.x - step,
+    y: box.y - step,
+    w: box.w + step * 2,
+    h: box.h + step * 2,
   };
 }
 
@@ -126,17 +119,15 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const [strokePreview, setStrokePreview] = useState<Pt2[] | null>(null);
   const [circlePreview, setCirclePreview] = useState<{ cx: number; cy: number; rx: number; ry: number } | null>(null);
 
-  /**
-   * The canvas width in CSS pixels, tracked as state rather than read from the ref on
-   * demand: the grid is *rendered*, so the scale it is drawn at has to be part of what a
-   * render depends on. `useFlatView` keeps its own frame in step with this same element,
-   * but does not expose the size it measured.
-   */
-  const [stageWidth, setStageWidth] = useState(0);
+  /** Both stage axes determine the uniform SVG scale and the letterboxed visible frame. */
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
-    const measure = (): void => setStageWidth(svg.getBoundingClientRect().width);
+    const measure = (): void => {
+      const rect = svg.getBoundingClientRect();
+      setStageSize({ width: rect.width, height: rect.height });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -202,8 +193,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    */
   const unitsPerPixel = (): number => {
     const rect = svgRef.current?.getBoundingClientRect();
-    if (!box || !rect || rect.width <= 0) return 0;
-    return box.w / rect.width;
+    if (!box || !rect) return 0;
+    return gridUnitsPerPixel(box, rect);
   };
 
   /**
@@ -213,7 +204,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * a line the teacher can see, and it can only keep that promise if the two numbers are
    * the same number.
    */
-  const gridStep = gridStepFor(box && stageWidth > 0 ? box.w / stageWidth : 0);
+  const gridStep = gridStepFor(box ? gridUnitsPerPixel(box, stageSize) : 0);
 
   /**
    * The circle a drag from `centre` out to `spot` describes: the two half-extents are read
@@ -745,8 +736,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     .map((g) => (g.sourceLineId ? sketch.lines.find((line) => line.id === g.sourceLineId) : undefined))
     .map((line) => (line ? { id: line.id, a: byId.get(line.a), b: byId.get(line.b) } : undefined))
     .filter((line): line is { id: string; a: SketchPoint; b: SketchPoint } => !!line?.a && !!line.b);
-  const grid = box ? gridLines(paddedFrame(box), gridStep) : null;
-  const gridSpan = box ? paddedFrame(box) : null;
+  const visibleFrame = box ? visibleGridFrame(box, stageSize) : null;
+  const gridSpan = visibleFrame ? paddedGridFrame(visibleFrame, gridStep) : null;
+  const grid = gridSpan ? gridLines(gridSpan, gridStep) : null;
   const anglePicks = props.anglePicks
     .map((id) => byId.get(id))
     .filter((point): point is SketchPoint => point !== undefined);

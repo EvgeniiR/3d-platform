@@ -364,7 +364,7 @@ test('presentation task drawer keeps camera and drawing fit controls in the visi
     expectSameBox(netBefore, await page.getByTestId('net').boundingBox(), `${width}px net drawing`);
     expect(await labelPositions()).toEqual(labelsBefore);
     await expectOutsideDrawer(
-      '.center-tabs__camera .btn',
+      '.center-tabs__camera :is(.btn, .center-tabs__camera-select):visible',
       drawer!,
       `${width}px camera control`,
     );
@@ -475,6 +475,12 @@ test('на широком экране три колонки и левая ро�
 
   // Подписи над ракурсами нет, но группа осталась названной для скринридера.
   await expect(page.getByRole('group', { name: 'Вид камеры' })).toHaveCount(1);
+
+  // The fourth drawing tab leaves the full row of camera words in its compact form at
+  // this width. All commands remain visibly reachable without hover or a keyboard.
+    const camera = page.getByRole('combobox', { name: 'Вид камеры' });
+  await expect(camera).toBeVisible();
+  await expect(camera.locator('option')).toHaveCount(6);
 
   // Режим показа убирает обвязку целиком, поэтому стоит в верхней панели рядом
   // с остальными действиями над окном, а не в полосе над холстом.

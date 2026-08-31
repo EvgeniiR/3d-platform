@@ -102,6 +102,43 @@ export interface GridFrame {
   h: number;
 }
 
+export interface GridStage {
+  width: number;
+  height: number;
+}
+
+/**
+ * Uniform sketch units represented by one CSS pixel under `xMidYMid meet`.
+ *
+ * The limiting SVG axis owns the scale. Reading only the width is correct while the
+ * frame and the element share an aspect ratio, but becomes wrong as soon as a side-by-side
+ * drawing expands into the full stage and the old frame is letterboxed.
+ */
+export function gridUnitsPerPixel(frame: GridFrame, stage: GridStage): number {
+  if (!(stage.width > 0) || !(stage.height > 0)) return 0;
+  return Math.max(frame.w / stage.width, frame.h / stage.height);
+}
+
+/**
+ * The coordinate rectangle actually visible through an `xMidYMid meet` SVG viewport.
+ *
+ * `viewBox` describes the fitted rectangle, not the letterboxed strips around it. SVG
+ * content may still draw into those strips, so the paper grid must cover this expanded
+ * frame after a layout change instead of relying on an arbitrary percentage overscan.
+ */
+export function visibleGridFrame(frame: GridFrame, stage: GridStage): GridFrame {
+  const unitsPerPixel = gridUnitsPerPixel(frame, stage);
+  if (!(unitsPerPixel > 0)) return frame;
+  const w = stage.width * unitsPerPixel;
+  const h = stage.height * unitsPerPixel;
+  return {
+    x: frame.x + (frame.w - w) / 2,
+    y: frame.y + (frame.h - h) / 2,
+    w,
+    h,
+  };
+}
+
 /** The grid lines of one axis crossing `[from, from + size]`, in ascending order. */
 function linesAcross(from: number, size: number, step: number): GridLine[] {
   if (!(step > 0) || !(size > 0)) return [];
