@@ -41,9 +41,10 @@ current argument.
   projection share the same mathematical objects and keep selection, constructions,
   labels, and solution cues coherent.
 - **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
-  view is a flat, non-rotating page for the loose points, dashed hidden lines, freehand
-  "cloud" planes, circles and foreshortened base ellipses, angle marks, and
-  equality/parallel tick marks a textbook uses to illustrate a problem. It can stand beside
+  view is a flat, non-rotating page for loose points, segments/rays/lines/vectors,
+  explicitly hidden fragments behind freehand "cloud" planes, circles and foreshortened
+  base ellipses, angle marks, perpendiculars, and equality/parallel marks a textbook uses
+  to illustrate a problem. It can stand beside
   the 3D figure — the «фигура рядом» toggle the net and the projection already use — so a
   schematic can be drawn while looking at the solid it describes. It is deliberately outside the exact model: no convex hull, no solver, no
   coordinate export — see [Deliberate limits](#deliberate-limits).
@@ -75,9 +76,11 @@ current argument.
 - animated unfolding for polyhedra and cones, plus orthographic drawings and exact
   length labels;
 - a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points
-  and lines with no required figure, solid or dashed lines, equal-length tick marks and
-  parallelism chevrons, a caption that rides with a line's own middle, a one-click point at
-  a line's midpoint, angle marks written
+  and continuous polylines with no required figure; segment, ray, infinite-line and vector
+  display; solid or dashed lines; equal-length, parallelism and perpendicular marks; an
+  explicitly authored «behind this plane» relation that keeps the line solid outside the
+  plane cloud and dashes only the hidden fragment; a caption that rides with a line's own
+  middle; a one-click point at a line's midpoint; angle marks written
   in terms of three points (arcs, or the square of a right angle, with a caption of their
   own), circles and ellipses drawn out from their centre — whole, hidden, or with the far
   half dashed the way a textbook draws the base of a standing solid — a freehand pencil for
@@ -85,7 +88,11 @@ current argument.
   plane (the smallest of several nested clouds under a click always wins, so one drawn
   inside another stays selectable), free text (placed and selected in one tap, ready to type
   into immediately), and a single accent colour on any object to pick out what is being
-  talked about — available even in a document with no figure at all, reached through
+  talked about. Select mode supports direct dragging, marquee and additive multi-selection,
+  group move/duplicate/delete, plus resize/rotation handles for ellipses and plane clouds.
+  Pan and zoom remain available without abandoning the active construction tool (middle
+  mouse, Space+drag, wheel, or a two-finger gesture). The page is available even in a
+  document with no figure at all, reached through
   «Пустая сцена» in the polyhedron template list. The page's overview keeps two
   whole-sketch actions together: «Готовые схемы» to insert, and — behind a separator,
   since it discards work — «Очистить набросок» to wipe the drawing back to empty; it

@@ -303,7 +303,19 @@ describe('набросок в документе', () => {
         { id: 'sk-p-3', name: 'C', x: 4, y: -1 },
       ],
       lines: [
-        { id: 'sk-l-1', a: 'sk-p-1', b: 'sk-p-2', dashed: true, equalMarks: 2, parallelMarks: 1, caption: '5 см', accent: true },
+        {
+          id: 'sk-l-1',
+          a: 'sk-p-1',
+          b: 'sk-p-2',
+          dashed: false,
+          kind: 'vector',
+          equalMarks: 2,
+          parallelMarks: 1,
+          occludedBy: ['sk-b-1'],
+          perpendicularTo: { blobId: 'sk-b-1', at: 'b' },
+          caption: '5 см',
+          accent: true,
+        },
       ],
       blobs: [
         { id: 'sk-b-1', label: 'α', path: [[0, 0], [4, 0], [4, 3], [0, 3]] as [number, number][] },
@@ -315,7 +327,7 @@ describe('набросок в документе', () => {
         { id: 'sk-s-1', path: [[0, 0], [1, 1.5], [2.25, 1]] as [number, number][], dashed: true },
       ],
       circles: [
-        { id: 'sk-c-1', cx: 1, cy: -2, rx: 3, ry: 1.25, style: 'far-dashed' as const, accent: true },
+        { id: 'sk-c-1', cx: 1, cy: -2, rx: 3, ry: 1.25, rotation: 27, style: 'far-dashed' as const, accent: true },
       ],
       angles: [
         { id: 'sk-a-1', vertex: 'sk-p-1', a: 'sk-p-2', b: 'sk-p-3', label: '30°', square: false, arcs: 2 },
@@ -370,6 +382,25 @@ describe('набросок в документе', () => {
     expect(withDanglingLine.document.scene.sketch).toEqual(emptySketch());
     expect(withDanglingLine.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
       .toContain('scene.sketch.lines[0]');
+
+    const withDanglingPlaneRelation = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [
+            { id: 'sk-p-1', name: 'A', x: 0, y: 0 },
+            { id: 'sk-p-2', name: 'B', x: 2, y: 0 },
+          ],
+          lines: [{
+            id: 'sk-l-1', a: 'sk-p-1', b: 'sk-p-2', dashed: false, equalMarks: 0, parallelMarks: 0,
+            occludedBy: ['ghost-plane'],
+          }],
+        },
+      },
+    }));
+    expect(withDanglingPlaneRelation.ok).toBe(true);
+    if (!withDanglingPlaneRelation.ok) return;
+    expect(withDanglingPlaneRelation.document.scene.sketch).toEqual(emptySketch());
 
     const withBrokenBlob = parseDocument(authored({
       scene: {

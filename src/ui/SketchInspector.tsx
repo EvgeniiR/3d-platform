@@ -15,10 +15,17 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
 import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '../app/sketchPresetChange';
-import { isSketchEmpty, sketchBounds, sketchLineMidpoint, sketchPointAt, type SketchObjectKind } from '../model/sketch';
+import {
+  duplicateSketchObjects,
+  isSketchEmpty,
+  sketchBounds,
+  sketchLineMidpoint,
+  sketchPointAt,
+  type SketchObjectKind,
+} from '../model/sketch';
 import { SKETCH_PRESETS, type SketchPresetDef } from '../model/sketchPresets';
-import type { Sketch, SketchCircle } from '../model/types';
-import { Button, Field, TextInput } from './atoms';
+import type { Sketch } from '../model/types';
+import { Button, Field, Segmented, Select, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { SketchArtwork } from './SketchArtwork';
 
@@ -26,6 +33,8 @@ export interface SketchInspectorProps {
   sketch: Sketch;
   selection: SketchSelection | null;
   onSelect: (selection: SketchSelection | null) => void;
+  selections?: readonly SketchSelection[];
+  onSelectionsChange?: (selections: SketchSelection[]) => void;
   brand: ReactNode;
   /** Presentation keeps the drawing visible but removes every editing surface. */
   authoringDisabled?: boolean;
@@ -60,15 +69,6 @@ function ContextHead({
     </header>
   );
 }
-
-const EQUAL_MARK_LABEL = ['нет', '1 засечка', '2 засечки', '3 засечки'];
-const PARALLEL_MARK_LABEL = ['нет', '1 стрелка', '2 стрелки'];
-const ARC_LABEL = ['', '1 дуга', '2 дуги', '3 дуги'];
-const CIRCLE_STYLE_LABEL: Record<SketchCircle['style'], string> = {
-  solid: 'Сплошная',
-  dashed: 'Штриховая (скрытая)',
-  'far-dashed': 'Дальняя половина штрихом',
-};
 
 /**
  * «Выделить цветом» — the one control every object route ends with, before its own delete.
@@ -109,14 +109,15 @@ function plural(count: number, one: string, few: string, many: string): string {
 
 export function SketchInspector(props: SketchInspectorProps): ReactNode {
   const { sketch, selection, onSelect, dispatch } = props;
+  const activeSelections = props.selections ?? (selection ? [selection] : []);
   const [presetsOpen, setPresetsOpen] = useState(false);
 
   // Picking an object on the canvas (still reachable while the picker is open) should
   // land on that object's own route next time the sidebar has a chance to render it, not
   // reopen a stale picker the moment the selection is cleared again.
   useEffect(() => {
-    if (selection) setPresetsOpen(false);
-  }, [selection]);
+    if (activeSelections.length > 0) setPresetsOpen(false);
+  }, [activeSelections.length]);
 
   // A label is only its text, so landing on its route must land the caret in the text
   // field, not just open the panel (see `SketchPanel.handleTap`'s doc comment for why a
@@ -141,6 +142,41 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     }
     return overview;
   }
+
+  const selectCopies = (refs: readonly SketchSelection[]): void => {
+    const prediction = duplicateSketchObjects(sketch, refs);
+    dispatch({ type: 'duplicate-sketch-objects', refs });
+    if (props.onSelectionsChange) props.onSelectionsChange(prediction.refs);
+    else onSelect(prediction.refs[0] ?? null);
+  };
+
+  if (activeSelections.length > 1) {
+    return (
+      <div className="context-panel object-inspector" data-sketch-route="group">
+        <ContextHead title={`Выбрано: ${activeSelections.length}`} onBack={() => onSelect(null)} />
+        <div className="object-inspector__body">
+          <p className="hint">
+            Перетащите любой выбранный объект — вся группа сдвинется вместе. Общие точки
+            линий и углов сохраняют соединения.
+          </p>
+          <Button onClick={() => selectCopies(activeSelections)}>Дублировать группу</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              dispatch({ type: 'remove-sketch-objects', refs: activeSelections });
+              onSelect(null);
+            }}
+          >
+            Удалить выбранное
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const duplicateButton = (
+    <Button onClick={() => selectCopies([selection])}>Дублировать</Button>
+  );
 
   if (selection.kind === 'point') {
     const point = sketch.points.find((p) => p.id === selection.id);
@@ -173,6 +209,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             </p>
           ) : null}
           <AccentToggle kind="point" id={point.id} accent={point.accent} dispatch={dispatch} />
+          {duplicateButton}
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-point', id: point.id }); onSelect(null); }}
@@ -200,21 +237,109 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
         <ContextHead title={title} onBack={() => onSelect(null)} />
         <div className="object-inspector__body">
           <p className="hint">
-            Штрих означает «скрыто за плоскостью или телом»; засечки и стрелки — условные
-            отметки равенства и параллельности, а не измеренные величины.
+            Для частично скрытой линии укажите плоскость ниже: внутри её контура линия
+            станет штриховой, снаружи останется сплошной. Простое пересечение ничего не
+            меняет — линия может лежать в самой плоскости.
           </p>
-          <Button
-            active={line.dashed}
-            onClick={() => dispatch({ type: 'toggle-sketch-line-dashed', id: line.id })}
-          >
-            {line.dashed ? 'Штриховая (скрытая)' : 'Сплошная линия'}
-          </Button>
-          <Button onClick={() => dispatch({ type: 'cycle-sketch-line-equal-marks', id: line.id })}>
-            Засечки равенства: {EQUAL_MARK_LABEL[line.equalMarks]}
-          </Button>
-          <Button onClick={() => dispatch({ type: 'cycle-sketch-line-parallel-marks', id: line.id })}>
-            Параллельность: {PARALLEL_MARK_LABEL[line.parallelMarks]}
-          </Button>
+          <div className="field">
+            <span className="field__label">Тип</span>
+            <Segmented
+              value={line.kind ?? 'segment'}
+              onChange={(kind) => dispatch({ type: 'set-sketch-line-kind', id: line.id, kind })}
+              ariaLabel="Тип линии наброска"
+              options={[
+                { value: 'segment', label: 'Отрезок' },
+                { value: 'ray', label: 'Луч' },
+                { value: 'line', label: 'Прямая' },
+                { value: 'vector', label: 'Вектор' },
+              ]}
+            />
+          </div>
+          <div className="field">
+            <span className="field__label">Видимость всей линии</span>
+            <Segmented
+              value={line.dashed ? 'dashed' : 'solid'}
+              onChange={(value) => dispatch({ type: 'set-sketch-line-dashed', id: line.id, value: value === 'dashed' })}
+              ariaLabel="Видимость всей линии"
+              options={[
+                { value: 'solid', label: 'Сплошная', icon: '━' },
+                { value: 'dashed', label: 'Скрытая', icon: '┄' },
+              ]}
+            />
+          </div>
+          <div className="field">
+            <span className="field__label">Засечки равенства</span>
+            <Segmented
+              value={String(line.equalMarks)}
+              onChange={(value) => dispatch({ type: 'set-sketch-line-equal-marks', id: line.id, value: Number(value) as 0 | 1 | 2 | 3 })}
+              ariaLabel="Количество засечек равенства"
+              options={[
+                { value: '0', label: 'Нет', icon: '—' },
+                { value: '1', label: '1', icon: '/' },
+                { value: '2', label: '2', icon: '//' },
+                { value: '3', label: '3', icon: '///' },
+              ]}
+            />
+          </div>
+          <div className="field">
+            <span className="field__label">Параллельность</span>
+            <Segmented
+              value={String(line.parallelMarks)}
+              onChange={(value) => dispatch({ type: 'set-sketch-line-parallel-marks', id: line.id, value: Number(value) as 0 | 1 | 2 })}
+              ariaLabel="Количество стрелок параллельности"
+              options={[
+                { value: '0', label: 'Нет', icon: '—' },
+                { value: '1', label: '1', icon: '›' },
+                { value: '2', label: '2', icon: '≫' },
+              ]}
+            />
+          </div>
+          {sketch.blobs.length > 0 ? (
+            <div className="field">
+              <span className="field__label">Проходит за плоскостью</span>
+              {sketch.blobs.map((blob) => (
+                <Switch
+                  key={blob.id}
+                  checked={(line.occludedBy ?? []).includes(blob.id)}
+                  onChange={(value) => dispatch({ type: 'set-sketch-line-occluded-by', id: line.id, blobId: blob.id, value })}
+                  label={blob.label ? `Плоскость ${blob.label}` : 'Плоскость без подписи'}
+                />
+              ))}
+            </div>
+          ) : null}
+          {sketch.blobs.length > 0 ? (
+            <div className="field">
+              <span className="field__label">Перпендикуляр к плоскости</span>
+              <Select
+                value={line.perpendicularTo?.blobId ?? ''}
+                onChange={(blobId) => dispatch({
+                  type: 'set-sketch-line-perpendicular-to',
+                  id: line.id,
+                  value: blobId ? { blobId, at: line.perpendicularTo?.at ?? 'a' } : undefined,
+                })}
+                ariaLabel="Плоскость для отметки перпендикулярности"
+                options={[
+                  { value: '', label: 'Нет отметки' },
+                  ...sketch.blobs.map((blob) => ({ value: blob.id, label: blob.label ? `Плоскость ${blob.label}` : 'Плоскость' })),
+                ]}
+              />
+              {line.perpendicularTo ? (
+                <Segmented
+                  value={line.perpendicularTo.at}
+                  onChange={(at) => dispatch({
+                    type: 'set-sketch-line-perpendicular-to',
+                    id: line.id,
+                    value: { blobId: line.perpendicularTo!.blobId, at },
+                  })}
+                  ariaLabel="Конец линии со знаком перпендикулярности"
+                  options={[
+                    { value: 'a', label: a?.name ?? 'A' },
+                    { value: 'b', label: b?.name ?? 'B' },
+                  ]}
+                />
+              ) : null}
+            </div>
+          ) : null}
           <Button
             disabled={Boolean(atMiddle)}
             onClick={() => dispatch({ type: 'add-sketch-midpoint', id: line.id })}
@@ -235,6 +360,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           </Field>
           <p className="hint">Подпись держится середины линии и едет вместе с её концами — в отличие от «Надписи», которая стоит там, где её поставили.</p>
           <AccentToggle kind="line" id={line.id} accent={line.accent} dispatch={dispatch} />
+          {duplicateButton}
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-line', id: line.id }); onSelect(null); }}
@@ -263,7 +389,26 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             />
           </Field>
           <p className="hint">Облако — метка, а не грань: оно двигается и удаляется целиком, без вершин.</p>
+          {sketch.lines.length > 0 ? (
+            <div className="field">
+              <span className="field__label">Линии за этой плоскостью</span>
+              <p className="hint">Внутри контура выбранные линии будут штриховыми; линии в самой плоскости оставьте выключенными.</p>
+              {sketch.lines.map((line) => {
+                const a = sketch.points.find((point) => point.id === line.a);
+                const b = sketch.points.find((point) => point.id === line.b);
+                return (
+                  <Switch
+                    key={line.id}
+                    checked={(line.occludedBy ?? []).includes(blob.id)}
+                    onChange={(value) => dispatch({ type: 'set-sketch-line-occluded-by', id: line.id, blobId: blob.id, value })}
+                    label={a && b ? `${a.name}${b.name}` : 'Линия'}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
           <AccentToggle kind="blob" id={blob.id} accent={blob.accent} dispatch={dispatch} />
+          {duplicateButton}
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-blob', id: blob.id }); onSelect(null); }}
@@ -286,13 +431,19 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             Штрих остаётся таким, как нарисован: у него нет концов-точек и он никуда не
             привязан. Двигается и удаляется целиком, инструментом «Перенести».
           </p>
-          <Button
-            active={stroke.dashed}
-            onClick={() => dispatch({ type: 'toggle-sketch-stroke-dashed', id: stroke.id })}
-          >
-            {stroke.dashed ? 'Штриховой' : 'Сплошной'}
-          </Button>
+          <Segmented
+            value={stroke.dashed ? 'dashed' : 'solid'}
+            onChange={(value) => {
+              if ((value === 'dashed') !== stroke.dashed) dispatch({ type: 'toggle-sketch-stroke-dashed', id: stroke.id });
+            }}
+            ariaLabel="Стиль карандашного штриха"
+            options={[
+              { value: 'solid', label: 'Сплошной', icon: '━' },
+              { value: 'dashed', label: 'Штриховой', icon: '┄' },
+            ]}
+          />
           <AccentToggle kind="stroke" id={stroke.id} accent={stroke.accent} dispatch={dispatch} />
+          {duplicateButton}
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-stroke', id: stroke.id }); onSelect(null); }}
@@ -317,14 +468,25 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               ? 'Ровная окружность — например, вписанная или описанная в планиметрической задаче.'
               : 'Сплюснутая окружность — так в учебнике рисуют основание конуса или цилиндра, видимое под углом.'}
           </p>
-          <Button onClick={() => dispatch({ type: 'cycle-sketch-circle-style', id: circle.id })}>
-            Линия: {CIRCLE_STYLE_LABEL[circle.style]}
-          </Button>
+          <div className="field">
+            <span className="field__label">Видимость контура</span>
+            <Segmented
+              value={circle.style}
+              onChange={(style) => dispatch({ type: 'set-sketch-circle-style', id: circle.id, style })}
+              ariaLabel="Видимость контура окружности"
+              options={[
+                { value: 'solid', label: 'Сплошной', icon: '○' },
+                { value: 'dashed', label: 'Скрытый', icon: '◌' },
+                { value: 'far-dashed', label: 'Дальняя часть', icon: '◒' },
+              ]}
+            />
+          </div>
           <p className="hint">
             «Дальняя половина штрихом» — для основания тела, стоящего на плоскости: ближняя
             половина видна, дальняя проходит за телом.
           </p>
           <AccentToggle kind="circle" id={circle.id} accent={circle.accent} dispatch={dispatch} />
+          {duplicateButton}
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-circle', id: circle.id }); onSelect(null); }}
@@ -361,18 +523,32 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               width="7em"
             />
           </Field>
-          <Button
-            active={angle.square}
-            onClick={() => dispatch({ type: 'toggle-sketch-angle-square', id: angle.id })}
-          >
-            {angle.square ? 'Прямой угол (квадратик)' : 'Дугой'}
-          </Button>
+          <Segmented
+            value={angle.square ? 'square' : 'arc'}
+            onChange={(value) => dispatch({ type: 'set-sketch-angle-square', id: angle.id, value: value === 'square' })}
+            ariaLabel="Форма пометки угла"
+            options={[
+              { value: 'arc', label: 'Дуга', icon: '⌒' },
+              { value: 'square', label: 'Прямой', icon: '∟' },
+            ]}
+          />
           {angle.square ? null : (
-            <Button onClick={() => dispatch({ type: 'cycle-sketch-angle-arcs', id: angle.id })}>
-              Дуг равенства: {ARC_LABEL[angle.arcs]}
-            </Button>
+            <div className="field">
+              <span className="field__label">Дуги равенства</span>
+              <Segmented
+                value={String(angle.arcs)}
+                onChange={(value) => dispatch({ type: 'set-sketch-angle-arcs', id: angle.id, value: Number(value) as 1 | 2 | 3 })}
+                ariaLabel="Количество дуг угла"
+                options={[
+                  { value: '1', label: '1', icon: '⌒' },
+                  { value: '2', label: '2', icon: '≋' },
+                  { value: '3', label: '3', icon: '≋' },
+                ]}
+              />
+            </div>
           )}
           <AccentToggle kind="angle" id={angle.id} accent={angle.accent} dispatch={dispatch} />
+          {duplicateButton}
           <Button
             variant="danger"
             onClick={() => { dispatch({ type: 'remove-sketch-angle', id: angle.id }); onSelect(null); }}
@@ -400,6 +576,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           />
         </Field>
         <AccentToggle kind="label" id={label.id} accent={label.accent} dispatch={dispatch} />
+        {duplicateButton}
         <Button
           variant="danger"
           onClick={() => { dispatch({ type: 'remove-sketch-label', id: label.id }); onSelect(null); }}

@@ -88,7 +88,6 @@ describe('sketch: renaming and deleting a point', () => {
       state,
       { type: 'sketch-draw-point', id: a.id },
       { type: 'sketch-draw-point', id: b.id },
-      { type: 'sketch-draw-point', id: b.id },
       { type: 'sketch-draw-point', id: c.id },
     );
     expect(state.scene.sketch.lines).toHaveLength(2);
@@ -101,7 +100,7 @@ describe('sketch: renaming and deleting a point', () => {
 });
 
 describe('sketch: drawing a line with the "draw" tool', () => {
-  it('two taps on existing points join them; the same point twice cancels', () => {
+  it('continues from the second point; tapping that endpoint again finishes the polyline', () => {
     const withPoints = run(
       createInitialState(),
       { type: 'add-sketch-point', x: 0, y: 0 },
@@ -118,9 +117,13 @@ describe('sketch: drawing a line with the "draw" tool', () => {
 
     const joined = run(withPoints, { type: 'sketch-draw-point', id: a.id }, { type: 'sketch-draw-point', id: b.id });
     expect(joined.scene.sketch.lines).toHaveLength(1);
-    expect(joined.pendingSketchLineStart).toBeNull();
+    expect(joined.pendingSketchLineStart).toBe(b.id);
     const line = joined.scene.sketch.lines[0];
     expect([line.a, line.b].sort()).toEqual([a.id, b.id].sort());
+
+    const finished = reducer(joined, { type: 'sketch-draw-point', id: b.id });
+    expect(finished.pendingSketchLineStart).toBeNull();
+    expect(finished.scene.sketch.lines).toEqual(joined.scene.sketch.lines);
   });
 
   it('a tap on empty space creates a point and continues the line — same act as an existing point', () => {
@@ -130,6 +133,26 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const finished = reducer(started, { type: 'sketch-draw-at', x: 4, y: 4 });
     expect(finished.scene.sketch.points).toHaveLength(2);
     expect(finished.scene.sketch.lines).toHaveLength(1);
+  });
+
+  it('builds a three-segment polyline without reselecting each previous endpoint', () => {
+    const withPoints = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 2 },
+      { type: 'add-sketch-point', x: 0, y: 2 },
+    );
+    const [a, b, c, d] = withPoints.scene.sketch.points.map((point) => point.id);
+    const drawn = run(
+      withPoints,
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'sketch-draw-point', id: c },
+      { type: 'sketch-draw-point', id: d },
+    );
+    expect(drawn.scene.sketch.lines).toHaveLength(3);
+    expect(drawn.pendingSketchLineStart).toBe(d);
   });
 
   it('switching tool cancels an unfinished line and removes the point drawn only for it', () => {
@@ -269,7 +292,6 @@ describe('sketch: deleting a line removes only the endpoints it created for itse
     const b = withFirstLine.scene.sketch.points.find((p) => p.id !== a.id)!;
     const withSecondLine = run(
       withFirstLine,
-      { type: 'sketch-draw-point', id: b.id },
       { type: 'sketch-draw-at', x: 4, y: 0 },
     );
     const c = withSecondLine.scene.sketch.points.find((p) => p.id !== a.id && p.id !== b.id)!;
@@ -522,6 +544,56 @@ describe('sketch: isolation from the task and the solver', () => {
     const state = addPoint(start, 0, 0);
     expect(state.revision).toBe(before + 1);
     expect(state.history.past).toHaveLength(1);
+  });
+
+  it('keeps a computed solution for every newer sketch property, relation and group action', () => {
+    let fixture = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 4, y: 0 },
+      { type: 'add-sketch-point', x: 4, y: 3 },
+      { type: 'add-sketch-blob', path: [[-1, -1], [5, -1], [5, 2], [-1, 2]] },
+      { type: 'add-sketch-label', x: 5, y: 5 },
+      { type: 'add-sketch-stroke', path: [[0, 0], [1, 1]] },
+      { type: 'add-sketch-circle', cx: 2, cy: 2, rx: 2, ry: 1 },
+    );
+    const [a, b, c] = fixture.scene.sketch.points.map((point) => point.id);
+    fixture = run(
+      fixture,
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'cancel-sketch-line' },
+      { type: 'sketch-angle-pick', id: b },
+      { type: 'sketch-angle-pick', id: a },
+      { type: 'sketch-angle-pick', id: c },
+    );
+    fixture = reducer(fixture, { type: 'solve' });
+    const line = fixture.scene.sketch.lines[0];
+    const blob = fixture.scene.sketch.blobs[0];
+    const circle = fixture.scene.sketch.circles[0];
+    const angle = fixture.scene.sketch.angles[0];
+    const cases: Action[] = [
+      { type: 'caption-sketch-line', id: line.id, caption: 'h' },
+      { type: 'set-sketch-line-kind', id: line.id, kind: 'ray' },
+      { type: 'set-sketch-line-dashed', id: line.id, value: true },
+      { type: 'set-sketch-line-equal-marks', id: line.id, value: 2 },
+      { type: 'set-sketch-line-parallel-marks', id: line.id, value: 1 },
+      { type: 'set-sketch-line-occluded-by', id: line.id, blobId: blob.id, value: true },
+      { type: 'set-sketch-line-perpendicular-to', id: line.id, value: { blobId: blob.id, at: 'a' } },
+      { type: 'reshape-sketch-blob', id: blob.id, path: [[-2, -1], [5, -1], [5, 3], [-2, 3]] },
+      { type: 'set-sketch-circle-style', id: circle.id, style: 'far-dashed' },
+      { type: 'sketch-circle-transform-move', id: circle.id, geometry: { cx: 2, cy: 2, rx: 3, ry: 1, rotation: 20 } },
+      { type: 'set-sketch-angle-square', id: angle.id, value: true },
+      { type: 'set-sketch-angle-arcs', id: angle.id, value: 3 },
+      { type: 'set-sketch-accent', kind: 'line', id: line.id, value: true },
+      { type: 'duplicate-sketch-objects', refs: [{ kind: 'line', id: line.id }] },
+      { type: 'remove-sketch-objects', refs: [{ kind: 'label', id: fixture.scene.sketch.labels[0].id }] },
+    ];
+    for (const action of cases) {
+      const after = reducer(fixture, action);
+      expect(after.solved, action.type).toBe(true);
+      expect(after.solutionStale, action.type).toBe(false);
+    }
   });
 });
 

@@ -28,10 +28,10 @@
  * preview state — so a preview can never promise a placement the tap does not deliver.
  */
 
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
 import type { SketchSelection } from '../app/sketchSelection';
-import { nextSketchLabelId, sketchBounds } from '../model/sketch';
+import { duplicateSketchObjects, nextSketchLabelId, sketchBounds, type SketchObjectRef } from '../model/sketch';
 import type { Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
   advanceGesture,
@@ -54,6 +54,35 @@ import { useFlatView, type ViewBox } from './flatFrame';
 import { Button, Switch } from './atoms';
 
 type Pt2 = [number, number];
+
+type TransformPayload =
+  | { kind: 'circle-x' | 'circle-y' | 'circle-rotate'; circle: SketchCircle; start: Pt2 }
+  | {
+      kind: 'blob-resize' | 'blob-rotate';
+      blob: SketchBlob;
+      start: Pt2;
+      bounds: { minX: number; minY: number; maxX: number; maxY: number };
+    };
+
+function rotateAround(point: Pt2, centre: Pt2, degrees: number): Pt2 {
+  const radians = degrees * Math.PI / 180;
+  const dx = point[0] - centre[0];
+  const dy = point[1] - centre[1];
+  return [
+    centre[0] + dx * Math.cos(radians) - dy * Math.sin(radians),
+    centre[1] + dx * Math.sin(radians) + dy * Math.cos(radians),
+  ];
+}
+
+function pathBounds(path: readonly Pt2[]): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  if (path.length === 0) return null;
+  return {
+    minX: Math.min(...path.map((point) => point[0])),
+    minY: Math.min(...path.map((point) => point[1])),
+    maxX: Math.max(...path.map((point) => point[0])),
+    maxY: Math.max(...path.map((point) => point[1])),
+  };
+}
 
 /**
  * The sketch's colour and line language lives in `styles.css` (`.sketch-*` rules), a
@@ -89,7 +118,9 @@ export interface SketchPanelProps {
   sketch: Sketch;
   mode: InteractionMode;
   selection: SketchSelection | null;
-  onSelect: (selection: SketchSelection | null) => void;
+  selections?: readonly SketchSelection[];
+  onSelect: (selection: SketchSelection | null, additive?: boolean) => void;
+  onSelectionsChange?: (selections: SketchSelection[]) => void;
   /** Первая точка ещё не завершённой линии наброска — `null`, если построение не начато или инструмент другой. Тот же приём, что `segmentStart` у `ScenePanel`. */
   lineStart: string | null;
   /** Точки, уже набранные «Пометкой угла» — вершина, затем первая сторона. See `AppState.pendingSketchAnglePointIds`. */
@@ -109,6 +140,7 @@ function toSvg([x, y]: Pt2): Pt2 {
 
 export function SketchPanel(props: SketchPanelProps): ReactNode {
   const { sketch, mode, selection } = props;
+  const selections = props.selections ?? (selection ? [selection] : []);
   const svgRef = useRef<SVGSVGElement>(null);
 
   const content = useMemo<ViewBox>(() => DEFAULT_CONTENT, []);
@@ -118,6 +150,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const [preview, setPreview] = useState<SketchSnapResult | null>(null);
   const [strokePreview, setStrokePreview] = useState<Pt2[] | null>(null);
   const [circlePreview, setCirclePreview] = useState<{ cx: number; cy: number; rx: number; ry: number } | null>(null);
+  const [marqueePreview, setMarqueePreview] = useState<{ start: Pt2; end: Pt2 } | null>(null);
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [spacePan, setSpacePan] = useState(false);
 
   /** Both stage axes determine the uniform SVG scale and the letterboxed visible frame. */
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
@@ -136,7 +171,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   }, []);
 
   const panDrag = useRef<GestureSession<ViewBox> | null>(null);
+  const panOnly = useRef(false);
   const objectDrag = useRef<{ session: GestureSession<SketchDragTarget>; last: Pt2 } | null>(null);
+  const transformDrag = useRef<GestureSession<TransformPayload> | null>(null);
+  const marqueeDrag = useRef<GestureSession<Pt2> | null>(null);
   const blobDraw = useRef<GestureSession<Pt2> | null>(null);
   /** «Карандаш»: the raw trail so far, thinned only once, on release (`simplifyStroke`). */
   const pencilDraw = useRef<{ session: GestureSession<null>; trail: Pt2[] } | null>(null);
@@ -150,10 +188,44 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * finger travel into a pan before a preview ever appeared (found by looking at a
    * recorded touch gesture, not by a passing assertion — the click/pan slop is only
    * 14 px on a coarse pointer, far short of a natural drag toward "straight up"). The
-   * trade-off is the same one `blob` mode already accepts: no click-drag-to-pan while
-   * placing, with the wheel, the +/− buttons and «вписать» still free to navigate.
+   * left-drag trade-off is the same one `blob` mode already accepts: that gesture stays
+   * with placement, while wheel, middle-drag, Space+drag, two fingers, the +/− buttons and
+   * «вписать» remain free to navigate without changing the active tool.
    */
   const placeDraw = useRef<GestureSession<null> | null>(null);
+  const activeTouches = useRef(new Map<number, Pt2>());
+  const pinch = useRef<{
+    box: ViewBox;
+    midpoint: Pt2;
+    distance: number;
+    anchor: Pt2;
+  } | null>(null);
+
+  /** Space+drag is a temporary hand tool and never changes the active construction tool. */
+  useEffect(() => {
+    const typing = (target: EventTarget | null): boolean =>
+      target instanceof HTMLInputElement
+      || target instanceof HTMLTextAreaElement
+      || target instanceof HTMLSelectElement
+      || (target instanceof HTMLElement && target.isContentEditable);
+    const down = (event: KeyboardEvent): void => {
+      if (event.code !== 'Space' || typing(event.target)) return;
+      event.preventDefault();
+      setSpacePan(true);
+    };
+    const up = (event: KeyboardEvent): void => {
+      if (event.code === 'Space') setSpacePan(false);
+    };
+    const blur = (): void => setSpacePan(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
 
   /** Tools that resolve a single spot through `resolveDrawSnap` and preview it before the tap. */
   const placing = mode === 'points' || mode === 'draw' || mode === 'label';
@@ -291,8 +363,18 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       const a = byId.get(line.a);
       const b = byId.get(line.b);
       if (!a || !b) continue;
-      const from = svgScreenPoint(svg, toSvg([a.x, a.y]));
-      const to = svgScreenPoint(svg, toSvg([b.x, b.y]));
+      let fromModel: Pt2 = [a.x, a.y];
+      let toModel: Pt2 = [b.x, b.y];
+      if (line.kind === 'ray' || line.kind === 'line') {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const reach = Math.max(UNIT * 3, length * 0.35);
+        toModel = [b.x + (dx / length) * reach, b.y + (dy / length) * reach];
+        if (line.kind === 'line') fromModel = [a.x - (dx / length) * reach, a.y - (dy / length) * reach];
+      }
+      const from = svgScreenPoint(svg, toSvg(fromModel));
+      const to = svgScreenPoint(svg, toSvg(toModel));
       if (!from || !to) continue;
       const distance = screenSegmentDistance(pointer, from, to);
       if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { line, distance };
@@ -369,11 +451,21 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       // Расстояние до эллипса точно не выражается; берётся обычное приближение — снос
       // точки на эллипс по лучу из центра. У пологих эллипсов оно занижает промах у
       // концов малой оси, но радиус захвата и без того в несколько раз шире штриха.
-      const dx = (spot[0] - circle.cx) / circle.rx;
-      const dy = (spot[1] - circle.cy) / circle.ry;
+      const radians = -(circle.rotation ?? 0) * Math.PI / 180;
+      const rawX = spot[0] - circle.cx;
+      const rawY = spot[1] - circle.cy;
+      const localX = rawX * Math.cos(radians) - rawY * Math.sin(radians);
+      const localY = rawX * Math.sin(radians) + rawY * Math.cos(radians);
+      const dx = localX / circle.rx;
+      const dy = localY / circle.ry;
       const reach = Math.hypot(dx, dy);
       if (reach < 1e-9) continue;
-      const onOutline: Pt2 = [circle.cx + (dx / reach) * circle.rx, circle.cy + (dy / reach) * circle.ry];
+      const localOn: Pt2 = [(dx / reach) * circle.rx, (dy / reach) * circle.ry];
+      const forward = (circle.rotation ?? 0) * Math.PI / 180;
+      const onOutline: Pt2 = [
+        circle.cx + localOn[0] * Math.cos(forward) - localOn[1] * Math.sin(forward),
+        circle.cy + localOn[0] * Math.sin(forward) + localOn[1] * Math.cos(forward),
+      ];
       const distance = Math.hypot(spot[0] - onOutline[0], spot[1] - onOutline[1]);
       if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { circle, distance };
     }
@@ -424,26 +516,112 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return null;
   };
 
-  const draggableAt = (
+  const isSelected = (candidate: SketchSelection): boolean =>
+    selections.some((item) => item.kind === candidate.kind && item.id === candidate.id);
+
+  const transformHandleAt = (
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
-  ): SketchDragTarget | null => {
-    const point = pointAt(event);
-    if (point) return { kind: 'point', id: point.id };
-    const stroke = strokeAt(event);
-    if (stroke) return { kind: 'stroke', id: stroke.id };
-    const circle = circleAt(event);
-    if (circle) return { kind: 'circle', id: circle.id };
-    const label = labelAt(event);
-    if (label) return { kind: 'label', id: label.id };
+  ): TransformPayload | null => {
+    if (selections.length !== 1) return null;
+    const selected = selections[0];
     const spot = at(event);
-    const blob = blobAt(spot);
-    if (blob) return { kind: 'blob', id: blob.id };
+    const svg = svgRef.current;
+    if (!spot || !svg) return null;
+    const radius = pickRadiusPx(event.pointerType) + 4;
+    const hit = (point: Pt2): boolean => {
+      const screen = svgScreenPoint(svg, toSvg(point));
+      return !!screen && Math.hypot(event.clientX - screen[0], event.clientY - screen[1]) <= radius;
+    };
+    if (selected.kind === 'circle') {
+      const circle = sketch.circles.find((item) => item.id === selected.id);
+      if (!circle) return null;
+      const centre: Pt2 = [circle.cx, circle.cy];
+      const x = rotateAround([circle.cx + circle.rx, circle.cy], centre, circle.rotation ?? 0);
+      const y = rotateAround([circle.cx, circle.cy + circle.ry], centre, circle.rotation ?? 0);
+      const rotate = rotateAround([circle.cx, circle.cy + circle.ry + UNIT * 2], centre, circle.rotation ?? 0);
+      if (hit(rotate)) return { kind: 'circle-rotate', circle, start: spot };
+      if (hit(x)) return { kind: 'circle-x', circle, start: spot };
+      if (hit(y)) return { kind: 'circle-y', circle, start: spot };
+    }
+    if (selected.kind === 'blob') {
+      const blob = sketch.blobs.find((item) => item.id === selected.id);
+      const bounds = blob ? pathBounds(blob.path) : null;
+      if (!blob || !bounds) return null;
+      const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
+      const resize: Pt2 = [bounds.maxX, bounds.minY];
+      const rotate: Pt2 = [centre[0], bounds.maxY + UNIT * 2];
+      if (hit(rotate)) return { kind: 'blob-rotate', blob, start: spot, bounds };
+      if (hit(resize)) return { kind: 'blob-resize', blob, start: spot, bounds };
+    }
     return null;
   };
 
-  const handleTap = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): void => {
+  /** Every object whose model-space bounds touch a drag rectangle, for board marquee selection. */
+  const objectsInRect = (one: Pt2, two: Pt2): SketchSelection[] => {
+    const area = {
+      minX: Math.min(one[0], two[0]),
+      minY: Math.min(one[1], two[1]),
+      maxX: Math.max(one[0], two[0]),
+      maxY: Math.max(one[1], two[1]),
+    };
+    const intersects = (points: readonly Pt2[]): boolean => {
+      if (points.length === 0) return false;
+      const xs = points.map((point) => point[0]);
+      const ys = points.map((point) => point[1]);
+      return Math.max(...xs) >= area.minX
+        && Math.min(...xs) <= area.maxX
+        && Math.max(...ys) >= area.minY
+        && Math.min(...ys) <= area.maxY;
+    };
+    const picked: SketchSelection[] = [];
+    for (const point of sketch.points) {
+      if (intersects([[point.x, point.y]])) picked.push({ kind: 'point', id: point.id });
+    }
+    for (const line of sketch.lines) {
+      const a = byId.get(line.a);
+      const b = byId.get(line.b);
+      if (a && b && intersects([[a.x, a.y], [b.x, b.y]])) picked.push({ kind: 'line', id: line.id });
+    }
+    for (const blob of sketch.blobs) if (intersects(blob.path)) picked.push({ kind: 'blob', id: blob.id });
+    for (const label of sketch.labels) {
+      if (intersects([[label.x, label.y]])) picked.push({ kind: 'label', id: label.id });
+    }
+    for (const stroke of sketch.strokes) if (intersects(stroke.path)) picked.push({ kind: 'stroke', id: stroke.id });
+    for (const circle of sketch.circles) {
+      const radians = (circle.rotation ?? 0) * Math.PI / 180;
+      const extentX = Math.hypot(circle.rx * Math.cos(radians), circle.ry * Math.sin(radians));
+      const extentY = Math.hypot(circle.rx * Math.sin(radians), circle.ry * Math.cos(radians));
+      if (intersects([
+        [circle.cx - extentX, circle.cy - extentY],
+        [circle.cx + extentX, circle.cy + extentY],
+      ])) picked.push({ kind: 'circle', id: circle.id });
+    }
+    for (const angle of sketch.angles) {
+      const points = [byId.get(angle.vertex), byId.get(angle.a), byId.get(angle.b)]
+        .filter((point): point is SketchPoint => point !== undefined)
+        .map((point): Pt2 => [point.x, point.y]);
+      if (intersects(points)) picked.push({ kind: 'angle', id: angle.id });
+    }
+    return picked;
+  };
+
+  const draggableAt = (
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+  ): SketchDragTarget | null => {
+    const picked = objectAt(event);
+    if (!picked) return null;
+    const refs: readonly SketchObjectRef[] = isSelected(picked) && selections.length > 0 ? selections : [picked];
+    return { kind: 'objects', refs };
+  };
+
+  const handleTap = (
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'shiftKey' | 'ctrlKey' | 'metaKey'>,
+  ): void => {
     if (mode === 'select') {
-      props.onSelect(objectAt(event));
+      const picked = objectAt(event);
+      const additive = multiSelect || event.shiftKey || event.ctrlKey || event.metaKey;
+      if (picked) props.onSelect(picked, additive);
+      else if (!additive) props.onSelect(null);
       return;
     }
     if (mode === 'angle') {
@@ -489,6 +667,79 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   };
 
   const handleMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' && activeTouches.current.has(event.pointerId)) {
+      activeTouches.current.set(event.pointerId, [event.clientX, event.clientY]);
+      const heldPinch = pinch.current;
+      const rect = svgRef.current?.getBoundingClientRect();
+      const touches = [...activeTouches.current.values()];
+      if (heldPinch && rect && touches.length >= 2) {
+        const midpoint: Pt2 = [(touches[0][0] + touches[1][0]) / 2, (touches[0][1] + touches[1][1]) / 2];
+        const distance = Math.max(8, Math.hypot(touches[1][0] - touches[0][0], touches[1][1] - touches[0][1]));
+        const factor = heldPinch.distance / distance;
+        const w = heldPinch.box.w * factor;
+        const h = heldPinch.box.h * factor;
+        const u = (midpoint[0] - rect.left) / rect.width;
+        const v = (midpoint[1] - rect.top) / rect.height;
+        setBox({ x: heldPinch.anchor[0] - u * w, y: heldPinch.anchor[1] - v * h, w, h });
+        return;
+      }
+    }
+    if (transformDrag.current) {
+      const held = transformDrag.current;
+      const move = advanceGesture(held, event, 'drag');
+      if (move.kind === 'below-slop') return;
+      const spot = at(event);
+      if (!spot) return;
+      if (move.kind === 'started') {
+        const target: SketchDragTarget = 'circle' in held.payload
+          ? { kind: 'circle', id: held.payload.circle.id }
+          : { kind: 'blob', id: held.payload.blob.id };
+        props.dispatch({ type: 'sketch-drag-start', target });
+      }
+      if (held.payload.kind.startsWith('circle')) {
+        const payload = held.payload as Extract<TransformPayload, { kind: 'circle-x' | 'circle-y' | 'circle-rotate' }>;
+        const circle = payload.circle;
+        const centre: Pt2 = [circle.cx, circle.cy];
+        if (payload.kind === 'circle-rotate') {
+          const rotation = Math.atan2(spot[1] - circle.cy, spot[0] - circle.cx) * 180 / Math.PI - 90;
+          props.dispatch({
+            type: 'sketch-circle-transform-move',
+            id: circle.id,
+            geometry: { ...circle, rotation },
+          });
+        } else {
+          const local = rotateAround(spot, centre, -(circle.rotation ?? 0));
+          props.dispatch({
+            type: 'sketch-circle-transform-move',
+            id: circle.id,
+            geometry: {
+              ...circle,
+              rx: payload.kind === 'circle-x' ? Math.abs(local[0] - circle.cx) : circle.rx,
+              ry: payload.kind === 'circle-y' ? Math.abs(local[1] - circle.cy) : circle.ry,
+            },
+          });
+        }
+      } else {
+        const payload = held.payload as Extract<TransformPayload, { kind: 'blob-resize' | 'blob-rotate' }>;
+        const { bounds, blob } = payload;
+        let path: Pt2[];
+        if (payload.kind === 'blob-resize') {
+          const anchor: Pt2 = [bounds.minX, bounds.maxY];
+          const width = Math.max(UNIT, bounds.maxX - bounds.minX);
+          const height = Math.min(-UNIT, bounds.minY - bounds.maxY);
+          const scaleX = Math.max(0.12, (spot[0] - anchor[0]) / width);
+          const scaleY = Math.max(0.12, (spot[1] - anchor[1]) / height);
+          path = blob.path.map(([x, y]): Pt2 => [anchor[0] + (x - anchor[0]) * scaleX, anchor[1] + (y - anchor[1]) * scaleY]);
+        } else {
+          const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
+          const start = Math.atan2(payload.start[1] - centre[1], payload.start[0] - centre[0]);
+          const current = Math.atan2(spot[1] - centre[1], spot[0] - centre[0]);
+          path = blob.path.map((point) => rotateAround(point, centre, (current - start) * 180 / Math.PI));
+        }
+        props.dispatch({ type: 'sketch-blob-reshape-move', id: blob.id, path });
+      }
+      return;
+    }
     if (objectDrag.current) {
       const held = objectDrag.current;
       const move = advanceGesture(held.session, event, 'drag');
@@ -546,6 +797,13 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       setPreview(resolvePlacement(event));
       return;
     }
+    if (marqueeDrag.current) {
+      const move = advanceGesture(marqueeDrag.current, event, 'drag');
+      if (move.kind === 'below-slop') return;
+      const spot = at(event);
+      if (spot) setMarqueePreview({ start: marqueeDrag.current.payload, end: spot });
+      return;
+    }
     const held = panDrag.current;
     if (held) {
       const move = advanceGesture(held, event, 'click');
@@ -563,10 +821,26 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   };
 
   const handleUp = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      const wasPinching = pinch.current !== null;
+      activeTouches.current.delete(event.pointerId);
+      if (wasPinching) {
+        activeTouches.current.clear();
+        pinch.current = null;
+        return;
+      }
+    }
+    if (transformDrag.current) {
+      const held = transformDrag.current;
+      transformDrag.current = null;
+      if (held.phase === 'moving') props.dispatch({ type: 'sketch-drag-end' });
+      return;
+    }
     if (objectDrag.current) {
       const held = objectDrag.current;
       objectDrag.current = null;
       if (held.session.phase === 'moving') props.dispatch({ type: 'sketch-drag-end' });
+      else handleTap(event);
       return;
     }
     if (blobDraw.current) {
@@ -608,9 +882,30 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       setPreview(null);
       return;
     }
+    if (marqueeDrag.current) {
+      const held = marqueeDrag.current;
+      marqueeDrag.current = null;
+      setMarqueePreview(null);
+      if (isTap(held, event)) {
+        handleTap(event);
+        return;
+      }
+      const spot = at(event);
+      if (!spot) return;
+      const picked = objectsInRect(held.payload, spot);
+      const additive = multiSelect || event.shiftKey || event.ctrlKey || event.metaKey;
+      const next = additive
+        ? [...selections, ...picked.filter((candidate) => !isSelected(candidate))]
+        : picked;
+      if (props.onSelectionsChange) props.onSelectionsChange(next);
+      else props.onSelect(next[0] ?? null);
+      return;
+    }
     const held = panDrag.current;
     panDrag.current = null;
-    if (!held || !isTap(held, event)) return;
+    const wasPanOnly = panOnly.current;
+    panOnly.current = false;
+    if (!held || wasPanOnly || !isTap(held, event)) return;
     handleTap(event);
   };
 
@@ -620,28 +915,87 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * say it twice in two copies that had to be kept in step by hand.
    */
   const abandonGesture = (): void => {
-    if (objectDrag.current) props.dispatch({ type: 'sketch-drag-cancel' });
+    if (objectDrag.current || transformDrag.current) props.dispatch({ type: 'sketch-drag-cancel' });
     objectDrag.current = null;
+    transformDrag.current = null;
+    marqueeDrag.current = null;
     blobDraw.current = null;
     pencilDraw.current = null;
     circleDraw.current = null;
     placeDraw.current = null;
     panDrag.current = null;
+    panOnly.current = false;
     setBlobPreview(null);
     setStrokePreview(null);
     setCirclePreview(null);
+    setMarqueePreview(null);
     setPreview(null);
+    activeTouches.current.clear();
+    pinch.current = null;
   };
 
   useNativePointerStream(svgRef, true, {
     down: (event) => {
-      if (event.button !== 0) return;
       if (!box || !svgRef.current) return;
       capturePointer(svgRef.current, event);
+      if (event.pointerType === 'touch') {
+        activeTouches.current.set(event.pointerId, [event.clientX, event.clientY]);
+        const touchEntries = [...activeTouches.current.entries()];
+        const touches = touchEntries.map(([, point]) => point);
+        if (touchEntries.length >= 2) {
+          abandonGesture();
+          for (const [id, point] of touchEntries) activeTouches.current.set(id, point);
+          const rect = svgRef.current.getBoundingClientRect();
+          const midpoint: Pt2 = [(touches[0][0] + touches[1][0]) / 2, (touches[0][1] + touches[1][1]) / 2];
+          const distance = Math.max(8, Math.hypot(touches[1][0] - touches[0][0], touches[1][1] - touches[0][1]));
+          pinch.current = {
+            box,
+            midpoint,
+            distance,
+            anchor: [
+              box.x + ((midpoint[0] - rect.left) / rect.width) * box.w,
+              box.y + ((midpoint[1] - rect.top) / rect.height) * box.h,
+            ],
+          };
+          return;
+        }
+      }
+      const forcePan = event.button === 1 || (event.button === 0 && spacePan);
+      if (forcePan) {
+        panOnly.current = true;
+        panDrag.current = beginGesture(event, box);
+        return;
+      }
+      if (event.button !== 0) return;
+      if (mode === 'select') {
+        const handle = transformHandleAt(event);
+        if (handle) {
+          transformDrag.current = beginGesture(event, handle);
+          return;
+        }
+        const picked = objectAt(event);
+        const additive = multiSelect || event.shiftKey || event.ctrlKey || event.metaKey;
+        if (picked && !additive) {
+          if (!isSelected(picked)) props.onSelect(picked);
+          const refs = isSelected(picked) && selections.length > 0 ? selections : [picked];
+          const spot = at(event);
+          if (spot) objectDrag.current = { session: beginGesture(event, { kind: 'objects', refs }), last: spot };
+          return;
+        }
+        if (picked) {
+          panDrag.current = beginGesture(event, box);
+          return;
+        }
+        const spot = at(event);
+        if (spot) marqueeDrag.current = beginGesture(event, spot);
+        return;
+      }
       if (mode === 'move') {
         const target = draggableAt(event);
         const spot = at(event);
         if (target && spot) {
+          const picked = objectAt(event);
+          if (picked && !isSelected(picked)) props.onSelect(picked);
           objectDrag.current = { session: beginGesture(event, target), last: spot };
           return;
         }
@@ -747,13 +1101,40 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     .map((g) => byId.get(g.sourcePointId as string))
     .filter((point): point is SketchPoint => point !== undefined);
   const previewPoint = preview?.point;
+  const selectedCircle = selections.length === 1 && selections[0].kind === 'circle'
+    ? sketch.circles.find((circle) => circle.id === selections[0].id)
+    : undefined;
+  const circleHandles = selectedCircle ? (() => {
+    const centre: Pt2 = [selectedCircle.cx, selectedCircle.cy];
+    return {
+      centre,
+      x: rotateAround([selectedCircle.cx + selectedCircle.rx, selectedCircle.cy], centre, selectedCircle.rotation ?? 0),
+      y: rotateAround([selectedCircle.cx, selectedCircle.cy + selectedCircle.ry], centre, selectedCircle.rotation ?? 0),
+      rotate: rotateAround([selectedCircle.cx, selectedCircle.cy + selectedCircle.ry + UNIT * 2], centre, selectedCircle.rotation ?? 0),
+    };
+  })() : null;
+  const selectedBlob = selections.length === 1 && selections[0].kind === 'blob'
+    ? sketch.blobs.find((blob) => blob.id === selections[0].id)
+    : undefined;
+  const selectedBlobBounds = selectedBlob ? pathBounds(selectedBlob.path) : null;
+  const selectedLine = selections.length === 1 && selections[0].kind === 'line'
+    ? sketch.lines.find((line) => line.id === selections[0].id)
+    : undefined;
+  const selectedAngle = selections.length === 1 && selections[0].kind === 'angle'
+    ? sketch.angles.find((angle) => angle.id === selections[0].id)
+    : undefined;
+  const duplicateSelected = (): void => {
+    const prediction = duplicateSketchObjects(sketch, selections);
+    props.dispatch({ type: 'duplicate-sketch-objects', refs: selections });
+    props.onSelectionsChange?.(prediction.refs);
+  };
 
   return (
     <div className="sketch-panel">
       <div className="flat-stage">
         <svg
           ref={svgRef}
-          className={`sketch-svg${placing || mode === 'angle' ? ' sketch-svg--placing' : ''}${dragging ? ' sketch-svg--blob' : ''}`}
+          className={`sketch-svg${placing || mode === 'angle' ? ' sketch-svg--placing' : ''}${dragging ? ' sketch-svg--blob' : ''}${spacePan ? ' sketch-svg--panning' : ''}`}
           viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
           preserveAspectRatio="xMidYMid meet"
           role="graphics-document"
@@ -801,7 +1182,86 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
           {/* Облака-плоскости лежат в самом низу: на них можно поставить точки и линии сверху.
               Точки, линии, засечки и подписи рисует общий с превью пресетов `SketchArtwork`. */}
-          <SketchArtwork sketch={sketch} selection={selection} />
+          <SketchArtwork sketch={sketch} selection={selection} selections={selections} />
+
+          {mode === 'select' && selectedCircle && circleHandles ? (
+            <g className="sketch-transform" data-testid="sketch-circle-handles">
+              <line
+                className="sketch-transform__stem"
+                x1={toSvg(circleHandles.y)[0]}
+                y1={toSvg(circleHandles.y)[1]}
+                x2={toSvg(circleHandles.rotate)[0]}
+                y2={toSvg(circleHandles.rotate)[1]}
+                vectorEffect="non-scaling-stroke"
+              />
+              {[circleHandles.x, circleHandles.y].map((point, index) => (
+                <rect
+                  key={index}
+                  className="sketch-transform__handle"
+                  x={toSvg(point)[0] - UNIT * 0.32}
+                  y={toSvg(point)[1] - UNIT * 0.32}
+                  width={UNIT * 0.64}
+                  height={UNIT * 0.64}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              <circle
+                className="sketch-transform__handle sketch-transform__handle--rotate"
+                cx={toSvg(circleHandles.rotate)[0]}
+                cy={toSvg(circleHandles.rotate)[1]}
+                r={UNIT * 0.4}
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          ) : null}
+
+          {mode === 'select' && selectedBlobBounds ? (
+            <g className="sketch-transform" data-testid="sketch-blob-handles">
+              <rect
+                className="sketch-transform__box"
+                x={selectedBlobBounds.minX}
+                y={-selectedBlobBounds.maxY}
+                width={selectedBlobBounds.maxX - selectedBlobBounds.minX}
+                height={selectedBlobBounds.maxY - selectedBlobBounds.minY}
+                vectorEffect="non-scaling-stroke"
+              />
+              <line
+                className="sketch-transform__stem"
+                x1={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
+                y1={-selectedBlobBounds.maxY}
+                x2={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
+                y2={-(selectedBlobBounds.maxY + UNIT * 2)}
+                vectorEffect="non-scaling-stroke"
+              />
+              <rect
+                className="sketch-transform__handle"
+                x={selectedBlobBounds.maxX - UNIT * 0.32}
+                y={-selectedBlobBounds.minY - UNIT * 0.32}
+                width={UNIT * 0.64}
+                height={UNIT * 0.64}
+                vectorEffect="non-scaling-stroke"
+              />
+              <circle
+                className="sketch-transform__handle sketch-transform__handle--rotate"
+                cx={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
+                cy={-(selectedBlobBounds.maxY + UNIT * 2)}
+                r={UNIT * 0.4}
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          ) : null}
+
+          {marqueePreview ? (
+            <rect
+              className="sketch-marquee"
+              data-testid="sketch-marquee"
+              x={Math.min(marqueePreview.start[0], marqueePreview.end[0])}
+              y={Math.min(-marqueePreview.start[1], -marqueePreview.end[1])}
+              width={Math.abs(marqueePreview.end[0] - marqueePreview.start[0])}
+              height={Math.abs(marqueePreview.end[1] - marqueePreview.start[1])}
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
 
           {strokePreview && strokePreview.length > 1 ? (
             <path
@@ -920,6 +1380,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
         <div className="canvas-overlay canvas-overlay--top">
           <div className="overlay-group overlay-group--snap">
+            {mode === 'select' ? (
+              <Switch
+                checked={multiSelect}
+                onChange={setMultiSelect}
+                label="Несколько"
+                title="Добавляйте объекты тапами; мышью можно также удерживать Shift. Протяните по пустому месту, чтобы выбрать рамкой."
+              />
+            ) : null}
+            {mode === 'draw' && props.lineStart ? (
+              <Button size="sm" onClick={() => props.dispatch({ type: 'cancel-sketch-line' })}>
+                Завершить ломаную
+              </Button>
+            ) : null}
             {mode === 'points' || mode === 'draw' || mode === 'circle' ? (
               <Switch
                 checked={props.anchorSnap}
@@ -956,6 +1429,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             ) : null}
           </div>
           <div className="overlay-group">
+            <span className="overlay-note" title="Навигация не меняет инструмент: колесо масштабирует, пробел или средняя кнопка двигают, два пальца двигают и масштабируют.">
+              два пальца — обзор
+            </span>
             <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить набросок" title="Приблизить">
               +
             </Button>
@@ -967,6 +1443,118 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             </Button>
           </div>
         </div>
+
+        {mode === 'select' && selections.length > 0 ? (
+          <div className="canvas-overlay canvas-overlay--bottom sketch-quickbar" data-testid="sketch-quickbar">
+            <div className="overlay-group overlay-group--wrap">
+              {selectedLine ? (
+                <>
+                  <span className="overlay-note">Тип</span>
+                  {([
+                    ['segment', 'Отрезок'],
+                    ['ray', 'Луч'],
+                    ['line', 'Прямая'],
+                    ['vector', 'Вектор'],
+                  ] as const).map(([kind, label]) => (
+                    <Button
+                      key={kind}
+                      size="sm"
+                      active={(selectedLine.kind ?? 'segment') === kind}
+                      onClick={() => props.dispatch({ type: 'set-sketch-line-kind', id: selectedLine.id, kind })}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                  <span className="overlay-note">Линия</span>
+                  <Button
+                    size="sm"
+                    active={!selectedLine.dashed}
+                    onClick={() => props.dispatch({ type: 'set-sketch-line-dashed', id: selectedLine.id, value: false })}
+                    ariaLabel="Сплошная линия"
+                  >━</Button>
+                  <Button
+                    size="sm"
+                    active={selectedLine.dashed}
+                    onClick={() => props.dispatch({ type: 'set-sketch-line-dashed', id: selectedLine.id, value: true })}
+                    ariaLabel="Вся линия скрытая"
+                  >┄</Button>
+                  <span className="overlay-note">Засечки</span>
+                  {([0, 1, 2, 3] as const).map((value) => (
+                    <Button
+                      key={value}
+                      size="sm"
+                      active={selectedLine.equalMarks === value}
+                      onClick={() => props.dispatch({ type: 'set-sketch-line-equal-marks', id: selectedLine.id, value })}
+                      ariaLabel={`Засечек равенства: ${value}`}
+                    >{value === 0 ? '—' : '/'.repeat(value)}</Button>
+                  ))}
+                  <span className="overlay-note">Параллельность</span>
+                  {([0, 1, 2] as const).map((value) => (
+                    <Button
+                      key={value}
+                      size="sm"
+                      active={selectedLine.parallelMarks === value}
+                      onClick={() => props.dispatch({ type: 'set-sketch-line-parallel-marks', id: selectedLine.id, value })}
+                      ariaLabel={`Стрелок параллельности: ${value}`}
+                    >{value === 0 ? '—' : value === 1 ? '›' : '≫'}</Button>
+                  ))}
+                </>
+              ) : null}
+              {selectedCircle ? (
+                <>
+                  <span className="overlay-note">Контур</span>
+                  {([
+                    ['solid', '○', 'Сплошной контур'],
+                    ['dashed', '◌', 'Скрытый контур'],
+                    ['far-dashed', '◒', 'Дальняя половина скрыта'],
+                  ] as const).map(([style, icon, label]) => (
+                    <Button
+                      key={style}
+                      size="sm"
+                      active={selectedCircle.style === style}
+                      onClick={() => props.dispatch({ type: 'set-sketch-circle-style', id: selectedCircle.id, style })}
+                      ariaLabel={label}
+                    >{icon}</Button>
+                  ))}
+                </>
+              ) : null}
+              {selectedAngle ? (
+                <>
+                  <Button
+                    size="sm"
+                    active={!selectedAngle.square}
+                    onClick={() => props.dispatch({ type: 'set-sketch-angle-square', id: selectedAngle.id, value: false })}
+                  >Дуга</Button>
+                  <Button
+                    size="sm"
+                    active={selectedAngle.square}
+                    onClick={() => props.dispatch({ type: 'set-sketch-angle-square', id: selectedAngle.id, value: true })}
+                  >∟ Прямой</Button>
+                  {!selectedAngle.square ? ([1, 2, 3] as const).map((value) => (
+                    <Button
+                      key={value}
+                      size="sm"
+                      active={selectedAngle.arcs === value}
+                      onClick={() => props.dispatch({ type: 'set-sketch-angle-arcs', id: selectedAngle.id, value })}
+                      ariaLabel={`Дуг угла: ${value}`}
+                    >{value}</Button>
+                  )) : null}
+                </>
+              ) : null}
+              <Button size="sm" onClick={duplicateSelected}>Дублировать</Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  props.dispatch({ type: 'remove-sketch-objects', refs: selections });
+                  props.onSelect(null);
+                }}
+              >
+                Удалить
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

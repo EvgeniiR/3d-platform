@@ -1,13 +1,13 @@
 /**
- * The object currently selected on the flat «Набросок» page.
+ * Objects currently selected on the flat «Набросок» page.
  *
  * Kept apart from `SceneObjectSelection` (`app/selection.ts`) on purpose: that type feeds
  * task slots, `StatementReference`, and `objectActions` — every one of the exact model's
  * surfaces that a sketch must never reach (see `model/sketch.ts` and
  * `model/types.ts`'s `Sketch` doc comment). A single shared selection type would have been
- * one accidental switch-case away from wiring a schematic point into the solver. Like
- * `SceneObjectSelection`, this is transient workspace state: it is never written into the
- * document, undo history, or autosave.
+ * one accidental switch-case away from wiring a schematic point into the solver. A single
+ * member and the multi-selection built from it are transient workspace state: neither is
+ * written into the document, undo history, or autosave.
  */
 
 import type { SketchObjectKind } from '../model/sketch';
@@ -20,6 +20,7 @@ import type { Sketch } from '../model/types';
  * given a route in `SketchInspector` and a way to be picked in `SketchPanel`.
  */
 export type SketchSelection = { kind: SketchObjectKind; id: string };
+export type SketchSelections = SketchSelection[];
 
 export function sameSketchSelection(one: SketchSelection, two: SketchSelection): boolean {
   return one.kind === two.kind && one.id === two.id;
@@ -42,4 +43,29 @@ export function liveSketchSelection(selection: SketchSelection | null, sketch: S
     angle: sketch.angles,
   };
   return alive[selection.kind].some((object) => object.id === selection.id) ? selection : null;
+}
+
+/** Keeps a heterogeneous multi-selection live and removes accidental duplicates. */
+export function liveSketchSelections(selections: readonly SketchSelection[], sketch: Sketch): SketchSelections {
+  const live: SketchSelections = [];
+  for (const selection of selections) {
+    if (!liveSketchSelection(selection, sketch)) continue;
+    if (live.some((item) => sameSketchSelection(item, selection))) continue;
+    live.push(selection);
+  }
+  return live;
+}
+
+/** Replace the selection, or toggle one member when Shift/Ctrl/⌘ or board multi-select is active. */
+export function selectSketchObject(
+  current: readonly SketchSelection[],
+  selection: SketchSelection | null,
+  additive = false,
+): SketchSelections {
+  if (!selection) return [];
+  if (!additive) return [selection];
+  const exists = current.some((item) => sameSketchSelection(item, selection));
+  return exists
+    ? current.filter((item) => !sameSketchSelection(item, selection))
+    : [...current, selection];
 }

@@ -182,12 +182,20 @@ than suggesting the number lies outside the set.
   цилиндра, которое учебник рисует эллипсом. `style` отвечает на единственный вопрос
   «какая часть очертания скрыта»: `'solid'`, `'dashed'` целиком, или `'far-dashed'` —
   ближняя половина сплошная, дальняя штрихом, как рисуют основание стоящего тела.
+  `rotation` поворачивает эллипс как нарисованный объект, не превращая его в вычисленное
+  сечение.
 * `angles` — пометка угла: дуги (или квадратик прямого угла) при вершине с необязательной
   подписью, записанная тремя точками наброска, поэтому едущая вместе с ними. Она ничего не
   утверждает о чертеже: `square` — это «считаем угол прямым», а не измеренные координаты,
   ровно как `equalMarks` на линии утверждает равенство, которого рисунок соблюдать не
   обязан. Без своих трёх точек угол нечем нарисовать, поэтому `deleteSketchPoint` уносит
   пометку вместе с любой из них.
+
+`SketchLine.kind` различает отрезок, луч, прямую и вектор; отсутствие поля в старом
+документе означает отрезок. `occludedBy` хранит id тех облаков-плоскостей, за которыми
+линия проходит: это намеренно явная авторская связь, а не вывод из пересечения контуров —
+линия, лежащая в плоскости, остаётся сплошной. `perpendicularTo` так же явно связывает один
+конец линии с плоскостью ради значка прямого угла, не утверждая измеренную ортогональность.
 
 `SketchLine.caption` — подпись, едущая с серединой линии («a», «5 см», «h»), в отличие от
 `SketchLabel`, который стоит там, где его поставили. Флаг `accent` (`SketchAccent`) есть у
@@ -228,8 +236,9 @@ than suggesting the number lies outside the set.
 работают без отдельного кода. Документ версии 12 и старше при чтении получает пустой
 `Sketch` (`parseSketch` в `persist.ts`); `DOCUMENT_VERSION` — 13.
 
-Списки `strokes`, `circles` и `angles`, `SketchLine.caption` и флаг `accent` не потребовали
-нового номера версии тем же рассуждением, что и `SketchPoint.origin` ниже: документ,
+Списки `strokes`, `circles` и `angles`, необязательные `SketchLine.kind`, `occludedBy`,
+`perpendicularTo`, `SketchCircle.rotation`, `SketchLine.caption` и флаг `accent` не
+потребовали нового номера версии тем же рассуждением, что и `SketchPoint.origin` ниже: документ,
 записанный раньше них, просто не содержит этих полей, а разбор читает отсутствующий список
 как пустой и отсутствующий флаг как «не выделено». Ни одно из значений по умолчанию не
 меняет того, что такой документ уже показывал.
@@ -321,12 +330,26 @@ SVG-текста читается в пользовательских едини
 стороне), показывает набранные точки прямо на чертеже и называет следующий шаг в строке
 сообщений: инструмент, который молча ждёт ещё двух щелчков, учитель бросает на полпути.
 
-Штрих, засечки равенства, стрелки параллельности, подпись у линии, вид очертания
-окружности, дуги и квадратик угла, выделение цветом — переключатели на выбранном объекте, а
-не отдельные инструменты, ровно как в задачнике штрих значит «скрыто», а не «другая
-сущность». Там же у линии стоит «Добавить середину»: она ставит обыкновенную точку
+«Линия / ломаная» не заставляет после каждого ребра снова выбирать начало: созданный конец
+становится началом следующего звена, а повторный тап по нему, кнопка «Завершить ломаную»,
+Escape или смена инструмента заканчивают цепочку. Тип линии, видимость, число засечек
+равенства и стрелок параллельности, вид очертания окружности, число дуг и квадратик угла
+задаются явными вариантами, а не кнопками-циклами: текущее состояние видно до нажатия и
+доступно одним действием на интерактивной доске. Подпись у линии и выделение цветом
+остаются свойствами выбранного объекта, а не отдельными инструментами, ровно как в
+задачнике штрих значит «скрыто», а не «другая сущность».
+
+Для выбранной линии инспектор перечисляет существующие плоскости: «Проходит за
+плоскостью» включает маску только для названных облаков, а «Перпендикулярна плоскости»
+выбирает облако и тот конец, у которого рисуется знак. Обратный маршрут есть у самой
+плоскости — список «Линии за этой плоскостью» позволяет быстро разметить несколько линий,
+не обходя их по одной. Ни один из этих переключателей не пытается вывести пространственное
+отношение из плоских координат.
+
+Там же у линии стоит «Добавить середину»: она ставит обыкновенную точку
 наброска ровно посередине — не связь, а точку, поставленную один раз, потому что у наброска
-нет ни связей, ни решателя, который держал бы такое обещание при перетаскивании конца
+нет вычисляемой зависимости и решателя, который держал бы такое обещание при
+перетаскивании конца
 (`sketchLineMidpoint` в `model/sketch.ts`; одноимённое действие точной сцены, наоборот,
 хранит `PointDef: { kind: 'midpoint' }` и остаётся серединой именно потому, что там есть
 кому её пересчитать). Кнопка гаснет, когда точка там уже стоит, — тем же приёмом и теми же
@@ -536,8 +559,11 @@ arbitration, and no falling back to a canvas pan once the finger travels past th
 click/pan threshold — the click/pan slop (14 px on a coarse pointer) is far short of a
 natural drag toward "straight up", and treating that drag as a pan would spend the gesture
 before a preview ever showed. The trade-off is the one `'blob'` mode already accepted:
-`points`/`draw`/`label` give up click-drag-to-pan while active, with the wheel, the `+`/`−`
-buttons and «вписать» still free to navigate, and «Выбрать» still panning normally.
+`points`/`draw`/`label` give up only ordinary **left**-drag-to-pan while active. Wheel,
+middle-drag, Space+left-drag, the `+`/`−` buttons and «вписать» stay free to navigate; on a
+touch screen two fingers pan and zoom together. These temporary navigation gestures never
+switch the active construction tool, so a teacher can inspect another part of the page and
+continue the same polyline.
 
 Postponed rather than built: a finer angle ladder than 45° (rejected — the request named
 "horizontal, vertical, and 45°," and a schematic's own oblique-projection convention already
@@ -573,14 +599,30 @@ AGENTS.md запрещает отдельной строкой.
 последнее нарисованное — то же правило, что уже действовало для щелчка без вложенности.
 
 **Выделение и свойства объекта.** `SketchSelection` (`src/app/sketchSelection.ts`) —
-намеренно отдельный от `SceneObjectSelection` тип, с собственным `liveSketchSelection`,
-а не четвёртый вариант в существующем объединении. `SceneObjectSelection` — вход в
-`objectActions.ts`, в поля условия задачи и в `StatementReference`; общий тип с одним
-случайно забытым `case` стал бы единственным, что удерживает набросок вне решателя.
-Свойства выбранного объекта наброска показывает `src/ui/SketchInspector.tsx` — тем же
-местом колонки «Построение», что и `FigurePanel` для точной модели (левая колонка
+намеренно отдельный от `SceneObjectSelection` тип, с собственными `liveSketchSelection`
+и `liveSketchSelections`, а не четвёртый вариант в существующем объединении.
+`SceneObjectSelection` — вход в `objectActions.ts`, в поля условия задачи и в
+`StatementReference`; общий тип с одним случайно забытым `case` стал бы единственным, что
+удерживает набросок вне решателя. Один объект выбирается тапом; Shift/Ctrl/⌘ или видимый
+переключатель «Несколько» добавляет к выбору, а протяжка по пустому холсту строит рамку.
+Выбранный объект или вся группа двигаются прямо в режиме «Выбрать», без обязательного
+перехода в отдельный инструмент перемещения; группу можно дублировать или удалить одним
+действием. Общие определяющие точки линий при групповом движении сдвигаются ровно один раз.
+
+Свойства одного выбранного объекта наброска показывает `src/ui/SketchInspector.tsx` — тем
+же местом колонки «Построение», что и `FigurePanel` для точной модели (левая колонка
 переключается между ними по `centerView`), но отдельным компонентом со своим списком
-действий, а не веткой внутри `objectActions.ts`.
+действий, а не веткой внутри `objectActions.ts`. Для группы инспектор показывает общие
+операции и подсказку перемещения, не выдумывая неоднозначное объединённое значение разных
+свойств.
+
+Частые свойства одиночного объекта дублирует компактная панель прямо у нижнего края
+холста: у линии это тип, видимость и метки, у окружности — вид очертания, у угла — дуга или
+квадратик; дублирование и удаление доступны там же. Это маршрут для доски, где переход к
+инспектору после каждого выбора дороже одного прямого тапа. Эллипс получает отдельные
+ручки радиусов и поворота, облако — ручку размера и поворота. Их `begin`/`move`/`end`
+действия используют тот же drag transaction, что перемещение точки: сколько бы кадров ни
+прошло во время жеста, Undo возвращает всю трансформацию одним шагом.
 
 **Изоляция от задачи.** Действия наброска (`SKETCH_ACTIONS` в `store.ts`) не считаются
 правкой задачи: они не сбрасывают уже посчитанное решение, не помечают его устаревшим и
@@ -598,22 +640,21 @@ unlike `model/templates.ts`. A preset is built with the ordinary point/line oper
 `model/sketch.ts` rather than written as an object literal, so its ids and point names come
 out exactly as if a teacher had placed them by hand.
 
-A plane cloud is a label for "here is a plane," not an opaque sheet — the reference
-textbook page draws a segment lying *in* the plane (`A₁B₁` in the two-perpendiculars
-problem, `A₁M₁B₁` in the three-parallels problem) solid, exactly like the points that sit
-in the same plane and are drawn as ordinary dots. An earlier version of this library dashed
-any segment whose both ends sat inside the cloud, on the theory that the plane's own sheet
-hides what lies in it; that both disagreed with the reference (which draws those very
-segments solid) and was internally inconsistent (the points at the same location were
-already drawn solid). Lying in an unmarked plane is not a reason to dash a segment — only
-genuine occlusion by something nearer is, and dashing is reserved for the rare configuration
-that actually has one drawn object in front of another (`square-trapezoid`'s trapezoid edge
-`BC`, which the drawing places behind the square's plane; `quad-midpoints`' far side of its
-non-planar quadrilateral). The cloud's own outline is never dashed either — reproducing the
-reference's "far half of the plane's outline is dashed where a nearer solid crosses it"
-would mean inventing a depth/occlusion concept this flat, coordinate-for-coordinate
-schematic does not otherwise have, for a library where only one preset out of six has any
-occlusion to show at all (see the doc comment on `SketchArtwork.tsx`'s blob layer). Equal
+A plane cloud is a label for "here is a plane," not automatically an opaque sheet — the
+reference textbook page draws a segment lying *in* the plane (`A₁B₁` in the
+two-perpendiculars problem, `A₁M₁B₁` in the three-parallels problem) solid, exactly like
+the points that sit in the same plane and are drawn as ordinary dots. An earlier version of
+this library dashed any segment whose both ends sat inside the cloud; that both disagreed
+with the reference and was internally inconsistent. Mere overlap therefore never creates
+depth. When the author explicitly marks a line as passing **behind** a named plane,
+`SketchArtwork` uses complementary SVG masks: the part outside the cloud stays solid and
+only the part inside becomes dashed. Whole-line dashing remains available for a line that
+is hidden everywhere (`square-trapezoid`'s `BC`, `quad-midpoints`' far side).
+
+The cloud's own outline is never partially dashed: the model stores line-to-plane hiding,
+not a general ordering between arbitrary planes and bodies. Adding that ordering solely to
+decorate the far edge of a cloud would imply a depth model the flat schematic otherwise
+does not claim to compute. Equal
 and parallel marks are added only where a preset's own statement names the relation (a
 square's four equal sides, a stated parallelism, a midpoint's two equal halves): a preset
 with everything solid and unmarked would not show what a schematic is *for*. An early
@@ -643,11 +684,17 @@ lie in the trapezoid's own plane. An earlier version drew the two shapes as sepa
 unrelated pictures with a true square parallel to the page; a teacher would have had to
 rearrange the whole thing by hand, defeating the point of a ready-made schematic.
 
-**Shared rendering.** `src/ui/SketchArtwork.tsx` is the pure drawing of a `Sketch` — blobs,
-lines with their tick marks, points, labels, in that stacking order — pulled out of
-`SketchPanel.tsx` so a second, static consumer draws with exactly the same rules instead of
-a drifting copy. `SketchPanel` wraps it with pointer handling, hover, pan/zoom and the
-in-progress blob preview; the preset picker (below) wraps it with nothing at all. A point's
+**Shared rendering.** `src/ui/SketchArtwork.tsx` is the pure drawing of a `Sketch` — plane
+clouds, circles, strokes, lines with their marks and captions, angles, points and labels —
+pulled out of `SketchPanel.tsx` so a second, static consumer draws with exactly the same
+rules instead of a drifting copy. Its per-line complementary masks implement explicit
+partial hiding behind one or several plane clouds; the hidden fragment and its explanatory
+marks are dashed/masked together, while a vector or ray keeps the same open arrow on either
+fragment. `useId` gives every live canvas and preset preview independent mask/marker ids.
+
+`SketchPanel` wraps the artwork with pointer handling, multi-selection, transform handles,
+hover, pan/zoom and the in-progress construction previews; the preset picker (below) wraps
+it with nothing at all. A point's
 displayed name runs through `displayName` (`math/format.ts`, `A1` → `A₁`) here, matching how
 the exact scene labels its own vertices — a preset is the first place a sketch point is
 routinely named with a subscript, and the raw string had looked wrong next to the scene's

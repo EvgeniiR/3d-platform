@@ -3333,6 +3333,40 @@ kbd {
   cursor: crosshair;
 }
 
+.sketch-svg--panning {
+  cursor: grabbing;
+}
+
+.sketch-marquee {
+  fill: color-mix(in srgb, var(--accent) 13%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
+}
+
+.sketch-transform {
+  pointer-events: none;
+}
+
+.sketch-transform__box,
+.sketch-transform__stem {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+
+.sketch-transform__handle {
+  fill: #fbf7ee;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.sketch-transform__handle--rotate {
+  fill: var(--accent-soft);
+}
+
 .sketch-dot {
   fill: #6b3f1d;
   stroke: none;
@@ -3376,6 +3410,11 @@ kbd {
   stroke-width: 2;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
+}
+
+.sketch-perpendicular-mark.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
 }
 
 .sketch-blob {

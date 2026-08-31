@@ -278,6 +278,23 @@ export interface SketchLine {
   a: string;
   b: string;
   dashed: boolean;
+  /**
+   * How the two defining points are read. Missing means the legacy/default segment:
+   * old v13 documents therefore keep exactly the same drawing after this feature lands.
+   */
+  kind?: 'segment' | 'ray' | 'line' | 'vector';
+  /**
+   * Plane clouds whose visible area hides this line. The renderer splits the stroke at
+   * every named cloud: outside stays solid, inside becomes dashed. This is an explicit
+   * schematic relation — geometric overlap alone cannot distinguish a line behind a
+   * plane from a line lying in it.
+   */
+  occludedBy?: string[];
+  /**
+   * A teacher-authored perpendicular-to-plane mark at one defining point. As with every
+   * sketch mark, this asserts the relation without asking the exact model to prove it.
+   */
+  perpendicularTo?: { blobId: string; at: 'a' | 'b' };
   /** Equal-length tick marks: none, or one to three strokes across the line. */
   equalMarks: 0 | 1 | 2 | 3;
   /** Parallelism arrows: none, single or double chevrons. */
@@ -329,6 +346,8 @@ export interface SketchCircle {
   cy: number;
   rx: number;
   ry: number;
+  /** Rotation in degrees. Optional so every existing circle remains an unrotated one. */
+  rotation?: number;
   /**
    * `'solid'` — the whole outline; `'dashed'` — the whole outline hidden behind
    * something; `'far-dashed'` — the near half solid and the far half dashed, which is how

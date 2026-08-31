@@ -213,7 +213,7 @@ test.describe('касанием', () => {
   });
 });
 
-test('штрих, засечки равенства и стрелки параллельности переключаются на выбранной линии', async ({ page }) => {
+test('штрих, засечки равенства и стрелки параллельности явно задаются на выбранной линии', async ({ page }) => {
   await openEmptySketch(page);
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
@@ -234,28 +234,207 @@ test('штрих, засечки равенства и стрелки парал
 
   const line = page.getByTestId('sketch-line').locator('line.sketch-line');
 
-  // Штрих.
+  const inspector = page.locator('[data-sketch-route="line"]');
+
+  // Штрих — явный выбор, а не слепой цикл.
   await expect(line).not.toHaveClass(/sketch-line--dashed/);
-  await page.getByRole('button', { name: /Сплошная линия/ }).click();
+  const visibility = inspector.getByRole('group', { name: 'Видимость всей линии' });
+  await visibility.getByRole('button', { name: /Скрытая/ }).click();
   await expect(line).toHaveClass(/sketch-line--dashed/);
-  await page.getByRole('button', { name: /Штриховая/ }).click();
+  await visibility.getByRole('button', { name: /Сплошная/ }).click();
   await expect(line).not.toHaveClass(/sketch-line--dashed/);
 
-  // Засечки равенства: 0 → 1 → 2 → 3 → 0.
-  const equalButton = page.getByRole('button', { name: /Засечки равенства/ });
+  // Засечки равенства: каждый вариант виден сразу.
+  const equalGroup = inspector.getByRole('group', { name: 'Количество засечек равенства' });
   await expect(page.getByTestId('sketch-equal-mark')).toHaveCount(0);
-  for (const expected of [1, 2, 3, 0]) {
-    await equalButton.click();
+  for (const expected of [1, 2, 3, 0] as const) {
+    await equalGroup.getByRole('button', { name: expected === 0 ? /Нет/ : String(expected), exact: expected !== 0 }).click();
     await expect(page.getByTestId('sketch-equal-mark')).toHaveCount(expected);
   }
 
-  // Стрелки параллельности: 0 → 1 → 2 → 0. Each chevron is one polyline.
-  const parallelButton = page.getByRole('button', { name: /Параллельность/ });
+  // Стрелки параллельности: каждый вариант виден сразу. Each chevron is one polyline.
+  const parallelGroup = inspector.getByRole('group', { name: 'Количество стрелок параллельности' });
   await expect(page.getByTestId('sketch-parallel-mark')).toHaveCount(0);
-  for (const expected of [1, 2, 0]) {
-    await parallelButton.click();
+  for (const expected of [1, 2, 0] as const) {
+    await parallelGroup.getByRole('button', { name: expected === 0 ? /Нет/ : String(expected), exact: expected !== 0 }).click();
     await expect(page.getByTestId('sketch-parallel-mark')).toHaveCount(expected);
   }
+});
+
+test('линия становится пунктирной только внутри явно выбранной плоскости', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.6, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(1);
+
+  const left = { x: box.x + box.width * 0.2, y: box.y + box.height * 0.5 };
+  const right = { x: box.x + box.width * 0.8, y: box.y + box.height * 0.5 };
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(left.x, left.y);
+  await page.mouse.click(right.x, right.y);
+  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.mouse.click(left.x, left.y);
+  await page.mouse.click(right.x, right.y);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.click((left.x + right.x) / 2, left.y);
+  const inspector = page.locator('[data-sketch-route="line"]');
+  await expect(inspector).toBeVisible();
+  await inspector.locator('label.switch').filter({ hasText: 'Плоскость α' }).click();
+
+  const lineGroup = page.getByTestId('sketch-line');
+  await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveCount(1);
+  await expect(lineGroup.locator('line.sketch-line').first()).toHaveAttribute('mask', /outside/);
+  await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveAttribute('mask', /inside/);
+
+  await inspector.getByRole('group', { name: 'Тип линии наброска' }).getByRole('button', { name: 'Вектор' }).click();
+  await expect(lineGroup.locator('line.sketch-line').first()).toHaveAttribute('marker-end', /arrow/);
+  await inspector.getByLabel('Плоскость для отметки перпендикулярности').selectOption({ label: 'Плоскость α' });
+  await expect(lineGroup.getByTestId('sketch-perpendicular-mark')).toHaveCount(1);
+});
+
+test('ломаная продолжается, а рамка выбирает, двигает, дублирует и удаляет группу с клавиатуры', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+  const points = [
+    { x: box.x + box.width * 0.35, y: box.y + box.height * 0.4 },
+    { x: box.x + box.width * 0.5, y: box.y + box.height * 0.4 },
+    { x: box.x + box.width * 0.65, y: box.y + box.height * 0.4 },
+  ];
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  for (const point of points) await page.mouse.click(point.x, point.y);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  for (const point of points) await page.mouse.click(point.x, point.y);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toHaveCount(0);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(2);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.move(points[0].x - 35, points[0].y - 35);
+  await page.mouse.down();
+  await page.mouse.move(points[2].x + 35, points[2].y + 35, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('[data-sketch-route="group"]')).toBeVisible();
+
+  const before = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
+    dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
+  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.down();
+  await page.mouse.move(points[0].x + 45, points[0].y + 30, { steps: 6 });
+  await page.mouse.up();
+  const after = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
+    dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
+  expect(after).toHaveLength(before.length);
+  for (let index = 1; index < after.length; index += 1) {
+    expect(after[index][0] - before[index][0]).toBeCloseTo(after[0][0] - before[0][0], 5);
+    expect(after[index][1] - before[index][1]).toBeCloseTo(after[0][1] - before[0][1], 5);
+  }
+
+  await page.getByTestId('sketch-quickbar').getByRole('button', { name: 'Дублировать' }).click();
+  await expect(sketchPointNames(page)).toHaveCount(6);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(4);
+  await page.keyboard.press('Delete');
+  await expect(sketchPointNames(page)).toHaveCount(3);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(2);
+});
+
+test('пробел двигает лист, не меняя активный инструмент и не создавая объект', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  const before = await viewBoxOf(sketch);
+  await page.keyboard.down('Space');
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  const after = await viewBoxOf(sketch);
+  expect(after[0]).not.toBeCloseTo(before[0], 5);
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('ручки меняют размер и поворот окружности и плоскости прямо на холсте', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+
+  const centre = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.45 };
+  await page.locator('.toolrail').getByRole('button', { name: 'Окружность' }).click();
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.down();
+  await page.mouse.move(centre.x + 90, centre.y + 50, { steps: 8 });
+  await page.mouse.up();
+  const ellipse = page.getByTestId('sketch-circle').locator('ellipse');
+  const beforeRx = Number(await ellipse.getAttribute('rx'));
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.click(centre.x + 90, centre.y);
+  const circleHandles = page.getByTestId('sketch-circle-handles');
+  await expect(circleHandles).toBeVisible();
+  const resize = circleHandles.locator('.sketch-transform__handle').first();
+  const resizeBox = await resize.boundingBox();
+  if (!resizeBox) throw new Error('Ручка окружности не отрисована');
+  await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(resizeBox.x + resizeBox.width / 2 + 55, resizeBox.y + resizeBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  expect(Number(await ellipse.getAttribute('rx'))).toBeGreaterThan(beforeRx);
+
+  const rotate = circleHandles.locator('.sketch-transform__handle--rotate');
+  const rotateBox = await rotate.boundingBox();
+  if (!rotateBox) throw new Error('Ручка поворота окружности не отрисована');
+  await page.mouse.move(rotateBox.x + rotateBox.width / 2, rotateBox.y + rotateBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rotateBox.x + rotateBox.width / 2 + 45, rotateBox.y + rotateBox.height / 2 + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('sketch-circle')).toHaveAttribute('transform', /rotate/);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  const cloudStart = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.35 };
+  await page.mouse.move(cloudStart.x, cloudStart.y);
+  await page.mouse.down();
+  await page.mouse.move(cloudStart.x + 150, cloudStart.y + 100, { steps: 8 });
+  await page.mouse.up();
+  const cloud = page.getByTestId('sketch-blob').last().locator('path');
+  const beforePath = await cloud.getAttribute('d');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.click(cloudStart.x + 80, cloudStart.y + 55);
+  const blobHandles = page.getByTestId('sketch-blob-handles');
+  await expect(blobHandles).toBeVisible();
+  const blobResize = blobHandles.locator('rect.sketch-transform__handle');
+  const blobResizeBox = await blobResize.boundingBox();
+  if (!blobResizeBox) throw new Error('Ручка плоскости не отрисована');
+  await page.mouse.move(blobResizeBox.x + blobResizeBox.width / 2, blobResizeBox.y + blobResizeBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(blobResizeBox.x + blobResizeBox.width / 2 + 40, blobResizeBox.y + blobResizeBox.height / 2 + 25, { steps: 6 });
+  await page.mouse.up();
+  expect(await cloud.getAttribute('d')).not.toBe(beforePath);
+  const beforeRotation = await cloud.getAttribute('d');
+  const blobRotate = blobHandles.locator('.sketch-transform__handle--rotate');
+  const blobRotateBox = await blobRotate.boundingBox();
+  if (!blobRotateBox) throw new Error('Ручка поворота плоскости не отрисована');
+  await page.mouse.move(blobRotateBox.x + blobRotateBox.width / 2, blobRotateBox.y + blobRotateBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(blobRotateBox.x + blobRotateBox.width / 2 + 45, blobRotateBox.y + blobRotateBox.height / 2 + 15, { steps: 6 });
+  await page.mouse.up();
+  expect(await cloud.getAttribute('d')).not.toBe(beforeRotation);
 });
 
 test('удаление точки убирает её и зависимую линию, отменяется одним шагом', async ({ page }) => {
@@ -684,6 +863,7 @@ test.describe('опорные направления и сетка при рис
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+    await page.keyboard.press('Escape');
     return { a, b };
   }
 
@@ -727,6 +907,9 @@ test.describe('опорные направления и сетка при рис
     const p2 = { x: p1.x + 250, y: p1.y - 90 };
     await page.mouse.click(p1.x, p1.y);
     await page.mouse.click(p2.x, p2.y);
+    // The line tool is a continuous polyline now; finish the source before starting an
+    // independent parallel line below it.
+    await page.keyboard.press('Escape');
 
     const p3 = { x: box.x + 260, y: box.y + 760 };
     await page.mouse.click(p3.x, p3.y);
@@ -949,6 +1132,7 @@ test.describe('опорные направления и сетка при рис
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await svgTouchDrag(sketch, b, 0, 0, 1);
       await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+      await page.keyboard.press('Escape');
 
       const c = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.65 };
       // A separate tap commits C as the line's own start — same two-touch shape as the
