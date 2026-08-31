@@ -254,6 +254,22 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
             strokeLinejoin="round"
           />
         </marker>
+        <pattern
+          id={`${idPrefix}-area-hatch`}
+          patternUnits="userSpaceOnUse"
+          width={SKETCH_UNIT * 0.75}
+          height={SKETCH_UNIT * 0.75}
+          patternTransform="rotate(35)"
+        >
+          <line
+            x1="0"
+            y1="0"
+            x2="0"
+            y2={SKETCH_UNIT * 0.75}
+            className="sketch-area__hatch-line"
+            vectorEffect="non-scaling-stroke"
+          />
+        </pattern>
         {sketch.blobs.map((blob, index) => (
           <path
             key={blob.id}
@@ -331,6 +347,29 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
       </g>
 
       <g>
+        {sketch.areas.map((area) => {
+          const points = area.points.map((id) => byId.get(id));
+          if (points.some((point) => !point)) return null;
+          const selected = sameSelection(activeSelections, 'area', area.id);
+          const d = `${points.map((point, index) => {
+            const [x, y] = toSketchSvg([point!.x, point!.y]);
+            return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
+          }).join(' ')} Z`;
+          return (
+            <path
+              key={area.id}
+              data-testid="sketch-area"
+              data-selected={selected}
+              className={marks('sketch-area', selected, area.accent)}
+              d={d}
+              fill={area.style === 'hatch' ? `url(#${idPrefix}-area-hatch)` : undefined}
+              vectorEffect="non-scaling-stroke"
+            />
+          );
+        })}
+      </g>
+
+      <g>
         {sketch.circles.map((circle) => {
           const selected = sameSelection(activeSelections, 'circle', circle.id);
           const [cx, cy] = toSketchSvg([circle.cx, circle.cy]);
@@ -387,6 +426,7 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
               className={marks(`sketch-stroke${stroke.dashed ? ' sketch-stroke--dashed' : ''}`, selected, stroke.accent)}
               d={smoothOpenPathD(stroke.path.map(toSketchSvg))}
               fill="none"
+              markerEnd={stroke.arrow ? `url(#${idPrefix}-arrow)` : undefined}
               strokeLinecap="round"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"

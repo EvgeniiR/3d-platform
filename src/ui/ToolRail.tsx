@@ -88,7 +88,7 @@ interface ToolSpec {
 
 /**
  * The tools in the order they stand in the rail. That order is also the order of keys
- * 1–4 (1–9 on the sketch page): there is one list per view, so rearranging the buttons
+ * 1–4 (1–8 on the sketch page): there is one list per view, so rearranging the buttons
  * rearranges the keys and the two have nowhere to diverge.
  */
 const STANDARD_TOOLS: ToolSpec[] = [
@@ -99,7 +99,8 @@ const STANDARD_TOOLS: ToolSpec[] = [
 ];
 
 /**
- * The sketch page's own tool set. `select`/`points`/`draw`/`move` keep the wording of the
+ * The sketch page's own tool set. Selection already supports direct manipulation, so a
+ * second «Перенести» mode would make the same gesture depend on two tools. `select`/`points`/`draw` keep the wording of the
  * exact model wherever the act is the same one — a teacher does not learn a second
  * vocabulary — but their titles name the sketch's own objects, and two tools are added for
  * the schematic's own primitives that have no counterpart on the figure: freehand pencil,
@@ -112,7 +113,6 @@ const SKETCH_TOOLS: ToolSpec[] = [
   { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов наброска', title: 'Щёлкните объект или протяните рамку; выбранное можно двигать прямо на холсте' },
   { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку наброска', title: 'Щелчок по холсту ставит точку наброска' },
   { value: 'draw', label: 'Линия / ломаная', ariaLabel: 'Построить линию — линия или ломаная, последовательно соединять точки наброска', title: 'Щёлкните начальную точку и продолжайте следующими; завершите видимой кнопкой или Escape' },
-  { value: 'move', label: 'Перенести', ariaLabel: 'Перенести — двигать объекты наброска', title: 'Перетаскивайте любой объект или выбранную группу мышью или пальцем' },
   { value: 'pencil', label: 'Карандаш', ariaLabel: 'Карандаш — рисовать от руки', title: 'Ведите мышью или пальцем — штрих останется таким, как нарисован' },
   { value: 'circle', label: 'Окружность', ariaLabel: 'Окружность — нарисовать окружность или эллипс', title: 'Протяните от центра: получится эллипс, а вблизи круга — ровная окружность' },
   { value: 'angle', label: 'Пометка угла', ariaLabel: 'Пометка угла — отметить угол дугой', title: 'Щёлкните вершину, затем точку на каждой стороне угла' },

@@ -334,13 +334,16 @@ describe('набросок в документе', () => {
         { id: 'sk-t-1', x: 5, y: 5, text: 'AB ∥ CD' },
       ],
       strokes: [
-        { id: 'sk-s-1', path: [[0, 0], [1, 1.5], [2.25, 1]] as [number, number][], dashed: true },
+        { id: 'sk-s-1', path: [[0, 0], [1, 1.5], [2.25, 1]] as [number, number][], dashed: true, arrow: true },
       ],
       circles: [
         { id: 'sk-c-1', cx: 1, cy: -2, rx: 3, ry: 1.25, rotation: 27, style: 'far-dashed' as const, accent: true },
       ],
       angles: [
         { id: 'sk-a-1', vertex: 'sk-p-1', a: 'sk-p-2', b: 'sk-p-3', label: '30°', square: false, arcs: 2 },
+      ],
+      areas: [
+        { id: 'sk-r-1', points: ['sk-p-1', 'sk-p-2', 'sk-p-3'], style: 'hatch' as const, accent: true },
       ],
     };
     const parsed = parseDocument(authored({
@@ -354,6 +357,26 @@ describe('набросок в документе', () => {
     expect(again.ok).toBe(true);
     if (!again.ok) return;
     expect(again.document.scene.sketch).toEqual(sketch);
+  });
+
+  it('normalizes equal-length marks that cannot apply to a ray or infinite line', () => {
+    for (const kind of ['ray', 'line'] as const) {
+      const parsed = parseDocument(authored({
+        scene: {
+          template: { id: 'cube', params: { a: '4' } },
+          sketch: {
+            ...emptySketch(),
+            points: [
+              { id: 'a', name: 'A', x: 0, y: 0 },
+              { id: 'b', name: 'B', x: 1, y: 0 },
+            ],
+            lines: [{ id: 'l', a: 'a', b: 'b', dashed: false, kind, equalMarks: 3, parallelMarks: 0 }],
+          },
+        },
+      }));
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) expect(parsed.document.scene.sketch.lines[0].equalMarks).toBe(0);
+    }
   });
 
   // The sketch is illustration (`model/sketch.ts`'s import boundary keeps it off every

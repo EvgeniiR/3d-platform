@@ -182,14 +182,18 @@ export function ellipseOutlineIntersectsRect(circle: SketchCircle, rect: SketchR
   return false;
 }
 
-/** Numeric nearest-outline distance for direct picking of a rotated ellipse. */
-export function ellipseOutlineDistance(point: SketchPt, circle: SketchCircle): number {
+/** Numeric nearest point on a rotated ellipse outline. */
+export function ellipseClosestPoint(point: SketchPt, circle: SketchCircle): SketchPt {
   const radians = -((circle.rotation ?? 0) * Math.PI) / 180;
   const dx = point[0] - circle.cx;
   const dy = point[1] - circle.cy;
-  const x = Math.abs(dx * Math.cos(radians) - dy * Math.sin(radians));
-  const y = Math.abs(dx * Math.sin(radians) + dy * Math.cos(radians));
-  if (x < 1e-12 && y < 1e-12) return Math.min(circle.rx, circle.ry);
+  const localX = dx * Math.cos(radians) - dy * Math.sin(radians);
+  const localY = dx * Math.sin(radians) + dy * Math.cos(radians);
+  const signX = localX < 0 ? -1 : 1;
+  const signY = localY < 0 ? -1 : 1;
+  const x = Math.abs(localX);
+  const y = Math.abs(localY);
+  if (x < 1e-12 && y < 1e-12) return [circle.cx + circle.rx, circle.cy];
   let angle = Math.atan2(y * circle.rx, x * circle.ry);
   for (let iteration = 0; iteration < 16; iteration += 1) {
     const cos = Math.cos(angle);
@@ -206,5 +210,17 @@ export function ellipseOutlineDistance(point: SketchPt, circle: SketchCircle): n
     angle -= step;
     if (Math.abs(step) < 1e-10) break;
   }
-  return Math.hypot(circle.rx * Math.cos(angle) - x, circle.ry * Math.sin(angle) - y);
+  const nearestX = signX * circle.rx * Math.cos(angle);
+  const nearestY = signY * circle.ry * Math.sin(angle);
+  const world = -radians;
+  return [
+    circle.cx + nearestX * Math.cos(world) - nearestY * Math.sin(world),
+    circle.cy + nearestX * Math.sin(world) + nearestY * Math.cos(world),
+  ];
+}
+
+/** Numeric nearest-outline distance for direct picking of a rotated ellipse. */
+export function ellipseOutlineDistance(point: SketchPt, circle: SketchCircle): number {
+  const nearest = ellipseClosestPoint(point, circle);
+  return Math.hypot(nearest[0] - point[0], nearest[1] - point[1]);
 }

@@ -3445,6 +3445,33 @@ kbd {
   stroke-linejoin: round;
 }
 
+.sketch-area {
+  fill: color-mix(in srgb, #d59b3d 18%, transparent);
+  stroke: #9a6a28;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-area__hatch-line {
+  stroke: #9a6a28;
+  stroke-width: 1;
+}
+
+.sketch-area.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-area.is-accent {
+  stroke: #c0392b;
+  fill: color-mix(in srgb, #c0392b 16%, transparent);
+}
+
+.sketch-area.is-selected.is-accent {
+  stroke: var(--accent);
+}
+
 .sketch-label-text {
   font-family: var(--sans);
   font-style: italic;

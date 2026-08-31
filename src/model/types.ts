@@ -326,6 +326,8 @@ export interface SketchStroke {
   /** At least two points, in sketch coordinates. */
   path: [number, number][];
   dashed: boolean;
+  /** Arrowhead on the final end turns a free stroke into a curved leader/connector. */
+  arrow?: boolean;
   accent?: boolean;
 }
 
@@ -386,6 +388,16 @@ export interface SketchAngle {
   accent?: boolean;
 }
 
+/** A closed face/section on the schematic, defined by existing sketch points. */
+export interface SketchArea {
+  id: string;
+  /** Three or more distinct point ids in boundary order. */
+  points: string[];
+  /** Light wash or textbook hatch; the boundary remains visible in either style. */
+  style: 'fill' | 'hatch';
+  accent?: boolean;
+}
+
 /**
  * The freehand "cloud" a textbook draws for an unspecified plane: a labelled area, not
  * a polygon with vertices that participate in anything. `path` is display-only — moving
@@ -426,6 +438,7 @@ export interface Sketch {
   strokes: SketchStroke[];
   circles: SketchCircle[];
   angles: SketchAngle[];
+  areas: SketchArea[];
 }
 
 /**

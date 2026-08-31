@@ -41,6 +41,7 @@ export function liveSketchSelection(selection: SketchSelection | null, sketch: S
     stroke: sketch.strokes,
     circle: sketch.circles,
     angle: sketch.angles,
+    area: sketch.areas,
   };
   return alive[selection.kind].some((object) => object.id === selection.id) ? selection : null;
 }

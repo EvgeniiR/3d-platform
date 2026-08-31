@@ -64,6 +64,7 @@ import {
   renameSketchPoint,
   toggleSketchLineDashed,
   addSketchAngle,
+  addSketchArea,
   addSketchCircle,
   addSketchStroke,
   sketchLineMidpoint,
@@ -72,6 +73,7 @@ import {
   cycleSketchAngleArcs,
   cycleSketchCircleStyle,
   deleteSketchAngle,
+  deleteSketchArea,
   deleteSketchCircle,
   deleteSketchStroke,
   deleteSketchObjects,
@@ -80,9 +82,11 @@ import {
   moveSketchObjects,
   moveSketchStroke,
   relabelSketchAngle,
+  reverseSketchLine,
   reshapeSketchBlob,
   setSketchAngleArcs,
   setSketchAngleSquare,
+  setSketchAreaStyle,
   setSketchAccent,
   setSketchCircleStyle,
   setSketchLineDashed,
@@ -91,13 +95,14 @@ import {
   setSketchLineOccludedBy,
   setSketchLineParallelMarks,
   setSketchLinePerpendicularTo,
+  setSketchStrokeArrow,
   toggleSketchAngleSquare,
   toggleSketchStrokeDashed,
   transformSketchCircle,
   type SketchObjectKind,
   type SketchObjectRef,
 } from '../model/sketch';
-import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch, SketchCircle, SketchLine } from '../model/types';
+import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch, SketchArea, SketchCircle, SketchLine } from '../model/types';
 import type { SegmentColor } from '../scene/palette';
 import {
   FIGURE_TARGET,
@@ -247,6 +252,8 @@ export interface AppState {
   pendingSketchAnglePointIds: string[];
   /** Новые точки незавершённой линии наброска. */
   pendingSketchLinePointIds: string[];
+  /** Sticky type for every subsequently constructed sketch line; workspace-only. */
+  sketchDrawKind: NonNullable<SketchLine['kind']>;
   taskKind: TaskKind;
   slots: Record<string, string[]>;
   activeSlot: string | null;
@@ -369,6 +376,7 @@ export type Action =
   | { type: 'set-face-snap'; value: boolean }
   | { type: 'set-sketch-anchor-snap'; value: boolean }
   | { type: 'set-sketch-grid-snap'; value: boolean }
+  | { type: 'set-sketch-draw-kind'; kind: NonNullable<SketchLine['kind']> }
   | { type: 'set-drag-axis'; axis: DragAxis }
   | { type: 'pick-point'; id: string }
   | { type: 'pick-segment'; ids: [string, string]; at?: [number, number, number]; crossings?: readonly SegmentCrossing[] }
@@ -407,6 +415,7 @@ export type Action =
   | { type: 'toggle-sketch-line-dashed'; id: string }
   | { type: 'set-sketch-line-dashed'; id: string; value: boolean }
   | { type: 'set-sketch-line-kind'; id: string; kind: NonNullable<SketchLine['kind']> }
+  | { type: 'reverse-sketch-line'; id: string }
   | { type: 'set-sketch-line-equal-marks'; id: string; value: SketchLine['equalMarks'] }
   | { type: 'set-sketch-line-parallel-marks'; id: string; value: SketchLine['parallelMarks'] }
   | { type: 'set-sketch-line-occluded-by'; id: string; blobId: string; value: boolean }
@@ -429,6 +438,7 @@ export type Action =
   /** Freehand: the traced path, already thinned by `simplifyStroke` (`ui/sketchStroke.ts`). */
   | { type: 'add-sketch-stroke'; path: readonly [number, number][] }
   | { type: 'toggle-sketch-stroke-dashed'; id: string }
+  | { type: 'set-sketch-stroke-arrow'; id: string; value: boolean }
   | { type: 'remove-sketch-stroke'; id: string }
   /** A circle or ellipse from its centre out — `rx`/`ry` are half-extents, not a drag corner. */
   | { type: 'add-sketch-circle'; cx: number; cy: number; rx: number; ry: number }
@@ -447,6 +457,9 @@ export type Action =
   | { type: 'set-sketch-angle-square'; id: string; value: boolean }
   | { type: 'set-sketch-angle-arcs'; id: string; value: 1 | 2 | 3 }
   | { type: 'remove-sketch-angle'; id: string }
+  | { type: 'add-sketch-area'; pointIds: readonly string[]; style?: SketchArea['style'] }
+  | { type: 'set-sketch-area-style'; id: string; style: SketchArea['style'] }
+  | { type: 'remove-sketch-area'; id: string }
   /** «Выделить цветом» — see `SketchAccent` in `model/types.ts`. */
   | { type: 'set-sketch-accent'; kind: SketchObjectKind; id: string; value: boolean }
   | { type: 'duplicate-sketch-objects'; refs: readonly SketchObjectRef[]; dx?: number; dy?: number }
@@ -597,6 +610,7 @@ export function createInitialState(): AppState {
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
+    sketchDrawKind: 'segment',
     pendingSketchAnglePointIds: [],
     taskKind: kind,
     slots: emptySlots(kind),
@@ -870,7 +884,7 @@ function continueSketchLine(state: AppState, sketch: Sketch, id: string, created
     return { ...withSketch, pendingSketchLineStart: id, pendingSketchLinePointIds: createdNow, message: null };
   }
   if (state.pendingSketchLineStart === id) return cancelPendingSketchLine(withSketch);
-  const added = addSketchLine(sketch, state.pendingSketchLineStart, id);
+  const added = addSketchLine(sketch, state.pendingSketchLineStart, id, state.sketchDrawKind);
   const nextSketch = added?.sketch ?? sketch;
   return {
     ...withSketch,
@@ -1475,6 +1489,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-sketch-grid-snap':
       return { ...state, sketchGridSnap: action.value };
 
+    case 'set-sketch-draw-kind':
+      return state.sketchDrawKind === action.kind ? state : { ...state, sketchDrawKind: action.kind };
+
     case 'set-drag-axis':
       return { ...state, dragAxis: action.axis };
 
@@ -1786,6 +1803,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
+    case 'reverse-sketch-line': {
+      const sketch = reverseSketchLine(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
+
     case 'set-sketch-line-equal-marks': {
       const sketch = setSketchLineEqualMarks(state.scene.sketch, action.id, action.value);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
@@ -1886,6 +1908,11 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene: { ...state.scene, sketch: toggleSketchStrokeDashed(state.scene.sketch, action.id) },
       };
+
+    case 'set-sketch-stroke-arrow': {
+      const sketch = setSketchStrokeArrow(state.scene.sketch, action.id, action.value);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'remove-sketch-stroke': {
       if (!state.scene.sketch.strokes.some((stroke) => stroke.id === action.id)) return state;
@@ -1997,6 +2024,25 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene: { ...state.scene, sketch: deleteSketchAngle(state.scene.sketch, action.id) },
         message: undoable('Пометка угла удалена'),
+      };
+    }
+
+    case 'add-sketch-area': {
+      const added = addSketchArea(state.scene.sketch, action.pointIds, action.style);
+      return added ? { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null } : state;
+    }
+
+    case 'set-sketch-area-style': {
+      const sketch = setSketchAreaStyle(state.scene.sketch, action.id, action.style);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
+
+    case 'remove-sketch-area': {
+      const sketch = deleteSketchArea(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : {
+        ...state,
+        scene: sceneWithSketch(state.scene, sketch),
+        message: undoable('Замкнутая область удалена'),
       };
     }
 
@@ -2225,7 +2271,15 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-center-view':
       // Смена чертежа не трогает `withFigure`: на что смотрим и сколько панелей —
       // разные вопросы, и переключение развёртки на проекцию не должно гасить сцену.
-      return { ...state, centerView: action.view };
+      // «Перенести» не существует на наброске: direct manipulation lives in «Выбрать».
+      // Conversely, sketch-only construction tools cannot leak onto an exact drawing.
+      return {
+        ...state,
+        centerView: action.view,
+        mode: action.view === 'sketch'
+          ? (state.mode === 'move' ? 'select' : state.mode)
+          : (['blob', 'label', 'pencil', 'circle', 'angle'].includes(state.mode) ? 'select' : state.mode),
+      };
 
     case 'set-with-figure':
       return { ...state, withFigure: action.value };
