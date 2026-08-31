@@ -356,6 +356,20 @@ test('пробел двигает лист, не меняя активный и�
   const box = await sketch.boundingBox();
   if (!box) throw new Error('Набросок не отрисован');
   await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+
+  // Space belongs to a focused native control first. The temporary hand must not steal
+  // its ordinary keyboard activation.
+  const zoomIn = page.getByRole('button', { name: 'Приблизить набросок' });
+  await zoomIn.focus();
+  const beforeButton = await viewBoxOf(sketch);
+  await page.keyboard.press('Space');
+  const afterButton = await viewBoxOf(sketch);
+  expect(afterButton[2]).toBeLessThan(beforeButton[2]);
+
+  // The board itself is keyboard-focusable, making the Space+drag gesture explicit
+  // instead of depending on whichever toolbar control happened to be focused last.
+  await sketch.focus();
+  await expect(sketch).toBeFocused();
   const before = await viewBoxOf(sketch);
   await page.keyboard.down('Space');
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
