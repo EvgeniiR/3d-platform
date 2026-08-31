@@ -70,6 +70,42 @@ test('«фигура рядом» ставит набросок рядом с ф
   await expect(page.locator('.viewport canvas')).toHaveCount(0);
   await expect(page.getByTestId('sketch')).toBeVisible();
 
+  // The paired panel is tall and narrow; the single panel is much wider. The real grid
+  // covers the newly visible letterboxed coordinates instead of retaining the old
+  // vertical rectangle and leaving bare paper at both sides.
+  const coverage = await page.getByTestId('sketch').evaluate((element) => {
+    const svg = element as SVGSVGElement;
+    const matrix = svg.getScreenCTM();
+    const rect = svg.getBoundingClientRect();
+    const vertical = svg.querySelector<SVGLineElement>('.sketch-grid-line[x1][x2]');
+    const horizontal = Array.from(svg.querySelectorAll<SVGLineElement>('.sketch-grid-line'))
+      .find((line) => line.getAttribute('y1') === line.getAttribute('y2'));
+    if (!matrix || !vertical || !horizontal) return null;
+    const corners = [
+      new DOMPoint(rect.left, rect.top),
+      new DOMPoint(rect.right, rect.bottom),
+    ].map((point) => point.matrixTransform(matrix.inverse()));
+    return {
+      visible: {
+        left: Math.min(corners[0].x, corners[1].x),
+        right: Math.max(corners[0].x, corners[1].x),
+        top: Math.min(corners[0].y, corners[1].y),
+        bottom: Math.max(corners[0].y, corners[1].y),
+      },
+      grid: {
+        left: Number(horizontal.getAttribute('x1')),
+        right: Number(horizontal.getAttribute('x2')),
+        top: Number(vertical.getAttribute('y1')),
+        bottom: Number(vertical.getAttribute('y2')),
+      },
+    };
+  });
+  expect(coverage).not.toBeNull();
+  expect(coverage!.grid.left).toBeLessThanOrEqual(coverage!.visible.left);
+  expect(coverage!.grid.right).toBeGreaterThanOrEqual(coverage!.visible.right);
+  expect(coverage!.grid.top).toBeLessThanOrEqual(coverage!.visible.top);
+  expect(coverage!.grid.bottom).toBeGreaterThanOrEqual(coverage!.visible.bottom);
+
   await toggle.click();
   await expect(page.locator('.viewport canvas')).toBeVisible();
 

@@ -500,6 +500,12 @@ the other.
 им же нарисованную сетку — та нарочно выходит за края кадра, чтобы не обрываться у края
 холста, — и кадр отъезжал бы от чертежа.
 
+The grid covers the SVG viewport rather than only its nominal `viewBox`. With
+`preserveAspectRatio="xMidYMid meet"`, changing from a narrow side-by-side panel to a wide
+single panel exposes coordinates outside that box. `visibleGridFrame` derives those
+coordinates from both stage axes and the uniform SVG scale; one cell of overscan replaces
+the former percentage margin, which could never cover every aspect-ratio change.
+
 The preview is the other half of the feature: what is about to happen must be visible
 *before* it happens, or a lock feels like the editor jerking the teacher's hand. `SketchPanel`
 calls `resolveDrawSnap` from the same place twice — once on every pointer move, to render a
@@ -1700,11 +1706,11 @@ pointer.
 сопровождается подписью: у интерактивной доски нет hover-подсказки, которая могла бы назвать
 неочевидную пиктограмму.
 
-Верхняя полоса центра объединяет вкладки «Фигура | Развёртка | Проекция | Набросок» и
-ракурсы камеры (ракурсы и «фигура рядом» стоят только там, где рядом действительно есть
-объёмная сцена — у наброска её нет никогда, см. раздел «Набросок»).
-При ширине контейнера от 840 px выбранная вкладка визуально продолжается в поверхность
-чертежа; в более узкой колонке остаётся обычной вкладкой, потому что полоса может перенестись.
+The centre header combines the «Фигура | Развёртка | Проекция | Набросок» tabs with
+camera views. Camera views appear whenever the 3D scene is visible; «фигура рядом» appears
+for a companion drawing only when the document has a figure to place beside it. From a
+centre-container width of 840 px the selected tab visually continues into the drawing
+surface; in a narrower column it remains an ordinary tab because the strip may wrap.
 Нижняя полоса содержит текущий режим, ровно следующее действие и меню «Оформление» с
 переключателями и быстрыми видами. Привязка, направление переноса, координаты второго конца
 и раскрытие стоят оверлеями над холстом и потому не меняют его размер.
@@ -1713,6 +1719,12 @@ pointer.
 разрешён как предохранитель от горизонтальной прокрутки. Сплошной акцент принадлежит
 активному инструменту и основному действию; вкладки и глобальные команды отмечаются формой,
 не конкурируя с ними тем же цветом.
+
+When four drawing tabs leave insufficient room for five full camera labels, the camera
+group becomes one native «Вид камеры…» selector through a centre-column query. Every
+command remains visible and usable without hover or a keyboard, while wider centres keep
+the direct buttons. This compact form, rather than smaller labels or touch targets, keeps
+the desktop strip on one row across system-font and coarse-pointer differences.
 
 DOM labels in the 3D scene are laid out after projection in screen coordinates. Vertices
 have priority over auxiliary points, the size of the selected object comes next, solution-cue

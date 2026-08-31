@@ -98,8 +98,9 @@ jobs:
       # Разбирают падение в тот же день, поэтому длинный срок ничего не даёт.
       - name: Upload Playwright report
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-shard-${{ matrix.shard }}
           path: playwright-report/
-          retention-days: 3
+          retention-days: 1

@@ -2329,6 +2329,24 @@ kbd {
   background: var(--panel);
 }
 
+.center-tabs__camera-buttons {
+  display: flex;
+  align-items: center;
+}
+
+.center-tabs__camera-select {
+  display: none;
+  min-height: var(--target);
+  border: none;
+  background: var(--panel);
+  color: var(--text-secondary);
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .center-tabs__camera .btn {
   min-height: var(--target);
   /* Четыре текстовых ракурса должны оставаться в одной строке с вкладками даже
@@ -2350,6 +2368,19 @@ kbd {
   background: var(--accent-soft);
   border-color: var(--border);
   color: #1e3f86;
+}
+
+/* Five camera commands remain one visible, keyboard-free control when the fourth drawing
+   tab leaves no room for their full labels. Unlike further padding reductions, this keeps
+   the header stable with wider system text and with the coarse-pointer target scale. */
+@container centercol (max-width: 1100px) {
+  .center-tabs__camera-buttons {
+    display: none;
+  }
+
+  .center-tabs__camera-select {
+    display: block;
+  }
 }
 
 /*

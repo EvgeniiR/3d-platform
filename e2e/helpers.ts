@@ -646,17 +646,34 @@ export async function findPointSpot(page: Page, name: string): Promise<[number, 
   const toY = box.y + box.height / 2 - (label.y + label.height / 2);
   const length = Math.hypot(toX, toY) || 1;
 
+  const hits: { x: number; y: number }[] = [];
   for (let shift = 0; shift <= 60; shift += 4) {
     const x = label.x + label.width / 2 + (toX / length) * shift;
     const y = label.y + label.height / 2 + (toY / length) * shift;
     await page.mouse.move(x, y);
-    if ((await canvas(page).evaluate((el) => el.style.cursor)) !== 'grab') continue;
+    await nextFrames(page, 1);
+    if ((await canvas(page).evaluate((el) => el.style.cursor)) !== 'grab') {
+      if (hits.length > 0) break;
+      continue;
+    }
     // Курсора мало: рядом может оказаться соседняя вершина, и тогда щелчок уйдёт не туда.
     // Кто именно под указателем, сцена говорит сама — именем в углу.
     const readout = page.locator('.scene-readout__name');
     if ((await readout.count()) > 0 && (await readout.first().textContent()) === shown) {
-      return [(x - box.x) / box.width, (y - box.y) / box.height];
+      hits.push({ x, y });
+    } else if (hits.length > 0) {
+      break;
     }
+  }
+  if (hits.length > 0) {
+    // The first matching probe sits on the edge of the screen-space hit circle. Use the
+    // middle of the whole matching run so a later mode switch or subpixel rounding cannot
+    // hand the same click to the face immediately behind the point.
+    const first = hits[0];
+    const last = hits[hits.length - 1];
+    const x = (first.x + last.x) / 2;
+    const y = (first.y + last.y) / 2;
+    return [(x - box.x) / box.width, (y - box.y) / box.height];
   }
   throw new Error(`Точку ${name} не удалось поймать под курсором`);
 }
