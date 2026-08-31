@@ -629,7 +629,11 @@ export async function viewBoxOf(locator: Locator): Promise<number[]> {
  * курсор `grab` — то есть пока под указателем не окажется перетаскиваемая точка.
  * Требует включённого режима «Двигать точки».
  */
-export async function findPointSpot(page: Page, name: string): Promise<[number, number]> {
+export async function findPointSpot(
+  page: Page,
+  name: string,
+  options: { preferInterior?: boolean } = {},
+): Promise<[number, number]> {
   const box = await canvas(page).boundingBox();
   // Спека называет точку так, как она записана в документе, — «B1». На чертеже стоит то,
   // что читает человек, поэтому имя переводится тем же правилом, что и в продукте.
@@ -660,15 +664,16 @@ export async function findPointSpot(page: Page, name: string): Promise<[number, 
     // Кто именно под указателем, сцена говорит сама — именем в углу.
     const readout = page.locator('.scene-readout__name');
     if ((await readout.count()) > 0 && (await readout.first().textContent()) === shown) {
+      if (!options.preferInterior) return [(x - box.x) / box.width, (y - box.y) / box.height];
       hits.push({ x, y });
     } else if (hits.length > 0) {
       break;
     }
   }
   if (hits.length > 0) {
-    // The first matching probe sits on the edge of the screen-space hit circle. Use the
-    // middle of the whole matching run so a later mode switch or subpixel rounding cannot
-    // hand the same click to the face immediately behind the point.
+    // Some callers reuse the spot after switching modes. For those, the first matching
+    // probe is too close to the edge of the screen-space hit circle: use the middle of the
+    // matching run so subpixel rounding cannot hand the click to the face behind the point.
     const first = hits[0];
     const last = hits[hits.length - 1];
     const x = (first.x + last.x) / 2;

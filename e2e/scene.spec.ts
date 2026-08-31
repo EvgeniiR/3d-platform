@@ -892,7 +892,7 @@ test('скрытая точка уходит с чертежа, остаётся
 
   // Где точка лежит на холсте, сцена отвечает сама.
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const spot = await findPointSpot(page, name);
+  const spot = await findPointSpot(page, name, { preferInterior: true });
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
