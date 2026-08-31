@@ -93,12 +93,15 @@ import {
   setSketchLineEqualMarks,
   setSketchLineKind,
   setSketchLineOccludedBy,
+  setSketchLineOccludedByList,
   setSketchLineParallelMarks,
   setSketchLinePerpendicularTo,
   setSketchStrokeArrow,
   toggleSketchAngleSquare,
   toggleSketchStrokeDashed,
+  transformSketchBlob,
   transformSketchCircle,
+  type SketchBlobGeometry,
   type SketchObjectKind,
   type SketchObjectRef,
 } from '../model/sketch';
@@ -419,6 +422,7 @@ export type Action =
   | { type: 'set-sketch-line-equal-marks'; id: string; value: SketchLine['equalMarks'] }
   | { type: 'set-sketch-line-parallel-marks'; id: string; value: SketchLine['parallelMarks'] }
   | { type: 'set-sketch-line-occluded-by'; id: string; blobId: string; value: boolean }
+  | { type: 'set-sketch-line-occluded-by-list'; id: string; blobIds: readonly string[] }
   | { type: 'set-sketch-line-perpendicular-to'; id: string; value?: SketchLine['perpendicularTo'] }
   | { type: 'cycle-sketch-line-equal-marks'; id: string }
   | { type: 'cycle-sketch-line-parallel-marks'; id: string }
@@ -431,6 +435,7 @@ export type Action =
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
   | { type: 'reshape-sketch-blob'; id: string; path: readonly [number, number][] }
+  | { type: 'set-sketch-blob-geometry'; id: string; geometry: SketchBlobGeometry }
   | { type: 'remove-sketch-blob'; id: string }
   | { type: 'add-sketch-label'; x: number; y: number }
   | { type: 'edit-sketch-label'; id: string; text: string }
@@ -444,6 +449,7 @@ export type Action =
   | { type: 'add-sketch-circle'; cx: number; cy: number; rx: number; ry: number }
   | { type: 'cycle-sketch-circle-style'; id: string }
   | { type: 'set-sketch-circle-style'; id: string; style: SketchCircle['style'] }
+  | { type: 'set-sketch-circle-geometry'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'> }
   | { type: 'remove-sketch-circle'; id: string }
   /**
    * One tap of «Пометка угла» on an existing point: the vertex, then a point on each side.
@@ -463,11 +469,12 @@ export type Action =
   /** «Выделить цветом» — see `SketchAccent` in `model/types.ts`. */
   | { type: 'set-sketch-accent'; kind: SketchObjectKind; id: string; value: boolean }
   | { type: 'duplicate-sketch-objects'; refs: readonly SketchObjectRef[]; dx?: number; dy?: number }
+  | { type: 'nudge-sketch-objects'; refs: readonly SketchObjectRef[]; dx: number; dy: number }
   | { type: 'remove-sketch-objects'; refs: readonly SketchObjectRef[] }
   | { type: 'sketch-drag-start'; target: SketchDragTarget }
   | { type: 'sketch-drag-move'; target: SketchDragTarget; dx: number; dy: number }
   | { type: 'sketch-circle-transform-move'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'> }
-  | { type: 'sketch-blob-reshape-move'; id: string; path: readonly [number, number][] }
+  | { type: 'sketch-blob-reshape-move'; id: string; path: readonly [number, number][]; rotation?: number }
   | { type: 'sketch-drag-end' }
   | { type: 'sketch-drag-cancel' }
   | { type: 'set-task-kind'; kind: TaskKind }
@@ -1824,6 +1831,11 @@ function baseReducer(state: AppState, action: Action): AppState {
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
 
+    case 'set-sketch-line-occluded-by-list': {
+      const sketch = setSketchLineOccludedByList(state.scene.sketch, action.id, action.blobIds);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
+
     case 'set-sketch-line-perpendicular-to':
       {
         const sketch = setSketchLinePerpendicularTo(state.scene.sketch, action.id, action.value);
@@ -1864,6 +1876,11 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path) },
       };
+
+    case 'set-sketch-blob-geometry': {
+      const sketch = transformSketchBlob(state.scene.sketch, action.id, action.geometry);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'remove-sketch-blob': {
       if (!state.scene.sketch.blobs.some((b) => b.id === action.id)) return state;
@@ -1942,6 +1959,11 @@ function baseReducer(state: AppState, action: Action): AppState {
         const sketch = setSketchCircleStyle(state.scene.sketch, action.id, action.style);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
+
+    case 'set-sketch-circle-geometry': {
+      const sketch = transformSketchCircle(state.scene.sketch, action.id, action.geometry);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'remove-sketch-circle': {
       if (!state.scene.sketch.circles.some((circle) => circle.id === action.id)) return state;
@@ -2062,6 +2084,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case 'nudge-sketch-objects': {
+      const sketch = moveSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
+
     case 'remove-sketch-objects': {
       const sketch = deleteSketchObjects(state.scene.sketch, action.refs);
       if (sketch === state.scene.sketch) return state;
@@ -2112,7 +2139,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'sketch-blob-reshape-move':
       return {
         ...state,
-        scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path) },
+        scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path, action.rotation) },
       };
 
     case 'sketch-drag-end':
@@ -2576,6 +2603,12 @@ function editKey(action: Action): string | null {
       return `sketch-label-text:${action.id}`;
     case 'relabel-sketch-blob':
       return `sketch-blob-label:${action.id}`;
+    case 'set-sketch-circle-geometry':
+      return `sketch-circle-geometry:${action.id}`;
+    case 'set-sketch-blob-geometry':
+      return `sketch-blob-geometry:${action.id}`;
+    case 'nudge-sketch-objects':
+      return `sketch-nudge:${action.refs.map((ref) => `${ref.kind}:${ref.id}`).sort().join(',')}`;
     default:
       return null;
   }

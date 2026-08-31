@@ -171,7 +171,7 @@ test.describe('касанием', () => {
     });
     const before = await readEndpoints();
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Перенести' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
     await svgTouchDrag(sketch, a, 60, -40);
 
     const after = await readEndpoints();
@@ -287,7 +287,9 @@ test('линия становится пунктирной только внут
   await page.mouse.click((left.x + right.x) / 2, left.y);
   const inspector = page.locator('[data-sketch-route="line"]');
   await expect(inspector).toBeVisible();
-  await inspector.locator('label.switch').filter({ hasText: 'Плоскость α' }).click();
+  await inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' }).click();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.45);
+  await page.getByRole('button', { name: 'Готово' }).click();
 
   const lineGroup = page.getByTestId('sketch-line');
   await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveCount(1);
@@ -296,7 +298,9 @@ test('линия становится пунктирной только внут
 
   await inspector.getByRole('group', { name: 'Тип линии наброска' }).getByRole('button', { name: 'Вектор' }).click();
   await expect(lineGroup.locator('line.sketch-line').first()).toHaveAttribute('marker-end', /arrow/);
-  await inspector.getByLabel('Плоскость для отметки перпендикулярности').selectOption({ label: 'Плоскость α' });
+  await inspector.getByRole('button', { name: 'Выбрать плоскость на чертеже' }).click();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.45);
+  await page.getByRole('button', { name: 'Готово' }).click();
   await expect(lineGroup.getByTestId('sketch-perpendicular-mark')).toHaveCount(1);
 });
 
@@ -327,6 +331,17 @@ test('ломаная продолжается, а рамка выбирает, �
   await page.mouse.move(points[2].x + 35, points[2].y + 35, { steps: 8 });
   await page.mouse.up();
   await expect(page.locator('[data-sketch-route="group"]')).toBeVisible();
+
+  const beforeNudge = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
+    dots.map((dot) => Number(dot.getAttribute('cx'))));
+  await sketch.focus();
+  await page.keyboard.press('ArrowRight');
+  const afterNudge = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
+    dots.map((dot) => Number(dot.getAttribute('cx'))));
+  for (let index = 0; index < afterNudge.length; index += 1) {
+    expect(afterNudge[index]).toBeGreaterThan(beforeNudge[index]);
+  }
+  await page.keyboard.press('Control+z');
 
   const before = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
     dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
@@ -405,9 +420,16 @@ test('ручки меняют размер и поворот окружност�
   const resize = circleHandles.locator('.sketch-transform__handle').first();
   const resizeBox = await resize.boundingBox();
   if (!resizeBox) throw new Error('Ручка окружности не отрисована');
-  await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2);
+  expect(resizeBox.width).toBeGreaterThanOrEqual(10);
+  expect(resizeBox.width).toBeLessThanOrEqual(16);
+  await page.getByRole('button', { name: 'Приблизить набросок' }).click();
+  await nextFrames(page, 2);
+  const zoomedResizeBox = await resize.boundingBox();
+  if (!zoomedResizeBox) throw new Error('Ручка окружности пропала после масштаба');
+  expect(zoomedResizeBox.width).toBeCloseTo(resizeBox.width, 0);
+  await page.mouse.move(zoomedResizeBox.x + zoomedResizeBox.width / 2, zoomedResizeBox.y + zoomedResizeBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(resizeBox.x + resizeBox.width / 2 + 55, resizeBox.y + resizeBox.height / 2, { steps: 6 });
+  await page.mouse.move(zoomedResizeBox.x + zoomedResizeBox.width / 2 + 55, zoomedResizeBox.y + zoomedResizeBox.height / 2, { steps: 6 });
   await page.mouse.up();
   expect(Number(await ellipse.getAttribute('rx'))).toBeGreaterThan(beforeRx);
 
@@ -449,6 +471,25 @@ test('ручки меняют размер и поворот окружност�
   await page.mouse.move(blobRotateBox.x + blobRotateBox.width / 2 + 45, blobRotateBox.y + blobRotateBox.height / 2 + 15, { steps: 6 });
   await page.mouse.up();
   expect(await cloud.getAttribute('d')).not.toBe(beforeRotation);
+});
+
+test('список объектов позволяет с клавиатуры собрать групповое выделение', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.4);
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.getByRole('button', { name: 'Объекты наброска' }).click();
+  const picker = page.locator('[data-sketch-route="objects"]');
+  await expect(picker).toBeVisible();
+  await picker.getByRole('button', { name: 'Точка A' }).press('Enter');
+  await picker.getByRole('button', { name: 'Точка B' }).press('Enter');
+  await expect(picker.getByText('Выбрано: 2')).toBeVisible();
+  await picker.getByRole('button', { name: 'Готово' }).press('Enter');
+  await expect(page.locator('[data-sketch-route="group"]')).toBeVisible();
 });
 
 test('удаление точки убирает её и зависимую линию, отменяется одним шагом', async ({ page }) => {

@@ -30,7 +30,7 @@
 
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
-import type { SketchSelection } from '../app/sketchSelection';
+import type { SketchRelationPick, SketchSelection } from '../app/sketchSelection';
 import { duplicateSketchObjects, nextSketchLabelId, type SketchObjectRef } from '../model/sketch';
 import type { Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
@@ -138,6 +138,10 @@ export interface SketchPanelProps {
   onGridSnapChange: (value: boolean) => void;
   /** Store drag transaction state; lets external Undo/Delete also release local pointer refs. */
   dragging: boolean;
+  relationPick?: SketchRelationPick | null;
+  onRelationBlobPick?: (blobId: string) => void;
+  onRelationPickFinish?: () => void;
+  onRelationPickCancel?: () => void;
   dispatch: (action: Action) => void;
 }
 
@@ -160,6 +164,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const [marqueePreview, setMarqueePreview] = useState<{ start: Pt2; end: Pt2 } | null>(null);
   const [multiSelect, setMultiSelect] = useState(false);
   const [spacePan, setSpacePan] = useState(false);
+  const [lastPointerType, setLastPointerType] = useState<'mouse' | 'touch' | 'pen'>(() => (
+    typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'
+  ));
 
   /** Both stage axes determine the uniform SVG scale and the letterboxed visible frame. */
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
@@ -285,6 +292,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * the same number.
    */
   const gridStep = gridStepFor(box ? gridUnitsPerPixel(box, stageSize) : 0);
+  const handleUnit = box ? gridUnitsPerPixel(box, stageSize) : 0;
+  const handleHalf = handleUnit > 0 ? handleUnit * 6 : UNIT * 0.32;
+  const handleRadius = handleUnit > 0 ? handleUnit * 7 : UNIT * 0.4;
+  const handleGap = handleUnit > 0 ? handleUnit * 32 : UNIT * 2;
 
   /**
    * The circle a drag from `centre` out to `spot` describes: the two half-extents are read
@@ -535,7 +546,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       const centre: Pt2 = [circle.cx, circle.cy];
       const x = rotateAround([circle.cx + circle.rx, circle.cy], centre, circle.rotation ?? 0);
       const y = rotateAround([circle.cx, circle.cy + circle.ry], centre, circle.rotation ?? 0);
-      const rotate = rotateAround([circle.cx, circle.cy + circle.ry + UNIT * 2], centre, circle.rotation ?? 0);
+      const rotate = rotateAround([circle.cx, circle.cy + circle.ry + handleGap], centre, circle.rotation ?? 0);
       if (hit(rotate)) return { kind: 'circle-rotate', circle, start: spot };
       if (hit(x)) return { kind: 'circle-x', circle, start: spot };
       if (hit(y)) return { kind: 'circle-y', circle, start: spot };
@@ -546,7 +557,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       if (!blob || !bounds) return null;
       const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
       const resize: Pt2 = [bounds.maxX, bounds.minY];
-      const rotate: Pt2 = [centre[0], bounds.maxY + UNIT * 2];
+      const rotate: Pt2 = [centre[0], bounds.maxY + handleGap];
       if (hit(rotate)) return { kind: 'blob-rotate', blob, start: spot, bounds };
       if (hit(resize)) return { kind: 'blob-resize', blob, start: spot, bounds };
     }
@@ -712,6 +723,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         const payload = held.payload as Extract<TransformPayload, { kind: 'blob-resize' | 'blob-rotate' }>;
         const { bounds, blob } = payload;
         let path: Pt2[];
+        let rotation = blob.rotation;
         if (payload.kind === 'blob-resize') {
           const anchor: Pt2 = [bounds.minX, bounds.maxY];
           const width = Math.max(UNIT, bounds.maxX - bounds.minX);
@@ -723,9 +735,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
           const start = Math.atan2(payload.start[1] - centre[1], payload.start[0] - centre[0]);
           const current = Math.atan2(spot[1] - centre[1], spot[0] - centre[0]);
-          path = blob.path.map((point) => rotateAround(point, centre, (current - start) * 180 / Math.PI));
+          const delta = (current - start) * 180 / Math.PI;
+          path = blob.path.map((point) => rotateAround(point, centre, delta));
+          rotation = (blob.rotation ?? 0) + delta;
         }
-        props.dispatch({ type: 'sketch-blob-reshape-move', id: blob.id, path });
+        props.dispatch({ type: 'sketch-blob-reshape-move', id: blob.id, path, rotation });
       }
       return;
     }
@@ -943,6 +957,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   useNativePointerStream(svgRef, true, {
     down: (event) => {
       if (!box || !svgRef.current) return;
+      if (event.pointerType === 'touch' || event.pointerType === 'pen' || event.pointerType === 'mouse') {
+        setLastPointerType(event.pointerType);
+      }
       capturePointer(svgRef.current, event);
       if (event.pointerType === 'touch') {
         activeTouches.current.set(event.pointerId, [event.clientX, event.clientY]);
@@ -973,6 +990,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         return;
       }
       if (event.button !== 0) return;
+      if (props.relationPick) {
+        const blob = blobAt(at(event));
+        if (blob) props.onRelationBlobPick?.(blob.id);
+        return;
+      }
       if (mode === 'select') {
         const handle = transformHandleAt(event);
         if (handle) {
@@ -1116,7 +1138,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       centre,
       x: rotateAround([selectedCircle.cx + selectedCircle.rx, selectedCircle.cy], centre, selectedCircle.rotation ?? 0),
       y: rotateAround([selectedCircle.cx, selectedCircle.cy + selectedCircle.ry], centre, selectedCircle.rotation ?? 0),
-      rotate: rotateAround([selectedCircle.cx, selectedCircle.cy + selectedCircle.ry + UNIT * 2], centre, selectedCircle.rotation ?? 0),
+      rotate: rotateAround([selectedCircle.cx, selectedCircle.cy + selectedCircle.ry + handleGap], centre, selectedCircle.rotation ?? 0),
     };
   })() : null;
   const selectedBlob = selections.length === 1 && selections[0].kind === 'blob'
@@ -1150,7 +1172,25 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           tabIndex={0}
           aria-roledescription="условный чертёж"
           aria-label="Набросок: условный чертёж по образцу учебника. Управляется мышью или пальцем; не является точной геометрией."
+          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete"
           data-testid="sketch"
+          onKeyDown={(event) => {
+            if (mode !== 'select' || selections.length === 0) return;
+            const direction = event.key === 'ArrowLeft' ? [-1, 0]
+              : event.key === 'ArrowRight' ? [1, 0]
+                : event.key === 'ArrowUp' ? [0, 1]
+                  : event.key === 'ArrowDown' ? [0, -1]
+                    : null;
+            if (!direction) return;
+            event.preventDefault();
+            const amount = gridStep * (event.shiftKey ? 5 : 1);
+            props.dispatch({
+              type: 'nudge-sketch-objects',
+              refs: selections,
+              dx: direction[0] * amount,
+              dy: direction[1] * amount,
+            });
+          }}
           onWheel={(event) => {
             event.preventDefault();
             const focus = at(event);
@@ -1196,7 +1236,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
           {/* Облака-плоскости лежат в самом низу: на них можно поставить точки и линии сверху.
               Точки, линии, засечки и подписи рисует общий с превью пресетов `SketchArtwork`. */}
-          <SketchArtwork sketch={sketch} selection={selection} selections={selections} />
+          <SketchArtwork
+            sketch={sketch}
+            selection={selection}
+            selections={selections}
+            relationBlobIds={props.relationPick?.kind === 'occlusion'
+              ? props.relationPick.blobIds
+              : props.relationPick?.blobId ? [props.relationPick.blobId] : []}
+          />
 
           {mode === 'select' && selectedCircle && circleHandles ? (
             <g className="sketch-transform" data-testid="sketch-circle-handles">
@@ -1212,10 +1259,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 <rect
                   key={index}
                   className="sketch-transform__handle"
-                  x={toSvg(point)[0] - UNIT * 0.32}
-                  y={toSvg(point)[1] - UNIT * 0.32}
-                  width={UNIT * 0.64}
-                  height={UNIT * 0.64}
+                  x={toSvg(point)[0] - handleHalf}
+                  y={toSvg(point)[1] - handleHalf}
+                  width={handleHalf * 2}
+                  height={handleHalf * 2}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -1223,7 +1270,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 className="sketch-transform__handle sketch-transform__handle--rotate"
                 cx={toSvg(circleHandles.rotate)[0]}
                 cy={toSvg(circleHandles.rotate)[1]}
-                r={UNIT * 0.4}
+                r={handleRadius}
                 vectorEffect="non-scaling-stroke"
               />
             </g>
@@ -1244,22 +1291,22 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 x1={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
                 y1={-selectedBlobBounds.maxY}
                 x2={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
-                y2={-(selectedBlobBounds.maxY + UNIT * 2)}
+                y2={-(selectedBlobBounds.maxY + handleGap)}
                 vectorEffect="non-scaling-stroke"
               />
               <rect
                 className="sketch-transform__handle"
-                x={selectedBlobBounds.maxX - UNIT * 0.32}
-                y={-selectedBlobBounds.minY - UNIT * 0.32}
-                width={UNIT * 0.64}
-                height={UNIT * 0.64}
+                x={selectedBlobBounds.maxX - handleHalf}
+                y={-selectedBlobBounds.minY - handleHalf}
+                width={handleHalf * 2}
+                height={handleHalf * 2}
                 vectorEffect="non-scaling-stroke"
               />
               <circle
                 className="sketch-transform__handle sketch-transform__handle--rotate"
                 cx={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
-                cy={-(selectedBlobBounds.maxY + UNIT * 2)}
-                r={UNIT * 0.4}
+                cy={-(selectedBlobBounds.maxY + handleGap)}
+                r={handleRadius}
                 vectorEffect="non-scaling-stroke"
               />
             </g>
@@ -1457,7 +1504,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           </div>
           <div className="overlay-group">
             <span className="overlay-note" title="Навигация не меняет инструмент: колесо масштабирует, пробел или средняя кнопка двигают, два пальца двигают и масштабируют.">
-              два пальца — обзор
+              {lastPointerType === 'mouse'
+                ? 'колесо — масштаб · пробел+перетаскивание — обзор'
+                : 'два пальца — обзор и масштаб'}
             </span>
             <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить набросок" title="Приблизить">
               +
@@ -1471,7 +1520,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           </div>
         </div>
 
-        {mode === 'select' && selections.length > 0 ? (
+        {props.relationPick ? (
+          <div className="canvas-overlay canvas-overlay--bottom sketch-relation-picker" role="status">
+            <div className="overlay-group overlay-group--wrap">
+              <span className="overlay-note">
+                {props.relationPick.kind === 'occlusion'
+                  ? 'Щёлкайте плоскости, за которыми проходит линия'
+                  : 'Щёлкните плоскость для знака перпендикулярности'}
+              </span>
+              <Button size="sm" variant="primary" onClick={props.onRelationPickFinish}>Готово</Button>
+              <Button size="sm" onClick={props.onRelationPickCancel}>Отмена</Button>
+            </div>
+          </div>
+        ) : mode === 'select' && selections.length > 0 ? (
           <div className="canvas-overlay canvas-overlay--bottom sketch-quickbar" data-testid="sketch-quickbar">
             <div className="overlay-group overlay-group--wrap">
               {selectedLine ? (

@@ -328,7 +328,7 @@ describe('набросок в документе', () => {
         },
       ],
       blobs: [
-        { id: 'sk-b-1', label: 'α', path: [[0, 0], [4, 0], [4, 3], [0, 3]] as [number, number][] },
+        { id: 'sk-b-1', label: 'α', path: [[0, 0], [4, 0], [4, 3], [0, 3]] as [number, number][], rotation: 18 },
       ],
       labels: [
         { id: 'sk-t-1', x: 5, y: 5, text: 'AB ∥ CD' },

@@ -388,8 +388,8 @@ export function setSketchLineParallelMarks(sketch: Sketch, id: string, marks: Sk
 
 /**
  * Shows or hides the fragment of one line that falls under a named plane cloud. The
- * relation is kept as a unique, stable list because the inspector exposes every plane as
- * an independent checkbox and a line may pass behind more than one of them.
+ * relation is kept as a unique, stable list so the canvas picker can toggle planes without
+ * producing order-only revisions or duplicate targets.
  */
 export function setSketchLineOccludedBy(sketch: Sketch, id: string, blobId: string, occluded: boolean): Sketch {
   if (!sketch.blobs.some((blob) => blob.id === blobId)) return sketch;
@@ -400,6 +400,23 @@ export function setSketchLineOccludedBy(sketch: Sketch, id: string, blobId: stri
     else ids.delete(blobId);
     const next = { ...line };
     if (ids.size > 0) next.occludedBy = [...ids];
+    else delete next.occludedBy;
+    return next;
+  });
+}
+
+/** Replaces the full plane set in one undoable canvas-pick operation. */
+export function setSketchLineOccludedByList(sketch: Sketch, id: string, blobIds: readonly string[]): Sketch {
+  const requested = new Set(blobIds);
+  // Store relations in model order. The canvas picker is a set-like interaction, so
+  // toggling one plane off and back on must not manufacture a history entry merely by
+  // moving its id to the end of an otherwise unchanged array.
+  const nextIds = sketch.blobs.filter((blob) => requested.has(blob.id)).map((blob) => blob.id);
+  return updateSketchLine(sketch, id, (line) => {
+    const current = line.occludedBy ?? [];
+    if (current.length === nextIds.length && current.every((blobId, index) => blobId === nextIds[index])) return line;
+    const next = { ...line };
+    if (nextIds.length > 0) next.occludedBy = nextIds;
     else delete next.occludedBy;
     return next;
   });
@@ -466,6 +483,7 @@ export function addSketchBlob(sketch: Sketch, path: readonly [number, number][],
 
 /** Slides the whole cloud by one offset — it moves as one object, not by its points. */
 export function moveSketchBlob(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
+  if ((!dx && !dy) || !sketch.blobs.some((blob) => blob.id === id)) return sketch;
   return {
     ...sketch,
     blobs: sketch.blobs.map((blob) =>
@@ -474,15 +492,69 @@ export function moveSketchBlob(sketch: Sketch, id: string, dx: number, dy: numbe
 }
 
 /** Replaces the whole outline — a resize, a rotation or a fresh freehand redraw. */
-export function reshapeSketchBlob(sketch: Sketch, id: string, path: readonly [number, number][]): Sketch {
-  return {
-    ...sketch,
-    blobs: sketch.blobs.map((blob) => (blob.id === id ? { ...blob, path: path.map(([x, y]): [number, number] => [x, y]) } : blob)),
-  };
+export function reshapeSketchBlob(
+  sketch: Sketch,
+  id: string,
+  path: readonly [number, number][],
+  rotation?: number,
+): Sketch {
+  const index = sketch.blobs.findIndex((blob) => blob.id === id);
+  if (index < 0 || path.length < 3 || path.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return sketch;
+  const blob = sketch.blobs[index];
+  const nextRotation = rotation === undefined ? (blob.rotation ?? 0) : rotation;
+  if (!Number.isFinite(nextRotation)) return sketch;
+  const samePath = blob.path.length === path.length
+    && blob.path.every(([x, y], at) => x === path[at][0] && y === path[at][1]);
+  if (samePath && Math.abs((blob.rotation ?? 0) - nextRotation) < 1e-9) return sketch;
+  const next: SketchBlob = { ...blob, path: path.map(([x, y]): [number, number] => [x, y]) };
+  if (Math.abs(nextRotation) > 1e-9) next.rotation = nextRotation;
+  else delete next.rotation;
+  const blobs = sketch.blobs.slice();
+  blobs[index] = next;
+  return { ...sketch, blobs };
+}
+
+export interface SketchBlobGeometry {
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+/** Numeric counterpart of the cloud's resize/rotate handles. */
+export function transformSketchBlob(sketch: Sketch, id: string, geometry: SketchBlobGeometry): Sketch {
+  if (![geometry.width, geometry.height, geometry.rotation].every(Number.isFinite)
+    || geometry.width <= 0 || geometry.height <= 0) return sketch;
+  const blob = sketch.blobs.find((candidate) => candidate.id === id);
+  if (!blob || blob.path.length < 3) return sketch;
+  const xs = blob.path.map(([x]) => x);
+  const ys = blob.path.map(([, y]) => y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const width = maxX - minX;
+  const height = maxY - minY;
+  if (width <= 1e-9 || height <= 1e-9) return sketch;
+  const centre: [number, number] = [(minX + maxX) / 2, (minY + maxY) / 2];
+  const scaleX = geometry.width / width;
+  const scaleY = geometry.height / height;
+  const delta = (geometry.rotation - (blob.rotation ?? 0)) * Math.PI / 180;
+  const cos = Math.cos(delta);
+  const sin = Math.sin(delta);
+  const path = blob.path.map(([x, y]): [number, number] => {
+    const dx = (x - centre[0]) * scaleX;
+    const dy = (y - centre[1]) * scaleY;
+    return [centre[0] + dx * cos - dy * sin, centre[1] + dx * sin + dy * cos];
+  });
+  return reshapeSketchBlob(sketch, id, path, geometry.rotation);
 }
 
 export function relabelSketchBlob(sketch: Sketch, id: string, label: string): Sketch {
-  return { ...sketch, blobs: sketch.blobs.map((blob) => (blob.id === id ? { ...blob, label } : blob)) };
+  const index = sketch.blobs.findIndex((blob) => blob.id === id);
+  if (index < 0 || sketch.blobs[index].label === label) return sketch;
+  const blobs = sketch.blobs.slice();
+  blobs[index] = { ...blobs[index], label };
+  return { ...sketch, blobs };
 }
 
 export function deleteSketchBlob(sketch: Sketch, id: string): Sketch {
@@ -625,24 +697,21 @@ export function transformSketchCircle(
   id: string,
   geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry'> & { rotation?: number },
 ): Sketch {
-  if (![geometry.cx, geometry.cy, geometry.rx, geometry.ry, geometry.rotation ?? 0].every(Number.isFinite)) return sketch;
-  return {
-    ...sketch,
-    circles: sketch.circles.map((circle) => {
-      if (circle.id !== id) return circle;
-      const next: SketchCircle = {
-        ...circle,
-        cx: geometry.cx,
-        cy: geometry.cy,
-        rx: Math.max(MIN_CIRCLE_RADIUS, Math.abs(geometry.rx)),
-        ry: Math.max(MIN_CIRCLE_RADIUS, Math.abs(geometry.ry)),
-      };
-      const rotation = geometry.rotation ?? 0;
-      if (Math.abs(rotation) > 1e-9) next.rotation = rotation;
-      else delete next.rotation;
-      return next;
-    }),
-  };
+  if (![geometry.cx, geometry.cy, geometry.rx, geometry.ry, geometry.rotation ?? 0].every(Number.isFinite)
+    || geometry.rx < MIN_CIRCLE_RADIUS || geometry.ry < MIN_CIRCLE_RADIUS) return sketch;
+  const index = sketch.circles.findIndex((circle) => circle.id === id);
+  if (index < 0) return sketch;
+  const circle = sketch.circles[index];
+  const rotation = geometry.rotation ?? 0;
+  if (circle.cx === geometry.cx && circle.cy === geometry.cy
+    && circle.rx === geometry.rx && circle.ry === geometry.ry
+    && Math.abs((circle.rotation ?? 0) - rotation) < 1e-9) return sketch;
+  const next: SketchCircle = { ...circle, cx: geometry.cx, cy: geometry.cy, rx: geometry.rx, ry: geometry.ry };
+  if (Math.abs(rotation) > 1e-9) next.rotation = rotation;
+  else delete next.rotation;
+  const circles = sketch.circles.slice();
+  circles[index] = next;
+  return { ...sketch, circles };
 }
 
 /** Solid → dashed → far half dashed → solid: the three answers to "which part is hidden" (see `SketchCircle.style`). */
@@ -920,8 +989,10 @@ export function duplicateSketchObjects(
   for (const blob of sketch.blobs) {
     const source: SketchObjectRef = { kind: 'blob', id: blob.id };
     if (!selected.has(refKey(source))) continue;
-    const added = addSketchBlob(next, blob.path.map(([x, y]): [number, number] => [x + dx, y + dy]));
+    const translated = blob.path.map(([x, y]): [number, number] => [x + dx, y + dy]);
+    const added = addSketchBlob(next, translated);
     next = added.sketch;
+    if (blob.rotation) next = reshapeSketchBlob(next, added.id, translated, blob.rotation);
     if (blob.accent) next = setSketchAccent(next, 'blob', added.id, true);
     blobMap.set(blob.id, added.id);
     copied.set(refKey(source), { kind: 'blob', id: added.id });

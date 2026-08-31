@@ -44,7 +44,8 @@ current argument.
   view is a flat, non-rotating page for loose points, segments/rays/lines/vectors,
   explicitly hidden fragments behind freehand "cloud" planes, circles and foreshortened
   base ellipses, angle marks, perpendiculars, and equality/parallel marks a textbook uses
-  to illustrate a problem. It can stand beside
+  to illustrate a problem, plus lightly filled or hatched closed faces and curved leaders.
+  It can stand beside
   the 3D figure — the «фигура рядом» toggle the net and the projection already use — so a
   schematic can be drawn while looking at the solid it describes. It is deliberately outside the exact model: no convex hull, no solver, no
   coordinate export — see [Deliberate limits](#deliberate-limits).
@@ -84,12 +85,19 @@ current argument.
   in terms of three points (arcs, or the square of a right angle, with a caption of their
   own), circles and ellipses drawn out from their centre — whole, hidden, or with the far
   half dashed the way a textbook draws the base of a standing solid — a freehand pencil for
-  the marks no object type will ever have a name for, a freehand "cloud" for an unspecified
+  the marks no object type will ever have a name for (optionally ending in an arrow as a
+  curved leader), lightly filled or hatched areas made from selected points, a freehand
+  "cloud" for an unspecified
   plane (the smallest of several nested clouds under a click always wins, so one drawn
   inside another stays selectable), free text (placed and selected in one tap, ready to type
   into immediately), and a single accent colour on any object to pick out what is being
   talked about. Select mode supports direct dragging, marquee and additive multi-selection,
-  group move/duplicate/delete, plus resize/rotation handles for ellipses and plane clouds.
+  group move/duplicate/delete, keyboard nudge (Shift for a larger step), an accessible
+  all-object list, numeric size/rotation fields, plus screen-size-stable resize/rotation
+  handles for ellipses and plane clouds. Line kind is sticky before construction; a compact
+  quickbar covers the frequent line properties, and rays/vectors can reverse direction.
+  Plane relationships are picked and highlighted directly on the canvas rather than in
+  lists that grow with the drawing.
   Pan and zoom remain available without abandoning the active construction tool (middle
   mouse, Space+drag, wheel, or a two-finger gesture). The page is available even in a
   document with no figure at all, reached through
@@ -105,8 +113,9 @@ current argument.
   catches a clean angle from its own start (horizontal, vertical, the two diagonals), the
   direction of an already-drawn line — genuinely parallel, or a straight continuation — or
   an existing point, so a right angle or a level base line no longer depends on a lucky
-  tap; a point can also land *on* a line already drawn, at any angle, or exactly where two
-  of them cross; on by default («К опорным направлениям»), paired on the canvas with a
+  tap; a point can also land *on* a line or circle/ellipse outline, at a circle/ellipse
+  centre, or at exact line–line, line–circle and circle–circle intersections; on by default
+  («К опорным направлениям»), paired on the canvas with a
   «Привязка к сетке» toggle whose grid is drawn under the drawing in the drawing's own
   coordinates — it pans and zooms with it, its step halves or doubles with the zoom so the
   cells stay readable, and a placed point lands exactly on the crossings the teacher can

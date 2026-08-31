@@ -895,3 +895,53 @@ describe('sketch: «Добавить середину»', () => {
     expect(reducer(state, { type: 'add-sketch-midpoint', id: 'sk-l-99' })).toBe(state);
   });
 });
+
+describe('sketch: keyboard and numeric editing', () => {
+  it('nudges a selected construction as one undoable group action', () => {
+    let state = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
+    const [a, b] = state.scene.sketch.points.map((point) => point.id);
+    state = run(state, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b });
+    const lineId = state.scene.sketch.lines[0].id;
+    const moved = reducer(state, {
+      type: 'nudge-sketch-objects', refs: [{ kind: 'line', id: lineId }], dx: 0.5, dy: -1,
+    });
+    expect(moved.scene.sketch.points.map((point) => [point.x, point.y])).toEqual([[0.5, -1], [3.5, -1]]);
+    expect(reducer(moved, { type: 'undo' }).scene.sketch).toEqual(state.scene.sketch);
+  });
+
+  it('edits ellipse and plane geometry numerically and refuses invalid values', () => {
+    let state = reducer(createInitialState(), { type: 'add-sketch-circle', cx: 1, cy: 2, rx: 2, ry: 1 });
+    const circleId = state.scene.sketch.circles[0].id;
+    state = reducer(state, {
+      type: 'set-sketch-circle-geometry', id: circleId,
+      geometry: { cx: 1, cy: 2, rx: 3, ry: 1.5, rotation: 30 },
+    });
+    expect(state.scene.sketch.circles[0]).toMatchObject({ rx: 3, ry: 1.5, rotation: 30 });
+    expect(reducer(state, {
+      type: 'set-sketch-circle-geometry', id: circleId,
+      geometry: { cx: 1, cy: 2, rx: 0, ry: 1.5, rotation: 30 },
+    })).toBe(state);
+
+    state = reducer(state, { type: 'add-sketch-blob', path: [[0, 0], [2, 0], [2, 1], [0, 1]] });
+    const blobId = state.scene.sketch.blobs[0].id;
+    const reshaped = reducer(state, {
+      type: 'set-sketch-blob-geometry', id: blobId,
+      geometry: { width: 4, height: 2, rotation: 45 },
+    });
+    expect(reshaped.scene.sketch.blobs[0].rotation).toBe(45);
+  });
+
+  it('commits a canvas-picked plane set in one history step', () => {
+    let state = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
+    const [a, b] = state.scene.sketch.points.map((point) => point.id);
+    state = run(state, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b });
+    state = reducer(state, { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [1, 1]] });
+    state = reducer(state, { type: 'add-sketch-blob', path: [[2, 0], [3, 0], [3, 1]] });
+    const before = state;
+    const lineId = state.scene.sketch.lines[0].id;
+    const blobIds = state.scene.sketch.blobs.map((blob) => blob.id);
+    const assigned = reducer(state, { type: 'set-sketch-line-occluded-by-list', id: lineId, blobIds });
+    expect(assigned.scene.sketch.lines[0].occludedBy).toEqual(blobIds);
+    expect(reducer(assigned, { type: 'undo' }).scene.sketch).toEqual(before.scene.sketch);
+  });
+});

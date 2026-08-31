@@ -929,12 +929,20 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
       issues.error(`${at}.label`, 'нужна подпись строкой');
       continue;
     }
+    const rotation = item.rotation === undefined ? 0 : coord(item.rotation, `${at}.rotation`, issues);
+    if (rotation === null) continue;
     const path2 = parsePath(item.path, `${at}.path`, 3, issues);
     if (!path2) continue;
     let id = optionalString(item.id)?.trim() || `sk-b-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
-    blobs.push({ id, label: item.label, path: path2, ...accentFlag(item.accent) });
+    blobs.push({
+      id,
+      label: item.label,
+      path: path2,
+      ...(Math.abs(rotation) > 1e-9 ? { rotation } : {}),
+      ...accentFlag(item.accent),
+    });
   }
   return blobs;
 }

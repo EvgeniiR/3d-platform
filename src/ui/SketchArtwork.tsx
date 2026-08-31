@@ -155,6 +155,8 @@ export interface SketchArtworkProps {
   selection?: SketchSelection | null;
   /** Every member of a board/marquee selection. Takes precedence over `selection`. */
   selections?: readonly SketchSelection[];
+  /** Plane clouds chosen in the active canvas relation workflow. */
+  relationBlobIds?: readonly string[];
 }
 
 /**
@@ -168,7 +170,7 @@ export interface SketchArtworkProps {
  * dashed. Mere overlap never creates depth — a line lying in the plane must stay solid —
  * so the relation is authored in the inspector and stored on the line.
  */
-export function SketchArtwork({ sketch, selection = null, selections }: SketchArtworkProps): ReactNode {
+export function SketchArtwork({ sketch, selection = null, selections, relationBlobIds = [] }: SketchArtworkProps): ReactNode {
   const activeSelections = selections ?? (selection ? [selection] : []);
   const idPrefix = useId().replace(/:/g, '');
   const byId = useMemo(() => new Map(sketch.points.map((point) => [point.id, point])), [sketch.points]);
@@ -320,10 +322,11 @@ export function SketchArtwork({ sketch, selection = null, selections }: SketchAr
         {sketch.blobs.map((blob) => {
           const svgPath = blob.path.map(toSketchSvg);
           const centre = blobLabelAnchor(svgPath, lineSegments, SKETCH_UNIT * 0.9);
+          const relationTarget = relationBlobIds.includes(blob.id);
           return (
             <g key={blob.id} data-testid="sketch-blob" data-selected={sameSelection(activeSelections, 'blob', blob.id)}>
               <path
-                className={marks('sketch-blob', sameSelection(activeSelections, 'blob', blob.id), blob.accent)}
+                className={`${marks('sketch-blob', sameSelection(activeSelections, 'blob', blob.id), blob.accent)}${relationTarget ? ' is-relation-target' : ''}`}
                 d={smoothClosedPathD(svgPath)}
                 strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"

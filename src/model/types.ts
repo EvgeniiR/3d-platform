@@ -408,6 +408,8 @@ export interface SketchBlob {
   /** A Greek letter the teacher typed in, e.g. «α» — not a computed name. */
   label: string;
   path: [number, number][];
+  /** Accumulated visual rotation in degrees, used by direct and numeric transforms. */
+  rotation?: number;
   accent?: boolean;
 }
 

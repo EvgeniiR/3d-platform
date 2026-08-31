@@ -161,7 +161,7 @@ than suggesting the number lies outside the set.
 редактора была бы более удивительным поведением, чем оставленное на виду предупреждение.
 
 **Модель.** `Sketch` (`src/model/types.ts`) — `points`, `lines`, `blobs`, `labels`,
-`strokes`, `circles`, `angles`, поле `Scene.sketch`. Координаты точек и вершины облака —
+`strokes`, `circles`, `angles`, `areas`, поле `Scene.sketch`. Координаты точек и вершины облака —
 простые `number`, а не `Rad`: у наброска нет точной алгебры (радикалы `Rad` существуют для
 величин, которые доказывает решатель, а набросок ничего не доказывает), а простые числа
 переживают `JSON.stringify` целиком — экспорт файла, ссылку, отмену действия. Сетка, к
@@ -169,11 +169,12 @@ than suggesting the number lies outside the set.
 которым щёлкает точка сцены, — на том масштабе, в котором страница открывается, обе
 страницы одного документа ощущаются одним и тем же местом (лесенка шага — ниже, «Сетка»).
 
-Три списка сверх исходных четырёх, и каждый отвечает своей нужде задачника:
+Four additional lists each answer a distinct textbook-diagram need:
 
 * `strokes` — свободный карандашный штрих: то, что учитель провёл рукой, ломаной, какой
   провёл (`simplifyStroke` в `ui/sketchStroke.ts` только прореживает точки, никогда не
-  выпрямляет), нарисованное гладкой открытой кривой. Он никого не называет и никем не
+  выпрямляет), нарисованное гладкой открытой кривой. Optional `arrow` turns the same
+  stroke into a curved leader/connector without introducing another drawing tool. Он никого не называет и никем не
   назван — в этом и смысл инструмента: стрелка к обсуждаемому месту, фигурная скобка,
   штриховка уголка, то есть пометки, для которых ни один тип модели никогда не заведёт
   имени.
@@ -190,6 +191,9 @@ than suggesting the number lies outside the set.
   ровно как `equalMarks` на линии утверждает равенство, которого рисунок соблюдать не
   обязан. Без своих трёх точек угол нечем нарисовать, поэтому `deleteSketchPoint` уносит
   пометку вместе с любой из них.
+* `areas` — a closed polygon defined by three or more existing sketch points. `style`
+  chooses a light fill or hatch so a section/face reads as an area while its authored
+  boundary lines and points remain independent objects.
 
 `SketchLine.kind` различает отрезок, луч, прямую и вектор; отсутствие поля в старом
 документе означает отрезок. `occludedBy` хранит id тех облаков-плоскостей, за которыми
@@ -311,11 +315,12 @@ SVG-текста читается в пользовательских едини
 
 **Инструменты.** `InteractionMode` (`src/app/store.ts`) расширен пятью режимами только для
 наброска — `'blob'`, `'label'`, `'pencil'`, `'circle'`, `'angle'` — а
-`select`/`points`/`draw`/`move` означают на условном чертеже ровно то же действие, что на
-точной модели: учитель не учит второй словарь. Эти четыре и стоят в начале рельса, поэтому
-клавиши 1–4 на обеих страницах означают одно и то же, а собственные инструменты схемы идут
-следом. `ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
-текущего вида (`toolsFor(view)`), и клавиши 1–9 берутся из того же списка
+`select`/`points`/`draw` означают на условном чертеже ровно то же действие, что на
+точной модели: учитель не учит второй словарь. A separate sketch `move` tool is intentionally
+absent: Select already provides direct manipulation, so two modes must not assign different
+meaning to the same drag. These three stand first in the rail, and the sketch-only tools follow.
+`ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
+текущего вида (`toolsFor(view)`), и клавиши 1–8 берутся из того же списка
 (`toolOrderFor(view)`) — так же, как раньше 1–4 брались из единственного списка `TOOLS`
 (теперь `STANDARD_TOOLS`/`SKETCH_TOOLS`).
 
@@ -341,12 +346,18 @@ Escape или смена инструмента заканчивают цепо�
 остаются свойствами выбранного объекта, а не отдельными инструментами, ровно как в
 задачнике штрих значит «скрыто», а не «другая сущность».
 
-Для выбранной линии инспектор перечисляет существующие плоскости: «Проходит за
-плоскостью» включает маску только для названных облаков, а «Перпендикулярна плоскости»
-выбирает облако и тот конец, у которого рисуется знак. Обратный маршрут есть у самой
-плоскости — список «Линии за этой плоскостью» позволяет быстро разметить несколько линий,
-не обходя их по одной. Ни один из этих переключателей не пытается вывести пространственное
-отношение из плоских координат.
+The chosen line kind is sticky and visible before construction, so a run of rays or vectors
+does not require post-editing every object. Directed kinds retain endpoint semantics when
+reversed: vectors/rays swap their authored ends and dependent endpoint properties together.
+A compact quickbar exposes only the frequent property groups; the full inspector remains the
+single home for captions, relationships and destructive actions.
+
+Plane relationships use `SketchRelationPick` rather than enumerating every plane in the
+inspector. «Выбрать плоскости на чертеже» enters a canvas-pick submode, highlights the
+chosen clouds and commits the complete `occludedBy` set atomically on «Готово»; the
+perpendicular workflow chooses one cloud the same way. Escape cancels without a history
+entry. Ни один из этих жестов не пытается вывести пространственное отношение из плоских
+координат: visual overlap alone never authors a relationship.
 
 Там же у линии стоит «Добавить середину»: она ставит обыкновенную точку
 наброска ровно посередине — не связь, а точку, поставленную один раз, потому что у наброска
@@ -378,7 +389,12 @@ in priority order:
    both, a locked direction running through a point too far away for the pick radius. An
    unnamed second point at the identical coordinate is indistinguishable on screen, and a
    line built to it would silently be built to the wrong one of the two.
-2. **A clean direction from the line's own start**, only while drawing a line's free end:
+2. **An authored circle/ellipse feature** within the same pixel-derived tolerance: its
+   centre or closest outline point. Exact line–circle and circle–circle intersections are
+   offered ahead of a merely nearby outline point; intersection arithmetic is enabled for
+   true circles, while rotated ellipses still supply centre and outline snaps through the
+   shared `ellipseClosestPoint` geometry.
+3. **A clean direction from the line's own start**, only while drawing a line's free end:
    the fixed 45° ladder (horizontal, vertical, both diagonals — `ANGLE_STEP_DEG`), or the
    direction of an already-drawn line, matched within `ANGLE_TOLERANCE_DEG` (6°) of the
    pointer's own angle from the start. A line touching the start point resolves as
@@ -386,7 +402,7 @@ in priority order:
    `'parallel'`; the ladder itself as `'angle'`. Nearer-in-angle wins on its own; an exact
    tie prefers `'extension'` over `'parallel'` over `'angle'`, since reusing a line the
    teacher already drew is a stronger signal than an arbitrary clean angle.
-3. **A line already drawn** (`kind: 'on-line'`), when the pointer is within the pick radius
+4. **A line already drawn** (`kind: 'on-line'`), when the pointer is within the pick radius
    of one, with the perpendicular foot *between* its two endpoints rather than out on its
    continuation. A point marked *on* a line is the commonest thing a schematic asks for —
    the foot of a height, where a section crosses an edge, the point a segment is divided at
@@ -397,7 +413,7 @@ in priority order:
    gated behind «К опорным направлениям»: it belongs with rule 1, landing on geometry that
    is already drawn and visible, not with the construction aids. A teacher who taps a line
    means the line.
-4. **Level alignment with another point already on the sketch** (`kind: 'align'`) —
+5. **Level alignment with another point already on the sketch** (`kind: 'align'`) —
    horizontal (level row) and/or vertical (level column), the way a layout tool's "smart
    guides" offer an alignment as the cursor nears it. Only named, model-level points are
    candidates, never a line's midpoint (a computed position the teacher never placed) or a
@@ -405,7 +421,7 @@ in priority order:
    both exclusions, plus why a second 45° ladder anchored at other points was rejected too).
    Tolerance reuses `pointRadius`, but as a perpendicular offset from the point's own row or
    column — a straight corridor along the guide, not a circle around the point. When a
-   direction lock (step 2) is also active, the two no longer compete for the same point:
+   direction lock (step 3) is also active, the two no longer compete for the same point:
    they **compose**. A direction constrains which way the segment points; an alignment
    constrains one coordinate of where it ends — different degrees of freedom, so the ray
    from `start` and the alignment line through the other point simply cross, and that
@@ -428,14 +444,14 @@ in priority order:
    other* instead, the classic "point level with one thing, beside another" case; that,
    too, is the same rule, not a special case: at most two guides ever draw, because a point
    in the plane has exactly two degrees of freedom and every guide claims one of them.
-5. **The coordinate grid**, at the step the grid on screen is actually drawn at
+6. **The coordinate grid**, at the step the grid on screen is actually drawn at
    (`SketchSnapOptions.gridStep`, chosen by `gridStepFor` — see «Сетка» below) — only once
    none of the above matched, never on top of a direction, line or alignment lock: a locked
    point is already exact enough that rounding it to the grid afterwards would nudge it
    visibly off the very line, angle or alignment just caught.
-6. Otherwise the raw pointer position, unrounded.
+7. Otherwise the raw pointer position, unrounded.
 
-Rules 3, 4 and 5 are not three ideas but one. A row through another point, a column through
+Rules 4 and 5 are two forms of one idea. A row through another point, a column through
 another point and a drawn line are the same kind of thing: a straight line the resolved
 point has to lie on, claiming exactly one of its two degrees of freedom (`Constraint` in
 `sketchSnap.ts`). Everything the module does with them is stated once over that type — one
@@ -448,8 +464,8 @@ against the near-parallel case, and a drawn line only ever counts between its ow
 — extending one past its end is what the `'extension'` direction lock is for, and it says
 so with a guide ray.
 
-Two independent toggles gate steps 2, 4 and 5 (`sketchAnchorSnap` gates 2 and 4,
-`sketchGridSnap` gates 5; rule 3 is behind neither, see its own paragraph), both `AppState`
+Two independent toggles gate steps 3, 5 and 6 (`sketchAnchorSnap` gates 3 and 5,
+`sketchGridSnap` gates 6; circle features and rule 4 are behind neither), both `AppState`
 fields alongside
 `faceSnap`, neither persisted (workspace-only, like `faceSnap`). Both live together in one
 `overlay-group` inside `SketchPanel`'s own overlay, over the top-left corner of the canvas
@@ -472,10 +488,10 @@ also on by default, preserving the always-quantised behaviour this feature start
 but follows its own, *wider* mode gate — `points`/`draw`/`label`/`circle` — rather than copying the
 anchor toggle's: the grid rounds a label's position exactly as it rounds a point's or a
 line's free end (`resolveDrawSnap`'s call from `label` mode passes `grid: props.gridSnap`
-unconditionally, see step 4 above), so narrowing it to `points`/`draw` would hide a control
+unconditionally, see step 6 above), so narrowing it to `points`/`draw` would hide a control
 that still visibly changes what happens in `label` mode — a control vanishing exactly where
 a teacher would look for it is its own defect, the same one the mode-gating already avoids
-in the other direction (not showing it in `select`/`move`/`blob`, where neither toggle
+in the other direction (not showing it in `select`/`blob`, where neither toggle
 changes anything). The shared «Оформление» popover no longer carries a «Набросок» group at
 all: the grid toggle was its only member, and moving it out of the popover left nothing
 else there to gate on `centerView === 'sketch'`.
@@ -610,6 +626,10 @@ AGENTS.md запрещает отдельной строкой.
 Выбранный объект или вся группа двигаются прямо в режиме «Выбрать», без обязательного
 перехода в отдельный инструмент перемещения; группу можно дублировать или удалить одним
 действием. Общие определяющие точки линий при групповом движении сдвигаются ровно один раз.
+The SVG itself is keyboard-focusable: arrow keys nudge the live selection and Shift uses a
+five-times larger step, with one undo entry per coalesced edit. «Объекты наброска» provides
+an explicit, screen-reader-accessible list for selecting one object or building a group
+without spatial hit testing.
 
 Свойства одного выбранного объекта наброска показывает `src/ui/SketchInspector.tsx` — тем
 же местом колонки «Построение», что и `FigurePanel` для точной модели (левая колонка
@@ -622,7 +642,10 @@ AGENTS.md запрещает отдельной строкой.
 холста: у линии это тип, видимость и метки, у окружности — вид очертания, у угла — дуга или
 квадратик; дублирование и удаление доступны там же. Это маршрут для доски, где переход к
 инспектору после каждого выбора дороже одного прямого тапа. Эллипс получает отдельные
-ручки радиусов и поворота, облако — ручку размера и поворота. Их `begin`/`move`/`end`
+ручки радиусов и поворота, облако — ручку размера и поворота. Numeric width, height and
+rotation fields provide the precise keyboard route. Handle hit targets are converted from
+12–14 screen pixels through `gridUnitsPerPixel`, so zoom never makes them microscopic or
+dominant. Their `begin`/`move`/`end`
 действия используют тот же drag transaction, что перемещение точки: сколько бы кадров ни
 прошло во время жеста, Undo возвращает всю трансформацию одним шагом.
 
@@ -695,7 +718,10 @@ marks are dashed/masked together, while a vector or ray keeps the same open arro
 fragment. `useId` gives every live canvas and preset preview independent mask/marker ids.
 
 `SketchPanel` wraps the artwork with pointer handling, multi-selection, transform handles,
-hover, pan/zoom and the in-progress construction previews; the preset picker (below) wraps
+hover, pan/zoom and the in-progress construction previews; selected relationship candidates
+are rendered by the same artwork as highlighted plane clouds. The navigation hint adapts to
+the last pointer family (wheel/Space drag for mouse, two-finger pan/zoom for touch) rather
+than advertising an unavailable gesture. The preset picker (below) wraps
 it with nothing at all. A point's
 displayed name runs through `displayName` (`math/format.ts`, `A1` → `A₁`) here, matching how
 the exact scene labels its own vertices — a preset is the first place a sketch point is
