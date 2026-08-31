@@ -1855,9 +1855,6 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           sceneStatus('Линия', 'Щёлкните начальную точку, затем ведите ломаную следующими щелчками')
         );
       }
-      if (state.mode === 'move') {
-        return sceneStatus('Перенос', 'Перетащите объект или выбранную группу пальцем или мышью');
-      }
       if (state.mode === 'blob') {
         return sceneStatus('Облако', 'Протяните от угла до угла — облако плоскости впишется в этот прямоугольник', 'action');
       }
@@ -3494,6 +3491,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onSelect={chooseSketchObject}
                 onSelectionsChange={setSketchSelections}
                 lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
+                drawKind={state.sketchDrawKind}
+                onDrawKindChange={(kind) => dispatch({ type: 'set-sketch-draw-kind', kind })}
                 anglePicks={state.mode === 'angle' ? state.pendingSketchAnglePointIds : []}
                 anchorSnap={state.sketchAnchorSnap}
                 onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}

@@ -3,6 +3,7 @@ import { computeFigure, toSolvePoints } from './figure';
 import { resolveScene, sceneFromTemplate } from './scene';
 import {
   addSketchAngle,
+  addSketchArea,
   addSketchBlob,
   addSketchCircle,
   addSketchLabel,
@@ -37,16 +38,19 @@ import {
   relabelSketchAngle,
   relabelSketchBlob,
   renameSketchPoint,
+  reverseSketchLine,
   reshapeSketchBlob,
   setSketchAccent,
   setSketchAngleArcs,
   setSketchAngleSquare,
+  setSketchAreaStyle,
   setSketchCircleStyle,
   setSketchLineDashed,
   setSketchLineEqualMarks,
   setSketchLineKind,
   setSketchLineOccludedBy,
   setSketchLinePerpendicularTo,
+  setSketchStrokeArrow,
   sketchBounds,
   sketchLineMidpoint,
   sketchPointAt,
@@ -65,7 +69,7 @@ function sketchWithNames(names: readonly string[]): Sketch {
 describe('emptySketch', () => {
   it('has nothing in any of its lists', () => {
     expect(emptySketch()).toEqual({
-      points: [], lines: [], blobs: [], labels: [], strokes: [], circles: [], angles: [],
+      points: [], lines: [], blobs: [], labels: [], strokes: [], circles: [], angles: [], areas: [],
     });
   });
 });
@@ -312,6 +316,40 @@ describe('line types and plane relations', () => {
     expect(sketch.lines).toHaveLength(1);
     expect(sketch.lines[0].occludedBy).toBeUndefined();
     expect(sketch.lines[0].perpendicularTo).toBeUndefined();
+  });
+
+  it('keeps opposite directed vectors distinct while deduplicating undirected lines', () => {
+    const a = addSketchPoint(emptySketch(), -1, 0);
+    const b = addSketchPoint(a.sketch, 1, 0);
+    const forward = addSketchLine(b.sketch, a.id, b.id, 'vector')!;
+    const same = addSketchLine(forward.sketch, a.id, b.id, 'vector')!;
+    const opposite = addSketchLine(same.sketch, b.id, a.id, 'vector')!;
+    expect(same.id).toBe(forward.id);
+    expect(opposite.id).not.toBe(forward.id);
+    expect(opposite.sketch.lines).toHaveLength(2);
+  });
+
+  it('reverses a ray while keeping the perpendicular mark on the same physical point', () => {
+    const source = relatedLine();
+    let sketch = setSketchLineKind(source.sketch, source.lineId, 'ray');
+    sketch = setSketchLinePerpendicularTo(sketch, source.lineId, { blobId: source.blobId, at: 'a' });
+    const reversed = reverseSketchLine(sketch, source.lineId);
+    expect(reversed.lines[0]).toMatchObject({
+      a: source.b,
+      b: source.a,
+      perpendicularTo: { blobId: source.blobId, at: 'b' },
+    });
+  });
+
+  it('clears equal marks when a segment becomes a ray or an infinite line', () => {
+    const source = relatedLine();
+    const marked = setSketchLineEqualMarks(source.sketch, source.lineId, 3);
+    for (const kind of ['ray', 'line'] as const) {
+      const changed = setSketchLineKind(marked, source.lineId, kind);
+      expect(changed.lines[0].equalMarks).toBe(0);
+      expect(setSketchLineEqualMarks(changed, source.lineId, 2)).toBe(changed);
+      expect(cycleSketchLineEqualMarks(changed, source.lineId)).toBe(changed);
+    }
   });
 });
 
@@ -698,6 +736,15 @@ describe('freehand strokes', () => {
     expect(dashed.strokes[1].dashed).toBe(false);
     expect(deleteSketchStroke(dashed, one.id).strokes.map((stroke) => stroke.id)).toEqual([two.id]);
   });
+
+  it('adds and removes an arrowhead idempotently for curved leaders', () => {
+    const added = addSketchStroke(emptySketch(), [[0, 0], [1, 2], [3, 1]])!;
+    const arrow = setSketchStrokeArrow(added.sketch, added.id, true);
+    expect(arrow.strokes[0].arrow).toBe(true);
+    expect(setSketchStrokeArrow(arrow, added.id, true)).toBe(arrow);
+    const plain = setSketchStrokeArrow(arrow, added.id, false);
+    expect(plain.strokes[0].arrow).toBeUndefined();
+  });
 });
 
 describe('circles', () => {
@@ -809,6 +856,32 @@ describe('line captions', () => {
   });
 });
 
+describe('closed sketch areas', () => {
+  it('builds one cyclic polygon, changes its treatment and follows defining points', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 4, 0);
+    const c = addSketchPoint(b.sketch, 1, 3);
+    const area = addSketchArea(c.sketch, [a.id, b.id, c.id])!;
+    expect(area.sketch.areas[0]).toMatchObject({ points: [a.id, b.id, c.id], style: 'fill' });
+    expect(addSketchArea(area.sketch, [b.id, c.id, a.id])?.id).toBe(area.id);
+    expect(addSketchArea(area.sketch, [c.id, b.id, a.id])?.id).toBe(area.id);
+    expect(setSketchAreaStyle(area.sketch, area.id, 'hatch').areas[0].style).toBe('hatch');
+
+    const moved = moveSketchObjects(area.sketch, [{ kind: 'area', id: area.id }], 2, -1);
+    expect(moved.points.map((point) => [point.x, point.y])).toEqual([[2, -1], [6, -1], [3, 2]]);
+  });
+
+  it('rejects an open/invalid boundary and removes the area with any defining point', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 4, 0);
+    const c = addSketchPoint(b.sketch, 1, 3);
+    expect(addSketchArea(c.sketch, [a.id, b.id])).toBeNull();
+    expect(addSketchArea(c.sketch, [a.id, b.id, a.id])).toBeNull();
+    const area = addSketchArea(c.sketch, [a.id, b.id, c.id])!;
+    expect(deleteSketchPoint(area.sketch, b.id).areas).toEqual([]);
+  });
+});
+
 describe('setSketchAccent', () => {
   it('marks and unmarks an object of every kind, leaving nothing behind when it is off', () => {
     let sketch = emptySketch();
@@ -828,14 +901,16 @@ describe('setSketchAccent', () => {
     sketch = circle.sketch;
     const angle = addSketchAngle(sketch, b.id, a.id, c.id)!;
     sketch = angle.sketch;
+    const area = addSketchArea(sketch, [a.id, b.id, c.id])!;
+    sketch = area.sketch;
 
     const each: [SketchObjectKind, string][] = [
       ['point', a.id], ['line', line.id], ['blob', blob.id], ['label', label.id],
-      ['stroke', stroke.id], ['circle', circle.id], ['angle', angle.id],
+      ['stroke', stroke.id], ['circle', circle.id], ['angle', angle.id], ['area', area.id],
     ];
     for (const [kind, id] of each) {
       const on = setSketchAccent(sketch, kind, id, true);
-      const found = [...on.points, ...on.lines, ...on.blobs, ...on.labels, ...on.strokes, ...on.circles, ...on.angles]
+      const found = [...on.points, ...on.lines, ...on.blobs, ...on.labels, ...on.strokes, ...on.circles, ...on.angles, ...on.areas]
         .find((object) => object.id === id);
       expect(found?.accent).toBe(true);
       // Off again is the document it was before, field and all.

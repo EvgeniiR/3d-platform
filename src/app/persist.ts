@@ -26,7 +26,7 @@ import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, defi
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { emptySketch } from '../model/sketch';
 import { getTemplate } from '../model/templates';
-import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
@@ -886,6 +886,11 @@ function parseSketchLines(
       perpendicularTo = { blobId: item.perpendicularTo.blobId, at: item.perpendicularTo.at };
     }
     const caption = optionalString(item.caption)?.trim() ?? '';
+    const kind = (item.kind ?? 'segment') as NonNullable<SketchLine['kind']>;
+    const normalizedEqualMarks = kind === 'ray' || kind === 'line' ? 0 : equalMarks;
+    if (normalizedEqualMarks !== equalMarks) {
+      issues.warn(`${at}.equalMarks`, 'засечки равенства убраны: они относятся только к отрезку или вектору');
+    }
     let id = optionalString(item.id)?.trim() || `sk-l-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
@@ -894,7 +899,7 @@ function parseSketchLines(
       a: item.a,
       b: item.b,
       dashed: item.dashed,
-      equalMarks: equalMarks as 0 | 1 | 2 | 3,
+      equalMarks: normalizedEqualMarks as 0 | 1 | 2 | 3,
       parallelMarks: parallelMarks as 0 | 1 | 2,
       ...(item.kind && item.kind !== 'segment' ? { kind: item.kind as NonNullable<SketchLine['kind']> } : {}),
       ...(occludedBy.length > 0 ? { occludedBy } : {}),
@@ -998,12 +1003,16 @@ function parseSketchStrokes(raw: unknown, path: string, issues: Issues): SketchS
       issues.error(`${at}.dashed`, 'нужно true или false');
       continue;
     }
+    if (item.arrow !== undefined && typeof item.arrow !== 'boolean') {
+      issues.error(`${at}.arrow`, 'нужно true или false');
+      continue;
+    }
     const traced = parsePath(item.path, `${at}.path`, 2, issues);
     if (!traced) continue;
     let id = optionalString(item.id)?.trim() || `sk-s-${index + 1}`;
     while (usedIds.has(id)) id += '_';
     usedIds.add(id);
-    strokes.push({ id, path: traced, dashed: item.dashed, ...accentFlag(item.accent) });
+    strokes.push({ id, path: traced, dashed: item.dashed, ...(item.arrow ? { arrow: true } : {}), ...accentFlag(item.accent) });
   }
   return strokes;
 }
@@ -1108,6 +1117,40 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
   return angles;
 }
 
+function parseSketchAreas(raw: unknown, path: string, pointIds: ReadonlySet<string>, issues: Issues): SketchArea[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список замкнутых областей наброска');
+    return [];
+  }
+  const areas: SketchArea[] = [];
+  const usedIds = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item) || !Array.isArray(item.points) || !item.points.every(isString)) {
+      issues.error(at, 'область задаётся списком точек');
+      continue;
+    }
+    if (item.points.length < 3 || new Set(item.points).size !== item.points.length) {
+      issues.error(`${at}.points`, 'нужны не менее трёх разных точек');
+      continue;
+    }
+    if (item.points.some((id) => !pointIds.has(id))) {
+      issues.error(`${at}.points`, 'область ссылается на точку, которой нет в наброске');
+      continue;
+    }
+    if (item.style !== 'fill' && item.style !== 'hatch') {
+      issues.error(`${at}.style`, 'нужно fill или hatch');
+      continue;
+    }
+    let id = optionalString(item.id)?.trim() || `sk-r-${index + 1}`;
+    while (usedIds.has(id)) id += '_';
+    usedIds.add(id);
+    areas.push({ id, points: [...item.points], style: item.style, ...accentFlag(item.accent) });
+  }
+  return areas;
+}
+
 /**
  * The strict, all-or-nothing reading every other field of the scene gets: `raw.sketch`
  * decoded field by field, every malformed item logged against `issues`. Kept apart from
@@ -1128,7 +1171,8 @@ function parseSketchFields(raw: unknown, path: string, issues: Issues): Sketch {
   const strokes = parseSketchStrokes(raw.strokes, `${path}.strokes`, issues);
   const circles = parseSketchCircles(raw.circles, `${path}.circles`, issues);
   const angles = parseSketchAngles(raw.angles, `${path}.angles`, pointIds, issues);
-  return { points, lines, blobs, labels, strokes, circles, angles };
+  const areas = parseSketchAreas(raw.areas, `${path}.areas`, pointIds, issues);
+  return { points, lines, blobs, labels, strokes, circles, angles, areas };
 }
 
 /**

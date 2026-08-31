@@ -66,6 +66,60 @@ describe('resolveDrawSnap: existing point', () => {
   });
 });
 
+describe('resolveDrawSnap: circle and ellipse features', () => {
+  it('snaps to an ellipse centre and its rotated outline', () => {
+    const ellipse = { id: 'e', cx: 2, cy: -1, rx: 4, ry: 1, rotation: 90 };
+    const centre = resolveDrawSnap({
+      raw: [2.1, -1.05], start: null, points: [], lines: [], circles: [ellipse], pointRadius: 0.2, options: NEITHER,
+    });
+    expect(centre).toMatchObject({ kind: 'circle-center', point: [2, -1] });
+
+    const outline = resolveDrawSnap({
+      raw: [2, 3.08], start: null, points: [], lines: [], circles: [ellipse], pointRadius: 0.2, options: NEITHER,
+    });
+    expect(outline.kind).toBe('on-circle');
+    expect(outline.point[0]).toBeCloseTo(2, 6);
+    expect(outline.point[1]).toBeCloseTo(3, 6);
+  });
+
+  it('snaps to line-circle and circle-circle intersections, including tangency', () => {
+    const circle = { id: 'c1', cx: 0, cy: 0, rx: 2, ry: 2 };
+    const lineHit = resolveDrawSnap({
+      raw: [-1.92, 0.04],
+      start: null,
+      points: [],
+      lines: [{ id: 'line', a: [-3, 0], b: [3, 0] }],
+      circles: [circle],
+      pointRadius: 0.2,
+      options: NEITHER,
+    });
+    expect(lineHit).toMatchObject({ kind: 'intersection', point: [-2, 0] });
+
+    const second = { id: 'c2', cx: 3, cy: 0, rx: 2, ry: 2 };
+    const y = Math.sqrt(4 - 1.5 ** 2);
+    const circleHit = resolveDrawSnap({
+      raw: [1.48, y + 0.03], start: null, points: [], lines: [], circles: [circle, second], pointRadius: 0.2, options: NEITHER,
+    });
+    expect(circleHit.kind).toBe('intersection');
+    expect(circleHit.point[0]).toBeCloseTo(1.5, 8);
+    expect(circleHit.point[1]).toBeCloseTo(y, 8);
+
+    const tangent = resolveDrawSnap({
+      raw: [2.02, 0], start: null, points: [], lines: [],
+      circles: [circle, { id: 'c3', cx: 4, cy: 0, rx: 2, ry: 2 }], pointRadius: 0.1, options: NEITHER,
+    });
+    expect(tangent).toMatchObject({ kind: 'intersection', point: [2, 0] });
+  });
+
+  it('does not invent line intersections for an ellipse', () => {
+    const result = resolveDrawSnap({
+      raw: [0, 1], start: null, points: [], lines: [{ id: 'line', a: [-3, 1], b: [3, 1] }],
+      circles: [{ id: 'e', cx: 0, cy: 0, rx: 2, ry: 1 }], pointRadius: 0.1, options: NEITHER,
+    });
+    expect(result.kind).toBe('on-circle');
+  });
+});
+
 describe('resolveDrawSnap: clean-angle ladder', () => {
   const start: Pt2 = [0, 0];
 

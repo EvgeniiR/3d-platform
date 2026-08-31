@@ -231,6 +231,39 @@ describe('sketch: line properties are toggles on the selected line', () => {
     expect(after.message?.text).toBe('Линия наброска удалена');
     expect(after.message?.undo).toBe(true);
   });
+
+  it('keeps the next sketch line kind sticky without revising the document', () => {
+    const initial = createInitialState();
+    const selected = reducer(initial, { type: 'set-sketch-draw-kind', kind: 'vector' });
+    expect(selected.sketchDrawKind).toBe('vector');
+    expect(selected.revision).toBe(initial.revision);
+    expect(selected.history).toEqual(initial.history);
+
+    const withPoints = run(
+      selected,
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 1, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+    );
+    const [a, b, c] = withPoints.scene.sketch.points;
+    const drawn = run(
+      withPoints,
+      { type: 'sketch-draw-point', id: a.id },
+      { type: 'sketch-draw-point', id: b.id },
+      { type: 'sketch-draw-point', id: c.id },
+    );
+    expect(drawn.scene.sketch.lines.map((line) => line.kind)).toEqual(['vector', 'vector']);
+    expect(drawn.sketchDrawKind).toBe('vector');
+  });
+
+  it('reverses a directed line in one undoable action', () => {
+    const { state, id } = lineState();
+    const directed = reducer(state, { type: 'set-sketch-line-kind', id, kind: 'ray' });
+    const before = directed.scene.sketch.lines[0];
+    const reversed = reducer(directed, { type: 'reverse-sketch-line', id });
+    expect(reversed.scene.sketch.lines[0]).toMatchObject({ a: before.b, b: before.a });
+    expect(reducer(reversed, { type: 'undo' }).scene.sketch.lines[0]).toMatchObject({ a: before.a, b: before.b });
+  });
 });
 
 describe('sketch: deleting a line removes only the endpoints it created for itself', () => {
@@ -686,6 +719,29 @@ describe('sketch: the pencil, the circle and the angle mark', () => {
     expect(drawn.scene.sketch.strokes[0].path).toEqual(path);
     const nothing = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[1, 1]] });
     expect(nothing.scene.sketch.strokes).toEqual([]);
+  });
+
+  it('turns a pencil stroke into a curved leader in one undoable edit', () => {
+    const drawn = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[0, 0], [1, 2], [3, 1]] });
+    const id = drawn.scene.sketch.strokes[0].id;
+    const leader = reducer(drawn, { type: 'set-sketch-stroke-arrow', id, value: true });
+    expect(leader.scene.sketch.strokes[0].arrow).toBe(true);
+    expect(reducer(leader, { type: 'undo' }).scene.sketch.strokes[0].arrow).toBeUndefined();
+  });
+
+  it('creates a filled section from selected points and changes it to hatch', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 4, y: 0 },
+      { type: 'add-sketch-point', x: 1, y: 3 },
+    );
+    const ids = state.scene.sketch.points.map((point) => point.id);
+    state = reducer(state, { type: 'add-sketch-area', pointIds: ids });
+    expect(state.scene.sketch.areas[0]).toMatchObject({ points: ids, style: 'fill' });
+    const hatched = reducer(state, { type: 'set-sketch-area-style', id: state.scene.sketch.areas[0].id, style: 'hatch' });
+    expect(hatched.scene.sketch.areas[0].style).toBe('hatch');
+    expect(reducer(hatched, { type: 'undo' }).scene.sketch.areas[0].style).toBe('fill');
   });
 
   it('refuses a circle too small to see instead of leaving one behind', () => {

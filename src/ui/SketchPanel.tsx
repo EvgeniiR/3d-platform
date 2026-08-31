@@ -45,7 +45,7 @@ import { screenSegmentDistance, svgScreenPoint } from './flat';
 import { cloudPath, smoothClosedPathD } from './sketchCloud';
 import { gridLines, gridStepFor, gridStepLabel, gridUnitsPerPixel, visibleGridFrame } from './sketchGrid';
 import { angleMarkHit } from './sketchAngle';
-import { pickBlob } from './sketchPick';
+import { insidePolygon, pickBlob } from './sketchPick';
 import { simplifyStroke, smoothOpenPathD } from './sketchStroke';
 import { resolveDrawSnap, type SketchLineRef, type SketchSnapResult } from './sketchSnap';
 import { SketchArtwork, SKETCH_UNIT as UNIT } from './SketchArtwork';
@@ -63,7 +63,7 @@ import {
 } from './sketchGeometry';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
-import { Button, Switch } from './atoms';
+import { Button, Segmented, Select, Switch } from './atoms';
 
 type Pt2 = [number, number];
 
@@ -125,6 +125,9 @@ export interface SketchPanelProps {
   onSelectionsChange?: (selections: SketchSelection[]) => void;
   /** Первая точка ещё не завершённой линии наброска — `null`, если построение не начато или инструмент другой. Тот же приём, что `segmentStart` у `ScenePanel`. */
   lineStart: string | null;
+  /** Sticky type used for the next line and every following polyline edge. */
+  drawKind: NonNullable<SketchLine['kind']>;
+  onDrawKindChange: (kind: NonNullable<SketchLine['kind']>) => void;
   /** Точки, уже набранные «Пометкой угла» — вершина, затем первая сторона. See `AppState.pendingSketchAnglePointIds`. */
   anglePicks: readonly string[];
   /** «К опорным направлениям» — see `AppState.sketchAnchorSnap`'s own doc comment. */
@@ -242,7 +245,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     for (const line of sketch.lines) {
       const a = byId.get(line.a);
       const b = byId.get(line.b);
-      if (a && b) refs.push({ id: line.id, a: [a.x, a.y], b: [b.x, b.y] });
+      if (a && b) {
+        const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
+        refs.push({ id: line.id, a: from, b: to });
+      }
     }
     return refs;
   }, [sketch.lines, byId]);
@@ -335,6 +341,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       start,
       points: sketch.points.map((point) => ({ id: point.id, at: [point.x, point.y] as Pt2 })),
       lines: lineRefs,
+      circles: sketch.circles,
       pointRadius: pickRadiusPx(event.pointerType) * unitsPerPixel(),
       options: { anchor: props.anchorSnap, grid: props.gridSnap, gridStep },
     });
@@ -469,6 +476,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    */
   const blobAt = (spot: Pt2 | null): SketchBlob | null => (spot ? pickBlob(spot, sketch.blobs) : null);
 
+  const areaAt = (spot: Pt2 | null) => {
+    if (!spot) return null;
+    for (let index = sketch.areas.length - 1; index >= 0; index -= 1) {
+      const area = sketch.areas[index];
+      const polygon = area.points.flatMap((id) => {
+        const point = byId.get(id);
+        return point ? [[point.x, point.y] as Pt2] : [];
+      });
+      if (polygon.length === area.points.length && insidePolygon(spot, polygon)) return area;
+    }
+    return null;
+  };
+
   /** Что стоит под указателем — с тем же приоритетом, что и на остальных чертежах: точка, линия, облако, надпись. */
   const objectAt = (
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
@@ -486,6 +506,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     const label = labelAt(event);
     if (label) return { kind: 'label', id: label.id };
     const spot = at(event);
+    const area = areaAt(spot);
+    if (area) return { kind: 'area', id: area.id };
     const blob = blobAt(spot);
     if (blob) return { kind: 'blob', id: blob.id };
     return null;
@@ -559,6 +581,15 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         .filter((point): point is SketchPoint => point !== undefined)
         .map((point): Pt2 => [point.x, point.y]);
       if (points.some((point) => pointInRect(point, area))) picked.push({ kind: 'angle', id: angle.id });
+    }
+    for (const areaObject of sketch.areas) {
+      const polygon = areaObject.points.flatMap((id) => {
+        const point = byId.get(id);
+        return point ? [[point.x, point.y] as Pt2] : [];
+      });
+      if (polygon.length === areaObject.points.length && polygonIntersectsRect(polygon, area)) {
+        picked.push({ kind: 'area', id: areaObject.id });
+      }
     }
     return picked;
   };
@@ -1098,6 +1129,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const selectedAngle = selections.length === 1 && selections[0].kind === 'angle'
     ? sketch.angles.find((angle) => angle.id === selections[0].id)
     : undefined;
+  const selectedArea = selections.length === 1 && selections[0].kind === 'area'
+    ? sketch.areas.find((area) => area.id === selections[0].id)
+    : undefined;
   const duplicateSelected = (): void => {
     const prediction = duplicateSketchObjects(sketch, selections);
     props.dispatch({ type: 'duplicate-sketch-objects', refs: selections });
@@ -1373,6 +1407,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 Завершить ломаную
               </Button>
             ) : null}
+            {mode === 'draw' ? (
+              <Segmented
+                value={props.drawKind}
+                onChange={props.onDrawKindChange}
+                ariaLabel="Тип новой линии"
+                options={[
+                  { value: 'segment', label: 'Отрезок' },
+                  { value: 'ray', label: 'Луч' },
+                  { value: 'line', label: 'Прямая' },
+                  { value: 'vector', label: 'Вектор' },
+                ]}
+              />
+            ) : null}
             {mode === 'points' || mode === 'draw' || mode === 'circle' ? (
               <Switch
                 checked={props.anchorSnap}
@@ -1429,23 +1476,17 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             <div className="overlay-group overlay-group--wrap">
               {selectedLine ? (
                 <>
-                  <span className="overlay-note">Тип</span>
-                  {([
-                    ['segment', 'Отрезок'],
-                    ['ray', 'Луч'],
-                    ['line', 'Прямая'],
-                    ['vector', 'Вектор'],
-                  ] as const).map(([kind, label]) => (
-                    <Button
-                      key={kind}
-                      size="sm"
-                      active={(selectedLine.kind ?? 'segment') === kind}
-                      onClick={() => props.dispatch({ type: 'set-sketch-line-kind', id: selectedLine.id, kind })}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                  <span className="overlay-note">Линия</span>
+                  <Select
+                    value={selectedLine.kind ?? 'segment'}
+                    onChange={(kind) => props.dispatch({ type: 'set-sketch-line-kind', id: selectedLine.id, kind })}
+                    ariaLabel="Тип выбранной линии"
+                    options={[
+                      { value: 'segment', label: 'Отрезок' },
+                      { value: 'ray', label: 'Луч' },
+                      { value: 'line', label: 'Прямая' },
+                      { value: 'vector', label: 'Вектор' },
+                    ]}
+                  />
                   <Button
                     size="sm"
                     active={!selectedLine.dashed}
@@ -1458,26 +1499,12 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                     onClick={() => props.dispatch({ type: 'set-sketch-line-dashed', id: selectedLine.id, value: true })}
                     ariaLabel="Вся линия скрытая"
                   >┄</Button>
-                  <span className="overlay-note">Засечки</span>
-                  {([0, 1, 2, 3] as const).map((value) => (
+                  {(selectedLine.kind === 'ray' || selectedLine.kind === 'vector') ? (
                     <Button
-                      key={value}
                       size="sm"
-                      active={selectedLine.equalMarks === value}
-                      onClick={() => props.dispatch({ type: 'set-sketch-line-equal-marks', id: selectedLine.id, value })}
-                      ariaLabel={`Засечек равенства: ${value}`}
-                    >{value === 0 ? '—' : '/'.repeat(value)}</Button>
-                  ))}
-                  <span className="overlay-note">Параллельность</span>
-                  {([0, 1, 2] as const).map((value) => (
-                    <Button
-                      key={value}
-                      size="sm"
-                      active={selectedLine.parallelMarks === value}
-                      onClick={() => props.dispatch({ type: 'set-sketch-line-parallel-marks', id: selectedLine.id, value })}
-                      ariaLabel={`Стрелок параллельности: ${value}`}
-                    >{value === 0 ? '—' : value === 1 ? '›' : '≫'}</Button>
-                  ))}
+                      onClick={() => props.dispatch({ type: 'reverse-sketch-line', id: selectedLine.id })}
+                    >Развернуть направление</Button>
+                  ) : null}
                 </>
               ) : null}
               {selectedCircle ? (
@@ -1519,6 +1546,20 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                       ariaLabel={`Дуг угла: ${value}`}
                     >{value}</Button>
                   )) : null}
+                </>
+              ) : null}
+              {selectedArea ? (
+                <>
+                  <Button
+                    size="sm"
+                    active={selectedArea.style === 'fill'}
+                    onClick={() => props.dispatch({ type: 'set-sketch-area-style', id: selectedArea.id, style: 'fill' })}
+                  >Заливка</Button>
+                  <Button
+                    size="sm"
+                    active={selectedArea.style === 'hatch'}
+                    onClick={() => props.dispatch({ type: 'set-sketch-area-style', id: selectedArea.id, style: 'hatch' })}
+                  >Штриховка</Button>
                 </>
               ) : null}
               <Button size="sm" onClick={duplicateSelected}>Дублировать</Button>
