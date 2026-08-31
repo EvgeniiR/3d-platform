@@ -2614,7 +2614,15 @@ export function reducer(state: AppState, action: Action): AppState {
     if (state.dragging) return state;
     return { ...baseReducer(state, action), history: remember(state.history, snapshot(state)), lastEdit: null };
   }
-  if (phase === 'move') return state.dragging ? baseReducer(state, action) : state;
+  if (phase === 'move') {
+    const sketchMove = action.type === 'sketch-drag-move'
+      || action.type === 'sketch-circle-transform-move'
+      || action.type === 'sketch-blob-reshape-move';
+    // Exact-scene `drag-move` is also a useful atomic reducer operation (surface
+    // parameter editing tests and non-pointer callers use it directly). Sketch moves are
+    // the ones whose stale local pointer refs caused edits outside a transaction.
+    return sketchMove && !state.dragging ? state : baseReducer(state, action);
+  }
   // Жест оборвали: точка возвращается туда, где её взяли, и шага отмены не остаётся —
   // документ побайтово тот же, что был до нажатия.
   if (phase === 'cancel') {
