@@ -265,11 +265,10 @@ export function deleteSketchLine(sketch: Sketch, id: string): Sketch {
 /**
  * Deletes a line and the endpoints it alone brought into being — the sketch's own
  * `removeSegmentsWithOwnedPoints` (`app/store.ts`), asked about one line instead of a
- * set of segments. Only a line can name a sketch point (blobs store a freehand outline,
- * labels a plain spot — see `deleteSketchPoint` above), so "still needed" only has to
- * check the *other* lines left once this one is gone: an endpoint that another line still
- * names — the shared-point case — survives exactly like a scene point another segment
- * still uses.
+ * set of segments. Lines and angle marks can name a sketch point (blobs store a freehand
+ * outline, labels a plain spot — see `deleteSketchPoint` above), so "still needed"
+ * checks both after this line is gone. An endpoint that another construction still names
+ * survives exactly like a scene point another segment still uses.
  *
  * A point the teacher placed on purpose (`origin` unset) is never a candidate at all,
  * whichever end of the deleted line it sits on.
@@ -287,6 +286,15 @@ export function deleteSketchLineWithOwnedPoints(
     stillUsed.add(remaining.a);
     stillUsed.add(remaining.b);
   }
+  // Angle marks are first-class dependants of their three defining points. An endpoint
+  // born while drawing a line is no longer "owned only by the line" once an angle names
+  // it. Keeping this dependency here prevents a line deletion from leaving an angle that
+  // persistence must reject on the next load.
+  for (const angle of sketch.angles) {
+    stillUsed.add(angle.vertex);
+    stillUsed.add(angle.a);
+    stillUsed.add(angle.b);
+  }
   const removedPointIds = [line.a, line.b].filter((pointId) => {
     const point = sketch.points.find((candidate) => candidate.id === pointId);
     return point?.origin === 'line' && !stillUsed.has(pointId);
@@ -297,7 +305,14 @@ export function deleteSketchLineWithOwnedPoints(
 }
 
 function updateSketchLine(sketch: Sketch, id: string, change: (line: SketchLine) => SketchLine): Sketch {
-  return { ...sketch, lines: sketch.lines.map((line) => (line.id === id ? change(line) : line)) };
+  const index = sketch.lines.findIndex((line) => line.id === id);
+  if (index < 0) return sketch;
+  const current = sketch.lines[index];
+  const next = change(current);
+  if (next === current) return sketch;
+  const lines = sketch.lines.slice();
+  lines[index] = next;
+  return { ...sketch, lines };
 }
 
 export function toggleSketchLineDashed(sketch: Sketch, id: string): Sketch {
@@ -305,11 +320,12 @@ export function toggleSketchLineDashed(sketch: Sketch, id: string): Sketch {
 }
 
 export function setSketchLineDashed(sketch: Sketch, id: string, dashed: boolean): Sketch {
-  return updateSketchLine(sketch, id, (line) => ({ ...line, dashed }));
+  return updateSketchLine(sketch, id, (line) => line.dashed === dashed ? line : { ...line, dashed });
 }
 
 export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<SketchLine['kind']>): Sketch {
   return updateSketchLine(sketch, id, (line) => {
+    if ((line.kind ?? 'segment') === kind) return line;
     const next = { ...line };
     if (kind === 'segment') delete next.kind;
     else next.kind = kind;
@@ -319,12 +335,12 @@ export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<
 
 /** Explicitly assigns how many equal-length marks are visible instead of cycling blindly. */
 export function setSketchLineEqualMarks(sketch: Sketch, id: string, marks: SketchLine['equalMarks']): Sketch {
-  return updateSketchLine(sketch, id, (line) => ({ ...line, equalMarks: marks }));
+  return updateSketchLine(sketch, id, (line) => line.equalMarks === marks ? line : { ...line, equalMarks: marks });
 }
 
 /** Explicitly assigns how many parallel chevrons are visible instead of cycling blindly. */
 export function setSketchLineParallelMarks(sketch: Sketch, id: string, marks: SketchLine['parallelMarks']): Sketch {
-  return updateSketchLine(sketch, id, (line) => ({ ...line, parallelMarks: marks }));
+  return updateSketchLine(sketch, id, (line) => line.parallelMarks === marks ? line : { ...line, parallelMarks: marks });
 }
 
 /**
@@ -336,6 +352,7 @@ export function setSketchLineOccludedBy(sketch: Sketch, id: string, blobId: stri
   if (!sketch.blobs.some((blob) => blob.id === blobId)) return sketch;
   return updateSketchLine(sketch, id, (line) => {
     const ids = new Set(line.occludedBy ?? []);
+    if (ids.has(blobId) === occluded) return line;
     if (occluded) ids.add(blobId);
     else ids.delete(blobId);
     const next = { ...line };
@@ -352,6 +369,8 @@ export function setSketchLinePerpendicularTo(
 ): Sketch {
   if (perpendicularTo && !sketch.blobs.some((blob) => blob.id === perpendicularTo.blobId)) return sketch;
   return updateSketchLine(sketch, id, (line) => {
+    if (line.perpendicularTo?.blobId === perpendicularTo?.blobId
+      && line.perpendicularTo?.at === perpendicularTo?.at) return line;
     const next = { ...line };
     if (perpendicularTo) next.perpendicularTo = perpendicularTo;
     else delete next.perpendicularTo;
@@ -383,6 +402,7 @@ export function cycleSketchLineParallelMarks(sketch: Sketch, id: string): Sketch
  */
 export function captionSketchLine(sketch: Sketch, id: string, caption: string): Sketch {
   return updateSketchLine(sketch, id, (line) => {
+    if ((line.caption ?? '') === caption) return line;
     const next = { ...line };
     if (caption === '') delete next.caption;
     else next.caption = caption;
@@ -535,10 +555,11 @@ export function moveSketchCircle(sketch: Sketch, id: string, dx: number, dy: num
 }
 
 export function setSketchCircleStyle(sketch: Sketch, id: string, style: SketchCircle['style']): Sketch {
-  return {
-    ...sketch,
-    circles: sketch.circles.map((circle) => (circle.id === id ? { ...circle, style } : circle)),
-  };
+  const index = sketch.circles.findIndex((circle) => circle.id === id);
+  if (index < 0 || sketch.circles[index].style === style) return sketch;
+  const circles = sketch.circles.slice();
+  circles[index] = { ...circles[index], style };
+  return { ...sketch, circles };
 }
 
 /** Resize and rotate an ellipse from direct-manipulation handles. */
@@ -608,7 +629,14 @@ export function addSketchAngle(
 }
 
 function updateSketchAngle(sketch: Sketch, id: string, change: (angle: SketchAngle) => SketchAngle): Sketch {
-  return { ...sketch, angles: sketch.angles.map((angle) => (angle.id === id ? change(angle) : angle)) };
+  const index = sketch.angles.findIndex((angle) => angle.id === id);
+  if (index < 0) return sketch;
+  const current = sketch.angles[index];
+  const next = change(current);
+  if (next === current) return sketch;
+  const angles = sketch.angles.slice();
+  angles[index] = next;
+  return { ...sketch, angles };
 }
 
 export function relabelSketchAngle(sketch: Sketch, id: string, label: string): Sketch {
@@ -626,11 +654,11 @@ export function cycleSketchAngleArcs(sketch: Sketch, id: string): Sketch {
 }
 
 export function setSketchAngleArcs(sketch: Sketch, id: string, arcs: SketchAngle['arcs']): Sketch {
-  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, arcs }));
+  return updateSketchAngle(sketch, id, (angle) => angle.arcs === arcs ? angle : { ...angle, arcs });
 }
 
 export function setSketchAngleSquare(sketch: Sketch, id: string, square: boolean): Sketch {
-  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, square }));
+  return updateSketchAngle(sketch, id, (angle) => angle.square === square ? angle : { ...angle, square });
 }
 
 export function deleteSketchAngle(sketch: Sketch, id: string): Sketch {
@@ -892,28 +920,37 @@ export function duplicateSketchObjects(
  * undo/redo must not see a difference between them.
  */
 export function setSketchAccent(sketch: Sketch, kind: SketchObjectKind, id: string, accent: boolean): Sketch {
-  const apply = <T extends { id: string; accent?: boolean }>(items: T[]): T[] =>
-    items.map((item) => {
-      if (item.id !== id) return item;
-      const next = { ...item };
-      if (accent) next.accent = true;
-      else delete next.accent;
-      return next;
-    });
+  const apply = <T extends { id: string; accent?: boolean }>(items: T[]): T[] => {
+    const index = items.findIndex((item) => item.id === id);
+    if (index < 0 || Boolean(items[index].accent) === accent) return items;
+    const result = items.slice();
+    const next = { ...items[index] };
+    if (accent) next.accent = true;
+    else delete next.accent;
+    result[index] = next;
+    return result;
+  };
+  const withItems = <T extends { id: string; accent?: boolean }>(
+    items: T[],
+    key: keyof Pick<Sketch, 'points' | 'lines' | 'blobs' | 'labels' | 'strokes' | 'circles' | 'angles'>,
+  ): Sketch => {
+    const next = apply(items);
+    return next === items ? sketch : { ...sketch, [key]: next };
+  };
   switch (kind) {
     case 'point':
-      return { ...sketch, points: apply(sketch.points) };
+      return withItems(sketch.points, 'points');
     case 'line':
-      return { ...sketch, lines: apply(sketch.lines) };
+      return withItems(sketch.lines, 'lines');
     case 'blob':
-      return { ...sketch, blobs: apply(sketch.blobs) };
+      return withItems(sketch.blobs, 'blobs');
     case 'label':
-      return { ...sketch, labels: apply(sketch.labels) };
+      return withItems(sketch.labels, 'labels');
     case 'stroke':
-      return { ...sketch, strokes: apply(sketch.strokes) };
+      return withItems(sketch.strokes, 'strokes');
     case 'circle':
-      return { ...sketch, circles: apply(sketch.circles) };
+      return withItems(sketch.circles, 'circles');
     case 'angle':
-      return { ...sketch, angles: apply(sketch.angles) };
+      return withItems(sketch.angles, 'angles');
   }
 }

@@ -131,6 +131,8 @@ export interface SketchPanelProps {
   /** «Привязка к сетке» — see `AppState.sketchGridSnap`'s own doc comment. */
   gridSnap: boolean;
   onGridSnapChange: (value: boolean) => void;
+  /** Store drag transaction state; lets external Undo/Delete also release local pointer refs. */
+  dragging: boolean;
   dispatch: (action: Action) => void;
 }
 
@@ -203,13 +205,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
   /** Space+drag is a temporary hand tool and never changes the active construction tool. */
   useEffect(() => {
-    const typing = (target: EventTarget | null): boolean =>
-      target instanceof HTMLInputElement
-      || target instanceof HTMLTextAreaElement
-      || target instanceof HTMLSelectElement
-      || (target instanceof HTMLElement && target.isContentEditable);
+    const interactive = (target: EventTarget | null): boolean => target instanceof Element && Boolean(target.closest(
+      'button, a, input, textarea, select, summary, [role="button"], [role="switch"], [role="menuitem"], [contenteditable="true"]',
+    ));
     const down = (event: KeyboardEvent): void => {
-      if (event.code !== 'Space' || typing(event.target)) return;
+      if (event.code !== 'Space' || interactive(event.target)) return;
       event.preventDefault();
       setSpacePan(true);
     };
@@ -934,6 +934,23 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     pinch.current = null;
   };
 
+  // Escape belongs to the in-flight gesture before it belongs to selection or the active
+  // tool. External transaction endings (toolbar Undo or keyboard Delete in `App`) also
+  // clear the local capture refs so a late pointermove cannot resurrect a cancelled drag.
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      if (!objectDrag.current && !transformDrag.current) return;
+      event.preventDefault();
+      abandonGesture();
+    };
+    window.addEventListener('keydown', keyDown);
+    return () => window.removeEventListener('keydown', keyDown);
+  });
+  useEffect(() => {
+    if (!props.dragging && (objectDrag.current || transformDrag.current)) abandonGesture();
+  }, [props.dragging]);
+
   useNativePointerStream(svgRef, true, {
     down: (event) => {
       if (!box || !svgRef.current) return;
@@ -975,7 +992,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         }
         const picked = objectAt(event);
         const additive = multiSelect || event.shiftKey || event.ctrlKey || event.metaKey;
-        if (picked && !additive) {
+        if (picked && (!additive || isSelected(picked))) {
           if (!isSelected(picked)) props.onSelect(picked);
           const refs = isSelected(picked) && selections.length > 0 ? selections : [picked];
           const spot = at(event);
@@ -1141,7 +1158,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           aria-roledescription="условный чертёж"
           aria-label="Набросок: условный чертёж по образцу учебника. Управляется мышью или пальцем; не является точной геометрией."
           data-testid="sketch"
-          onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
+          onWheel={(event) => {
+            event.preventDefault();
+            const focus = at(event);
+            zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, focus ? toSvg(focus) : undefined);
+          }}
         >
           {/* Клетчатая бумага под чертежом — настоящая, в координатах чертежа: она едет и
               масштабируется вместе с ним, и её шаг — тот самый, к которому округляет

@@ -1569,6 +1569,11 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // empty sketch — so, like v7's circles and v8's round solids, the step only moves the
   // number and every saved lesson opens exactly as it was.
   12: (raw) => ({ ...raw, version: 13 }),
+  // v14 extends sketch objects with directed line kinds, plane relations and ellipse
+  // rotation. The fields are optional, so existing v13 sketches already have the same
+  // meaning; the version boundary prevents an older v13 client from opening and then
+  // silently dropping the new presentation data on save.
+  13: (raw) => ({ ...raw, version: 14 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

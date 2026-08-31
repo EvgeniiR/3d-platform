@@ -283,6 +283,16 @@ describe('новые виды точек переживают запись до�
 });
 
 describe('набросок в документе', () => {
+  it('migrates a version 13 document to the v14 compatibility boundary', () => {
+    const older = authored({
+      version: 13,
+      scene: { template: { id: 'cube', params: { a: '4' } }, sketch: emptySketch() },
+    });
+    const parsed = parseDocument(older);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.version).toBe(14);
+  });
+
   it('migrates a version 12 document with an empty sketch', () => {
     const older = authored({
       version: 12,
