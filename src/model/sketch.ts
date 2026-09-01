@@ -48,6 +48,11 @@ export type SketchAnchoredLabelKind = 'point' | 'line' | 'blob' | 'angle';
 
 type SketchAnchoredLabelOwner = SketchPoint | SketchLine | SketchBlob | SketchAngle;
 
+/** One persisted/display precision for numeric sketch inspector fields. */
+export function normalizeSketchGeometryValue(value: number): number {
+  return Number(value.toFixed(3));
+}
+
 function sameLabelPlacement(
   one: SketchLabelPlacement | undefined,
   two: SketchLabelPlacement | undefined,
@@ -63,9 +68,11 @@ function sameLabelPlacement(
 export function normalizeSketchLabelPlacement(
   placement: SketchLabelPlacement | undefined,
 ): SketchLabelPlacement | undefined {
-  const x = placement?.offset?.[0] ?? 0;
-  const y = placement?.offset?.[1] ?? 0;
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const rawX = placement?.offset?.[0] ?? 0;
+  const rawY = placement?.offset?.[1] ?? 0;
+  if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return undefined;
+  const x = normalizeSketchGeometryValue(rawX);
+  const y = normalizeSketchGeometryValue(rawY);
   const next: SketchLabelPlacement = {};
   if (x !== 0 || y !== 0) next.offset = [x, y];
   if (placement?.hidden) next.hidden = true;
@@ -258,6 +265,7 @@ export function addSketchPoint(
   origin?: 'line',
 ): { sketch: Sketch; id: string } {
   const id = nextId('sk-p', new Set(sketch.points.map((point) => point.id)));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return { sketch, id };
   const point: SketchPoint = {
     id,
     name: name ?? nextSketchPointName(sketch),
@@ -285,6 +293,7 @@ export function sketchPointAt(sketch: Sketch, x: number, y: number): SketchPoint
 }
 
 function sketchPointMoveCandidate(sketch: Sketch, id: string, x: number, y: number): Sketch | null {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const index = sketch.points.findIndex((point) => point.id === id);
   if (index < 0 || (sketch.points[index].x === x && sketch.points[index].y === y)) return null;
   const points = sketch.points.slice();
@@ -693,13 +702,19 @@ export function captionSketchLine(sketch: Sketch, id: string, caption: string): 
 
 export function addSketchBlob(sketch: Sketch, path: readonly [number, number][], label?: string): { sketch: Sketch; id: string } {
   const id = nextId('sk-b', new Set(sketch.blobs.map((blob) => blob.id)));
+  if (path.length < 3 || path.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) {
+    return { sketch, id };
+  }
   const blob: SketchBlob = { id, label: label ?? nextSketchBlobLabel(sketch), path: path.map(([x, y]) => [x, y]) };
   return { sketch: { ...sketch, blobs: [...sketch.blobs, blob] }, id };
 }
 
 /** Slides the whole cloud by one offset — it moves as one object, not by its points. */
 export function moveSketchBlob(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
-  if ((!dx && !dy) || !sketch.blobs.some((blob) => blob.id === id)) return sketch;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)
+    || (!dx && !dy) || !sketch.blobs.some((blob) => blob.id === id)) return sketch;
+  const selected = sketch.blobs.find((blob) => blob.id === id)!;
+  if (selected.path.some(([x, y]) => !Number.isFinite(x + dx) || !Number.isFinite(y + dy))) return sketch;
   return {
     ...sketch,
     blobs: sketch.blobs.map((blob) =>
@@ -882,11 +897,13 @@ export function nextSketchLabelId(sketch: Sketch): string {
 
 export function addSketchLabel(sketch: Sketch, x: number, y: number, text = ''): { sketch: Sketch; id: string } {
   const id = nextSketchLabelId(sketch);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return { sketch, id };
   const label: SketchLabel = { id, x, y, text };
   return { sketch: { ...sketch, labels: [...sketch.labels, label] }, id };
 }
 
 export function moveSketchLabel(sketch: Sketch, id: string, x: number, y: number): Sketch {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return sketch;
   const index = sketch.labels.findIndex((label) => label.id === id);
   if (index < 0 || (sketch.labels[index].x === x && sketch.labels[index].y === y)) return sketch;
   const labels = sketch.labels.slice();
@@ -918,7 +935,7 @@ export function addSketchStroke(
   sketch: Sketch,
   path: readonly [number, number][],
 ): { sketch: Sketch; id: string } | null {
-  if (path.length < 2) return null;
+  if (path.length < 2 || path.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return null;
   const id = nextId('sk-s', new Set(sketch.strokes.map((stroke) => stroke.id)));
   const stroke: SketchStroke = { id, path: path.map(([x, y]): [number, number] => [x, y]), dashed: false };
   return { sketch: { ...sketch, strokes: [...sketch.strokes, stroke] }, id };
@@ -926,7 +943,10 @@ export function addSketchStroke(
 
 /** Slides the whole stroke — it moves as one mark, not by its points, exactly like a cloud. */
 export function moveSketchStroke(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
-  if ((!dx && !dy) || !sketch.strokes.some((stroke) => stroke.id === id)) return sketch;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)
+    || (!dx && !dy) || !sketch.strokes.some((stroke) => stroke.id === id)) return sketch;
+  const selected = sketch.strokes.find((stroke) => stroke.id === id)!;
+  if (selected.path.some(([x, y]) => !Number.isFinite(x + dx) || !Number.isFinite(y + dy))) return sketch;
   return {
     ...sketch,
     strokes: sketch.strokes.map((stroke) =>
@@ -975,14 +995,18 @@ export function addSketchCircle(
   rx: number,
   ry: number,
 ): { sketch: Sketch; id: string } | null {
-  if (!(rx >= MIN_CIRCLE_RADIUS) || !(ry >= MIN_CIRCLE_RADIUS)) return null;
+  if (![cx, cy, rx, ry].every(Number.isFinite)
+    || !(rx >= MIN_CIRCLE_RADIUS) || !(ry >= MIN_CIRCLE_RADIUS)) return null;
   const id = nextId('sk-c', new Set(sketch.circles.map((circle) => circle.id)));
   const circle: SketchCircle = { id, cx, cy, rx, ry, style: 'solid' };
   return { sketch: { ...sketch, circles: [...sketch.circles, circle] }, id };
 }
 
 export function moveSketchCircle(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
-  if ((!dx && !dy) || !sketch.circles.some((circle) => circle.id === id)) return sketch;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)
+    || (!dx && !dy) || !sketch.circles.some((circle) => circle.id === id)) return sketch;
+  const selected = sketch.circles.find((circle) => circle.id === id)!;
+  if (!Number.isFinite(selected.cx + dx) || !Number.isFinite(selected.cy + dy)) return sketch;
   return {
     ...sketch,
     circles: sketch.circles.map((circle) =>
@@ -1267,7 +1291,7 @@ function sketchObjectsMoveCandidate(
   dx: number,
   dy: number,
 ): Sketch | null {
-  if ((!dx && !dy) || refs.length === 0) return null;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy) || refs.length === 0) return null;
   const liveRefs = liveSketchObjectRefs(sketch, refs);
   if (liveRefs.length === 0) return null;
   const selected = new Set(liveRefs.map(refKey));
@@ -1287,7 +1311,7 @@ function sketchObjectsMoveCandidate(
     if (!selected.has(refKey({ kind: 'area', id: area.id }))) continue;
     for (const id of area.points) pointIds.add(id);
   }
-  return {
+  const candidate: Sketch = {
     ...sketch,
     points: sketch.points.map((point) => pointIds.has(point.id) ? { ...point, x: point.x + dx, y: point.y + dy } : point),
     blobs: sketch.blobs.map((blob) => selected.has(refKey({ kind: 'blob', id: blob.id }))
@@ -1303,6 +1327,15 @@ function sketchObjectsMoveCandidate(
       ? { ...circle, cx: circle.cx + dx, cy: circle.cy + dy }
       : circle),
   };
+  return sketchCoordinatesFinite(candidate) ? candidate : null;
+}
+
+function sketchCoordinatesFinite(sketch: Sketch): boolean {
+  return sketch.points.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    && sketch.blobs.every((blob) => blob.path.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)))
+    && sketch.labels.every((label) => Number.isFinite(label.x) && Number.isFinite(label.y))
+    && sketch.strokes.every((stroke) => stroke.path.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)))
+    && sketch.circles.every((circle) => [circle.cx, circle.cy, circle.rx, circle.ry, circle.rotation ?? 0].every(Number.isFinite));
 }
 
 /** Why a proposed heterogeneous move would break an authored area boundary, if it would. */
@@ -1406,6 +1439,7 @@ export function duplicateSketchObjects(
   dx = 1,
   dy = -1,
 ): { sketch: Sketch; refs: SketchObjectRef[] } {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { sketch, refs: [] };
   const unique = refs.filter((ref, index) => refs.findIndex((item) => refKey(item) === refKey(ref)) === index);
   if (unique.length === 0) return { sketch, refs: [] };
   const selected = new Set(unique.map(refKey));
@@ -1429,6 +1463,17 @@ export function duplicateSketchObjects(
     if (!selected.has(refKey({ kind: 'area', id: area.id }))) continue;
     for (const id of area.points) pointsNeeded.add(id);
   }
+  const translatedPointFails = sketch.points.some((point) => pointsNeeded.has(point.id)
+    && (!Number.isFinite(point.x + dx) || !Number.isFinite(point.y + dy)));
+  const translatedObjectFails = sketch.blobs.some((blob) => selected.has(refKey({ kind: 'blob', id: blob.id }))
+    && blob.path.some(([x, y]) => !Number.isFinite(x + dx) || !Number.isFinite(y + dy)))
+    || sketch.labels.some((label) => selected.has(refKey({ kind: 'label', id: label.id }))
+      && (!Number.isFinite(label.x + dx) || !Number.isFinite(label.y + dy)))
+    || sketch.strokes.some((stroke) => selected.has(refKey({ kind: 'stroke', id: stroke.id }))
+      && stroke.path.some(([x, y]) => !Number.isFinite(x + dx) || !Number.isFinite(y + dy)))
+    || sketch.circles.some((circle) => selected.has(refKey({ kind: 'circle', id: circle.id }))
+      && (!Number.isFinite(circle.cx + dx) || !Number.isFinite(circle.cy + dy)));
+  if (translatedPointFails || translatedObjectFails) return { sketch, refs: [] };
 
   let next = sketch;
   const pointMap = new Map<string, string>();

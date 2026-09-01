@@ -241,6 +241,14 @@ Four additional lists each answer a distinct textbook-diagram need:
 while migrating; a version 13 document migrates its existing sketch unchanged through
 the v14 and v15 compatibility boundaries. `DOCUMENT_VERSION` is 15.
 
+An unfinished two-click construction and an active drag are interaction transactions, not
+document states. The persistence boundary projects either one back to its settled origin
+before producing both `toDocumentState` and the draft-history record. Autosave therefore
+cannot capture a line-owned orphan point or an uncommitted drag even when its delayed
+callback closes over the transient state. Any document/history action first settles the
+private construction transaction; presentation-only notices remain neutral so an async
+status clear cannot unexpectedly terminate a line.
+
 Every sketch collection is parsed in two ID passes. The first pass validates and reserves
 all explicit IDs, including ones that occur after an item without an ID; only then does the
 second pass allocate deterministic IDs for omitted fields. This prevents a generated ID
@@ -264,6 +272,12 @@ missing field. The v14→v15 migration is therefore an identity rewrite. The num
 must change: a v14 client has to refuse v15 rather than silently erase label placement on
 save. Free `SketchLabel` text already owns its absolute position and deliberately does not
 use this contract; circles have no label field.
+
+Placement coordinates have one persisted and displayed precision: finite values normalize
+to three decimals at the model/parser boundary. Numeric controls keep a local draft,
+validate on Enter or blur, and use a globally monotonic focus-visit token in the history
+edit key. Keystrokes within one visit coalesce, while returning to the field — even after
+the inspector unmounts — starts a distinct Undo step.
 
 `SketchPoint.origin` не потребовало нового номера версии, тем же рассуждением, что и его
 образец: `ScenePoint.origin: 'segment'` тоже был добавлен без бампа. Документ, записанный
@@ -412,6 +426,10 @@ in priority order:
    remaining outline snap. Line candidates use the two authored endpoints, never the
    finite visual extension used to draw rays and infinite lines, so changing a line kind
    does not silently change construction semantics.
+   The line×ellipse and ellipse×ellipse preparation is cached by a geometry-only tuple
+   key. Renaming, styling or moving an owned label replaces immutable model arrays but
+   reuses the same prepared intersections; a coordinate, radius or rotation edit changes
+   the key and recomputes them.
 3. **A clean direction from the line's own start**, only while drawing a line's free end:
    the fixed 45° ladder (horizontal, vertical, both diagonals — `ANGLE_STEP_DEG`), or the
    direction of an already-drawn line, matched within `ANGLE_TOLERANCE_DEG` (6°) of the
@@ -754,10 +772,18 @@ independent mask/marker ids.
 Object-owned text uses the shared `sketchPlacedTextAnchor` / `sketchPlacedTextBounds`
 helpers. `SketchArtwork` renders the adjusted anchor, `sketchDisplayBounds` fits the same
 glyph rectangle, and `SketchPanel` uses it for pointer and marquee selection. A hidden
-label is omitted by all three paths. Plane text first gets the actual line-avoiding
+or trim-empty label is omitted by all three paths. The conservative Unicode rectangle
+allows at least one em per code point, so wide Cyrillic, Latin and emoji glyphs keep their
+far edge selectable without depending on device font metrics. Plane text first gets the actual line-avoiding
 `sketchBlobLabelAnchor` (including visible ray/line extensions), then the authored offset;
 the automatic collision rule and the teacher's correction therefore compose rather than
 replace one another.
+
+Equal, parallel and perpendicular marks likewise come from one model-space polyline
+contract. Artwork mirrors those paths into SVG, while direct picking, narrow marquee and
+fit bounds consume the same points. Partial occlusion renders a solid outside copy and a
+dashed inside copy; a wholly dashed line renders every copy dashed. A visible tick tip or
+right-angle corner is therefore never ink without an interaction target.
 
 Freehand strokes and plane clouds share one deterministic Catmull–Rom tessellation for
 their SVG path, hit testing, marquee selection and bounds. Rendering the same sampled

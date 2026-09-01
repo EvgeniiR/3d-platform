@@ -1841,6 +1841,7 @@ kbd {
   /* Adjacent segments use their real box as the touch target. Expanding each one with
      the generic centred pseudo-element would make neighbouring targets overlap. */
   min-height: var(--target);
+  min-width: var(--target);
   padding: 5px 12px;
   font-size: 12.5px;
   cursor: pointer;
@@ -3380,6 +3381,12 @@ kbd {
   gap: 10px;
 }
 
+/* The reset sits immediately below two real-height numeric fields. Making its own box the
+   complete target prevents the generic centred pseudo-target from stealing their clicks. */
+.sketch-label-placement > .btn {
+  min-height: var(--target);
+}
+
 .text-input--geometry {
   width: 100%;
   min-width: 0;
@@ -3447,7 +3454,7 @@ kbd {
 /* A relation mark belongs to the same authored line as the stroke beneath it. When the
    midpoint or perpendicular foot sits behind a plane, its inside-mask copy must keep the
    hidden-geometry language instead of vanishing altogether. */
-.sketch-mark--occluded {
+.sketch-mark--dashed {
   stroke-dasharray: 4 3;
   stroke-linecap: butt;
   opacity: 0.78;

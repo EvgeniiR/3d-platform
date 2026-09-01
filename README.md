@@ -95,7 +95,8 @@ current argument.
   into immediately), and a single accent colour on any object to pick out what is being
   talked about. Select mode supports direct dragging, marquee and additive multi-selection,
   group move/duplicate/delete, keyboard nudge (Shift for a larger step), an accessible
-  all-object list, numeric size/rotation fields, plus screen-size-stable resize/rotation
+  all-object list that enters Select and returns focus to the chosen property or group
+  canvas, validated numeric size/rotation fields, plus screen-size-stable resize/rotation
   handles for ellipses and plane clouds. Line kind is sticky before construction; a compact
   quickbar covers the frequent line properties, and rays/vectors can reverse direction.
   Plane relationships are picked and highlighted directly on the canvas rather than in

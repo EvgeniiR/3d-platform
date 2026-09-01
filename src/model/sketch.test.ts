@@ -86,6 +86,36 @@ describe('emptySketch', () => {
   });
 });
 
+describe('runtime numeric invariants', () => {
+  it('keeps malformed primitive creators out of the model', () => {
+    const sketch = emptySketch();
+    expect(addSketchPoint(sketch, Number.NaN, 0).sketch).toBe(sketch);
+    expect(addSketchBlob(sketch, []).sketch).toBe(sketch);
+    expect(addSketchBlob(sketch, [[0, 0], [1, 0], [Number.POSITIVE_INFINITY, 1]]).sketch).toBe(sketch);
+    expect(addSketchLabel(sketch, 0, Number.NEGATIVE_INFINITY).sketch).toBe(sketch);
+    expect(addSketchStroke(sketch, [[0, 0], [Number.NaN, 1]])).toBeNull();
+    expect(addSketchCircle(sketch, 0, 0, Number.POSITIVE_INFINITY, 1)).toBeNull();
+  });
+
+  it('keeps every non-finite direct or group move as strict identity', () => {
+    const point = addSketchPoint(emptySketch(), 0, 0);
+    const blob = addSketchBlob(point.sketch, [[0, 0], [2, 0], [1, 1]]);
+    const label = addSketchLabel(blob.sketch, 0, 0, 'x');
+    const stroke = addSketchStroke(label.sketch, [[0, 0], [1, 1]])!;
+    const circle = addSketchCircle(stroke.sketch, 0, 0, 1, 1)!;
+    const sketch = circle.sketch;
+
+    expect(moveSketchPoint(sketch, point.id, Number.NaN, 0)).toBe(sketch);
+    expect(moveSketchBlob(sketch, blob.id, Number.POSITIVE_INFINITY, 0)).toBe(sketch);
+    expect(moveSketchLabel(sketch, label.id, 0, Number.NEGATIVE_INFINITY)).toBe(sketch);
+    expect(moveSketchStroke(sketch, stroke.id, Number.NaN, 0)).toBe(sketch);
+    expect(moveSketchCircle(sketch, circle.id, 0, Number.POSITIVE_INFINITY)).toBe(sketch);
+    expect(moveSketchObjects(sketch, [{ kind: 'point', id: point.id }], Number.NaN, 1)).toBe(sketch);
+    expect(duplicateSketchObjects(sketch, [{ kind: 'point', id: point.id }], Number.POSITIVE_INFINITY, 0).sketch)
+      .toBe(sketch);
+  });
+});
+
 describe('nextSketchPointName', () => {
   // Same order the app documents for a fresh label: the letters, in this order, then
   // each letter again with a «1» suffix, then «2», and so on — this is the contract, not

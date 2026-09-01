@@ -97,7 +97,32 @@ describe('SketchArtwork masks and paint servers', () => {
     ]) {
       const mark = svg.querySelector(`[data-testid="${testId}"]`);
       expect(mark).not.toBeNull();
-      expect(mark?.classList.contains('sketch-mark--occluded')).toBe(true);
+      expect(mark?.classList.contains('sketch-mark--dashed')).toBe(true);
+    }
+    for (const testId of [
+      'sketch-equal-mark',
+      'sketch-parallel-mark',
+      'sketch-perpendicular-mark',
+    ]) {
+      expect(svg.querySelector(`[data-testid="${testId}"]`)?.classList.contains('sketch-mark--dashed')).toBe(false);
+    }
+  });
+
+  it('dashes every relation mark when the whole line is hidden', () => {
+    const source = maskedSketch();
+    const sketch = {
+      ...source,
+      lines: source.lines.map((line, index) => index === 0
+        ? { ...line, dashed: true, occludedBy: undefined }
+        : line),
+    };
+    const svg = mountMarkup(renderToStaticMarkup(<svg><SketchArtwork sketch={sketch} /></svg>));
+    for (const testId of [
+      'sketch-equal-mark',
+      'sketch-parallel-mark',
+      'sketch-perpendicular-mark',
+    ]) {
+      expect(svg.querySelector(`[data-testid="${testId}"]`)?.classList.contains('sketch-mark--dashed')).toBe(true);
     }
   });
 

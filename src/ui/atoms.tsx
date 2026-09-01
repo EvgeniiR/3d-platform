@@ -166,7 +166,17 @@ export function Field({
     <label className="field">
       <span className="field__label">{label}</span>
       {children}
-      {error ? <span id={errorId} className="field__error">{error}</span> : null}
+      {errorId ? (
+        <span
+          id={errorId}
+          className={error ? 'field__error' : 'sr-only'}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {error ?? ''}
+        </span>
+      ) : error ? <span className="field__error">{error}</span> : null}
     </label>
   );
 }

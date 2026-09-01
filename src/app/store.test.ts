@@ -529,6 +529,31 @@ describe('сохранение и восстановление', () => {
     expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
+  it('serializes a stale provisional exact endpoint as its settled origin', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const started = reducer(start, clickFace(start, faceQuarterSpot(start)));
+    expect(started.scene.points.length).toBe(start.scene.points.length + 1);
+
+    // This is the state an already scheduled autosave closure may still hold after the
+    // UI cancels the construction. Neither half of local persistence may keep the point.
+    expect(toDocumentState(started).scene).toEqual(start.scene);
+    expect(toDraftHistoryRecord(started).history).toEqual(start.history);
+  });
+
+  it('serializes an active exact drag from its pre-gesture origin', () => {
+    const start = createInitialState();
+    const point = start.scene.points[0];
+    const moved = run(
+      start,
+      { type: 'drag-start', id: point.id },
+      { type: 'drag-move', id: point.id, at: [4, 0, 0] },
+    );
+    expect(moved.scene).not.toBe(start.scene);
+
+    expect(toDocumentState(moved).scene).toEqual(start.scene);
+    expect(toDraftHistoryRecord(moved).history).toEqual(start.history);
+  });
+
   it('отбраковывает мусор вместо сохранённой задачи', () => {
     expect(validateDocumentState(null)).toBeNull();
     expect(validateDocumentState({ scene: { points: 'нет' } })).toBeNull();
@@ -771,6 +796,31 @@ describe('отмена действия', () => {
     expect(restoreDraftHistory({ ...document, revision: document.revision + 1 }, record).past).toEqual([]);
   });
 
+  it('keeps both restored history stacks bounded while Undo and Redo alternate', () => {
+    const start = createInitialState();
+    const edited = reducer(start, { type: 'rename-point', id: start.scene.points[0].id, name: 'X' });
+    const document = toDocumentState(edited);
+    const origin = toDraftHistoryRecord(edited).history.past[0];
+    const restored = restoreDraftHistory(document, {
+      version: 1,
+      documentId: document.documentId,
+      revision: document.revision,
+      history: {
+        past: Array.from({ length: 30 }, () => origin),
+        future: Array.from({ length: 30 }, () => origin),
+      },
+    });
+    let state: AppState = { ...edited, history: restored };
+
+    expect(reducer(state, { type: 'undo' }).history.future).toHaveLength(30);
+    expect(reducer(state, { type: 'redo' }).history.past).toHaveLength(30);
+    for (let index = 0; index < 20; index += 1) {
+      state = reducer(state, { type: index % 2 === 0 ? 'undo' : 'redo' });
+      expect(state.history.past.length).toBeLessThanOrEqual(30);
+      expect(state.history.future.length).toBeLessThanOrEqual(30);
+    }
+  });
+
   it('preserves solution progress through restored presentation history with cloned slots', () => {
     const start = createInitialState();
     const titled = reducer(start, { type: 'set-scene-title', title: 'Для показа' });
@@ -976,7 +1026,7 @@ describe('round solids', () => {
     const bodyId = cylinder.scene.bodies[0].id;
     const placing = reducer(cylinder, { type: 'set-mode', mode: 'points' });
     const placed = reducer(placing, {
-      type: 'pick-body-surface',
+      type: 'add-derived-point',
       def: { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' },
     });
     const point = placed.scene.points.find((item) => item.def.kind === 'on-body');
@@ -995,7 +1045,7 @@ describe('round solids', () => {
     const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
     const bodyId = sphere.scene.bodies[0].id;
     const legacy = reducer(reducer(sphere, { type: 'set-mode', mode: 'points' }), {
-      type: 'pick-body-surface',
+      type: 'add-derived-point',
       def: { kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u: '1/4', v: '1/4' },
     });
     const point = legacy.scene.points.at(-1)!;
@@ -1024,7 +1074,7 @@ describe('round solids', () => {
       const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
       const bodyId = sphere.scene.bodies[0].id;
       const placed = reducer(reducer(sphere, { type: 'set-mode', mode: 'points' }), {
-        type: 'pick-body-surface',
+        type: 'add-derived-point',
         def: { kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u, v },
       });
       const point = placed.scene.points.at(-1)!;
@@ -1063,7 +1113,7 @@ describe('round solids', () => {
     const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
     const bodyId = sphere.scene.bodies[0].id;
     const placed = reducer(reducer(sphere, { type: 'set-mode', mode: 'points' }), {
-      type: 'pick-body-surface',
+      type: 'add-derived-point',
       def: { kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u: '1/4', v: '1/4' },
     });
     const legacy = placed.scene.points.at(-1)!;
@@ -1155,7 +1205,7 @@ describe('round solids', () => {
     });
     const bodyId = added.scene.bodies[0].id;
     const withPoint = reducer(reducer(added, { type: 'set-mode', mode: 'points' }), {
-      type: 'pick-body-surface',
+      type: 'add-derived-point',
       def: { kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' },
     });
     const tasked = reducer(reducer(withPoint, { type: 'set-task-kind', kind: 'solid-volume' }), {
@@ -1312,6 +1362,83 @@ describe('мелочи, о которых раньше молчали', () => {
     const cancelled = reducer(started, { type: 'cancel-segment' });
     expect(cancelled.scene).toBe(scene);
     expect(cancelled.history).toEqual(history);
+  });
+
+  function cappedProvisionalExact(): { base: AppState; started: AppState } {
+    let base = createInitialState();
+    for (let index = 0; index < 35; index += 1) {
+      base = reducer(base, { type: 'add-sketch-point', x: index, y: index });
+    }
+    base = reducer(base, { type: 'set-mode', mode: 'draw' });
+    base = {
+      ...base,
+      history: { past: base.history.past, future: [base.history.past[0]] },
+    };
+    return { base, started: reducer(base, clickFace(base, faceQuarterSpot(base))) };
+  }
+
+  function expectNoProvisionalExact(state: AppState): void {
+    expect(state.pendingSegmentStart).toBeNull();
+    expect(state.pendingSegmentPointIds).toEqual([]);
+    expect(state.scene.points.some((point) => point.role === 'aux')).toBe(false);
+    for (const entry of [...state.history.past, ...state.history.future]) {
+      expect(entry.scene.points.some((point) => point.role === 'aux')).toBe(false);
+    }
+  }
+
+  it('settles a capped provisional endpoint before a mode-only action without touching history or redo', () => {
+    const { base, started } = cappedProvisionalExact();
+    expect(started.history.past).toHaveLength(31);
+
+    const switched = reducer(started, { type: 'set-mode', mode: 'select' });
+    expectNoProvisionalExact(switched);
+    expect(switched.history).toEqual(base.history);
+    const redone = reducer(switched, { type: 'redo' });
+    expectNoProvisionalExact(redone);
+    expect(redone.history.past.length).toBeLessThanOrEqual(30);
+  });
+
+  it('keeps an unfinished endpoint through a transaction-neutral status timer update', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const started = reducer(start, clickFace(start, faceQuarterSpot(start)));
+    const notified = reducer(started, { type: 'set-message', message: null });
+    expect(notified.pendingSegmentStart).toBe(started.pendingSegmentStart);
+    expect(notified.pendingSegmentPointIds).toEqual(started.pendingSegmentPointIds);
+    expect(notified.scene).toBe(started.scene);
+    expect(notified.history).toBe(started.history);
+  });
+
+  it('settles a capped provisional endpoint before a task action and keeps Undo/Redo orphan-free', () => {
+    const { base, started } = cappedProvisionalExact();
+    const tasked = reducer(started, { type: 'set-task-kind', kind: 'triangle-area' });
+    expect(tasked.taskKind).toBe('triangle-area');
+    expect(tasked.history.past).toHaveLength(30);
+    expect(tasked.history.future).toEqual([]);
+    expectNoProvisionalExact(tasked);
+
+    const undone = reducer(tasked, { type: 'undo' });
+    expect(undone.taskKind).toBe(base.taskKind);
+    expectNoProvisionalExact(undone);
+    const redone = reducer(undone, { type: 'redo' });
+    expect(redone.taskKind).toBe('triangle-area');
+    expectNoProvisionalExact(redone);
+  });
+
+  it('settles a capped provisional endpoint before a slot action and records only that edit', () => {
+    const { base, started } = cappedProvisionalExact();
+    const vertexId = base.scene.points[0].id;
+    const slotted = reducer(started, { type: 'slot-add-point', key: 'l1', id: vertexId });
+    expect(slotted.slots.l1).toEqual([vertexId]);
+    expect(slotted.history.past).toHaveLength(30);
+    expect(slotted.history.future).toEqual([]);
+    expectNoProvisionalExact(slotted);
+
+    const undone = reducer(slotted, { type: 'undo' });
+    expect(undone.slots.l1).toEqual(base.slots.l1);
+    expectNoProvisionalExact(undone);
+    const redone = reducer(undone, { type: 'redo' });
+    expect(redone.slots.l1).toEqual([vertexId]);
+    expectNoProvisionalExact(redone);
   });
 
   it('commits a provisional exact endpoint and segment as one revision and one Undo step', () => {
@@ -1663,6 +1790,140 @@ describe('topology edge styling', () => {
     const key = canonicalEdgeKey(a.id, b.id);
     const red = reducer(start, { type: 'set-edge-color', key, color: 'red' });
     expect(reducer(red, { type: 'set-edge-color', key, color: 'red' })).toBe(red);
+  });
+});
+
+describe('exact action liveness and idempotence', () => {
+  function expectIdentityNoop(state: AppState, action: Action): void {
+    const revision = state.revision;
+    const history = state.history;
+    const next = reducer(state, action);
+    expect(next).toBe(state);
+    expect(next.revision).toBe(revision);
+    expect(next.history).toBe(history);
+    expect(validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(next))))).not.toBeNull();
+  }
+
+  it('rejects stale point references before they can enter creators or task slots', () => {
+    const start = createInitialState();
+    const selecting = reducer(start, { type: 'set-active-slot', key: 'l1' });
+    expectIdentityNoop(selecting, { type: 'slot-add-point', key: 'l1', id: 'gone' });
+    expectIdentityNoop(start, { type: 'add-segment', a: start.scene.points[0].id, b: 'gone' });
+    expectIdentityNoop(start, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: start.scene.points[0].id, b: 'gone' },
+    });
+    expectIdentityNoop(start, {
+      type: 'add-face-circle',
+      kind: 'face-incircle',
+      refs: [start.scene.points[0].id, start.scene.points[1].id, 'gone'],
+    });
+    expectIdentityNoop(start, {
+      type: 'add-body',
+      body: { kind: 'sphere', center: 'gone', radius: { kind: 'expr', value: '1' } },
+    });
+  });
+
+  it('keeps same-value fields and duplicate exact creators as strict identity no-ops', () => {
+    const start = createInitialState();
+    const point = start.scene.points[0];
+    if (point.def.kind !== 'coords') throw new Error('template vertex must use coordinates');
+    expectIdentityNoop(start, {
+      type: 'set-point-coord', id: point.id, axis: 'x', value: point.def.x,
+    });
+    expectIdentityNoop(start, { type: 'rename-point', id: point.id, name: point.name });
+    expectIdentityNoop(start, { type: 'rename-point', id: 'gone', name: 'X' });
+
+    const [parameter, parameterValue] = Object.entries(start.templateParams)[0];
+    expectIdentityNoop(start, {
+      type: 'set-template-param', key: parameter, value: parameterValue,
+    });
+
+    const plain = reducer(start, { type: 'set-statement-mode', mode: 'plain' });
+    if (plain.statement.mode !== 'plain') throw new Error('statement must be plain');
+    expectIdentityNoop(plain, { type: 'set-plain-statement', text: plain.statement.text });
+
+    const ratio = reducer(start, {
+      type: 'add-derived-point',
+      def: { kind: 'ratio', a: start.scene.points[0].id, b: start.scene.points[1].id, m: '1', n: '3' },
+    });
+    const ratioPoint = ratio.scene.points.at(-1);
+    if (ratioPoint?.def.kind !== 'ratio') throw new Error('ratio point must be added');
+    expectIdentityNoop(ratio, {
+      type: 'set-point-param', id: ratioPoint.id, key: 'm', value: ratioPoint.def.m,
+    });
+
+    const face = faceIdsOf(start)[0];
+    const drawn = reducer(start, { type: 'add-segment', a: face[0], b: face[2] });
+    expectIdentityNoop(drawn, { type: 'add-segment', a: face[2], b: face[0] });
+  });
+
+  it('rejects stale target ids and out-of-range slot edits without cloning state', () => {
+    const task = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
+    expectIdentityNoop(task, { type: 'set-slot-target', key: 'body', value: 'gone' });
+    expectIdentityNoop(task, { type: 'slot-remove-point', key: 'body', index: 0 });
+    expectIdentityNoop(task, { type: 'set-active-slot', key: 'gone' });
+  });
+
+  it('rejects stale and non-finite pick actions before they can create persisted references', () => {
+    const start = createInitialState();
+    const selecting = reducer(start, { type: 'set-active-slot', key: 'l1' });
+    expectIdentityNoop(selecting, { type: 'pick-point', id: 'gone' });
+    expectIdentityNoop(selecting, { type: 'pick-segment', ids: [start.scene.points[0].id, 'gone'] });
+    expectIdentityNoop(selecting, { type: 'pick-face', ids: [start.scene.points[0].id, 'gone', start.scene.points[1].id] });
+
+    const drawing = reducer(start, { type: 'set-mode', mode: 'draw' });
+    expectIdentityNoop(drawing, { type: 'pick-point', id: 'gone' });
+    const face = firstFace(drawing);
+    expectIdentityNoop(drawing, {
+      type: 'pick-face',
+      ids: face.ids,
+      hit: { corners: face.corners, at: [Number.NaN, 0, 0] },
+    });
+    expectIdentityNoop(drawing, {
+      type: 'pick-segment',
+      ids: [drawing.scene.points[0].id, drawing.scene.points[1].id],
+      at: [0, Number.POSITIVE_INFINITY, 0],
+    });
+    expectIdentityNoop(drawing, {
+      type: 'place-point-at',
+      hit: { kind: 'line', pointIds: [drawing.scene.points[0].id, drawing.scene.points[1].id], at: [0, 0, Number.NaN] },
+    });
+  });
+
+  it('requires a finite pointer hit for body-surface placement', () => {
+    const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const bodyId = sphere.scene.bodies[0].id;
+    const placing = reducer(sphere, { type: 'set-mode', mode: 'points' });
+    const def = { kind: 'on-body' as const, bodyId, surface: 'sphere' as const, chart: 'positive' as const, u: '0', v: '0' };
+    expectIdentityNoop(placing, { type: 'pick-body-surface', def });
+    expectIdentityNoop(placing, { type: 'pick-body-surface', def, at: [0, Number.NaN, 0] });
+  });
+
+  it('rejects malformed statement nodes while preserving intentional stale-reference warnings', () => {
+    const start = createInitialState();
+    expectIdentityNoop(start, { type: 'set-scene-statement', nodes: [] });
+    expectIdentityNoop(start, {
+      type: 'set-scene-statement',
+      nodes: [{ id: 'bad-face', kind: 'reference', reference: { kind: 'face', refs: ['only-one'] } }],
+    });
+
+    const stale = reducer(start, {
+      type: 'set-scene-statement',
+      nodes: [{ id: 'stale-point', kind: 'reference', reference: { kind: 'point', pointId: 'gone' } }],
+    });
+    expect(stale).not.toBe(start);
+    expect(validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(stale))))).not.toBeNull();
+  });
+
+  it('rejects a non-finite exact drag frame without changing its active origin', () => {
+    const start = createInitialState();
+    const point = start.scene.points[0];
+    const dragging = reducer(start, { type: 'drag-start', id: point.id });
+    expect(reducer(dragging, {
+      type: 'drag-move', id: point.id, at: [Number.POSITIVE_INFINITY, 0, 0],
+    })).toBe(dragging);
+    expect(toDocumentState(dragging).scene).toEqual(start.scene);
   });
 });
 

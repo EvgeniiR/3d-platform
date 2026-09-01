@@ -3,7 +3,7 @@ import { emptySketch } from '../model/sketch';
 import type { Sketch } from '../model/types';
 import { DOCUMENT_VERSION } from './document';
 import { parseDocument } from './persist';
-import { createInitialState, toDocumentState } from './store';
+import { applyDocumentState, createInitialState, reducer, toDocumentState } from './store';
 
 function placedSketch(): Sketch {
   return {
@@ -43,6 +43,29 @@ describe('document v15 anchored label placement', () => {
     expect(parsed.document.scene.sketch.lines[0].labelPlacement).toEqual({ offset: [-1, 0.5], hidden: true });
     expect(parsed.document.scene.sketch.blobs[0].labelPlacement).toEqual({ hidden: true });
     expect(parsed.document.scene.sketch.angles[0].labelPlacement).toEqual({ offset: [3, -4] });
+  });
+
+  it('normalizes imported offsets to display precision so a focus/blur commit is identity', () => {
+    const sketch = placedSketch();
+    const precise: Sketch = {
+      ...sketch,
+      points: [{ ...sketch.points[0], labelPlacement: { offset: [1.23456, -2.34567] } }, ...sketch.points.slice(1)],
+    };
+    const parsed = parseDocument(documentWith(precise));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.sketch.points[0].labelPlacement?.offset).toEqual([1.235, -2.346]);
+
+    const opened = applyDocumentState(createInitialState(), parsed.document);
+    const blurred = reducer(opened, {
+      type: 'set-sketch-label-offset',
+      kind: 'point',
+      id: 'a',
+      offset: [1.235, -2.346],
+      axis: 'x',
+      editKey: 'focus-1',
+    });
+    expect(blurred).toBe(opened);
   });
 
   it('migrates v14 by identity and rejects documents newer than v15', () => {
