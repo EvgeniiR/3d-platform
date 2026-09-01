@@ -202,11 +202,13 @@ export function sketchTextBounds(
   fontSize: number,
   anchor: 'start' | 'middle' = 'start',
 ): SketchRect {
-  // One em per Unicode code point is conservative for the widest system-ui glyphs
-  // (notably W/Ш and colour emoji). Combining marks and ZWJ emoji sequences deliberately
-  // overestimate rather than risk clipping or losing the far edge as a hit target.
+  // System-ui Cyrillic Ш can exceed 1.07em, so a 1.05em estimate still loses an amount
+  // proportional to a long label. Reserve 1.2em per Unicode code point: this safely
+  // covers wide Latin/Cyrillic/full-width glyphs. Combining marks and ZWJ emoji sequences
+  // deliberately overestimate rather than risk clipping or losing the far edge as a hit
+  // target; conservative whitespace is preferable to invisible painted ink.
   const glyphs = Math.max(1, Array.from(text).length);
-  const width = glyphs * fontSize * 1.05;
+  const width = glyphs * fontSize * 1.2;
   const halo = SKETCH_UNIT * 0.18;
   const minX = anchor === 'middle' ? at[0] - width / 2 : at[0];
   return {
@@ -530,7 +532,7 @@ function realPolynomialRoots(raw: readonly number[]): number[] {
   return roots.sort((a, b) => a - b);
 }
 
-function ellipsePoint(
+function ellipsePointOffset(
   circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
   angle: number,
 ): SketchPt {
@@ -538,8 +540,8 @@ function ellipsePoint(
   const x = circle.rx * Math.cos(angle);
   const y = circle.ry * Math.sin(angle);
   return [
-    circle.cx + x * Math.cos(rotation) - y * Math.sin(rotation),
-    circle.cy + x * Math.sin(rotation) + y * Math.cos(rotation),
+    x * Math.cos(rotation) - y * Math.sin(rotation),
+    x * Math.sin(rotation) + y * Math.cos(rotation),
   ];
 }
 
@@ -677,10 +679,11 @@ export function lineEllipseIntersections(
 /**
  * Discrete intersections of two arbitrarily rotated ellipses.
  *
- * Parameterising the first outline and substituting it into the second ellipse equation
- * gives a quartic in `tan(angle / 2)`. `realPolynomialRoots` deliberately retains repeated
- * roots, so an exact external or internal tangency contributes one snap point. Coincident
- * outlines have infinitely many intersections and therefore contribute none.
+ * Parameterising either outline and substituting it into the other ellipse equation gives
+ * a quartic in `tan(angle / 2)`. Both directions are reconciled in one centre-relative
+ * frame. `realPolynomialRoots` deliberately retains repeated roots, so an exact external
+ * or internal tangency contributes one snap point. Coincident outlines have infinitely
+ * many intersections and therefore contribute none.
  */
 export function ellipseEllipseIntersections(
   one: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
@@ -689,55 +692,197 @@ export function ellipseEllipseIntersections(
   if (![one.cx, one.cy, one.rx, one.ry, one.rotation ?? 0,
     two.cx, two.cy, two.rx, two.ry, two.rotation ?? 0].every(Number.isFinite)
     || one.rx <= 0 || one.ry <= 0 || two.rx <= 0 || two.ry <= 0) return [];
-  const relative = (((one.rotation ?? 0) - (two.rotation ?? 0)) * Math.PI) / 180;
-  const twoRotation = -((two.rotation ?? 0) * Math.PI) / 180;
-  const centreDx = one.cx - two.cx;
-  const centreDy = one.cy - two.cy;
-  const offset: SketchPt = [
-    (centreDx * Math.cos(twoRotation) - centreDy * Math.sin(twoRotation)) / two.rx,
-    (centreDx * Math.sin(twoRotation) + centreDy * Math.cos(twoRotation)) / two.ry,
+
+  type Ellipse = Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>;
+  const values = (circle: Ellipse): readonly number[] => [
+    circle.cx, circle.cy, circle.rx, circle.ry, circle.rotation ?? 0,
   ];
-  const cosineAxis: SketchPt = [
-    one.rx * Math.cos(relative) / two.rx,
-    one.rx * Math.sin(relative) / two.ry,
-  ];
-  const sineAxis: SketchPt = [
-    -one.ry * Math.sin(relative) / two.rx,
-    one.ry * Math.cos(relative) / two.ry,
-  ];
-  const dot = (a: SketchPt, b: SketchPt): number => a[0] * b[0] + a[1] * b[1];
-  const cos2 = dot(cosineAxis, cosineAxis);
-  const sin2 = dot(sineAxis, sineAxis);
-  const sinCos = 2 * dot(cosineAxis, sineAxis);
-  const cos = 2 * dot(offset, cosineAxis);
-  const sin = 2 * dot(offset, sineAxis);
-  const constant = dot(offset, offset) - 1;
-  const equationScale = Math.max(1, Math.abs(cos2), Math.abs(sin2), Math.abs(sinCos), Math.abs(cos), Math.abs(sin), Math.abs(constant));
-  if (Math.max(Math.abs(cos2 - 1), Math.abs(sin2 - 1), Math.abs(sinCos), Math.abs(cos), Math.abs(sin), Math.abs(constant + 1))
-    <= 1e-12 * equationScale) return [];
-  const polynomial = [
-    cos2 - cos + constant,
-    -2 * sinCos + 2 * sin,
-    -2 * cos2 + 4 * sin2 + 2 * constant,
-    2 * sinCos + 2 * sin,
-    cos2 + cos + constant,
-  ];
-  const angles = realPolynomialRoots(polynomial).map((root) => 2 * Math.atan(root));
-  // `tan(angle / 2)` omits angle π. It is a root precisely when the quartic's leading
-  // coefficient vanishes, and checking it directly is both clearer and numerically safer
-  // than inventing an enormous surrogate root.
-  const omittedPoint = ellipsePoint(one, Math.PI);
-  if (ellipseEquationWorldError(omittedPoint, two) <= ellipseWorldTolerance(omittedPoint, two)) angles.push(Math.PI);
-  const scale = Math.max(Number.MIN_VALUE, one.rx, one.ry, two.rx, two.ry);
-  const points: SketchPt[] = [];
-  for (const angle of angles) {
-    const point = ellipsePoint(one, angle);
-    if (ellipseEquationWorldError(point, two) > ellipseWorldTolerance(point, two)) continue;
-    if (!points.some((candidate) => Math.hypot(candidate[0] - point[0], candidate[1] - point[1]) <= 1e-6 * scale)) {
-      points.push(point);
+  const compare = (a: Ellipse, b: Ellipse): number => {
+    const aValues = values(a);
+    const bValues = values(b);
+    for (let index = 0; index < aValues.length; index += 1) {
+      if (aValues[index] < bValues[index]) return -1;
+      if (aValues[index] > bValues[index]) return 1;
     }
+    return 0;
+  };
+  // A canonical order makes the floating-point execution, not only the mathematical set,
+  // independent of the public argument order.
+  const [first, second] = compare(one, two) <= 0 ? [one, two] : [two, one];
+  const centreDelta: SketchPt = [second.cx - first.cx, second.cy - first.cy];
+  if (!centreDelta.every(Number.isFinite)) return [];
+  const firstCentre: SketchPt = [-centreDelta[0] / 2, -centreDelta[1] / 2];
+  const secondCentre: SketchPt = [centreDelta[0] / 2, centreDelta[1] / 2];
+  const geometryScale = Math.max(Number.MIN_VALUE, first.rx, first.ry, second.rx, second.ry);
+  const relativeScale = Math.max(geometryScale, Math.abs(centreDelta[0]), Math.abs(centreDelta[1]));
+  // Absolute world coordinates do not belong in this tolerance. Intersections depend on
+  // the centre difference and ellipse axes; using |cx| admitted a visible eight-ULP gap
+  // after a 1e12 translation. The second term only covers arithmetic in the relative frame.
+  const tolerance = Math.max(
+    8192 * Number.EPSILON * geometryScale,
+    64 * Number.EPSILON * relativeScale,
+  );
+
+  const evaluation = (point: SketchPt, centre: SketchPt, circle: Ellipse): {
+    residual: number;
+    gradient: SketchPt;
+    worldError: number;
+  } => {
+    const rotation = ((circle.rotation ?? 0) * Math.PI) / 180;
+    const cosine = Math.cos(rotation);
+    const sine = Math.sin(rotation);
+    const dx = point[0] - centre[0];
+    const dy = point[1] - centre[1];
+    const localX = dx * cosine + dy * sine;
+    const localY = -dx * sine + dy * cosine;
+    const normalizedX = localX / circle.rx;
+    const normalizedY = localY / circle.ry;
+    const residual = normalizedX * normalizedX + normalizedY * normalizedY - 1;
+    const localGradientX = 2 * localX / (circle.rx * circle.rx);
+    const localGradientY = 2 * localY / (circle.ry * circle.ry);
+    const gradient: SketchPt = [
+      localGradientX * cosine - localGradientY * sine,
+      localGradientX * sine + localGradientY * cosine,
+    ];
+    const gradientLength = Math.hypot(gradient[0], gradient[1]);
+    return {
+      residual,
+      gradient,
+      worldError: gradientLength > Number.MIN_VALUE ? Math.abs(residual) / gradientLength : Infinity,
+    };
+  };
+
+  const directedCandidates = (
+    source: Ellipse,
+    target: Ellipse,
+    sourceCentre: SketchPt,
+    targetCentre: SketchPt,
+  ): { coincident: boolean; points: SketchPt[] } => {
+    const relative = (((source.rotation ?? 0) - (target.rotation ?? 0)) * Math.PI) / 180;
+    const targetRotation = -((target.rotation ?? 0) * Math.PI) / 180;
+    const centreDx = sourceCentre[0] - targetCentre[0];
+    const centreDy = sourceCentre[1] - targetCentre[1];
+    const offset: SketchPt = [
+      (centreDx * Math.cos(targetRotation) - centreDy * Math.sin(targetRotation)) / target.rx,
+      (centreDx * Math.sin(targetRotation) + centreDy * Math.cos(targetRotation)) / target.ry,
+    ];
+    const cosineAxis: SketchPt = [
+      source.rx * Math.cos(relative) / target.rx,
+      source.rx * Math.sin(relative) / target.ry,
+    ];
+    const sineAxis: SketchPt = [
+      -source.ry * Math.sin(relative) / target.rx,
+      source.ry * Math.cos(relative) / target.ry,
+    ];
+    const dot = (a: SketchPt, b: SketchPt): number => a[0] * b[0] + a[1] * b[1];
+    const cos2 = dot(cosineAxis, cosineAxis);
+    const sin2 = dot(sineAxis, sineAxis);
+    const sinCos = 2 * dot(cosineAxis, sineAxis);
+    const cos = 2 * dot(offset, cosineAxis);
+    const sin = 2 * dot(offset, sineAxis);
+    const constant = dot(offset, offset) - 1;
+    const equationScale = Math.max(
+      1, Math.abs(cos2), Math.abs(sin2), Math.abs(sinCos),
+      Math.abs(cos), Math.abs(sin), Math.abs(constant),
+    );
+    const coincident = Math.max(
+      Math.abs(cos2 - 1), Math.abs(sin2 - 1), Math.abs(sinCos),
+      Math.abs(cos), Math.abs(sin), Math.abs(constant + 1),
+    ) <= 1e-12 * equationScale;
+    if (coincident) return { coincident: true, points: [] };
+    const polynomial = [
+      cos2 - cos + constant,
+      -2 * sinCos + 2 * sin,
+      -2 * cos2 + 4 * sin2 + 2 * constant,
+      2 * sinCos + 2 * sin,
+      cos2 + cos + constant,
+    ];
+    const angles = realPolynomialRoots(polynomial).map((root) => 2 * Math.atan(root));
+    // `tan(angle / 2)` omits angle π. Check that candidate entirely in the relative
+    // frame: reconstructing a world point here would make classification origin-dependent.
+    const omittedOffset = ellipsePointOffset(source, Math.PI);
+    const omittedPoint: SketchPt = [
+      sourceCentre[0] + omittedOffset[0], sourceCentre[1] + omittedOffset[1],
+    ];
+    if (evaluation(omittedPoint, targetCentre, target).worldError <= tolerance) angles.push(Math.PI);
+    return {
+      coincident: false,
+      points: angles.map((angle) => {
+        const pointOffset = ellipsePointOffset(source, angle);
+        return [sourceCentre[0] + pointOffset[0], sourceCentre[1] + pointOffset[1]];
+      }),
+    };
+  };
+
+  const forward = directedCandidates(first, second, firstCentre, secondCentre);
+  if (forward.coincident) return [];
+  const reverse = directedCandidates(second, first, secondCentre, firstCentre);
+  if (reverse.coincident) return [];
+
+  const refine = (candidate: SketchPt): SketchPt => {
+    const point: SketchPt = [...candidate];
+    for (let iteration = 0; iteration < 8; iteration += 1) {
+      const firstValue = evaluation(point, firstCentre, first);
+      const secondValue = evaluation(point, secondCentre, second);
+      const determinant = firstValue.gradient[0] * secondValue.gradient[1]
+        - firstValue.gradient[1] * secondValue.gradient[0];
+      const gradientProduct = Math.hypot(...firstValue.gradient) * Math.hypot(...secondValue.gradient);
+      // The Jacobian is singular at tangency. Its polynomial candidate is already the
+      // stable representation there; Newton refinement is only useful for crossings.
+      if (Math.abs(determinant) <= 128 * Number.EPSILON * gradientProduct) break;
+      const stepX = (
+        firstValue.residual * secondValue.gradient[1]
+        - secondValue.residual * firstValue.gradient[1]
+      ) / determinant;
+      const stepY = (
+        firstValue.gradient[0] * secondValue.residual
+        - secondValue.gradient[0] * firstValue.residual
+      ) / determinant;
+      if (![stepX, stepY].every(Number.isFinite) || Math.hypot(stepX, stepY) > geometryScale) break;
+      point[0] -= stepX;
+      point[1] -= stepY;
+      if (Math.hypot(stepX, stepY) <= tolerance / 8) break;
+    }
+    return point;
+  };
+  const valid = (point: SketchPt): boolean =>
+    evaluation(point, firstCentre, first).worldError <= tolerance
+    && evaluation(point, secondCentre, second).worldError <= tolerance;
+
+  const candidates = [...forward.points, ...reverse.points]
+    .map(refine)
+    .filter(valid)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const mergeTolerance = Math.max(256 * tolerance, 1e-9 * geometryScale);
+  const clusters: SketchPt[][] = [];
+  for (const candidate of candidates) {
+    const cluster = clusters.find((group) => {
+      const representative = group[0];
+      return Math.hypot(representative[0] - candidate[0], representative[1] - candidate[1]) <= mergeTolerance;
+    });
+    if (cluster) cluster.push(candidate);
+    else clusters.push([candidate]);
   }
-  return points;
+
+  const localPoints = clusters.flatMap((cluster): SketchPt[] => {
+    const average: SketchPt = [
+      cluster.reduce((sum, point) => sum + point[0], 0) / cluster.length,
+      cluster.reduce((sum, point) => sum + point[1], 0) / cluster.length,
+    ];
+    const point = refine(average);
+    if (!valid(point)) return [];
+    return [[
+      Math.abs(point[0]) <= tolerance ? 0 : point[0],
+      Math.abs(point[1]) <= tolerance ? 0 : point[1],
+    ]];
+  }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // Reconstruct once from the symmetric midpoint. Averaging the two centres before adding
+  // a small local offset gives the same representable world point in either argument order.
+  const midpoint: SketchPt = [
+    first.cx / 2 + second.cx / 2,
+    first.cy / 2 + second.cy / 2,
+  ];
+  return localPoints.map((point) => [midpoint[0] + point[0], midpoint[1] + point[1]]);
 }
 
 function unitCircleIntersectsSegment(a: SketchPt, b: SketchPt): boolean {

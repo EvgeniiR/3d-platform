@@ -73,9 +73,9 @@ export interface BlobLabelTarget<B> {
 }
 
 /**
- * Geometry owns points inside clouds; an object-owned label is a padded fallback only
- * after the teacher moves it outside every outline. This ordering preserves smallest-
- * nested picking while giving mouse and touch the same visible outside-label contract.
+ * A label moved outside its own cloud is explicit foreground ink, even when it overlaps
+ * another cloud. Otherwise geometry owns the point and preserves smallest-containing
+ * selection; labels that remain inside their owner are only the final fallback.
  */
 export function pickBlobWithLabelTargets<B extends { path: readonly Pt2[] }>(
   point: Pt2,
@@ -83,12 +83,20 @@ export function pickBlobWithLabelTargets<B extends { path: readonly Pt2[] }>(
   labels: readonly BlobLabelTarget<B>[],
   radius: number,
 ): B | null {
+  const hitsLabel = ({ bounds }: BlobLabelTarget<B>): boolean => (
+    point[0] >= bounds.minX - radius && point[0] <= bounds.maxX + radius
+    && point[1] >= bounds.minY - radius && point[1] <= bounds.maxY + radius
+  );
+  for (let index = labels.length - 1; index >= 0; index -= 1) {
+    const target = labels[index];
+    if (hitsLabel(target) && !insidePolygon(point, smoothClosedPoints(target.blob.path))) {
+      return target.blob;
+    }
+  }
   const containing = pickBlob(point, blobs);
   if (containing) return containing;
   for (let index = labels.length - 1; index >= 0; index -= 1) {
-    const { blob, bounds } = labels[index];
-    if (point[0] >= bounds.minX - radius && point[0] <= bounds.maxX + radius
-      && point[1] >= bounds.minY - radius && point[1] <= bounds.maxY + radius) return blob;
+    if (hitsLabel(labels[index])) return labels[index].blob;
   }
   return null;
 }

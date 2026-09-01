@@ -36,6 +36,31 @@ function sketchPointNames(page: import('@playwright/test').Page) {
   return page.locator('[data-testid="sketch-point"] .sketch-name');
 }
 
+test('conservative sketch text bounds cover the browser system font for wide Unicode', async ({ page }) => {
+  await page.setContent('<!doctype html><html><body></body></html>');
+  const measurements = await page.evaluate(() => {
+    const namespace = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(namespace, 'svg');
+    svg.style.fontFamily = 'system-ui, sans-serif';
+    document.body.append(svg);
+    return ['W'.repeat(32), 'Ш'.repeat(32), 'Щ'.repeat(32), '👩‍🏫'.repeat(8)].map((text) => {
+      const node = document.createElementNS(namespace, 'text');
+      node.setAttribute('font-size', '100');
+      node.textContent = text;
+      svg.append(node);
+      const painted = node.getBBox();
+      return {
+        text,
+        paintedWidth: painted.width,
+        conservativeWidth: Array.from(text).length * 100 * 1.2,
+      };
+    });
+  });
+  for (const measurement of measurements) {
+    expect(measurement.paintedWidth, measurement.text).toBeLessThanOrEqual(measurement.conservativeWidth);
+  }
+});
+
 test('открывается в пустом документе, без объёмной фигуры рядом', async ({ page }) => {
   await openEmptySketch(page);
   // Ровно один плоский чертёж на экране — WebGL-канвас сцены не смонтирован.
@@ -340,8 +365,10 @@ test('линия становится пунктирной только внут
   await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true })).toBeDisabled();
   await expect(planeCheckbox).toBeFocused();
   await expect(relationPicker.getByRole('button', { name: 'Готово' })).toBeEnabled();
-  await expect(relationPicker.getByRole('checkbox', { name: 'Плоскость α, 1 из 2' })).toBeVisible();
-  await expect(relationPicker.getByRole('checkbox', { name: 'Плоскость α, 2 из 2' })).toBeVisible();
+  const firstRepeatedPlane = relationPicker.getByRole('checkbox', { name: 'Плоскость α · 1/2' });
+  await expect(firstRepeatedPlane).toBeVisible();
+  await expect(firstRepeatedPlane.locator('xpath=following-sibling::span')).toHaveText('Плоскость α · 1/2');
+  await expect(relationPicker.getByRole('checkbox', { name: 'Плоскость α · 2/2' })).toBeVisible();
   await expect.poll(async () => {
     const pickerBox = await relationPicker.boundingBox();
     const drawerBox = await page.locator('.column--left').boundingBox();
@@ -496,12 +523,14 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
   await expect(picker.getByRole('checkbox')).toHaveCount(1);
   await expect(picker.getByRole('checkbox')).toBeFocused();
 
-  // With no planes left there is no valid fieldset to show; close through the normal
-  // relation lifecycle and restore the still-live inspector trigger.
+  // With no planes left there is no valid fieldset to show. Undo also unmounts the
+  // relation trigger during this transition, so the normal fallback is the drawing,
+  // never a detached button.
   await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(page.getByTestId('sketch-blob')).toHaveCount(0);
   await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
+  await expect(sketch).toBeFocused();
 });
 
 test('ломаная продолжается, а рамка выбирает, двигает, дублирует и удаляет группу с клавиатуры', async ({ page }) => {
@@ -711,8 +740,8 @@ test('список объектов позволяет с клавиатуры �
   await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.4);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
 
-  // Duplicate visible names are legitimate in a schematic. The list disambiguates them
-  // for a screen reader with stable ordinals while keeping the compact visible wording.
+  // Duplicate visible names are legitimate in a schematic. Stable compact ordinals are
+  // shown to sighted users and exposed under the exact same accessible name.
   await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
   for (const [fromX, toX] of [[0.15, 0.3], [0.65, 0.8]] as const) {
     await page.mouse.move(box.x + box.width * fromX, box.y + box.height * 0.65);
@@ -737,10 +766,12 @@ test('список объектов позволяет с клавиатуры �
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбрать' })).toHaveAttribute('aria-pressed', 'true');
   const picker = page.locator('[data-sketch-route="objects"]');
   await expect(picker).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Плоскость α, 1 из 2' })).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Плоскость α, 2 из 2' })).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Надпись повтор, 1 из 2' })).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Надпись повтор, 2 из 2' })).toBeVisible();
+  const firstPlaneRow = picker.getByRole('button', { name: 'Плоскость α · 1/2' });
+  await expect(firstPlaneRow).toBeVisible();
+  await expect(firstPlaneRow).toHaveText('Плоскость α · 1/2');
+  await expect(picker.getByRole('button', { name: 'Плоскость α · 2/2' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Надпись повтор · 1/2' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Надпись повтор · 2/2' })).toBeVisible();
 
   // The route starts on its heading. From there ordinary Tab/Enter reaches the two point
   // rows; no test-only focus jump hides a broken tab order.
@@ -983,6 +1014,28 @@ test('вложенное облако меньшего размера остаё
   // even though the big one, drawn on top, also contains that point.
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await expect(page.locator('[data-sketch-route="blob"]')).toBeVisible();
+  await expect(label).toHaveValue('α');
+
+  // Move the SMALL cloud's own label outside its outline but keep it over the large
+  // cloud. The label remains a target for its owner; the containing cloud must not steal
+  // either a direct click or the equivalent marquee selection.
+  const offsetX = page.getByRole('spinbutton', { name: 'Смещение X' });
+  await offsetX.fill('5');
+  await offsetX.press('Enter');
+  const smallLabel = page.locator('.sketch-blob-label').filter({ hasText: 'α' });
+  const smallLabelBox = await smallLabel.boundingBox();
+  if (!smallLabelBox) throw new Error('Вынесенная подпись малой плоскости не отрисована');
+  await page.locator('[data-sketch-route="blob"]').getByRole('button', { name: 'К обзору' }).click();
+  await page.mouse.click(
+    smallLabelBox.x + smallLabelBox.width / 2,
+    smallLabelBox.y + smallLabelBox.height / 2,
+  );
+  await expect(label).toHaveValue('α');
+  await page.locator('[data-sketch-route="blob"]').getByRole('button', { name: 'К обзору' }).click();
+  await page.mouse.move(smallLabelBox.x + smallLabelBox.width + 4, smallLabelBox.y - 4);
+  await page.mouse.down();
+  await page.mouse.move(smallLabelBox.x - 4, smallLabelBox.y + smallLabelBox.height + 4, { steps: 4 });
+  await page.mouse.up();
   await expect(label).toHaveValue('α');
 
   // A click well inside the big cloud but outside the small one still reaches the big

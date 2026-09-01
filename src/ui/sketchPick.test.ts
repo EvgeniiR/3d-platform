@@ -159,11 +159,18 @@ describe('pickBlob', () => {
     expect(pickBlob([9, 9], blobs)).toBeNull();
   });
 
-  it('prioritizes nested geometry, then pads a moved outside label for mouse and touch', () => {
+  it('prioritizes an owner-exterior label, then nested geometry, with mouse/touch padding', () => {
     const big = blob('big', 0, 0, 5);
     const small = blob('small', 0, 0, 1);
     const bigCentredLabel = { blob: big, bounds: { minX: -2, minY: -1, maxX: 2, maxY: 1 } };
     expect(pickBlobWithLabelTargets([0, 0], [small, big], [bigCentredLabel], 0.2)?.id).toBe('small');
+
+    // The small label was moved outside its own cloud but remains over the big cloud.
+    // Its visible foreground ink must stay reachable instead of silently selecting big.
+    const overBig = { blob: small, bounds: { minX: 2.5, minY: -0.5, maxX: 3.5, maxY: 0.5 } };
+    expect(pickBlobWithLabelTargets([3, 0], [small, big], [overBig], 0)?.id).toBe('small');
+    expect(pickBlobWithLabelTargets([3.59, 0], [small, big], [overBig], 0.1)?.id).toBe('small');
+    expect(pickBlobWithLabelTargets([3.69, 0], [small, big], [overBig], 0.2)?.id).toBe('small');
 
     const moved = { blob: small, bounds: { minX: 10, minY: 2, maxX: 12, maxY: 3 } };
     expect(pickBlobWithLabelTargets([12.09, 2.5], [small, big], [moved], 0.1)?.id).toBe('small');

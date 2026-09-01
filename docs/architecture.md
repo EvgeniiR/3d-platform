@@ -245,9 +245,20 @@ An unfinished two-click construction and an active drag are interaction transact
 document states. The persistence boundary projects either one back to its settled origin
 before producing both `toDocumentState` and the draft-history record. Autosave therefore
 cannot capture a line-owned orphan point or an uncommitted drag even when its delayed
-callback closes over the transient state. Any document/history action first settles the
-private construction transaction; presentation-only notices remain neutral so an async
-status clear cannot unexpectedly terminate a line.
+callback closes over the transient state. Most unrelated document/history actions first
+settle the private construction transaction; presentation-only notices remain neutral so
+an async status clear cannot unexpectedly terminate a line.
+
+Statement-reference insertion and replacement are the deliberate exception: choosing an
+object for the statement must not throw away the first endpoint of an exact or sketch
+line. If that endpoint was auto-created, the reducer temporarily detaches the private top
+history entry, commits the statement edit against the settled document, and resumes the
+same transient scene on a new private origin containing the edited statement. Cancelling
+the line consequently keeps the reference; completing it makes the line the next Undo
+step. Persistence performs the same settled projection, so it stores the new reference
+and its public history entry while still excluding the temporary endpoint. This ordering
+also remains bounded at the 30-entry cap and never exposes the endpoint alone through
+Undo, Redo, reload, or a delayed autosave.
 
 Every sketch collection is parsed in two ID passes. The first pass validates and reserves
 all explicit IDs, including ones that occur after an item without an ID; only then does the
@@ -1301,7 +1312,9 @@ hover, а failed-статус запускает повтор. Глобальн�
 режим «вставить выбором на чертеже» являются UI-состоянием и в `DocumentState` не входят.
 Выбор ссылки обрабатывают все видимые представления — 3D-сцена, развёртка и проекция —
 с одинаковым приоритетом hit-test: точка, затем линия, затем круглое тело, затем грань. Он не переключает
-постоянный режим построения и не сбрасывает незавершённый отрезок.
+постоянный инструмент построения, но является новым действием: незавершённый отрезок отменяется до записи
+statement-токена, его временная точка и приватный history-origin удаляются, а интерфейс явно сообщает об
+отмене. Следующий щелчок тем же активным инструментом начинает новый отрезок.
 История документа включает сцену, тип задачи, поля, условие и масштаб; посимвольный ввод
 группируется, а преобразование режима и смена типа отменяются одним шагом.
 

@@ -343,6 +343,25 @@ describe('task creation from a selected pair', () => {
     expect(direct.slots.point).toEqual([point.id]);
     expect(direct.slots.plane).toEqual(faceRefsForDisplay(start.scene, face.ids));
   });
+
+  it('derives line endpoints from live entities instead of trusting selection payloads', () => {
+    const start = createInitialState();
+    const face = faceIdsOf(start)[0];
+    const drawn = reducer(start, { type: 'add-segment', a: face[0], b: face[2] });
+    const segment = drawn.scene.segments.at(-1)!;
+    const selections: SceneObjectSelection[] = [
+      { kind: 'segment', id: segment.id, pointIds: ['missing-a', 'missing-b'] },
+      {
+        kind: 'edge',
+        key: canonicalEdgeKey(face[0], face[1]),
+        pointIds: ['other-missing-a', 'other-missing-b'],
+      },
+    ];
+    const prepared = reducer(drawn, { type: 'set-task-from-selection', selections });
+    const live = new Set(prepared.scene.points.map((point) => point.id));
+    expect(Object.values(prepared.slots).flat().every((id) => live.has(id))).toBe(true);
+    expect(parseDocument(JSON.parse(JSON.stringify(toDocumentState(prepared)))).ok).toBe(true);
+  });
 });
 
 describe('точки щелчком по грани', () => {
@@ -1822,6 +1841,21 @@ describe('exact action liveness and idempotence', () => {
       type: 'add-body',
       body: { kind: 'sphere', center: 'gone', radius: { kind: 'expr', value: '1' } },
     });
+    expectIdentityNoop(start, {
+      type: 'add-body',
+      body: {
+        kind: 'sphere', center: start.scene.points[0].id,
+        radius: { kind: 'face-incircle', refs: [] },
+      },
+    } as unknown as Action);
+    expectIdentityNoop(start, {
+      type: 'add-derived-point', name: '   ',
+      def: { kind: 'coords', x: '99', y: '98', z: '97' },
+    });
+    expectIdentityNoop(start, {
+      type: 'add-derived-point', name: ` ${start.scene.points[0].name} `,
+      def: { kind: 'coords', x: '99', y: '98', z: '97' },
+    });
   });
 
   it('keeps same-value fields and duplicate exact creators as strict identity no-ops', () => {
@@ -2050,6 +2084,25 @@ describe('безопасный выбор данных задачи', () => {
     // Отмена вернула данные, но поле осталось тем, что выбрал пользователь: перескок на
     // следующее незаполненное включал ожидание данных, которого никто не просил.
     expect(undone.activeSlot).toBe('l1');
+  });
+
+  it('changes only workspace focus when already-empty slots are restarted or cleared', () => {
+    const start = createInitialState();
+    const restart = reducer(start, { type: 'restart-slot', key: 'l1' });
+    expect(restart).not.toBe(start);
+    expect(restart.activeSlot).toBe('l1');
+    expect(restart.slots).toBe(start.slots);
+    expect(restart.revision).toBe(start.revision);
+    expect(restart.history).toBe(start.history);
+    expect(reducer(restart, { type: 'restart-slot', key: 'l1' })).toBe(restart);
+
+    const onSecondSlot = { ...start, activeSlot: 'l2' };
+    const cleared = reducer(onSecondSlot, { type: 'clear-slots' });
+    expect(cleared.activeSlot).toBe('l1');
+    expect(cleared.slots).toBe(onSecondSlot.slots);
+    expect(cleared.revision).toBe(onSecondSlot.revision);
+    expect(cleared.history).toBe(onSecondSlot.history);
+    expect(reducer(cleared, { type: 'clear-slots' })).toBe(cleared);
   });
 
   it('перезагрузка, новая задача и правка размеров не включают выбор данных задачи', () => {

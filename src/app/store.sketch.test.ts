@@ -891,6 +891,51 @@ describe('sketch: isolation from the task and the solver', () => {
     }
   });
 
+  it('rejects malformed sketch enum and mark-count actions without persistence loss', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 4, y: 0 },
+      { type: 'add-sketch-point', x: 1, y: 3 },
+    );
+    const [a, b, c] = state.scene.sketch.points.map((point) => point.id);
+    state = run(
+      state,
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'cancel-sketch-line' },
+      { type: 'add-sketch-circle', cx: 2, cy: 1, rx: 1, ry: 0.5 },
+      { type: 'sketch-angle-pick', id: a },
+      { type: 'sketch-angle-pick', id: b },
+      { type: 'sketch-angle-pick', id: c },
+      { type: 'add-sketch-area', pointIds: [a, b, c] },
+    );
+    const line = state.scene.sketch.lines[0];
+    const circle = state.scene.sketch.circles[0];
+    const angle = state.scene.sketch.angles[0];
+    const area = state.scene.sketch.areas[0];
+    const invalid = [
+      { type: 'set-sketch-line-kind', id: line.id, kind: 'arc' },
+      { type: 'set-sketch-line-equal-marks', id: line.id, value: 99 },
+      { type: 'set-sketch-line-parallel-marks', id: line.id, value: 99 },
+      { type: 'set-sketch-circle-style', id: circle.id, style: 'hidden' },
+      { type: 'set-sketch-angle-arcs', id: angle.id, value: 99 },
+      { type: 'set-sketch-area-style', id: area.id, style: 'dots' },
+      { type: 'add-sketch-area', pointIds: [a, b, c], style: 'dots' },
+    ] as unknown as Action[];
+
+    for (const action of invalid) {
+      const next = reducer(state, action);
+      expect(next, action.type).toBe(state);
+      expect(next.revision, action.type).toBe(state.revision);
+      expect(next.history, action.type).toBe(state.history);
+      const parsed = parseDocument(JSON.parse(JSON.stringify(toDocumentState(next))));
+      expect(parsed.ok, action.type).toBe(true);
+      if (!parsed.ok) throw new Error(parsed.errors.map((issue) => issue.message).join('\n'));
+      expect(parsed.document.scene.sketch, action.type).toEqual(state.scene.sketch);
+    }
+  });
+
   it('rejects non-finite nudge and active drag deltas without contaminating the transaction', () => {
     const withPoint = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
     const point = withPoint.scene.sketch.points[0];

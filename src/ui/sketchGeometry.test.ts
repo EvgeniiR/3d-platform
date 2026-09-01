@@ -374,4 +374,44 @@ describe('precise marquee intersections', () => {
       expect(ellipseEllipseIntersections(separate, thin), `reverse translation ${translate}`).toEqual([]);
     }
   });
+
+  it('keeps unit-circle separation, tangency and crossings symmetric under large translations', () => {
+    const gap = 0.0009765625;
+    for (const translate of [0, 1_000_000, 1_000_000_000_000]) {
+      const left: SketchCircle = {
+        id: 'left', cx: translate, cy: -translate, rx: 1, ry: 1, style: 'solid',
+      };
+      const separated: SketchCircle = {
+        id: 'separated', cx: translate + 2 + gap, cy: -translate, rx: 1, ry: 1, style: 'solid',
+      };
+      const tangent: SketchCircle = {
+        id: 'tangent', cx: translate + 2, cy: -translate, rx: 1, ry: 1, style: 'solid',
+      };
+      const crossing: SketchCircle = {
+        id: 'crossing', cx: translate + 1.5, cy: -translate, rx: 1, ry: 1, style: 'solid',
+      };
+
+      expect(ellipseEllipseIntersections(left, separated), `separated at ${translate}`).toEqual([]);
+      expect(ellipseEllipseIntersections(separated, left), `reverse separated at ${translate}`).toEqual([]);
+
+      const tangentForward = ellipseEllipseIntersections(left, tangent);
+      const tangentReverse = ellipseEllipseIntersections(tangent, left);
+      expect(tangentForward, `tangent at ${translate}`).toHaveLength(1);
+      expect(tangentReverse, `reverse tangent at ${translate}`).toEqual(tangentForward);
+      expect(tangentForward[0]).toEqual([translate + 1, translate === 0 ? 0 : -translate]);
+
+      const byY = (points: [number, number][]): [number, number][] =>
+        [...points].sort((a, b) => a[1] - b[1]);
+      const crossingForward = byY(ellipseEllipseIntersections(left, crossing));
+      const crossingReverse = byY(ellipseEllipseIntersections(crossing, left));
+      expect(crossingForward, `crossing at ${translate}`).toHaveLength(2);
+      expect(crossingReverse, `reverse crossing at ${translate}`).toEqual(crossingForward);
+      const coordinateTolerance = Math.max(1e-9, Number.EPSILON * Math.max(1, translate));
+      const crossingY = Math.sqrt(1 - 0.75 ** 2);
+      expect(Math.abs(crossingForward[0][0] - (translate + 0.75))).toBeLessThanOrEqual(coordinateTolerance);
+      expect(Math.abs(crossingForward[1][0] - (translate + 0.75))).toBeLessThanOrEqual(coordinateTolerance);
+      expect(Math.abs(crossingForward[0][1] - (-translate - crossingY))).toBeLessThanOrEqual(coordinateTolerance);
+      expect(Math.abs(crossingForward[1][1] - (-translate + crossingY))).toBeLessThanOrEqual(coordinateTolerance);
+    }
+  });
 });

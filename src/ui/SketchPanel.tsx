@@ -159,16 +159,17 @@ function blobHandleGeometry(frame: SketchBlobFrame, gap: number): {
  */
 const CIRCLE_ROUND_TOLERANCE = 0.12;
 
-/** Repeated visible labels get deterministic, human-readable screen-reader names. */
+/** Repeated choices get the same compact visible and accessible ordinal. */
 function ordinalAccessibleNames(labels: readonly string[]): string[] {
+  const canonical = labels.map((label) => label.trim().replace(/\s+/gu, ' '));
   const totals = new Map<string, number>();
-  for (const label of labels) totals.set(label, (totals.get(label) ?? 0) + 1);
+  for (const label of canonical) totals.set(label, (totals.get(label) ?? 0) + 1);
   const seen = new Map<string, number>();
-  return labels.map((label) => {
+  return canonical.map((label) => {
     const ordinal = (seen.get(label) ?? 0) + 1;
     seen.set(label, ordinal);
     const total = totals.get(label) ?? 1;
-    return total > 1 ? `${label}, ${ordinal} из ${total}` : label;
+    return total > 1 ? `${label} · ${ordinal}/${total}` : label;
   });
 }
 
@@ -1826,7 +1827,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                     const checked = props.relationPick?.kind === 'occlusion'
                       ? props.relationPick.blobIds.includes(blob.id)
                       : props.relationPick?.blobId === blob.id;
-                    const label = blob.label.trim() || `без подписи ${index + 1}`;
                     return (
                       <label key={blob.id} className="sketch-relation-picker__choice">
                         <input
@@ -1837,7 +1837,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                           aria-label={relationBlobAccessibleNames[index]}
                           onChange={() => props.onRelationBlobPick?.(blob.id)}
                         />
-                        <span>Плоскость {label}</span>
+                        <span>{relationBlobAccessibleNames[index]}</span>
                       </label>
                     );
                   })}
