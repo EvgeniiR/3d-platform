@@ -13,3 +13,11 @@ createRoot(container).render(
     <App />
   </StrictMode>,
 );
+
+// Регистрация не удастся на file:// (офлайн-версия для флешки) и в самом sw.js её нет —
+// это ожидаемо: там страница и так открывается без сети, потому что она вся в одном файле.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
