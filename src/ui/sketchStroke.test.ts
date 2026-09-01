@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { simplifyStroke, smoothOpenPathD, STROKE_TOLERANCE_PX } from './sketchStroke';
+import { simplifyStroke, smoothOpenPathD, smoothOpenPoints, STROKE_TOLERANCE_PX } from './sketchStroke';
 
 type Pt2 = [number, number];
 
@@ -97,8 +97,11 @@ describe('smoothOpenPathD', () => {
     expect(d.includes('Z')).toBe(false);
   });
 
-  it('draws one cubic per span', () => {
-    expect((smoothOpenPathD([[0, 0], [1, 1], [2, 0], [3, 1]]).match(/C /g) ?? []).length).toBe(3);
+  it('renders the same dense tessellation used by picking', () => {
+    const raw: [number, number][] = [[0, 0], [1, 1], [2, 0], [3, 1]];
+    const visible = smoothOpenPoints(raw);
+    expect(visible.length).toBeGreaterThan(raw.length * 4);
+    expect((smoothOpenPathD(raw).match(/L /g) ?? []).length).toBe(visible.length - 1);
   });
 
   it('degenerates to a straight line for two points, and to nothing below that', () => {

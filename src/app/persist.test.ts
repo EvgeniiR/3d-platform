@@ -359,6 +359,166 @@ describe('набросок в документе', () => {
     expect(again.document.scene.sketch).toEqual(sketch);
   });
 
+  it('rejects duplicate explicit ids instead of silently renaming referenced objects', () => {
+    const base = {
+      points: [
+        { id: 'p1', name: 'A', x: 0, y: 0 },
+        { id: 'p2', name: 'B', x: 2, y: 0 },
+        { id: 'p3', name: 'C', x: 0, y: 2 },
+      ],
+      blobs: [{ id: 'b1', label: 'α', path: [[-1, -1], [1, -1], [1, 1]] }],
+      lines: [{ id: 'l1', a: 'p1', b: 'p2', dashed: false, equalMarks: 0, parallelMarks: 0 }],
+      labels: [{ id: 't1', x: 0, y: 0, text: 'note' }],
+      strokes: [{ id: 's1', path: [[0, 0], [1, 1]], dashed: false }],
+      circles: [{ id: 'c1', cx: 0, cy: 0, rx: 2, ry: 1, style: 'solid' }],
+      angles: [{ id: 'a1', vertex: 'p1', a: 'p2', b: 'p3', square: false, arcs: 1 }],
+      areas: [{ id: 'r1', points: ['p1', 'p2', 'p3'], style: 'fill' }],
+    };
+    const variants = [
+      { ...base, points: [...base.points, { id: 'p1', name: 'D', x: 3, y: 3 }] },
+      { ...base, blobs: [...base.blobs, { id: 'b1', label: 'β', path: [[2, 2], [3, 2], [3, 3]] }] },
+      { ...base, lines: [...base.lines, { id: 'l1', a: 'p2', b: 'p3', dashed: false, equalMarks: 0, parallelMarks: 0 }] },
+      { ...base, labels: [...base.labels, { id: 't1', x: 2, y: 2, text: 'other note' }] },
+      { ...base, strokes: [...base.strokes, { id: 's1', path: [[2, 2], [3, 3]], dashed: true }] },
+      { ...base, circles: [...base.circles, { id: 'c1', cx: 3, cy: 3, rx: 1, ry: 1, style: 'dashed' }] },
+      { ...base, angles: [...base.angles, { id: 'a1', vertex: 'p2', a: 'p1', b: 'p3', square: true, arcs: 1 }] },
+      { ...base, areas: [...base.areas, { id: 'r1', points: ['p3', 'p2', 'p1'], style: 'hatch' }] },
+    ];
+    for (const sketch of variants) {
+      const parsed = parseDocument(authored({ scene: { template: { id: 'cube', params: { a: '4' } }, sketch } }));
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.document.scene.sketch).toEqual(emptySketch());
+      expect(parsed.warnings.find((issue) => issue.path === 'scene.sketch')?.message).toContain('.id');
+    }
+  });
+
+  it('reserves later authored ids before allocating omissions in every sketch family', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [
+            { name: 'A', x: -2, y: -2 },
+            { id: 'sk-p-1', name: 'B', x: 0, y: 0 },
+            { id: 'p3', name: 'C', x: 4, y: 0 },
+            { id: 'p4', name: 'D', x: 0, y: 4 },
+            { id: 'p5', name: 'E', x: 4, y: 4 },
+          ],
+          blobs: [
+            { label: 'α', path: [[-3, -3], [-1, -3], [-2, -1]] },
+            { id: 'sk-b-1', label: 'β', path: [[-1, -1], [5, -1], [2, 5]] },
+          ],
+          lines: [
+            {
+              a: 'sk-p-1', b: 'p3', dashed: false, equalMarks: 0, parallelMarks: 0,
+              occludedBy: ['sk-b-1'], perpendicularTo: { blobId: 'sk-b-1', at: 'a' },
+            },
+            { id: 'sk-l-1', a: 'p3', b: 'p4', dashed: false, equalMarks: 0, parallelMarks: 0 },
+          ],
+          labels: [
+            { x: -2, y: -2, text: 'first' },
+            { id: 'sk-t-1', x: 2, y: 2, text: 'authored' },
+          ],
+          strokes: [
+            { path: [[-2, 0], [-1, 1]], dashed: false },
+            { id: 'sk-s-1', path: [[2, 0], [3, 1]], dashed: true },
+          ],
+          circles: [
+            { cx: -2, cy: 0, rx: 1, ry: 1, style: 'solid' },
+            { id: 'sk-c-1', cx: 2, cy: 2, rx: 2, ry: 1, style: 'far-dashed' },
+          ],
+          angles: [
+            { vertex: 'sk-p-1', a: 'p3', b: 'p4', square: false, arcs: 1 },
+            { id: 'sk-a-1', vertex: 'p3', a: 'p4', b: 'p5', square: true, arcs: 1 },
+          ],
+          areas: [
+            { points: ['sk-p-1', 'p3', 'p4'], style: 'fill' },
+            { id: 'sk-r-1', points: ['p3', 'p4', 'p5'], style: 'hatch' },
+          ],
+        },
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const sketch = parsed.document.scene.sketch;
+    expect(sketch.points.map((point) => point.id)).toEqual(['sk-p-1_', 'sk-p-1', 'p3', 'p4', 'p5']);
+    expect(sketch.blobs.map((blob) => blob.id)).toEqual(['sk-b-1_', 'sk-b-1']);
+    expect(sketch.lines.map((line) => line.id)).toEqual(['sk-l-1_', 'sk-l-1']);
+    expect(sketch.labels.map((label) => label.id)).toEqual(['sk-t-1_', 'sk-t-1']);
+    expect(sketch.strokes.map((stroke) => stroke.id)).toEqual(['sk-s-1_', 'sk-s-1']);
+    expect(sketch.circles.map((circle) => circle.id)).toEqual(['sk-c-1_', 'sk-c-1']);
+    expect(sketch.angles.map((angle) => angle.id)).toEqual(['sk-a-1_', 'sk-a-1']);
+    expect(sketch.areas.map((area) => area.id)).toEqual(['sk-r-1_', 'sk-r-1']);
+
+    expect(sketch.points.find((point) => point.id === 'sk-p-1')?.name).toBe('B');
+    expect(sketch.blobs.find((blob) => blob.id === 'sk-b-1')?.label).toBe('β');
+    expect(sketch.lines[0]).toMatchObject({
+      a: 'sk-p-1',
+      occludedBy: ['sk-b-1'],
+      perpendicularTo: { blobId: 'sk-b-1', at: 'a' },
+    });
+    expect(sketch.angles[0].vertex).toBe('sk-p-1');
+    expect(sketch.areas[0].points[0]).toBe('sk-p-1');
+  });
+
+  it('allocates omitted sketch ids deterministically and preserves every reference on round-trip', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [
+            { name: 'A', x: 0, y: 0 },
+            { id: 'sk-p-2', name: 'B', x: 2, y: 0 },
+            { name: 'C', x: 0, y: 2 },
+          ],
+          blobs: [{ label: 'α', path: [[-1, -1], [1, -1], [1, 1]] }],
+          lines: [{ a: 'sk-p-1', b: 'sk-p-2', dashed: false, equalMarks: 0, parallelMarks: 0, occludedBy: ['sk-b-1'] }],
+          areas: [{ points: ['sk-p-1', 'sk-p-2', 'sk-p-3'], style: 'hatch' }],
+        },
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const sketch = parsed.document.scene.sketch;
+    expect(sketch.points.map((point) => point.id)).toEqual(['sk-p-1', 'sk-p-2', 'sk-p-3']);
+    expect(sketch.blobs[0].id).toBe('sk-b-1');
+    expect(sketch.lines[0]).toMatchObject({ id: 'sk-l-1', a: 'sk-p-1', b: 'sk-p-2', occludedBy: ['sk-b-1'] });
+    expect(sketch.areas[0]).toMatchObject({ id: 'sk-r-1', points: ['sk-p-1', 'sk-p-2', 'sk-p-3'] });
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.document.scene.sketch).toEqual(sketch);
+  });
+
+  it('rejects duplicate canonical line definitions but keeps opposite directed lines distinct', () => {
+    const documentWith = (lines: unknown[]) => authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [{ id: 'a', name: 'A', x: 0, y: 0 }, { id: 'b', name: 'B', x: 2, y: 0 }],
+          lines,
+        },
+      },
+    });
+    const line = (id: string, a: string, b: string, kind?: string) => ({
+      id, a, b, ...(kind ? { kind } : {}), dashed: false, equalMarks: 0, parallelMarks: 0,
+    });
+    for (const lines of [
+      [line('one', 'a', 'b'), line('two', 'b', 'a')],
+      [line('one', 'a', 'b', 'line'), line('two', 'b', 'a', 'line')],
+      [line('one', 'a', 'b', 'ray'), line('two', 'a', 'b', 'ray')],
+      [line('one', 'a', 'b', 'vector'), line('two', 'a', 'b', 'vector')],
+    ]) {
+      const parsed = parseDocument(documentWith(lines));
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) expect(parsed.document.scene.sketch).toEqual(emptySketch());
+    }
+    const opposite = parseDocument(documentWith([line('one', 'a', 'b', 'ray'), line('two', 'b', 'a', 'ray')]));
+    expect(opposite.ok).toBe(true);
+    if (opposite.ok) expect(opposite.document.scene.sketch.lines).toHaveLength(2);
+  });
+
   it('normalizes equal-length marks that cannot apply to a ray or infinite line', () => {
     for (const kind of ['ray', 'line'] as const) {
       const parsed = parseDocument(authored({

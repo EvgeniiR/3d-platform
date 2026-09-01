@@ -8,6 +8,8 @@
  * assertion about clouds passed while the smaller one sat dead beneath a bigger one.
  */
 
+import { smoothClosedPoints } from './sketchCloud';
+
 type Pt2 = [number, number];
 
 /** True when `point` sits inside the closed `polygon` (even-odd ray-crossing rule). */
@@ -57,8 +59,9 @@ export function pickBlob<B extends { path: readonly Pt2[] }>(point: Pt2, blobs: 
   let best: { blob: B; area: number } | null = null;
   for (let i = blobs.length - 1; i >= 0; i -= 1) {
     const blob = blobs[i];
-    if (!insidePolygon(point, blob.path)) continue;
-    const area = polygonArea(blob.path);
+    const outline = smoothClosedPoints(blob.path);
+    if (!insidePolygon(point, outline)) continue;
+    const area = polygonArea(outline);
     if (!best || area < best.area) best = { blob, area };
   }
   return best?.blob ?? null;

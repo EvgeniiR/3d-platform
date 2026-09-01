@@ -97,6 +97,7 @@ import {
   setSketchLineParallelMarks,
   setSketchLinePerpendicularTo,
   setSketchStrokeArrow,
+  sketchAreaIssue,
   toggleSketchAngleSquare,
   toggleSketchStrokeDashed,
   transformSketchBlob,
@@ -105,7 +106,19 @@ import {
   type SketchObjectKind,
   type SketchObjectRef,
 } from '../model/sketch';
-import type { EdgeStyleOverride, NewBody, PointDef, Scene, SceneCircle, Segment, Sketch, SketchArea, SketchCircle, SketchLine } from '../model/types';
+import type {
+  EdgeStyleOverride,
+  NewBody,
+  PointDef,
+  Scene,
+  SceneBody,
+  SceneCircle,
+  Segment,
+  Sketch,
+  SketchArea,
+  SketchCircle,
+  SketchLine,
+} from '../model/types';
 import type { SegmentColor } from '../scene/palette';
 import {
   FIGURE_TARGET,
@@ -560,11 +573,17 @@ function styleSegment(
   id: string,
   change: (segment: Segment) => Segment,
 ): AppState {
+  const index = state.scene.segments.findIndex((segment) => segment.id === id);
+  if (index < 0) return state;
+  const next = change(state.scene.segments[index]);
+  if (JSON.stringify(next) === JSON.stringify(state.scene.segments[index])) return state;
+  const segments = state.scene.segments.slice();
+  segments[index] = next;
   return {
     ...state,
     scene: {
       ...state.scene,
-      segments: state.scene.segments.map((s) => (s.id === id ? change(s) : s)),
+      segments,
     },
   };
 }
@@ -576,6 +595,7 @@ function styleEdge(
 ): AppState {
   const current = state.scene.edgeStyles.find((style) => style.key === key) ?? { key };
   const next = change(current);
+  if (JSON.stringify(next) === JSON.stringify(current)) return state;
   return {
     ...state,
     scene: {
@@ -877,6 +897,21 @@ function cancelPendingSketchLine(state: AppState): AppState {
 function cancelPendingSketchAngle(state: AppState): AppState {
   if (state.pendingSketchAnglePointIds.length === 0) return state;
   return { ...state, pendingSketchAnglePointIds: [], message: null };
+}
+
+/** One exit for every unfinished exact/sketch construction, including view switches. */
+function cancelPendingConstructions(state: AppState): AppState {
+  return cancelPendingSketchAngle(cancelPendingSketchLine(cancelPendingSegment(state)));
+}
+
+function hasPendingConstruction(state: AppState): boolean {
+  return state.pendingSegmentStart !== null
+    || state.pendingSketchLineStart !== null
+    || state.pendingSketchAnglePointIds.length > 0;
+}
+
+function hasProvisionalConstructionPoint(state: AppState): boolean {
+  return state.pendingSegmentPointIds.length > 0 || state.pendingSketchLinePointIds.length > 0;
 }
 
 /**
@@ -1419,8 +1454,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
-    case 'set-body-color':
+    case 'set-body-color': {
+      const body = state.scene.bodies.find((item) => item.id === action.id);
+      if (!body || body.color === action.color) return state;
       return { ...state, scene: updateBody(state.scene, action.id, { color: action.color }) };
+    }
 
     case 'toggle-body-bold': {
       const body = state.scene.bodies.find((item) => item.id === action.id);
@@ -1428,8 +1466,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: updateBody(state.scene, action.id, { bold: !body.bold }) };
     }
 
-    case 'set-circle-color':
+    case 'set-circle-color': {
+      const circle = state.scene.circles.find((item) => item.id === action.id);
+      if (!circle || circle.color === action.color) return state;
       return { ...state, scene: updateCircle(state.scene, action.id, { color: action.color }) };
+    }
 
     case 'toggle-circle-bold': {
       const circle = state.scene.circles.find((item) => item.id === action.id);
@@ -1483,24 +1524,24 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-mode': {
-      const cancelled = cancelPendingSketchAngle(cancelPendingSketchLine(cancelPendingSegment(state)));
+      const cancelled = cancelPendingConstructions(state);
       return { ...cancelled, mode: action.mode };
     }
 
     case 'set-face-snap':
-      return { ...state, faceSnap: action.value };
+      return state.faceSnap === action.value ? state : { ...state, faceSnap: action.value };
 
     case 'set-sketch-anchor-snap':
-      return { ...state, sketchAnchorSnap: action.value };
+      return state.sketchAnchorSnap === action.value ? state : { ...state, sketchAnchorSnap: action.value };
 
     case 'set-sketch-grid-snap':
-      return { ...state, sketchGridSnap: action.value };
+      return state.sketchGridSnap === action.value ? state : { ...state, sketchGridSnap: action.value };
 
     case 'set-sketch-draw-kind':
       return state.sketchDrawKind === action.kind ? state : { ...state, sketchDrawKind: action.kind };
 
     case 'set-drag-axis':
-      return { ...state, dragAxis: action.axis };
+      return state.dragAxis === action.axis ? state : { ...state, dragAxis: action.axis };
 
     case 'pick-point': {
       if (state.mode === 'draw') return continueSegment(state, state.scene, action.id);
@@ -1854,11 +1895,13 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch: cycleSketchLineParallelMarks(state.scene.sketch, action.id) },
       };
 
-    case 'caption-sketch-line':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: captionSketchLine(state.scene.sketch, action.id, action.caption.trim()) },
-      };
+    case 'caption-sketch-line': {
+      // Spaces are authored content (for example, `5 см`). Trimming every onChange
+      // frame makes it impossible to type such a caption because the intermediate
+      // trailing space is discarded before the next character arrives.
+      const sketch = captionSketchLine(state.scene.sketch, action.id, action.caption);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'add-sketch-blob': {
       const added = addSketchBlob(state.scene.sketch, action.path);
@@ -2010,11 +2053,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'cancel-sketch-angle':
       return cancelPendingSketchAngle(state);
 
-    case 'relabel-sketch-angle':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: relabelSketchAngle(state.scene.sketch, action.id, action.label) },
-      };
+    case 'relabel-sketch-angle': {
+      const sketch = relabelSketchAngle(state.scene.sketch, action.id, action.label);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'toggle-sketch-angle-square':
       return {
@@ -2050,8 +2092,20 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'add-sketch-area': {
+      const issue = sketchAreaIssue(state.scene.sketch, action.pointIds);
+      if (issue) {
+        const reason = issue === 'self-intersection'
+          ? 'граница пересекает сама себя'
+          : issue === 'degenerate'
+            ? 'выбранные точки лежат почти на одной линии'
+            : issue === 'missing-point'
+              ? 'одной из выбранных точек уже нет'
+              : 'нужны хотя бы три разные точки';
+        return { ...state, message: note(`Область не создана: ${reason}`) };
+      }
       const added = addSketchArea(state.scene.sketch, action.pointIds, action.style);
-      return added ? { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null } : state;
+      if (!added || added.sketch === state.scene.sketch) return state;
+      return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
     case 'set-sketch-area-style': {
@@ -2290,41 +2344,50 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, hideAnswer: !state.hideAnswer };
 
     case 'set-flag':
-      return { ...state, flags: { ...state.flags, [action.key]: action.value } };
+      return state.flags[action.key] === action.value
+        ? state
+        : { ...state, flags: { ...state.flags, [action.key]: action.value } };
 
     case 'set-flags':
-      return { ...state, flags: action.flags };
+      return JSON.stringify(state.flags) === JSON.stringify(action.flags) ? state : { ...state, flags: action.flags };
 
     case 'set-center-view':
       // Смена чертежа не трогает `withFigure`: на что смотрим и сколько панелей —
       // разные вопросы, и переключение развёртки на проекцию не должно гасить сцену.
       // «Перенести» не существует на наброске: direct manipulation lives in «Выбрать».
       // Conversely, sketch-only construction tools cannot leak onto an exact drawing.
-      return {
-        ...state,
+      {
+        const cancelled = cancelPendingConstructions(state);
+        const mode = action.view === 'sketch'
+          ? (cancelled.mode === 'move' ? 'select' : cancelled.mode)
+          : (['blob', 'label', 'pencil', 'circle', 'angle'].includes(cancelled.mode) ? 'select' : cancelled.mode);
+        if (cancelled === state && state.centerView === action.view && state.mode === mode) return state;
+        return {
+        ...cancelled,
         centerView: action.view,
-        mode: action.view === 'sketch'
-          ? (state.mode === 'move' ? 'select' : state.mode)
-          : (['blob', 'label', 'pencil', 'circle', 'angle'].includes(state.mode) ? 'select' : state.mode),
-      };
+        mode,
+        };
+      }
 
     case 'set-with-figure':
-      return { ...state, withFigure: action.value };
+      return state.withFigure === action.value ? state : { ...state, withFigure: action.value };
 
     case 'set-scene-measures':
-      return { ...state, sceneMeasures: action.value };
+      return state.sceneMeasures === action.value ? state : { ...state, sceneMeasures: action.value };
 
     case 'set-net-lengths':
-      return { ...state, netLengths: action.value };
+      return state.netLengths === action.value ? state : { ...state, netLengths: action.value };
 
     case 'set-projection-base':
-      return { ...state, projectionBase: action.base };
+      return JSON.stringify(state.projectionBase) === JSON.stringify(action.base)
+        ? state
+        : { ...state, projectionBase: action.base };
 
     case 'set-projection-lengths':
-      return { ...state, projectionLengths: action.value };
+      return state.projectionLengths === action.value ? state : { ...state, projectionLengths: action.value };
 
     case 'set-projection-heights':
-      return { ...state, projectionHeights: action.value };
+      return state.projectionHeights === action.value ? state : { ...state, projectionHeights: action.value };
 
     // Величина меняет запись ответа, а не задачу: решение пересчитывается на месте,
     // а раскрытые шаги переносятся на новый список по их устойчивым id.
@@ -2488,7 +2551,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-scene-title':
-      return { ...state, scene: { ...state.scene, title: action.title } };
+      return state.scene.title === action.title ? state : { ...state, scene: { ...state.scene, title: action.title } };
 
     case 'set-message':
       return {
@@ -2560,6 +2623,13 @@ function remember(history: DraftHistory, entry: DraftSnapshot): DraftHistory {
   return { past, future: [] };
 }
 
+/** A provisional construction keeps redo alive until it is actually completed. */
+function rememberTransient(history: DraftHistory, entry: DraftSnapshot): DraftHistory {
+  const past = [...history.past, entry];
+  if (past.length > DRAFT_HISTORY_LIMIT) past.shift();
+  return { past, future: history.future };
+}
+
 /** Поле «какое тело» с подставленным телом, когда оно в сцене одно. */
 function withOnlyBody(slots: Record<string, string[]>, kind: TaskKind, scene: Scene): Record<string, string[]> {
   if (scene.bodies.length !== 1) return slots;
@@ -2603,12 +2673,17 @@ function editKey(action: Action): string | null {
       return `sketch-label-text:${action.id}`;
     case 'relabel-sketch-blob':
       return `sketch-blob-label:${action.id}`;
+    case 'caption-sketch-line':
+      return `sketch-line-caption:${action.id}`;
+    case 'relabel-sketch-angle':
+      return `sketch-angle-label:${action.id}`;
     case 'set-sketch-circle-geometry':
       return `sketch-circle-geometry:${action.id}`;
     case 'set-sketch-blob-geometry':
       return `sketch-blob-geometry:${action.id}`;
     case 'nudge-sketch-objects':
-      return `sketch-nudge:${action.refs.map((ref) => `${ref.kind}:${ref.id}`).sort().join(',')}`;
+      return `sketch-nudge:${action.refs.map((ref) => `${ref.kind}:${ref.id}`).sort().join(',')}`
+        + `:${Math.sign(action.dx)},${Math.sign(action.dy)}`;
     default:
       return null;
   }
@@ -2627,14 +2702,47 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-heights',
 ]);
 
+/** Only the definition of a solid reaches geometry and the solvers. */
+function questionBody(body: SceneBody): object {
+  switch (body.kind) {
+    case 'cylinder':
+      return { id: body.id, kind: body.kind, base: body.base, top: body.top, radius: body.radius };
+    case 'cone':
+      return { id: body.id, kind: body.kind, base: body.base, apex: body.apex, radius: body.radius };
+    case 'sphere':
+      return { id: body.id, kind: body.kind, center: body.center, radius: body.radius };
+  }
+}
+
 /**
- * The part of a scene that changes the mathematical question. Sketch ink and per-object
- * visibility are lesson presentation, so a reducer action is never trusted to classify
- * itself: mixed actions such as `set-mode` may finish a polyline while changing only that
- * presentation layer.
+ * Explicit projection of the exact scene data that can change solver input.
+ *
+ * This is intentionally a whitelist rather than a JSON replacer blacklist. New visual
+ * fields must not start invalidating a prepared solution merely because their names were
+ * not added to a growing exception list. Conversely, every structural definition is
+ * copied here visibly: points drive resolution and the hull, while exact constructions
+ * and bodies remain part of the mathematical document. Title, template provenance,
+ * hidden flags, sketch ink, edge styling, colours, weight, arrowheads and line extension
+ * never reach `solve`, so they are absent by construction.
  */
 function questionScene(scene: Scene): string {
-  return JSON.stringify(scene, (key, value) => key === 'hidden' || key === 'sketch' ? undefined : value);
+  return JSON.stringify({
+    points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def })),
+    segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
+    circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
+    bodies: scene.bodies.map(questionBody),
+  });
+}
+
+function presentationChanged(one: AppState, two: AppState): boolean {
+  return one.centerView !== two.centerView
+    || one.withFigure !== two.withFigure
+    || one.sceneMeasures !== two.sceneMeasures
+    || one.netLengths !== two.netLengths
+    || one.projectionLengths !== two.projectionLengths
+    || one.projectionHeights !== two.projectionHeights
+    || JSON.stringify(one.flags) !== JSON.stringify(two.flags)
+    || JSON.stringify(one.projectionBase) !== JSON.stringify(two.projectionBase);
 }
 
 /** Structural equality is only needed at gesture boundaries, never per pointer frame. */
@@ -2689,12 +2797,38 @@ function cancelDragTransaction(state: AppState): AppState {
   };
 }
 
+function cancelPendingConstructionTransaction(state: AppState): AppState {
+  if (!hasPendingConstruction(state)) return state;
+  const provisional = hasProvisionalConstructionPoint(state);
+  const cancelled = cancelPendingConstructions(state);
+  if (!provisional) return cancelled;
+  const origin = state.history.past[state.history.past.length - 1];
+  if (!origin || !sameDocumentScene(origin.scene, cancelled.scene)) return cancelled;
+  return {
+    ...cancelled,
+    scene: origin.scene,
+    figureEdited: origin.figureEdited,
+    history: { ...state.history, past: state.history.past.slice(0, -1) },
+    lastEdit: null,
+  };
+}
+
 export function reducer(state: AppState, action: Action): AppState {
   if (action.type === 'undo' || action.type === 'redo') {
-    return state.dragging ? cancelDragTransaction(state) : travel(state, action.type);
+    // A provisional point has its origin in the private transient history slot. Consume
+    // that slot without creating a redo entry: otherwise Redo could resurrect the
+    // invisible, orphaned endpoint after the construction was cancelled. A pending
+    // construction made only from existing content has no such private document change;
+    // finish it and continue with the ordinary Undo/Redo in the same command.
+    if (hasProvisionalConstructionPoint(state)) return cancelPendingConstructionTransaction(state);
+    const settled = hasPendingConstruction(state) ? cancelPendingConstructions(state) : state;
+    return settled.dragging ? cancelDragTransaction(settled) : travel(settled, action.type);
   }
 
   const phase = dragPhase(action.type);
+  // A pointer drag owns the document until end/cancel. Keyboard shortcuts or a stale UI
+  // action cannot create a second history origin inside that transaction.
+  if (state.dragging && phase === null) return state;
   // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
   // промежуточные кадры историю не трогают.
   if (phase === 'start') {
@@ -2743,6 +2877,57 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 
   const next = baseReducer(state, action);
+  const hadProvisional = hasProvisionalConstructionPoint(state);
+  const hasProvisional = hasProvisionalConstructionPoint(next);
+  // The first auto-created endpoint is provisional workspace state. Keep its origin in a
+  // private history slot, without a revision, solution invalidation or clearing redo.
+  if (!hadProvisional && hasProvisional && next.scene !== state.scene) {
+    return {
+      ...next,
+      revision: state.revision,
+      solved: state.solved,
+      solutionStale: state.solutionStale,
+      revealed: state.revealed,
+      activeStepId: state.activeStepId,
+      history: rememberTransient(state.history, snapshot(state)),
+      lastEdit: null,
+    };
+  }
+  if (hadProvisional && !hasProvisional) {
+    const origin = state.history.past[state.history.past.length - 1];
+    if (origin && sameDocumentScene(origin.scene, next.scene)) {
+      const cancelled = {
+        ...next,
+        scene: origin.scene,
+        figureEdited: origin.figureEdited,
+        history: { ...state.history, past: state.history.past.slice(0, -1) },
+        lastEdit: null,
+      };
+      return presentationChanged(state, next)
+        ? { ...cancelled, revision: state.revision + 1 }
+        : { ...cancelled, revision: state.revision };
+    }
+    if (origin) {
+      const invalidates = questionScene(origin.scene) !== questionScene(next.scene);
+      return invalidates
+        ? {
+            ...next,
+            revision: state.revision + 1,
+            history: { ...state.history, future: [] },
+            lastEdit: null,
+            solved: false,
+            solutionStale: state.solved || state.solutionStale,
+            revealed: 0,
+            activeStepId: null,
+          }
+        : {
+            ...next,
+            revision: state.revision + 1,
+            history: { ...state.history, future: [] },
+            lastEdit: null,
+          };
+    }
+  }
   // `apply-saved` is an acknowledgement of an already numbered revision, not a new
   // document edit. Running it through the ordinary change path would immediately add
   // another revision and make a just-saved named scene look like a draft again.
@@ -2758,7 +2943,8 @@ export function reducer(state: AppState, action: Action): AppState {
   // автосохранение её не заметит. Но переключить «сетку» — не то же самое, что решить
   // задачу иначе: шага отмены такое не заслуживает и решение не портит.
   if (PRESENTATION_ACTIONS.has(action.type)) {
-    return next === state ? state : { ...next, revision: state.revision + 1 };
+    if (next === state) return state;
+    return presentationChanged(state, next) ? { ...next, revision: state.revision + 1 } : next;
   }
 
   const documentChanged =

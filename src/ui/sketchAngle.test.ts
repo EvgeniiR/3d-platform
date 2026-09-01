@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { angleMark, angleMarkHit } from './sketchAngle';
+import { angleMark, angleMarkHit, angleMarkIntersectsRect } from './sketchAngle';
 
 type Pt2 = [number, number];
 
@@ -169,5 +169,32 @@ describe('angleMarkHit', () => {
   it('never claims a hit where there is no mark at all', () => {
     expect(angleMarkHit(vertex, vertex, b, 0.6, {}, [1, 1], 0.5)).toBe(false);
     expect(angleMarkHit(vertex, a, b, 0.6, {}, vertex, 0.5)).toBe(false);
+  });
+});
+
+describe('angleMarkIntersectsRect', () => {
+  const vertex: Pt2 = [0, 0];
+  const a: Pt2 = [10, 0];
+  const b: Pt2 = [0, 10];
+
+  it('selects a marquee crossing the visible arc without containing a defining point', () => {
+    expect(angleMarkIntersectsRect(vertex, a, b, 0.66, {}, {
+      minX: 0.43, minY: 0.43, maxX: 0.5, maxY: 0.5,
+    })).toBe(true);
+  });
+
+  it('rejects a marquee around a distant defining point that misses the glyph', () => {
+    expect(angleMarkIntersectsRect(vertex, a, b, 0.66, {}, {
+      minX: 9.5, minY: -0.2, maxX: 10.2, maxY: 0.2,
+    })).toBe(false);
+  });
+
+  it('uses the two visible square sides rather than its empty interior', () => {
+    expect(angleMarkIntersectsRect(vertex, a, b, 0.66, { square: true }, {
+      minX: 0.49, minY: 0.2, maxX: 0.53, maxY: 0.3,
+    })).toBe(true);
+    expect(angleMarkIntersectsRect(vertex, a, b, 0.66, { square: true }, {
+      minX: 0.22, minY: 0.22, maxX: 0.28, maxY: 0.28,
+    })).toBe(false);
   });
 });

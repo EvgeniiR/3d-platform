@@ -15,10 +15,10 @@ import type { SketchSelection } from '../app/sketchSelection';
 import { displayName } from '../math/format';
 import type { Sketch } from '../model/types';
 import { angleMark } from './sketchAngle';
-import { smoothClosedPathD } from './sketchCloud';
+import { smoothClosedPathD, smoothClosedPoints } from './sketchCloud';
 import { blobLabelAnchor } from './sketchPick';
 import { smoothOpenPathD } from './sketchStroke';
-import { lineDisplayEnds, sketchDisplayBounds, SKETCH_UNIT } from './sketchGeometry';
+import { lineCaptionAnchor, lineDisplayEnds, sketchDisplayBounds, SKETCH_UNIT } from './sketchGeometry';
 
 export { SKETCH_UNIT } from './sketchGeometry';
 
@@ -47,29 +47,6 @@ function sameSelection(selections: readonly SketchSelection[], kind: SketchSelec
  */
 function marks(base: string, selected: boolean, accent: boolean | undefined): string {
   return `${base}${selected ? ' is-selected' : ''}${accent ? ' is-accent' : ''}`;
-}
-
-/**
- * Where a line's caption sits: off the middle of the line, on the perpendicular, always on
- * the upper side when there is one. It is not rotated to the line. A textbook writes «5 см»
- * upright beside a slanted segment rather than lying along it, and upright text is the only
- * kind that stays legible at every angle a schematic uses — including upside down, which a
- * rotated caption reaches as soon as a teacher drags an endpoint past the vertical.
- */
-function captionAnchor(a: Pt2, b: Pt2): Pt2 {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const length = Math.hypot(dx, dy) || 1;
-  let px = -dy / length;
-  let py = dx / length;
-  // In SVG coordinates «up» is negative y; a caption below the line reads as belonging to
-  // whatever is under it instead.
-  if (py > 0) {
-    px = -px;
-    py = -py;
-  }
-  const reach = SKETCH_UNIT * 0.62;
-  return [(a[0] + b[0]) / 2 + px * reach, (a[1] + b[1]) / 2 + py * reach];
 }
 
 /**
@@ -256,22 +233,25 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
             strokeLinejoin="round"
           />
         </marker>
-        <pattern
-          id={`${idPrefix}-area-hatch`}
-          patternUnits="userSpaceOnUse"
-          width={SKETCH_UNIT * 0.75}
-          height={SKETCH_UNIT * 0.75}
-          patternTransform="rotate(35)"
-        >
-          <line
-            x1="0"
-            y1="0"
-            x2="0"
-            y2={SKETCH_UNIT * 0.75}
-            className="sketch-area__hatch-line"
-            vectorEffect="non-scaling-stroke"
-          />
-        </pattern>
+        {(['plain', 'accent'] as const).map((tone) => (
+          <pattern
+            key={tone}
+            id={`${idPrefix}-area-hatch-${tone}`}
+            patternUnits="userSpaceOnUse"
+            width={SKETCH_UNIT * 0.75}
+            height={SKETCH_UNIT * 0.75}
+            patternTransform="rotate(35)"
+          >
+            <line
+              x1="0"
+              y1="0"
+              x2="0"
+              y2={SKETCH_UNIT * 0.75}
+              className={`sketch-area__hatch-line${tone === 'accent' ? ' is-accent' : ''}`}
+              vectorEffect="non-scaling-stroke"
+            />
+          </pattern>
+        ))}
         {sketch.blobs.map((blob, index) => (
           <path
             key={blob.id}
@@ -321,7 +301,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
       <g>
         {sketch.blobs.map((blob) => {
           const svgPath = blob.path.map(toSketchSvg);
-          const centre = blobLabelAnchor(svgPath, lineSegments, SKETCH_UNIT * 0.9);
+          const centre = blobLabelAnchor(smoothClosedPoints(svgPath), lineSegments, SKETCH_UNIT * 0.9);
           const relationTarget = relationBlobIds.includes(blob.id);
           return (
             <g key={blob.id} data-testid="sketch-blob" data-selected={sameSelection(activeSelections, 'blob', blob.id)}>
@@ -365,7 +345,9 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
               data-selected={selected}
               className={marks('sketch-area', selected, area.accent)}
               d={d}
-              fill={area.style === 'hatch' ? `url(#${idPrefix}-area-hatch)` : undefined}
+              style={area.style === 'hatch' ? {
+                fill: `url(#${idPrefix}-area-hatch-${area.accent ? 'accent' : 'plain'})`,
+              } : undefined}
               vectorEffect="non-scaling-stroke"
             />
           );
@@ -454,6 +436,9 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
           const outsideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-outside)` : undefined;
           const insideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-inside)` : undefined;
           const markerEnd = kind === 'vector' || kind === 'ray' ? `url(#${idPrefix}-arrow)` : undefined;
+          const caption = line.caption
+            ? toSketchSvg(lineCaptionAnchor([a.x, a.y], [b.x, b.y]))
+            : null;
           return (
             <g key={line.id} data-testid="sketch-line" data-selected={selected}>
               <line
@@ -505,21 +490,24 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                     vectorEffect="non-scaling-stroke"
                   />
                 ))}
-                {line.caption ? (
-                  <text
-                    className="sketch-line-caption"
-                    data-testid="sketch-line-caption"
-                    x={captionAnchor(svgA, svgB)[0]}
-                    y={captionAnchor(svgA, svgB)[1]}
-                    fontSize={SKETCH_UNIT * 0.9}
-                    strokeWidth={SKETCH_HALO}
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                  >
-                    {line.caption}
-                  </text>
-                ) : null}
               </g>
+              {/* Captions explain the complete authored line. Keeping text outside the
+                  geometry mask prevents a long label from being clipped by a plane that
+                  hides only a fragment of the stroke. */}
+              {caption ? (
+                <text
+                  className="sketch-line-caption"
+                  data-testid="sketch-line-caption"
+                  x={caption[0]}
+                  y={caption[1]}
+                  fontSize={SKETCH_UNIT * 0.9}
+                  strokeWidth={SKETCH_HALO}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {line.caption}
+                </text>
+              ) : null}
               {line.perpendicularTo && blobById.has(line.perpendicularTo.blobId) ? (
                 <polyline
                   className={marks('sketch-mark sketch-perpendicular-mark', selected, line.accent)}

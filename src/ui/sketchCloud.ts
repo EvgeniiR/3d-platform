@@ -8,6 +8,8 @@
  * node-environment unit suite at all. Here the rules below are testable directly.
  */
 
+import { tessellatedPathD, tessellateCatmullRom } from './sketchCurve';
+
 /**
  * A point of the outline. Mutable on purpose, unlike `geometry/vec`'s readonly `Pt2`:
  * this is exactly the element type of `SketchBlob['path']` in the document model, and
@@ -73,20 +75,12 @@ export function cloudPath(start: Pt2, end: Pt2): Pt2[] {
   return path;
 }
 
-/** A smooth closed Catmull-Rom curve through the outline — freehand, not a polygon. */
+/** The shared Catmull–Rom tessellation used by rendering, picking, bounds and marquee. */
+export function smoothClosedPoints(points: readonly Pt2[]): Pt2[] {
+  return tessellateCatmullRom(points, true);
+}
+
+/** A smooth closed Catmull-Rom curve through the outline — freehand, not a raw polygon. */
 export function smoothClosedPathD(points: readonly Pt2[]): string {
-  const n = points.length;
-  if (n < 3) return '';
-  const at = (i: number): Pt2 => points[((i % n) + n) % n];
-  let d = `M ${at(0)[0]} ${at(0)[1]}`;
-  for (let i = 0; i < n; i += 1) {
-    const p0 = at(i - 1);
-    const p1 = at(i);
-    const p2 = at(i + 1);
-    const p3 = at(i + 2);
-    const c1: Pt2 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-    const c2: Pt2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-    d += ` C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${p2[0]} ${p2[1]}`;
-  }
-  return `${d} Z`;
+  return tessellatedPathD(points, true);
 }

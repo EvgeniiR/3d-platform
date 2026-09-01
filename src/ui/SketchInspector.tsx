@@ -20,6 +20,7 @@ import {
   duplicateSketchObjects,
   isSketchEmpty,
   MIN_CIRCLE_RADIUS,
+  sketchBlobFrame,
   sketchLineMidpoint,
   sketchPointAt,
   type SketchObjectKind,
@@ -29,7 +30,7 @@ import type { Sketch } from '../model/types';
 import { Button, Field, Segmented, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { SketchArtwork } from './SketchArtwork';
-import { pathBounds, sketchDisplayBounds } from './sketchGeometry';
+import { sketchDisplayBounds } from './sketchGeometry';
 
 export interface SketchInspectorProps {
   sketch: Sketch;
@@ -133,7 +134,9 @@ function GeometryNumber({
         aria-label={label}
         onChange={(event) => {
           const next = event.currentTarget.valueAsNumber;
-          if (Number.isFinite(next) && (min === undefined || next >= min)) onChange(next);
+          if (Number.isFinite(next)
+            && (min === undefined || next >= min)
+            && Math.abs(next - value) > 1e-9) onChange(next);
         }}
       />
     </Field>
@@ -219,9 +222,8 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           {selectedPointIds.length >= 3 ? (
             <Button onClick={() => {
               const prediction = addSketchArea(sketch, selectedPointIds);
-              if (!prediction) return;
               dispatch({ type: 'add-sketch-area', pointIds: selectedPointIds });
-              props.onSelectionsChange?.([{ kind: 'area', id: prediction.id }]);
+              if (prediction) props.onSelectionsChange?.([{ kind: 'area', id: prediction.id }]);
             }}>
               Создать область по выбранным точкам
             </Button>
@@ -440,7 +442,11 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           <Field label="Подпись у линии">
             <TextInput
               value={line.caption ?? ''}
-              onChange={(caption) => dispatch({ type: 'caption-sketch-line', id: line.id, caption })}
+              onChange={(caption) => {
+                if (caption !== (line.caption ?? '')) {
+                  dispatch({ type: 'caption-sketch-line', id: line.id, caption });
+                }
+              }}
               placeholder="a, 5 см, h"
               ariaLabel="Подпись у линии наброска"
               width="8em"
@@ -463,11 +469,11 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
   if (selection.kind === 'blob') {
     const blob = sketch.blobs.find((b) => b.id === selection.id);
     if (!blob) return overview;
-    const bounds = pathBounds(blob.path);
-    const blobGeometry = bounds ? {
-      width: bounds.maxX - bounds.minX,
-      height: bounds.maxY - bounds.minY,
-      rotation: blob.rotation ?? 0,
+    const blobFrame = sketchBlobFrame(blob);
+    const blobGeometry = blobFrame ? {
+      width: blobFrame.width,
+      height: blobFrame.height,
+      rotation: blobFrame.rotation,
     } : null;
     return (
       <div className="context-panel object-inspector" data-sketch-route="blob">
@@ -661,7 +667,9 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           <Field label="Подпись угла">
             <TextInput
               value={angle.label}
-              onChange={(text) => dispatch({ type: 'relabel-sketch-angle', id: angle.id, label: text })}
+              onChange={(text) => {
+                if (text !== angle.label) dispatch({ type: 'relabel-sketch-angle', id: angle.id, label: text });
+              }}
               placeholder="α, 30°"
               ariaLabel="Подпись пометки угла"
               width="7em"

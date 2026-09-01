@@ -36,6 +36,16 @@ export interface SketchAngleMark {
   square: Pt2[] | null;
   /** Where the caption goes, on the bisector, outside the mark. */
   labelAt: Pt2;
+  /** Parameterisation of every circular arc, used by hit and marquee geometry. */
+  arcStartAngle: number;
+  arcSweep: number;
+}
+
+function angleOnSweep(angle: number, start: number, sweep: number, epsilon = 1e-9): boolean {
+  const positive = (value: number): number => ((value % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return sweep >= 0
+    ? positive(angle - start) <= sweep + epsilon
+    : positive(start - angle) <= -sweep + epsilon;
 }
 
 /**
@@ -74,6 +84,10 @@ export function angleMark(
   bisector = bisectorLength < 1e-9 ? [-ua[1], ua[0]] : [bisector[0] / bisectorLength, bisector[1] / bisectorLength];
 
   const at = (u: Pt2, r: number): Pt2 => [vertex[0] + u[0] * r, vertex[1] + u[1] * r];
+  const arcStartAngle = Math.atan2(ua[1], ua[0]);
+  const cross = ua[0] * ub[1] - ua[1] * ub[0];
+  const dot = ua[0] * ub[0] + ua[1] * ub[1];
+  const arcSweep = Math.abs(cross) < 1e-12 && dot < 0 ? -Math.PI : Math.atan2(cross, dot);
 
   if (square) {
     const side = reach * SQUARE_SIDE;
@@ -86,6 +100,8 @@ export function angleMark(
         at(ub, side),
       ],
       labelAt: at(bisector, side * Math.SQRT2 * LABEL_REACH),
+      arcStartAngle,
+      arcSweep,
     };
   }
 
@@ -107,6 +123,8 @@ export function angleMark(
     radii,
     square: null,
     labelAt: at(bisector, reach * ARC_SPACING ** (count - 1) * LABEL_REACH),
+    arcStartAngle,
+    arcSweep,
   };
 }
 
@@ -150,15 +168,76 @@ export function angleMarkHit(
   if (reach < 1e-9) return false;
   const onSomeArc = mark.radii.some((r) => Math.abs(reach - r) <= tolerance);
   if (!onSomeArc) return false;
-  const unit = (q: Pt2): Pt2 => {
-    const length = Math.hypot(q[0] - vertex[0], q[1] - vertex[1]) || 1;
-    return [(q[0] - vertex[0]) / length, (q[1] - vertex[1]) / length];
+  return angleOnSweep(Math.atan2(p[1] - vertex[1], p[0] - vertex[0]), mark.arcStartAngle, mark.arcSweep);
+}
+
+export interface SketchAngleRect { minX: number; minY: number; maxX: number; maxY: number }
+
+function pointInAngleRect(point: Pt2, rect: SketchAngleRect): boolean {
+  return point[0] >= rect.minX && point[0] <= rect.maxX && point[1] >= rect.minY && point[1] <= rect.maxY;
+}
+
+function segmentIntersectsAngleRect(a: Pt2, b: Pt2, rect: SketchAngleRect): boolean {
+  if (pointInAngleRect(a, rect) || pointInAngleRect(b, rect)) return true;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  let low = 0;
+  let high = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const ratio = q / p;
+    if (p < 0) low = Math.max(low, ratio);
+    else high = Math.min(high, ratio);
+    return low <= high;
   };
-  const ua = unit(a);
-  const ub = unit(b);
-  const up: Pt2 = [(p[0] - vertex[0]) / reach, (p[1] - vertex[1]) / reach];
-  const side = (one: Pt2, two: Pt2): number => one[0] * two[1] - one[1] * two[0];
-  // Inside the wedge means "on the same side of each ray as the other ray is" — with a
-  // small slack so the very ends of the arc, which sit exactly on a ray, still count.
-  return side(ua, up) * side(ua, ub) >= -1e-9 && side(ub, up) * side(ub, ua) >= -1e-9;
+  return clip(-dx, a[0] - rect.minX)
+    && clip(dx, rect.maxX - a[0])
+    && clip(-dy, a[1] - rect.minY)
+    && clip(dy, rect.maxY - a[1]);
+}
+
+/** Whether a marquee touches the visible arc/square itself, never merely a defining ray. */
+export function angleMarkIntersectsRect(
+  vertex: Pt2,
+  a: Pt2,
+  b: Pt2,
+  radius: number,
+  options: { arcs?: number; square?: boolean },
+  rect: SketchAngleRect,
+): boolean {
+  const mark = angleMark(vertex, a, b, radius, options);
+  if (!mark) return false;
+  if (mark.square) {
+    return segmentIntersectsAngleRect(mark.square[0], mark.square[1], rect)
+      || segmentIntersectsAngleRect(mark.square[1], mark.square[2], rect);
+  }
+  const onArc = (point: Pt2): boolean => angleOnSweep(
+    Math.atan2(point[1] - vertex[1], point[0] - vertex[0]),
+    mark.arcStartAngle,
+    mark.arcSweep,
+  );
+  const offer = (point: Pt2): boolean => pointInAngleRect(point, rect) && onArc(point);
+  for (const arcRadius of mark.radii) {
+    const endAngle = mark.arcStartAngle + mark.arcSweep;
+    if (pointInAngleRect([
+      vertex[0] + arcRadius * Math.cos(mark.arcStartAngle),
+      vertex[1] + arcRadius * Math.sin(mark.arcStartAngle),
+    ], rect) || pointInAngleRect([
+      vertex[0] + arcRadius * Math.cos(endAngle),
+      vertex[1] + arcRadius * Math.sin(endAngle),
+    ], rect)) return true;
+    for (const x of [rect.minX, rect.maxX]) {
+      const remaining = arcRadius * arcRadius - (x - vertex[0]) ** 2;
+      if (remaining < -1e-12) continue;
+      const root = Math.sqrt(Math.max(0, remaining));
+      if (offer([x, vertex[1] - root]) || offer([x, vertex[1] + root])) return true;
+    }
+    for (const y of [rect.minY, rect.maxY]) {
+      const remaining = arcRadius * arcRadius - (y - vertex[1]) ** 2;
+      if (remaining < -1e-12) continue;
+      const root = Math.sqrt(Math.max(0, remaining));
+      if (offer([vertex[0] - root, y]) || offer([vertex[0] + root, y])) return true;
+    }
+  }
+  return false;
 }

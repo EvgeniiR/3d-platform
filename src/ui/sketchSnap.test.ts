@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ANGLE_STEP_DEG, ANGLE_TOLERANCE_DEG, MIN_COMPOSE_ANGLE_DEG, resolveDrawSnap, type Pt2, type SketchSnapOptions } from './sketchSnap';
+import {
+  ANGLE_STEP_DEG,
+  ANGLE_TOLERANCE_DEG,
+  MIN_COMPOSE_ANGLE_DEG,
+  prepareSketchSnap,
+  resolveDrawSnap,
+  type Pt2,
+  type SketchSnapOptions,
+} from './sketchSnap';
 
 const ANCHOR_ONLY: SketchSnapOptions = { anchor: true, grid: false };
 const GRID_ONLY: SketchSnapOptions = { anchor: false, grid: true };
@@ -111,12 +119,67 @@ describe('resolveDrawSnap: circle and ellipse features', () => {
     expect(tangent).toMatchObject({ kind: 'intersection', point: [2, 0] });
   });
 
-  it('does not invent line intersections for an ellipse', () => {
+  it('snaps to segment–ellipse and ellipse–ellipse intersections, including rotated tangency', () => {
     const result = resolveDrawSnap({
-      raw: [0, 1], start: null, points: [], lines: [{ id: 'line', a: [-3, 1], b: [3, 1] }],
-      circles: [{ id: 'e', cx: 0, cy: 0, rx: 2, ry: 1 }], pointRadius: 0.1, options: NEITHER,
+      raw: [-0.96, 0.03], start: null, points: [], lines: [{ id: 'line', a: [-3, 0], b: [3, 0] }],
+      circles: [{ id: 'e', cx: 0, cy: 0, rx: 4, ry: 1, rotation: 90 }], pointRadius: 0.1, options: NEITHER,
     });
-    expect(result.kind).toBe('on-circle');
+    expect(result.kind).toBe('intersection');
+    expect(result.point[0]).toBeCloseTo(-1, 8);
+    expect(result.point[1]).toBeCloseTo(0, 8);
+
+    const one = { id: 'e1', cx: 0, cy: 0, rx: 3, ry: 2, rotation: 0 };
+    const two = { id: 'e2', cx: 4, cy: 0, rx: 3, ry: 2, rotation: 0 };
+    const crossingY = Math.sqrt(20 / 9);
+    const crossing = resolveDrawSnap({
+      raw: [2.02, crossingY - 0.02], start: null, points: [], lines: [], circles: [one, two],
+      pointRadius: 0.1, options: NEITHER,
+    });
+    expect(crossing.kind).toBe('intersection');
+    expect(crossing.point[0]).toBeCloseTo(2, 7);
+    expect(crossing.point[1]).toBeCloseTo(crossingY, 7);
+
+    const radians = 25 * Math.PI / 180;
+    const tangent = resolveDrawSnap({
+      raw: [2 * Math.cos(radians), 2 * Math.sin(radians)], start: null, points: [], lines: [],
+      circles: [
+        { id: 'left', cx: 0, cy: 0, rx: 2, ry: 0.8, rotation: 25 },
+        { id: 'right', cx: 4 * Math.cos(radians), cy: 4 * Math.sin(radians), rx: 2, ry: 0.8, rotation: 25 },
+      ],
+      pointRadius: 0.1,
+      options: NEITHER,
+    });
+    expect(tangent.kind).toBe('intersection');
+  });
+
+  it('prepares pointer-independent intersections once and reuses them across pointer positions', () => {
+    const lines = [{
+      id: 'ray',
+      a: [-2, 0] as Pt2,
+      b: [6, 0] as Pt2,
+      authoredA: [0, 0] as Pt2,
+      authoredB: [2, 0] as Pt2,
+    }];
+    const circles = [
+      { id: 'left', cx: 0, cy: 0, rx: 1, ry: 1 },
+      { id: 'right', cx: 4, cy: 0, rx: 1, ry: 1 },
+    ];
+    const prepared = prepareSketchSnap(lines, circles);
+    expect(prepared.intersections).toHaveLength(4);
+
+    for (const raw of [[-1.02, 0.01], [1.01, -0.01], [3.01, 0.02], [5.02, -0.01]] as Pt2[]) {
+      const result = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [],
+        lines,
+        circles,
+        prepared,
+        pointRadius: 0.08,
+        options: NEITHER,
+      });
+      expect(result.kind).toBe('intersection');
+    }
   });
 });
 
@@ -177,6 +240,35 @@ describe('resolveDrawSnap: clean-angle ladder', () => {
 });
 
 describe('resolveDrawSnap: parallel and extension', () => {
+  it('classifies extension from authored endpoints rather than rendered ray/line ends', () => {
+    const rendered = {
+      id: 'ray',
+      a: [-1.8, 0] as Pt2,
+      b: [3.8, 0] as Pt2,
+      authoredA: [0, 0] as Pt2,
+      authoredB: [2, 0] as Pt2,
+    };
+    const fromAuthored = resolveDrawSnap({
+      raw: [4, 0.05],
+      start: [0, 0],
+      points: [],
+      lines: [rendered],
+      pointRadius: 0,
+      options: ANCHOR_ONLY,
+    });
+    expect(fromAuthored.kind).toBe('extension');
+
+    const fromDisplayOnly = resolveDrawSnap({
+      raw: [4, 0.05],
+      start: [-1.8, 0],
+      points: [],
+      lines: [rendered],
+      pointRadius: 0,
+      options: ANCHOR_ONLY,
+    });
+    expect(fromDisplayOnly.kind).toBe('parallel');
+  });
+
   it('reads a line touching the start point as an extension, and any other line as parallel, at a grid of directions', () => {
     const start: Pt2 = [1, 1];
     for (const lineAngle of [10, 37, 63, 100, 142, 200, 260, 300]) {

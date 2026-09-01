@@ -152,7 +152,7 @@
 
 import { COORD_STEP, snapTo } from '../model/drag';
 import type { SketchCircle } from '../model/types';
-import { ellipseClosestPoint } from './sketchGeometry';
+import { ellipseClosestPoint, ellipseEllipseIntersections, lineEllipseIntersections } from './sketchGeometry';
 
 export type Pt2 = readonly [number, number];
 
@@ -163,11 +163,26 @@ export interface SketchSnapPoint {
 
 export interface SketchLineRef {
   id: string;
+  /** Finite endpoints of the stroke currently visible on the SVG canvas. */
   a: Pt2;
   b: Pt2;
+  /**
+   * Model-authored endpoints. Rays and infinite lines extend their visible stroke past
+   * these points, but only these two points make a new line an extension of the authored
+   * construction. A point merely lying on the rendered continuation is not an endpoint.
+   * Segment/vector callers may omit them because their visible and authored ends match.
+   */
+  authoredA?: Pt2;
+  authoredB?: Pt2;
 }
 
 export type SketchCircleRef = Pick<SketchCircle, 'id' | 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>;
+
+/** Geometry that depends only on the sketch, never on the live pointer position. */
+export interface PreparedSketchSnap {
+  /** Every visible line–ellipse and ellipse–ellipse intersection, computed once per sketch. */
+  intersections: readonly Pt2[];
+}
 
 export type SketchSnapKind =
   | 'point'
@@ -251,11 +266,46 @@ export interface SketchSnapInput {
   points: readonly SketchSnapPoint[];
   /** Existing sketch lines — candidates for a matching or continued direction. */
   lines: readonly SketchLineRef[];
-  /** Circle/ellipse centres and outlines; true circles also contribute intersections. */
+  /** Circle/ellipse centres, outlines and their intersections with segments and each other. */
   circles?: readonly SketchCircleRef[];
+  /**
+   * Pointer-independent intersections prepared by `prepareSketchSnap`. `SketchPanel`
+   * memoizes this value from the current sketch, so pointermove remains O(C + L) instead
+   * of repeating every line×ellipse and ellipse×ellipse solve on every frame.
+   * Optional only for small standalone callers and backwards-compatible tests.
+   */
+  prepared?: PreparedSketchSnap;
   /** How close, in sketch-coordinate units, counts as "the pointer is over this point." */
   pointRadius: number;
   options: SketchSnapOptions;
+}
+
+function pushUnique(points: Pt2[], candidate: Pt2): void {
+  if (points.some((point) => samePoint(point, candidate))) return;
+  points.push(candidate);
+}
+
+/**
+ * Prepare every pointer-independent intersection candidate for one immutable sketch.
+ * Visible line spans are intentional here: snapping/picking follows rendered geometry,
+ * while `authoredA`/`authoredB` remain reserved for endpoint semantics.
+ */
+export function prepareSketchSnap(
+  lines: readonly SketchLineRef[],
+  circles: readonly SketchCircleRef[],
+): PreparedSketchSnap {
+  const intersections: Pt2[] = [];
+  for (const circle of circles) {
+    for (const line of lines) {
+      for (const point of lineEllipseIntersections(line.a, line.b, circle)) pushUnique(intersections, point);
+    }
+  }
+  for (let one = 0; one < circles.length; one += 1) {
+    for (let two = one + 1; two < circles.length; two += 1) {
+      for (const point of ellipseEllipseIntersections(circles[one], circles[two])) pushUnique(intersections, point);
+    }
+  }
+  return { intersections };
 }
 
 /** Multiples of this many degrees make up the clean-angle ladder: horizontal, vertical, both diagonals. */
@@ -718,56 +768,11 @@ function reusingExistingPoint(result: SketchSnapResult, points: readonly SketchS
   return result;
 }
 
-function trueCircle(circle: SketchCircleRef): boolean {
-  return Math.abs(circle.rx - circle.ry) <= Math.max(1, circle.rx, circle.ry) * 1e-6;
-}
-
-function lineCircleIntersections(line: SketchLineRef, circle: SketchCircleRef): Pt2[] {
-  if (!trueCircle(circle)) return [];
-  const dx = line.b[0] - line.a[0];
-  const dy = line.b[1] - line.a[1];
-  const fx = line.a[0] - circle.cx;
-  const fy = line.a[1] - circle.cy;
-  const aa = dx * dx + dy * dy;
-  if (aa < 1e-12) return [];
-  const bb = 2 * (fx * dx + fy * dy);
-  const cc = fx * fx + fy * fy - circle.rx * circle.rx;
-  const discriminant = bb * bb - 4 * aa * cc;
-  if (discriminant < -1e-9) return [];
-  const root = Math.sqrt(Math.max(0, discriminant));
-  const parameters = discriminant <= 1e-9
-    ? [-bb / (2 * aa)]
-    : [(-bb - root) / (2 * aa), (-bb + root) / (2 * aa)];
-  return parameters
-    .filter((parameter) => parameter >= -1e-9 && parameter <= 1 + 1e-9)
-    .map((parameter): Pt2 => [line.a[0] + dx * parameter, line.a[1] + dy * parameter]);
-}
-
-function circleCircleIntersections(one: SketchCircleRef, two: SketchCircleRef): Pt2[] {
-  if (!trueCircle(one) || !trueCircle(two)) return [];
-  const dx = two.cx - one.cx;
-  const dy = two.cy - one.cy;
-  const distance = Math.hypot(dx, dy);
-  const r1 = one.rx;
-  const r2 = two.rx;
-  if (distance < 1e-9 || distance > r1 + r2 + 1e-9 || distance < Math.abs(r1 - r2) - 1e-9) return [];
-  const along = (r1 * r1 - r2 * r2 + distance * distance) / (2 * distance);
-  const height = Math.sqrt(Math.max(0, r1 * r1 - along * along));
-  const ux = dx / distance;
-  const uy = dy / distance;
-  const base: Pt2 = [one.cx + along * ux, one.cy + along * uy];
-  if (height <= 1e-9) return [base];
-  return [
-    [base[0] - uy * height, base[1] + ux * height],
-    [base[0] + uy * height, base[1] - ux * height],
-  ];
-}
-
 /** Nearest authored circle feature inside the same pixel-derived tolerance as points. */
 function circleFeatureSnap(
   raw: Pt2,
-  lines: readonly SketchLineRef[],
   circles: readonly SketchCircleRef[],
+  intersections: readonly Pt2[],
   tolerance: number,
 ): SketchSnapResult | null {
   if (tolerance <= 0 || circles.length === 0) return null;
@@ -779,15 +784,8 @@ function circleFeatureSnap(
   for (const circle of circles) {
     offer([circle.cx, circle.cy], 'circle-center', 1);
     offer(ellipseClosestPoint([raw[0], raw[1]], { ...circle, style: 'solid' }), 'on-circle', 2);
-    for (const line of lines) {
-      for (const point of lineCircleIntersections(line, circle)) offer(point, 'intersection', 0);
-    }
   }
-  for (let one = 0; one < circles.length; one += 1) {
-    for (let two = one + 1; two < circles.length; two += 1) {
-      for (const point of circleCircleIntersections(circles[one], circles[two])) offer(point, 'intersection', 0);
-    }
-  }
+  for (const point of intersections) offer(point, 'intersection', 0);
   // A geometrically exact construction point is more useful than a merely-near outline:
   // keep the pointer tolerance as the admission test, then choose the most constrained
   // feature (intersection → centre → outline) and only use distance within that class.
@@ -833,7 +831,10 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
   const nearestPoint = pointUnderPointer(raw, points, pointRadius, options.grid ? step : 0);
   if (nearestPoint) return { point: nearestPoint.at, kind: 'point', pointId: nearestPoint.id };
 
-  const circleFeature = circleFeatureSnap(raw, lines, circles, pointRadius);
+  // The panel supplies a memoized preparation. The fallback keeps this pure helper useful
+  // in isolated callers without making the live pointer path pay the quadratic work.
+  const prepared = input.prepared ?? prepareSketchSnap(lines, circles);
+  const circleFeature = circleFeatureSnap(raw, circles, prepared.intersections, pointRadius);
   if (circleFeature) return reusingExistingPoint(circleFeature, points);
 
   // Tolerance is measured against `raw` (the pointer), never against a point already moved
@@ -855,7 +856,9 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
         const ldx = line.b[0] - line.a[0];
         const ldy = line.b[1] - line.a[1];
         if (Math.hypot(ldx, ldy) < 1e-9) continue;
-        const incident = samePoint(line.a, start) || samePoint(line.b, start);
+        const authoredA = line.authoredA ?? line.a;
+        const authoredB = line.authoredB ?? line.b;
+        const incident = samePoint(authoredA, start) || samePoint(authoredB, start);
         const kind: DirectionKind = incident ? 'extension' : 'parallel';
         const base = angleOf(ldx, ldy);
         candidates.push({ angleDeg: base, kind, sourceLineId: line.id });

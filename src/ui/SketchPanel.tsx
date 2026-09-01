@@ -31,7 +31,14 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
 import type { SketchRelationPick, SketchSelection } from '../app/sketchSelection';
-import { duplicateSketchObjects, nextSketchLabelId, type SketchObjectRef } from '../model/sketch';
+import {
+  duplicateSketchObjects,
+  nextSketchLabelId,
+  sketchBlobFrame,
+  sketchBlobPathInFrame,
+  type SketchBlobFrame,
+  type SketchObjectRef,
+} from '../model/sketch';
 import type { Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
   advanceGesture,
@@ -44,25 +51,31 @@ import {
 import { screenSegmentDistance, svgScreenPoint } from './flat';
 import { cloudPath, smoothClosedPathD } from './sketchCloud';
 import { gridLines, gridStepFor, gridStepLabel, gridUnitsPerPixel, visibleGridFrame } from './sketchGrid';
-import { angleMarkHit } from './sketchAngle';
+import { angleMarkHit, angleMarkIntersectsRect } from './sketchAngle';
 import { insidePolygon, pickBlob } from './sketchPick';
-import { simplifyStroke, smoothOpenPathD } from './sketchStroke';
-import { resolveDrawSnap, type SketchLineRef, type SketchSnapResult } from './sketchSnap';
+import { simplifyStroke, smoothOpenPathD, smoothOpenPoints } from './sketchStroke';
+import {
+  prepareSketchSnap,
+  resolveDrawSnap,
+  type SketchLineRef,
+  type SketchSnapResult,
+} from './sketchSnap';
 import { SketchArtwork, SKETCH_UNIT as UNIT } from './SketchArtwork';
 import {
   ellipseOutlineDistance,
   ellipseOutlineIntersectsRect,
   lineDisplayEnds,
-  pathBounds,
   pointInRect,
   polygonIntersectsRect,
-  polylineIntersectsRect,
   rectFromPoints,
   segmentIntersectsRect,
   sketchDisplayBounds,
+  smoothClosedIntersectsRect,
+  smoothOpenIntersectsRect,
 } from './sketchGeometry';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
+import { panSketchFrame, scaleSketchFrameAt, screenPointInSketch } from './sketchNavigation';
 import { Button, Segmented, Select, Switch } from './atoms';
 
 type Pt2 = [number, number];
@@ -73,7 +86,7 @@ type TransformPayload =
       kind: 'blob-resize' | 'blob-rotate';
       blob: SketchBlob;
       start: Pt2;
-      bounds: { minX: number; minY: number; maxX: number; maxY: number };
+      frame: SketchBlobFrame;
     };
 
 function rotateAround(point: Pt2, centre: Pt2, degrees: number): Pt2 {
@@ -84,6 +97,34 @@ function rotateAround(point: Pt2, centre: Pt2, degrees: number): Pt2 {
     centre[0] + dx * Math.cos(radians) - dy * Math.sin(radians),
     centre[1] + dx * Math.sin(radians) + dy * Math.cos(radians),
   ];
+}
+
+function blobHandleGeometry(frame: SketchBlobFrame, gap: number): {
+  corners: [Pt2, Pt2, Pt2, Pt2];
+  top: Pt2;
+  resize: Pt2;
+  rotate: Pt2;
+  anchor: Pt2;
+} {
+  const centre: Pt2 = [frame.cx, frame.cy];
+  const local = (x: number, y: number): Pt2 => rotateAround(
+    [frame.cx + x, frame.cy + y],
+    centre,
+    frame.rotation,
+  );
+  const top = local(0, frame.height / 2);
+  return {
+    corners: [
+      local(-frame.width / 2, frame.height / 2),
+      local(frame.width / 2, frame.height / 2),
+      local(frame.width / 2, -frame.height / 2),
+      local(-frame.width / 2, -frame.height / 2),
+    ],
+    top,
+    resize: local(frame.width / 2, -frame.height / 2),
+    rotate: local(0, frame.height / 2 + gap),
+    anchor: local(-frame.width / 2, frame.height / 2),
+  };
 }
 
 /**
@@ -246,7 +287,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
 
   const byId = useMemo(() => new Map(sketch.points.map((point) => [point.id, point])), [sketch.points]);
 
-  /** Every drawn line as a direction candidate for `resolveDrawSnap` — raw sketch coordinates, matching `at()`. */
+  /**
+   * Every drawn line as a snap candidate. `a`/`b` describe the visible stroke so picking
+   * follows the drawing; the authored pair stays separate so a ray's rendered extension
+   * cannot masquerade as one of its defining endpoints.
+   */
   const lineRefs = useMemo<SketchLineRef[]>(() => {
     const refs: SketchLineRef[] = [];
     for (const line of sketch.lines) {
@@ -254,11 +299,23 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       const b = byId.get(line.b);
       if (a && b) {
         const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
-        refs.push({ id: line.id, a: from, b: to });
+        refs.push({
+          id: line.id,
+          a: from,
+          b: to,
+          authoredA: [a.x, a.y],
+          authoredB: [b.x, b.y],
+        });
       }
     }
     return refs;
   }, [sketch.lines, byId]);
+
+  /** Expensive line×ellipse and ellipse×ellipse solves happen once per immutable sketch. */
+  const preparedSnap = useMemo(
+    () => prepareSketchSnap(lineRefs, sketch.circles),
+    [lineRefs, sketch.circles],
+  );
 
   /** Место щелчка в координатах наброска — тех же, что хранит модель (не экранных). */
   const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
@@ -275,8 +332,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * `resolveDrawSnap`, which knows nothing about pixels. The SVG only ever pans and
    * zooms uniformly (no rotation, no independent x/y scale — `preserveAspectRatio`
    * keeps it that way), so one scalar ratio of the current frame's width to the
-   * element's own width converts either axis; the same approximation the pan gesture
-   * below already uses for the opposite conversion.
+   * element's dimensions converts either axis. `gridUnitsPerPixel` uses the larger axis
+   * ratio, matching `xMidYMid meet`; pan and pinch use the same uniform rule through
+   * `sketchNavigation.ts`, including any centred letterbox around the nominal viewBox.
    */
   const unitsPerPixel = (): number => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -353,6 +411,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       points: sketch.points.map((point) => ({ id: point.id, at: [point.x, point.y] as Pt2 })),
       lines: lineRefs,
       circles: sketch.circles,
+      prepared: preparedSnap,
       pointRadius: pickRadiusPx(event.pointerType) * unitsPerPixel(),
       options: { anchor: props.anchorSnap, grid: props.gridSnap, gridStep },
     });
@@ -436,9 +495,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     const radius = pickRadiusPx(event.pointerType);
     let nearest: { stroke: SketchStroke; distance: number } | null = null;
     for (const stroke of sketch.strokes) {
-      for (let index = 0; index < stroke.path.length - 1; index += 1) {
-        const from = svgScreenPoint(svg, toSvg(stroke.path[index]));
-        const to = svgScreenPoint(svg, toSvg(stroke.path[index + 1]));
+      const visiblePath = smoothOpenPoints(stroke.path);
+      for (let index = 0; index < visiblePath.length - 1; index += 1) {
+        const from = svgScreenPoint(svg, toSvg(visiblePath[index]));
+        const to = svgScreenPoint(svg, toSvg(visiblePath[index + 1]));
         if (!from || !to) continue;
         const distance = screenSegmentDistance(pointer, from, to);
         if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { stroke, distance };
@@ -553,13 +613,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     }
     if (selected.kind === 'blob') {
       const blob = sketch.blobs.find((item) => item.id === selected.id);
-      const bounds = blob ? pathBounds(blob.path) : null;
-      if (!blob || !bounds) return null;
-      const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
-      const resize: Pt2 = [bounds.maxX, bounds.minY];
-      const rotate: Pt2 = [centre[0], bounds.maxY + handleGap];
-      if (hit(rotate)) return { kind: 'blob-rotate', blob, start: spot, bounds };
-      if (hit(resize)) return { kind: 'blob-resize', blob, start: spot, bounds };
+      const frame = blob ? sketchBlobFrame(blob) : null;
+      if (!blob || !frame) return null;
+      const handles = blobHandleGeometry(frame, handleGap);
+      if (hit(handles.rotate)) return { kind: 'blob-rotate', blob, start: spot, frame };
+      if (hit(handles.resize)) return { kind: 'blob-resize', blob, start: spot, frame };
     }
     return null;
   };
@@ -579,19 +637,26 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         if (segmentIntersectsRect(from, to, area)) picked.push({ kind: 'line', id: line.id });
       }
     }
-    for (const blob of sketch.blobs) if (polygonIntersectsRect(blob.path, area)) picked.push({ kind: 'blob', id: blob.id });
+    for (const blob of sketch.blobs) if (smoothClosedIntersectsRect(blob.path, area)) picked.push({ kind: 'blob', id: blob.id });
     for (const label of sketch.labels) {
       if (pointInRect([label.x, label.y], area)) picked.push({ kind: 'label', id: label.id });
     }
-    for (const stroke of sketch.strokes) if (polylineIntersectsRect(stroke.path, area)) picked.push({ kind: 'stroke', id: stroke.id });
+    for (const stroke of sketch.strokes) if (smoothOpenIntersectsRect(stroke.path, area)) picked.push({ kind: 'stroke', id: stroke.id });
     for (const circle of sketch.circles) {
       if (ellipseOutlineIntersectsRect(circle, area)) picked.push({ kind: 'circle', id: circle.id });
     }
     for (const angle of sketch.angles) {
-      const points = [byId.get(angle.vertex), byId.get(angle.a), byId.get(angle.b)]
-        .filter((point): point is SketchPoint => point !== undefined)
-        .map((point): Pt2 => [point.x, point.y]);
-      if (points.some((point) => pointInRect(point, area))) picked.push({ kind: 'angle', id: angle.id });
+      const vertex = byId.get(angle.vertex);
+      const a = byId.get(angle.a);
+      const b = byId.get(angle.b);
+      if (vertex && a && b && angleMarkIntersectsRect(
+        [vertex.x, vertex.y],
+        [a.x, a.y],
+        [b.x, b.y],
+        UNIT * 1.1,
+        { arcs: angle.arcs, square: angle.square },
+        area,
+      )) picked.push({ kind: 'angle', id: angle.id });
     }
     for (const areaObject of sketch.areas) {
       const polygon = areaObject.points.flatMap((id) => {
@@ -676,11 +741,13 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         const midpoint: Pt2 = [(touches[0][0] + touches[1][0]) / 2, (touches[0][1] + touches[1][1]) / 2];
         const distance = Math.max(8, Math.hypot(touches[1][0] - touches[0][0], touches[1][1] - touches[0][1]));
         const factor = heldPinch.distance / distance;
-        const w = heldPinch.box.w * factor;
-        const h = heldPinch.box.h * factor;
-        const u = (midpoint[0] - rect.left) / rect.width;
-        const v = (midpoint[1] - rect.top) / rect.height;
-        setBox({ x: heldPinch.anchor[0] - u * w, y: heldPinch.anchor[1] - v * h, w, h });
+        setBox(scaleSketchFrameAt(
+          heldPinch.box,
+          factor,
+          heldPinch.anchor,
+          { x: midpoint[0] - rect.left, y: midpoint[1] - rect.top },
+          rect,
+        ));
         return;
       }
     }
@@ -721,25 +788,34 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         }
       } else {
         const payload = held.payload as Extract<TransformPayload, { kind: 'blob-resize' | 'blob-rotate' }>;
-        const { bounds, blob } = payload;
-        let path: Pt2[];
-        let rotation = blob.rotation;
+        const { frame, blob } = payload;
+        let target: SketchBlobFrame;
         if (payload.kind === 'blob-resize') {
-          const anchor: Pt2 = [bounds.minX, bounds.maxY];
-          const width = Math.max(UNIT, bounds.maxX - bounds.minX);
-          const height = Math.min(-UNIT, bounds.minY - bounds.maxY);
-          const scaleX = Math.max(0.12, (spot[0] - anchor[0]) / width);
-          const scaleY = Math.max(0.12, (spot[1] - anchor[1]) / height);
-          path = blob.path.map(([x, y]): Pt2 => [anchor[0] + (x - anchor[0]) * scaleX, anchor[1] + (y - anchor[1]) * scaleY]);
+          const anchor = blobHandleGeometry(frame, handleGap).anchor;
+          const localPointer = rotateAround(spot, anchor, -frame.rotation);
+          const width = Math.max(UNIT, localPointer[0] - anchor[0]);
+          const height = Math.max(UNIT, anchor[1] - localPointer[1]);
+          const centreOffset = rotateAround(
+            [anchor[0] + width / 2, anchor[1] - height / 2],
+            anchor,
+            frame.rotation,
+          );
+          target = {
+            cx: centreOffset[0],
+            cy: centreOffset[1],
+            width,
+            height,
+            rotation: frame.rotation,
+          };
         } else {
-          const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
+          const centre: Pt2 = [frame.cx, frame.cy];
           const start = Math.atan2(payload.start[1] - centre[1], payload.start[0] - centre[0]);
           const current = Math.atan2(spot[1] - centre[1], spot[0] - centre[0]);
           const delta = (current - start) * 180 / Math.PI;
-          path = blob.path.map((point) => rotateAround(point, centre, delta));
-          rotation = (blob.rotation ?? 0) + delta;
+          target = { ...frame, rotation: frame.rotation + delta };
         }
-        props.dispatch({ type: 'sketch-blob-reshape-move', id: blob.id, path, rotation });
+        const path = sketchBlobPathInFrame(blob, target);
+        if (path) props.dispatch({ type: 'sketch-blob-reshape-move', id: blob.id, path, rotation: target.rotation });
       }
       return;
     }
@@ -813,11 +889,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       if (move.kind === 'below-slop') return;
       const rect = svgRef.current?.getBoundingClientRect();
       if (!rect) return;
-      setBox({
-        ...held.payload,
-        x: held.payload.x - (move.dx * held.payload.w) / rect.width,
-        y: held.payload.y - (move.dy * held.payload.h) / rect.height,
-      });
+      setBox(panSketchFrame(held.payload, { x: move.dx, y: move.dy }, rect));
       return;
     }
     setPreview(placing ? resolvePlacement(event) : null);
@@ -971,14 +1043,17 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           const rect = svgRef.current.getBoundingClientRect();
           const midpoint: Pt2 = [(touches[0][0] + touches[1][0]) / 2, (touches[0][1] + touches[1][1]) / 2];
           const distance = Math.max(8, Math.hypot(touches[1][0] - touches[0][0], touches[1][1] - touches[0][1]));
+          const anchor = screenPointInSketch(
+            box,
+            rect,
+            { x: midpoint[0] - rect.left, y: midpoint[1] - rect.top },
+          );
+          if (!anchor) return;
           pinch.current = {
             box,
             midpoint,
             distance,
-            anchor: [
-              box.x + ((midpoint[0] - rect.left) / rect.width) * box.w,
-              box.y + ((midpoint[1] - rect.top) / rect.height) * box.h,
-            ],
+            anchor: [anchor[0], anchor[1]],
           };
           return;
         }
@@ -1144,7 +1219,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const selectedBlob = selections.length === 1 && selections[0].kind === 'blob'
     ? sketch.blobs.find((blob) => blob.id === selections[0].id)
     : undefined;
-  const selectedBlobBounds = selectedBlob ? pathBounds(selectedBlob.path) : null;
+  const selectedBlobFrame = selectedBlob ? sketchBlobFrame(selectedBlob) : null;
+  const blobHandles = selectedBlobFrame ? blobHandleGeometry(selectedBlobFrame, handleGap) : null;
   const selectedLine = selections.length === 1 && selections[0].kind === 'line'
     ? sketch.lines.find((line) => line.id === selections[0].id)
     : undefined;
@@ -1159,6 +1235,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     props.dispatch({ type: 'duplicate-sketch-objects', refs: selections });
     props.onSelectionsChange?.(prediction.refs);
   };
+  const relationSelectionCount = props.relationPick?.kind === 'occlusion'
+    ? props.relationPick.blobIds.length
+    : props.relationPick?.blobId ? 1 : 0;
 
   return (
     <div className="sketch-panel">
@@ -1175,7 +1254,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete"
           data-testid="sketch"
           onKeyDown={(event) => {
-            if (mode !== 'select' || selections.length === 0) return;
+            if (props.dragging || mode !== 'select' || selections.length === 0) return;
             const direction = event.key === 'ArrowLeft' ? [-1, 0]
               : event.key === 'ArrowRight' ? [1, 0]
                 : event.key === 'ArrowUp' ? [0, 1]
@@ -1276,36 +1355,33 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             </g>
           ) : null}
 
-          {mode === 'select' && selectedBlobBounds ? (
+          {mode === 'select' && blobHandles ? (
             <g className="sketch-transform" data-testid="sketch-blob-handles">
-              <rect
+              <polygon
                 className="sketch-transform__box"
-                x={selectedBlobBounds.minX}
-                y={-selectedBlobBounds.maxY}
-                width={selectedBlobBounds.maxX - selectedBlobBounds.minX}
-                height={selectedBlobBounds.maxY - selectedBlobBounds.minY}
+                points={blobHandles.corners.map((point) => toSvg(point).join(',')).join(' ')}
                 vectorEffect="non-scaling-stroke"
               />
               <line
                 className="sketch-transform__stem"
-                x1={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
-                y1={-selectedBlobBounds.maxY}
-                x2={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
-                y2={-(selectedBlobBounds.maxY + handleGap)}
+                x1={toSvg(blobHandles.top)[0]}
+                y1={toSvg(blobHandles.top)[1]}
+                x2={toSvg(blobHandles.rotate)[0]}
+                y2={toSvg(blobHandles.rotate)[1]}
                 vectorEffect="non-scaling-stroke"
               />
               <rect
                 className="sketch-transform__handle"
-                x={selectedBlobBounds.maxX - handleHalf}
-                y={-selectedBlobBounds.minY - handleHalf}
+                x={toSvg(blobHandles.resize)[0] - handleHalf}
+                y={toSvg(blobHandles.resize)[1] - handleHalf}
                 width={handleHalf * 2}
                 height={handleHalf * 2}
                 vectorEffect="non-scaling-stroke"
               />
               <circle
                 className="sketch-transform__handle sketch-transform__handle--rotate"
-                cx={(selectedBlobBounds.minX + selectedBlobBounds.maxX) / 2}
-                cy={-(selectedBlobBounds.maxY + handleGap)}
+                cx={toSvg(blobHandles.rotate)[0]}
+                cy={toSvg(blobHandles.rotate)[1]}
                 r={handleRadius}
                 vectorEffect="non-scaling-stroke"
               />
@@ -1521,13 +1597,47 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         </div>
 
         {props.relationPick ? (
-          <div className="canvas-overlay canvas-overlay--bottom sketch-relation-picker" role="status">
-            <div className="overlay-group overlay-group--wrap">
-              <span className="overlay-note">
+          <div className="canvas-overlay canvas-overlay--bottom sketch-relation-picker">
+            <div
+              className="overlay-group overlay-group--wrap sketch-relation-picker__panel"
+              role="group"
+              aria-label={props.relationPick.kind === 'occlusion'
+                ? 'Плоскости, за которыми проходит линия'
+                : 'Плоскость, которой перпендикулярна линия'}
+              data-testid="sketch-relation-picker"
+            >
+              <fieldset className="sketch-relation-picker__choices">
+                <legend>
+                  {props.relationPick.kind === 'occlusion'
+                    ? 'Выберите одну или несколько плоскостей'
+                    : 'Выберите одну плоскость'}
+                </legend>
+                <div className="sketch-relation-picker__list">
+                  {sketch.blobs.map((blob, index) => {
+                    const checked = props.relationPick?.kind === 'occlusion'
+                      ? props.relationPick.blobIds.includes(blob.id)
+                      : props.relationPick?.blobId === blob.id;
+                    const label = blob.label.trim() || `без подписи ${index + 1}`;
+                    return (
+                      <label key={blob.id} className="sketch-relation-picker__choice">
+                        <input
+                          type={props.relationPick?.kind === 'occlusion' ? 'checkbox' : 'radio'}
+                          name={props.relationPick?.kind === 'perpendicular' ? `sketch-plane-${props.relationPick.lineId}` : undefined}
+                          checked={checked}
+                          onChange={() => props.onRelationBlobPick?.(blob.id)}
+                        />
+                        <span>Плоскость {label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <span className="overlay-note" role="status" aria-live="polite" aria-atomic="true">
                 {props.relationPick.kind === 'occlusion'
-                  ? 'Щёлкайте плоскости, за которыми проходит линия'
-                  : 'Щёлкните плоскость для знака перпендикулярности'}
+                  ? `Выбрано: ${relationSelectionCount}`
+                  : relationSelectionCount > 0 ? 'Плоскость выбрана' : 'Плоскость не выбрана'}
               </span>
+              <span className="sr-only">Плоскости можно также выбирать прямо на чертеже. Escape отменяет выбор.</span>
               <Button size="sm" variant="primary" onClick={props.onRelationPickFinish}>Готово</Button>
               <Button size="sm" onClick={props.onRelationPickCancel}>Отмена</Button>
             </div>

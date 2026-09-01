@@ -221,6 +221,18 @@ export function deleteSketchPoint(sketch: Sketch, id: string): Sketch {
 
 // ───────────────────────────── lines ─────────────────────────────
 
+function sameSketchLineDefinition(
+  candidate: SketchLine,
+  a: string,
+  b: string,
+  kind: NonNullable<SketchLine['kind']>,
+): boolean {
+  if ((candidate.kind ?? 'segment') !== kind) return false;
+  const directed = kind === 'ray' || kind === 'vector';
+  return candidate.a === a && candidate.b === b
+    || (!directed && candidate.a === b && candidate.b === a);
+}
+
 /**
  * A line between two sketch points — `null` when there is nothing sensible to draw:
  * the ends coincide, one of them is not a point of this sketch, or the two are already
@@ -236,12 +248,7 @@ export function addSketchLine(
   if (a === b) return null;
   const ids = new Set(sketch.points.map((point) => point.id));
   if (!ids.has(a) || !ids.has(b)) return null;
-  const directed = kind === 'ray' || kind === 'vector';
-  const existing = sketch.lines.find((line) => {
-    if ((line.kind ?? 'segment') !== kind) return false;
-    return line.a === a && line.b === b
-      || (!directed && line.a === b && line.b === a);
-  });
+  const existing = sketch.lines.find((line) => sameSketchLineDefinition(line, a, b, kind));
   if (existing) return { sketch, id: existing.id };
   const id = nextId('sk-l', new Set(sketch.lines.map((line) => line.id)));
   const line: SketchLine = {
@@ -326,6 +333,26 @@ export function deleteSketchLineWithOwnedPoints(
   return { sketch: { ...sketch, points, lines }, removedPointIds };
 }
 
+/** Drops only line-created candidates that no surviving line, angle or area still names. */
+function pruneUnreferencedLinePoints(sketch: Sketch, candidates: Iterable<string>): Sketch {
+  const candidateIds = new Set(candidates);
+  if (candidateIds.size === 0) return sketch;
+  const used = new Set<string>();
+  for (const line of sketch.lines) {
+    used.add(line.a);
+    used.add(line.b);
+  }
+  for (const angle of sketch.angles) {
+    used.add(angle.vertex);
+    used.add(angle.a);
+    used.add(angle.b);
+  }
+  for (const area of sketch.areas) for (const id of area.points) used.add(id);
+  const points = sketch.points.filter((point) =>
+    !(candidateIds.has(point.id) && point.origin === 'line' && !used.has(point.id)));
+  return points.length === sketch.points.length ? sketch : { ...sketch, points };
+}
+
 function updateSketchLine(sketch: Sketch, id: string, change: (line: SketchLine) => SketchLine): Sketch {
   const index = sketch.lines.findIndex((line) => line.id === id);
   if (index < 0) return sketch;
@@ -346,6 +373,9 @@ export function setSketchLineDashed(sketch: Sketch, id: string, dashed: boolean)
 }
 
 export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<SketchLine['kind']>): Sketch {
+  const current = sketch.lines.find((line) => line.id === id);
+  if (!current || sketch.lines.some((line) => line.id !== id
+    && sameSketchLineDefinition(line, current.a, current.b, kind))) return sketch;
   return updateSketchLine(sketch, id, (line) => {
     const clearsEqualMarks = (kind === 'ray' || kind === 'line') && line.equalMarks !== 0;
     if ((line.kind ?? 'segment') === kind && !clearsEqualMarks) return line;
@@ -359,6 +389,11 @@ export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<
 
 /** Swap a directed line's authored direction without moving either physical endpoint. */
 export function reverseSketchLine(sketch: Sketch, id: string): Sketch {
+  const current = sketch.lines.find((line) => line.id === id);
+  const kind = current?.kind ?? 'segment';
+  if (!current || (kind !== 'ray' && kind !== 'vector')) return sketch;
+  if (sketch.lines.some((line) => line.id !== id
+    && sameSketchLineDefinition(line, current.b, current.a, kind))) return sketch;
   return updateSketchLine(sketch, id, (line) => ({
     ...line,
     a: line.b,
@@ -520,32 +555,109 @@ export interface SketchBlobGeometry {
   rotation: number;
 }
 
+/**
+ * The cloud's intrinsic, rotated frame. Width and height are measured along the
+ * cloud's own axes, never from its axis-aligned bounds on the page. The centre is
+ * derived from the outline rather than persisted so old documents remain compatible.
+ */
+export interface SketchBlobFrame extends SketchBlobGeometry {
+  cx: number;
+  cy: number;
+}
+
+function rotateSketchPoint(
+  point: readonly [number, number],
+  centre: readonly [number, number],
+  degrees: number,
+): [number, number] {
+  const radians = degrees * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const dx = point[0] - centre[0];
+  const dy = point[1] - centre[1];
+  return [centre[0] + dx * cos - dy * sin, centre[1] + dx * sin + dy * cos];
+}
+
+/**
+ * Returns the local frame used by both numeric fields and direct transform handles.
+ *
+ * `path` stores page coordinates, including every visual rotation already applied to
+ * it. Measuring that path directly would make a 90° turn swap width and height and a
+ * 45° turn inflate both with the world AABB. Instead, this removes the accumulated
+ * rotation first and measures the resulting local outline. The arithmetic mean is an
+ * affine-equivariant temporary origin; the actual frame centre is the midpoint of the
+ * local bounds transformed back to the page.
+ */
+export function sketchBlobFrame(blob: SketchBlob): SketchBlobFrame | null {
+  if (blob.path.length < 3
+    || blob.path.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return null;
+  const rotation = blob.rotation ?? 0;
+  if (!Number.isFinite(rotation)) return null;
+
+  const mean: [number, number] = [
+    blob.path.reduce((sum, [x]) => sum + x, 0) / blob.path.length,
+    blob.path.reduce((sum, [, y]) => sum + y, 0) / blob.path.length,
+  ];
+  const local = blob.path.map((point) => rotateSketchPoint(point, mean, -rotation));
+  const minX = Math.min(...local.map(([x]) => x));
+  const maxX = Math.max(...local.map(([x]) => x));
+  const minY = Math.min(...local.map(([, y]) => y));
+  const maxY = Math.max(...local.map(([, y]) => y));
+  const width = maxX - minX;
+  const height = maxY - minY;
+  if (width <= 1e-9 || height <= 1e-9) return null;
+
+  const localCentre: [number, number] = [(minX + maxX) / 2, (minY + maxY) / 2];
+  const centre = rotateSketchPoint(localCentre, mean, rotation);
+  return { cx: centre[0], cy: centre[1], width, height, rotation };
+}
+
+/**
+ * Reframes an outline without changing its authored wobble. Direct handles pass an
+ * explicit centre (a corner resize moves it); numeric fields reuse the current centre.
+ */
+export function sketchBlobPathInFrame(
+  blob: SketchBlob,
+  frame: SketchBlobFrame,
+): [number, number][] | null {
+  if (![frame.cx, frame.cy, frame.width, frame.height, frame.rotation].every(Number.isFinite)
+    || frame.width <= 0 || frame.height <= 0) return null;
+  const current = sketchBlobFrame(blob);
+  if (!current) return null;
+  const scaleX = frame.width / current.width;
+  const scaleY = frame.height / current.height;
+  const radians = frame.rotation * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const inverseRadians = -current.rotation * Math.PI / 180;
+  const inverseCos = Math.cos(inverseRadians);
+  const inverseSin = Math.sin(inverseRadians);
+
+  return blob.path.map(([x, y]): [number, number] => {
+    const dx = x - current.cx;
+    const dy = y - current.cy;
+    const localX = (dx * inverseCos - dy * inverseSin) * scaleX;
+    const localY = (dx * inverseSin + dy * inverseCos) * scaleY;
+    return [
+      frame.cx + localX * cos - localY * sin,
+      frame.cy + localX * sin + localY * cos,
+    ];
+  });
+}
+
 /** Numeric counterpart of the cloud's resize/rotate handles. */
 export function transformSketchBlob(sketch: Sketch, id: string, geometry: SketchBlobGeometry): Sketch {
   if (![geometry.width, geometry.height, geometry.rotation].every(Number.isFinite)
     || geometry.width <= 0 || geometry.height <= 0) return sketch;
   const blob = sketch.blobs.find((candidate) => candidate.id === id);
-  if (!blob || blob.path.length < 3) return sketch;
-  const xs = blob.path.map(([x]) => x);
-  const ys = blob.path.map(([, y]) => y);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const width = maxX - minX;
-  const height = maxY - minY;
-  if (width <= 1e-9 || height <= 1e-9) return sketch;
-  const centre: [number, number] = [(minX + maxX) / 2, (minY + maxY) / 2];
-  const scaleX = geometry.width / width;
-  const scaleY = geometry.height / height;
-  const delta = (geometry.rotation - (blob.rotation ?? 0)) * Math.PI / 180;
-  const cos = Math.cos(delta);
-  const sin = Math.sin(delta);
-  const path = blob.path.map(([x, y]): [number, number] => {
-    const dx = (x - centre[0]) * scaleX;
-    const dy = (y - centre[1]) * scaleY;
-    return [centre[0] + dx * cos - dy * sin, centre[1] + dx * sin + dy * cos];
-  });
+  if (!blob) return sketch;
+  const current = sketchBlobFrame(blob);
+  if (!current) return sketch;
+  if (Math.abs(current.width - geometry.width) < 1e-9
+    && Math.abs(current.height - geometry.height) < 1e-9
+    && Math.abs(current.rotation - geometry.rotation) < 1e-9) return sketch;
+  const path = sketchBlobPathInFrame(blob, { ...geometry, cx: current.cx, cy: current.cy });
+  if (!path) return sketch;
   return reshapeSketchBlob(sketch, id, path, geometry.rotation);
 }
 
@@ -766,7 +878,9 @@ function updateSketchAngle(sketch: Sketch, id: string, change: (angle: SketchAng
 }
 
 export function relabelSketchAngle(sketch: Sketch, id: string, label: string): Sketch {
-  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, label }));
+  return updateSketchAngle(sketch, id, (angle) => (
+    angle.label === label ? angle : { ...angle, label }
+  ));
 }
 
 /** «Прямой угол»: the square instead of arcs — the teacher's assertion, not a measurement (see `SketchAngle`). */
@@ -788,10 +902,71 @@ export function setSketchAngleSquare(sketch: Sketch, id: string, square: boolean
 }
 
 export function deleteSketchAngle(sketch: Sketch, id: string): Sketch {
-  return { ...sketch, angles: sketch.angles.filter((angle) => angle.id !== id) };
+  const removed = sketch.angles.find((angle) => angle.id === id);
+  if (!removed) return sketch;
+  return pruneUnreferencedLinePoints(
+    { ...sketch, angles: sketch.angles.filter((angle) => angle.id !== id) },
+    [removed.vertex, removed.a, removed.b],
+  );
 }
 
 // ───────────────────────────── closed areas ─────────────────────────────
+
+export type SketchAreaIssue = 'too-few-points' | 'missing-point' | 'degenerate' | 'self-intersection';
+
+function polygonSegmentsIntersect(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+  d: readonly [number, number],
+  epsilon: number,
+): boolean {
+  const cross = (p: readonly [number, number], q: readonly [number, number], r: readonly [number, number]): number =>
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const on = (p: readonly [number, number], q: readonly [number, number], r: readonly [number, number]): boolean =>
+    Math.abs(cross(p, q, r)) <= epsilon
+    && r[0] >= Math.min(p[0], q[0]) - epsilon && r[0] <= Math.max(p[0], q[0]) + epsilon
+    && r[1] >= Math.min(p[1], q[1]) - epsilon && r[1] <= Math.max(p[1], q[1]) + epsilon;
+  const one = cross(a, b, c);
+  const two = cross(a, b, d);
+  const three = cross(c, d, a);
+  const four = cross(c, d, b);
+  if (((one > epsilon && two < -epsilon) || (one < -epsilon && two > epsilon))
+    && ((three > epsilon && four < -epsilon) || (three < -epsilon && four > epsilon))) return true;
+  return on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b);
+}
+
+/** Validation shared by the authoring action and document parser; order is never rewritten. */
+export function sketchAreaIssue(sketch: Sketch, pointIds: readonly string[]): SketchAreaIssue | null {
+  const points = [...pointIds];
+  if (points.length > 1 && points[0] === points.at(-1)) points.pop();
+  if (points.length < 3 || new Set(points).size !== points.length) return 'too-few-points';
+  const byId = new Map(sketch.points.map((point) => [point.id, point]));
+  const polygon = points.map((id) => byId.get(id));
+  if (polygon.some((point) => !point)) return 'missing-point';
+  const path = polygon.map((point): [number, number] => [point!.x, point!.y]);
+  const xs = path.map((point) => point[0]);
+  const ys = path.map((point) => point[1]);
+  const scale = Math.max(1, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const epsilon = scale * scale * 1e-9;
+  for (let one = 0; one < path.length; one += 1) {
+    const oneNext = (one + 1) % path.length;
+    for (let two = one + 1; two < path.length; two += 1) {
+      const twoNext = (two + 1) % path.length;
+      if (one === two || oneNext === two || twoNext === one) continue;
+      if (polygonSegmentsIntersect(path[one], path[oneNext], path[two], path[twoNext], epsilon)) {
+        return 'self-intersection';
+      }
+    }
+  }
+  let twiceArea = 0;
+  for (let index = 0; index < path.length; index += 1) {
+    const next = path[(index + 1) % path.length];
+    twiceArea += path[index][0] * next[1] - next[0] * path[index][1];
+  }
+  if (Math.abs(twiceArea) <= epsilon) return 'degenerate';
+  return null;
+}
 
 export function addSketchArea(
   sketch: Sketch,
@@ -800,9 +975,7 @@ export function addSketchArea(
 ): { sketch: Sketch; id: string } | null {
   const points = [...pointIds];
   if (points.length > 1 && points[0] === points.at(-1)) points.pop();
-  if (points.length < 3 || new Set(points).size !== points.length) return null;
-  const live = new Set(sketch.points.map((point) => point.id));
-  if (points.some((id) => !live.has(id))) return null;
+  if (sketchAreaIssue(sketch, points)) return null;
   const sameBoundary = (candidate: SketchArea): boolean => {
     if (candidate.points.length !== points.length) return false;
     const doubled = [...candidate.points, ...candidate.points];
@@ -826,14 +999,36 @@ export function setSketchAreaStyle(sketch: Sketch, id: string, style: SketchArea
 }
 
 export function deleteSketchArea(sketch: Sketch, id: string): Sketch {
+  const removed = sketch.areas.find((area) => area.id === id);
+  if (!removed) return sketch;
   const areas = sketch.areas.filter((area) => area.id !== id);
-  return areas.length === sketch.areas.length ? sketch : { ...sketch, areas };
+  return pruneUnreferencedLinePoints({ ...sketch, areas }, removed.points);
 }
 
 // ───────────────────────────── object groups ─────────────────────────────
 
 function refKey(ref: SketchObjectRef): string {
   return `${ref.kind}:${ref.id}`;
+}
+
+function liveSketchObjectRefs(sketch: Sketch, refs: readonly SketchObjectRef[]): SketchObjectRef[] {
+  const idsByKind: Record<SketchObjectKind, ReadonlySet<string>> = {
+    point: new Set(sketch.points.map((item) => item.id)),
+    line: new Set(sketch.lines.map((item) => item.id)),
+    blob: new Set(sketch.blobs.map((item) => item.id)),
+    label: new Set(sketch.labels.map((item) => item.id)),
+    stroke: new Set(sketch.strokes.map((item) => item.id)),
+    circle: new Set(sketch.circles.map((item) => item.id)),
+    angle: new Set(sketch.angles.map((item) => item.id)),
+    area: new Set(sketch.areas.map((item) => item.id)),
+  };
+  const seen = new Set<string>();
+  return refs.filter((ref) => {
+    const key = refKey(ref);
+    if (seen.has(key) || !idsByKind[ref.kind].has(ref.id)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -843,8 +1038,10 @@ function refKey(ref: SketchObjectRef): string {
  */
 export function moveSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[], dx: number, dy: number): Sketch {
   if ((!dx && !dy) || refs.length === 0) return sketch;
-  const selected = new Set(refs.map(refKey));
-  const pointIds = new Set(refs.filter((ref) => ref.kind === 'point').map((ref) => ref.id));
+  const liveRefs = liveSketchObjectRefs(sketch, refs);
+  if (liveRefs.length === 0) return sketch;
+  const selected = new Set(liveRefs.map(refKey));
+  const pointIds = new Set(liveRefs.filter((ref) => ref.kind === 'point').map((ref) => ref.id));
   for (const line of sketch.lines) {
     if (!selected.has(refKey({ kind: 'line', id: line.id }))) continue;
     pointIds.add(line.a);
@@ -881,8 +1078,10 @@ export function moveSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef
 /** Deletes a heterogeneous selection in one undo step and cleans every dangling relation. */
 export function deleteSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[]): Sketch {
   if (refs.length === 0) return sketch;
+  const liveRefs = liveSketchObjectRefs(sketch, refs);
+  if (liveRefs.length === 0) return sketch;
   const ids = (kind: SketchObjectKind): Set<string> =>
-    new Set(refs.filter((ref) => ref.kind === kind).map((ref) => ref.id));
+    new Set(liveRefs.filter((ref) => ref.kind === kind).map((ref) => ref.id));
   const pointIds = ids('point');
   const lineIds = ids('line');
   const blobIds = ids('blob');
@@ -897,6 +1096,16 @@ export function deleteSketchObjects(sketch: Sketch, refs: readonly SketchObjectR
     if (!lineIds.has(line.id)) continue;
     ownedCandidates.add(line.a);
     ownedCandidates.add(line.b);
+  }
+  for (const angle of sketch.angles) {
+    if (!angleIds.has(angle.id)) continue;
+    ownedCandidates.add(angle.vertex);
+    ownedCandidates.add(angle.a);
+    ownedCandidates.add(angle.b);
+  }
+  for (const area of sketch.areas) {
+    if (!areaIds.has(area.id)) continue;
+    for (const id of area.points) ownedCandidates.add(id);
   }
   let lines = sketch.lines.filter((line) => !lineIds.has(line.id) && !pointIds.has(line.a) && !pointIds.has(line.b));
   let angles = sketch.angles.filter((angle) =>

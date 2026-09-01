@@ -1194,6 +1194,47 @@ describe('мелочи, о которых раньше молчали', () => {
     expect(cancelled.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
   });
 
+  it('treats an auto-created first endpoint as a transient transaction across cancel, view switch and Undo', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const revision = start.revision;
+    const history = start.history;
+    const started = reducer(start, clickFace(start, faceQuarterSpot(start)));
+    expect(started.pendingSegmentPointIds).toHaveLength(1);
+    expect(started.revision).toBe(revision);
+    expect(started.history.past).toHaveLength(history.past.length + 1);
+
+    for (const action of [
+      { type: 'cancel-segment' as const },
+      { type: 'set-center-view' as const, view: 'figure' as const },
+      { type: 'undo' as const },
+    ]) {
+      const cancelled = reducer(started, action);
+      expect(cancelled.pendingSegmentStart).toBeNull();
+      expect(cancelled.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
+      expect(cancelled.history).toEqual(history);
+      expect(cancelled.revision).toBe(revision);
+      expect(reducer(cancelled, { type: 'undo' })).toBe(cancelled);
+    }
+
+    const switched = reducer(started, { type: 'set-center-view', view: 'sketch' });
+    expect(switched.centerView).toBe('sketch');
+    expect(switched.pendingSegmentStart).toBeNull();
+    expect(switched.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
+    expect(switched.history).toEqual(history);
+    expect(switched.revision).toBe(revision + 1);
+  });
+
+  it('commits a provisional exact endpoint and segment as one revision and one Undo step', () => {
+    const start = run(createInitialState(), { type: 'set-mode', mode: 'draw' });
+    const started = reducer(start, clickFace(start, faceQuarterSpot(start)));
+    const finished = reducer(started, { type: 'finish-segment-at', x: '0', y: '0', z: '6' });
+    expect(finished.revision).toBe(start.revision + 1);
+    expect(finished.history.past).toHaveLength(start.history.past.length + 1);
+    const undone = reducer(finished, { type: 'undo' });
+    expect(undone.scene.points.filter((point) => point.role === 'aux')).toEqual([]);
+    expect(undone.scene.segments.filter((segment) => segment.kind === 'drawn')).toEqual([]);
+  });
+
   it('перенос вершины оставляет фигуру целой, а отмена возвращает её на место', () => {
     const start = createInitialState();
     expect(faceIdsOf(start)).toHaveLength(6);
@@ -1520,6 +1561,95 @@ describe('topology edge styling', () => {
 
     const back = reducer(bold, { type: 'undo' });
     expect(back.scene.edgeStyles).toContainEqual({ key, color: 'red' });
+  });
+});
+
+describe('mathematical question projection', () => {
+  function revealSolution(state: AppState): AppState {
+    return run(
+      state,
+      { type: 'solve' },
+      { type: 'reveal-next', stepIds: ['coords', 'direction-vectors'] },
+    );
+  }
+
+  function expectSolutionProgress(state: AppState): void {
+    expect(state.solved).toBe(true);
+    expect(state.solutionStale).toBe(false);
+    expect(state.revealed).toBe(1);
+    expect(state.activeStepId).toBe('coords');
+  }
+
+  it('preserves a revealed solution through every exact-scene presentation edit and Undo/Redo', () => {
+    let fixture = createInitialState();
+    const byName = new Map(fixture.scene.points.map((point) => [point.name, point.id]));
+    fixture = reducer(fixture, {
+      type: 'add-segment', a: byName.get('A')!, b: byName.get('C1')!,
+    });
+    fixture = reducer(fixture, { type: 'add-face-circle', kind: 'face-incircle', refs: firstFace(fixture).ids });
+    const segmentId = fixture.scene.segments.find((segment) => segment.kind === 'drawn')!.id;
+    const circleId = fixture.scene.circles[0].id;
+    const edgeKey = canonicalEdgeKey(byName.get('A')!, byName.get('B')!);
+    const solved = revealSolution(fixture);
+
+    const edits: Action[] = [
+      { type: 'set-scene-title', title: 'Presentation title' },
+      { type: 'set-segment-color', id: segmentId, color: 'red' },
+      { type: 'toggle-segment-bold', id: segmentId },
+      { type: 'toggle-segment-arrow', id: segmentId },
+      { type: 'toggle-segment-extend', id: segmentId },
+      { type: 'set-edge-color', key: edgeKey, color: 'green' },
+      { type: 'toggle-edge-bold', key: edgeKey },
+      { type: 'set-circle-color', id: circleId, color: 'blue' },
+      { type: 'toggle-circle-bold', id: circleId },
+      { type: 'set-object-hidden', object: { kind: 'segment', id: segmentId }, hidden: true },
+      { type: 'add-sketch-point', x: 1, y: 2 },
+    ];
+
+    for (const action of edits) {
+      const edited = reducer(solved, action);
+      expect(edited, action.type).not.toBe(solved);
+      expectSolutionProgress(edited);
+
+      const undone = reducer(edited, { type: 'undo' });
+      expectSolutionProgress(undone);
+      const redone = reducer(undone, { type: 'redo' });
+      expectSolutionProgress(redone);
+    }
+  });
+
+  it('preserves solution progress for round-solid styling but invalidates a mathematical definition edit', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const solvedCylinder = revealSolution(cylinder);
+    for (const action of [
+      { type: 'set-body-color' as const, id: bodyId, color: 'red' as const },
+      { type: 'toggle-body-bold' as const, id: bodyId },
+    ]) {
+      const styled = reducer(solvedCylinder, action);
+      expectSolutionProgress(styled);
+      expectSolutionProgress(reducer(styled, { type: 'undo' }));
+    }
+
+    const cube = revealSolution(createInitialState());
+    const vertex = cube.scene.points[0];
+    const changed = reducer(cube, { type: 'set-point-coord', id: vertex.id, axis: 'x', value: '9' });
+    expect(changed.solved).toBe(false);
+    expect(changed.solutionStale).toBe(true);
+    expect(changed.revealed).toBe(0);
+    expect(changed.activeStepId).toBeNull();
+  });
+
+  it('does not revise idempotent presentation setters', () => {
+    const start = createInitialState();
+    expect(reducer(start, { type: 'set-center-view', view: start.centerView })).toBe(start);
+    expect(reducer(start, { type: 'set-flags', flags: start.flags })).toBe(start);
+
+    const cylinder = reducer(start, { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const red = reducer(cylinder, { type: 'set-body-color', id: bodyId, color: 'red' });
+    expect(reducer(red, { type: 'set-body-color', id: bodyId, color: 'red' })).toBe(red);
+    expect(reducer(red, { type: 'set-body-color', id: 'missing', color: 'blue' })).toBe(red);
   });
 });
 

@@ -288,19 +288,45 @@ test('линия становится пунктирной только внут
   const inspector = page.locator('[data-sketch-route="line"]');
   await expect(inspector).toBeVisible();
   await inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' }).click();
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.45);
-  await page.getByRole('button', { name: 'Готово' }).click();
+  let relationPicker = page.getByTestId('sketch-relation-picker');
+  const planeCheckbox = relationPicker.getByRole('checkbox').first();
+  await planeCheckbox.focus();
+  await page.keyboard.press('Space');
+  await expect(planeCheckbox).toBeChecked();
+  await expect(relationPicker.getByRole('status')).toHaveText('Выбрано: 1');
+
+  // Escape cancels the transient checklist without authoring a relation or a history step.
+  await page.keyboard.press('Escape');
+  await expect(relationPicker).toHaveCount(0);
+  await expect(page.getByTestId('sketch-line-hidden-fragment')).toHaveCount(0);
+
+  // The keyboard checklist and canvas clicks edit the same transient selection.
+  await inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' }).click();
+  relationPicker = page.getByTestId('sketch-relation-picker');
+  await relationPicker.getByRole('checkbox').first().focus();
+  await page.keyboard.press('Space');
+  await relationPicker.getByRole('button', { name: 'Готово' }).click();
 
   const lineGroup = page.getByTestId('sketch-line');
   await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveCount(1);
   await expect(lineGroup.locator('line.sketch-line').first()).toHaveAttribute('mask', /outside/);
   await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveAttribute('mask', /inside/);
 
+  // The completed checklist is one document transaction: one Undo removes all choices.
+  await page.keyboard.press('Control+z');
+  await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveCount(1);
+
   await inspector.getByRole('group', { name: 'Тип линии наброска' }).getByRole('button', { name: 'Вектор' }).click();
   await expect(lineGroup.locator('line.sketch-line').first()).toHaveAttribute('marker-end', /arrow/);
   await inspector.getByRole('button', { name: 'Выбрать плоскость на чертеже' }).click();
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.45);
-  await page.getByRole('button', { name: 'Готово' }).click();
+  relationPicker = page.getByTestId('sketch-relation-picker');
+  const planeRadio = relationPicker.getByRole('radio').first();
+  await planeRadio.focus();
+  await page.keyboard.press('Space');
+  await expect(planeRadio).toBeChecked();
+  await relationPicker.getByRole('button', { name: 'Готово' }).click();
   await expect(lineGroup.getByTestId('sketch-perpendicular-mark')).toHaveCount(1);
 });
 
