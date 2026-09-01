@@ -196,19 +196,22 @@ export function expandedSketchRect(rect: SketchRect, amount: number): SketchRect
  * Conservative glyph bounds in sketch units. Font raster metrics are device-dependent,
  * so fit and SVG masks use an upper estimate rather than measuring at the current zoom.
  */
+export const SKETCH_TEXT_EM_PER_CODE_POINT = 1.4;
+
 export function sketchTextBounds(
   at: SketchPt,
   text: string,
   fontSize: number,
   anchor: 'start' | 'middle' = 'start',
 ): SketchRect {
-  // System-ui Cyrillic Ш can exceed 1.07em, so a 1.05em estimate still loses an amount
-  // proportional to a long label. Reserve 1.2em per Unicode code point: this safely
-  // covers wide Latin/Cyrillic/full-width glyphs. Combining marks and ZWJ emoji sequences
-  // deliberately overestimate rather than risk clipping or losing the far edge as a hit
-  // target; conservative whitespace is preferable to invisible painted ink.
+  // Owner styles are not normal-weight text: point names use italic 600 and plane labels
+  // italic 700. Linux system fonts can paint bold Щ above 1.33em, so the reserve must
+  // scale beyond that real owner metric, not a bare test-only SVG font. Combining marks
+  // and ZWJ emoji sequences deliberately overestimate rather than risk clipping or
+  // losing the far edge as a hit target; conservative whitespace is preferable to
+  // invisible painted ink.
   const glyphs = Math.max(1, Array.from(text).length);
-  const width = glyphs * fontSize * 1.2;
+  const width = glyphs * fontSize * SKETCH_TEXT_EM_PER_CODE_POINT;
   const halo = SKETCH_UNIT * 0.18;
   const minX = anchor === 'middle' ? at[0] - width / 2 : at[0];
   return {
@@ -713,20 +716,17 @@ export function ellipseEllipseIntersections(
   if (!centreDelta.every(Number.isFinite)) return [];
   const firstCentre: SketchPt = [-centreDelta[0] / 2, -centreDelta[1] / 2];
   const secondCentre: SketchPt = [centreDelta[0] / 2, centreDelta[1] / 2];
-  const geometryScale = Math.max(Number.MIN_VALUE, first.rx, first.ry, second.rx, second.ry);
-  const relativeScale = Math.max(geometryScale, Math.abs(centreDelta[0]), Math.abs(centreDelta[1]));
-  // Absolute world coordinates do not belong in this tolerance. Intersections depend on
-  // the centre difference and ellipse axes; using |cx| admitted a visible eight-ULP gap
-  // after a 1e12 translation. The second term only covers arithmetic in the relative frame.
-  const tolerance = Math.max(
-    8192 * Number.EPSILON * geometryScale,
-    64 * Number.EPSILON * relativeScale,
+  const featureScale = Math.max(
+    Number.MIN_VALUE,
+    Math.min(first.rx, first.ry, second.rx, second.ry),
   );
+  const stepLimit = Math.max(featureScale, Math.hypot(...centreDelta));
 
   const evaluation = (point: SketchPt, centre: SketchPt, circle: Ellipse): {
     residual: number;
+    residualTolerance: number;
     gradient: SketchPt;
-    worldError: number;
+    worldTolerance: number;
   } => {
     const rotation = ((circle.rotation ?? 0) * Math.PI) / 180;
     const cosine = Math.cos(rotation);
@@ -738,6 +738,13 @@ export function ellipseEllipseIntersections(
     const normalizedX = localX / circle.rx;
     const normalizedY = localY / circle.ry;
     const residual = normalizedX * normalizedX + normalizedY * normalizedY - 1;
+    // Validate in the ellipse's own dimensionless axes. Scaling one world-space tolerance
+    // by max(rx, ry) makes an unrelated huge major axis hide a gap along the minor axis.
+    const residualTolerance = 128 * Number.EPSILON * Math.max(
+      1,
+      normalizedX * normalizedX,
+      normalizedY * normalizedY,
+    );
     const localGradientX = 2 * localX / (circle.rx * circle.rx);
     const localGradientY = 2 * localY / (circle.ry * circle.ry);
     const gradient: SketchPt = [
@@ -747,10 +754,13 @@ export function ellipseEllipseIntersections(
     const gradientLength = Math.hypot(gradient[0], gradient[1]);
     return {
       residual,
+      residualTolerance,
       gradient,
-      worldError: gradientLength > Number.MIN_VALUE ? Math.abs(residual) / gradientLength : Infinity,
+      worldTolerance: gradientLength > Number.MIN_VALUE ? residualTolerance / gradientLength : 0,
     };
   };
+  const validEvaluation = (value: ReturnType<typeof evaluation>): boolean =>
+    Math.abs(value.residual) <= value.residualTolerance;
 
   const directedCandidates = (
     source: Ellipse,
@@ -804,7 +814,7 @@ export function ellipseEllipseIntersections(
     const omittedPoint: SketchPt = [
       sourceCentre[0] + omittedOffset[0], sourceCentre[1] + omittedOffset[1],
     ];
-    if (evaluation(omittedPoint, targetCentre, target).worldError <= tolerance) angles.push(Math.PI);
+    if (validEvaluation(evaluation(omittedPoint, targetCentre, target))) angles.push(Math.PI);
     return {
       coincident: false,
       points: angles.map((angle) => {
@@ -838,22 +848,24 @@ export function ellipseEllipseIntersections(
         firstValue.gradient[0] * secondValue.residual
         - secondValue.gradient[0] * firstValue.residual
       ) / determinant;
-      if (![stepX, stepY].every(Number.isFinite) || Math.hypot(stepX, stepY) > geometryScale) break;
+      if (![stepX, stepY].every(Number.isFinite) || Math.hypot(stepX, stepY) > stepLimit) break;
       point[0] -= stepX;
       point[1] -= stepY;
-      if (Math.hypot(stepX, stepY) <= tolerance / 8) break;
+      if (Math.hypot(stepX, stepY) <= Math.max(firstValue.worldTolerance, secondValue.worldTolerance) / 8) break;
     }
     return point;
   };
   const valid = (point: SketchPt): boolean =>
-    evaluation(point, firstCentre, first).worldError <= tolerance
-    && evaluation(point, secondCentre, second).worldError <= tolerance;
+    validEvaluation(evaluation(point, firstCentre, first))
+    && validEvaluation(evaluation(point, secondCentre, second));
 
   const candidates = [...forward.points, ...reverse.points]
     .map(refine)
     .filter(valid)
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const mergeTolerance = Math.max(256 * tolerance, 1e-9 * geometryScale);
+  // Candidate bookkeeping follows the smallest authored feature. A 1e12 major axis must
+  // not merge two points or erase a meaningful minor-axis coordinate on a 0.15-wide ellipse.
+  const mergeTolerance = Math.max(512 * Number.EPSILON * featureScale, 1e-9 * featureScale);
   const clusters: SketchPt[][] = [];
   for (const candidate of candidates) {
     const cluster = clusters.find((group) => {
@@ -871,9 +883,10 @@ export function ellipseEllipseIntersections(
     ];
     const point = refine(average);
     if (!valid(point)) return [];
+    const zeroTolerance = 256 * Number.EPSILON * Math.max(1, featureScale);
     return [[
-      Math.abs(point[0]) <= tolerance ? 0 : point[0],
-      Math.abs(point[1]) <= tolerance ? 0 : point[1],
+      Math.abs(point[0]) <= zeroTolerance ? 0 : point[0],
+      Math.abs(point[1]) <= zeroTolerance ? 0 : point[1],
     ]];
   }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   // Reconstruct once from the symmetric midpoint. Averaging the two centres before adding

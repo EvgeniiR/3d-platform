@@ -18,6 +18,7 @@ import {
   sketchLineRelationPolylines,
   sketchPlacedTextBounds,
   sketchRectsIntersect,
+  SKETCH_TEXT_EM_PER_CODE_POINT,
   sketchTextBounds,
   sketchVisibleLineSegments,
   smoothClosedIntersectsRect,
@@ -108,9 +109,11 @@ describe('sketch display geometry', () => {
 
   it('treats trim-empty owned labels as absent and bounds wide Unicode glyphs conservatively', () => {
     expect(sketchPlacedTextBounds([50, 50], '   ', 1, 'middle', { offset: [100, 100] })).toBeNull();
-    for (const text of ['WWWWWWWW', 'ШШШШШШШШ', '👩‍🏫👩‍🏫']) {
+    for (const text of ['WWWWWWWW', 'ШШШШШШШШ', 'ЩЩЩЩЩЩЩЩ', 'ЖЖЖЖЖЖЖЖ', '👩‍🏫👩‍🏫']) {
       const bounds = sketchPlacedTextBounds([0, 0], text, 1, 'middle', undefined)!;
-      expect(bounds.maxX - bounds.minX).toBeGreaterThanOrEqual(Array.from(text).length);
+      expect(bounds.maxX - bounds.minX).toBeGreaterThanOrEqual(
+        Array.from(text).length * SKETCH_TEXT_EM_PER_CODE_POINT,
+      );
       expect(sketchRectsIntersect(bounds, {
         minX: bounds.maxX - 0.01, minY: -0.1, maxX: bounds.maxX + 0.01, maxY: 0.1,
       })).toBe(true);
@@ -372,6 +375,28 @@ describe('precise marquee intersections', () => {
       };
       expect(ellipseEllipseIntersections(thin, separate), `translation ${translate}`).toEqual([]);
       expect(ellipseEllipseIntersections(separate, thin), `reverse translation ${translate}`).toEqual([]);
+    }
+  });
+
+  it('conditions extreme-anisotropy validation by the local ellipse axes', () => {
+    for (const translate of [0, 1_000_000, 1_000_000_000_000]) {
+      const tall: SketchCircle = {
+        id: 'tall', cx: 0, cy: translate, rx: 0.15, ry: 1_000_000_000_000, style: 'solid',
+      };
+      const separated: SketchCircle = {
+        id: 'separated', cx: 1, cy: translate, rx: 0.15, ry: 0.15, style: 'solid',
+      };
+      const tangent: SketchCircle = {
+        id: 'tangent', cx: 0.3, cy: translate, rx: 0.15, ry: 0.15, style: 'solid',
+      };
+
+      expect(ellipseEllipseIntersections(tall, separated), `separated at ${translate}`).toEqual([]);
+      expect(ellipseEllipseIntersections(separated, tall), `reverse separated at ${translate}`).toEqual([]);
+      const tangentForward = ellipseEllipseIntersections(tall, tangent);
+      const tangentReverse = ellipseEllipseIntersections(tangent, tall);
+      expect(tangentForward, `tangent at ${translate}`).toHaveLength(1);
+      expect(tangentReverse, `reverse tangent at ${translate}`).toEqual(tangentForward);
+      expect(tangentForward[0]).toEqual([0.15, translate]);
     }
   });
 

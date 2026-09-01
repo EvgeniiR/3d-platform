@@ -216,10 +216,24 @@ test('picker управляется клавиатурой и не оставл�
   await expect(editor).toBeFocused();
 
   await page.getByRole('button', { name: 'Вставить объект' }).click();
-  await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
+  const scenePick = page.getByRole('button', { name: 'Выбрать на фигуре' });
+  await scenePick.click();
   await expect(page.getByText(/Выберите на чертеже.*для вставки/)).toBeVisible();
-  await page.getByRole('button', { name: 'Закрыть выбор' }).click();
+  await page.getByRole('button', { name: 'Остановить выбор' }).click();
   await expect(page.getByText(/Выберите на чертеже.*для вставки/)).toHaveCount(0);
+  await expect(scenePick).toBeFocused();
+  await expect(search).toBeVisible();
+
+  await scenePick.click();
+  await expect(page.getByRole('button', { name: 'Остановить выбор' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Остановить выбор' })).toHaveCount(0);
+  await expect(scenePick).toBeFocused();
+  await expect(search).toBeVisible();
+
+  await page.getByRole('button', { name: 'Закрыть выбор' }).click();
+  await expect(search).toHaveCount(0);
+  await expect(editor).toBeFocused();
 });
 
 test('готовые данные деактивируются и очищаются только явно', async ({ page }) => {
@@ -413,4 +427,83 @@ test('statement selection preserves an unfinished segment as an independent tran
   await expect(pointLabels).toHaveCount(initialPointCount);
   await page.locator('.topbar__history').getByRole('button', { name: 'Вернуть', exact: true }).click();
   await expect(pointLabels).toHaveCount(initialPointCount + 2);
+});
+
+test('statement selection suspends a sketch line through Escape, Undo and completion', async ({ page }) => {
+  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  const sketch = page.getByTestId('sketch');
+  const stage = await sketch.boundingBox();
+  if (!stage) throw new Error('Набросок не отрисован');
+  const first = { x: stage.x + stage.width * 0.35, y: stage.y + stage.height * 0.45 };
+  const second = { x: stage.x + stage.width * 0.65, y: stage.y + stage.height * 0.45 };
+  const draw = page.locator('.toolrail').getByRole('button', { name: 'Построить линию' });
+  const points = sketch.getByTestId('sketch-point');
+  const lines = sketch.getByTestId('sketch-line');
+  const pointTokens = page.locator('.statement-token--point');
+  const undo = page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true });
+  const redo = page.locator('.topbar__history').getByRole('button', { name: 'Вернуть', exact: true });
+
+  await draw.click();
+  await page.mouse.click(first.x, first.y);
+  await expect(points).toHaveCount(1);
+  await expect(page.locator('.center-status')).toContainText('Укажите следующую точку');
+
+  // Escape first leaves the line alone and exits only canvas reference capture. Its
+  // trigger regains focus; the second Escape then cancels the still-private line.
+  await page.getByRole('button', { name: 'Вставить объект' }).click();
+  const scenePick = page.getByRole('button', { name: 'Выбрать на фигуре' });
+  await scenePick.click();
+  await expect(page.getByRole('button', { name: 'Остановить выбор' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(scenePick).toBeFocused();
+  await expect(points).toHaveCount(1);
+  await expect(page.locator('.center-status')).toContainText('Укажите следующую точку');
+  await page.keyboard.press('Escape');
+  await expect(points).toHaveCount(0);
+  await expect(lines).toHaveCount(0);
+  await expect(draw).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Закрыть выбор' }).click();
+
+  // A list insertion is public immediately, while Undo first consumes only the private
+  // endpoint. A second Undo travels the statement history.
+  await page.mouse.click(first.x, first.y);
+  await page.getByRole('button', { name: 'Вставить объект' }).click();
+  const search = page.getByRole('combobox', { name: 'Поиск объекта для условия' });
+  await search.fill('Точка A');
+  await page.getByRole('option', { name: 'Точка A', exact: true }).click();
+  await expect(pointTokens).toHaveCount(1);
+  await expect(points).toHaveCount(1);
+  await undo.click();
+  await expect(points).toHaveCount(0);
+  await expect(pointTokens).toHaveCount(1);
+  await expect(draw).toHaveAttribute('aria-pressed', 'true');
+  await undo.click();
+  await expect(pointTokens).toHaveCount(0);
+  await redo.click();
+  await expect(pointTokens).toHaveCount(1);
+
+  // Completing a second suspended line leaves its new statement token as the preceding
+  // Undo step; Redo restores the line without ever exposing one orphan endpoint.
+  await page.mouse.click(first.x, first.y);
+  await page.getByRole('button', { name: 'Вставить объект' }).click();
+  await page.getByRole('combobox', { name: 'Поиск объекта для условия' }).fill('Точка B');
+  await page.getByRole('option', { name: 'Точка B', exact: true }).click();
+  await expect(pointTokens).toHaveCount(2);
+  await page.mouse.click(second.x, second.y);
+  await page.getByRole('button', { name: 'Завершить ломаную' }).click();
+  await expect(lines).toHaveCount(1);
+  await expect(points).toHaveCount(2);
+  await expect(page.locator('.center-status')).not.toContainText('Укажите следующую точку');
+
+  await undo.click();
+  await expect(lines).toHaveCount(0);
+  await expect(points).toHaveCount(0);
+  await expect(pointTokens).toHaveCount(2);
+  await undo.click();
+  await expect(pointTokens).toHaveCount(1);
+  await redo.click();
+  await expect(pointTokens).toHaveCount(2);
+  await redo.click();
+  await expect(lines).toHaveCount(1);
+  await expect(points).toHaveCount(2);
 });

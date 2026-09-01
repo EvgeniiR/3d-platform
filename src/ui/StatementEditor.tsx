@@ -45,6 +45,9 @@ export function referenceOptions(
   forSlot?: SlotSpec,
 ): ReferenceOption[] {
   const nameOf = (id: string) => displayName(state.scene.points.find((point) => point.id === id)?.name ?? '?');
+  // Auto-created first endpoints disappear if their unfinished line is cancelled. A
+  // statement outlives that private gesture, so it may only offer durable scene points.
+  const provisionalPointIds = new Set(state.pendingSegmentPointIds);
   const options: ReferenceOption[] = [];
   for (const field of getTaskSpec(state.taskKind).slots) {
     const resolved = resolveStatementReference(state, { kind: 'taskField', key: field.key });
@@ -56,6 +59,7 @@ export function referenceOptions(
     });
   }
   for (const point of state.scene.points) {
+    if (provisionalPointIds.has(point.id)) continue;
     options.push({
       key: `point:${point.id}`,
       label: `Точка ${displayName(point.name)}`,
@@ -65,6 +69,7 @@ export function referenceOptions(
   }
   const lineKeys = new Set<string>();
   const addLine = (a: string, b: string) => {
+    if (provisionalPointIds.has(a) || provisionalPointIds.has(b)) return;
     const key = [a, b].sort().join('|');
     if (a === b || lineKeys.has(key)) return;
     lineKeys.add(key);
@@ -82,6 +87,7 @@ export function referenceOptions(
   }
   for (const segment of state.scene.segments) addLine(segment.a, segment.b);
   for (const face of faces) {
+    if (face.ids.some((id) => provisionalPointIds.has(id))) continue;
     options.push({
       key: `face:${face.ids.join('|')}`,
       label: `Грань ${face.ids.map(nameOf).join('')}`,
@@ -441,6 +447,9 @@ function SceneStatementEditor({
   const fallbackTextId = [...nodes].reverse().find((node) => node.kind === 'text')?.id;
   const parts = statementParts(state, faces.map((face) => face.ids));
   const editorRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scenePickTriggerRef = useRef<HTMLButtonElement>(null);
+  const scenePickWasActiveRef = useRef(scenePickActive);
   const caretRef = useRef<CaretPoint | null>(null);
   const focusRequest = useRef<CaretPoint | null>(null);
   const composingRef = useRef(false);
@@ -463,6 +472,19 @@ function SceneStatementEditor({
   const spec = getTaskSpec(state.taskKind);
   const pickSlot = slotPickKey ? spec.slots.find((slot) => slot.key === slotPickKey) ?? null : null;
   const options = useMemo(() => referenceOptions(state, faces, pickSlot ?? undefined), [faces, pickSlot, state]);
+
+  // The canvas capture bar is outside this component. If it (or the global Escape
+  // handler) stops scene picking while this list remains open, focus must return to a
+  // live control inside the list instead of falling onto <body> with the picker stranded.
+  useEffect(() => {
+    const wasActive = scenePickWasActiveRef.current;
+    scenePickWasActiveRef.current = scenePickActive;
+    if (!wasActive || scenePickActive || pickedReference || !pickerOpen) return;
+    const frame = requestAnimationFrame(() => {
+      (scenePickTriggerRef.current ?? searchRef.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pickedReference, pickerOpen, scenePickActive]);
   // «A1» и «A₁» — одно имя: искать объект надо по любому из двух написаний.
   const normalizedQuery = plainName(query.trim()).toLocaleLowerCase('ru');
   const shownOptions = options.filter((option) =>
@@ -803,6 +825,7 @@ function SceneStatementEditor({
             </p>
           ) : null}
           <input
+            ref={searchRef}
             className="text-input statement-picker__search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -837,7 +860,7 @@ function SceneStatementEditor({
             autoFocus
           />
           {pickSlot ? null : (
-            <Button size="sm" active={scenePickActive} onClick={() => {
+            <Button buttonRef={scenePickTriggerRef} size="sm" active={scenePickActive} onClick={() => {
               rememberCaret();
               onStartScenePick();
             }}>

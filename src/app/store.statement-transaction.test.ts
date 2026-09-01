@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
 import { faceRefsForDisplay, resolveScene } from '../model/scene';
@@ -25,18 +25,38 @@ function sceneStatementNodes(state: AppState): StatementNode[] {
   return state.statement.nodes;
 }
 
-function appendPointReference(state: AppState, id: string): Action {
+function appendPointReference(state: AppState, id: string, pointId = state.scene.points[0].id): Action {
   return {
     type: 'set-scene-statement',
     nodes: [
       ...sceneStatementNodes(state),
-      { id, kind: 'reference', reference: { kind: 'point', pointId: state.scene.points[0].id } },
+      { id, kind: 'reference', reference: { kind: 'point', pointId } },
     ],
+  };
+}
+
+function replaceFirstStatementText(state: AppState, text: string): Action {
+  const target = sceneStatementNodes(state).find(
+    (node): node is Extract<StatementNode, { kind: 'text' }> => node.kind === 'text',
+  );
+  if (!target) throw new Error('expected statement text');
+  return {
+    type: 'set-scene-statement',
+    nodes: sceneStatementNodes(state).map((node) => node.id === target.id ? { ...target, text } : node),
   };
 }
 
 function hasStatementNode(state: AppState, id: string): boolean {
   return sceneStatementNodes(state).some((node) => node.id === id);
+}
+
+function statementNamesPoint(state: AppState, pointId: string): boolean {
+  return sceneStatementNodes(state).some((node) => {
+    if (node.kind !== 'reference') return false;
+    if (node.reference.kind === 'point') return node.reference.pointId === pointId;
+    if (node.reference.kind === 'line') return node.reference.a === pointId || node.reference.b === pointId;
+    return node.reference.kind === 'face' && node.reference.refs.includes(pointId);
+  });
 }
 
 function provisionalExact(base = createInitialState()): { base: AppState; started: AppState; pointId: string } {
@@ -89,6 +109,103 @@ function expectSketchPointAbsentFromDurableState(state: AppState, pointId: strin
 }
 
 describe('statement references inside a pending line transaction', () => {
+  it('coalesces consecutive statement typing while a provisional exact line is suspended', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000);
+    try {
+      const { base, started, pointId } = provisionalExact();
+      const first = reducer(started, replaceFirstStatementText(started, 'П'));
+      const second = reducer(first, replaceFirstStatementText(first, 'Пр'));
+      const typed = reducer(second, replaceFirstStatementText(second, 'При'));
+
+      expect(typed.pendingSegmentStart).toBe(started.pendingSegmentStart);
+      expect(typed.pendingSegmentPointIds).toEqual([pointId]);
+      expect(typed.scene).toBe(started.scene);
+      expect(sceneStatementNodes(typed).find((node) => node.kind === 'text')?.text).toBe('При');
+      // One public statement origin plus the line's private origin.
+      expect(typed.history.past).toHaveLength(base.history.past.length + 2);
+
+      const cancelled = reducer(typed, { type: 'cancel-segment' });
+      expect(cancelled.history.past).toHaveLength(base.history.past.length + 1);
+      expect(sceneStatementNodes(cancelled).find((node) => node.kind === 'text')?.text).toBe('При');
+      expectNoOrphanExactPoint(cancelled, pointId);
+
+      const undone = reducer(cancelled, { type: 'undo' });
+      expect(undone.statement).toEqual(base.statement);
+      const redone = reducer(undone, { type: 'redo' });
+      expect(sceneStatementNodes(redone).find((node) => node.kind === 'text')?.text).toBe('При');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('rejects a statement dependency on the private exact endpoint across cancel, completion and persistence', () => {
+    const { base, started, pointId } = provisionalExact();
+    const invalidInsert = appendPointReference(started, 'private-endpoint-reference', pointId);
+    expect(reducer(started, invalidInsert)).toBe(started);
+
+    const target = sceneStatementNodes(started).find(
+      (node): node is Extract<StatementNode, { kind: 'reference' }> => node.kind === 'reference',
+    );
+    if (!target) throw new Error('expected an existing statement reference');
+    expect(reducer(started, {
+      type: 'replace-statement-reference',
+      id: target.id,
+      reference: { kind: 'point', pointId },
+    })).toBe(started);
+
+    const cancelled = reducer(started, { type: 'cancel-segment' });
+    expect(statementNamesPoint(cancelled, pointId)).toBe(false);
+    expectNoOrphanExactPoint(cancelled, pointId);
+
+    const completed = reducer(started, { type: 'finish-segment-at', x: '7', y: '8', z: '9' });
+    expect(statementNamesPoint(completed, pointId)).toBe(false);
+    expect(statementNamesPoint(reducer(completed, { type: 'undo' }), pointId)).toBe(false);
+    expect(statementNamesPoint(reducer(reducer(completed, { type: 'undo' }), { type: 'redo' }), pointId)).toBe(false);
+
+    for (const transient of [started, cancelled, completed]) {
+      const raw = JSON.parse(JSON.stringify(toDocumentState(transient)));
+      const document = validateDocumentState(raw);
+      expect(document).not.toBeNull();
+      const reopened = applyDocumentState(createInitialState(), document!);
+      expect(statementNamesPoint(reopened, pointId)).toBe(false);
+      expect(reopened.scene.points.some((point) => point.id === pointId)).toBe(transient === completed);
+    }
+    expect(toDocumentState(started).scene).toEqual(base.scene);
+  });
+
+  it('coalesces sketch-line statement typing and keeps the completed line as a separate Undo step', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(20_000);
+    try {
+      const base = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+      const started = reducer(base, { type: 'sketch-draw-at', x: 8, y: 9 });
+      const [pointId] = started.pendingSketchLinePointIds;
+      if (!pointId) throw new Error('expected a provisional sketch point');
+
+      const first = reducer(started, replaceFirstStatementText(started, 'Л'));
+      const typed = reducer(first, replaceFirstStatementText(first, 'Ли'));
+      expect(typed.history.past).toHaveLength(base.history.past.length + 2);
+      expect(typed.pendingSketchLinePointIds).toEqual([pointId]);
+
+      const joined = reducer(typed, { type: 'sketch-draw-at', x: 16, y: 17 });
+      const completed = reducer(joined, { type: 'cancel-sketch-line' });
+      expect(completed.pendingSketchLineStart).toBeNull();
+      expect(completed.scene.sketch.lines).toHaveLength(base.scene.sketch.lines.length + 1);
+
+      const withoutLine = reducer(completed, { type: 'undo' });
+      expect(withoutLine.scene.sketch).toEqual(base.scene.sketch);
+      expect(sceneStatementNodes(withoutLine).find((node) => node.kind === 'text')?.text).toBe('Ли');
+      const withoutTyping = reducer(withoutLine, { type: 'undo' });
+      expect(withoutTyping.statement).toEqual(base.statement);
+
+      const typingAgain = reducer(withoutTyping, { type: 'redo' });
+      expect(sceneStatementNodes(typingAgain).find((node) => node.kind === 'text')?.text).toBe('Ли');
+      const lineAgain = reducer(typingAgain, { type: 'redo' });
+      expect(lineAgain.scene.sketch.lines).toHaveLength(base.scene.sketch.lines.length + 1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('keeps a provisional exact line usable and gives the reference and completed line separate Undo steps', () => {
     const { base, started, pointId } = provisionalExact();
     const withReference = reducer(started, appendPointReference(started, 'transaction-reference'));
@@ -194,6 +311,37 @@ describe('statement references inside a pending line transaction', () => {
     const withoutReference = reducer(withoutLine, { type: 'undo' });
     expect(hasStatementNode(withoutReference, 'capped-reference')).toBe(false);
     expectNoOrphanExactPoint(withoutReference, pointId);
+  });
+
+  it('does not evict capped public history while many statement input events rebase the private line', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(30_000);
+    try {
+      let capped = createInitialState();
+      for (let index = 0; index < DRAFT_HISTORY_LIMIT + 5; index += 1) {
+        capped = reducer(capped, { type: 'add-sketch-point', x: index, y: index + 0.5 });
+      }
+      const retained = capped.history.past.at(-2);
+      if (!retained) throw new Error('expected capped history');
+      capped = { ...capped, history: { ...capped.history, future: [retained] } };
+
+      const { started, pointId } = provisionalExact(capped);
+      let typed = started;
+      for (let index = 1; index <= DRAFT_HISTORY_LIMIT + 5; index += 1) {
+        typed = reducer(typed, replaceFirstStatementText(typed, 'т'.repeat(index)));
+      }
+
+      expect(typed.history.past).toHaveLength(DRAFT_HISTORY_LIMIT + 1);
+      expect(typed.history.past).toContain(retained);
+      expect(typed.history.future).toEqual([]);
+      expect(toDraftHistoryRecord(typed).history.past).toHaveLength(DRAFT_HISTORY_LIMIT);
+
+      const cancelled = reducer(typed, { type: 'cancel-segment' });
+      expect(cancelled.history.past).toHaveLength(DRAFT_HISTORY_LIMIT);
+      expect(cancelled.history.past).toContain(retained);
+      expectNoOrphanExactPoint(cancelled, pointId);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('autosaves the reference and matching public history while excluding the provisional endpoint', () => {

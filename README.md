@@ -93,7 +93,8 @@ current argument.
   plane (the smallest of several nested clouds under a click always wins, so one drawn
   inside another stays selectable), free text (placed and selected in one tap, ready to type
   into immediately), and a single accent colour on any object to pick out what is being
-  talked about. Select mode supports direct dragging, marquee and additive multi-selection,
+  talked about. Select mode supports direct dragging, marquee (Shift-drag, or the persistent
+  «Несколько» switch, can start it over an occupied plane) and additive multi-selection,
   group move/duplicate/delete, keyboard nudge (Shift for a larger step), an accessible
   all-object list that enters Select and returns focus to the chosen property or group
   canvas, validated numeric size/rotation fields, plus screen-size-stable resize/rotation

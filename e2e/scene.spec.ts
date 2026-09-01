@@ -657,6 +657,46 @@ test('a click on empty space clears the selection and leaves a waiting task fiel
   await expect(page.locator('.capture-bar')).toBeVisible();
 });
 
+test('task capture and construction tools hand the next click to each other explicitly', async ({ page }) => {
+  await openTaskFields(page);
+  const firstSlot = page.locator('.slot').first();
+  await firstSlot.getByText('Выбрать на чертеже').click();
+  await expect(page.locator('.capture-bar')).toBeVisible();
+
+  // Choosing a construction tool stops the task field from intercepting its clicks.
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку', exact: true }).click();
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+
+  // Conversely, changing to a task that needs data while Draw is active arms Select.
+  const draw = page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' });
+  await draw.click();
+  await expect(draw).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Что найти').selectOption('distance-point-line');
+  await expect(draw).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.capture-bar')).toBeVisible();
+});
+
+test('clearing a task field while Draw is active makes the next point fill it instead of starting a line', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const c = await findPointSpot(page, 'C', { preferInterior: true });
+  await openTaskFields(page);
+  const firstSlot = page.locator('.slot').first();
+  const picker = firstSlot.getByRole('combobox', { name: /Добавить точку/ });
+  await picker.selectOption({ label: 'A' });
+  await picker.selectOption({ label: 'B' });
+  await expect(firstSlot.locator('.slot__chip, .chip')).toHaveCount(2);
+
+  const draw = page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' });
+  await draw.click();
+  await firstSlot.locator('.slot__clear').click();
+  await expect(draw).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.capture-bar')).toBeVisible();
+
+  await clickScene(page, c);
+  await expect(firstSlot.locator('.chip')).toContainText('C');
+  await expect(page.locator('.center-status')).not.toContainText('Отрезок начат');
+});
+
 test('Ctrl and Cmd clicks select two lines and create the natural task directly', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const a = await findPointSpot(page, 'A');

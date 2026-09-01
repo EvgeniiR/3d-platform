@@ -7,6 +7,7 @@ import {
   viewBoxOf,
   waitForStoredWork,
 } from './helpers';
+import { SKETCH_TEXT_EM_PER_CODE_POINT } from '../src/ui/sketchGeometry';
 
 /**
  * «Набросок»: условный чертёж по образцу учебника. Проверяется то, что не видно на
@@ -37,27 +38,40 @@ function sketchPointNames(page: import('@playwright/test').Page) {
 }
 
 test('conservative sketch text bounds cover the browser system font for wide Unicode', async ({ page }) => {
-  await page.setContent('<!doctype html><html><body></body></html>');
-  const measurements = await page.evaluate(() => {
+  await page.goto('/');
+  const measurements = await page.evaluate((emPerCodePoint) => {
     const namespace = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(namespace, 'svg');
-    svg.style.fontFamily = 'system-ui, sans-serif';
     document.body.append(svg);
-    return ['W'.repeat(32), 'Ш'.repeat(32), 'Щ'.repeat(32), '👩‍🏫'.repeat(8)].map((text) => {
+    const strings = ['W'.repeat(32), 'Ш'.repeat(32), 'Щ'.repeat(32), 'Ж'.repeat(32), '👩‍🏫'.repeat(8)];
+    const owners = [
+      { owner: 'point', className: 'sketch-name', weight: '600' },
+      { owner: 'blob', className: 'sketch-blob-label', weight: '700' },
+    ];
+    return owners.flatMap(({ owner, className, weight }) => strings.map((text) => {
       const node = document.createElementNS(namespace, 'text');
       node.setAttribute('font-size', '100');
+      node.setAttribute('class', className);
       node.textContent = text;
       svg.append(node);
       const painted = node.getBBox();
+      const style = getComputedStyle(node);
       return {
+        owner,
         text,
+        expectedWeight: weight,
+        actualWeight: style.fontWeight,
+        actualStyle: style.fontStyle,
         paintedWidth: painted.width,
-        conservativeWidth: Array.from(text).length * 100 * 1.2,
+        conservativeWidth: Array.from(text).length * 100 * emPerCodePoint,
       };
-    });
-  });
+    }));
+  }, SKETCH_TEXT_EM_PER_CODE_POINT);
   for (const measurement of measurements) {
-    expect(measurement.paintedWidth, measurement.text).toBeLessThanOrEqual(measurement.conservativeWidth);
+    expect(measurement.actualWeight, measurement.owner).toBe(measurement.expectedWeight);
+    expect(measurement.actualStyle, measurement.owner).toBe('italic');
+    expect(measurement.paintedWidth, `${measurement.owner}: ${measurement.text}`)
+      .toBeLessThanOrEqual(measurement.conservativeWidth);
   }
 });
 
@@ -69,6 +83,68 @@ test('открывается в пустом документе, без объё
   await expect(sketchPointNames(page)).toHaveCount(0);
   // «Фигура рядом» здесь не предлагается: ставить рядом нечего — в документе нет фигуры.
   await expect(page.locator('.center-tabs').getByText('фигура рядом')).toHaveCount(0);
+});
+
+test('wide owner labels stay fitted and selectable at their painted far edge', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const stage = await sketch.boundingBox();
+  if (!stage) throw new Error('Набросок не отрисован');
+  const fit = page.getByTitle('Показать набросок целиком');
+  const overview = async (route: 'point' | 'blob') => {
+    await page.locator(`[data-sketch-route="${route}"]`).getByRole('button', { name: 'К обзору' }).click();
+  };
+  const expectInsideStage = (bounds: { x: number; y: number; width: number; height: number }) => {
+    expect(bounds.x).toBeGreaterThanOrEqual(stage.x - 1);
+    expect(bounds.y).toBeGreaterThanOrEqual(stage.y - 1);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
+  };
+  const selectFarEdge = async (
+    owner: import('@playwright/test').Locator,
+    route: 'point' | 'blob',
+  ) => {
+    const bounds = await owner.boundingBox();
+    if (!bounds) throw new Error(`Подпись ${route} не отрисована`);
+    expectInsideStage(bounds);
+    await page.mouse.click(bounds.x + bounds.width - 1, bounds.y + bounds.height / 2);
+    await expect(page.locator(`[data-sketch-route="${route}"]`)).toBeVisible();
+    await overview(route);
+
+    await page.keyboard.down('Shift');
+    await page.mouse.move(bounds.x + bounds.width + 5, bounds.y - 3);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height + 3, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await expect(page.locator(`[data-sketch-route="${route}"]`)).toBeVisible();
+  };
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(stage.x + stage.width * 0.25, stage.y + stage.height * 0.3);
+  const pointText = 'ШЩЖ'.repeat(12);
+  await page.getByLabel('Имя точки наброска').fill(pointText);
+  await fit.click();
+  const pointName = page.getByTestId('sketch-point-name');
+  await overview('point');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await selectFarEdge(pointName, 'point');
+  await overview('point');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await page.mouse.move(stage.x + stage.width * 0.25, stage.y + stage.height * 0.65);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + stage.width * 0.45, stage.y + stage.height * 0.82, { steps: 6 });
+  await page.mouse.up();
+  const blobText = `${'W'.repeat(12)}${'Щ'.repeat(12)}${'👩‍🏫'.repeat(4)}`;
+  await page.getByLabel('Подпись условной плоскости').fill(blobText);
+  await page.getByRole('spinbutton', { name: 'Смещение X' }).fill('8');
+  await page.getByRole('spinbutton', { name: 'Смещение X' }).press('Enter');
+  await fit.click();
+  const blobName = page.getByTestId('sketch-blob-label');
+  await overview('blob');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await selectFarEdge(blobName, 'blob');
 });
 
 /**
@@ -1032,10 +1108,15 @@ test('вложенное облако меньшего размера остаё
   );
   await expect(label).toHaveValue('α');
   await page.locator('[data-sketch-route="blob"]').getByRole('button', { name: 'К обзору' }).click();
+  // The label lies over the big cloud, so an ordinary drag would correctly move that
+  // cloud. Shift explicitly asks for a marquee and makes the label-selection contract
+  // reachable even when no empty paper surrounds the target.
+  await page.keyboard.down('Shift');
   await page.mouse.move(smallLabelBox.x + smallLabelBox.width + 4, smallLabelBox.y - 4);
   await page.mouse.down();
   await page.mouse.move(smallLabelBox.x - 4, smallLabelBox.y + smallLabelBox.height + 4, { steps: 4 });
   await page.mouse.up();
+  await page.keyboard.up('Shift');
   await expect(label).toHaveValue('α');
 
   // A click well inside the big cloud but outside the small one still reaches the big
