@@ -114,7 +114,8 @@ current argument.
   direction of an already-drawn line — genuinely parallel, or a straight continuation — or
   an existing point, so a right angle or a level base line no longer depends on a lucky
   tap; a point can also land *on* a line or circle/ellipse outline, at a circle/ellipse
-  centre, or at exact line–line, line–circle and circle–circle intersections; on by default
+  centre, or at exact line–line, line–ellipse and ellipse–ellipse intersections, including
+  rotated and tangent ellipses; on by default
   («К опорным направлениям»), paired on the canvas with a
   «Привязка к сетке» toggle whose grid is drawn under the drawing in the drawing's own
   coordinates — it pans and zooms with it, its step halves or doubles with the zoom so the

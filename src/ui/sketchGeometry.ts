@@ -1,7 +1,10 @@
 /** Pure display geometry shared by sketch rendering, picking, marquee and fit. */
 
 import type { Sketch, SketchCircle, SketchLine } from '../model/types';
+import { angleMark } from './sketchAngle';
+import { smoothClosedPoints } from './sketchCloud';
 import { insidePolygon } from './sketchPick';
+import { smoothOpenPoints } from './sketchStroke';
 
 export type SketchPt = [number, number];
 export interface SketchRect { minX: number; minY: number; maxX: number; maxY: number }
@@ -66,27 +69,166 @@ function pointRect([x, y]: SketchPt): SketchRect {
   return { minX: x, minY: y, maxX: x, maxY: y };
 }
 
-/** Visible ink bounds, including rotated ellipses and finite ray/line continuations. */
+function expanded(rect: SketchRect, amount: number): SketchRect {
+  return {
+    minX: rect.minX - amount,
+    minY: rect.minY - amount,
+    maxX: rect.maxX + amount,
+    maxY: rect.maxY + amount,
+  };
+}
+
+/**
+ * Conservative glyph bounds in sketch units. Font raster metrics are device-dependent,
+ * so fit and SVG masks use an upper estimate rather than measuring at the current zoom.
+ */
+function textBounds(
+  at: SketchPt,
+  text: string,
+  fontSize: number,
+  anchor: 'start' | 'middle' = 'start',
+): SketchRect {
+  const glyphs = Math.max(1, Array.from(text).length);
+  const width = glyphs * fontSize * 0.78;
+  const halo = SKETCH_UNIT * 0.18;
+  const minX = anchor === 'middle' ? at[0] - width / 2 : at[0];
+  return {
+    minX: minX - halo,
+    minY: at[1] - fontSize - halo,
+    maxX: minX + width + halo,
+    maxY: at[1] + fontSize * 0.45 + halo,
+  };
+}
+
+/** Caption anchor in model coordinates (positive y points up). */
+export function lineCaptionAnchor(a: SketchPt, b: SketchPt): SketchPt {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy) || 1;
+  let px = -dy / length;
+  let py = dx / length;
+  if (py < 0) {
+    px = -px;
+    py = -py;
+  }
+  const reach = SKETCH_UNIT * 0.62;
+  return [(a[0] + b[0]) / 2 + px * reach, (a[1] + b[1]) / 2 + py * reach];
+}
+
+/** Visible ink bounds, including curved paths, annotations, captions and arrowheads. */
 export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
   let bounds: SketchRect | null = null;
   const byId = new Map(sketch.points.map((point) => [point.id, point]));
-  for (const point of sketch.points) bounds = includeRect(bounds, pointRect([point.x, point.y]));
-  for (const label of sketch.labels) bounds = includeRect(bounds, pointRect([label.x, label.y]));
+  const lineSegments = sketch.lines.flatMap((line) => {
+    const a = byId.get(line.a);
+    const b = byId.get(line.b);
+    return a && b ? [{ a: [a.x, a.y] as SketchPt, b: [b.x, b.y] as SketchPt }] : [];
+  });
+
+  for (const point of sketch.points) {
+    bounds = includeRect(bounds, expanded(pointRect([point.x, point.y]), SKETCH_UNIT * 0.22));
+    bounds = includeRect(bounds, textBounds(
+      [point.x + SKETCH_UNIT * 0.3, point.y + SKETCH_UNIT * 0.3],
+      point.name,
+      SKETCH_UNIT,
+    ));
+  }
+  for (const label of sketch.labels) {
+    if (label.text.trim() === '') {
+      bounds = includeRect(bounds, expanded(pointRect([label.x, label.y]), SKETCH_UNIT * 0.42));
+      bounds = includeRect(bounds, textBounds(
+        [label.x + SKETCH_UNIT * 0.65, label.y],
+        'надпись…',
+        SKETCH_UNIT * 0.85,
+      ));
+    } else {
+      bounds = includeRect(bounds, textBounds([label.x, label.y], label.text, SKETCH_UNIT * 0.95));
+    }
+  }
   for (const blob of sketch.blobs) {
-    const found = pathBounds(blob.path);
+    const curve = smoothClosedPoints(blob.path);
+    const found = pathBounds(curve);
     if (found) bounds = includeRect(bounds, found);
+    if (blob.label && curve.length > 0) {
+      // The exact avoidance offset is render-only; this conservative box covers the
+      // centroid and the largest offset that helper can apply around crossing lines.
+      const centre: SketchPt = curve.reduce(
+        (sum, point) => [sum[0] + point[0] / curve.length, sum[1] + point[1] / curve.length],
+        [0, 0],
+      );
+      bounds = includeRect(bounds, expanded(
+        textBounds(centre, blob.label, SKETCH_UNIT * 1.5, 'middle'),
+        lineSegments.length > 0 ? SKETCH_UNIT * 1.2 : 0,
+      ));
+    }
   }
   for (const stroke of sketch.strokes) {
-    const found = pathBounds(stroke.path);
+    const curve = smoothOpenPoints(stroke.path);
+    const found = pathBounds(curve);
     if (found) bounds = includeRect(bounds, found);
+    if (stroke.arrow && curve.length > 0) {
+      bounds = includeRect(bounds, expanded(pointRect(curve[curve.length - 1]), SKETCH_UNIT * 0.65));
+    }
   }
-  for (const circle of sketch.circles) bounds = includeRect(bounds, rotatedEllipseBounds(circle));
+  for (const circle of sketch.circles) {
+    bounds = includeRect(bounds, expanded(rotatedEllipseBounds(circle), SKETCH_UNIT * 0.12));
+  }
   for (const line of sketch.lines) {
     const a = byId.get(line.a);
     const b = byId.get(line.b);
     if (!a || !b) continue;
     const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
-    bounds = includeRect(bounds, pathBounds([from, to])!);
+    // Tick, parallel and perpendicular glyphs extend off the centreline. A single fixed
+    // expansion is deliberately conservative and keeps those marks inside masks as well.
+    const markPadding = line.equalMarks > 0 || line.parallelMarks > 0 || !!line.perpendicularTo
+      ? SKETCH_UNIT * 0.7
+      : 0;
+    bounds = includeRect(bounds, expanded(pathBounds([from, to])!, markPadding));
+    if (line.kind === 'vector' || line.kind === 'ray') {
+      bounds = includeRect(bounds, expanded(pointRect(to), SKETCH_UNIT * 0.65));
+    }
+    if (line.caption) {
+      bounds = includeRect(bounds, textBounds(
+        lineCaptionAnchor([a.x, a.y], [b.x, b.y]),
+        line.caption,
+        SKETCH_UNIT * 0.9,
+        'middle',
+      ));
+    }
+  }
+  for (const area of sketch.areas) {
+    const path = area.points.flatMap((id) => {
+      const point = byId.get(id);
+      return point ? [[point.x, point.y] as SketchPt] : [];
+    });
+    if (path.length === area.points.length) {
+      const found = pathBounds(path);
+      if (found) bounds = includeRect(bounds, expanded(found, SKETCH_UNIT * 0.12));
+    }
+  }
+  for (const angle of sketch.angles) {
+    const vertex = byId.get(angle.vertex);
+    const a = byId.get(angle.a);
+    const b = byId.get(angle.b);
+    if (!vertex || !a || !b) continue;
+    const mark = angleMark(
+      [vertex.x, vertex.y],
+      [a.x, a.y],
+      [b.x, b.y],
+      SKETCH_UNIT * 1.1,
+      { arcs: angle.arcs, square: angle.square },
+    );
+    if (!mark) continue;
+    if (mark.square) {
+      const found = pathBounds(mark.square);
+      if (found) bounds = includeRect(bounds, expanded(found, SKETCH_UNIT * 0.12));
+    } else {
+      const radius = Math.max(...mark.radii, 0);
+      bounds = includeRect(bounds, expanded(pointRect([vertex.x, vertex.y]), radius + SKETCH_UNIT * 0.12));
+    }
+    if (angle.label) {
+      bounds = includeRect(bounds, textBounds(mark.labelAt, angle.label, SKETCH_UNIT * 0.9, 'middle'));
+    }
   }
   return bounds;
 }
@@ -132,12 +274,22 @@ export function polylineIntersectsRect(path: readonly SketchPt[], rect: SketchRe
   return false;
 }
 
+/** Marquee intersection over the exact open curve pieces emitted to SVG. */
+export function smoothOpenIntersectsRect(path: readonly SketchPt[], rect: SketchRect): boolean {
+  return polylineIntersectsRect(smoothOpenPoints(path), rect);
+}
+
 export function polygonIntersectsRect(path: readonly SketchPt[], rect: SketchRect): boolean {
   if (polylineIntersectsRect([...path, ...(path.length > 0 ? [path[0]] : [])], rect)) return true;
   const corners: SketchPt[] = [
     [rect.minX, rect.minY], [rect.maxX, rect.minY], [rect.maxX, rect.maxY], [rect.minX, rect.maxY],
   ];
   return corners.some((corner) => insidePolygon(corner, path));
+}
+
+/** Marquee intersection over the exact closed curve pieces emitted to SVG. */
+export function smoothClosedIntersectsRect(path: readonly SketchPt[], rect: SketchRect): boolean {
+  return polygonIntersectsRect(smoothClosedPoints(path), rect);
 }
 
 function ellipseLocal(point: SketchPt, circle: SketchCircle): SketchPt {
@@ -148,6 +300,213 @@ function ellipseLocal(point: SketchPt, circle: SketchCircle): SketchPt {
     (dx * Math.cos(radians) - dy * Math.sin(radians)) / circle.rx,
     (dx * Math.sin(radians) + dy * Math.cos(radians)) / circle.ry,
   ];
+}
+
+function polynomialValue(coefficients: readonly number[], x: number): number {
+  return coefficients.reduce((value, coefficient) => value * x + coefficient, 0);
+}
+
+function polynomialScale(coefficients: readonly number[], x: number): number {
+  const magnitude = Math.abs(x);
+  return coefficients.reduce((value, coefficient) => value * magnitude + Math.abs(coefficient), 0);
+}
+
+/**
+ * Every real root of a polynomial up to degree four.
+ *
+ * Both ellipse intersection and nearest-point geometry reduce to a quartic in
+ * `tan(angle / 2)`. Recursing through the derivative splits the real line into monotone
+ * intervals, so ordinary roots are bracketed and repeated roots (tangencies) are found at
+ * a derivative root instead of being lost because their sign never changes.
+ */
+function realPolynomialRoots(raw: readonly number[]): number[] {
+  const largest = Math.max(...raw.map(Math.abs));
+  if (!Number.isFinite(largest) || largest === 0) return [];
+  const coefficients = raw.map((value) => value / largest);
+  while (coefficients.length > 1 && Math.abs(coefficients[0]) <= Number.EPSILON * 64) coefficients.shift();
+  const degree = coefficients.length - 1;
+  if (degree === 0) return [];
+  if (degree === 1) return [-coefficients[1] / coefficients[0]];
+
+  const derivative = coefficients.slice(0, -1).map((value, index) => value * (degree - index));
+  const critical = realPolynomialRoots(derivative).filter(Number.isFinite).sort((a, b) => a - b);
+  const bound = 1 + Math.max(...coefficients.slice(1).map((value) => Math.abs(value / coefficients[0])));
+  const cuts = [-bound, ...critical.filter((value) => value > -bound && value < bound), bound];
+  const roots: number[] = [];
+  const nearZero = (x: number): boolean =>
+    Math.abs(polynomialValue(coefficients, x)) <= 1e-11 * Math.max(1, polynomialScale(coefficients, x));
+  const add = (root: number): void => {
+    if (!Number.isFinite(root)) return;
+    if (!roots.some((value) => Math.abs(value - root) <= 1e-8 * Math.max(1, Math.abs(value), Math.abs(root)))) {
+      roots.push(root);
+    }
+  };
+
+  for (const point of cuts) if (nearZero(point)) add(point);
+  for (const point of critical) if (point >= -bound && point <= bound && nearZero(point)) add(point);
+  for (let index = 0; index + 1 < cuts.length; index += 1) {
+    let low = cuts[index];
+    let high = cuts[index + 1];
+    let atLow = polynomialValue(coefficients, low);
+    const atHigh = polynomialValue(coefficients, high);
+    if (atLow === 0 || atHigh === 0 || Math.sign(atLow) === Math.sign(atHigh)) continue;
+    for (let iteration = 0; iteration < 96; iteration += 1) {
+      const middle = (low + high) / 2;
+      const atMiddle = polynomialValue(coefficients, middle);
+      if (atMiddle === 0 || high - low <= 1e-14 * Math.max(1, Math.abs(middle))) {
+        low = middle;
+        high = middle;
+        break;
+      }
+      if (Math.sign(atMiddle) === Math.sign(atLow)) {
+        low = middle;
+        atLow = atMiddle;
+      } else {
+        high = middle;
+      }
+    }
+    add((low + high) / 2);
+  }
+  return roots.sort((a, b) => a - b);
+}
+
+function ellipsePoint(
+  circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
+  angle: number,
+): SketchPt {
+  const rotation = ((circle.rotation ?? 0) * Math.PI) / 180;
+  const x = circle.rx * Math.cos(angle);
+  const y = circle.ry * Math.sin(angle);
+  return [
+    circle.cx + x * Math.cos(rotation) - y * Math.sin(rotation),
+    circle.cy + x * Math.sin(rotation) + y * Math.cos(rotation),
+  ];
+}
+
+function ellipseEquation(
+  point: readonly [number, number],
+  circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
+): number {
+  const rotation = -((circle.rotation ?? 0) * Math.PI) / 180;
+  const dx = point[0] - circle.cx;
+  const dy = point[1] - circle.cy;
+  const x = (dx * Math.cos(rotation) - dy * Math.sin(rotation)) / circle.rx;
+  const y = (dx * Math.sin(rotation) + dy * Math.cos(rotation)) / circle.ry;
+  return x * x + y * y - 1;
+}
+
+/** Exact intersections of a visible segment and a rotated ellipse, including tangency. */
+export function lineEllipseIntersections(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
+): SketchPt[] {
+  if (![circle.cx, circle.cy, circle.rx, circle.ry, circle.rotation ?? 0].every(Number.isFinite)
+    || circle.rx <= 0 || circle.ry <= 0) return [];
+  const local = (point: readonly [number, number]): SketchPt => {
+    const rotation = -((circle.rotation ?? 0) * Math.PI) / 180;
+    const dx = point[0] - circle.cx;
+    const dy = point[1] - circle.cy;
+    return [
+      (dx * Math.cos(rotation) - dy * Math.sin(rotation)) / circle.rx,
+      (dx * Math.sin(rotation) + dy * Math.cos(rotation)) / circle.ry,
+    ];
+  };
+  const from = local(a);
+  const to = local(b);
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const aa = dx * dx + dy * dy;
+  if (aa <= 1e-24) return [];
+  const bb = 2 * (from[0] * dx + from[1] * dy);
+  const cc = from[0] * from[0] + from[1] * from[1] - 1;
+  const discriminant = bb * bb - 4 * aa * cc;
+  const tolerance = 1e-12 * Math.max(1, bb * bb, Math.abs(4 * aa * cc));
+  if (discriminant < -tolerance) return [];
+  const parameters: number[] = [];
+  if (Math.abs(discriminant) <= tolerance) {
+    parameters.push(-bb / (2 * aa));
+  } else {
+    const root = Math.sqrt(discriminant);
+    const stable = -0.5 * (bb + (bb < 0 ? -root : root));
+    if (Math.abs(stable) > 1e-18) parameters.push(stable / aa, cc / stable);
+    else parameters.push((-bb - root) / (2 * aa), (-bb + root) / (2 * aa));
+  }
+  const points: SketchPt[] = [];
+  for (const parameter of parameters) {
+    if (parameter < -1e-9 || parameter > 1 + 1e-9) continue;
+    const clamped = Math.max(0, Math.min(1, parameter));
+    const point: SketchPt = [a[0] + (b[0] - a[0]) * clamped, a[1] + (b[1] - a[1]) * clamped];
+    if (!points.some((candidate) => Math.hypot(candidate[0] - point[0], candidate[1] - point[1]) <= 1e-8)) {
+      points.push(point);
+    }
+  }
+  return points;
+}
+
+/**
+ * Discrete intersections of two arbitrarily rotated ellipses.
+ *
+ * Parameterising the first outline and substituting it into the second ellipse equation
+ * gives a quartic in `tan(angle / 2)`. `realPolynomialRoots` deliberately retains repeated
+ * roots, so an exact external or internal tangency contributes one snap point. Coincident
+ * outlines have infinitely many intersections and therefore contribute none.
+ */
+export function ellipseEllipseIntersections(
+  one: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
+  two: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
+): SketchPt[] {
+  if (![one.cx, one.cy, one.rx, one.ry, one.rotation ?? 0,
+    two.cx, two.cy, two.rx, two.ry, two.rotation ?? 0].every(Number.isFinite)
+    || one.rx <= 0 || one.ry <= 0 || two.rx <= 0 || two.ry <= 0) return [];
+  const relative = (((one.rotation ?? 0) - (two.rotation ?? 0)) * Math.PI) / 180;
+  const twoRotation = -((two.rotation ?? 0) * Math.PI) / 180;
+  const centreDx = one.cx - two.cx;
+  const centreDy = one.cy - two.cy;
+  const offset: SketchPt = [
+    (centreDx * Math.cos(twoRotation) - centreDy * Math.sin(twoRotation)) / two.rx,
+    (centreDx * Math.sin(twoRotation) + centreDy * Math.cos(twoRotation)) / two.ry,
+  ];
+  const cosineAxis: SketchPt = [
+    one.rx * Math.cos(relative) / two.rx,
+    one.rx * Math.sin(relative) / two.ry,
+  ];
+  const sineAxis: SketchPt = [
+    -one.ry * Math.sin(relative) / two.rx,
+    one.ry * Math.cos(relative) / two.ry,
+  ];
+  const dot = (a: SketchPt, b: SketchPt): number => a[0] * b[0] + a[1] * b[1];
+  const cos2 = dot(cosineAxis, cosineAxis);
+  const sin2 = dot(sineAxis, sineAxis);
+  const sinCos = 2 * dot(cosineAxis, sineAxis);
+  const cos = 2 * dot(offset, cosineAxis);
+  const sin = 2 * dot(offset, sineAxis);
+  const constant = dot(offset, offset) - 1;
+  const equationScale = Math.max(1, Math.abs(cos2), Math.abs(sin2), Math.abs(sinCos), Math.abs(cos), Math.abs(sin), Math.abs(constant));
+  if (Math.max(Math.abs(cos2 - 1), Math.abs(sin2 - 1), Math.abs(sinCos), Math.abs(cos), Math.abs(sin), Math.abs(constant + 1))
+    <= 1e-12 * equationScale) return [];
+  const polynomial = [
+    cos2 - cos + constant,
+    -2 * sinCos + 2 * sin,
+    -2 * cos2 + 4 * sin2 + 2 * constant,
+    2 * sinCos + 2 * sin,
+    cos2 + cos + constant,
+  ];
+  const angles = realPolynomialRoots(polynomial).map((root) => 2 * Math.atan(root));
+  // `tan(angle / 2)` omits angle π. It is a root precisely when the quartic's leading
+  // coefficient vanishes, and checking it directly is both clearer and numerically safer
+  // than inventing an enormous surrogate root.
+  if (Math.abs(ellipseEquation(ellipsePoint(one, Math.PI), two)) <= 1e-8) angles.push(Math.PI);
+  const scale = Math.max(1, one.rx, one.ry, two.rx, two.ry);
+  const points: SketchPt[] = [];
+  for (const angle of angles) {
+    const point = ellipsePoint(one, angle);
+    if (Math.abs(ellipseEquation(point, two)) > 1e-6) continue;
+    if (!points.some((candidate) => Math.hypot(candidate[0] - point[0], candidate[1] - point[1]) <= 1e-6 * scale)) {
+      points.push(point);
+    }
+  }
+  return points;
 }
 
 function unitCircleIntersectsSegment(a: SketchPt, b: SketchPt): boolean {
@@ -182,36 +541,41 @@ export function ellipseOutlineIntersectsRect(circle: SketchCircle, rect: SketchR
   return false;
 }
 
-/** Numeric nearest point on a rotated ellipse outline. */
+/** Global nearest point on a rotated ellipse outline, for points inside or outside it. */
 export function ellipseClosestPoint(point: SketchPt, circle: SketchCircle): SketchPt {
   const radians = -((circle.rotation ?? 0) * Math.PI) / 180;
   const dx = point[0] - circle.cx;
   const dy = point[1] - circle.cy;
   const localX = dx * Math.cos(radians) - dy * Math.sin(radians);
   const localY = dx * Math.sin(radians) + dy * Math.cos(radians);
-  const signX = localX < 0 ? -1 : 1;
-  const signY = localY < 0 ? -1 : 1;
-  const x = Math.abs(localX);
-  const y = Math.abs(localY);
-  if (x < 1e-12 && y < 1e-12) return [circle.cx + circle.rx, circle.cy];
-  let angle = Math.atan2(y * circle.rx, x * circle.ry);
-  for (let iteration = 0; iteration < 16; iteration += 1) {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const ex = circle.rx * cos;
-    const ey = circle.ry * sin;
-    const first = (ex - x) * (-circle.rx * sin) + (ey - y) * (circle.ry * cos);
-    const second = circle.rx * circle.rx * sin * sin
-      + circle.ry * circle.ry * cos * cos
-      - (ex - x) * circle.rx * cos
-      - (ey - y) * circle.ry * sin;
-    if (Math.abs(second) < 1e-12) break;
-    const step = first / second;
-    angle -= step;
-    if (Math.abs(step) < 1e-10) break;
+  const a = circle.rx;
+  const b = circle.ry;
+  // Stationary distances satisfy
+  // (b²-a²)sinθcosθ + a·x·sinθ - b·y·cosθ = 0. Under
+  // z=tan(θ/2) this is a quartic; enumerating every real root and comparing the actual
+  // distances makes the choice global. A single Newton seed can converge to the opposite
+  // maximum for a long, thin ellipse and an interior point.
+  const stationary = realPolynomialRoots([
+    b * localY,
+    2 * (a * a - b * b + a * localX),
+    0,
+    2 * (b * b - a * a + a * localX),
+    -b * localY,
+  ]).map((root) => 2 * Math.atan(root));
+  const candidates = [0, Math.PI / 2, Math.PI, -Math.PI / 2, ...stationary];
+  let bestAngle = candidates[0];
+  let bestDistance = Infinity;
+  for (const angle of candidates) {
+    const candidateX = a * Math.cos(angle);
+    const candidateY = b * Math.sin(angle);
+    const candidateDistance = (candidateX - localX) ** 2 + (candidateY - localY) ** 2;
+    if (candidateDistance < bestDistance) {
+      bestDistance = candidateDistance;
+      bestAngle = angle;
+    }
   }
-  const nearestX = signX * circle.rx * Math.cos(angle);
-  const nearestY = signY * circle.ry * Math.sin(angle);
+  const nearestX = a * Math.cos(bestAngle);
+  const nearestY = b * Math.sin(bestAngle);
   const world = -radians;
   return [
     circle.cx + nearestX * Math.cos(world) - nearestY * Math.sin(world),

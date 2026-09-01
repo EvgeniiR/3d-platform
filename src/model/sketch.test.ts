@@ -16,6 +16,8 @@ import {
   cycleSketchLineEqualMarks,
   cycleSketchLineParallelMarks,
   deleteSketchBlob,
+  deleteSketchAngle,
+  deleteSketchArea,
   deleteSketchLabel,
   deleteSketchLine,
   deleteSketchLineWithOwnedPoints,
@@ -52,6 +54,8 @@ import {
   setSketchLineOccludedByList,
   setSketchLinePerpendicularTo,
   setSketchStrokeArrow,
+  sketchBlobFrame,
+  sketchBlobPathInFrame,
   sketchBounds,
   sketchLineMidpoint,
   sketchPointAt,
@@ -343,6 +347,40 @@ describe('line types and plane relations', () => {
     });
   });
 
+  it('refuses kind changes and reversals that would collide with an existing definition', () => {
+    const a = addSketchPoint(emptySketch(), -1, 0);
+    const b = addSketchPoint(a.sketch, 1, 0);
+    const segment = addSketchLine(b.sketch, a.id, b.id, 'segment')!;
+    const forwardRay = addSketchLine(segment.sketch, a.id, b.id, 'ray')!;
+    const backwardRay = addSketchLine(forwardRay.sketch, b.id, a.id, 'ray')!;
+    const marked = setSketchLineDashed(backwardRay.sketch, segment.id, true);
+
+    // No merge is safe here: the selected segment carries its own styling, so changing
+    // kind into the existing ray is an exact no-op rather than silently losing either
+    // object's properties or stacking two identical definitions.
+    expect(setSketchLineKind(marked, segment.id, 'ray')).toBe(marked);
+    expect(marked.lines.find((line) => line.id === segment.id)).toMatchObject({ dashed: true });
+    expect(reverseSketchLine(marked, forwardRay.id)).toBe(marked);
+    expect(marked.lines).toHaveLength(3);
+
+    const withoutCollision = deleteSketchLine(marked, backwardRay.id);
+    const reversed = reverseSketchLine(withoutCollision, forwardRay.id);
+    expect(reversed).not.toBe(withoutCollision);
+    expect(reversed.lines.find((line) => line.id === forwardRay.id)).toMatchObject({ a: b.id, b: a.id, kind: 'ray' });
+    expect(reverseSketchLine(reversed, segment.id)).toBe(reversed);
+  });
+
+  it('deduplicates every directed and undirected line definition by kind', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 2, 0);
+    for (const kind of ['segment', 'line', 'ray', 'vector'] as const) {
+      const first = addSketchLine(b.sketch, a.id, b.id, kind)!;
+      expect(addSketchLine(first.sketch, a.id, b.id, kind)?.id).toBe(first.id);
+      const reverse = addSketchLine(first.sketch, b.id, a.id, kind)!;
+      expect(reverse.id === first.id).toBe(kind === 'segment' || kind === 'line');
+    }
+  });
+
   it('clears equal marks when a segment becomes a ray or an infinite line', () => {
     const source = relatedLine();
     const marked = setSketchLineEqualMarks(source.sketch, source.lineId, 3);
@@ -356,6 +394,13 @@ describe('line types and plane relations', () => {
 });
 
 describe('sketch object groups', () => {
+  it('preserves identity for stale-only move and delete refs', () => {
+    const point = addSketchPoint(emptySketch(), 0, 0).sketch;
+    const stale = [{ kind: 'point' as const, id: 'gone' }, { kind: 'line' as const, id: 'gone' }];
+    expect(moveSketchObjects(point, stale, 1, 1)).toBe(point);
+    expect(deleteSketchObjects(point, stale)).toBe(point);
+  });
+
   it('moves shared defining points once when a connected pair of lines is selected', () => {
     const a = addSketchPoint(emptySketch(), 0, 0);
     const b = addSketchPoint(a.sketch, 2, 0);
@@ -486,6 +531,37 @@ describe('deleteSketchLineWithOwnedPoints', () => {
     expect(removed.sketch.lines).toEqual([]);
     expect(removed.sketch.points.map((point) => point.id)).toEqual([a.id, b.id, c.id]);
     expect(removed.sketch.angles).toEqual(angle.sketch.angles);
+  });
+
+  it('prunes line-created endpoints when their last angle or area dependency is deleted', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0, undefined, 'line');
+    const b = addSketchPoint(a.sketch, 3, 0, undefined, 'line');
+    const c = addSketchPoint(b.sketch, 0, 2);
+    const line = addSketchLine(c.sketch, a.id, b.id)!;
+    const angle = addSketchAngle(line.sketch, a.id, b.id, c.id)!;
+    const withoutLine = deleteSketchLineWithOwnedPoints(angle.sketch, line.id).sketch;
+    expect(deleteSketchAngle(withoutLine, angle.id).points.map((point) => point.id)).toEqual([c.id]);
+
+    const area = addSketchArea(line.sketch, [a.id, b.id, c.id])!;
+    const areaWithoutLine = deleteSketchLineWithOwnedPoints(area.sketch, line.id).sketch;
+    expect(deleteSketchArea(areaWithoutLine, area.id).points.map((point) => point.id)).toEqual([c.id]);
+  });
+
+  it('keeps deliberate and shared line-created points until the final dependency is gone', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0, undefined, 'line');
+    const b = addSketchPoint(a.sketch, 3, 0, undefined, 'line');
+    const deliberate = addSketchPoint(b.sketch, 0, 2);
+    const fourth = addSketchPoint(deliberate.sketch, -2, 0);
+    const line = addSketchLine(fourth.sketch, a.id, b.id)!;
+    const first = addSketchAngle(line.sketch, a.id, b.id, deliberate.id)!;
+    const second = addSketchAngle(first.sketch, a.id, deliberate.id, fourth.id)!;
+    const withoutLine = deleteSketchLineWithOwnedPoints(second.sketch, line.id).sketch;
+    const oneLeft = deleteSketchAngle(withoutLine, first.id);
+    expect(oneLeft.points.some((point) => point.id === a.id)).toBe(true);
+    expect(oneLeft.points.some((point) => point.id === b.id)).toBe(false);
+    const noneLeft = deleteSketchAngle(oneLeft, second.id);
+    expect(noneLeft.points.some((point) => point.id === a.id)).toBe(false);
+    expect(noneLeft.points.some((point) => point.id === deliberate.id)).toBe(true);
   });
 
   it('does nothing for an unknown line id', () => {
@@ -882,6 +958,24 @@ describe('closed sketch areas', () => {
     const area = addSketchArea(c.sketch, [a.id, b.id, c.id])!;
     expect(deleteSketchPoint(area.sketch, b.id).areas).toEqual([]);
   });
+
+  it('rejects near-zero and self-intersecting boundaries while preserving a concave order', () => {
+    let sketch = emptySketch();
+    const ids: string[] = [];
+    for (const [x, y] of [[0, 0], [4, 0], [1, 1], [4, 4], [0, 4]] as const) {
+      const added = addSketchPoint(sketch, x, y);
+      sketch = added.sketch;
+      ids.push(added.id);
+    }
+    const concave = addSketchArea(sketch, ids)!;
+    expect(concave.sketch.areas[0].points).toEqual(ids);
+
+    // The same vertices in a crossing order form a bow-tie, not a fillable region.
+    expect(addSketchArea(sketch, [ids[0], ids[1], ids[4], ids[3]])).toBeNull();
+
+    const almost = addSketchPoint(sketch, 2, 1e-12);
+    expect(addSketchArea(almost.sketch, [ids[0], ids[1], almost.id])).toBeNull();
+  });
 });
 
 describe('numeric sketch transforms and relation assignment', () => {
@@ -890,11 +984,71 @@ describe('numeric sketch transforms and relation assignment', () => {
     const transformed = transformSketchBlob(added.sketch, added.id, { width: 4, height: 2, rotation: 90 });
     const blob = transformed.blobs[0];
     expect(blob.rotation).toBe(90);
+    expect(sketchBlobFrame(blob)).toMatchObject({ width: 4, height: 2, rotation: 90 });
     expect(Math.max(...blob.path.map(([x]) => x)) - Math.min(...blob.path.map(([x]) => x))).toBeCloseTo(2, 9);
     expect(Math.max(...blob.path.map(([, y]) => y)) - Math.min(...blob.path.map(([, y]) => y))).toBeCloseTo(4, 9);
 
     const duplicated = duplicateSketchObjects(transformed, [{ kind: 'blob', id: added.id }]);
     expect(duplicated.sketch.blobs[1].rotation).toBe(90);
+  });
+
+  it('keeps intrinsic cloud dimensions through width, rotation, then height edits', () => {
+    const added = addSketchBlob(emptySketch(), [
+      [-3, -1], [1.5, -1.2], [3, 0.25], [0.75, 1.6], [-2.5, 0.8],
+    ]);
+    const widened = transformSketchBlob(added.sketch, added.id, { width: 8, height: 3, rotation: 0 });
+    const widenedFrame = sketchBlobFrame(widened.blobs[0])!;
+    const rotated = transformSketchBlob(widened, added.id, { ...widenedFrame, rotation: 37 });
+    const rotatedFrame = sketchBlobFrame(rotated.blobs[0])!;
+    const heightened = transformSketchBlob(rotated, added.id, { ...rotatedFrame, height: 5 });
+    const finalFrame = sketchBlobFrame(heightened.blobs[0])!;
+
+    expect(widenedFrame.width).toBeCloseTo(8, 9);
+    expect(widenedFrame.height).toBeCloseTo(3, 9);
+    expect(widenedFrame.rotation).toBe(0);
+    expect(rotatedFrame.width).toBeCloseTo(8, 9);
+    expect(rotatedFrame.height).toBeCloseTo(3, 9);
+    expect(rotatedFrame.rotation).toBe(37);
+    expect(finalFrame.width).toBeCloseTo(8, 9);
+    expect(finalFrame.height).toBeCloseTo(5, 9);
+    expect(finalFrame.rotation).toBe(37);
+    expect(finalFrame.cx).toBeCloseTo(widenedFrame.cx, 9);
+    expect(finalFrame.cy).toBeCloseTo(widenedFrame.cy, 9);
+    expect(transformSketchBlob(heightened, added.id, finalFrame)).toBe(heightened);
+  });
+
+  it('reframes a rotated cloud around a fixed opposite corner for direct handles', () => {
+    const added = addSketchBlob(emptySketch(), [[-2, -1], [2, -1], [2, 1], [-2, 1]]);
+    const rotated = transformSketchBlob(added.sketch, added.id, { width: 4, height: 2, rotation: 30 });
+    const blob = rotated.blobs[0];
+    const current = sketchBlobFrame(blob)!;
+    const radians = current.rotation * Math.PI / 180;
+    const rotate = ([x, y]: readonly [number, number]): [number, number] => [
+      x * Math.cos(radians) - y * Math.sin(radians),
+      x * Math.sin(radians) + y * Math.cos(radians),
+    ];
+    const anchorOffset = rotate([-current.width / 2, current.height / 2]);
+    const anchor: [number, number] = [current.cx + anchorOffset[0], current.cy + anchorOffset[1]];
+    const width = 7;
+    const height = 3.5;
+    const centreOffset = rotate([width / 2, -height / 2]);
+    const target = {
+      cx: anchor[0] + centreOffset[0],
+      cy: anchor[1] + centreOffset[1],
+      width,
+      height,
+      rotation: current.rotation,
+    };
+    const path = sketchBlobPathInFrame(blob, target)!;
+    const reframed = reshapeSketchBlob(rotated, added.id, path, target.rotation);
+    const actual = sketchBlobFrame(reframed.blobs[0])!;
+    const actualAnchorOffset = rotate([-actual.width / 2, actual.height / 2]);
+
+    expect(actual.width).toBeCloseTo(width, 9);
+    expect(actual.height).toBeCloseTo(height, 9);
+    expect(actual.rotation).toBe(30);
+    expect(actual.cx + actualAnchorOffset[0]).toBeCloseTo(anchor[0], 9);
+    expect(actual.cy + actualAnchorOffset[1]).toBeCloseTo(anchor[1], 9);
   });
 
   it('rejects invalid numeric geometry and leaves already-applied values idempotent', () => {

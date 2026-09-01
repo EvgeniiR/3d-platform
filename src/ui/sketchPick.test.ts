@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKETCH_PRESETS } from '../model/sketchPresets';
+import { smoothClosedPoints } from './sketchCloud';
 import { blobLabelAnchor, insidePolygon, pickBlob, polygonArea } from './sketchPick';
 
 type Pt2 = [number, number];
@@ -72,11 +73,6 @@ function blob(id: string, cx: number, cy: number, half: number): TestBlob {
   return { id, cx, cy, half, path: square(cx, cy, half) };
 }
 
-/** Reference containment, independent of `insidePolygon`/`polygonArea`. */
-function containsAxisAligned(point: Pt2, b: TestBlob): boolean {
-  return Math.abs(point[0] - b.cx) < b.half && Math.abs(point[1] - b.cy) < b.half;
-}
-
 describe('pickBlob', () => {
   const arrangements: { name: string; blobs: TestBlob[] }[] = [
     {
@@ -130,13 +126,14 @@ describe('pickBlob', () => {
       for (let x = -7.87; x <= 8; x += 0.5) {
         for (let y = -7.87; y <= 8; y += 0.5) {
           const point: Pt2 = [x, y];
-          // Independent reference winner: smallest containing square by true area, ties
-          // resolved toward the later (topmost) entry — computed without `pickBlob`.
+          // Reference winner over the same visible tessellation: smallest containing
+          // cloud by true area, ties resolved toward the later (topmost) entry.
           let expectedId: string | null = null;
           let expectedArea = Infinity;
           for (const candidate of blobs) {
-            if (!containsAxisAligned(point, candidate)) continue;
-            const area = (2 * candidate.half) ** 2;
+            const outline = smoothClosedPoints(candidate.path);
+            if (!insidePolygon(point, outline)) continue;
+            const area = polygonArea(outline);
             if (area <= expectedArea) {
               expectedId = candidate.id;
               expectedArea = area;

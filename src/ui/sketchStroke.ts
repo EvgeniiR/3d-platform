@@ -10,6 +10,8 @@
  * invisible to any assertion about markup.
  */
 
+import { tessellatedPathD, tessellateCatmullRom } from './sketchCurve';
+
 type Pt2 = [number, number];
 
 /**
@@ -87,27 +89,15 @@ export function simplifyStroke(raw: readonly Pt2[], unitsPerPixel: number): Pt2[
   return thin(spaced, STROKE_TOLERANCE_PX * scale);
 }
 
+/** The shared Catmull–Rom tessellation used by rendering, picking, bounds and marquee. */
+export function smoothOpenPoints(points: readonly Pt2[]): Pt2[] {
+  return tessellateCatmullRom(points, false);
+}
+
 /**
- * A smooth *open* Catmull-Rom curve through the stroke — the open counterpart of
- * `smoothClosedPathD` in `sketchCloud.ts`, and the same construction: each span becomes a
- * cubic whose control points come from the neighbours on either side. The two ends have no
- * outer neighbour, so each borrows its own endpoint, which lands the curve on the traced
- * ends exactly rather than easing away from them.
+ * A smooth *open* Catmull-Rom curve through the stroke. The two ends borrow their own
+ * endpoint, so the curve lands on the teacher's traced ends exactly.
  */
 export function smoothOpenPathD(points: readonly Pt2[]): string {
-  const n = points.length;
-  if (n < 2) return '';
-  if (n === 2) return `M ${points[0][0]} ${points[0][1]} L ${points[1][0]} ${points[1][1]}`;
-  const at = (i: number): Pt2 => points[Math.min(Math.max(i, 0), n - 1)];
-  let d = `M ${at(0)[0]} ${at(0)[1]}`;
-  for (let i = 0; i < n - 1; i += 1) {
-    const p0 = at(i - 1);
-    const p1 = at(i);
-    const p2 = at(i + 1);
-    const p3 = at(i + 2);
-    const c1: Pt2 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-    const c2: Pt2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-    d += ` C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${p2[0]} ${p2[1]}`;
-  }
-  return d;
+  return tessellatedPathD(points, false);
 }

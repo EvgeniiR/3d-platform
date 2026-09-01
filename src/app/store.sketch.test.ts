@@ -179,6 +179,47 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     expect(switched.pendingSketchLineStart).toBeNull();
     expect(switched.scene.sketch.points).toHaveLength(1);
   });
+
+  it('treats a lone auto endpoint as transient across cancel, view/tool switch and Undo', () => {
+    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const revision = start.revision;
+    const history = start.history;
+    const started = reducer(start, { type: 'sketch-draw-at', x: 1, y: 2 });
+    expect(started.pendingSketchLinePointIds).toHaveLength(1);
+    expect(started.revision).toBe(revision);
+    expect(started.history.past).toHaveLength(history.past.length + 1);
+
+    for (const action of [
+      { type: 'cancel-sketch-line' as const },
+      { type: 'set-mode' as const, mode: 'select' as const },
+      { type: 'undo' as const },
+    ]) {
+      const cancelled = reducer(started, action);
+      expect(cancelled.scene.sketch.points).toEqual([]);
+      expect(cancelled.pendingSketchLineStart).toBeNull();
+      expect(cancelled.history).toEqual(history);
+      expect(cancelled.revision).toBe(revision);
+      expect(reducer(cancelled, { type: 'undo' })).toBe(cancelled);
+    }
+
+    const switched = reducer(started, { type: 'set-center-view', view: 'figure' });
+    expect(switched.scene.sketch.points).toEqual([]);
+    expect(switched.pendingSketchLineStart).toBeNull();
+    expect(switched.history).toEqual(history);
+    expect(switched.revision).toBe(revision + 1);
+  });
+
+  it('commits the first auto-ended sketch line as one revision and one Undo step', () => {
+    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const begun = reducer(start, { type: 'sketch-draw-at', x: 0, y: 0 });
+    const finished = reducer(begun, { type: 'sketch-draw-at', x: 3, y: 0 });
+    expect(finished.scene.sketch.lines).toHaveLength(1);
+    expect(finished.revision).toBe(start.revision + 1);
+    expect(finished.history.past).toHaveLength(start.history.past.length + 1);
+    const undone = reducer(finished, { type: 'undo' });
+    expect(undone.scene.sketch.points).toEqual([]);
+    expect(undone.scene.sketch.lines).toEqual([]);
+  });
 });
 
 describe('sketch: line properties are toggles on the selected line', () => {
@@ -568,6 +609,28 @@ describe('sketch: dragging is one undo step per gesture', () => {
     expect(reducer(withPoint, { type: 'sketch-drag-end' })).toBe(withPoint);
   });
 
+  it('ignores keyboard nudge inside a pointer transaction, so cancel and Undo share one origin', () => {
+    const withPoint = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
+    const point = withPoint.scene.sketch.points[0];
+    const started = reducer(withPoint, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
+    const moved = reducer(started, {
+      type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: 2, dy: 0,
+    });
+    const nudged = reducer(moved, {
+      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: point.id }], dx: 1, dy: 0,
+    });
+    expect(nudged).toBe(moved);
+    expect(nudged.history.past).toHaveLength(withPoint.history.past.length + 1);
+
+    const cancelled = reducer(nudged, { type: 'sketch-drag-cancel' });
+    expect(cancelled.scene.sketch.points[0].x).toBe(0);
+    expect(cancelled.history).toEqual(withPoint.history);
+
+    const ended = reducer(moved, { type: 'sketch-drag-end' });
+    expect(ended.scene.sketch.points[0].x).toBe(2);
+    expect(reducer(ended, { type: 'undo' }).scene.sketch.points[0].x).toBe(0);
+  });
+
   it('dragging a label and a blob both work the same way', () => {
     const withLabel = run(createInitialState(), { type: 'add-sketch-label', x: 0, y: 0 });
     const label = withLabel.scene.sketch.labels[0];
@@ -651,6 +714,14 @@ describe('sketch: isolation from the task and the solver', () => {
     const sameKind = reducer(finished, { type: 'set-sketch-line-kind', id: lineId, kind: 'segment' });
     expect(sameKind).toBe(finished);
     expect(reducer(sameKind, { type: 'cancel-sketch-line' })).toBe(sameKind);
+  });
+
+  it('does not revise or add history for stale-only group move and delete refs', () => {
+    const state = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
+    const stale = [{ kind: 'point' as const, id: 'gone' }, { kind: 'line' as const, id: 'gone' }];
+    const moved = reducer(state, { type: 'nudge-sketch-objects', refs: stale, dx: 1, dy: 0 });
+    expect(moved).toBe(state);
+    expect(reducer(state, { type: 'remove-sketch-objects', refs: stale })).toBe(state);
   });
 
   it('every sketch action still counts as an ordinary undoable document edit', () => {
@@ -742,6 +813,30 @@ describe('sketch: the pencil, the circle and the angle mark', () => {
     const hatched = reducer(state, { type: 'set-sketch-area-style', id: state.scene.sketch.areas[0].id, style: 'hatch' });
     expect(hatched.scene.sketch.areas[0].style).toBe('hatch');
     expect(reducer(hatched, { type: 'undo' }).scene.sketch.areas[0].style).toBe('fill');
+  });
+
+  it('explains why a zero-area or crossing region was not created without adding history', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 4, y: 0 },
+      { type: 'add-sketch-point', x: 0, y: 4 },
+      { type: 'add-sketch-point', x: 4, y: 4 },
+    );
+    const ids = state.scene.sketch.points.map((point) => point.id);
+    const revision = state.revision;
+    const past = state.history.past.length;
+    const crossing = reducer(state, { type: 'add-sketch-area', pointIds: [ids[0], ids[1], ids[2], ids[3]] });
+    expect(crossing.scene.sketch.areas).toEqual([]);
+    expect(crossing.message?.text).toContain('пересекает сама себя');
+    expect(crossing.revision).toBe(revision);
+    expect(crossing.history.past).toHaveLength(past);
+
+    state = reducer(state, { type: 'add-sketch-point', x: 2, y: 1e-12 });
+    const almost = state.scene.sketch.points.at(-1)!;
+    const flat = reducer(state, { type: 'add-sketch-area', pointIds: [ids[0], ids[1], almost.id] });
+    expect(flat.scene.sketch.areas).toEqual([]);
+    expect(flat.message?.text).toContain('почти на одной линии');
   });
 
   it('refuses a circle too small to see instead of leaving one behind', () => {
@@ -907,6 +1002,65 @@ describe('sketch: keyboard and numeric editing', () => {
     });
     expect(moved.scene.sketch.points.map((point) => [point.x, point.y])).toEqual([[0.5, -1], [3.5, -1]]);
     expect(reducer(moved, { type: 'undo' }).scene.sketch).toEqual(state.scene.sketch);
+  });
+
+  it('does not coalesce opposite nudges into an empty Undo step', () => {
+    const state = addPoint(createInitialState(), 0, 0);
+    const point = state.scene.sketch.points[0];
+    const right = reducer(state, {
+      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: point.id }], dx: 0.5, dy: 0,
+    });
+    const backAtOrigin = reducer(right, {
+      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: point.id }], dx: -0.5, dy: 0,
+    });
+    expect(backAtOrigin.scene.sketch.points[0].x).toBe(0);
+
+    // Undo must expose the preceding rightward step, not consume a history entry that
+    // leaves the document at the same coordinates.
+    expect(reducer(backAtOrigin, { type: 'undo' }).scene.sketch.points[0].x).toBe(0.5);
+  });
+
+  it('keeps spaces and coalesces a complete line caption and angle label into one Undo each', () => {
+    let lineState = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
+    const [a, b] = lineState.scene.sketch.points.map((point) => point.id);
+    lineState = run(
+      lineState,
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'cancel-sketch-line' },
+    );
+    const lineId = lineState.scene.sketch.lines[0].id;
+    const lineHistory = lineState.history.past.length;
+    const captioned = run(
+      lineState,
+      { type: 'caption-sketch-line', id: lineId, caption: '5' },
+      { type: 'caption-sketch-line', id: lineId, caption: '5 ' },
+      { type: 'caption-sketch-line', id: lineId, caption: '5 с' },
+      { type: 'caption-sketch-line', id: lineId, caption: '5 см' },
+    );
+    expect(captioned.scene.sketch.lines[0].caption).toBe('5 см');
+    expect(captioned.history.past).toHaveLength(lineHistory + 1);
+    expect(reducer(captioned, { type: 'undo' }).scene.sketch.lines[0].caption).toBeUndefined();
+
+    let angleState = addPoint(addPoint(addPoint(createInitialState(), 0, 0), 2, 0), 0, 2);
+    const [vertex, sideA, sideB] = angleState.scene.sketch.points.map((point) => point.id);
+    angleState = run(
+      angleState,
+      { type: 'sketch-angle-pick', id: vertex },
+      { type: 'sketch-angle-pick', id: sideA },
+      { type: 'sketch-angle-pick', id: sideB },
+    );
+    const angleId = angleState.scene.sketch.angles[0].id;
+    const angleHistory = angleState.history.past.length;
+    const labelled = run(
+      angleState,
+      { type: 'relabel-sketch-angle', id: angleId, label: 'α' },
+      { type: 'relabel-sketch-angle', id: angleId, label: 'α ' },
+      { type: 'relabel-sketch-angle', id: angleId, label: 'α + β' },
+    );
+    expect(labelled.scene.sketch.angles[0].label).toBe('α + β');
+    expect(labelled.history.past).toHaveLength(angleHistory + 1);
+    expect(reducer(labelled, { type: 'undo' }).scene.sketch.angles[0].label).toBe('');
   });
 
   it('edits ellipse and plane geometry numerically and refuses invalid values', () => {

@@ -24,7 +24,7 @@ import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, idFromName, parseAnglePart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
-import { emptySketch } from '../model/sketch';
+import { emptySketch, sketchAreaIssue } from '../model/sketch';
 import { getTemplate } from '../model/templates';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
@@ -751,6 +751,48 @@ function coord(value: unknown, path: string, issues: Issues): number | null {
   return value;
 }
 
+/**
+ * Reserves every authored id before allocating ids omitted by a handwritten document.
+ * This is deliberately a two-pass operation: a missing id early in the list must not
+ * claim (and thereby invalidate) an authoritative explicit id written later in it.
+ * Explicit duplicates remain corruption because references cannot identify which object
+ * the shared spelling was meant to name.
+ */
+function reserveSketchItemIds(
+  items: readonly unknown[],
+  path: string,
+  prefix: string,
+  issues: Issues,
+): readonly (string | null)[] {
+  const ids: (string | null | undefined)[] = new Array(items.length);
+  const used = new Set<string>();
+
+  for (const [index, item] of items.entries()) {
+    if (!isRecord(item) || item.id === undefined) continue;
+    const at = `${path}[${index}].id`;
+    if (!isString(item.id) || item.id.trim() === '') {
+      ids[index] = issues.error(at, 'нужен непустой id строкой');
+      continue;
+    }
+    const id = item.id.trim();
+    if (used.has(id)) {
+      ids[index] = issues.error(at, `id «${id}» уже занят другим объектом этого типа`);
+      continue;
+    }
+    used.add(id);
+    ids[index] = id;
+  }
+
+  for (const index of items.keys()) {
+    if (ids[index] !== undefined) continue;
+    let id = `${prefix}-${index + 1}`;
+    while (used.has(id)) id += '_';
+    used.add(id);
+    ids[index] = id;
+  }
+  return ids as readonly (string | null)[];
+}
+
 function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPoint[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -758,7 +800,7 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
     return [];
   }
   const points: SketchPoint[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-p', issues);
   const usedNames = new Set<string>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
@@ -778,9 +820,8 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
     const x = coord(item.x, `${at}.x`, issues);
     const y = coord(item.y, `${at}.y`, issues);
     if (x === null || y === null) continue;
-    let id = optionalString(item.id)?.trim() || `sk-p-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
     usedNames.add(name);
     points.push({
       id,
@@ -828,7 +869,8 @@ function parseSketchLines(
     return [];
   }
   const lines: SketchLine[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-l', issues);
+  const usedDefinitions = new Set<string>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -887,13 +929,20 @@ function parseSketchLines(
     }
     const caption = optionalString(item.caption)?.trim() ?? '';
     const kind = (item.kind ?? 'segment') as NonNullable<SketchLine['kind']>;
+    const directed = kind === 'ray' || kind === 'vector';
+    const ends = directed || item.a < item.b ? `${item.a}>${item.b}` : `${item.b}>${item.a}`;
+    const definition = `${kind}:${ends}`;
+    if (usedDefinitions.has(definition)) {
+      issues.error(at, 'такая линия с тем же типом и направлением уже есть в наброске');
+      continue;
+    }
     const normalizedEqualMarks = kind === 'ray' || kind === 'line' ? 0 : equalMarks;
     if (normalizedEqualMarks !== equalMarks) {
       issues.warn(`${at}.equalMarks`, 'засечки равенства убраны: они относятся только к отрезку или вектору');
     }
-    let id = optionalString(item.id)?.trim() || `sk-l-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
+    usedDefinitions.add(definition);
     lines.push({
       id,
       a: item.a,
@@ -918,7 +967,7 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
     return [];
   }
   const blobs: SketchBlob[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-b', issues);
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -933,9 +982,8 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
     if (rotation === null) continue;
     const path2 = parsePath(item.path, `${at}.path`, 3, issues);
     if (!path2) continue;
-    let id = optionalString(item.id)?.trim() || `sk-b-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
     blobs.push({
       id,
       label: item.label,
@@ -954,7 +1002,7 @@ function parseSketchLabels(raw: unknown, path: string, issues: Issues): SketchLa
     return [];
   }
   const labels: SketchLabel[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-t', issues);
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -968,9 +1016,8 @@ function parseSketchLabels(raw: unknown, path: string, issues: Issues): SketchLa
     const x = coord(item.x, `${at}.x`, issues);
     const y = coord(item.y, `${at}.y`, issues);
     if (x === null || y === null) continue;
-    let id = optionalString(item.id)?.trim() || `sk-t-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
     labels.push({ id, x, y, text: item.text, ...accentFlag(item.accent) });
   }
   return labels;
@@ -1000,7 +1047,7 @@ function parseSketchStrokes(raw: unknown, path: string, issues: Issues): SketchS
     return [];
   }
   const strokes: SketchStroke[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-s', issues);
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -1017,9 +1064,8 @@ function parseSketchStrokes(raw: unknown, path: string, issues: Issues): SketchS
     }
     const traced = parsePath(item.path, `${at}.path`, 2, issues);
     if (!traced) continue;
-    let id = optionalString(item.id)?.trim() || `sk-s-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
     strokes.push({ id, path: traced, dashed: item.dashed, ...(item.arrow ? { arrow: true } : {}), ...accentFlag(item.accent) });
   }
   return strokes;
@@ -1034,7 +1080,7 @@ function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchC
     return [];
   }
   const circles: SketchCircle[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-c', issues);
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -1055,9 +1101,8 @@ function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchC
       issues.error(`${at}.style`, 'нужно solid, dashed или far-dashed');
       continue;
     }
-    let id = optionalString(item.id)?.trim() || `sk-c-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
     circles.push({
       id,
       cx,
@@ -1079,7 +1124,7 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
     return [];
   }
   const angles: SketchAngle[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-a', issues);
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -1108,9 +1153,8 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
       issues.error(`${at}.arcs`, 'нужно целое число от 1 до 3');
       continue;
     }
-    let id = optionalString(item.id)?.trim() || `sk-a-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const id = ids[index];
+    if (!id) continue;
     angles.push({
       id,
       vertex: item.vertex,
@@ -1125,14 +1169,15 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
   return angles;
 }
 
-function parseSketchAreas(raw: unknown, path: string, pointIds: ReadonlySet<string>, issues: Issues): SketchArea[] {
+function parseSketchAreas(raw: unknown, path: string, points: readonly SketchPoint[], issues: Issues): SketchArea[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
     issues.error(path, 'нужен список замкнутых областей наброска');
     return [];
   }
   const areas: SketchArea[] = [];
-  const usedIds = new Set<string>();
+  const ids = reserveSketchItemIds(raw, path, 'sk-r', issues);
+  const pointIds = new Set(points.map((point) => point.id));
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item) || !Array.isArray(item.points) || !item.points.every(isString)) {
@@ -1151,9 +1196,17 @@ function parseSketchAreas(raw: unknown, path: string, pointIds: ReadonlySet<stri
       issues.error(`${at}.style`, 'нужно fill или hatch');
       continue;
     }
-    let id = optionalString(item.id)?.trim() || `sk-r-${index + 1}`;
-    while (usedIds.has(id)) id += '_';
-    usedIds.add(id);
+    const geometryIssue = sketchAreaIssue({ ...emptySketch(), points: [...points] }, item.points);
+    if (geometryIssue === 'self-intersection') {
+      issues.error(`${at}.points`, 'граница области пересекает сама себя');
+      continue;
+    }
+    if (geometryIssue === 'degenerate') {
+      issues.error(`${at}.points`, 'область имеет почти нулевую площадь');
+      continue;
+    }
+    const id = ids[index];
+    if (!id) continue;
     areas.push({ id, points: [...item.points], style: item.style, ...accentFlag(item.accent) });
   }
   return areas;
@@ -1179,7 +1232,7 @@ function parseSketchFields(raw: unknown, path: string, issues: Issues): Sketch {
   const strokes = parseSketchStrokes(raw.strokes, `${path}.strokes`, issues);
   const circles = parseSketchCircles(raw.circles, `${path}.circles`, issues);
   const angles = parseSketchAngles(raw.angles, `${path}.angles`, pointIds, issues);
-  const areas = parseSketchAreas(raw.areas, `${path}.areas`, pointIds, issues);
+  const areas = parseSketchAreas(raw.areas, `${path}.areas`, points, issues);
   return { points, lines, blobs, labels, strokes, circles, angles, areas };
 }
 

@@ -3465,6 +3465,43 @@ kbd {
   z-index: 4;
 }
 
+.sketch-relation-picker__panel {
+  align-items: flex-end;
+}
+
+.sketch-relation-picker__choices {
+  min-width: min(360px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sketch-relation-picker__choices legend {
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.sketch-relation-picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.sketch-relation-picker__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.sketch-relation-picker__choice input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
 .sketch-blob--preview {
   fill-opacity: 0.24;
   stroke-dasharray: 5 4;
@@ -3491,6 +3528,10 @@ kbd {
 .sketch-area__hatch-line {
   stroke: #9a6a28;
   stroke-width: 1;
+}
+
+.sketch-area__hatch-line.is-accent {
+  stroke: #c0392b;
 }
 
 .sketch-area.is-selected {

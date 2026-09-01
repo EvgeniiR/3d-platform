@@ -241,6 +241,12 @@ Four additional lists each answer a distinct textbook-diagram need:
 while migrating; a version 13 document migrates its existing sketch unchanged.
 `DOCUMENT_VERSION` is 14.
 
+Every sketch collection is parsed in two ID passes. The first pass validates and reserves
+all explicit IDs, including ones that occur after an item without an ID; only then does the
+second pass allocate deterministic IDs for omitted fields. This prevents a generated ID
+from stealing a later authored one. Duplicate or malformed explicit IDs invalidate the
+sketch consistently for points, lines, blobs, labels, strokes, circles, angles and areas.
+
 Version 14 is an explicit compatibility boundary for `SketchLine.kind`, `occludedBy`,
 `perpendicularTo`, `SketchCircle.rotation`, and the other extended sketch presentation
 fields. Their defaults are backward-compatible, so the v13→v14 migration is an identity
@@ -390,10 +396,12 @@ in priority order:
    unnamed second point at the identical coordinate is indistinguishable on screen, and a
    line built to it would silently be built to the wrong one of the two.
 2. **An authored circle/ellipse feature** within the same pixel-derived tolerance: its
-   centre or closest outline point. Exact line–circle and circle–circle intersections are
-   offered ahead of a merely nearby outline point; intersection arithmetic is enabled for
-   true circles, while rotated ellipses still supply centre and outline snaps through the
-   shared `ellipseClosestPoint` geometry.
+   centre or closest outline point. Exact line–ellipse and ellipse–ellipse intersections,
+   including rotated, eccentric and tangent cases, are offered ahead of a merely nearby
+   outline point. The same global-nearest `ellipseClosestPoint` geometry handles the
+   remaining outline snap. Line candidates use the two authored endpoints, never the
+   finite visual extension used to draw rays and infinite lines, so changing a line kind
+   does not silently change construction semantics.
 3. **A clean direction from the line's own start**, only while drawing a line's free end:
    the fixed 45° ladder (horizontal, vertical, both diagonals — `ANGLE_STEP_DEG`), or the
    direction of an already-drawn line, matched within `ANGLE_TOLERANCE_DEG` (6°) of the
@@ -631,6 +639,13 @@ five-times larger step, with one undo entry per coalesced edit. «Объекты
 an explicit, screen-reader-accessible list for selecting one object or building a group
 without spatial hit testing.
 
+The plane-relation workflow has the same split: canvas clicks remain the fast spatial
+route, while a named checkbox list (occlusion) or radio list (perpendicular) exposes every
+plane to the keyboard and accessibility tree. The choices and canvas highlights share one
+transient selection. Its changing count alone owns `role="status"`; the surrounding group
+and its «Готово»/«Отмена» controls do not sit inside a live region, avoiding
+re-announcing interactive controls on every choice.
+
 Свойства одного выбранного объекта наброска показывает `src/ui/SketchInspector.tsx` — тем
 же местом колонки «Построение», что и `FigurePanel` для точной модели (левая колонка
 переключается между ними по `centerView`), но отдельным компонентом со своим списком
@@ -643,17 +658,22 @@ without spatial hit testing.
 квадратик; дублирование и удаление доступны там же. Это маршрут для доски, где переход к
 инспектору после каждого выбора дороже одного прямого тапа. Эллипс получает отдельные
 ручки радиусов и поворота, облако — ручку размера и поворота. Numeric width, height and
-rotation fields provide the precise keyboard route. Handle hit targets are converted from
-12–14 screen pixels through `gridUnitsPerPixel`, so zoom never makes them microscopic or
-dominant. Their `begin`/`move`/`end`
+rotation fields provide the precise keyboard route. A cloud's width and height are measured
+in its intrinsic rotated frame, not in the axis-aligned bounds of its already-rotated path.
+Numeric edits and direct handles use that same derived frame, so rotating a cloud never
+swaps or inflates the dimensions shown in the inspector, and a later edit of one dimension
+preserves the other. Handle hit targets are converted from 12–14 screen pixels through
+`gridUnitsPerPixel`, so zoom never makes them microscopic or dominant. Their `begin`/`move`/`end`
 действия используют тот же drag transaction, что перемещение точки: сколько бы кадров ни
 прошло во время жеста, Undo возвращает всю трансформацию одним шагом.
 
 **Изоляция от задачи.** Действия наброска (`SKETCH_ACTIONS` в `store.ts`) не считаются
 правкой задачи: они не сбрасывают уже посчитанное решение, не помечают его устаревшим и
-не меняют «тот же вопрос» при отмене (`questionScene` в `travel()` игнорирует поле
-`sketch` точно так же, как игнорирует `hidden`). Иллюстрация условия — не то же самое,
-что решение задачи иначе.
+не меняют «тот же вопрос» при отмене. `questionScene` для этой проверки не
+клонирует сцену с чёрным списком исключений, а строит явную проекцию только из
+полей, которые читает решатель. Поэтому набросок, `hidden`, стили рёбер, стрелки,
+визуальные продления и будущие presentation-only поля не могут случайно погасить
+точный ответ. Иллюстрация условия — не то же самое, что решение задачи иначе.
 
 **Ready-made presets.** `src/model/sketchPresets.ts` holds a fixed library of six
 configurations modelled on the reference page the whole feature started from (two
@@ -715,7 +735,22 @@ pulled out of `SketchPanel.tsx` so a second, static consumer draws with exactly 
 rules instead of a drifting copy. Its per-line complementary masks implement explicit
 partial hiding behind one or several plane clouds; the hidden fragment and its explanatory
 marks are dashed/masked together, while a vector or ray keeps the same open arrow on either
-fragment. `useId` gives every live canvas and preset preview independent mask/marker ids.
+fragment. Captions remain outside geometry masks, and mask extents come from conservative
+visible-ink bounds that include text, angle glyphs and arrowheads, so distant or long
+annotations cannot be clipped. Hatched areas use an explicit inline SVG pattern fill,
+which wins over the base CSS fill. `useId` gives every live canvas and preset preview
+independent mask/marker ids.
+
+Freehand strokes and plane clouds share one deterministic Catmull–Rom tessellation for
+their SVG path, hit testing, marquee selection and bounds. Rendering the same sampled
+polyline that interaction consumes is intentional: an attractive Bezier curve with a raw
+stored-point hit polygon would make visible lobes impossible to select.
+
+Plane clouds and pencil strokes use one deterministic Catmull–Rom tessellation from
+`sketchCurve.ts`. The SVG path, direct picking, marquee intersection and fit bounds consume
+the same straight pieces; a smooth curve therefore cannot be visible where only its stored
+control polygon is interactive. Line captions remain outside occlusion masks because a
+plane hides a fragment of geometry, not the text that names the complete authored line.
 
 `SketchPanel` wraps the artwork with pointer handling, multi-selection, transform handles,
 hover, pan/zoom and the in-progress construction previews; selected relationship candidates
@@ -1918,7 +1953,9 @@ the stage and canvas boxes remain unchanged, so opening a drawer cannot refit th
 Общие требования к детерминизму, перебору свойств и полноте корпуса вынесены в
 [правила автоматических проверок](testing/automation.md). Здесь перечислены границы наборов.
 
-- `src/**/*.test.ts` проверяют точную арифметику, модель, геометрию, решатели и reducer.
+- `src/**/*.test.ts` и `src/**/*.test.tsx` проверяют точную арифметику, модель,
+  геометрию, reducer и чистый React/SVG-rendering; оба шаблона явно включены
+  в `vitest.config.ts`, чтобы тест рендера не мог незаметно выпасть из прогона.
 - Обмен с облаком проверяется без сети: `src/app/cloud.test.ts` подставляет поддельный
   `CloudBackend` и воспроизводит отказ сети, расхождение, удаление и смену пользователя.
   Живой HTTP-сервер тут не нужен и только сделал бы прогон недетерминированным.

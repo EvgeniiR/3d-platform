@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WOBBLE_MAX, cloudPath, smoothClosedPathD, wobble } from './sketchCloud';
+import { WOBBLE_MAX, cloudPath, smoothClosedPathD, smoothClosedPoints, wobble } from './sketchCloud';
 
 /**
  * The plane cloud is checked over a grid of drags rather than one lucky rectangle: both
@@ -101,10 +101,12 @@ describe('plane cloud outline', () => {
   });
 
   it('smooths the outline into a closed curve, and refuses a degenerate one', () => {
-    const d = smoothClosedPathD(cloudPath([0, 0], [10, 4]));
+    const raw = cloudPath([0, 0], [10, 4]);
+    const d = smoothClosedPathD(raw);
     expect(d.startsWith('M ')).toBe(true);
     expect(d.endsWith(' Z')).toBe(true);
-    expect(d).toContain(' C ');
+    expect(d).toContain(' L ');
+    expect(smoothClosedPoints(raw).length).toBeGreaterThan(raw.length * 4);
     expect(smoothClosedPathD([[0, 0], [1, 1]])).toBe('');
   });
 });

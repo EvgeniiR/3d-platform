@@ -2,13 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { emptySketch } from '../model/sketch';
 import type { SketchCircle } from '../model/types';
 import {
+  ellipseClosestPoint,
+  ellipseEllipseIntersections,
   ellipseOutlineDistance,
   ellipseOutlineIntersectsRect,
+  lineEllipseIntersections,
   lineDisplayEnds,
+  polylineIntersectsRect,
   rotatedEllipseBounds,
   segmentIntersectsRect,
   sketchDisplayBounds,
+  smoothClosedIntersectsRect,
+  smoothOpenIntersectsRect,
 } from './sketchGeometry';
+import { smoothClosedPoints } from './sketchCloud';
+import { smoothOpenPoints } from './sketchStroke';
+
+function ellipseResidual(point: readonly [number, number], circle: SketchCircle): number {
+  const rotation = -((circle.rotation ?? 0) * Math.PI) / 180;
+  const dx = point[0] - circle.cx;
+  const dy = point[1] - circle.cy;
+  const x = (dx * Math.cos(rotation) - dy * Math.sin(rotation)) / circle.rx;
+  const y = (dx * Math.sin(rotation) + dy * Math.cos(rotation)) / circle.ry;
+  return x * x + y * y - 1;
+}
 
 describe('sketch display geometry', () => {
   it('uses the same finite continuation for rays and infinite lines', () => {
@@ -40,7 +57,43 @@ describe('sketch display geometry', () => {
     };
     const bounds = sketchDisplayBounds(sketch)!;
     expect(bounds.minX).toBeCloseTo(-1.8, 9);
-    expect(bounds.maxX).toBeCloseTo(10 + Math.sqrt(8.5), 9);
+    // Fit bounds include the ellipse ink, not only its mathematical centreline.
+    expect(bounds.maxX).toBeCloseTo(10 + Math.sqrt(8.5) + 0.6 * 0.12, 9);
+  });
+
+  it('includes captions, angle labels and arrowhead ink in fit bounds', () => {
+    const base = {
+      ...emptySketch(),
+      points: [
+        { id: 'v', name: 'V', x: 0, y: 0 },
+        { id: 'a', name: 'A', x: 2, y: 0 },
+        { id: 'b', name: 'B', x: 0, y: 2 },
+      ],
+      lines: [{ id: 'l', a: 'v', b: 'a', kind: 'vector' as const, dashed: false, equalMarks: 0 as const, parallelMarks: 0 as const }],
+      strokes: [{ id: 's', path: [[0, -2], [2, -2]] as [number, number][], dashed: false, arrow: true }],
+    };
+    const plain = sketchDisplayBounds(base)!;
+    const annotated = sketchDisplayBounds({
+      ...base,
+      lines: [{ ...base.lines[0], caption: 'a very long segment caption' }],
+      angles: [{ id: 'angle', vertex: 'v', a: 'a', b: 'b', label: 'a very long angle label', arcs: 3, square: false }],
+    })!;
+    expect(plain.minY).toBeLessThan(-2.3); // the stroke arrow extends beyond its centreline
+    expect(annotated.maxX).toBeGreaterThan(plain.maxX + 2);
+    expect(annotated.minX).toBeLessThan(plain.minX - 2);
+  });
+
+  it('measures the exact tessellated stroke that the artwork renders', () => {
+    const path: [number, number][] = [[0, 0], [1, 3], [2, -1], [4, 2]];
+    const visible = smoothOpenPoints(path);
+    const bounds = sketchDisplayBounds({
+      ...emptySketch(),
+      strokes: [{ id: 'stroke', path, dashed: false }],
+    })!;
+    expect(bounds.minX).toBeCloseTo(Math.min(...visible.map((point) => point[0])), 12);
+    expect(bounds.minY).toBeCloseTo(Math.min(...visible.map((point) => point[1])), 12);
+    expect(bounds.maxX).toBeCloseTo(Math.max(...visible.map((point) => point[0])), 12);
+    expect(bounds.maxY).toBeCloseTo(Math.max(...visible.map((point) => point[1])), 12);
   });
 });
 
@@ -48,6 +101,39 @@ describe('precise marquee intersections', () => {
   it('rejects a diagonal segment whose bounding box alone overlaps the rectangle', () => {
     expect(segmentIntersectsRect([0, 0], [10, 10], { minX: 0, minY: 8, maxX: 2, maxY: 10 })).toBe(false);
     expect(segmentIntersectsRect([0, 0], [10, 10], { minX: 4, minY: 4, maxX: 6, maxY: 6 })).toBe(true);
+  });
+
+  it('selects the same tessellated cloud and stroke pieces that SVG renders', () => {
+    const stroke: [number, number][] = [[0, 0], [1, 3], [2, -1], [4, 2]];
+    const visibleStroke = smoothOpenPoints(stroke);
+    const strokePoint = visibleStroke.find((point) => {
+      const rect = { minX: point[0] - 0.005, minY: point[1] - 0.005, maxX: point[0] + 0.005, maxY: point[1] + 0.005 };
+      return !polylineIntersectsRect(stroke, rect);
+    });
+    expect(strokePoint).toBeDefined();
+    const strokeRect = {
+      minX: strokePoint![0] - 0.005,
+      minY: strokePoint![1] - 0.005,
+      maxX: strokePoint![0] + 0.005,
+      maxY: strokePoint![1] + 0.005,
+    };
+    expect(polylineIntersectsRect(stroke, strokeRect)).toBe(false);
+    expect(smoothOpenIntersectsRect(stroke, strokeRect)).toBe(true);
+
+    const cloud: [number, number][] = [[0, 0], [4, 0], [4, 2], [0, 2]];
+    const visibleCloud = smoothClosedPoints(cloud);
+    const cloudPoint = visibleCloud.find((point) => {
+      const rect = { minX: point[0] - 0.005, minY: point[1] - 0.005, maxX: point[0] + 0.005, maxY: point[1] + 0.005 };
+      return !polylineIntersectsRect([...cloud, cloud[0]], rect);
+    });
+    expect(cloudPoint).toBeDefined();
+    const cloudRect = {
+      minX: cloudPoint![0] - 0.005,
+      minY: cloudPoint![1] - 0.005,
+      maxX: cloudPoint![0] + 0.005,
+      maxY: cloudPoint![1] + 0.005,
+    };
+    expect(smoothClosedIntersectsRect(cloud, cloudRect)).toBe(true);
   });
 
   it('selects an ellipse outline but not a rectangle lying wholly inside its empty middle', () => {
@@ -67,8 +153,82 @@ describe('precise marquee intersections', () => {
           2 + local[0] * Math.cos(radians) - local[1] * Math.sin(radians),
           -1 + local[0] * Math.sin(radians) + local[1] * Math.cos(radians),
         ];
-        expect(ellipseOutlineDistance(point, circle)).toBeLessThan(1e-7);
+        expect(
+          ellipseOutlineDistance(point, circle),
+          `rotation=${rotation}, angle=${angle}, point=${point.join(',')}`,
+        ).toBeLessThan(1e-7);
       }
     }
+  });
+
+  it('chooses the global nearest ellipse point for difficult inside, outside and rotated queries', () => {
+    const cases: { circle: SketchCircle; point: [number, number] }[] = [
+      { circle: { id: 'thin', cx: 0, cy: 0, rx: 10, ry: 1, style: 'solid' }, point: [1.2, 0.05] },
+      { circle: { id: 'outside', cx: 0, cy: 0, rx: 3, ry: 1, style: 'solid' }, point: [8, 3] },
+      { circle: { id: 'rotated', cx: 2, cy: -3, rx: 7, ry: 0.8, rotation: 37, style: 'solid' }, point: [2.2, -2.7] },
+    ];
+    for (const { circle, point } of cases) {
+      const nearest = ellipseClosestPoint(point, circle);
+      const distance = Math.hypot(nearest[0] - point[0], nearest[1] - point[1]);
+      let sampled = Infinity;
+      for (let step = 0; step < 100_000; step += 1) {
+        const angle = (step / 100_000) * Math.PI * 2;
+        const rotation = ((circle.rotation ?? 0) * Math.PI) / 180;
+        const x = circle.rx * Math.cos(angle);
+        const y = circle.ry * Math.sin(angle);
+        const candidate: [number, number] = [
+          circle.cx + x * Math.cos(rotation) - y * Math.sin(rotation),
+          circle.cy + x * Math.sin(rotation) + y * Math.cos(rotation),
+        ];
+        sampled = Math.min(sampled, Math.hypot(candidate[0] - point[0], candidate[1] - point[1]));
+      }
+      expect(Math.abs(ellipseResidual(nearest, circle))).toBeLessThan(1e-8);
+      expect(distance).toBeLessThanOrEqual(sampled + 1e-7);
+    }
+    const pathological = ellipseClosestPoint([1.2, 0.05], cases[0].circle);
+    expect(Math.hypot(pathological[0] - 1.2, pathological[1] - 0.05)).toBeLessThan(0.95);
+  });
+
+  it('intersects visible segments with rotated and very thin ellipses, including tangency', () => {
+    const rotated: SketchCircle = { id: 'e', cx: 0, cy: 0, rx: 4, ry: 1, rotation: 90, style: 'solid' };
+    expect(lineEllipseIntersections([-3, 0], [3, 0], rotated).map((point) => point[0]).sort((a, b) => a - b))
+      .toEqual([-1, 1]);
+    const tangent = lineEllipseIntersections([-2, 4], [2, 4], rotated);
+    expect(tangent).toHaveLength(1);
+    expect(tangent[0][0]).toBeCloseTo(0, 8);
+    expect(tangent[0][1]).toBeCloseTo(4, 8);
+    expect(lineEllipseIntersections([-2, 4.001], [2, 4.001], rotated)).toEqual([]);
+
+    const thin: SketchCircle = { id: 'thin', cx: 0, cy: 0, rx: 0.001, ry: 2, rotation: 23, style: 'solid' };
+    const throughCentre = lineEllipseIntersections([-3, 0], [3, 0], thin);
+    expect(throughCentre).toHaveLength(2);
+    for (const point of throughCentre) expect(Math.abs(ellipseResidual(point, thin))).toBeLessThan(1e-7);
+  });
+
+  it('finds rotated ellipse intersections and retains one point for a tangency', () => {
+    const one: SketchCircle = { id: 'one', cx: 0, cy: 0, rx: 3, ry: 2, style: 'solid' };
+    const two: SketchCircle = { id: 'two', cx: 4, cy: 0, rx: 3, ry: 2, style: 'solid' };
+    const crossings = ellipseEllipseIntersections(one, two).sort((a, b) => a[1] - b[1]);
+    expect(crossings).toHaveLength(2);
+    for (const point of crossings) {
+      expect(point[0]).toBeCloseTo(2, 7);
+      expect(Math.abs(ellipseResidual(point, one))).toBeLessThan(1e-7);
+      expect(Math.abs(ellipseResidual(point, two))).toBeLessThan(1e-7);
+    }
+
+    const rotated: SketchCircle = { id: 'rotated', cx: 0.4, cy: -0.2, rx: 2.7, ry: 0.7, rotation: 41, style: 'solid' };
+    const rotatedCrossings = ellipseEllipseIntersections(one, rotated);
+    expect(rotatedCrossings.length).toBeGreaterThanOrEqual(2);
+    for (const point of rotatedCrossings) {
+      expect(Math.abs(ellipseResidual(point, one))).toBeLessThan(1e-6);
+      expect(Math.abs(ellipseResidual(point, rotated))).toBeLessThan(1e-6);
+    }
+
+    const tangent = ellipseEllipseIntersections(
+      { cx: 0, cy: 0, rx: 2, ry: 1, rotation: 18 },
+      { cx: 4 * Math.cos(18 * Math.PI / 180), cy: 4 * Math.sin(18 * Math.PI / 180), rx: 2, ry: 1, rotation: 18 },
+    );
+    expect(tangent).toHaveLength(1);
+    expect(ellipseEllipseIntersections(one, one)).toEqual([]);
   });
 });

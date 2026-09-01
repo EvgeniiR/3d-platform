@@ -408,7 +408,12 @@ export interface SketchBlob {
   /** A Greek letter the teacher typed in, e.g. «α» — not a computed name. */
   label: string;
   path: [number, number][];
-  /** Accumulated visual rotation in degrees, used by direct and numeric transforms. */
+  /**
+   * Accumulated visual rotation in degrees. The turn is already baked into `path` and
+   * must not be applied again by a renderer; this value records the local frame for the
+   * next transform. Width and height are derived after removing it, so numeric fields
+   * and direct handles share the cloud's intrinsic axes.
+   */
   rotation?: number;
   accent?: boolean;
 }
