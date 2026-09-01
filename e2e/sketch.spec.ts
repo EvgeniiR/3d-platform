@@ -259,6 +259,14 @@ test('штрих, засечки равенства и стрелки парал
     await parallelGroup.getByRole('button', { name: expected === 0 ? /Нет/ : String(expected), exact: expected !== 0 }).click();
     await expect(page.getByTestId('sketch-parallel-mark')).toHaveCount(expected);
   }
+
+  // The whole visible caption belongs to the line, not only its midpoint anchor.
+  await page.getByLabel('Подпись у линии наброска').fill('очень длинная подпись отрезка');
+  const captionBox = await page.getByTestId('sketch-line-caption').boundingBox();
+  if (!captionBox) throw new Error('Подпись линии не отрисована');
+  await inspector.getByRole('button', { name: 'К обзору' }).click();
+  await page.mouse.click(captionBox.x + captionBox.width - 2, captionBox.y + captionBox.height / 2);
+  await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
 });
 
 test('линия становится пунктирной только внутри явно выбранной плоскости', async ({ page }) => {
@@ -272,9 +280,19 @@ test('линия становится пунктирной только внут
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.6, { steps: 6 });
   await page.mouse.up();
-  await expect(page.getByTestId('sketch-blob')).toHaveCount(1);
+  await page.getByLabel('Подпись условной плоскости').fill('α');
+  // A second plane deliberately repeats the same visible label. Both relation and object
+  // lists must still expose stable, unique names to assistive technology.
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.15);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.25, { steps: 6 });
+  await page.mouse.up();
+  await page.getByLabel('Подпись условной плоскости').fill('α');
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(2);
 
-  const left = { x: box.x + box.width * 0.2, y: box.y + box.height * 0.5 };
+  // The first endpoint and midpoint are both under the main plane, so semantic marks and
+  // the perpendicular foot exercise the same hidden-fragment language as the line.
+  const left = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.5 };
   const right = { x: box.x + box.width * 0.8, y: box.y + box.height * 0.5 };
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.mouse.click(left.x, left.y);
@@ -287,10 +305,39 @@ test('линия становится пунктирной только внут
   await page.mouse.click((left.x + right.x) / 2, left.y);
   const inspector = page.locator('[data-sketch-route="line"]');
   await expect(inspector).toBeVisible();
-  await inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' }).click();
+  const equalGroup = inspector.getByRole('group', { name: 'Количество засечек равенства' });
+  const parallelGroup = inspector.getByRole('group', { name: 'Количество стрелок параллельности' });
+  await equalGroup.getByRole('button', { name: '1', exact: true }).click();
+  await parallelGroup.getByRole('button', { name: '1', exact: true }).click();
+  const realSegmentTargets = await equalGroup.getByRole('button').evaluateAll((buttons) => buttons.map((button) => ({
+    height: button.getBoundingClientRect().height,
+    after: getComputedStyle(button, '::after').content,
+  })));
+  expect(realSegmentTargets.every((target) => target.height >= 40)).toBe(true);
+  expect(realSegmentTargets.every((target) => target.after === 'none')).toBe(true);
+
+  // At the drawer breakpoint the picker owns the drawing width. Starting it closes the
+  // left drawer, then Done/Cancel/Escape restore the exact previous state and focus.
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+  const relationTrigger = inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' });
+  await relationTrigger.click();
   let relationPicker = page.getByTestId('sketch-relation-picker');
   const planeCheckbox = relationPicker.getByRole('checkbox').first();
-  await planeCheckbox.focus();
+  await expect(page.locator('main.workspace')).toHaveClass(/workspace--left-closed/);
+  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true })).toBeDisabled();
+  await expect(planeCheckbox).toBeFocused();
+  await expect(relationPicker.getByRole('button', { name: 'Готово' })).toBeEnabled();
+  await expect(relationPicker.getByRole('checkbox', { name: 'Плоскость α, 1 из 2' })).toBeVisible();
+  await expect(relationPicker.getByRole('checkbox', { name: 'Плоскость α, 2 из 2' })).toBeVisible();
+  await expect.poll(async () => {
+    const pickerBox = await relationPicker.boundingBox();
+    const drawerBox = await page.locator('.column--left').boundingBox();
+    if (!pickerBox || !drawerBox) return -1;
+    const overlapWidth = Math.max(0, Math.min(pickerBox.x + pickerBox.width, drawerBox.x + drawerBox.width) - Math.max(pickerBox.x, drawerBox.x));
+    const overlapHeight = Math.max(0, Math.min(pickerBox.y + pickerBox.height, drawerBox.y + drawerBox.height) - Math.max(pickerBox.y, drawerBox.y));
+    return overlapWidth * overlapHeight;
+  }).toBe(0);
   await page.keyboard.press('Space');
   await expect(planeCheckbox).toBeChecked();
   await expect(relationPicker.getByRole('status')).toHaveText('Выбрано: 1');
@@ -298,19 +345,64 @@ test('линия становится пунктирной только внут
   // Escape cancels the transient checklist without authoring a relation or a history step.
   await page.keyboard.press('Escape');
   await expect(relationPicker).toHaveCount(0);
+  await expect(page.locator('main.workspace')).toHaveClass(/workspace--panel-left/);
+  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true })).toBeEnabled();
+  await expect(relationTrigger).toBeFocused();
   await expect(page.getByTestId('sketch-line-hidden-fragment')).toHaveCount(0);
 
-  // The keyboard checklist and canvas clicks edit the same transient selection.
-  await inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' }).click();
+  // An empty occlusion list is a valid completed choice, unlike a missing perpendicular
+  // plane. Two Tabs reach Done from the automatically focused first of two checkboxes.
+  await relationTrigger.click();
   relationPicker = page.getByTestId('sketch-relation-picker');
-  await relationPicker.getByRole('checkbox').first().focus();
+  await expect(relationPicker.getByRole('checkbox').first()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(relationPicker).toHaveCount(0);
+  await expect(relationTrigger).toBeFocused();
+
+  // Cancel is keyboard-reachable as well: first choice → second choice → Done → Cancel.
+  await relationTrigger.click();
+  relationPicker = page.getByTestId('sketch-relation-picker');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(relationPicker).toHaveCount(0);
+  await expect(relationTrigger).toBeFocused();
+
+  // A pointer tool change and a numeric shortcut both cancel the transient picker; no
+  // relation can be committed behind a newly active construction tool.
+  await relationTrigger.click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Карандаш' }).click();
+  await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveAttribute('aria-pressed', 'true');
+  await relationTrigger.click();
+  await expect(page.getByTestId('sketch-relation-picker').getByRole('checkbox').first()).toBeFocused();
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(sketch).toBeFocused();
+
+  // The keyboard checklist and canvas clicks edit the same transient selection.
+  await relationTrigger.click();
+  relationPicker = page.getByTestId('sketch-relation-picker');
+  await expect(relationPicker.getByRole('checkbox').first()).toBeFocused();
   await page.keyboard.press('Space');
   await relationPicker.getByRole('button', { name: 'Готово' }).click();
+  await expect(relationTrigger).toBeFocused();
 
   const lineGroup = page.getByTestId('sketch-line');
   await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveCount(1);
   await expect(lineGroup.locator('line.sketch-line').first()).toHaveAttribute('mask', /outside/);
   await expect(lineGroup.getByTestId('sketch-line-hidden-fragment')).toHaveAttribute('mask', /inside/);
+  const hiddenMarks = lineGroup.getByTestId('sketch-line-hidden-marks');
+  await expect(hiddenMarks).toHaveAttribute('mask', /inside/);
+  for (const testId of ['sketch-equal-mark-hidden', 'sketch-parallel-mark-hidden']) {
+    const mark = hiddenMarks.getByTestId(testId);
+    await expect(mark).toHaveClass(/sketch-mark--occluded/);
+    expect(await mark.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(/inside/);
+  }
 
   // The completed checklist is one document transaction: one Undo removes all choices.
   await page.keyboard.press('Control+z');
@@ -323,11 +415,16 @@ test('линия становится пунктирной только внут
   await inspector.getByRole('button', { name: 'Выбрать плоскость на чертеже' }).click();
   relationPicker = page.getByTestId('sketch-relation-picker');
   const planeRadio = relationPicker.getByRole('radio').first();
-  await planeRadio.focus();
+  await expect(planeRadio).toBeFocused();
+  await expect(relationPicker.getByRole('button', { name: 'Готово' })).toBeDisabled();
   await page.keyboard.press('Space');
   await expect(planeRadio).toBeChecked();
+  await expect(relationPicker.getByRole('button', { name: 'Готово' })).toBeEnabled();
   await relationPicker.getByRole('button', { name: 'Готово' }).click();
   await expect(lineGroup.getByTestId('sketch-perpendicular-mark')).toHaveCount(1);
+  const hiddenPerpendicular = hiddenMarks.getByTestId('sketch-perpendicular-mark-hidden');
+  await expect(hiddenPerpendicular).toHaveClass(/sketch-mark--occluded/);
+  expect(await hiddenPerpendicular.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(/inside/);
 });
 
 test('ломаная продолжается, а рамка выбирает, двигает, дублирует и удаляет группу с клавиатуры', async ({ page }) => {
@@ -443,6 +540,13 @@ test('ручки меняют размер и поворот окружност�
   await page.mouse.click(centre.x + 90, centre.y);
   const circleHandles = page.getByTestId('sketch-circle-handles');
   await expect(circleHandles).toBeVisible();
+  const widthField = page.locator('[data-sketch-route="circle"]').getByRole('spinbutton', { name: 'Ширина' });
+  const originalWidth = await widthField.inputValue();
+  await widthField.fill('0');
+  await widthField.press('Enter');
+  await expect(widthField).toHaveValue(originalWidth);
+  await expect(widthField).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('[data-sketch-route="circle"]')).toContainText('Минимальное значение');
   const resize = circleHandles.locator('.sketch-transform__handle').first();
   const resizeBox = await resize.boundingBox();
   if (!resizeBox) throw new Error('Ручка окружности не отрисована');
@@ -507,15 +611,63 @@ test('список объектов позволяет с клавиатуры �
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.4);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
+
+  // Duplicate visible names are legitimate in a schematic. The list disambiguates them
+  // for a screen reader with stable ordinals while keeping the compact visible wording.
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  for (const [fromX, toX] of [[0.15, 0.3], [0.65, 0.8]] as const) {
+    await page.mouse.move(box.x + box.width * fromX, box.y + box.height * 0.65);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * toX, box.y + box.height * 0.78, { steps: 5 });
+    await page.mouse.up();
+    await page.getByLabel('Подпись условной плоскости').fill('α');
+  }
+  await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+  for (const x of [0.35, 0.6]) {
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * 0.25);
+    await expect(page.getByLabel('Текст надписи наброска')).toBeFocused();
+    await page.keyboard.type('повтор');
+  }
+
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.locator('[data-sketch-route="label"]').getByRole('button', { name: 'К обзору' }).click();
   await page.getByRole('button', { name: 'Объекты наброска' }).click();
   const picker = page.locator('[data-sketch-route="objects"]');
   await expect(picker).toBeVisible();
-  await picker.getByRole('button', { name: 'Точка A' }).press('Enter');
-  await picker.getByRole('button', { name: 'Точка B' }).press('Enter');
+  await expect(picker.getByRole('button', { name: 'Плоскость α, 1 из 2' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Плоскость α, 2 из 2' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Надпись повтор, 1 из 2' })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Надпись повтор, 2 из 2' })).toBeVisible();
+
+  // The route starts on its heading. From there ordinary Tab/Enter reaches the two point
+  // rows; no test-only focus jump hides a broken tab order.
+  await page.keyboard.press('Tab');
+  await expect(picker.getByRole('button', { name: 'Точка A' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(picker.getByRole('button', { name: 'Точка B' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(picker.getByText('Выбрано: 2')).toBeVisible();
-  await picker.getByRole('button', { name: 'Готово' }).press('Enter');
+
+  // With the clear button now enabled, walk back through the real tab order to Done.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(picker.getByRole('button', { name: 'Готово' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.locator('[data-sketch-route="group"]')).toBeVisible();
+  await expect(sketch).toBeFocused();
+
+  // Focus was explicitly handed to the SVG, so its Arrow interaction works immediately.
+  const before = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) => (
+    dots.map((dot) => Number(dot.getAttribute('cx')))
+  ));
+  await page.keyboard.press('ArrowRight');
+  const after = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) => (
+    dots.map((dot) => Number(dot.getAttribute('cx')))
+  ));
+  expect(after[0]).toBeGreaterThan(before[0]);
+  expect(after[1]).toBeGreaterThan(before[1]);
 });
 
 test('удаление точки убирает её и зависимую линию, отменяется одним шагом', async ({ page }) => {
@@ -539,6 +691,10 @@ test('удаление точки убирает её и зависимую ли
 
   await expect(sketchPointNames(page)).toHaveCount(1);
   await expect(page.getByTestId('sketch-line')).toHaveCount(0);
+  const removalNotice = page.getByTestId('removal-notice');
+  await expect(removalNotice).toHaveAttribute('role', 'status');
+  await expect(removalNotice).toHaveAttribute('aria-live', 'polite');
+  await expect(removalNotice).toHaveAttribute('aria-atomic', 'true');
 
   await page.locator('.center-status').getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(sketchPointNames(page)).toHaveCount(2);
@@ -661,8 +817,24 @@ test('«Надпись» выбирает поставленный объект 
   await expect(page.getByTestId('sketch-label')).toHaveCount(2);
   await expect(textInput).toBeFocused();
   await expect(textInput).toHaveValue('');
-  await page.keyboard.type('второй');
-  await expect(page.locator('[data-testid="sketch-label"] .sketch-label-text')).toHaveText(['AB ∥ CD', 'второй']);
+  await page.keyboard.type('второй очень длинный текст');
+  const labelTexts = page.locator('[data-testid="sketch-label"] .sketch-label-text');
+  await expect(labelTexts).toHaveText(['AB ∥ CD', 'второй очень длинный текст']);
+
+  const longLabelBox = await labelTexts.last().boundingBox();
+  if (!longLabelBox) throw new Error('Длинная надпись не отрисована');
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.locator('[data-sketch-route="label"]').getByRole('button', { name: 'К обзору' }).click();
+  await page.mouse.click(longLabelBox.x + longLabelBox.width - 2, longLabelBox.y + longLabelBox.height / 2);
+  await expect(page.locator('[data-sketch-route="label"]')).toBeVisible();
+
+  // A marquee touching only the far end of the glyph box selects the same owner.
+  await page.locator('[data-sketch-route="label"]').getByRole('button', { name: 'К обзору' }).click();
+  await page.mouse.move(longLabelBox.x + longLabelBox.width + 10, longLabelBox.y - 6);
+  await page.mouse.down();
+  await page.mouse.move(longLabelBox.x + longLabelBox.width - 5, longLabelBox.y + longLabelBox.height + 6, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('[data-sketch-route="label"]')).toBeVisible();
 });
 
 // D-2: a plane cloud drawn small and then covered by a bigger one, drawn afterwards, must
@@ -1485,7 +1657,13 @@ test.describe('линии, сетка и новые инструменты', () 
     if (!arc) throw new Error('Дуга не отрисована');
     await page.mouse.click(arc.x + arc.width * 0.293, arc.y + arc.height * 0.293);
     await expect(page.locator('[data-sketch-route="angle"]')).toBeVisible();
-    await page.getByLabel('Подпись пометки угла').fill('30°');
-    await expect(page.getByTestId('sketch-angle-label')).toHaveText('30°');
+    await page.getByLabel('Подпись пометки угла').fill('очень длинная подпись угла');
+    const angleLabel = page.getByTestId('sketch-angle-label');
+    await expect(angleLabel).toHaveText('очень длинная подпись угла');
+    const labelBox = await angleLabel.boundingBox();
+    if (!labelBox) throw new Error('Подпись угла не отрисована');
+    await page.locator('[data-sketch-route="angle"]').getByRole('button', { name: 'К обзору' }).click();
+    await page.mouse.click(labelBox.x + labelBox.width - 2, labelBox.y + labelBox.height / 2);
+    await expect(page.locator('[data-sketch-route="angle"]')).toBeVisible();
   });
 });

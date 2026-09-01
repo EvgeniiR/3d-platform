@@ -605,6 +605,37 @@ describe('перетаскивание точек', () => {
     const moved = run(withMid, { type: 'drag-start', id: mid.id }, { type: 'drag-move', id: mid.id, at: [9, 9, 9] });
     expect(moved.scene.points.at(-1)!.def).toEqual(mid.def);
   });
+
+  it('rejects exact moves outside their matching transaction, including late RAF frames', () => {
+    const start = createInitialState();
+    const point = start.scene.points[0];
+    const move: Action = { type: 'drag-move', id: point.id, at: [4, 0, 0] };
+    expect(reducer(start, move)).toBe(start);
+
+    const started = reducer(start, { type: 'drag-start', id: point.id });
+    expect(reducer(started, { ...move, id: start.scene.points[1].id })).toBe(started);
+    expect(reducer(started, { type: 'sketch-drag-end' })).toBe(started);
+
+    const ended = reducer(reducer(started, move), { type: 'drag-end' });
+    expect(reducer(ended, move)).toBe(ended);
+
+    const cancelled = reducer(started, { type: 'drag-cancel' });
+    expect(reducer(cancelled, move)).toBe(cancelled);
+  });
+
+  it('keeps an exact-coordinate warning visible during an active drag', () => {
+    const start = createInitialState();
+    const point = start.scene.points[0];
+    const started = reducer(start, { type: 'drag-start', id: point.id });
+    const warned = reducer(started, {
+      type: 'set-message',
+      message: 'Точка больше не задаётся точными координатами',
+    });
+    expect(warned.message?.text).toContain('точными координатами');
+    expect(warned.history).toBe(started.history);
+    expect(warned.revision).toBe(started.revision);
+    expect(reducer(warned, { type: 'drag-end' }).message).toEqual(warned.message);
+  });
 });
 
 describe('отмена действия', () => {
@@ -699,6 +730,21 @@ describe('отмена действия', () => {
     expect(state.history.past.length).toBeLessThanOrEqual(30);
   });
 
+  it('does not evict the oldest history entry for a cancelled or net-zero drag at the cap', () => {
+    let capped = createInitialState();
+    for (let index = 0; index < 35; index += 1) capped = reducer(capped, { type: 'add-vertex' });
+    expect(capped.history.past).toHaveLength(30);
+    const future = capped.history.past[0];
+    capped = { ...capped, history: { past: capped.history.past, future: [future] } };
+    const history = capped.history;
+    const point = capped.scene.points[0];
+
+    const started = reducer(capped, { type: 'drag-start', id: point.id });
+    expect(started.history.past).toHaveLength(31);
+    expect(reducer(started, { type: 'drag-cancel' }).history).toEqual(history);
+    expect(reducer(started, { type: 'drag-end' }).history).toEqual(history);
+  });
+
   it('открытая задача начинает историю заново', () => {
     const start = createInitialState();
     const edited = run(start, { type: 'set-point-coord', id: start.scene.points[0].id, axis: 'x', value: '7' });
@@ -723,6 +769,30 @@ describe('отмена действия', () => {
     expect(restored.history.past).toHaveLength(1);
     expect(reducer(restored, { type: 'undo' }).scene.points[0].name).toBe(start.scene.points[0].name);
     expect(restoreDraftHistory({ ...document, revision: document.revision + 1 }, record).past).toEqual([]);
+  });
+
+  it('preserves solution progress through restored presentation history with cloned slots', () => {
+    const start = createInitialState();
+    const titled = reducer(start, { type: 'set-scene-title', title: 'Для показа' });
+    const document = toDocumentState(titled);
+    const serializedRecord = JSON.parse(JSON.stringify(toDraftHistoryRecord(titled)));
+    const restored = reducer(createInitialState(), {
+      type: 'apply-document',
+      document,
+      history: restoreDraftHistory(document, serializedRecord),
+    });
+    const prepared: AppState = {
+      ...restored,
+      solved: true,
+      solutionStale: false,
+      revealed: 2,
+      activeStepId: 'prepared-step',
+    };
+
+    const undone = reducer(prepared, { type: 'undo' });
+    expect(undone).toMatchObject({ solved: true, solutionStale: false, revealed: 2, activeStepId: 'prepared-step' });
+    const redone = reducer(undone, { type: 'redo' });
+    expect(redone).toMatchObject({ solved: true, solutionStale: false, revealed: 2, activeStepId: 'prepared-step' });
   });
 
   it('отмена возвращает и слоты, потерянные вместе с точкой', () => {
@@ -1032,9 +1102,12 @@ describe('round solids', () => {
     });
     expect(edited.scene.points.at(-1)?.def).toMatchObject({ kind: 'side-angle', t: '1/2' });
 
-    const moved = reducer(edited, {
-      type: 'drag-move', id: point.id, at: [-1, Math.sqrt(3), 10 / 3],
-    });
+    const moved = run(
+      edited,
+      { type: 'drag-start', id: point.id },
+      { type: 'drag-move', id: point.id, at: [-1, Math.sqrt(3), 10 / 3] },
+      { type: 'drag-end' },
+    );
     expect(moved.scene.points.at(-1)?.def)
       .toMatchObject({ kind: 'side-angle', angle: '30', t: '2/3' });
   });
@@ -1222,6 +1295,23 @@ describe('мелочи, о которых раньше молчали', () => {
     expect(switched.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
     expect(switched.history).toEqual(history);
     expect(switched.revision).toBe(revision + 1);
+  });
+
+  it('keeps capped history and redo when a provisional exact endpoint is cancelled', () => {
+    let capped = createInitialState();
+    for (let index = 0; index < 35; index += 1) {
+      capped = reducer(capped, { type: 'add-sketch-point', x: index, y: index });
+    }
+    capped = reducer(capped, { type: 'set-mode', mode: 'draw' });
+    const future = capped.history.past[0];
+    capped = { ...capped, history: { past: capped.history.past, future: [future] } };
+    const history = capped.history;
+    const scene = capped.scene;
+    const started = reducer(capped, clickFace(capped, faceQuarterSpot(capped)));
+    expect(started.history.past).toHaveLength(31);
+    const cancelled = reducer(started, { type: 'cancel-segment' });
+    expect(cancelled.scene).toBe(scene);
+    expect(cancelled.history).toEqual(history);
   });
 
   it('commits a provisional exact endpoint and segment as one revision and one Undo step', () => {
@@ -1561,6 +1651,18 @@ describe('topology edge styling', () => {
 
     const back = reducer(bold, { type: 'undo' });
     expect(back.scene.edgeStyles).toContainEqual({ key, color: 'red' });
+  });
+
+  it('keeps identity for stale segment and nonexistent topology-edge styling actions', () => {
+    const start = createInitialState();
+    expect(reducer(start, { type: 'toggle-segment-extend', id: 'gone' })).toBe(start);
+    expect(reducer(start, { type: 'set-edge-color', key: 'ghost|edge', color: 'red' })).toBe(start);
+    expect(reducer(start, { type: 'toggle-edge-bold', key: 'ghost|edge' })).toBe(start);
+
+    const [a, b] = start.scene.points;
+    const key = canonicalEdgeKey(a.id, b.id);
+    const red = reducer(start, { type: 'set-edge-color', key, color: 'red' });
+    expect(reducer(red, { type: 'set-edge-color', key, color: 'red' })).toBe(red);
   });
 });
 

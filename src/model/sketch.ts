@@ -21,6 +21,7 @@ import type {
   SketchBlob,
   SketchCircle,
   SketchLabel,
+  SketchLabelPlacement,
   SketchLine,
   SketchPoint,
   SketchStroke,
@@ -41,6 +42,96 @@ export type SketchObjectKind = 'point' | 'line' | 'blob' | 'label' | 'stroke' | 
 
 /** A transient reference used by marquee selection and group actions. */
 export type SketchObjectRef = { kind: SketchObjectKind; id: string };
+
+/** Object-owned text that has an automatic anchor and can therefore need an adjustment. */
+export type SketchAnchoredLabelKind = 'point' | 'line' | 'blob' | 'angle';
+
+type SketchAnchoredLabelOwner = SketchPoint | SketchLine | SketchBlob | SketchAngle;
+
+function sameLabelPlacement(
+  one: SketchLabelPlacement | undefined,
+  two: SketchLabelPlacement | undefined,
+): boolean {
+  const oneOffset = one?.offset ?? [0, 0];
+  const twoOffset = two?.offset ?? [0, 0];
+  return oneOffset[0] === twoOffset[0]
+    && oneOffset[1] === twoOffset[1]
+    && Boolean(one?.hidden) === Boolean(two?.hidden);
+}
+
+/** Drops default values so reset placement is identical to a never-adjusted object. */
+export function normalizeSketchLabelPlacement(
+  placement: SketchLabelPlacement | undefined,
+): SketchLabelPlacement | undefined {
+  const x = placement?.offset?.[0] ?? 0;
+  const y = placement?.offset?.[1] ?? 0;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const next: SketchLabelPlacement = {};
+  if (x !== 0 || y !== 0) next.offset = [x, y];
+  if (placement?.hidden) next.hidden = true;
+  return next.offset || next.hidden ? next : undefined;
+}
+
+/** Reads the common placement contract without making callers switch over object lists. */
+export function sketchLabelPlacement(
+  sketch: Sketch,
+  kind: SketchAnchoredLabelKind,
+  id: string,
+): SketchLabelPlacement | undefined {
+  const owner = kind === 'point'
+    ? sketch.points.find((item) => item.id === id)
+    : kind === 'line'
+      ? sketch.lines.find((item) => item.id === id)
+      : kind === 'blob'
+        ? sketch.blobs.find((item) => item.id === id)
+        : sketch.angles.find((item) => item.id === id);
+  return owner?.labelPlacement;
+}
+
+function ownerWithLabelPlacement<T extends SketchAnchoredLabelOwner>(
+  owner: T,
+  placement: SketchLabelPlacement | undefined,
+): T {
+  const normalized = normalizeSketchLabelPlacement(placement);
+  if (sameLabelPlacement(owner.labelPlacement, normalized)) return owner;
+  const next = { ...owner };
+  if (normalized) next.labelPlacement = normalized;
+  else delete next.labelPlacement;
+  return next;
+}
+
+/** Replaces an object's complete placement in one immutable, idempotent model operation. */
+export function setSketchLabelPlacement(
+  sketch: Sketch,
+  kind: SketchAnchoredLabelKind,
+  id: string,
+  placement: SketchLabelPlacement | undefined,
+): Sketch {
+  if (placement?.offset && !placement.offset.every(Number.isFinite)) return sketch;
+  const update = <T extends SketchAnchoredLabelOwner>(items: T[]): T[] => {
+    const index = items.findIndex((item) => item.id === id);
+    if (index < 0) return items;
+    const nextOwner = ownerWithLabelPlacement(items[index], placement);
+    if (nextOwner === items[index]) return items;
+    const next = items.slice();
+    next[index] = nextOwner;
+    return next;
+  };
+  if (kind === 'point') {
+    const points = update(sketch.points);
+    return points === sketch.points ? sketch : { ...sketch, points };
+  }
+  if (kind === 'line') {
+    const lines = update(sketch.lines);
+    return lines === sketch.lines ? sketch : { ...sketch, lines };
+  }
+  if (kind === 'blob') {
+    const blobs = update(sketch.blobs);
+    return blobs === sketch.blobs ? sketch : { ...sketch, blobs };
+  }
+  const angles = update(sketch.angles);
+  return angles === sketch.angles ? sketch : { ...sketch, angles };
+}
 
 /**
  * True when a teacher has drawn nothing yet. Lines never need a check of their own: a
@@ -193,12 +284,36 @@ export function sketchPointAt(sketch: Sketch, x: number, y: number): SketchPoint
   return sketch.points.find((point) => point.x === x && point.y === y);
 }
 
+function sketchPointMoveCandidate(sketch: Sketch, id: string, x: number, y: number): Sketch | null {
+  const index = sketch.points.findIndex((point) => point.id === id);
+  if (index < 0 || (sketch.points[index].x === x && sketch.points[index].y === y)) return null;
+  const points = sketch.points.slice();
+  points[index] = { ...points[index], x, y };
+  return { ...sketch, points };
+}
+
+/** Why a proposed point move would break an authored area boundary, if it would. */
+export function sketchPointMoveIssue(
+  sketch: Sketch,
+  id: string,
+  x: number,
+  y: number,
+): SketchAreaIssue | null {
+  const candidate = sketchPointMoveCandidate(sketch, id, x, y);
+  return candidate ? firstSketchAreaIssue(candidate) : null;
+}
+
 export function moveSketchPoint(sketch: Sketch, id: string, x: number, y: number): Sketch {
-  return { ...sketch, points: sketch.points.map((point) => (point.id === id ? { ...point, x, y } : point)) };
+  const candidate = sketchPointMoveCandidate(sketch, id, x, y);
+  return candidate && firstSketchAreaIssue(candidate) === null ? candidate : sketch;
 }
 
 export function renameSketchPoint(sketch: Sketch, id: string, name: string): Sketch {
-  return { ...sketch, points: sketch.points.map((point) => (point.id === id ? { ...point, name } : point)) };
+  const index = sketch.points.findIndex((point) => point.id === id);
+  if (index < 0 || sketch.points[index].name === name) return sketch;
+  const points = sketch.points.slice();
+  points[index] = { ...points[index], name };
+  return { ...sketch, points };
 }
 
 /**
@@ -210,16 +325,33 @@ export function renameSketchPoint(sketch: Sketch, id: string, name: string): Ske
  * circles never reference a point id, so they are never touched by this.
  */
 export function deleteSketchPoint(sketch: Sketch, id: string): Sketch {
-  return {
+  if (!sketch.points.some((point) => point.id === id)) return sketch;
+  const removedLines = sketch.lines.filter((line) => line.a === id || line.b === id);
+  const removedAngles = sketch.angles.filter((angle) => angle.vertex === id || angle.a === id || angle.b === id);
+  const removedAreas = sketch.areas.filter((area) => area.points.includes(id));
+  const candidates = relationPointIds(removedLines, removedAngles, removedAreas);
+  return pruneUnreferencedLinePoints({
     ...sketch,
     points: sketch.points.filter((point) => point.id !== id),
     lines: sketch.lines.filter((line) => line.a !== id && line.b !== id),
     angles: sketch.angles.filter((angle) => angle.vertex !== id && angle.a !== id && angle.b !== id),
     areas: sketch.areas.filter((area) => !area.points.includes(id)),
-  };
+  }, candidates);
 }
 
 // ───────────────────────────── lines ─────────────────────────────
+
+export function canonicalSketchLineDefinition(
+  a: string,
+  b: string,
+  kind: NonNullable<SketchLine['kind']>,
+): string {
+  const directed = kind === 'ray' || kind === 'vector';
+  const ends = directed || a <= b ? [a, b] : [b, a];
+  // JSON is a collision-free tuple encoding even when a handwritten id contains the
+  // punctuation that a delimiter-based key would use.
+  return JSON.stringify([kind, ...ends]);
+}
 
 function sameSketchLineDefinition(
   candidate: SketchLine,
@@ -227,10 +359,8 @@ function sameSketchLineDefinition(
   b: string,
   kind: NonNullable<SketchLine['kind']>,
 ): boolean {
-  if ((candidate.kind ?? 'segment') !== kind) return false;
-  const directed = kind === 'ray' || kind === 'vector';
-  return candidate.a === a && candidate.b === b
-    || (!directed && candidate.a === b && candidate.b === a);
+  return canonicalSketchLineDefinition(candidate.a, candidate.b, candidate.kind ?? 'segment')
+    === canonicalSketchLineDefinition(a, b, kind);
 }
 
 /**
@@ -287,6 +417,7 @@ export function sketchLineMidpoint(sketch: Sketch, id: string): [number, number]
 }
 
 export function deleteSketchLine(sketch: Sketch, id: string): Sketch {
+  if (!sketch.lines.some((line) => line.id === id)) return sketch;
   return { ...sketch, lines: sketch.lines.filter((line) => line.id !== id) };
 }
 
@@ -353,6 +484,25 @@ function pruneUnreferencedLinePoints(sketch: Sketch, candidates: Iterable<string
   return points.length === sketch.points.length ? sketch : { ...sketch, points };
 }
 
+function relationPointIds(
+  lines: readonly SketchLine[],
+  angles: readonly SketchAngle[],
+  areas: readonly SketchArea[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const line of lines) {
+    ids.add(line.a);
+    ids.add(line.b);
+  }
+  for (const angle of angles) {
+    ids.add(angle.vertex);
+    ids.add(angle.a);
+    ids.add(angle.b);
+  }
+  for (const area of areas) for (const id of area.points) ids.add(id);
+  return ids;
+}
+
 function updateSketchLine(sketch: Sketch, id: string, change: (line: SketchLine) => SketchLine): Sketch {
   const index = sketch.lines.findIndex((line) => line.id === id);
   if (index < 0) return sketch;
@@ -365,6 +515,7 @@ function updateSketchLine(sketch: Sketch, id: string, change: (line: SketchLine)
 }
 
 export function toggleSketchLineDashed(sketch: Sketch, id: string): Sketch {
+  if (!sketch.lines.some((line) => line.id === id)) return sketch;
   return updateSketchLine(sketch, id, (line) => ({ ...line, dashed: !line.dashed }));
 }
 
@@ -372,10 +523,29 @@ export function setSketchLineDashed(sketch: Sketch, id: string, dashed: boolean)
   return updateSketchLine(sketch, id, (line) => line.dashed === dashed ? line : { ...line, dashed });
 }
 
-export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<SketchLine['kind']>): Sketch {
+export type SketchLineChangeIssue = 'missing-line' | 'not-directed' | 'duplicate' | null;
+
+export function setSketchLineKindIssue(
+  sketch: Sketch,
+  id: string,
+  kind: NonNullable<SketchLine['kind']>,
+): SketchLineChangeIssue {
   const current = sketch.lines.find((line) => line.id === id);
-  if (!current || sketch.lines.some((line) => line.id !== id
-    && sameSketchLineDefinition(line, current.a, current.b, kind))) return sketch;
+  if (!current) return 'missing-line';
+  return sketch.lines.some((line) => line.id !== id
+    && sameSketchLineDefinition(line, current.a, current.b, kind)) ? 'duplicate' : null;
+}
+
+export function canSetSketchLineKind(
+  sketch: Sketch,
+  id: string,
+  kind: NonNullable<SketchLine['kind']>,
+): boolean {
+  return setSketchLineKindIssue(sketch, id, kind) === null;
+}
+
+export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<SketchLine['kind']>): Sketch {
+  if (!canSetSketchLineKind(sketch, id, kind)) return sketch;
   return updateSketchLine(sketch, id, (line) => {
     const clearsEqualMarks = (kind === 'ray' || kind === 'line') && line.equalMarks !== 0;
     if ((line.kind ?? 'segment') === kind && !clearsEqualMarks) return line;
@@ -387,13 +557,22 @@ export function setSketchLineKind(sketch: Sketch, id: string, kind: NonNullable<
   });
 }
 
+export function reverseSketchLineIssue(sketch: Sketch, id: string): SketchLineChangeIssue {
+  const current = sketch.lines.find((line) => line.id === id);
+  if (!current) return 'missing-line';
+  const kind = current.kind ?? 'segment';
+  if (kind !== 'ray' && kind !== 'vector') return 'not-directed';
+  return sketch.lines.some((line) => line.id !== id
+    && sameSketchLineDefinition(line, current.b, current.a, kind)) ? 'duplicate' : null;
+}
+
+export function canReverseSketchLine(sketch: Sketch, id: string): boolean {
+  return reverseSketchLineIssue(sketch, id) === null;
+}
+
 /** Swap a directed line's authored direction without moving either physical endpoint. */
 export function reverseSketchLine(sketch: Sketch, id: string): Sketch {
-  const current = sketch.lines.find((line) => line.id === id);
-  const kind = current?.kind ?? 'segment';
-  if (!current || (kind !== 'ray' && kind !== 'vector')) return sketch;
-  if (sketch.lines.some((line) => line.id !== id
-    && sameSketchLineDefinition(line, current.b, current.a, kind))) return sketch;
+  if (!canReverseSketchLine(sketch, id)) return sketch;
   return updateSketchLine(sketch, id, (line) => ({
     ...line,
     a: line.b,
@@ -475,6 +654,7 @@ export function setSketchLinePerpendicularTo(
 
 /** One more equal-length tick, wrapping from three strokes back to none. */
 export function cycleSketchLineEqualMarks(sketch: Sketch, id: string): Sketch {
+  if (!sketch.lines.some((line) => line.id === id)) return sketch;
   return updateSketchLine(sketch, id, (line) => {
     const kind = line.kind ?? 'segment';
     return kind === 'ray' || kind === 'line' ? line : {
@@ -486,6 +666,7 @@ export function cycleSketchLineEqualMarks(sketch: Sketch, id: string): Sketch {
 
 /** One more parallelism chevron, wrapping from two back to none. */
 export function cycleSketchLineParallelMarks(sketch: Sketch, id: string): Sketch {
+  if (!sketch.lines.some((line) => line.id === id)) return sketch;
   return updateSketchLine(sketch, id, (line) => ({
     ...line,
     parallelMarks: (((line.parallelMarks + 1) % 3) as 0 | 1 | 2),
@@ -670,6 +851,7 @@ export function relabelSketchBlob(sketch: Sketch, id: string, label: string): Sk
 }
 
 export function deleteSketchBlob(sketch: Sketch, id: string): Sketch {
+  if (!sketch.blobs.some((blob) => blob.id === id)) return sketch;
   return {
     ...sketch,
     blobs: sketch.blobs.filter((blob) => blob.id !== id),
@@ -705,14 +887,23 @@ export function addSketchLabel(sketch: Sketch, x: number, y: number, text = ''):
 }
 
 export function moveSketchLabel(sketch: Sketch, id: string, x: number, y: number): Sketch {
-  return { ...sketch, labels: sketch.labels.map((label) => (label.id === id ? { ...label, x, y } : label)) };
+  const index = sketch.labels.findIndex((label) => label.id === id);
+  if (index < 0 || (sketch.labels[index].x === x && sketch.labels[index].y === y)) return sketch;
+  const labels = sketch.labels.slice();
+  labels[index] = { ...labels[index], x, y };
+  return { ...sketch, labels };
 }
 
 export function editSketchLabel(sketch: Sketch, id: string, text: string): Sketch {
-  return { ...sketch, labels: sketch.labels.map((label) => (label.id === id ? { ...label, text } : label)) };
+  const index = sketch.labels.findIndex((label) => label.id === id);
+  if (index < 0 || sketch.labels[index].text === text) return sketch;
+  const labels = sketch.labels.slice();
+  labels[index] = { ...labels[index], text };
+  return { ...sketch, labels };
 }
 
 export function deleteSketchLabel(sketch: Sketch, id: string): Sketch {
+  if (!sketch.labels.some((label) => label.id === id)) return sketch;
   return { ...sketch, labels: sketch.labels.filter((label) => label.id !== id) };
 }
 
@@ -735,6 +926,7 @@ export function addSketchStroke(
 
 /** Slides the whole stroke — it moves as one mark, not by its points, exactly like a cloud. */
 export function moveSketchStroke(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
+  if ((!dx && !dy) || !sketch.strokes.some((stroke) => stroke.id === id)) return sketch;
   return {
     ...sketch,
     strokes: sketch.strokes.map((stroke) =>
@@ -743,6 +935,7 @@ export function moveSketchStroke(sketch: Sketch, id: string, dx: number, dy: num
 }
 
 export function toggleSketchStrokeDashed(sketch: Sketch, id: string): Sketch {
+  if (!sketch.strokes.some((stroke) => stroke.id === id)) return sketch;
   return {
     ...sketch,
     strokes: sketch.strokes.map((stroke) => (stroke.id === id ? { ...stroke, dashed: !stroke.dashed } : stroke)),
@@ -761,6 +954,7 @@ export function setSketchStrokeArrow(sketch: Sketch, id: string, arrow: boolean)
 }
 
 export function deleteSketchStroke(sketch: Sketch, id: string): Sketch {
+  if (!sketch.strokes.some((stroke) => stroke.id === id)) return sketch;
   return { ...sketch, strokes: sketch.strokes.filter((stroke) => stroke.id !== id) };
 }
 
@@ -788,6 +982,7 @@ export function addSketchCircle(
 }
 
 export function moveSketchCircle(sketch: Sketch, id: string, dx: number, dy: number): Sketch {
+  if ((!dx && !dy) || !sketch.circles.some((circle) => circle.id === id)) return sketch;
   return {
     ...sketch,
     circles: sketch.circles.map((circle) =>
@@ -828,6 +1023,7 @@ export function transformSketchCircle(
 
 /** Solid → dashed → far half dashed → solid: the three answers to "which part is hidden" (see `SketchCircle.style`). */
 export function cycleSketchCircleStyle(sketch: Sketch, id: string): Sketch {
+  if (!sketch.circles.some((circle) => circle.id === id)) return sketch;
   const order: SketchCircle['style'][] = ['solid', 'dashed', 'far-dashed'];
   return {
     ...sketch,
@@ -837,10 +1033,15 @@ export function cycleSketchCircleStyle(sketch: Sketch, id: string): Sketch {
 }
 
 export function deleteSketchCircle(sketch: Sketch, id: string): Sketch {
+  if (!sketch.circles.some((circle) => circle.id === id)) return sketch;
   return { ...sketch, circles: sketch.circles.filter((circle) => circle.id !== id) };
 }
 
 // ───────────────────────────── angle marks ─────────────────────────────
+
+export function canonicalSketchAngleDefinition(vertex: string, a: string, b: string): string {
+  return JSON.stringify([vertex, ...(a <= b ? [a, b] : [b, a])]);
+}
 
 /**
  * An angle mark at `vertex`, between the rays to `a` and to `b` — `null` when there is no
@@ -858,8 +1059,9 @@ export function addSketchAngle(
   if (vertex === a || vertex === b || a === b) return null;
   const ids = new Set(sketch.points.map((point) => point.id));
   if (!ids.has(vertex) || !ids.has(a) || !ids.has(b)) return null;
+  const definition = canonicalSketchAngleDefinition(vertex, a, b);
   const existing = sketch.angles.find((angle) =>
-    angle.vertex === vertex && ((angle.a === a && angle.b === b) || (angle.a === b && angle.b === a)));
+    canonicalSketchAngleDefinition(angle.vertex, angle.a, angle.b) === definition);
   if (existing) return { sketch, id: existing.id };
   const id = nextId('sk-a', new Set(sketch.angles.map((angle) => angle.id)));
   const angle: SketchAngle = { id, vertex, a, b, label: '', square: false, arcs: 1 };
@@ -885,11 +1087,13 @@ export function relabelSketchAngle(sketch: Sketch, id: string, label: string): S
 
 /** «Прямой угол»: the square instead of arcs — the teacher's assertion, not a measurement (see `SketchAngle`). */
 export function toggleSketchAngleSquare(sketch: Sketch, id: string): Sketch {
+  if (!sketch.angles.some((angle) => angle.id === id)) return sketch;
   return updateSketchAngle(sketch, id, (angle) => ({ ...angle, square: !angle.square }));
 }
 
 /** One more concentric arc, wrapping from three back to one — an angle always draws at least one. */
 export function cycleSketchAngleArcs(sketch: Sketch, id: string): Sketch {
+  if (!sketch.angles.some((angle) => angle.id === id)) return sketch;
   return updateSketchAngle(sketch, id, (angle) => ({ ...angle, arcs: ((angle.arcs % 3) + 1) as 1 | 2 | 3 }));
 }
 
@@ -913,6 +1117,24 @@ export function deleteSketchAngle(sketch: Sketch, id: string): Sketch {
 // ───────────────────────────── closed areas ─────────────────────────────
 
 export type SketchAreaIssue = 'too-few-points' | 'missing-point' | 'degenerate' | 'self-intersection';
+
+export function canonicalSketchAreaBoundary(pointIds: readonly string[]): string {
+  const points = [...pointIds];
+  if (points.length > 1 && points[0] === points.at(-1)) points.pop();
+  if (points.length === 0) return JSON.stringify([]);
+  const candidates: string[] = [];
+  const orientations = [points, [...points].reverse()];
+  for (const orientation of orientations) {
+    for (let offset = 0; offset < orientation.length; offset += 1) {
+      candidates.push(JSON.stringify([
+        ...orientation.slice(offset),
+        ...orientation.slice(0, offset),
+      ]));
+    }
+  }
+  candidates.sort();
+  return candidates[0];
+}
 
 function polygonSegmentsIntersect(
   a: readonly [number, number],
@@ -968,6 +1190,14 @@ export function sketchAreaIssue(sketch: Sketch, pointIds: readonly string[]): Sk
   return null;
 }
 
+function firstSketchAreaIssue(sketch: Sketch): SketchAreaIssue | null {
+  for (const area of sketch.areas) {
+    const issue = sketchAreaIssue(sketch, area.points);
+    if (issue) return issue;
+  }
+  return null;
+}
+
 export function addSketchArea(
   sketch: Sketch,
   pointIds: readonly string[],
@@ -976,15 +1206,10 @@ export function addSketchArea(
   const points = [...pointIds];
   if (points.length > 1 && points[0] === points.at(-1)) points.pop();
   if (sketchAreaIssue(sketch, points)) return null;
-  const sameBoundary = (candidate: SketchArea): boolean => {
-    if (candidate.points.length !== points.length) return false;
-    const doubled = [...candidate.points, ...candidate.points];
-    const forward = doubled.some((_, index) => points.every((id, at) => doubled[index + at] === id));
-    const reversed = [...candidate.points].reverse();
-    const doubledReverse = [...reversed, ...reversed];
-    return forward || doubledReverse.some((_, index) => points.every((id, at) => doubledReverse[index + at] === id));
-  };
-  const existing = sketch.areas.find(sameBoundary);
+  const boundary = canonicalSketchAreaBoundary(points);
+  const existing = sketch.areas.find((candidate) =>
+    candidate.points.length === points.length
+    && canonicalSketchAreaBoundary(candidate.points) === boundary);
   if (existing) return { sketch, id: existing.id };
   const id = nextId('sk-r', new Set(sketch.areas.map((area) => area.id)));
   return { sketch: { ...sketch, areas: [...sketch.areas, { id, points, style }] }, id };
@@ -1036,10 +1261,15 @@ function liveSketchObjectRefs(sketch: Sketch, refs: readonly SketchObjectRef[]):
  * their defining points; a shared point is moved once, so connected constructions keep
  * their joins instead of tearing apart during a group drag.
  */
-export function moveSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[], dx: number, dy: number): Sketch {
-  if ((!dx && !dy) || refs.length === 0) return sketch;
+function sketchObjectsMoveCandidate(
+  sketch: Sketch,
+  refs: readonly SketchObjectRef[],
+  dx: number,
+  dy: number,
+): Sketch | null {
+  if ((!dx && !dy) || refs.length === 0) return null;
   const liveRefs = liveSketchObjectRefs(sketch, refs);
-  if (liveRefs.length === 0) return sketch;
+  if (liveRefs.length === 0) return null;
   const selected = new Set(liveRefs.map(refKey));
   const pointIds = new Set(liveRefs.filter((ref) => ref.kind === 'point').map((ref) => ref.id));
   for (const line of sketch.lines) {
@@ -1075,6 +1305,22 @@ export function moveSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef
   };
 }
 
+/** Why a proposed heterogeneous move would break an authored area boundary, if it would. */
+export function sketchObjectsMoveIssue(
+  sketch: Sketch,
+  refs: readonly SketchObjectRef[],
+  dx: number,
+  dy: number,
+): SketchAreaIssue | null {
+  const candidate = sketchObjectsMoveCandidate(sketch, refs, dx, dy);
+  return candidate ? firstSketchAreaIssue(candidate) : null;
+}
+
+export function moveSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[], dx: number, dy: number): Sketch {
+  const candidate = sketchObjectsMoveCandidate(sketch, refs, dx, dy);
+  return candidate && firstSketchAreaIssue(candidate) === null ? candidate : sketch;
+}
+
 /** Deletes a heterogeneous selection in one undo step and cleans every dangling relation. */
 export function deleteSketchObjects(sketch: Sketch, refs: readonly SketchObjectRef[]): Sketch {
   if (refs.length === 0) return sketch;
@@ -1091,28 +1337,24 @@ export function deleteSketchObjects(sketch: Sketch, refs: readonly SketchObjectR
   const angleIds = ids('angle');
   const areaIds = ids('area');
 
-  const ownedCandidates = new Set<string>();
-  for (const line of sketch.lines) {
-    if (!lineIds.has(line.id)) continue;
-    ownedCandidates.add(line.a);
-    ownedCandidates.add(line.b);
-  }
-  for (const angle of sketch.angles) {
-    if (!angleIds.has(angle.id)) continue;
-    ownedCandidates.add(angle.vertex);
-    ownedCandidates.add(angle.a);
-    ownedCandidates.add(angle.b);
-  }
-  for (const area of sketch.areas) {
-    if (!areaIds.has(area.id)) continue;
-    for (const id of area.points) ownedCandidates.add(id);
-  }
   let lines = sketch.lines.filter((line) => !lineIds.has(line.id) && !pointIds.has(line.a) && !pointIds.has(line.b));
   let angles = sketch.angles.filter((angle) =>
     !angleIds.has(angle.id)
     && !pointIds.has(angle.vertex)
     && !pointIds.has(angle.a)
     && !pointIds.has(angle.b));
+  let areas = sketch.areas.filter((area) => !areaIds.has(area.id) && !area.points.some((id) => pointIds.has(id)));
+  // A selected point can cascade through relations that were not selected themselves.
+  // Every point named by any relation removed by that cascade is a cleanup candidate;
+  // deliberate points and candidates still named elsewhere remain protected below.
+  const liveLineIds = new Set(lines.map((line) => line.id));
+  const liveAngleIds = new Set(angles.map((angle) => angle.id));
+  const liveAreaIds = new Set(areas.map((area) => area.id));
+  const ownedCandidates = relationPointIds(
+    sketch.lines.filter((line) => !liveLineIds.has(line.id)),
+    sketch.angles.filter((angle) => !liveAngleIds.has(angle.id)),
+    sketch.areas.filter((area) => !liveAreaIds.has(area.id)),
+  );
   const stillUsed = new Set<string>();
   for (const line of lines) {
     stillUsed.add(line.a);
@@ -1123,7 +1365,6 @@ export function deleteSketchObjects(sketch: Sketch, refs: readonly SketchObjectR
     stillUsed.add(angle.a);
     stillUsed.add(angle.b);
   }
-  let areas = sketch.areas.filter((area) => !areaIds.has(area.id) && !area.points.some((id) => pointIds.has(id)));
   for (const area of areas) for (const id of area.points) stillUsed.add(id);
   const points = sketch.points.filter((point) =>
     !pointIds.has(point.id)
@@ -1199,9 +1440,10 @@ export function duplicateSketchObjects(
     const source: SketchObjectRef = { kind: 'blob', id: blob.id };
     if (!selected.has(refKey(source))) continue;
     const translated = blob.path.map(([x, y]): [number, number] => [x + dx, y + dy]);
-    const added = addSketchBlob(next, translated);
+    const added = addSketchBlob(next, translated, blob.label);
     next = added.sketch;
     if (blob.rotation) next = reshapeSketchBlob(next, added.id, translated, blob.rotation);
+    if (blob.labelPlacement) next = setSketchLabelPlacement(next, 'blob', added.id, blob.labelPlacement);
     if (blob.accent) next = setSketchAccent(next, 'blob', added.id, true);
     blobMap.set(blob.id, added.id);
     copied.set(refKey(source), { kind: 'blob', id: added.id });
@@ -1212,6 +1454,7 @@ export function duplicateSketchObjects(
     const explicitlySelected = selected.has(refKey({ kind: 'point', id: point.id }));
     const added = addSketchPoint(next, point.x + dx, point.y + dy, undefined, linePointIds.has(point.id) && !explicitlySelected ? 'line' : undefined);
     next = added.sketch;
+    if (point.labelPlacement) next = setSketchLabelPlacement(next, 'point', added.id, point.labelPlacement);
     if (point.accent) next = setSketchAccent(next, 'point', added.id, true);
     pointMap.set(point.id, added.id);
     if (explicitlySelected) copied.set(refKey({ kind: 'point', id: point.id }), { kind: 'point', id: added.id });

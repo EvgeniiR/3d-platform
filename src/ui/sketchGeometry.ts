@@ -1,9 +1,9 @@
 /** Pure display geometry shared by sketch rendering, picking, marquee and fit. */
 
-import type { Sketch, SketchCircle, SketchLine } from '../model/types';
+import type { Sketch, SketchCircle, SketchLabelPlacement, SketchLine } from '../model/types';
 import { angleMark } from './sketchAngle';
 import { smoothClosedPoints } from './sketchCloud';
-import { insidePolygon } from './sketchPick';
+import { blobLabelAnchor, insidePolygon } from './sketchPick';
 import { smoothOpenPoints } from './sketchStroke';
 
 export type SketchPt = [number, number];
@@ -26,6 +26,37 @@ export function lineDisplayEnds(
   const reach = Math.max(SKETCH_UNIT * 3, length * 0.35);
   if (kind === 'ray') return [a, [b[0] + ux * reach, b[1] + uy * reach]];
   return [[a[0] - ux * reach, a[1] - uy * reach], [b[0] + ux * reach, b[1] + uy * reach]];
+}
+
+/** Visible line spans in model coordinates, including finite ray/line continuations. */
+export function sketchVisibleLineSegments(sketch: Pick<Sketch, 'points' | 'lines'>): { a: SketchPt; b: SketchPt }[] {
+  const byId = new Map(sketch.points.map((point) => [point.id, point]));
+  return sketch.lines.flatMap((line) => {
+    const a = byId.get(line.a);
+    const b = byId.get(line.b);
+    if (!a || !b) return [];
+    const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
+    return [{ a: from, b: to }];
+  });
+}
+
+/**
+ * The exact plane-label anchor rendered by `SketchArtwork`, returned in model coordinates.
+ * `blobLabelAnchor` operates in SVG's y-down space, including its deterministic fallback
+ * perpendicular, so mirror both inputs and its answer rather than approximating that shift.
+ */
+export function sketchBlobLabelAnchor(
+  path: readonly SketchPt[],
+  lines: readonly { a: SketchPt; b: SketchPt }[],
+  clearance: number,
+): SketchPt {
+  const display = ([x, y]: SketchPt): SketchPt => [x, -y];
+  const anchor = blobLabelAnchor(
+    smoothClosedPoints(path).map(display),
+    lines.map((line) => ({ a: display(line.a), b: display(line.b) })),
+    clearance,
+  );
+  return [anchor[0], -anchor[1]];
 }
 
 export function pathBounds(path: readonly SketchPt[]): SketchRect | null {
@@ -69,7 +100,7 @@ function pointRect([x, y]: SketchPt): SketchRect {
   return { minX: x, minY: y, maxX: x, maxY: y };
 }
 
-function expanded(rect: SketchRect, amount: number): SketchRect {
+export function expandedSketchRect(rect: SketchRect, amount: number): SketchRect {
   return {
     minX: rect.minX - amount,
     minY: rect.minY - amount,
@@ -82,7 +113,7 @@ function expanded(rect: SketchRect, amount: number): SketchRect {
  * Conservative glyph bounds in sketch units. Font raster metrics are device-dependent,
  * so fit and SVG masks use an upper estimate rather than measuring at the current zoom.
  */
-function textBounds(
+export function sketchTextBounds(
   at: SketchPt,
   text: string,
   fontSize: number,
@@ -98,6 +129,27 @@ function textBounds(
     maxX: minX + width + halo,
     maxY: at[1] + fontSize * 0.45 + halo,
   };
+}
+
+/** Applies the persisted model-space adjustment shared by every object-owned label. */
+export function sketchPlacedTextAnchor(
+  automatic: SketchPt,
+  placement: SketchLabelPlacement | undefined,
+): SketchPt {
+  const [dx, dy] = placement?.offset ?? [0, 0];
+  return [automatic[0] + dx, automatic[1] + dy];
+}
+
+/** One source of truth for placed text in fit, hit testing and marquee selection. */
+export function sketchPlacedTextBounds(
+  automatic: SketchPt,
+  text: string,
+  fontSize: number,
+  anchor: 'start' | 'middle',
+  placement: SketchLabelPlacement | undefined,
+): SketchRect | null {
+  if (text === '' || placement?.hidden) return null;
+  return sketchTextBounds(sketchPlacedTextAnchor(automatic, placement), text, fontSize, anchor);
 }
 
 /** Caption anchor in model coordinates (positive y points up). */
@@ -119,30 +171,29 @@ export function lineCaptionAnchor(a: SketchPt, b: SketchPt): SketchPt {
 export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
   let bounds: SketchRect | null = null;
   const byId = new Map(sketch.points.map((point) => [point.id, point]));
-  const lineSegments = sketch.lines.flatMap((line) => {
-    const a = byId.get(line.a);
-    const b = byId.get(line.b);
-    return a && b ? [{ a: [a.x, a.y] as SketchPt, b: [b.x, b.y] as SketchPt }] : [];
-  });
+  const lineSegments = sketchVisibleLineSegments(sketch);
 
   for (const point of sketch.points) {
-    bounds = includeRect(bounds, expanded(pointRect([point.x, point.y]), SKETCH_UNIT * 0.22));
-    bounds = includeRect(bounds, textBounds(
+    bounds = includeRect(bounds, expandedSketchRect(pointRect([point.x, point.y]), SKETCH_UNIT * 0.22));
+    const nameBounds = sketchPlacedTextBounds(
       [point.x + SKETCH_UNIT * 0.3, point.y + SKETCH_UNIT * 0.3],
       point.name,
       SKETCH_UNIT,
-    ));
+      'start',
+      point.labelPlacement,
+    );
+    if (nameBounds) bounds = includeRect(bounds, nameBounds);
   }
   for (const label of sketch.labels) {
     if (label.text.trim() === '') {
-      bounds = includeRect(bounds, expanded(pointRect([label.x, label.y]), SKETCH_UNIT * 0.42));
-      bounds = includeRect(bounds, textBounds(
+      bounds = includeRect(bounds, expandedSketchRect(pointRect([label.x, label.y]), SKETCH_UNIT * 0.42));
+      bounds = includeRect(bounds, sketchTextBounds(
         [label.x + SKETCH_UNIT * 0.65, label.y],
         'надпись…',
         SKETCH_UNIT * 0.85,
       ));
     } else {
-      bounds = includeRect(bounds, textBounds([label.x, label.y], label.text, SKETCH_UNIT * 0.95));
+      bounds = includeRect(bounds, sketchTextBounds([label.x, label.y], label.text, SKETCH_UNIT * 0.95));
     }
   }
   for (const blob of sketch.blobs) {
@@ -150,16 +201,9 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
     const found = pathBounds(curve);
     if (found) bounds = includeRect(bounds, found);
     if (blob.label && curve.length > 0) {
-      // The exact avoidance offset is render-only; this conservative box covers the
-      // centroid and the largest offset that helper can apply around crossing lines.
-      const centre: SketchPt = curve.reduce(
-        (sum, point) => [sum[0] + point[0] / curve.length, sum[1] + point[1] / curve.length],
-        [0, 0],
-      );
-      bounds = includeRect(bounds, expanded(
-        textBounds(centre, blob.label, SKETCH_UNIT * 1.5, 'middle'),
-        lineSegments.length > 0 ? SKETCH_UNIT * 1.2 : 0,
-      ));
+      const centre = sketchBlobLabelAnchor(blob.path, lineSegments, SKETCH_UNIT * 0.9);
+      const labelBounds = sketchPlacedTextBounds(centre, blob.label, SKETCH_UNIT * 1.5, 'middle', blob.labelPlacement);
+      if (labelBounds) bounds = includeRect(bounds, labelBounds);
     }
   }
   for (const stroke of sketch.strokes) {
@@ -167,11 +211,11 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
     const found = pathBounds(curve);
     if (found) bounds = includeRect(bounds, found);
     if (stroke.arrow && curve.length > 0) {
-      bounds = includeRect(bounds, expanded(pointRect(curve[curve.length - 1]), SKETCH_UNIT * 0.65));
+      bounds = includeRect(bounds, expandedSketchRect(pointRect(curve[curve.length - 1]), SKETCH_UNIT * 0.65));
     }
   }
   for (const circle of sketch.circles) {
-    bounds = includeRect(bounds, expanded(rotatedEllipseBounds(circle), SKETCH_UNIT * 0.12));
+    bounds = includeRect(bounds, expandedSketchRect(rotatedEllipseBounds(circle), SKETCH_UNIT * 0.12));
   }
   for (const line of sketch.lines) {
     const a = byId.get(line.a);
@@ -183,17 +227,19 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
     const markPadding = line.equalMarks > 0 || line.parallelMarks > 0 || !!line.perpendicularTo
       ? SKETCH_UNIT * 0.7
       : 0;
-    bounds = includeRect(bounds, expanded(pathBounds([from, to])!, markPadding));
+    bounds = includeRect(bounds, expandedSketchRect(pathBounds([from, to])!, markPadding));
     if (line.kind === 'vector' || line.kind === 'ray') {
-      bounds = includeRect(bounds, expanded(pointRect(to), SKETCH_UNIT * 0.65));
+      bounds = includeRect(bounds, expandedSketchRect(pointRect(to), SKETCH_UNIT * 0.65));
     }
     if (line.caption) {
-      bounds = includeRect(bounds, textBounds(
+      const captionBounds = sketchPlacedTextBounds(
         lineCaptionAnchor([a.x, a.y], [b.x, b.y]),
         line.caption,
         SKETCH_UNIT * 0.9,
         'middle',
-      ));
+        line.labelPlacement,
+      );
+      if (captionBounds) bounds = includeRect(bounds, captionBounds);
     }
   }
   for (const area of sketch.areas) {
@@ -203,7 +249,7 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
     });
     if (path.length === area.points.length) {
       const found = pathBounds(path);
-      if (found) bounds = includeRect(bounds, expanded(found, SKETCH_UNIT * 0.12));
+      if (found) bounds = includeRect(bounds, expandedSketchRect(found, SKETCH_UNIT * 0.12));
     }
   }
   for (const angle of sketch.angles) {
@@ -221,13 +267,20 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
     if (!mark) continue;
     if (mark.square) {
       const found = pathBounds(mark.square);
-      if (found) bounds = includeRect(bounds, expanded(found, SKETCH_UNIT * 0.12));
+      if (found) bounds = includeRect(bounds, expandedSketchRect(found, SKETCH_UNIT * 0.12));
     } else {
       const radius = Math.max(...mark.radii, 0);
-      bounds = includeRect(bounds, expanded(pointRect([vertex.x, vertex.y]), radius + SKETCH_UNIT * 0.12));
+      bounds = includeRect(bounds, expandedSketchRect(pointRect([vertex.x, vertex.y]), radius + SKETCH_UNIT * 0.12));
     }
     if (angle.label) {
-      bounds = includeRect(bounds, textBounds(mark.labelAt, angle.label, SKETCH_UNIT * 0.9, 'middle'));
+      const labelBounds = sketchPlacedTextBounds(
+        mark.labelAt,
+        angle.label,
+        SKETCH_UNIT * 0.9,
+        'middle',
+        angle.labelPlacement,
+      );
+      if (labelBounds) bounds = includeRect(bounds, labelBounds);
     }
   }
   return bounds;
@@ -244,6 +297,12 @@ export function rectFromPoints(one: SketchPt, two: SketchPt): SketchRect {
 
 export function pointInRect([x, y]: SketchPt, rect: SketchRect): boolean {
   return x >= rect.minX && x <= rect.maxX && y >= rect.minY && y <= rect.maxY;
+}
+
+/** Inclusive intersection for text hit targets and marquee selection. */
+export function sketchRectsIntersect(one: SketchRect, two: SketchRect): boolean {
+  return one.minX <= two.maxX && one.maxX >= two.minX
+    && one.minY <= two.maxY && one.maxY >= two.minY;
 }
 
 /** Inclusive Liang–Barsky clipping: true only when the visible segment touches the rect. */
@@ -383,16 +442,42 @@ function ellipsePoint(
   ];
 }
 
-function ellipseEquation(
+/**
+ * Converts an implicit ellipse residual into a first-order distance in drawing units.
+ * A fixed normalized residual is not a geometric tolerance: on a tiny circle it can
+ * accept a visible gap, while on a large ellipse the same residual describes a much
+ * larger world-space error.
+ */
+function ellipseEquationWorldError(
   point: readonly [number, number],
   circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>,
 ): number {
   const rotation = -((circle.rotation ?? 0) * Math.PI) / 180;
   const dx = point[0] - circle.cx;
   const dy = point[1] - circle.cy;
-  const x = (dx * Math.cos(rotation) - dy * Math.sin(rotation)) / circle.rx;
-  const y = (dx * Math.sin(rotation) + dy * Math.cos(rotation)) / circle.ry;
-  return x * x + y * y - 1;
+  const x = dx * Math.cos(rotation) - dy * Math.sin(rotation);
+  const y = dx * Math.sin(rotation) + dy * Math.cos(rotation);
+  const normalizedX = x / circle.rx;
+  const normalizedY = y / circle.ry;
+  const residual = Math.abs(normalizedX * normalizedX + normalizedY * normalizedY - 1);
+  const gradient = 2 * Math.hypot(normalizedX / circle.rx, normalizedY / circle.ry);
+  return gradient > Number.MIN_VALUE ? residual / gradient : Infinity;
+}
+
+function ellipseWorldTolerance(
+  point: readonly [number, number],
+  circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry'>,
+): number {
+  const scale = Math.max(
+    Number.MIN_VALUE,
+    Math.abs(point[0]),
+    Math.abs(point[1]),
+    Math.abs(circle.cx),
+    Math.abs(circle.cy),
+    circle.rx,
+    circle.ry,
+  );
+  return 4096 * Number.EPSILON * scale;
 }
 
 /** Exact intersections of a visible segment and a rotated ellipse, including tangency. */
@@ -496,12 +581,13 @@ export function ellipseEllipseIntersections(
   // `tan(angle / 2)` omits angle π. It is a root precisely when the quartic's leading
   // coefficient vanishes, and checking it directly is both clearer and numerically safer
   // than inventing an enormous surrogate root.
-  if (Math.abs(ellipseEquation(ellipsePoint(one, Math.PI), two)) <= 1e-8) angles.push(Math.PI);
-  const scale = Math.max(1, one.rx, one.ry, two.rx, two.ry);
+  const omittedPoint = ellipsePoint(one, Math.PI);
+  if (ellipseEquationWorldError(omittedPoint, two) <= ellipseWorldTolerance(omittedPoint, two)) angles.push(Math.PI);
+  const scale = Math.max(Number.MIN_VALUE, one.rx, one.ry, two.rx, two.ry);
   const points: SketchPt[] = [];
   for (const angle of angles) {
     const point = ellipsePoint(one, angle);
-    if (Math.abs(ellipseEquation(point, two)) > 1e-6) continue;
+    if (ellipseEquationWorldError(point, two) > ellipseWorldTolerance(point, two)) continue;
     if (!points.some((candidate) => Math.hypot(candidate[0] - point[0], candidate[1] - point[1]) <= 1e-6 * scale)) {
       points.push(point);
     }

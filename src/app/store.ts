@@ -72,6 +72,8 @@ import {
   captionSketchLine,
   cycleSketchAngleArcs,
   cycleSketchCircleStyle,
+  reverseSketchLineIssue,
+  setSketchLineKindIssue,
   deleteSketchAngle,
   deleteSketchArea,
   deleteSketchCircle,
@@ -96,13 +98,19 @@ import {
   setSketchLineOccludedByList,
   setSketchLineParallelMarks,
   setSketchLinePerpendicularTo,
+  setSketchLabelPlacement,
+  sketchLabelPlacement,
   setSketchStrokeArrow,
   sketchAreaIssue,
+  sketchObjectsMoveIssue,
+  sketchPointMoveIssue,
   toggleSketchAngleSquare,
   toggleSketchStrokeDashed,
   transformSketchBlob,
   transformSketchCircle,
   type SketchBlobGeometry,
+  type SketchAnchoredLabelKind,
+  type SketchAreaIssue,
   type SketchObjectKind,
   type SketchObjectRef,
 } from '../model/sketch';
@@ -204,6 +212,10 @@ export type SketchDragTarget =
   | { kind: 'stroke'; id: string }
   | { kind: 'circle'; id: string }
   | { kind: 'objects'; refs: readonly SketchObjectRef[] };
+
+type DragTransaction =
+  | { kind: 'exact'; id: string }
+  | { kind: 'sketch'; target: SketchDragTarget };
 
 // Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
 export type { CenterView } from './document';
@@ -329,6 +341,8 @@ export interface AppState {
   figureEdited: boolean;
   /** Идёт перетаскивание: пока оно идёт, решение не пересчитывается. */
   dragging: boolean;
+  /** Family and target owning the current pointer transaction; never persisted or undone. */
+  dragTransaction: DragTransaction | null;
   history: DraftHistory;
   /** Что правили последним — чтобы посимвольный ввод не забивал историю. */
   lastEdit: { key: string; time: number } | null;
@@ -443,12 +457,14 @@ export type Action =
   /** Wipes the whole sketch back to empty — one dispatch, one undo step. Refused (no-op) when it is already empty. */
   | { type: 'clear-sketch' }
   | { type: 'caption-sketch-line'; id: string; caption: string }
+  | { type: 'set-sketch-label-offset'; kind: SketchAnchoredLabelKind; id: string; offset: [number, number]; axis: 'x' | 'y' | 'both' }
+  | { type: 'set-sketch-label-hidden'; kind: SketchAnchoredLabelKind; id: string; value: boolean }
   /** «Добавить середину»: обычная точка наброска ровно посередине линии — see the reducer case. */
   | { type: 'add-sketch-midpoint'; id: string }
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
   | { type: 'reshape-sketch-blob'; id: string; path: readonly [number, number][] }
-  | { type: 'set-sketch-blob-geometry'; id: string; geometry: SketchBlobGeometry }
+  | { type: 'set-sketch-blob-geometry'; id: string; geometry: SketchBlobGeometry; editKey?: string }
   | { type: 'remove-sketch-blob'; id: string }
   | { type: 'add-sketch-label'; x: number; y: number }
   | { type: 'edit-sketch-label'; id: string; text: string }
@@ -462,7 +478,7 @@ export type Action =
   | { type: 'add-sketch-circle'; cx: number; cy: number; rx: number; ry: number }
   | { type: 'cycle-sketch-circle-style'; id: string }
   | { type: 'set-sketch-circle-style'; id: string; style: SketchCircle['style'] }
-  | { type: 'set-sketch-circle-geometry'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'> }
+  | { type: 'set-sketch-circle-geometry'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>; editKey?: string }
   | { type: 'remove-sketch-circle'; id: string }
   /**
    * One tap of «Пометка угла» on an existing point: the vertex, then a point on each side.
@@ -593,6 +609,7 @@ function styleEdge(
   key: string,
   change: (style: EdgeStyleOverride) => EdgeStyleOverride,
 ): AppState {
+  if (!edgesOf(state.scene).has(key)) return state;
   const current = state.scene.edgeStyles.find((style) => style.key === key) ?? { key };
   const next = change(current);
   if (JSON.stringify(next) === JSON.stringify(current)) return state;
@@ -669,6 +686,7 @@ export function createInitialState(): AppState {
     message: null,
     figureEdited: false,
     dragging: false,
+    dragTransaction: null,
     history: EMPTY_HISTORY,
     lastEdit: null,
     lastConstruction: null,
@@ -979,6 +997,14 @@ function plural(count: number, one: string, few: string, many: string): string {
   return many;
 }
 
+function sketchAreaMoveMessage(issue: SketchAreaIssue): string {
+  if (issue === 'self-intersection') {
+    return 'Перемещение отменено: точки области должны идти подряд по границе; иначе граница пересекает сама себя';
+  }
+  if (issue === 'degenerate') return 'Перемещение отменено: область стала бы вырожденной';
+  return 'Перемещение отменено: граница области стала бы недопустимой';
+}
+
 /** Правка вершины разводит фигуру с заготовкой — об этом стоит сказать в панели. */
 function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
   return state.figureEdited || (role === 'vertex' && state.scene.template !== null);
@@ -1235,6 +1261,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         documentId: createDocumentId(),
         revision: 1,
         provenance: { source: 'new', templateId: state.templateId, libraryTaskId: null },
+        dragging: false,
+        dragTransaction: null,
         lastConstruction: null,
       };
 
@@ -1698,19 +1726,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       }));
 
     case 'toggle-segment-extend':
-      return {
-        ...state,
-        scene: {
-          ...state.scene,
-          segments: state.scene.segments.map((s) =>
-            s.id === action.id
-              ? s.extend
-                ? { ...s, extend: false }
-                : { ...s, extend: true, arrow: false }
-              : s,
-          ),
-        },
-      };
+      return styleSegment(state, action.id, (segment) => (
+        segment.extend
+          ? { ...segment, extend: false }
+          : { ...segment, extend: true, arrow: false }
+      ));
 
     case 'set-segment-color':
       return styleSegment(state, action.id, (s) => ({ ...s, color: action.color }));
@@ -1774,9 +1794,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (trimmed === '') return state;
       const taken = state.scene.sketch.points.some((p) => p.id !== action.id && p.name === trimmed);
       if (taken) return { ...state, message: note(`Имя «${trimmed}» уже занято`) };
+      const sketch = renameSketchPoint(state.scene.sketch, action.id, trimmed);
+      if (sketch === state.scene.sketch) return state;
       return {
         ...state,
-        scene: { ...state.scene, sketch: renameSketchPoint(state.scene.sketch, action.id, trimmed) },
+        scene: sceneWithSketch(state.scene, sketch),
         message: null,
       };
     }
@@ -1835,11 +1857,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
-    case 'toggle-sketch-line-dashed':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: toggleSketchLineDashed(state.scene.sketch, action.id) },
-      };
+    case 'toggle-sketch-line-dashed': {
+      const sketch = toggleSketchLineDashed(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'set-sketch-line-dashed': {
       const sketch = setSketchLineDashed(state.scene.sketch, action.id, action.value);
@@ -1847,11 +1868,17 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-line-kind': {
+      if (setSketchLineKindIssue(state.scene.sketch, action.id, action.kind) === 'duplicate') {
+        return { ...state, message: note('Такая линия уже существует') };
+      }
       const sketch = setSketchLineKind(state.scene.sketch, action.id, action.kind);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
     case 'reverse-sketch-line': {
+      if (reverseSketchLineIssue(state.scene.sketch, action.id) === 'duplicate') {
+        return { ...state, message: note('Такая линия уже существует') };
+      }
       const sketch = reverseSketchLine(state.scene.sketch, action.id);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
@@ -1883,17 +1910,15 @@ function baseReducer(state: AppState, action: Action): AppState {
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
 
-    case 'cycle-sketch-line-equal-marks':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: cycleSketchLineEqualMarks(state.scene.sketch, action.id) },
-      };
+    case 'cycle-sketch-line-equal-marks': {
+      const sketch = cycleSketchLineEqualMarks(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'cycle-sketch-line-parallel-marks':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: cycleSketchLineParallelMarks(state.scene.sketch, action.id) },
-      };
+    case 'cycle-sketch-line-parallel-marks': {
+      const sketch = cycleSketchLineParallelMarks(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'caption-sketch-line': {
       // Spaces are authored content (for example, `5 см`). Trimming every onChange
@@ -1908,17 +1933,15 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
-    case 'relabel-sketch-blob':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: relabelSketchBlob(state.scene.sketch, action.id, action.label) },
-      };
+    case 'relabel-sketch-blob': {
+      const sketch = relabelSketchBlob(state.scene.sketch, action.id, action.label);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'reshape-sketch-blob':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path) },
-      };
+    case 'reshape-sketch-blob': {
+      const sketch = reshapeSketchBlob(state.scene.sketch, action.id, action.path);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'set-sketch-blob-geometry': {
       const sketch = transformSketchBlob(state.scene.sketch, action.id, action.geometry);
@@ -1942,11 +1965,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
-    case 'edit-sketch-label':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: editSketchLabel(state.scene.sketch, action.id, action.text) },
-      };
+    case 'edit-sketch-label': {
+      const sketch = editSketchLabel(state.scene.sketch, action.id, action.text);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'remove-sketch-label': {
       if (!state.scene.sketch.labels.some((l) => l.id === action.id)) return state;
@@ -1963,11 +1985,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
-    case 'toggle-sketch-stroke-dashed':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: toggleSketchStrokeDashed(state.scene.sketch, action.id) },
-      };
+    case 'toggle-sketch-stroke-dashed': {
+      const sketch = toggleSketchStrokeDashed(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'set-sketch-stroke-arrow': {
       const sketch = setSketchStrokeArrow(state.scene.sketch, action.id, action.value);
@@ -1991,11 +2012,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
-    case 'cycle-sketch-circle-style':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: cycleSketchCircleStyle(state.scene.sketch, action.id) },
-      };
+    case 'cycle-sketch-circle-style': {
+      const sketch = cycleSketchCircleStyle(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'set-sketch-circle-style':
       {
@@ -2058,17 +2078,15 @@ function baseReducer(state: AppState, action: Action): AppState {
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
-    case 'toggle-sketch-angle-square':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: toggleSketchAngleSquare(state.scene.sketch, action.id) },
-      };
+    case 'toggle-sketch-angle-square': {
+      const sketch = toggleSketchAngleSquare(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'cycle-sketch-angle-arcs':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: cycleSketchAngleArcs(state.scene.sketch, action.id) },
-      };
+    case 'cycle-sketch-angle-arcs': {
+      const sketch = cycleSketchAngleArcs(state.scene.sketch, action.id);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'set-sketch-angle-square':
       {
@@ -2095,7 +2113,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const issue = sketchAreaIssue(state.scene.sketch, action.pointIds);
       if (issue) {
         const reason = issue === 'self-intersection'
-          ? 'граница пересекает сама себя'
+          ? 'точки должны идти подряд по границе; сейчас граница пересекает сама себя'
           : issue === 'degenerate'
             ? 'выбранные точки лежат почти на одной линии'
             : issue === 'missing-point'
@@ -2128,6 +2146,25 @@ function baseReducer(state: AppState, action: Action): AppState {
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
 
+    case 'set-sketch-label-offset': {
+      if (!action.offset.every(Number.isFinite)) return state;
+      const current = sketchLabelPlacement(state.scene.sketch, action.kind, action.id);
+      const sketch = setSketchLabelPlacement(state.scene.sketch, action.kind, action.id, {
+        ...(current?.hidden ? { hidden: true as const } : {}),
+        offset: action.offset,
+      });
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
+
+    case 'set-sketch-label-hidden': {
+      const current = sketchLabelPlacement(state.scene.sketch, action.kind, action.id);
+      const sketch = setSketchLabelPlacement(state.scene.sketch, action.kind, action.id, {
+        ...(current?.offset ? { offset: current.offset } : {}),
+        ...(action.value ? { hidden: true as const } : {}),
+      });
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
+
     case 'duplicate-sketch-objects': {
       const duplicated = duplicateSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
       if (duplicated.sketch === state.scene.sketch) return state;
@@ -2139,6 +2176,8 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'nudge-sketch-objects': {
+      const issue = sketchObjectsMoveIssue(state.scene.sketch, action.refs, action.dx, action.dy);
+      if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
       const sketch = moveSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
@@ -2162,10 +2201,14 @@ function baseReducer(state: AppState, action: Action): AppState {
       const sketch = state.scene.sketch;
       let nextSketch: Sketch;
       if (target.kind === 'objects') {
+        const issue = sketchObjectsMoveIssue(sketch, target.refs, dx, dy);
+        if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
         nextSketch = moveSketchObjects(sketch, target.refs, dx, dy);
       } else if (target.kind === 'point') {
         const point = sketch.points.find((p) => p.id === target.id);
         if (!point) return state;
+        const issue = sketchPointMoveIssue(sketch, target.id, point.x + dx, point.y + dy);
+        if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
         nextSketch = moveSketchPoint(sketch, target.id, point.x + dx, point.y + dy);
       } else if (target.kind === 'label') {
         const label = sketch.labels.find((l) => l.id === target.id);
@@ -2181,24 +2224,22 @@ function baseReducer(state: AppState, action: Action): AppState {
         if (!sketch.blobs.some((b) => b.id === target.id)) return state;
         nextSketch = moveSketchBlob(sketch, target.id, dx, dy);
       }
-      return { ...state, scene: { ...state.scene, sketch: nextSketch } };
+      return nextSketch === sketch ? state : { ...state, scene: sceneWithSketch(state.scene, nextSketch) };
     }
 
-    case 'sketch-circle-transform-move':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: transformSketchCircle(state.scene.sketch, action.id, action.geometry) },
-      };
+    case 'sketch-circle-transform-move': {
+      const sketch = transformSketchCircle(state.scene.sketch, action.id, action.geometry);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
-    case 'sketch-blob-reshape-move':
-      return {
-        ...state,
-        scene: { ...state.scene, sketch: reshapeSketchBlob(state.scene.sketch, action.id, action.path, action.rotation) },
-      };
+    case 'sketch-blob-reshape-move': {
+      const sketch = reshapeSketchBlob(state.scene.sketch, action.id, action.path, action.rotation);
+      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
+    }
 
     case 'sketch-drag-end':
     case 'sketch-drag-cancel':
-      return state.dragging ? { ...state, dragging: false } : state;
+      return state.dragging ? { ...state, dragging: false, dragTransaction: null } : state;
 
     case 'insert-sketch-preset': {
       const preset = getSketchPreset(action.id);
@@ -2427,6 +2468,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSketchLineStart: null,
         pendingSketchLinePointIds: [],
         pendingSketchAnglePointIds: [],
+        dragging: false,
+        dragTransaction: null,
         refitToken: state.refitToken + 1,
         figureEdited: false,
         message: null,
@@ -2458,6 +2501,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSketchLineStart: null,
         pendingSketchLinePointIds: [],
         pendingSketchAnglePointIds: [],
+        dragging: false,
+        dragTransaction: null,
         refitToken: state.refitToken + 1,
         figureEdited: false,
         message: action.title ? note(action.title) : null,
@@ -2594,7 +2639,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'drag-end':
     case 'drag-cancel':
-      return state.dragging ? { ...state, dragging: false } : state;
+      return state.dragging ? { ...state, dragging: false, dragTransaction: null } : state;
 
     case 'refit':
       return { ...state, refitToken: state.refitToken + 1 };
@@ -2625,9 +2670,15 @@ function remember(history: DraftHistory, entry: DraftSnapshot): DraftHistory {
 
 /** A provisional construction keeps redo alive until it is actually completed. */
 function rememberTransient(history: DraftHistory, entry: DraftSnapshot): DraftHistory {
-  const past = [...history.past, entry];
-  if (past.length > DRAFT_HISTORY_LIMIT) past.shift();
-  return { past, future: history.future };
+  return { past: [...history.past, entry], future: history.future };
+}
+
+/** Commit a formerly private history origin only after its gesture/construction succeeds. */
+function finishTransientHistory(history: DraftHistory): DraftHistory {
+  const past = history.past.length > DRAFT_HISTORY_LIMIT
+    ? history.past.slice(history.past.length - DRAFT_HISTORY_LIMIT)
+    : history.past;
+  return { past, future: [] };
 }
 
 /** Поле «какое тело» с подставленным телом, когда оно в сцене одно. */
@@ -2677,10 +2728,12 @@ function editKey(action: Action): string | null {
       return `sketch-line-caption:${action.id}`;
     case 'relabel-sketch-angle':
       return `sketch-angle-label:${action.id}`;
+    case 'set-sketch-label-offset':
+      return action.axis === 'both' ? null : `sketch-label-offset:${action.kind}:${action.id}:${action.axis}`;
     case 'set-sketch-circle-geometry':
-      return `sketch-circle-geometry:${action.id}`;
+      return action.editKey === undefined ? null : `sketch-circle-geometry:${action.id}:${action.editKey}`;
     case 'set-sketch-blob-geometry':
-      return `sketch-blob-geometry:${action.id}`;
+      return action.editKey === undefined ? null : `sketch-blob-geometry:${action.id}:${action.editKey}`;
     case 'nudge-sketch-objects':
       return `sketch-nudge:${action.refs.map((ref) => `${ref.kind}:${ref.id}`).sort().join(',')}`
         + `:${Math.sign(action.dx)},${Math.sign(action.dy)}`;
@@ -2750,6 +2803,16 @@ function sameDocumentScene(one: Scene, two: Scene): boolean {
   return one === two || JSON.stringify(one) === JSON.stringify(two);
 }
 
+/** Persisted history is parsed into fresh arrays, so task input equality must be structural. */
+function sameTaskSlots(one: Record<string, string[]>, two: Record<string, string[]>): boolean {
+  const oneKeys = Object.keys(one).sort();
+  const twoKeys = Object.keys(two).sort();
+  return oneKeys.length === twoKeys.length
+    && oneKeys.every((key, index) => key === twoKeys[index]
+      && one[key].length === two[key].length
+      && one[key].every((id, at) => id === two[key][at]));
+}
+
 /**
  * Состояние с историей. Снимок кладётся только когда сцена действительно изменилась,
  * поэтому выбор точек, смена режима и подобное историю не засоряют.
@@ -2783,15 +2846,75 @@ function dragPhase(type: Action['type']): 'start' | 'move' | 'end' | 'cancel' | 
   }
 }
 
+function sketchObjectExists(sketch: Sketch, ref: SketchObjectRef): boolean {
+  switch (ref.kind) {
+    case 'point': return sketch.points.some((point) => point.id === ref.id);
+    case 'line': return sketch.lines.some((line) => line.id === ref.id);
+    case 'blob': return sketch.blobs.some((blob) => blob.id === ref.id);
+    case 'label': return sketch.labels.some((label) => label.id === ref.id);
+    case 'stroke': return sketch.strokes.some((stroke) => stroke.id === ref.id);
+    case 'circle': return sketch.circles.some((circle) => circle.id === ref.id);
+    case 'angle': return sketch.angles.some((angle) => angle.id === ref.id);
+    case 'area': return sketch.areas.some((area) => area.id === ref.id);
+  }
+}
+
+function sketchDragTargetExists(sketch: Sketch, target: SketchDragTarget): boolean {
+  return target.kind === 'objects'
+    ? target.refs.some((ref) => sketchObjectExists(sketch, ref))
+    : sketchObjectExists(sketch, target);
+}
+
+function canonicalSketchDragTarget(target: SketchDragTarget): string {
+  if (target.kind !== 'objects') return JSON.stringify([target.kind, target.id]);
+  return JSON.stringify([
+    target.kind,
+    [...new Set(target.refs.map((ref) => JSON.stringify([ref.kind, ref.id])))].sort(),
+  ]);
+}
+
+function transactionForDragStart(state: AppState, action: Action): DragTransaction | null {
+  if (action.type === 'drag-start') {
+    return findPoint(state.scene, action.id) ? { kind: 'exact', id: action.id } : null;
+  }
+  if (action.type === 'sketch-drag-start' && sketchDragTargetExists(state.scene.sketch, action.target)) {
+    return { kind: 'sketch', target: action.target };
+  }
+  return null;
+}
+
+function dragMoveMatches(transaction: DragTransaction, action: Action): boolean {
+  if (transaction.kind === 'exact') {
+    return action.type === 'drag-move' && action.id === transaction.id;
+  }
+  switch (action.type) {
+    case 'sketch-drag-move':
+      return canonicalSketchDragTarget(action.target) === canonicalSketchDragTarget(transaction.target);
+    case 'sketch-circle-transform-move':
+      return transaction.target.kind === 'circle' && transaction.target.id === action.id;
+    case 'sketch-blob-reshape-move':
+      return transaction.target.kind === 'blob' && transaction.target.id === action.id;
+    default:
+      return false;
+  }
+}
+
+function dragFinishMatches(transaction: DragTransaction, action: Action): boolean {
+  return transaction.kind === 'exact'
+    ? action.type === 'drag-end' || action.type === 'drag-cancel'
+    : action.type === 'sketch-drag-end' || action.type === 'sketch-drag-cancel';
+}
+
 function cancelDragTransaction(state: AppState): AppState {
   if (!state.dragging) return state;
   const last = state.history.past[state.history.past.length - 1];
-  if (!last) return { ...state, dragging: false, lastEdit: null };
+  if (!last) return { ...state, dragging: false, dragTransaction: null, lastEdit: null };
   return {
     ...state,
     scene: last.scene,
     figureEdited: last.figureEdited,
     dragging: false,
+    dragTransaction: null,
     history: { ...state.history, past: state.history.past.slice(0, -1) },
     lastEdit: null,
   };
@@ -2828,29 +2951,34 @@ export function reducer(state: AppState, action: Action): AppState {
   const phase = dragPhase(action.type);
   // A pointer drag owns the document until end/cancel. Keyboard shortcuts or a stale UI
   // action cannot create a second history origin inside that transaction.
-  if (state.dragging && phase === null) return state;
+  if (state.dragging && phase === null && action.type !== 'set-message') return state;
   // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
   // промежуточные кадры историю не трогают.
   if (phase === 'start') {
     if (state.dragging) return state;
-    return { ...baseReducer(state, action), history: remember(state.history, snapshot(state)), lastEdit: null };
+    const dragTransaction = transactionForDragStart(state, action);
+    if (!dragTransaction) return state;
+    return {
+      ...baseReducer(state, action),
+      dragTransaction,
+      history: rememberTransient(state.history, snapshot(state)),
+      lastEdit: null,
+    };
   }
   if (phase === 'move') {
-    const sketchMove = action.type === 'sketch-drag-move'
-      || action.type === 'sketch-circle-transform-move'
-      || action.type === 'sketch-blob-reshape-move';
-    // Exact-scene `drag-move` is also a useful atomic reducer operation (surface
-    // parameter editing tests and non-pointer callers use it directly). Sketch moves are
-    // the ones whose stale local pointer refs caused edits outside a transaction.
-    return sketchMove && !state.dragging ? state : baseReducer(state, action);
+    return state.dragging && state.dragTransaction && dragMoveMatches(state.dragTransaction, action)
+      ? baseReducer(state, action)
+      : state;
   }
   // Жест оборвали: точка возвращается туда, где её взяли, и шага отмены не остаётся —
   // документ побайтово тот же, что был до нажатия.
   if (phase === 'cancel') {
-    return cancelDragTransaction(state);
+    return state.dragTransaction && dragFinishMatches(state.dragTransaction, action)
+      ? cancelDragTransaction(state)
+      : state;
   }
   if (phase === 'end') {
-    if (!state.dragging) return state;
+    if (!state.dragging || !state.dragTransaction || !dragFinishMatches(state.dragTransaction, action)) return state;
     const next = baseReducer(state, action);
     const last = next.history.past[next.history.past.length - 1];
     // Потащили и вернули на место: сцена та же, отменять нечего.
@@ -2865,10 +2993,11 @@ export function reducer(state: AppState, action: Action): AppState {
     // Classify the result by the actual mathematical projection, not by the action name:
     // a mixed action may change sketch presentation and exact geometry together.
     return questionScene(last.scene) === questionScene(next.scene)
-      ? { ...next, revision: state.revision + 1 }
+      ? { ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) }
       : {
           ...next,
           revision: state.revision + 1,
+          history: finishTransientHistory(next.history),
           solved: false,
           solutionStale: state.solved || state.solutionStale,
           revealed: 0,
@@ -2913,7 +3042,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ? {
             ...next,
             revision: state.revision + 1,
-            history: { ...state.history, future: [] },
+            history: finishTransientHistory(state.history),
             lastEdit: null,
             solved: false,
             solutionStale: state.solved || state.solutionStale,
@@ -2923,7 +3052,7 @@ export function reducer(state: AppState, action: Action): AppState {
         : {
             ...next,
             revision: state.revision + 1,
-            history: { ...state.history, future: [] },
+            history: finishTransientHistory(state.history),
             lastEdit: null,
           };
     }
@@ -3010,7 +3139,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   const sameQuestion =
     (entry.scene === state.scene || questionScene(entry.scene) === questionScene(state.scene))
     && entry.taskKind === state.taskKind
-    && entry.slots === state.slots;
+    && sameTaskSlots(entry.slots, state.slots);
 
   return {
     ...state,
@@ -3035,6 +3164,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     history,
     lastEdit: null,
     dragging: false,
+    dragTransaction: null,
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
@@ -3192,6 +3322,8 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
+    dragging: false,
+    dragTransaction: null,
     refitToken: state.refitToken + 1,
     figureEdited: document.figureEdited,
     message: null,

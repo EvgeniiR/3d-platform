@@ -154,16 +154,19 @@ export function Field({
   label,
   children,
   error,
+  errorId,
 }: {
   label: string;
   children: ReactNode;
   error?: string | null;
+  /** Associates a visible validation message with the field's input. */
+  errorId?: string;
 }): ReactNode {
   return (
     <label className="field">
       <span className="field__label">{label}</span>
       {children}
-      {error ? <span className="field__error">{error}</span> : null}
+      {error ? <span id={errorId} className="field__error">{error}</span> : null}
     </label>
   );
 }
@@ -225,7 +228,7 @@ export function Select<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: string; group?: string }[];
+  options: { value: T; label: string; group?: string; disabled?: boolean }[];
   ariaLabel?: string;
   disabled?: boolean;
 }): ReactNode {
@@ -246,14 +249,14 @@ export function Select<T extends string>({
       {[...groups.entries()].map(([group, items]) =>
         group === '' ? (
           items.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option key={option.value} value={option.value} disabled={option.disabled}>
               {option.label}
             </option>
           ))
         ) : (
           <optgroup key={group} label={group}>
             {items.map((option) => (
-              <option key={option.value} value={option.value}>
+              <option key={option.value} value={option.value} disabled={option.disabled}>
                 {option.label}
               </option>
             ))}

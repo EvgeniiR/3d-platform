@@ -283,14 +283,14 @@ describe('новые виды точек переживают запись до�
 });
 
 describe('набросок в документе', () => {
-  it('migrates a version 13 document to the v14 compatibility boundary', () => {
+  it('migrates a version 13 document through the v14 boundary into v15', () => {
     const older = authored({
       version: 13,
       scene: { template: { id: 'cube', params: { a: '4' } }, sketch: emptySketch() },
     });
     const parsed = parseDocument(older);
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.document.version).toBe(14);
+    if (parsed.ok) expect(parsed.document.version).toBe(DOCUMENT_VERSION);
   });
 
   it('migrates a version 12 document with an empty sketch', () => {
@@ -519,6 +519,96 @@ describe('набросок в документе', () => {
     if (opposite.ok) expect(opposite.document.scene.sketch.lines).toHaveLength(2);
   });
 
+  it('uses a collision-free tuple for authored line ids containing separators', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [
+            { id: 'a>b', name: 'A', x: 0, y: 0 },
+            { id: 'c', name: 'B', x: 1, y: 0 },
+            { id: 'a', name: 'C', x: 0, y: 1 },
+            { id: 'b>c', name: 'D', x: 1, y: 1 },
+          ],
+          lines: [
+            { id: 'one', a: 'a>b', b: 'c', kind: 'ray', dashed: false, equalMarks: 0, parallelMarks: 0 },
+            { id: 'two', a: 'a', b: 'b>c', kind: 'ray', dashed: false, equalMarks: 0, parallelMarks: 0 },
+          ],
+        },
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.scene.sketch.lines.map((line) => line.id)).toEqual(['one', 'two']);
+  });
+
+  it('rejects reversed angle and cyclic/reversed area duplicates by semantic definition', () => {
+    const points = [
+      { id: 'a', name: 'A', x: 0, y: 0 },
+      { id: 'b', name: 'B', x: 2, y: 0 },
+      { id: 'c', name: 'C', x: 2, y: 2 },
+      { id: 'd', name: 'D', x: 0, y: 2 },
+    ];
+    const duplicateAngle = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points,
+          angles: [
+            { id: 'one', vertex: 'a', a: 'b', b: 'd', square: false, arcs: 1 },
+            { id: 'two', vertex: 'a', a: 'd', b: 'b', square: true, arcs: 2 },
+          ],
+        },
+      },
+    }));
+    expect(duplicateAngle.ok).toBe(true);
+    if (duplicateAngle.ok) {
+      expect(duplicateAngle.document.scene.sketch).toEqual(emptySketch());
+      expect(duplicateAngle.warnings.find((issue) => issue.path === 'scene.sketch')?.message).toContain('того же угла');
+    }
+
+    for (const boundary of [['b', 'c', 'd', 'a'], ['d', 'c', 'b', 'a']]) {
+      const duplicateArea = parseDocument(authored({
+        scene: {
+          template: { id: 'cube', params: { a: '4' } },
+          sketch: {
+            points,
+            areas: [
+              { id: 'one', points: ['a', 'b', 'c', 'd'], style: 'fill' },
+              { id: 'two', points: boundary, style: 'hatch' },
+            ],
+          },
+        },
+      }));
+      expect(duplicateArea.ok).toBe(true);
+      if (duplicateArea.ok) {
+        expect(duplicateArea.document.scene.sketch).toEqual(emptySketch());
+        expect(duplicateArea.warnings.find((issue) => issue.path === 'scene.sketch')?.message).toContain('такая область уже есть');
+      }
+    }
+  });
+
+  it('names boundary order when a parsed area crosses itself', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sketch: {
+          points: [
+            { id: 'a', name: 'A', x: 0, y: 0 },
+            { id: 'b', name: 'B', x: 2, y: 0 },
+            { id: 'c', name: 'C', x: 0, y: 2 },
+            { id: 'd', name: 'D', x: 2, y: 2 },
+          ],
+          areas: [{ id: 'one', points: ['a', 'b', 'c', 'd'], style: 'fill' }],
+        },
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.sketch).toEqual(emptySketch());
+    expect(parsed.warnings.find((issue) => issue.path === 'scene.sketch')?.message)
+      .toContain('точки должны идти подряд по границе области');
+  });
+
   it('normalizes equal-length marks that cannot apply to a ray or infinite line', () => {
     for (const kind of ['ray', 'line'] as const) {
       const parsed = parseDocument(authored({
@@ -535,7 +625,10 @@ describe('набросок в документе', () => {
         },
       }));
       expect(parsed.ok).toBe(true);
-      if (parsed.ok) expect(parsed.document.scene.sketch.lines[0].equalMarks).toBe(0);
+      if (parsed.ok) {
+        expect(parsed.document.scene.sketch.lines[0].equalMarks).toBe(0);
+        expect(parsed.warnings.some((issue) => issue.path === 'scene.sketch.lines[0].equalMarks')).toBe(true);
+      }
     }
   });
 

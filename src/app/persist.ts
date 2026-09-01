@@ -24,9 +24,16 @@ import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, idFromName, parseAnglePart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
-import { emptySketch, sketchAreaIssue } from '../model/sketch';
+import {
+  canonicalSketchAngleDefinition,
+  canonicalSketchAreaBoundary,
+  canonicalSketchLineDefinition,
+  emptySketch,
+  normalizeSketchLabelPlacement,
+  sketchAreaIssue,
+} from '../model/sketch';
 import { getTemplate } from '../model/templates';
-import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
@@ -819,7 +826,8 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
     }
     const x = coord(item.x, `${at}.x`, issues);
     const y = coord(item.y, `${at}.y`, issues);
-    if (x === null || y === null) continue;
+    const labelPlacement = parseSketchLabelPlacement(item.labelPlacement, `${at}.labelPlacement`, issues);
+    if (x === null || y === null || labelPlacement === null) continue;
     const id = ids[index];
     if (!id) continue;
     usedNames.add(name);
@@ -832,6 +840,7 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
       // anything else — including an absent field, true of every document written
       // before this — reads as a point the teacher placed on purpose.
       ...(item.origin === 'line' ? { origin: 'line' as const } : {}),
+      ...(labelPlacement ? { labelPlacement } : {}),
       ...accentFlag(item.accent),
     });
   }
@@ -847,6 +856,33 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
  */
 function accentFlag(value: unknown): { accent: true } | Record<string, never> {
   return value === true ? { accent: true as const } : {};
+}
+
+/** Strict v15 decoder for text that is anchored to another sketch object. */
+function parseSketchLabelPlacement(
+  value: unknown,
+  path: string,
+  issues: Issues,
+): SketchLabelPlacement | undefined | null {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return issues.error(path, 'нужен объект размещения подписи');
+  let offset: [number, number] | undefined;
+  if (value.offset !== undefined) {
+    if (!Array.isArray(value.offset)
+      || value.offset.length !== 2
+      || !isFiniteNumber(value.offset[0])
+      || !isFiniteNumber(value.offset[1])) {
+      return issues.error(`${path}.offset`, 'нужна пара конечных чисел [x, y]');
+    }
+    offset = [value.offset[0], value.offset[1]];
+  }
+  if (value.hidden !== undefined && value.hidden !== true) {
+    return issues.error(`${path}.hidden`, 'допустимо только true; видимая подпись не хранит поле hidden');
+  }
+  return normalizeSketchLabelPlacement({
+    ...(offset ? { offset } : {}),
+    ...(value.hidden === true ? { hidden: true as const } : {}),
+  });
 }
 
 function markCount(value: unknown, path: string, max: number, issues: Issues): number | null {
@@ -928,10 +964,10 @@ function parseSketchLines(
       perpendicularTo = { blobId: item.perpendicularTo.blobId, at: item.perpendicularTo.at };
     }
     const caption = optionalString(item.caption)?.trim() ?? '';
+    const labelPlacement = parseSketchLabelPlacement(item.labelPlacement, `${at}.labelPlacement`, issues);
+    if (labelPlacement === null) continue;
     const kind = (item.kind ?? 'segment') as NonNullable<SketchLine['kind']>;
-    const directed = kind === 'ray' || kind === 'vector';
-    const ends = directed || item.a < item.b ? `${item.a}>${item.b}` : `${item.b}>${item.a}`;
-    const definition = `${kind}:${ends}`;
+    const definition = canonicalSketchLineDefinition(item.a, item.b, kind);
     if (usedDefinitions.has(definition)) {
       issues.error(at, 'такая линия с тем же типом и направлением уже есть в наброске');
       continue;
@@ -954,6 +990,7 @@ function parseSketchLines(
       ...(occludedBy.length > 0 ? { occludedBy } : {}),
       ...(perpendicularTo ? { perpendicularTo } : {}),
       ...(caption ? { caption } : {}),
+      ...(labelPlacement ? { labelPlacement } : {}),
       ...accentFlag(item.accent),
     });
   }
@@ -979,7 +1016,8 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
       continue;
     }
     const rotation = item.rotation === undefined ? 0 : coord(item.rotation, `${at}.rotation`, issues);
-    if (rotation === null) continue;
+    const labelPlacement = parseSketchLabelPlacement(item.labelPlacement, `${at}.labelPlacement`, issues);
+    if (rotation === null || labelPlacement === null) continue;
     const path2 = parsePath(item.path, `${at}.path`, 3, issues);
     if (!path2) continue;
     const id = ids[index];
@@ -989,6 +1027,7 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
       label: item.label,
       path: path2,
       ...(Math.abs(rotation) > 1e-9 ? { rotation } : {}),
+      ...(labelPlacement ? { labelPlacement } : {}),
       ...accentFlag(item.accent),
     });
   }
@@ -1125,6 +1164,7 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
   }
   const angles: SketchAngle[] = [];
   const ids = reserveSketchItemIds(raw, path, 'sk-a', issues);
+  const usedDefinitions = new Set<string>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -1153,8 +1193,16 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
       issues.error(`${at}.arcs`, 'нужно целое число от 1 до 3');
       continue;
     }
+    const labelPlacement = parseSketchLabelPlacement(item.labelPlacement, `${at}.labelPlacement`, issues);
+    if (labelPlacement === null) continue;
+    const definition = canonicalSketchAngleDefinition(item.vertex, item.a, item.b);
+    if (usedDefinitions.has(definition)) {
+      issues.error(at, 'такая пометка того же угла уже есть в наброске');
+      continue;
+    }
     const id = ids[index];
     if (!id) continue;
+    usedDefinitions.add(definition);
     angles.push({
       id,
       vertex: item.vertex,
@@ -1163,6 +1211,7 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
       label: optionalString(item.label) ?? '',
       square: item.square,
       arcs: arcs as 1 | 2 | 3,
+      ...(labelPlacement ? { labelPlacement } : {}),
       ...accentFlag(item.accent),
     });
   }
@@ -1178,6 +1227,7 @@ function parseSketchAreas(raw: unknown, path: string, points: readonly SketchPoi
   const areas: SketchArea[] = [];
   const ids = reserveSketchItemIds(raw, path, 'sk-r', issues);
   const pointIds = new Set(points.map((point) => point.id));
+  const usedBoundaries = new Set<string>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item) || !Array.isArray(item.points) || !item.points.every(isString)) {
@@ -1198,15 +1248,21 @@ function parseSketchAreas(raw: unknown, path: string, points: readonly SketchPoi
     }
     const geometryIssue = sketchAreaIssue({ ...emptySketch(), points: [...points] }, item.points);
     if (geometryIssue === 'self-intersection') {
-      issues.error(`${at}.points`, 'граница области пересекает сама себя');
+      issues.error(`${at}.points`, 'точки должны идти подряд по границе области; сейчас граница пересекает сама себя');
       continue;
     }
     if (geometryIssue === 'degenerate') {
       issues.error(`${at}.points`, 'область имеет почти нулевую площадь');
       continue;
     }
+    const boundary = canonicalSketchAreaBoundary(item.points);
+    if (usedBoundaries.has(boundary)) {
+      issues.error(at, 'такая область уже есть в наброске (начальная точка и направление обхода не меняют область)');
+      continue;
+    }
     const id = ids[index];
     if (!id) continue;
+    usedBoundaries.add(boundary);
     areas.push({ id, points: [...item.points], style: item.style, ...accentFlag(item.accent) });
   }
   return areas;
@@ -1253,6 +1309,7 @@ function parseSketch(raw: unknown, path: string, issues: Issues): Sketch {
   if (raw === undefined) return emptySketch();
   const local = new Issues();
   const sketch = parseSketchFields(raw, path, local);
+  for (const warning of local.warnings) issues.warn(warning.path, warning.message);
   if (local.failed) {
     issues.warn(path, `набросок повреждён и был очищен — ${describeIssues(local.errors)}`);
     return emptySketch();
@@ -1679,6 +1736,11 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // meaning; the version boundary prevents an older v13 client from opening and then
   // silently dropping the new presentation data on save.
   13: (raw) => ({ ...raw, version: 14 }),
+  // v15 persists offset/visibility for labels anchored to points, lines, angles and
+  // planes. A v14 document has no adjustments, which is exactly the v15 default; the
+  // identity step establishes a compatibility boundary so a v14 client refuses a v15
+  // file instead of opening it and silently dropping authored placement on its next save.
+  14: (raw) => ({ ...raw, version: 15 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

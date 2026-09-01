@@ -1838,11 +1838,18 @@ kbd {
 .segmented__item {
   border: none;
   background: none;
+  /* Adjacent segments use their real box as the touch target. Expanding each one with
+     the generic centred pseudo-element would make neighbouring targets overlap. */
+  min-height: var(--target);
   padding: 5px 12px;
   font-size: 12.5px;
   cursor: pointer;
   color: var(--text-secondary);
   font-weight: 550;
+}
+
+.segmented__item.hit-target::after {
+  content: none;
 }
 
 .segmented__item + .segmented__item {
@@ -3437,6 +3444,15 @@ kbd {
   vector-effect: non-scaling-stroke;
 }
 
+/* A relation mark belongs to the same authored line as the stroke beneath it. When the
+   midpoint or perpendicular foot sits behind a plane, its inside-mask copy must keep the
+   hidden-geometry language instead of vanishing altogether. */
+.sketch-mark--occluded {
+  stroke-dasharray: 4 3;
+  stroke-linecap: butt;
+  opacity: 0.78;
+}
+
 .sketch-perpendicular-mark.is-selected {
   stroke: var(--accent);
   stroke-width: 3;
@@ -3500,6 +3516,12 @@ kbd {
   width: 18px;
   height: 18px;
   margin: 0;
+}
+
+.sketch-relation-picker__choice:has(input:focus-visible) {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .sketch-blob--preview {

@@ -248,6 +248,19 @@ export interface TemplateState {
  * that step with the zoom (`ui/sketchGrid.ts`), so the two pages feel like one document
  * at the scale a sketch opens at.
  */
+/**
+ * Persisted placement of text that belongs to another sketch object.
+ *
+ * Offsets use sketch coordinates (positive Y points up), so the text follows its owner
+ * while remaining adjustable. Missing means the renderer's automatic anchor and a
+ * visible label. `hidden` stores only the exceptional value to keep old documents and
+ * reset placements byte-small and semantically identical.
+ */
+export interface SketchLabelPlacement {
+  offset?: [number, number];
+  hidden?: true;
+}
+
 export interface SketchPoint {
   id: string;
   /** Own namespace, starting at «A» again — see `nextSketchPointName` in `model/sketch.ts`. */
@@ -265,6 +278,8 @@ export interface SketchPoint {
   origin?: 'line';
   /** Marked out in the accent colour — see `SketchAccent` below. */
   accent?: boolean;
+  /** Manual adjustment of the point name; the point itself is never hidden. */
+  labelPlacement?: SketchLabelPlacement;
 }
 
 /**
@@ -307,6 +322,8 @@ export interface SketchLine {
    * segment exists as its own field rather than as free text parked next to it.
    */
   caption?: string;
+  /** Manual adjustment of `caption`; the line and its relation marks are unaffected. */
+  labelPlacement?: SketchLabelPlacement;
   /** Marked out in the accent colour — see `SketchAccent` below. */
   accent?: boolean;
 }
@@ -381,6 +398,8 @@ export interface SketchAngle {
   b: string;
   /** Free text at the mark — empty when the angle is left unnamed. */
   label: string;
+  /** Manual adjustment of `label`; the arc/square remains visible. */
+  labelPlacement?: SketchLabelPlacement;
   /** Draw the right-angle square instead of arcs. */
   square: boolean;
   /** How many concentric arcs, the angle counterpart of `equalMarks`: one to three. Ignored while `square`. */
@@ -415,6 +434,8 @@ export interface SketchBlob {
    * and direct handles share the cloud's intrinsic axes.
    */
   rotation?: number;
+  /** Manual adjustment of `label`; the plane cloud remains visible. */
+  labelPlacement?: SketchLabelPlacement;
   accent?: boolean;
 }
 

@@ -238,8 +238,8 @@ Four additional lists each answer a distinct textbook-diagram need:
 рука учителя и обязан отменяться и автосохраняться наравне с точками и отрезками фигуры.
 Поскольку история хранит `DraftSnapshot.scene` целиком, отмена и автосохранение наброска
 работают без отдельного кода. A version 12 or older document receives an empty `Sketch`
-while migrating; a version 13 document migrates its existing sketch unchanged.
-`DOCUMENT_VERSION` is 14.
+while migrating; a version 13 document migrates its existing sketch unchanged through
+the v14 and v15 compatibility boundaries. `DOCUMENT_VERSION` is 15.
 
 Every sketch collection is parsed in two ID passes. The first pass validates and reserves
 all explicit IDs, including ones that occur after an item without an ID; only then does the
@@ -254,6 +254,16 @@ rewrite. The new number is still required in the other direction: a v13 applicat
 refuse a v14 lesson instead of opening it and silently erasing fields it does not know
 when it saves. This follows D-076: migration is forward-only, and newer documents remain
 recoverable rather than being guessed at.
+
+Version 15 adds the common optional `SketchLabelPlacement` contract to object-owned text:
+`SketchPoint.name`, `SketchLine.caption`, `SketchAngle.label` and `SketchBlob.label`.
+`offset: [x, y]` is measured in model-space sketch units (positive Y points up), and
+`hidden: true` suppresses only the text, never its owner. Missing placement means the
+automatic anchor and visible text; zero offset and visible state normalize back to a
+missing field. The v14→v15 migration is therefore an identity rewrite. The number still
+must change: a v14 client has to refuse v15 rather than silently erase label placement on
+save. Free `SketchLabel` text already owns its absolute position and deliberately does not
+use this contract; circles have no label field.
 
 `SketchPoint.origin` не потребовало нового номера версии, тем же рассуждением, что и его
 образец: `ScenePoint.origin: 'segment'` тоже был добавлен без бампа. Документ, записанный
@@ -740,6 +750,14 @@ visible-ink bounds that include text, angle glyphs and arrowheads, so distant or
 annotations cannot be clipped. Hatched areas use an explicit inline SVG pattern fill,
 which wins over the base CSS fill. `useId` gives every live canvas and preset preview
 independent mask/marker ids.
+
+Object-owned text uses the shared `sketchPlacedTextAnchor` / `sketchPlacedTextBounds`
+helpers. `SketchArtwork` renders the adjusted anchor, `sketchDisplayBounds` fits the same
+glyph rectangle, and `SketchPanel` uses it for pointer and marquee selection. A hidden
+label is omitted by all three paths. Plane text first gets the actual line-avoiding
+`sketchBlobLabelAnchor` (including visible ray/line extensions), then the authored offset;
+the automatic collision rule and the teacher's correction therefore compose rather than
+replace one another.
 
 Freehand strokes and plane clouds share one deterministic Catmull–Rom tessellation for
 their SVG path, hit testing, marquee selection and bounds. Rendering the same sampled
