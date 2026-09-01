@@ -557,6 +557,24 @@ single point of failure. The application remains locally self-sufficient, so an 
 delays authentication, synchronization, and online shares but not lesson preparation
 (D-022, D-027).
 
+## D-089. The hosted page outlives the network it arrived over
+
+A service worker keeps the last page that loaded and serves it whenever the network does
+not answer, and it is registered for the whole origin rather than for the folder it is
+served from (`public/sw.js`, `infra/Caddyfile`). The bare domain answers with a redirect
+to `/stereometry/`, and a browser with no network cannot follow a redirect: a worker
+scoped to its own folder would still leave the teacher at an error page at the address
+they actually type. Only an answer that arrived whole replaces the stored copy, so a
+deploy in progress does not overwrite the page that still works.
+
+The rejected alternative is cache first — serve the stored page and revalidate behind it.
+It paints sooner, but it shows a lesson on yesterday's build for one visit, and a class
+watching a projector is the wrong place to learn that. The accepted cost is the widened
+scope: `Service-Worker-Allowed` has to survive every rewrite of the host configuration,
+and a page stored before an outage can be one deploy old. This is what makes D-028's
+promise true for a teacher who reaches the platform over the web rather than from a
+file on disk (D-022, D-028).
+
 ## D-029. Authentication offers a password and external providers
 
 A teacher may use an email-address password or an external identity provider, and all

@@ -175,6 +175,8 @@ The default build is local-first:
 - work is autosaved in the browser before any network operation;
 - named lessons can be stored on the device;
 - lessons can be imported and exported as files;
+- the hosted page reopens without a connection once it has been opened with one: the last
+  loaded build is served from the browser's own store instead of a network error page;
 - a production build includes `dist/app.html`, a self-contained application that opens
   directly from disk without an account, server, or internet connection.
 
