@@ -916,9 +916,13 @@ describe('sketch: isolation from the task and the solver', () => {
     const area = state.scene.sketch.areas[0];
     const invalid = [
       { type: 'set-sketch-line-kind', id: line.id, kind: 'arc' },
+      { type: 'set-sketch-draw-kind', kind: 'arc' },
+      { type: 'set-sketch-line-dashed', id: line.id, value: 'yes' },
       { type: 'set-sketch-line-equal-marks', id: line.id, value: 99 },
       { type: 'set-sketch-line-parallel-marks', id: line.id, value: 99 },
+      { type: 'set-sketch-line-perpendicular-to', id: line.id, value: { blobId: 'irrelevant', at: 'middle' } },
       { type: 'set-sketch-circle-style', id: circle.id, style: 'hidden' },
+      { type: 'set-sketch-angle-square', id: angle.id, value: 'yes' },
       { type: 'set-sketch-angle-arcs', id: angle.id, value: 99 },
       { type: 'set-sketch-area-style', id: area.id, style: 'dots' },
       { type: 'add-sketch-area', pointIds: [a, b, c], style: 'dots' },
@@ -934,6 +938,79 @@ describe('sketch: isolation from the task and the solver', () => {
       if (!parsed.ok) throw new Error(parsed.errors.map((issue) => issue.message).join('\n'));
       expect(parsed.document.scene.sketch, action.type).toEqual(state.scene.sketch);
     }
+  });
+
+  it('rejects forged sketch kinds and mixed stale object groups atomically and losslessly', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 4, y: 0 },
+      { type: 'add-sketch-point', x: 1, y: 3 },
+      { type: 'add-sketch-blob', path: [[-1, -1], [5, -1], [5, 2], [-1, 2]] },
+      { type: 'add-sketch-label', x: 5, y: 5 },
+      { type: 'add-sketch-stroke', path: [[0, 0], [1, 1]] },
+      { type: 'add-sketch-circle', cx: 2, cy: 2, rx: 2, ry: 1 },
+    );
+    const [a, b, c] = state.scene.sketch.points.map((point) => point.id);
+    state = run(
+      state,
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'cancel-sketch-line' },
+      { type: 'sketch-angle-pick', id: b },
+      { type: 'sketch-angle-pick', id: a },
+      { type: 'sketch-angle-pick', id: c },
+      { type: 'add-sketch-area', pointIds: [a, b, c] },
+    );
+    const angle = state.scene.sketch.angles[0];
+    const area = state.scene.sketch.areas[0];
+    if (!angle || !area) throw new Error('the sketch runtime fixture must be populated');
+
+    const live = { kind: 'point', id: a } as const;
+    const mixedBogus = [live, { kind: 'polygon', id: a }];
+    const mixedStale = [live, { kind: 'point', id: 'gone' }];
+    const groupActions = [mixedBogus, mixedStale].flatMap((refs) => [
+      { type: 'duplicate-sketch-objects', refs },
+      { type: 'nudge-sketch-objects', refs, dx: 1, dy: 1 },
+      { type: 'remove-sketch-objects', refs },
+      { type: 'sketch-drag-start', target: { kind: 'objects', refs } },
+    ]);
+    const invalid = [
+      { type: 'set-sketch-accent', kind: 'polygon', id: a, value: true },
+      { type: 'set-sketch-accent', kind: 'point', id: a, value: 'yes' },
+      { type: 'set-sketch-label-offset', kind: 'caption', id: angle.id, offset: [1, 1], axis: 'both' },
+      { type: 'set-sketch-label-offset', kind: 'angle', id: angle.id, offset: [1, 1], axis: 'diagonal' },
+      { type: 'set-sketch-label-hidden', kind: 'caption', id: angle.id, value: true },
+      { type: 'set-sketch-label-hidden', kind: 'angle', id: angle.id, value: 'yes' },
+      { type: 'sketch-drag-start', target: { kind: 'area', id: area.id } },
+      { type: 'sketch-drag-start', target: { kind: 'polygon', id: a } },
+      ...groupActions,
+    ] as unknown as Action[];
+    const document = toDocumentState(state);
+
+    const expectRuntimeNoop = (origin: AppState, action: Action): void => {
+      let next: AppState | undefined;
+      expect(() => { next = reducer(origin, action); }, action.type).not.toThrow();
+      expect(next, action.type).toBe(origin);
+      expect(next?.revision, action.type).toBe(origin.revision);
+      expect(next?.history, action.type).toBe(origin.history);
+      const parsed = parseDocument(JSON.parse(JSON.stringify(toDocumentState(next!))));
+      expect(parsed.ok, action.type).toBe(true);
+      if (!parsed.ok) throw new Error(parsed.errors.map((issue) => issue.message).join('\n'));
+      expect(parsed.document, action.type).toEqual(toDocumentState(origin));
+    };
+
+    for (const action of invalid) expectRuntimeNoop(state, action);
+    expect(toDocumentState(state)).toEqual(document);
+
+    const started = reducer(state, { type: 'sketch-drag-start', target: { kind: 'objects', refs: [live] } });
+    expect(started).not.toBe(state);
+    expectRuntimeNoop(started, {
+      type: 'sketch-drag-move', target: { kind: 'objects', refs: mixedBogus }, dx: 1, dy: 1,
+    } as unknown as Action);
+    expectRuntimeNoop(started, {
+      type: 'sketch-drag-move', target: { kind: 'objects', refs: mixedStale }, dx: 1, dy: 1,
+    } as unknown as Action);
   });
 
   it('rejects non-finite nudge and active drag deltas without contaminating the transaction', () => {

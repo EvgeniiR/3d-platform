@@ -52,7 +52,7 @@ import {
   type GestureSession,
 } from '../input/gesture';
 import { screenSegmentDistance, svgScreenPoint } from './flat';
-import { cloudPath, smoothClosedPathD } from './sketchCloud';
+import { cloudPath, smoothClosedPathD, smoothClosedPoints } from './sketchCloud';
 import { gridLines, gridStepFor, gridStepLabel, gridUnitsPerPixel, visibleGridFrame } from './sketchGrid';
 import { angleMark, angleMarkHit, angleMarkIntersectsRect } from './sketchAngle';
 import { insidePolygon, pickBlobWithLabelTargets } from './sketchPick';
@@ -80,6 +80,7 @@ import {
   sketchDisplayBounds,
   sketchLineRelationPaths,
   sketchLineRelationPolylines,
+  sketchPlacedTextAnchor,
   sketchPlacedTextBounds,
   sketchRectsIntersect,
   sketchTextBounds,
@@ -802,15 +803,36 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         }
       }
     }
-    for (const blob of sketch.blobs) {
-      const labelBounds = sketchPlacedTextBounds(
-        sketchBlobLabelAnchor(blob.path, visibleLineSegments, UNIT * 0.9),
+    const blobLabelTargets = sketch.blobs.flatMap((blob) => {
+      const automatic = sketchBlobLabelAnchor(blob.path, visibleLineSegments, UNIT * 0.9);
+      const anchor = sketchPlacedTextAnchor(automatic, blob.labelPlacement);
+      const bounds = sketchPlacedTextBounds(
+        automatic,
         blob.label,
         UNIT * 1.5,
         'middle',
         blob.labelPlacement,
       );
-      if (smoothClosedIntersectsRect(blob.path, area) || (labelBounds && sketchRectsIntersect(area, labelBounds))) {
+      return bounds ? [{
+        blob,
+        bounds,
+        exterior: !insidePolygon(anchor, smoothClosedPoints(blob.path)),
+      }] : [];
+    });
+    // A moved plane label is foreground ink, just like it is for direct pointer picking.
+    // If a narrow marquee reaches that label while lying over another cloud, selecting
+    // the background cloud as well would make the label owner's inspector unreachable.
+    // Prefer the exterior-label owners for the cloud layer; points, lines and other
+    // genuinely intersected object kinds still retain the usual group-selection rules.
+    const foregroundBlobLabels = new Set(blobLabelTargets
+      .filter((target) => target.exterior && sketchRectsIntersect(area, target.bounds))
+      .map((target) => target.blob.id));
+    for (const blob of sketch.blobs) {
+      const target = blobLabelTargets.find((candidate) => candidate.blob.id === blob.id);
+      const hitsLabel = !!(target && sketchRectsIntersect(area, target.bounds));
+      if (foregroundBlobLabels.size > 0
+        ? foregroundBlobLabels.has(blob.id)
+        : smoothClosedIntersectsRect(blob.path, area) || hitsLabel) {
         picked.push({ kind: 'blob', id: blob.id });
       }
     }
@@ -1282,6 +1304,16 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           transformDrag.current = beginGesture(event, handle);
           return;
         }
+        // A rectangle must also be reachable when its natural starting point lies over
+        // a large plane/cloud. Shift is the standard temporary mouse modifier; the
+        // persistent «Несколько» switch provides the same gesture for touch and pen.
+        // A modifier tap still falls through to `handleTap` on release and therefore
+        // keeps the existing additive-click contract.
+        if (multiSelect || event.shiftKey) {
+          const spot = at(event);
+          if (spot) marqueeDrag.current = beginGesture(event, spot);
+          return;
+        }
         const picked = objectAt(event);
         const additive = multiSelect || event.shiftKey || event.ctrlKey || event.metaKey;
         if (picked && (!additive || isSelected(picked))) {
@@ -1732,7 +1764,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 checked={multiSelect}
                 onChange={setMultiSelect}
                 label="Несколько"
-                title="Добавляйте объекты тапами; мышью можно также удерживать Shift. Протяните по пустому месту, чтобы выбрать рамкой."
+                title="Добавляйте объекты тапами. В этом режиме рамку можно начать поверх объекта; мышью временно включить такую рамку можно с Shift."
               />
             ) : null}
             {mode === 'draw' && props.lineStart ? (

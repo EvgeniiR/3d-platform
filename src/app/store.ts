@@ -652,6 +652,14 @@ function firstIncompleteSlot(kind: TaskKind, slots: Record<string, string[]>): s
   )?.key ?? null;
 }
 
+/** A live task field owns the next scene click, so it always arms Select with it. */
+function armSlot(state: AppState, key: string | null): AppState {
+  const mode = key === null ? state.mode : 'select';
+  return state.activeSlot === key && state.mode === mode
+    ? state
+    : { ...state, activeSlot: key, mode };
+}
+
 export function createInitialState(): AppState {
   const template = getTemplate(DEFAULT_TEMPLATE) ?? TEMPLATES[0];
   const params = defaultParams(template);
@@ -744,7 +752,7 @@ function pushIntoSlot(
   if (chosen.length === (state.slots[key] ?? []).length
     && chosen.every((id, index) => id === state.slots[key]?.[index])
     && activeSlot === state.activeSlot) return state;
-  return { ...state, slots, activeSlot, solved: false, revealed: 0, activeStepId: null };
+  return armSlot({ ...state, slots, solved: false, revealed: 0, activeStepId: null }, activeSlot);
 }
 
 /**
@@ -883,12 +891,34 @@ function hasLivePointRefs(scene: Scene, ids: readonly string[]): boolean {
   return ids.every((id) => live.has(id));
 }
 
-function finiteVec3(value: readonly number[]): boolean {
-  return value.length === 3 && value.every(Number.isFinite);
+function finiteVec2(value: unknown): value is [number, number] {
+  return Array.isArray(value) && value.length === 2
+    && value.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate));
 }
 
-function validFaceRefs(scene: Scene, ids: readonly string[]): boolean {
-  return ids.length >= 3 && new Set(ids).size === ids.length && hasLivePointRefs(scene, ids);
+function finiteVec3(value: unknown): value is [number, number, number] {
+  return Array.isArray(value) && value.length === 3
+    && value.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate));
+}
+
+function validBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+function validFaceCircleKind(value: unknown): value is SceneCircle['kind'] {
+  switch (value) {
+    case 'face-incircle':
+    case 'face-circumcircle':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function validFaceRefs(scene: Scene, value: unknown): value is string[] {
+  if (!Array.isArray(value)
+    || !value.every((id): id is string => typeof id === 'string')) return false;
+  return value.length >= 3 && new Set(value).size === value.length && hasLivePointRefs(scene, value);
 }
 
 function validBodyRadius(scene: Scene, value: unknown): value is BodyRadius {
@@ -930,7 +960,77 @@ function validNewBody(scene: Scene, value: unknown): value is NewBody {
 }
 
 function validSketchLineKind(value: unknown): value is NonNullable<SketchLine['kind']> {
-  return value === 'segment' || value === 'ray' || value === 'line' || value === 'vector';
+  switch (value) {
+    case 'segment':
+    case 'ray':
+    case 'line':
+    case 'vector':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function validSketchObjectKind(value: unknown): value is SketchObjectKind {
+  switch (value) {
+    case 'point':
+    case 'line':
+    case 'blob':
+    case 'label':
+    case 'stroke':
+    case 'circle':
+    case 'angle':
+    case 'area':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function validSketchAnchoredLabelKind(value: unknown): value is SketchAnchoredLabelKind {
+  switch (value) {
+    case 'point':
+    case 'line':
+    case 'blob':
+    case 'angle':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function validSketchLabelOffsetAxis(value: unknown): value is 'x' | 'y' | 'both' {
+  return value === 'x' || value === 'y' || value === 'both';
+}
+
+function validSketchObjectRefShape(value: unknown): value is SketchObjectRef {
+  if (!value || typeof value !== 'object') return false;
+  const ref = value as Record<string, unknown>;
+  return validSketchObjectKind(ref.kind) && typeof ref.id === 'string' && ref.id !== '';
+}
+
+function validSketchObjectRefs(sketch: Sketch, value: unknown): value is SketchObjectRef[] {
+  return Array.isArray(value) && value.every((ref) => sketchObjectExists(sketch, ref));
+}
+
+function validSketchDragTarget(sketch: Sketch, value: unknown): value is SketchDragTarget {
+  if (!value || typeof value !== 'object') return false;
+  const target = value as Record<string, unknown>;
+  if (target.kind === 'objects') {
+    return Array.isArray(target.refs) && target.refs.length > 0
+      && validSketchObjectRefs(sketch, target.refs);
+  }
+  if (target.kind !== 'point' && target.kind !== 'label' && target.kind !== 'blob'
+    && target.kind !== 'stroke' && target.kind !== 'circle') return false;
+  return typeof target.id === 'string'
+    && sketchObjectExists(sketch, { kind: target.kind, id: target.id });
+}
+
+function validSketchPerpendicularTo(value: unknown): value is SketchLine['perpendicularTo'] | undefined {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object') return false;
+  const relation = value as Record<string, unknown>;
+  return typeof relation.blobId === 'string' && (relation.at === 'a' || relation.at === 'b');
 }
 
 function validSketchMarkCount(value: unknown, max: number): boolean {
@@ -1605,7 +1705,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'add-face-circle': {
-      if (!validFaceRefs(state.scene, action.refs)) return state;
+      if (!validFaceCircleKind(action.kind) || !validFaceRefs(state.scene, action.refs)) return state;
       // Окружность и её центр появляются вместе одним шагом: учителю нужны обе вещи —
       // точка как основание высоты и окружность как то, что видно на чертеже, — а
       // удаляются они по отдельности.
@@ -1669,7 +1769,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-body-color': {
       const body = state.scene.bodies.find((item) => item.id === action.id);
-      if (!body || body.color === action.color) return state;
+      if (!isSegmentColor(action.color) || !body || body.color === action.color) return state;
       return { ...state, scene: updateBody(state.scene, action.id, { color: action.color }) };
     }
 
@@ -1681,7 +1781,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-circle-color': {
       const circle = state.scene.circles.find((item) => item.id === action.id);
-      if (!circle || circle.color === action.color) return state;
+      if (!isSegmentColor(action.color) || !circle || circle.color === action.color) return state;
       return { ...state, scene: updateCircle(state.scene, action.id, { color: action.color }) };
     }
 
@@ -1739,7 +1839,12 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-mode': {
       const cancelled = cancelPendingConstructions(state);
-      return { ...cancelled, mode: action.mode };
+      // A construction tool and a waiting task field cannot both own the next click.
+      // Selecting a tool explicitly stops task capture; arming a field uses `armSlot`
+      // and switches back to Select through the same invariant in the opposite direction.
+      const activeSlot = action.mode === 'select' ? cancelled.activeSlot : null;
+      if (cancelled.mode === action.mode && cancelled.activeSlot === activeSlot) return cancelled;
+      return { ...cancelled, mode: action.mode, activeSlot };
     }
 
     case 'set-face-snap':
@@ -1752,6 +1857,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return state.sketchGridSnap === action.value ? state : { ...state, sketchGridSnap: action.value };
 
     case 'set-sketch-draw-kind':
+      if (!validSketchLineKind(action.kind)) return state;
       return state.sketchDrawKind === action.kind ? state : { ...state, sketchDrawKind: action.kind };
 
     case 'set-drag-axis':
@@ -1932,6 +2038,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       ));
 
     case 'set-segment-color':
+      if (!isSegmentColor(action.color)) return state;
       return styleSegment(state, action.id, (s) => ({ ...s, color: action.color }));
 
     case 'toggle-segment-arrow':
@@ -1945,6 +2052,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return styleSegment(state, action.id, (s) => ({ ...s, bold: !s.bold }));
 
     case 'set-edge-color':
+      if (!isSegmentColor(action.color)) return state;
       return styleEdge(state, action.key, (style) => ({ ...style, color: action.color }));
 
     case 'toggle-edge-bold':
@@ -2064,6 +2172,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-line-dashed': {
+      if (!validBoolean(action.value)) return state;
       const sketch = setSketchLineDashed(state.scene.sketch, action.id, action.value);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
@@ -2110,6 +2219,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-sketch-line-perpendicular-to':
       {
+        if (!validSketchPerpendicularTo(action.value)) return state;
         const sketch = setSketchLinePerpendicularTo(state.scene.sketch, action.id, action.value);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
@@ -2299,6 +2409,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-sketch-angle-square':
       {
+        if (!validBoolean(action.value)) return state;
         const sketch = setSketchAngleSquare(state.scene.sketch, action.id, action.value);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
@@ -2354,12 +2465,15 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-sketch-accent':
       {
+        if (!validSketchObjectKind(action.kind) || !validBoolean(action.value)) return state;
         const sketch = setSketchAccent(state.scene.sketch, action.kind, action.id, action.value);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
 
     case 'set-sketch-label-offset': {
-      if (!action.offset.every(Number.isFinite)) return state;
+      if (!validSketchAnchoredLabelKind(action.kind)
+        || !validSketchLabelOffsetAxis(action.axis)
+        || !finiteVec2(action.offset)) return state;
       const current = sketchLabelPlacement(state.scene.sketch, action.kind, action.id);
       const sketch = setSketchLabelPlacement(state.scene.sketch, action.kind, action.id, {
         ...(current?.hidden ? { hidden: true as const } : {}),
@@ -2369,6 +2483,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-label-hidden': {
+      if (!validSketchAnchoredLabelKind(action.kind) || !validBoolean(action.value)) return state;
       const current = sketchLabelPlacement(state.scene.sketch, action.kind, action.id);
       const sketch = setSketchLabelPlacement(state.scene.sketch, action.kind, action.id, {
         ...(current?.offset ? { offset: current.offset } : {}),
@@ -2378,6 +2493,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'duplicate-sketch-objects': {
+      if (!validSketchObjectRefs(state.scene.sketch, action.refs)) return state;
       const duplicated = duplicateSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
       if (duplicated.sketch === state.scene.sketch) return state;
       return {
@@ -2388,6 +2504,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'nudge-sketch-objects': {
+      if (!validSketchObjectRefs(state.scene.sketch, action.refs)) return state;
       const issue = sketchObjectsMoveIssue(state.scene.sketch, action.refs, action.dx, action.dy);
       if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
       const sketch = moveSketchObjects(state.scene.sketch, action.refs, action.dx, action.dy);
@@ -2395,6 +2512,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'remove-sketch-objects': {
+      if (!validSketchObjectRefs(state.scene.sketch, action.refs)) return state;
       const sketch = deleteSketchObjects(state.scene.sketch, action.refs);
       if (sketch === state.scene.sketch) return state;
       return {
@@ -2412,29 +2530,41 @@ function baseReducer(state: AppState, action: Action): AppState {
       const { target, dx, dy } = action;
       const sketch = state.scene.sketch;
       let nextSketch: Sketch;
-      if (target.kind === 'objects') {
-        const issue = sketchObjectsMoveIssue(sketch, target.refs, dx, dy);
-        if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
-        nextSketch = moveSketchObjects(sketch, target.refs, dx, dy);
-      } else if (target.kind === 'point') {
-        const point = sketch.points.find((p) => p.id === target.id);
-        if (!point) return state;
-        const issue = sketchPointMoveIssue(sketch, target.id, point.x + dx, point.y + dy);
-        if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
-        nextSketch = moveSketchPoint(sketch, target.id, point.x + dx, point.y + dy);
-      } else if (target.kind === 'label') {
-        const label = sketch.labels.find((l) => l.id === target.id);
-        if (!label) return state;
-        nextSketch = moveSketchLabel(sketch, target.id, label.x + dx, label.y + dy);
-      } else if (target.kind === 'stroke') {
-        if (!sketch.strokes.some((stroke) => stroke.id === target.id)) return state;
-        nextSketch = moveSketchStroke(sketch, target.id, dx, dy);
-      } else if (target.kind === 'circle') {
-        if (!sketch.circles.some((circle) => circle.id === target.id)) return state;
-        nextSketch = moveSketchCircle(sketch, target.id, dx, dy);
-      } else {
-        if (!sketch.blobs.some((b) => b.id === target.id)) return state;
-        nextSketch = moveSketchBlob(sketch, target.id, dx, dy);
+      switch (target.kind) {
+        case 'objects': {
+          const issue = sketchObjectsMoveIssue(sketch, target.refs, dx, dy);
+          if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
+          nextSketch = moveSketchObjects(sketch, target.refs, dx, dy);
+          break;
+        }
+        case 'point': {
+          const point = sketch.points.find((p) => p.id === target.id);
+          if (!point) return state;
+          const issue = sketchPointMoveIssue(sketch, target.id, point.x + dx, point.y + dy);
+          if (issue) return { ...state, message: note(sketchAreaMoveMessage(issue)) };
+          nextSketch = moveSketchPoint(sketch, target.id, point.x + dx, point.y + dy);
+          break;
+        }
+        case 'label': {
+          const label = sketch.labels.find((l) => l.id === target.id);
+          if (!label) return state;
+          nextSketch = moveSketchLabel(sketch, target.id, label.x + dx, label.y + dy);
+          break;
+        }
+        case 'stroke':
+          if (!sketch.strokes.some((stroke) => stroke.id === target.id)) return state;
+          nextSketch = moveSketchStroke(sketch, target.id, dx, dy);
+          break;
+        case 'circle':
+          if (!sketch.circles.some((circle) => circle.id === target.id)) return state;
+          nextSketch = moveSketchCircle(sketch, target.id, dx, dy);
+          break;
+        case 'blob':
+          if (!sketch.blobs.some((blob) => blob.id === target.id)) return state;
+          nextSketch = moveSketchBlob(sketch, target.id, dx, dy);
+          break;
+        default:
+          return state;
       }
       return nextSketch === sketch ? state : { ...state, scene: sceneWithSketch(state.scene, nextSketch) };
     }
@@ -2468,17 +2598,16 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-task-kind': {
-      const next: AppState = {
+      const next = armSlot({
         ...state,
         taskKind: action.kind,
         // Единственное тело сцены подставляется само: выбирать не из чего, а без выбора
         // «Решить» отказывалась словами «тело не выбрано» при одном-единственном теле.
         slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
-        activeSlot: firstSlotKey(action.kind),
         solved: false,
         revealed: 0,
         activeStepId: null,
-      };
+      }, firstSlotKey(action.kind));
       return { ...next, statement: createSceneStatement(next, action.kind) };
     }
 
@@ -2512,12 +2641,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (action.key !== null && !getTaskSpec(state.taskKind).slots.some(
         (slot) => slot.key === action.key && !slot.target,
       )) return state;
-      if (state.activeSlot === action.key && (action.key === null || state.mode === 'select')) return state;
-      return {
-        ...state,
-        activeSlot: action.key,
-        mode: action.key === null ? state.mode : 'select',
-      };
+      return armSlot(state, action.key);
 
     case 'slot-add-point':
       return pushIntoSlot(state, action.key, [action.id]);
@@ -2526,14 +2650,13 @@ function baseReducer(state: AppState, action: Action): AppState {
       const ids = [...(state.slots[action.key] ?? [])];
       if (action.index < 0 || action.index >= ids.length) return state;
       ids.splice(action.index, 1);
-      return {
+      return armSlot({
         ...state,
         slots: { ...state.slots, [action.key]: ids },
-        activeSlot: action.key,
         solved: false,
         revealed: 0,
         activeStepId: null,
-      };
+      }, action.key);
     }
 
     case 'set-slot-target': {
@@ -2547,44 +2670,40 @@ function baseReducer(state: AppState, action: Action): AppState {
       if ((state.slots[action.key] ?? [])[0] === action.value
         || (action.value === '' && (state.slots[action.key] ?? []).length === 0)) return state;
       const slots = { ...state.slots, [action.key]: action.value ? [action.value] : [] };
-      return {
+      return armSlot({
         ...state,
         slots,
-        activeSlot: firstIncompleteSlot(state.taskKind, slots),
         solved: false,
         revealed: 0,
         activeStepId: null,
-      };
+      }, firstIncompleteSlot(state.taskKind, slots));
     }
 
     case 'restart-slot': {
       if (!getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key)) return state;
       if ((state.slots[action.key] ?? []).length === 0) {
-        return state.activeSlot === action.key ? state : { ...state, activeSlot: action.key };
+        return armSlot(state, action.key);
       }
-      return {
+      return armSlot({
         ...state,
         slots: { ...state.slots, [action.key]: [] },
-        activeSlot: action.key,
         solved: false,
         revealed: 0,
         activeStepId: null,
-      };
+      }, action.key);
     }
 
     case 'clear-slots':
       if (Object.values(state.slots).every((ids) => ids.length === 0)) {
-        const activeSlot = firstSlotKey(state.taskKind);
-        return state.activeSlot === activeSlot ? state : { ...state, activeSlot };
+        return armSlot(state, firstSlotKey(state.taskKind));
       }
-      return {
+      return armSlot({
         ...state,
         slots: emptySlots(state.taskKind),
-        activeSlot: firstSlotKey(state.taskKind),
         solved: false,
         revealed: 0,
         activeStepId: null,
-      };
+      }, firstSlotKey(state.taskKind));
 
     case 'solve':
       // Каждый новый расчёт начинается безопасно: ответ открывается только отдельной
@@ -3097,7 +3216,9 @@ function dragPhase(type: Action['type']): 'start' | 'move' | 'end' | 'cancel' | 
   }
 }
 
-function sketchObjectExists(sketch: Sketch, ref: SketchObjectRef): boolean {
+function sketchObjectExists(sketch: Sketch, value: unknown): value is SketchObjectRef {
+  if (!validSketchObjectRefShape(value)) return false;
+  const ref = value;
   switch (ref.kind) {
     case 'point': return sketch.points.some((point) => point.id === ref.id);
     case 'line': return sketch.lines.some((line) => line.id === ref.id);
@@ -3107,13 +3228,8 @@ function sketchObjectExists(sketch: Sketch, ref: SketchObjectRef): boolean {
     case 'circle': return sketch.circles.some((circle) => circle.id === ref.id);
     case 'angle': return sketch.angles.some((angle) => angle.id === ref.id);
     case 'area': return sketch.areas.some((area) => area.id === ref.id);
+    default: return false;
   }
-}
-
-function sketchDragTargetExists(sketch: Sketch, target: SketchDragTarget): boolean {
-  return target.kind === 'objects'
-    ? target.refs.some((ref) => sketchObjectExists(sketch, ref))
-    : sketchObjectExists(sketch, target);
 }
 
 function canonicalSketchDragTarget(target: SketchDragTarget): string {
@@ -3128,18 +3244,19 @@ function transactionForDragStart(state: AppState, action: Action): DragTransacti
   if (action.type === 'drag-start') {
     return findPoint(state.scene, action.id) ? { kind: 'exact', id: action.id } : null;
   }
-  if (action.type === 'sketch-drag-start' && sketchDragTargetExists(state.scene.sketch, action.target)) {
+  if (action.type === 'sketch-drag-start' && validSketchDragTarget(state.scene.sketch, action.target)) {
     return { kind: 'sketch', target: action.target };
   }
   return null;
 }
 
-function dragMoveMatches(transaction: DragTransaction, action: Action): boolean {
+function dragMoveMatches(sketch: Sketch, transaction: DragTransaction, action: Action): boolean {
   if (transaction.kind === 'exact') {
     return action.type === 'drag-move' && action.id === transaction.id;
   }
   switch (action.type) {
     case 'sketch-drag-move':
+      if (!validSketchDragTarget(sketch, action.target)) return false;
       return canonicalSketchDragTarget(action.target) === canonicalSketchDragTarget(transaction.target);
     case 'sketch-circle-transform-move':
       return transaction.target.kind === 'circle' && transaction.target.id === action.id;
@@ -3237,6 +3354,25 @@ function editsStatementReference(action: Action): boolean {
   return action.type === 'set-scene-statement' || action.type === 'replace-statement-reference';
 }
 
+/** A private exact endpoint cannot become a durable statement dependency before its line exists. */
+function statementEditReferencesAnyPoint(action: Action, blockedIds: readonly string[]): boolean {
+  if (blockedIds.length === 0) return false;
+  const blocked = new Set(blockedIds);
+  const references: StatementReference[] = action.type === 'set-scene-statement'
+    ? action.nodes.flatMap((node) => node.kind === 'reference' ? [node.reference] : [])
+    : action.type === 'replace-statement-reference'
+      ? [action.reference]
+      : [];
+  return references.some((reference) => {
+    switch (reference.kind) {
+      case 'point': return blocked.has(reference.pointId);
+      case 'line': return blocked.has(reference.a) || blocked.has(reference.b);
+      case 'face': return reference.refs.some((id) => blocked.has(id));
+      default: return false;
+    }
+  });
+}
+
 /**
  * Commit a statement-reference edit underneath a provisional line transaction.
  *
@@ -3261,7 +3397,10 @@ function editStatementBelowProvisionalLine(state: AppState, action: Action): App
     scene: origin.scene,
     figureEdited: origin.figureEdited,
     history: { ...state.history, past: state.history.past.slice(0, -1) },
-    lastEdit: null,
+    // The transient line is rebased after every contenteditable input event. Keep the
+    // public edit session across that private rebase so typing a statement remains one
+    // Undo step instead of consuming one history entry per character.
+    lastEdit: state.lastEdit,
   };
   const edited = reducer(settled, action);
   if (edited === settled) return state;
@@ -3295,6 +3434,9 @@ export function reducer(state: AppState, action: Action): AppState {
   if (hasProvisionalConstructionPoint(state)
     && editsStatementReference(action)
     && state.pendingSketchAnglePointIds.length === 0) {
+    // The statement survives cancellation, whereas this endpoint deliberately does not.
+    // Reject the dependency at the reducer boundary even if a stale picker exposes it.
+    if (statementEditReferencesAnyPoint(action, state.pendingSegmentPointIds)) return state;
     return editStatementBelowProvisionalLine(state, action);
   }
 
@@ -3324,7 +3466,7 @@ export function reducer(state: AppState, action: Action): AppState {
     };
   }
   if (phase === 'move') {
-    return state.dragging && state.dragTransaction && dragMoveMatches(state.dragTransaction, action)
+    return state.dragging && state.dragTransaction && dragMoveMatches(state.scene.sketch, state.dragTransaction, action)
       ? baseReducer(state, action)
       : state;
   }

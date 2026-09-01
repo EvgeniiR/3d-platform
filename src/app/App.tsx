@@ -540,6 +540,28 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const [statementReference, setStatementReference] = useState<StatementReference | null>(null);
   const [statementPickActive, setStatementPickActive] = useState(false);
   const [pickedStatementReference, setPickedStatementReference] = useState<StatementReference | null>(null);
+  const cancelStatementScenePick = useCallback(() => {
+    setStatementPickActive(false);
+    setPickedStatementReference(null);
+  }, []);
+  const pickStatementReference = useCallback((reference: StatementReference): boolean => {
+    // The exact line's auto-created first endpoint belongs to a private transaction and
+    // disappears on cancel. Keep every canvas variant aligned with the filtered list:
+    // a stale point/line/face hit leaves capture active instead of closing the picker and
+    // offering a durable statement dependency that the reducer must reject.
+    const pending = new Set(state.pendingSegmentPointIds);
+    const namesPendingPoint = reference.kind === 'point'
+      ? pending.has(reference.pointId)
+      : reference.kind === 'line'
+        ? pending.has(reference.a) || pending.has(reference.b)
+        : reference.kind === 'face'
+          ? reference.refs.some((id) => pending.has(id))
+          : false;
+    if (namesPendingPoint) return false;
+    setPickedStatementReference(reference);
+    setStatementPickActive(false);
+    return true;
+  }, [state.pendingSegmentPointIds]);
   const [sceneHoverPointId, setSceneHoverPointId] = useState<string | null>(null);
   const [selectedObjects, setSelectedObjects] = useState<SceneObjectSelections>([]);
   const selectedObject = selectedObjects[0] ?? null;
@@ -2600,8 +2622,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         return;
       }
       if (statementPickActive || pickedStatementReference) {
-        setStatementPickActive(false);
-        setPickedStatementReference(null);
+        event.preventDefault();
+        cancelStatementScenePick();
         return;
       }
       if (secondSelectionArmed) {
@@ -2648,6 +2670,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     contextMenu,
+    cancelStatementScenePick,
     pickedStatementReference,
     sceneReport.dragging,
     secondSelectionArmed,
@@ -3372,8 +3395,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 size="sm"
                 onClick={() => {
                   if (statementPickActive) {
-                    setStatementPickActive(false);
-                    setPickedStatementReference(null);
+                    cancelStatementScenePick();
                   } else if (secondSelectionArmed) {
                     setSecondSelectionArmed(false);
                   } else {
@@ -3415,8 +3437,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 scale={state.scale}
                 onPickPoint={(id, additive) => {
                   if (statementPickActive) {
-                    setPickedStatementReference({ kind: 'point', pointId: id });
-                    setStatementPickActive(false);
+                    pickStatementReference({ kind: 'point', pointId: id });
                   } else {
                     if (state.mode === 'select' && state.activeSlot === null) selectObject({ kind: 'point', id }, true, additive);
                     dispatch({ type: 'pick-point', id });
@@ -3425,8 +3446,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onHoverPoint={setSceneHoverPointId}
                 onPickSegment={(ids, at, additive) => {
                   if (statementPickActive) {
-                    setPickedStatementReference({ kind: 'line', a: ids[0], b: ids[1] });
-                    setStatementPickActive(false);
+                    pickStatementReference({ kind: 'line', a: ids[0], b: ids[1] });
                     return;
                   }
                   const segment = segmentBetween(ids);
@@ -3445,8 +3465,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 }}
                 onPickFace={(ids, hit, additive) => {
                   if (statementPickActive) {
-                    setPickedStatementReference({ kind: 'face', refs: [...ids] });
-                    setStatementPickActive(false);
+                    pickStatementReference({ kind: 'face', refs: [...ids] });
                   } else {
                     if (state.mode === 'select' && state.activeSlot === null) selectObject({ kind: 'face', ids: [...ids] }, true, additive);
                     dispatch({ type: 'pick-face', ids, hit });
@@ -3454,8 +3473,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 }}
                 onPickBody={(id, hit, additive) => {
                   if (statementPickActive) {
-                    setPickedStatementReference({ kind: 'body', bodyId: id });
-                    setStatementPickActive(false);
+                    pickStatementReference({ kind: 'body', bodyId: id });
                     return;
                   }
                   if (bodyTargetPickActive && activeSlotSpec) {
@@ -3513,8 +3531,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 taskPickActive={taskPickActive}
                 onPickReference={(reference) => {
                   if (statementPickActive) {
-                    setPickedStatementReference(reference);
-                    setStatementPickActive(false);
+                    pickStatementReference(reference);
                   } else if (bodyTargetPickActive && activeSlotSpec && reference.kind === 'body') {
                     dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: reference.bodyId });
                   }
@@ -3535,8 +3552,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 lengthOf={lengthOf}
                 onPickFace={(ids, at) => {
                   if (statementPickActive) {
-                    setPickedStatementReference({ kind: 'face', refs: [...ids] });
-                    setStatementPickActive(false);
+                    pickStatementReference({ kind: 'face', refs: [...ids] });
                     return;
                   }
                   const corners = cornersOf(ids);
@@ -3574,8 +3590,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 taskPickActive={taskPickActive}
                 onPickReference={(reference) => {
                   if (statementPickActive) {
-                    setPickedStatementReference(reference);
-                    setStatementPickActive(false);
+                    pickStatementReference(reference);
                   } else if (bodyTargetPickActive && activeSlotSpec && reference.kind === 'body') {
                     dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: reference.bodyId });
                   }
@@ -3595,8 +3610,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onHeightsChange={(value) => dispatch({ type: 'set-projection-heights', value })}
                 onPickFace={(ids, at) => {
                   if (statementPickActive) {
-                    setPickedStatementReference({ kind: 'face', refs: [...ids] });
-                    setStatementPickActive(false);
+                    pickStatementReference({ kind: 'face', refs: [...ids] });
                     return;
                   }
                   const corners = cornersOf(ids);
@@ -3847,8 +3861,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                   setStatementPickActive(true);
                 }}
                 onCancelStatementPick={() => {
-                  setStatementPickActive(false);
-                  setPickedStatementReference(null);
+                  cancelStatementScenePick();
                 }}
                 readOnly={presentationMode}
                 dispatch={dispatch}

@@ -33,6 +33,7 @@ interface ButtonProps {
   ariaExpanded?: boolean;
   ariaControls?: string;
   autoFocus?: boolean;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
   role?: 'menuitem';
   /**
    * `submit` — только для кнопки, завершающей форму: без неё браузер не отправляет форму
@@ -53,11 +54,13 @@ export function Button({
   ariaExpanded,
   ariaControls,
   autoFocus,
+  buttonRef,
   role,
   type = 'button',
 }: ButtonProps): ReactNode {
   return (
     <button
+      ref={buttonRef}
       type={type}
       className={`btn hit-target btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
       onClick={onClick}
