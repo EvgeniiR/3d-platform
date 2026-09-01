@@ -15,10 +15,17 @@ import type { SketchSelection } from '../app/sketchSelection';
 import { displayName } from '../math/format';
 import type { Sketch } from '../model/types';
 import { angleMark } from './sketchAngle';
-import { smoothClosedPathD, smoothClosedPoints } from './sketchCloud';
-import { blobLabelAnchor } from './sketchPick';
+import { smoothClosedPathD } from './sketchCloud';
 import { smoothOpenPathD } from './sketchStroke';
-import { lineCaptionAnchor, lineDisplayEnds, sketchDisplayBounds, SKETCH_UNIT } from './sketchGeometry';
+import {
+  lineCaptionAnchor,
+  lineDisplayEnds,
+  sketchBlobLabelAnchor,
+  sketchDisplayBounds,
+  sketchPlacedTextAnchor,
+  sketchVisibleLineSegments,
+  SKETCH_UNIT,
+} from './sketchGeometry';
 
 export { SKETCH_UNIT } from './sketchGeometry';
 
@@ -159,17 +166,8 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
   // of "this segment belongs to that plane," and a label must clear whatever it would
   // otherwise sit on regardless of which plane a teacher meant it for.
   const lineSegments = useMemo(
-    () =>
-      sketch.lines
-        .map((line) => {
-          const a = byId.get(line.a);
-          const b = byId.get(line.b);
-          if (!a || !b) return null;
-          const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
-          return { a: toSketchSvg(from), b: toSketchSvg(to) };
-        })
-        .filter((segment): segment is { a: Pt2; b: Pt2 } => segment !== null),
-    [sketch.lines, byId],
+    () => sketchVisibleLineSegments(sketch),
+    [sketch.lines, sketch.points],
   );
 
   /**
@@ -301,7 +299,10 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
       <g>
         {sketch.blobs.map((blob) => {
           const svgPath = blob.path.map(toSketchSvg);
-          const centre = blobLabelAnchor(smoothClosedPoints(svgPath), lineSegments, SKETCH_UNIT * 0.9);
+          const centre = toSketchSvg(sketchPlacedTextAnchor(
+            sketchBlobLabelAnchor(blob.path, lineSegments, SKETCH_UNIT * 0.9),
+            blob.labelPlacement,
+          ));
           const relationTarget = relationBlobIds.includes(blob.id);
           return (
             <g key={blob.id} data-testid="sketch-blob" data-selected={sameSelection(activeSelections, 'blob', blob.id)}>
@@ -311,9 +312,10 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                 strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
               />
-              {blob.label ? (
+              {blob.label && !blob.labelPlacement?.hidden ? (
                 <text
                   className="sketch-blob-label"
+                  data-testid="sketch-blob-label"
                   x={centre[0]}
                   y={centre[1]}
                   fontSize={SKETCH_UNIT * 1.5}
@@ -436,9 +438,55 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
           const outsideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-outside)` : undefined;
           const insideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-inside)` : undefined;
           const markerEnd = kind === 'vector' || kind === 'ray' ? `url(#${idPrefix}-arrow)` : undefined;
-          const caption = line.caption
-            ? toSketchSvg(lineCaptionAnchor([a.x, a.y], [b.x, b.y]))
+          const caption = line.caption && !line.labelPlacement?.hidden
+            ? toSketchSvg(sketchPlacedTextAnchor(
+              lineCaptionAnchor([a.x, a.y], [b.x, b.y]),
+              line.labelPlacement,
+            ))
             : null;
+          const equalMarkLines = equalTicks(svgA, svgB, line.equalMarks, line.parallelMarks > 0 ? 0.36 : 0.5);
+          const parallelMarkLines = parallelChevrons(svgA, svgB, line.parallelMarks, line.equalMarks > 0 ? 0.64 : 0.5);
+          const perpendicularMark = line.perpendicularTo && blobById.has(line.perpendicularTo.blobId)
+            ? perpendicularGlyph(svgA, svgB, line.perpendicularTo.at)
+            : null;
+          const relationMarks = (hidden: boolean): ReactNode => (
+            <g
+              mask={hidden ? insideMask : outsideMask}
+              data-testid={hidden ? 'sketch-line-hidden-marks' : 'sketch-line-visible-marks'}
+            >
+              {equalMarkLines.map(([p1, p2], index) => (
+                <line
+                  key={`equal-${index}`}
+                  className={`sketch-mark${hidden ? ' sketch-mark--occluded' : ''}`}
+                  data-testid={hidden ? 'sketch-equal-mark-hidden' : 'sketch-equal-mark'}
+                  x1={p1[0]}
+                  y1={p1[1]}
+                  x2={p2[0]}
+                  y2={p2[1]}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {parallelMarkLines.map((chevron, index) => (
+                <polyline
+                  key={`parallel-${index}`}
+                  className={`sketch-mark${hidden ? ' sketch-mark--occluded' : ''}`}
+                  data-testid={hidden ? 'sketch-parallel-mark-hidden' : 'sketch-parallel-mark'}
+                  points={chevron.map((p) => p.join(',')).join(' ')}
+                  fill="none"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+              {perpendicularMark ? (
+                <polyline
+                  className={`${marks('sketch-mark sketch-perpendicular-mark', selected, line.accent)}${hidden ? ' sketch-mark--occluded' : ''}`}
+                  data-testid={hidden ? 'sketch-perpendicular-mark-hidden' : 'sketch-perpendicular-mark'}
+                  points={perpendicularMark.map((point) => point.join(',')).join(' ')}
+                  fill="none"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ) : null}
+            </g>
+          );
           return (
             <g key={line.id} data-testid="sketch-line" data-selected={selected}>
               <line
@@ -467,30 +515,8 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
               {/* A segment carrying both kinds of mark (`square-trapezoid`'s `KL`: equal to
                   the square's other sides, parallel to `AD`) nudges them apart along the
                   line so neither draws directly on top of the other. */}
-              <g mask={outsideMask}>
-                {equalTicks(svgA, svgB, line.equalMarks, line.parallelMarks > 0 ? 0.36 : 0.5).map(([p1, p2], index) => (
-                  <line
-                    key={index}
-                    className="sketch-mark"
-                    data-testid="sketch-equal-mark"
-                    x1={p1[0]}
-                    y1={p1[1]}
-                    x2={p2[0]}
-                    y2={p2[1]}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
-                {parallelChevrons(svgA, svgB, line.parallelMarks, line.equalMarks > 0 ? 0.64 : 0.5).map((chevron, index) => (
-                  <polyline
-                    key={index}
-                    className="sketch-mark"
-                    data-testid="sketch-parallel-mark"
-                    points={chevron.map((p) => p.join(',')).join(' ')}
-                    fill="none"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
-              </g>
+              {relationMarks(false)}
+              {occluded ? relationMarks(true) : null}
               {/* Captions explain the complete authored line. Keeping text outside the
                   geometry mask prevents a long label from being clipped by a plane that
                   hides only a fragment of the stroke. */}
@@ -507,15 +533,6 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                 >
                   {line.caption}
                 </text>
-              ) : null}
-              {line.perpendicularTo && blobById.has(line.perpendicularTo.blobId) ? (
-                <polyline
-                  className={marks('sketch-mark sketch-perpendicular-mark', selected, line.accent)}
-                  data-testid="sketch-perpendicular-mark"
-                  points={perpendicularGlyph(svgA, svgB, line.perpendicularTo.at).map((point) => point.join(',')).join(' ')}
-                  fill="none"
-                  vectorEffect="non-scaling-stroke"
-                />
               ) : null}
             </g>
           );
@@ -538,6 +555,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
           if (!mark) return null;
           const selected = sameSelection(activeSelections, 'angle', angle.id);
           const className = marks('sketch-angle-mark', selected, angle.accent);
+          const labelAt = toSketchSvg(sketchPlacedTextAnchor(toSketchSvg(mark.labelAt), angle.labelPlacement));
           return (
             <g key={angle.id} data-testid="sketch-angle" data-selected={selected}>
               {mark.square ? (
@@ -552,12 +570,12 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                   <path key={index} className={className} d={d} fill="none" vectorEffect="non-scaling-stroke" />
                 ))
               )}
-              {angle.label ? (
+              {angle.label && !angle.labelPlacement?.hidden ? (
                 <text
                   className={marks('sketch-angle-label', selected, angle.accent)}
                   data-testid="sketch-angle-label"
-                  x={mark.labelAt[0]}
-                  y={mark.labelAt[1]}
+                  x={labelAt[0]}
+                  y={labelAt[1]}
                   fontSize={SKETCH_UNIT * 0.9}
                   strokeWidth={SKETCH_HALO}
                   textAnchor="middle"
@@ -574,6 +592,10 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
       <g>
         {sketch.points.map((point) => {
           const spot = toSketchSvg([point.x, point.y]);
+          const nameAt = toSketchSvg(sketchPlacedTextAnchor(
+            [point.x + SKETCH_UNIT * 0.3, point.y + SKETCH_UNIT * 0.3],
+            point.labelPlacement,
+          ));
           const selected = sameSelection(activeSelections, 'point', point.id);
           return (
             <g key={point.id} data-testid="sketch-point" data-selected={selected}>
@@ -584,15 +606,18 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                 cy={spot[1]}
                 r={SKETCH_UNIT * 0.22}
               />
-              <text
-                className="sketch-name"
-                x={spot[0] + SKETCH_UNIT * 0.3}
-                y={spot[1] - SKETCH_UNIT * 0.3}
-                fontSize={SKETCH_UNIT}
-                strokeWidth={SKETCH_HALO}
-              >
-                {displayName(point.name)}
-              </text>
+              {!point.labelPlacement?.hidden ? (
+                <text
+                  className="sketch-name"
+                  data-testid="sketch-point-name"
+                  x={nameAt[0]}
+                  y={nameAt[1]}
+                  fontSize={SKETCH_UNIT}
+                  strokeWidth={SKETCH_HALO}
+                >
+                  {displayName(point.name)}
+                </text>
+              ) : null}
             </g>
           );
         })}

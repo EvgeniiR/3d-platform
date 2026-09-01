@@ -305,6 +305,47 @@ describe('sketch: line properties are toggles on the selected line', () => {
     expect(reversed.scene.sketch.lines[0]).toMatchObject({ a: before.b, b: before.a });
     expect(reducer(reversed, { type: 'undo' }).scene.sketch.lines[0]).toMatchObject({ a: before.a, b: before.b });
   });
+
+  it('reports line kind/reverse collisions without revising or adding history', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+    );
+    const [a, b] = state.scene.sketch.points.map((point) => point.id);
+    state = run(
+      state,
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'cancel-sketch-line' },
+      { type: 'set-sketch-draw-kind', kind: 'ray' },
+      { type: 'sketch-draw-point', id: a },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'cancel-sketch-line' },
+      { type: 'sketch-draw-point', id: b },
+      { type: 'sketch-draw-point', id: a },
+      { type: 'cancel-sketch-line' },
+    );
+    const segment = state.scene.sketch.lines.find((line) => (line.kind ?? 'segment') === 'segment')!;
+    const forward = state.scene.sketch.lines.find((line) => line.kind === 'ray' && line.a === a)!;
+    const history = state.history;
+    const revision = state.revision;
+    const scene = state.scene;
+
+    const kindCollision = reducer(state, { type: 'set-sketch-line-kind', id: segment.id, kind: 'ray' });
+    expect(kindCollision.message?.text).toBe('Такая линия уже существует');
+    expect(kindCollision.scene).toBe(scene);
+    expect(kindCollision.history).toBe(history);
+    expect(kindCollision.revision).toBe(revision);
+
+    const reverseCollision = reducer(state, { type: 'reverse-sketch-line', id: forward.id });
+    expect(reverseCollision.message?.text).toBe('Такая линия уже существует');
+    expect(reverseCollision.scene).toBe(scene);
+    expect(reverseCollision.history).toBe(history);
+    expect(reverseCollision.revision).toBe(revision);
+    expect(reducer(state, { type: 'set-sketch-line-kind', id: segment.id, kind: 'segment' })).toBe(state);
+    expect(reducer(state, { type: 'reverse-sketch-line', id: segment.id })).toBe(state);
+  });
 });
 
 describe('sketch: deleting a line removes only the endpoints it created for itself', () => {
@@ -609,6 +650,44 @@ describe('sketch: dragging is one undo step per gesture', () => {
     expect(reducer(withPoint, { type: 'sketch-drag-end' })).toBe(withPoint);
   });
 
+  it('rejects mismatched targets and late sketch frames after end or cancel', () => {
+    const withPoints = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+    );
+    const [first, second] = withPoints.scene.sketch.points;
+    const started = reducer(withPoints, { type: 'sketch-drag-start', target: { kind: 'point', id: first.id } });
+    const wrongMove: Action = {
+      type: 'sketch-drag-move', target: { kind: 'point', id: second.id }, dx: 1, dy: 0,
+    };
+    expect(reducer(started, wrongMove)).toBe(started);
+    expect(reducer(started, { type: 'drag-end' })).toBe(started);
+
+    const move: Action = {
+      type: 'sketch-drag-move', target: { kind: 'point', id: first.id }, dx: 1, dy: 0,
+    };
+    const ended = reducer(reducer(started, move), { type: 'sketch-drag-end' });
+    expect(reducer(ended, move)).toBe(ended);
+    const cancelled = reducer(started, { type: 'sketch-drag-cancel' });
+    expect(reducer(cancelled, move)).toBe(cancelled);
+  });
+
+  it('preserves the oldest history and redo for cancelled and net-zero drags at the cap', () => {
+    let capped = createInitialState();
+    for (let index = 0; index < 35; index += 1) {
+      capped = reducer(capped, { type: 'add-sketch-point', x: index, y: index });
+    }
+    const future = capped.history.past[0];
+    capped = { ...capped, history: { past: capped.history.past, future: [future] } };
+    const history = capped.history;
+    const point = capped.scene.sketch.points[0];
+    const started = reducer(capped, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
+    expect(started.history.past).toHaveLength(31);
+    expect(reducer(started, { type: 'sketch-drag-cancel' }).history).toEqual(history);
+    expect(reducer(started, { type: 'sketch-drag-end' }).history).toEqual(history);
+  });
+
   it('ignores keyboard nudge inside a pointer transaction, so cancel and Undo share one origin', () => {
     const withPoint = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
     const point = withPoint.scene.sketch.points[0];
@@ -722,6 +801,76 @@ describe('sketch: isolation from the task and the solver', () => {
     const moved = reducer(state, { type: 'nudge-sketch-objects', refs: stale, dx: 1, dy: 0 });
     expect(moved).toBe(state);
     expect(reducer(state, { type: 'remove-sketch-objects', refs: stale })).toBe(state);
+  });
+
+  it('keeps identity for the legacy stale-id sketch action matrix', () => {
+    const state = createInitialState();
+    const staleActions: Action[] = [
+      { type: 'rename-sketch-point', id: 'gone', name: 'Q' },
+      { type: 'toggle-sketch-line-dashed', id: 'gone' },
+      { type: 'cycle-sketch-line-equal-marks', id: 'gone' },
+      { type: 'cycle-sketch-line-parallel-marks', id: 'gone' },
+      { type: 'relabel-sketch-blob', id: 'gone', label: 'β' },
+      { type: 'reshape-sketch-blob', id: 'gone', path: [[0, 0], [1, 0], [0, 1]] },
+      { type: 'set-sketch-blob-geometry', id: 'gone', geometry: { width: 2, height: 2, rotation: 0 } },
+      { type: 'edit-sketch-label', id: 'gone', text: 'x' },
+      { type: 'toggle-sketch-stroke-dashed', id: 'gone' },
+      { type: 'cycle-sketch-circle-style', id: 'gone' },
+      { type: 'set-sketch-circle-geometry', id: 'gone', geometry: { cx: 0, cy: 0, rx: 2, ry: 2, rotation: 0 } },
+      { type: 'toggle-sketch-angle-square', id: 'gone' },
+      { type: 'cycle-sketch-angle-arcs', id: 'gone' },
+    ];
+    for (const action of staleActions) expect(reducer(state, action)).toBe(state);
+  });
+
+  it('rejects point drag and group nudge atomically when they would cross an area boundary', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 0 },
+      { type: 'add-sketch-point', x: 2, y: 2 },
+      { type: 'add-sketch-point', x: 0, y: 2 },
+    );
+    const [a, b, c, d] = state.scene.sketch.points.map((point) => point.id);
+    state = reducer(state, { type: 'add-sketch-area', pointIds: [a, b, c, d] });
+    const beforeScene = state.scene;
+    const beforeHistory = state.history;
+    const beforeRevision = state.revision;
+
+    const nudged = reducer(state, {
+      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: b }], dx: -1, dy: 3,
+    });
+    expect(nudged.scene).toBe(beforeScene);
+    expect(nudged.history).toBe(beforeHistory);
+    expect(nudged.revision).toBe(beforeRevision);
+    expect(nudged.message?.text).toContain('точки области должны идти подряд по границе');
+
+    const started = reducer(state, { type: 'sketch-drag-start', target: { kind: 'point', id: b } });
+    const rejected = reducer(started, {
+      type: 'sketch-drag-move', target: { kind: 'point', id: b }, dx: -1, dy: 3,
+    });
+    expect(rejected.scene).toBe(beforeScene);
+    expect(rejected.message?.text).toContain('граница пересекает сама себя');
+    const ended = reducer(rejected, { type: 'sketch-drag-end' });
+    expect(ended.scene).toBe(beforeScene);
+    expect(ended.history).toEqual(beforeHistory);
+    expect(ended.revision).toBe(beforeRevision);
+  });
+
+  it('keeps capped history intact when a provisional sketch endpoint is cancelled', () => {
+    let capped = createInitialState();
+    for (let index = 0; index < 35; index += 1) {
+      capped = reducer(capped, { type: 'add-sketch-point', x: index, y: index });
+    }
+    const future = capped.history.past[0];
+    capped = { ...capped, history: { past: capped.history.past, future: [future] } };
+    const history = capped.history;
+    const scene = capped.scene;
+    const started = reducer(capped, { type: 'sketch-draw-at', x: 100, y: 100 });
+    expect(started.history.past).toHaveLength(31);
+    const cancelled = reducer(started, { type: 'cancel-sketch-line' });
+    expect(cancelled.scene).toBe(scene);
+    expect(cancelled.history).toEqual(history);
   });
 
   it('every sketch action still counts as an ordinary undoable document edit', () => {
@@ -1083,6 +1232,38 @@ describe('sketch: keyboard and numeric editing', () => {
       geometry: { width: 4, height: 2, rotation: 45 },
     });
     expect(reshaped.scene.sketch.blobs[0].rotation).toBe(45);
+  });
+
+  it('coalesces numeric geometry only for the same explicit field session', () => {
+    let state = reducer(createInitialState(), { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 2, ry: 1 });
+    const id = state.scene.sketch.circles[0].id;
+    const history = state.history.past.length;
+    state = reducer(state, {
+      type: 'set-sketch-circle-geometry', id, editKey: 'rx:session-1',
+      geometry: { cx: 0, cy: 0, rx: 2.5, ry: 1, rotation: 0 },
+    });
+    state = reducer(state, {
+      type: 'set-sketch-circle-geometry', id, editKey: 'rx:session-1',
+      geometry: { cx: 0, cy: 0, rx: 3, ry: 1, rotation: 0 },
+    });
+    expect(state.history.past).toHaveLength(history + 1);
+
+    state = reducer(state, {
+      type: 'set-sketch-circle-geometry', id, editKey: 'ry:session-1',
+      geometry: { cx: 0, cy: 0, rx: 3, ry: 1.5, rotation: 0 },
+    });
+    expect(state.history.past).toHaveLength(history + 2);
+    state = reducer(state, {
+      type: 'set-sketch-circle-geometry', id, editKey: 'rx:session-2',
+      geometry: { cx: 0, cy: 0, rx: 4, ry: 1.5, rotation: 0 },
+    });
+    expect(state.history.past).toHaveLength(history + 3);
+
+    const unkeyed = reducer(state, {
+      type: 'set-sketch-circle-geometry', id,
+      geometry: { cx: 1, cy: 0, rx: 4, ry: 1.5, rotation: 0 },
+    });
+    expect(unkeyed.history.past).toHaveLength(history + 4);
   });
 
   it('commits a canvas-picked plane set in one history step', () => {

@@ -36,10 +36,11 @@ function maskedSketch(): Sketch {
         a: 'a',
         b: 'b',
         dashed: false,
-        equalMarks: 0,
-        parallelMarks: 0,
+        equalMarks: 1,
+        parallelMarks: 1,
         caption: 'very long visible caption',
         occludedBy: ['plane ) # unsafe'],
+        perpendicularTo: { blobId: 'plane ) # unsafe', at: 'a' },
       },
       { id: 'other', a: 'c', b: 'b', dashed: false, equalMarks: 0, parallelMarks: 0, occludedBy: ['plane ) # unsafe'] },
     ],
@@ -82,6 +83,22 @@ describe('SketchArtwork masks and paint servers', () => {
     const caption = mountMarkup(markup).querySelector('[data-testid="sketch-line-caption"]');
     expect(caption).not.toBeNull();
     expect(caption!.closest('[mask]')).toBeNull();
+  });
+
+  it('splits relation marks with the line and keeps the hidden copies dashed', () => {
+    const markup = renderToStaticMarkup(<svg><SketchArtwork sketch={maskedSketch()} /></svg>);
+    const svg = mountMarkup(markup);
+    const hiddenGroup = svg.querySelector('[data-testid="sketch-line-hidden-marks"]');
+    expect(hiddenGroup?.getAttribute('mask')).toContain('-inside)');
+    for (const testId of [
+      'sketch-equal-mark-hidden',
+      'sketch-parallel-mark-hidden',
+      'sketch-perpendicular-mark-hidden',
+    ]) {
+      const mark = svg.querySelector(`[data-testid="${testId}"]`);
+      expect(mark).not.toBeNull();
+      expect(mark?.classList.contains('sketch-mark--occluded')).toBe(true);
+    }
   });
 
   it('allocates independent ids when more than one artwork is mounted', () => {

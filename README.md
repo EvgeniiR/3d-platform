@@ -83,7 +83,9 @@ current argument.
   plane cloud and dashes only the hidden fragment; a caption that rides with a line's own
   middle; a one-click point at a line's midpoint; angle marks written
   in terms of three points (arcs, or the square of a right angle, with a caption of their
-  own), circles and ellipses drawn out from their centre — whole, hidden, or with the far
+  own); persisted X/Y adjustment and show/hide controls for point names, line captions,
+  angle labels and plane letters, while each adjusted label still follows its owner;
+  circles and ellipses drawn out from their centre — whole, hidden, or with the far
   half dashed the way a textbook draws the base of a standing solid — a freehand pencil for
   the marks no object type will ever have a name for (optionally ending in an arrow as a
   curved leader), lightly filled or hatched areas made from selected points, a freehand

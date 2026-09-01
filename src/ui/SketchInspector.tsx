@@ -11,7 +11,7 @@
  * instead of a promise kept by convention inside one large switch.
  */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Action } from '../app/store';
 import { selectSketchObject, sameSketchSelection, type SketchRelationPick, type SketchSelection } from '../app/sketchSelection';
 import { sketchClearConfirmation, sketchPresetReplacementConfirmation } from '../app/sketchPresetChange';
@@ -20,13 +20,16 @@ import {
   duplicateSketchObjects,
   isSketchEmpty,
   MIN_CIRCLE_RADIUS,
+  reverseSketchLineIssue,
+  setSketchLineKindIssue,
   sketchBlobFrame,
   sketchLineMidpoint,
   sketchPointAt,
+  type SketchAnchoredLabelKind,
   type SketchObjectKind,
 } from '../model/sketch';
 import { SKETCH_PRESETS, type SketchPresetDef } from '../model/sketchPresets';
-import type { Sketch } from '../model/types';
+import type { Sketch, SketchLabelPlacement } from '../model/types';
 import { Button, Field, Segmented, Switch, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { SketchArtwork } from './SketchArtwork';
@@ -42,6 +45,8 @@ export interface SketchInspectorProps {
   /** Presentation keeps the drawing visible but removes every editing surface. */
   authoringDisabled?: boolean;
   onStartRelationPick?: (pick: SketchRelationPick) => void;
+  /** Closing the all-objects keyboard route hands navigation back to the drawing. */
+  onObjectPickerDone?: () => void;
   dispatch: (action: Action) => void;
 }
 
@@ -111,6 +116,19 @@ function plural(count: number, one: string, few: string, many: string): string {
   return many;
 }
 
+/** Repeated visible labels stay terse while their accessible names remain unambiguous. */
+function ordinalAccessibleNames(labels: readonly string[]): string[] {
+  const totals = new Map<string, number>();
+  for (const label of labels) totals.set(label, (totals.get(label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return labels.map((label) => {
+    const ordinal = (seen.get(label) ?? 0) + 1;
+    seen.set(label, ordinal);
+    const total = totals.get(label) ?? 1;
+    return total > 1 ? `${label}, ${ordinal} из ${total}` : label;
+  });
+}
+
 function GeometryNumber({
   label,
   value,
@@ -120,26 +138,123 @@ function GeometryNumber({
   label: string;
   value: number;
   min?: number;
-  onChange: (value: number) => void;
+  /** The focus session keeps undo coalescing inside one field visit, never across visits. */
+  onChange: (value: number, editSession: string) => void;
 }): ReactNode {
+  const displayValue = String(Number(value.toFixed(3)));
+  const [draft, setDraft] = useState(displayValue);
+  const [error, setError] = useState<string | null>(null);
+  const focused = useRef(false);
+  const editSession = useRef(0);
+  const skipBlurCommit = useRef(false);
+  const errorId = useId();
+
+  useEffect(() => {
+    if (!focused.current) setDraft(displayValue);
+  }, [displayValue]);
+
+  const commit = (): void => {
+    const next = Number(draft);
+    const issue = draft.trim() === '' || !Number.isFinite(next)
+      ? 'Введите число. Оставлено прежнее значение.'
+      : min !== undefined && next < min
+        ? `Минимальное значение — ${String(min).replace('.', ',')}. Оставлено прежнее значение.`
+        : null;
+    if (issue) {
+      setDraft(displayValue);
+      setError(issue);
+      return;
+    }
+    setError(null);
+    setDraft(String(Number(next.toFixed(3))));
+    if (Math.abs(next - value) > 1e-9) onChange(next, String(editSession.current));
+  };
+
   return (
-    <Field label={label}>
+    <Field label={label} error={error} errorId={errorId}>
       <input
         className="text-input text-input--geometry"
         type="number"
         inputMode="decimal"
         step="0.1"
         min={min}
-        value={Number(value.toFixed(3))}
+        value={draft}
         aria-label={label}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        onFocus={() => {
+          focused.current = true;
+          editSession.current += 1;
+          setError(null);
+        }}
         onChange={(event) => {
-          const next = event.currentTarget.valueAsNumber;
-          if (Number.isFinite(next)
-            && (min === undefined || next >= min)
-            && Math.abs(next - value) > 1e-9) onChange(next);
+          setDraft(event.currentTarget.value);
+          if (error) setError(null);
+        }}
+        onBlur={() => {
+          focused.current = false;
+          if (skipBlurCommit.current) {
+            skipBlurCommit.current = false;
+            return;
+          }
+          commit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Escape') {
+            skipBlurCommit.current = true;
+            setDraft(displayValue);
+            setError(null);
+            event.currentTarget.blur();
+          }
         }}
       />
     </Field>
+  );
+}
+
+/** Shared controls for the four labels whose automatic anchor belongs to an object. */
+function LabelPlacementControls({
+  kind,
+  id,
+  placement,
+  dispatch,
+}: {
+  kind: SketchAnchoredLabelKind;
+  id: string;
+  placement: SketchLabelPlacement | undefined;
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const [x, y] = placement?.offset ?? [0, 0];
+  return (
+    <div className="field sketch-label-placement">
+      <span className="field__label">Размещение подписи</span>
+      <Switch
+        checked={!placement?.hidden}
+        onChange={(visible) => dispatch({ type: 'set-sketch-label-hidden', kind, id, value: !visible })}
+        label="Показывать подпись"
+      />
+      <div className="sketch-geometry-fields" aria-label="Смещение подписи">
+        <GeometryNumber
+          label="Смещение X"
+          value={x}
+          onChange={(value) => dispatch({ type: 'set-sketch-label-offset', kind, id, offset: [value, y], axis: 'x' })}
+        />
+        <GeometryNumber
+          label="Смещение Y"
+          value={y}
+          onChange={(value) => dispatch({ type: 'set-sketch-label-offset', kind, id, offset: [x, value], axis: 'y' })}
+        />
+      </div>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={x === 0 && y === 0}
+        onClick={() => dispatch({ type: 'set-sketch-label-offset', kind, id, offset: [0, 0], axis: 'both' })}
+      >
+        Сбросить положение
+      </Button>
+    </div>
   );
 }
 
@@ -188,7 +303,10 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           if (props.onSelectionsChange) props.onSelectionsChange(next);
           else onSelect(next[0] ?? null);
         }}
-        onClose={() => setObjectsOpen(false)}
+        onClose={() => {
+          setObjectsOpen(false);
+          props.onObjectPickerDone?.();
+        }}
       />
     );
   }
@@ -265,6 +383,14 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               ariaLabel="Имя точки наброска"
             />
           </Field>
+          {point.name.trim() ? (
+            <LabelPlacementControls
+              kind="point"
+              id={point.id}
+              placement={point.labelPlacement}
+              dispatch={dispatch}
+            />
+          ) : null}
           <p className="hint">Точка — часть схемы, не точная координата: её можно свободно перетащить инструментом «Выбрать».</p>
           {dependentLines > 0 ? (
             <p className="hint">
@@ -301,6 +427,21 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     // действия точной сцены (`midpointActions` в `app/objectActions.ts`).
     const middle = sketchLineMidpoint(sketch, line.id);
     const atMiddle = middle ? sketchPointAt(sketch, middle[0], middle[1]) : undefined;
+    const lineKinds = [
+      { value: 'segment' as const, label: 'Отрезок' },
+      { value: 'ray' as const, label: 'Луч' },
+      { value: 'line' as const, label: 'Прямая' },
+      { value: 'vector' as const, label: 'Вектор' },
+    ].map((option) => {
+      const duplicate = setSketchLineKindIssue(sketch, line.id, option.value) === 'duplicate';
+      return {
+        ...option,
+        disabled: duplicate,
+        title: duplicate ? 'Такая линия с теми же концами, типом и направлением уже есть.' : undefined,
+      };
+    });
+    const hasKindCollision = lineKinds.some((option) => option.disabled);
+    const reverseCollision = reverseSketchLineIssue(sketch, line.id) === 'duplicate';
     return (
       <div className="context-panel object-inspector" data-sketch-route="line">
         <ContextHead title={title} onBack={() => onSelect(null)} />
@@ -316,13 +457,11 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               value={line.kind ?? 'segment'}
               onChange={(kind) => dispatch({ type: 'set-sketch-line-kind', id: line.id, kind })}
               ariaLabel="Тип линии наброска"
-              options={[
-                { value: 'segment', label: 'Отрезок' },
-                { value: 'ray', label: 'Луч' },
-                { value: 'line', label: 'Прямая' },
-                { value: 'vector', label: 'Вектор' },
-              ]}
+              options={lineKinds}
             />
+            {hasKindCollision ? (
+              <p className="hint">Недоступный тип уже существует между этими точками; второй одинаковый объект не создаётся.</p>
+            ) : null}
           </div>
           <div className="field">
             <span className="field__label">Видимость всей линии</span>
@@ -388,9 +527,18 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             </div>
           ) : null}
           {line.kind === 'ray' || line.kind === 'vector' ? (
-            <Button onClick={() => dispatch({ type: 'reverse-sketch-line', id: line.id })}>
+            <Button
+              disabled={reverseCollision}
+              title={reverseCollision
+                ? 'Обратное направление уже занято другой линией того же типа.'
+                : 'Поменять начало и конец направленной линии местами.'}
+              onClick={() => dispatch({ type: 'reverse-sketch-line', id: line.id })}
+            >
               Развернуть направление
             </Button>
+          ) : null}
+          {reverseCollision ? (
+            <p className="hint">Развернуть нельзя: линия того же типа в обратном направлении уже есть.</p>
           ) : null}
           {sketch.blobs.length > 0 ? (
             <div className="field">
@@ -453,6 +601,14 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
             />
           </Field>
           <p className="hint">Подпись держится середины линии и едет вместе с её концами — в отличие от «Надписи», которая стоит там, где её поставили.</p>
+          {line.caption?.trim() ? (
+            <LabelPlacementControls
+              kind="line"
+              id={line.id}
+              placement={line.labelPlacement}
+              dispatch={dispatch}
+            />
+          ) : null}
           <AccentToggle kind="line" id={line.id} accent={line.accent} dispatch={dispatch} />
           {duplicateButton}
           <Button
@@ -488,6 +644,14 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               width="6em"
             />
           </Field>
+          {blob.label.trim() ? (
+            <LabelPlacementControls
+              kind="blob"
+              id={blob.id}
+              placement={blob.labelPlacement}
+              dispatch={dispatch}
+            />
+          ) : null}
           <p className="hint">Облако — метка, а не грань: оно двигается и удаляется целиком, без вершин.</p>
           {blobGeometry ? (
             <div className="sketch-geometry-fields" aria-label="Размер и поворот плоскости">
@@ -495,18 +659,33 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
                 label="Ширина"
                 value={blobGeometry.width}
                 min={0.1}
-                onChange={(width) => dispatch({ type: 'set-sketch-blob-geometry', id: blob.id, geometry: { ...blobGeometry, width } })}
+                onChange={(width, session) => dispatch({
+                  type: 'set-sketch-blob-geometry',
+                  id: blob.id,
+                  geometry: { ...blobGeometry, width },
+                  editKey: `width:${session}`,
+                })}
               />
               <GeometryNumber
                 label="Высота"
                 value={blobGeometry.height}
                 min={0.1}
-                onChange={(height) => dispatch({ type: 'set-sketch-blob-geometry', id: blob.id, geometry: { ...blobGeometry, height } })}
+                onChange={(height, session) => dispatch({
+                  type: 'set-sketch-blob-geometry',
+                  id: blob.id,
+                  geometry: { ...blobGeometry, height },
+                  editKey: `height:${session}`,
+                })}
               />
               <GeometryNumber
                 label="Поворот, °"
                 value={blobGeometry.rotation}
-                onChange={(rotation) => dispatch({ type: 'set-sketch-blob-geometry', id: blob.id, geometry: { ...blobGeometry, rotation } })}
+                onChange={(rotation, session) => dispatch({
+                  type: 'set-sketch-blob-geometry',
+                  id: blob.id,
+                  geometry: { ...blobGeometry, rotation },
+                  editKey: `rotation:${session}`,
+                })}
               />
             </div>
           ) : null}
@@ -592,29 +771,32 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               label="Ширина"
               value={circle.rx * 2}
               min={MIN_CIRCLE_RADIUS * 2}
-              onChange={(width) => dispatch({
+              onChange={(width, session) => dispatch({
                 type: 'set-sketch-circle-geometry',
                 id: circle.id,
                 geometry: { ...circle, rx: width / 2 },
+                editKey: `width:${session}`,
               })}
             />
             <GeometryNumber
               label="Высота"
               value={circle.ry * 2}
               min={MIN_CIRCLE_RADIUS * 2}
-              onChange={(height) => dispatch({
+              onChange={(height, session) => dispatch({
                 type: 'set-sketch-circle-geometry',
                 id: circle.id,
                 geometry: { ...circle, ry: height / 2 },
+                editKey: `height:${session}`,
               })}
             />
             <GeometryNumber
               label="Поворот, °"
               value={circle.rotation ?? 0}
-              onChange={(rotation) => dispatch({
+              onChange={(rotation, session) => dispatch({
                 type: 'set-sketch-circle-geometry',
                 id: circle.id,
                 geometry: { ...circle, rotation },
+                editKey: `rotation:${session}`,
               })}
             />
           </div>
@@ -675,6 +857,14 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
               width="7em"
             />
           </Field>
+          {angle.label.trim() ? (
+            <LabelPlacementControls
+              kind="angle"
+              id={angle.id}
+              placement={angle.labelPlacement}
+              dispatch={dispatch}
+            />
+          ) : null}
           <Segmented
             value={angle.square ? 'square' : 'arc'}
             onChange={(value) => dispatch({ type: 'set-sketch-angle-square', id: angle.id, value: value === 'square' })}
@@ -883,7 +1073,15 @@ function SketchObjectPicker({
   }, []);
 
   const pointName = (id: string): string => sketch.points.find((point) => point.id === id)?.name ?? '?';
-  const objects: { ref: SketchSelection; label: string }[] = [
+  const blobLabels = sketch.blobs.map((blob) => (
+    blob.label.trim() ? `Плоскость ${blob.label.trim()}` : 'Плоскость без подписи'
+  ));
+  const blobAccessibleLabels = ordinalAccessibleNames(blobLabels);
+  const freeLabelLabels = sketch.labels.map((label, index) => (
+    `Надпись ${label.text.trim() || index + 1}`
+  ));
+  const freeLabelAccessibleLabels = ordinalAccessibleNames(freeLabelLabels);
+  const objects: { ref: SketchSelection; label: string; accessibleLabel?: string }[] = [
     ...sketch.points.map((point) => ({ ref: { kind: 'point', id: point.id } as const, label: `Точка ${point.name}` })),
     ...sketch.lines.map((line) => ({
       ref: { kind: 'line', id: line.id } as const,
@@ -893,9 +1091,10 @@ function SketchObjectPicker({
       ref: { kind: 'circle', id: circle.id } as const,
       label: `${Math.abs(circle.rx - circle.ry) < 1e-9 ? 'Окружность' : 'Эллипс'} ${index + 1}`,
     })),
-    ...sketch.blobs.map((blob) => ({
+    ...sketch.blobs.map((blob, index) => ({
       ref: { kind: 'blob', id: blob.id } as const,
-      label: blob.label ? `Плоскость ${blob.label}` : 'Плоскость без подписи',
+      label: blobLabels[index],
+      accessibleLabel: blobAccessibleLabels[index],
     })),
     ...sketch.angles.map((angle) => ({
       ref: { kind: 'angle', id: angle.id } as const,
@@ -908,7 +1107,8 @@ function SketchObjectPicker({
     })),
     ...sketch.labels.map((label, index) => ({
       ref: { kind: 'label', id: label.id } as const,
-      label: `Надпись ${label.text.trim() || index + 1}`,
+      label: freeLabelLabels[index],
+      accessibleLabel: freeLabelAccessibleLabels[index],
     })),
   ];
 
@@ -931,12 +1131,13 @@ function SketchObjectPicker({
           <Button size="sm" disabled={selections.length === 0} onClick={() => onSelectionsChange([])}>Снять выделение</Button>
         </div>
         <ul className="sketch-object-list" aria-label="Все объекты наброска">
-          {objects.map(({ ref, label }) => {
+          {objects.map(({ ref, label, accessibleLabel }) => {
             const selected = selections.some((item) => sameSketchSelection(item, ref));
             return (
               <li key={`${ref.kind}:${ref.id}`}>
                 <Button
                   active={selected}
+                  ariaLabel={accessibleLabel}
                   onClick={() => onSelectionsChange(selectSketchObject(selections, ref, true))}
                 >
                   {label}

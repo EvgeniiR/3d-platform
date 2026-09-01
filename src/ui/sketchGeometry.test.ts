@@ -6,12 +6,17 @@ import {
   ellipseEllipseIntersections,
   ellipseOutlineDistance,
   ellipseOutlineIntersectsRect,
+  expandedSketchRect,
   lineEllipseIntersections,
   lineDisplayEnds,
   polylineIntersectsRect,
   rotatedEllipseBounds,
   segmentIntersectsRect,
+  sketchBlobLabelAnchor,
   sketchDisplayBounds,
+  sketchRectsIntersect,
+  sketchTextBounds,
+  sketchVisibleLineSegments,
   smoothClosedIntersectsRect,
   smoothOpenIntersectsRect,
 } from './sketchGeometry';
@@ -81,6 +86,48 @@ describe('sketch display geometry', () => {
     expect(plain.minY).toBeLessThan(-2.3); // the stroke arrow extends beyond its centreline
     expect(annotated.maxX).toBeGreaterThan(plain.maxX + 2);
     expect(annotated.minX).toBeLessThan(plain.minX - 2);
+  });
+
+  it('uses the same conservative text rectangles for distant hit and marquee targets', () => {
+    const bounds = sketchTextBounds([2, 3], 'very long visible caption', 0.54, 'middle');
+    expect(bounds.minX).toBeLessThan(-2);
+    expect(bounds.maxX).toBeGreaterThan(6);
+    expect(sketchRectsIntersect(bounds, {
+      minX: bounds.maxX - 0.02,
+      minY: 2.7,
+      maxX: bounds.maxX + 0.02,
+      maxY: 3.1,
+    })).toBe(true);
+    const padded = expandedSketchRect(bounds, 0.3);
+    expect(padded.minX).toBeCloseTo(bounds.minX - 0.3, 12);
+    expect(padded.maxY).toBeCloseTo(bounds.maxY + 0.3, 12);
+  });
+
+  it('bounds the actual plane-label anchor after repeated line avoidance and ray extension', () => {
+    const points = [
+      { id: 'a0', name: 'A', x: -3, y: 0 }, { id: 'b0', name: 'B', x: 3, y: 0 },
+      { id: 'a1', name: 'C', x: -3, y: 0.45 }, { id: 'b1', name: 'D', x: 3, y: 0.45 },
+      { id: 'a2', name: 'E', x: -3, y: 0.9 }, { id: 'b2', name: 'F', x: 3, y: 0.9 },
+      { id: 'ra', name: 'G', x: -4, y: -0.45 }, { id: 'rb', name: 'H', x: -2, y: -0.45 },
+    ];
+    const lines = [
+      { id: 'l0', a: 'a0', b: 'b0', dashed: false, equalMarks: 0 as const, parallelMarks: 0 as const },
+      { id: 'l1', a: 'a1', b: 'b1', dashed: false, equalMarks: 0 as const, parallelMarks: 0 as const },
+      { id: 'l2', a: 'a2', b: 'b2', dashed: false, equalMarks: 0 as const, parallelMarks: 0 as const },
+      { id: 'ray', a: 'ra', b: 'rb', kind: 'ray' as const, dashed: false, equalMarks: 0 as const, parallelMarks: 0 as const },
+    ];
+    const blob = { id: 'plane', label: 'α-long', path: [[-2, -2], [2, -2], [2, 2], [-2, 2]] as [number, number][] };
+    const sketch = { ...emptySketch(), points, lines, blobs: [blob] };
+    const visible = sketchVisibleLineSegments(sketch);
+    expect(visible.at(-1)?.b[0]).toBeGreaterThan(-1); // the ray's rendered continuation reaches the cloud
+    const anchor = sketchBlobLabelAnchor(blob.path, visible, 0.6 * 0.9);
+    expect(anchor).not.toEqual([0, 0]);
+    const label = sketchTextBounds(anchor, blob.label, 0.6 * 1.5, 'middle');
+    const bounds = sketchDisplayBounds(sketch)!;
+    expect(bounds.minX).toBeLessThanOrEqual(label.minX);
+    expect(bounds.minY).toBeLessThanOrEqual(label.minY);
+    expect(bounds.maxX).toBeGreaterThanOrEqual(label.maxX);
+    expect(bounds.maxY).toBeGreaterThanOrEqual(label.maxY);
   });
 
   it('measures the exact tessellated stroke that the artwork renders', () => {
@@ -230,5 +277,12 @@ describe('precise marquee intersections', () => {
     );
     expect(tangent).toHaveLength(1);
     expect(ellipseEllipseIntersections(one, one)).toEqual([]);
+  });
+
+  it('does not turn a scale-small gap beside a very thin ellipse into a tangency', () => {
+    const thin: SketchCircle = { id: 'thin', cx: 0, cy: 0, rx: 0.15, ry: 100, style: 'solid' };
+    const separate: SketchCircle = { id: 'small', cx: 0.30000003, cy: 0, rx: 0.15, ry: 0.15, style: 'solid' };
+    expect(ellipseEllipseIntersections(thin, separate)).toEqual([]);
+    expect(ellipseEllipseIntersections(separate, thin)).toEqual([]);
   });
 });

@@ -162,6 +162,7 @@ import {
 import { selectionContextStatus } from './contextStatus';
 import { hiddenObjects, hideableRef } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
+import { finishExactDragActions, type PendingExactDrag } from './exactDragFrame';
 
 /**
  * Стоит ли ровно эта запись в очереди отправки.
@@ -553,7 +554,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    */
   const [sketchSelections, setSketchSelections] = useState<SketchSelections>([]);
   const [sketchRelationPick, setSketchRelationPick] = useState<SketchRelationPick | null>(null);
+  /**
+   * A relation picker temporarily needs the drawing's full width on the drawer layout.
+   * Keep the exact UI state that led into it: Done/Cancel/Escape can then return both
+   * the drawer and keyboard focus instead of stranding the user on a removed checkbox.
+   */
+  const sketchRelationUi = useRef<{
+    restoreLeftOpen: boolean | null;
+    trigger: HTMLElement | null;
+    focusAfterClose: 'trigger' | 'canvas' | 'none';
+  } | null>(null);
   const sketchSelection = sketchSelections[0] ?? null;
+  const focusSketchCanvas = (): void => {
+    requestAnimationFrame(() => document.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus());
+  };
   const chooseSketchObject = (selection: SketchSelection | null, additive = false): void => {
     setSketchSelections((current) => selectSketchObject(current, selection, additive));
   };
@@ -566,19 +580,47 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         : { ...current, blobIds: [...current.blobIds, blobId] };
     });
   };
+  const startSketchRelationPick = (pick: SketchRelationPick): void => {
+    sketchRelationUi.current = {
+      restoreLeftOpen: compactShell ? leftOpen : null,
+      trigger: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      focusAfterClose: 'trigger',
+    };
+    dispatch({ type: 'set-mode', mode: 'select' });
+    if (compactShell) setLeftOpen(false);
+    setSketchRelationPick(pick);
+  };
+  const cancelSketchRelationPick = (focusAfterClose: 'trigger' | 'canvas' | 'none' = 'trigger'): void => {
+    if (!sketchRelationPick) return;
+    if (sketchRelationUi.current) sketchRelationUi.current.focusAfterClose = focusAfterClose;
+    setSketchRelationPick(null);
+  };
   const finishSketchRelationPick = (): void => {
     if (!sketchRelationPick) return;
     if (sketchRelationPick.kind === 'occlusion') {
       dispatch({ type: 'set-sketch-line-occluded-by-list', id: sketchRelationPick.lineId, blobIds: sketchRelationPick.blobIds });
     } else {
+      if (!sketchRelationPick.blobId) return;
       dispatch({
         type: 'set-sketch-line-perpendicular-to',
         id: sketchRelationPick.lineId,
-        value: sketchRelationPick.blobId ? { blobId: sketchRelationPick.blobId, at: sketchRelationPick.at } : undefined,
+        value: { blobId: sketchRelationPick.blobId, at: sketchRelationPick.at },
       });
     }
-    setSketchRelationPick(null);
+    cancelSketchRelationPick('trigger');
   };
+  useEffect(() => {
+    if (sketchRelationPick || !sketchRelationUi.current) return undefined;
+    const ui = sketchRelationUi.current;
+    sketchRelationUi.current = null;
+    if (ui.restoreLeftOpen !== null) setLeftOpen(ui.restoreLeftOpen);
+    const frame = requestAnimationFrame(() => {
+      if (ui.focusAfterClose === 'none') return;
+      if (ui.focusAfterClose === 'trigger' && ui.trigger?.isConnected) ui.trigger.focus();
+      else document.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sketchRelationPick]);
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
   const [contextMenu, setContextMenu] = useState<{
     selection: SceneObjectSelection | null;
@@ -882,7 +924,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   }, [state.scene.sketch]);
 
   useEffect(() => {
-    if (state.centerView !== 'sketch') setSketchRelationPick(null);
+    if (state.centerView !== 'sketch') cancelSketchRelationPick('none');
   }, [state.centerView]);
 
   useEffect(() => {
@@ -1443,7 +1485,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
   // отдаём его один раз за кадр.
-  const pendingDrag = useRef<{ id: string; at: [number, number, number] } | null>(null);
+  const pendingDrag = useRef<PendingExactDrag | null>(null);
   const dragFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(dragFrame.current), []);
 
@@ -1467,6 +1509,19 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       dragFrame.current = 0;
     }
     dispatch({ type: 'drag-cancel' });
+  }, []);
+
+  // Pointer-up can beat the RAF that carries the latest pointer position. Cancel that
+  // callback and synchronously dispatch its move before `drag-end`; otherwise the final
+  // frame is either lost or arrives after the reducer has closed the transaction.
+  const handleDragEnd = useCallback(() => {
+    if (dragFrame.current) {
+      cancelAnimationFrame(dragFrame.current);
+      dragFrame.current = 0;
+    }
+    const actions = finishExactDragActions(pendingDrag.current);
+    pendingDrag.current = null;
+    for (const action of actions) dispatch(action);
   }, []);
 
   // Про затирание точных координат предупреждаем один раз за сеанс: дальше человек знает.
@@ -2550,7 +2605,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         return;
       }
       if (sketchRelationPick) {
-        setSketchRelationPick(null);
+        cancelSketchRelationPick('trigger');
         return;
       }
       if (state.pendingSegmentStart !== null) {
@@ -2679,7 +2734,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const toolOrder = toolOrderFor(state.centerView);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      if (keyBelongsElsewhere(event.target)) return;
+      const insideRelationPicker = event.target instanceof Element
+        && event.target.closest('[data-testid="sketch-relation-picker"]') !== null;
+      if (keyBelongsElsewhere(event.target) && !(sketchRelationPick && insideRelationPicker)) return;
       const tool = toolOrder.findIndex(
         (_, at) => event.code === `Digit${at + 1}` || event.key === String(at + 1),
       );
@@ -2688,6 +2745,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         if (mode !== 'select' && presentationMode) return;
         if (mode === 'move' && moveDisabled) return;
         event.preventDefault();
+        if (sketchRelationPick) cancelSketchRelationPick('canvas');
         dispatch({ type: 'set-mode', mode });
         return;
       }
@@ -2698,7 +2756,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, presentationMode, sceneReport.dragging, state.centerView, moveDisabled]);
+  }, [contextMenu, presentationMode, sceneReport.dragging, state.centerView, moveDisabled, sketchRelationPick]);
 
   const enterPresentation = (): void => {
     presentationPreviousMode.current = state.mode;
@@ -2706,6 +2764,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     setPresentationMode(true);
     setSelectedObjects([]);
     setSketchSelections([]);
+    if (sketchRelationUi.current) {
+      sketchRelationUi.current.restoreLeftOpen = null;
+      sketchRelationUi.current.focusAfterClose = 'none';
+    }
     setSketchRelationPick(null);
     setSecondSelectionArmed(false);
     setHoveredObject(null);
@@ -3074,10 +3136,22 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             На широком её нет: там колонки стоят рядом, а сворачивает их «‹». */}
         <div className="workspace__tabs">
           <span className="workspace__tabs-label">Панели</span>
-          <Button active={leftOpen} onClick={toggleLeftPanel} ariaExpanded={leftOpen} ariaControls="column-figure">
+          <Button
+            active={leftOpen}
+            disabled={Boolean(sketchRelationPick)}
+            onClick={toggleLeftPanel}
+            ariaExpanded={leftOpen}
+            ariaControls="column-figure"
+          >
             Построение
           </Button>
-          <Button active={rightOpen} onClick={toggleRightPanel} ariaExpanded={rightOpen} ariaControls="column-task">
+          <Button
+            active={rightOpen}
+            disabled={Boolean(sketchRelationPick)}
+            onClick={toggleRightPanel}
+            ariaExpanded={rightOpen}
+            ariaControls="column-task"
+          >
             Задача и решение
           </Button>
           {presentationMode ? (
@@ -3112,10 +3186,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onSelectionsChange={setSketchSelections}
                 brand={<AppBrand />}
                 authoringDisabled={presentationMode}
-                onStartRelationPick={(pick) => {
-                  dispatch({ type: 'set-mode', mode: 'select' });
-                  setSketchRelationPick(pick);
-                }}
+                onStartRelationPick={startSketchRelationPick}
+                onObjectPickerDone={focusSketchCanvas}
                 dispatch={(action) => {
                   if (!presentationMode) dispatch(action);
                 }}
@@ -3273,7 +3345,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             <ToolRail
               view={state.centerView}
               mode={state.mode}
-              onModeChange={(mode) => dispatch({ type: 'set-mode', mode })}
+              onModeChange={(mode) => {
+                if (sketchRelationPick) cancelSketchRelationPick('none');
+                dispatch({ type: 'set-mode', mode });
+              }}
               folded={sceneReport.folded}
               onToggleFold={() => sceneController.current?.toggleFold()}
               foldAvailable={foldAvailable}
@@ -3410,7 +3485,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onPreviewBody={previewBody}
                 onDragStart={handleDragStart}
                 onDragMove={handleDragMove}
-                onDragEnd={() => dispatch({ type: 'drag-end' })}
+                onDragEnd={handleDragEnd}
                 onDragCancel={handleDragCancel}
                 onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
                 onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
@@ -3556,7 +3631,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 relationPick={sketchRelationPick}
                 onRelationBlobPick={pickSketchRelationBlob}
                 onRelationPickFinish={finishSketchRelationPick}
-                onRelationPickCancel={() => setSketchRelationPick(null)}
+                onRelationPickCancel={() => cancelSketchRelationPick('trigger')}
                 dispatch={(action) => {
                   if (!presentationMode) dispatch(action);
                 }}
@@ -3573,7 +3648,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               <div className="center-status">
                 <span className="center-status__text">
                 {removalNotice ? (
-                  <span data-testid="removal-notice">
+                  <span
+                    data-testid="removal-notice"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
                     {sceneStatus(removalNotice.label ?? 'Удалено', removalNotice.text, 'action')}
                   </span>
                 ) : sceneReport.unfolded ? (

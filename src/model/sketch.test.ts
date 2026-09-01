@@ -11,6 +11,8 @@ import {
   addSketchPoint,
   addSketchStroke,
   captionSketchLine,
+  canReverseSketchLine,
+  canSetSketchLineKind,
   cycleSketchAngleArcs,
   cycleSketchCircleStyle,
   cycleSketchLineEqualMarks,
@@ -41,6 +43,7 @@ import {
   relabelSketchBlob,
   renameSketchPoint,
   reverseSketchLine,
+  reverseSketchLineIssue,
   reshapeSketchBlob,
   setSketchAccent,
   setSketchAngleArcs,
@@ -50,6 +53,7 @@ import {
   setSketchLineDashed,
   setSketchLineEqualMarks,
   setSketchLineKind,
+  setSketchLineKindIssue,
   setSketchLineOccludedBy,
   setSketchLineOccludedByList,
   setSketchLinePerpendicularTo,
@@ -58,6 +62,8 @@ import {
   sketchBlobPathInFrame,
   sketchBounds,
   sketchLineMidpoint,
+  sketchObjectsMoveIssue,
+  sketchPointMoveIssue,
   sketchPointAt,
   toggleSketchAngleSquare,
   toggleSketchLineDashed,
@@ -370,6 +376,25 @@ describe('line types and plane relations', () => {
     expect(reverseSketchLine(reversed, segment.id)).toBe(reversed);
   });
 
+  it('exposes stable issue codes for line-kind and reverse affordances', () => {
+    const a = addSketchPoint(emptySketch(), -1, 0);
+    const b = addSketchPoint(a.sketch, 1, 0);
+    const segment = addSketchLine(b.sketch, a.id, b.id, 'segment')!;
+    const forward = addSketchLine(segment.sketch, a.id, b.id, 'ray')!;
+    const backward = addSketchLine(forward.sketch, b.id, a.id, 'ray')!;
+
+    expect(setSketchLineKindIssue(backward.sketch, segment.id, 'ray')).toBe('duplicate');
+    expect(canSetSketchLineKind(backward.sketch, segment.id, 'ray')).toBe(false);
+    expect(setSketchLineKindIssue(backward.sketch, segment.id, 'segment')).toBeNull();
+    expect(canSetSketchLineKind(backward.sketch, segment.id, 'segment')).toBe(true);
+    expect(setSketchLineKindIssue(backward.sketch, 'gone', 'segment')).toBe('missing-line');
+
+    expect(reverseSketchLineIssue(backward.sketch, forward.id)).toBe('duplicate');
+    expect(canReverseSketchLine(backward.sketch, forward.id)).toBe(false);
+    expect(reverseSketchLineIssue(backward.sketch, segment.id)).toBe('not-directed');
+    expect(reverseSketchLineIssue(backward.sketch, 'gone')).toBe('missing-line');
+  });
+
   it('deduplicates every directed and undirected line definition by kind', () => {
     const a = addSketchPoint(emptySketch(), 0, 0);
     const b = addSketchPoint(a.sketch, 2, 0);
@@ -499,6 +524,21 @@ describe('deleteSketchLineWithOwnedPoints', () => {
           [a, b].filter((id) => !expectedRemoved.includes(id)).sort(),
         );
       }
+    }
+  });
+
+  it('prunes the opposite implicit endpoint after a single or group point deletion, but not an unrelated pending one', () => {
+    for (const remove of [
+      (sketch: Sketch, id: string) => deleteSketchPoint(sketch, id),
+      (sketch: Sketch, id: string) => deleteSketchObjects(sketch, [{ kind: 'point', id }]),
+    ]) {
+      const a = addSketchPoint(emptySketch(), 0, 0, undefined, 'line');
+      const b = addSketchPoint(a.sketch, 2, 0, undefined, 'line');
+      const line = addSketchLine(b.sketch, a.id, b.id)!;
+      const pending = addSketchPoint(line.sketch, 5, 5, undefined, 'line');
+      const after = remove(pending.sketch, a.id);
+      expect(after.lines).toEqual([]);
+      expect(after.points.map((point) => point.id)).toEqual([pending.id]);
     }
   });
 
@@ -975,6 +1015,24 @@ describe('closed sketch areas', () => {
 
     const almost = addSketchPoint(sketch, 2, 1e-12);
     expect(addSketchArea(almost.sketch, [ids[0], ids[1], almost.id])).toBeNull();
+  });
+
+  it('rejects single and partial group moves atomically when they would cross an existing boundary', () => {
+    const a = addSketchPoint(emptySketch(), 0, 0);
+    const b = addSketchPoint(a.sketch, 2, 0);
+    const c = addSketchPoint(b.sketch, 2, 2);
+    const d = addSketchPoint(c.sketch, 0, 2);
+    const area = addSketchArea(d.sketch, [a.id, b.id, c.id, d.id])!;
+
+    expect(sketchPointMoveIssue(area.sketch, b.id, 1, 3)).toBe('self-intersection');
+    expect(moveSketchPoint(area.sketch, b.id, 1, 3)).toBe(area.sketch);
+    const ref = [{ kind: 'point' as const, id: b.id }];
+    expect(sketchObjectsMoveIssue(area.sketch, ref, -1, 3)).toBe('self-intersection');
+    expect(moveSketchObjects(area.sketch, ref, -1, 3)).toBe(area.sketch);
+
+    const translated = moveSketchObjects(area.sketch, [{ kind: 'area', id: area.id }], 4, -2);
+    expect(translated).not.toBe(area.sketch);
+    expect(translated.points.map(({ x, y }) => [x, y])).toEqual([[4, -2], [6, -2], [6, 0], [4, 0]]);
   });
 });
 
