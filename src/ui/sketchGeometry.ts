@@ -28,6 +28,89 @@ export function lineDisplayEnds(
   return [[a[0] - ux * reach, a[1] - uy * reach], [b[0] + ux * reach, b[1] + uy * reach]];
 }
 
+export interface SketchLineRelationPaths {
+  equal: readonly (readonly [SketchPt, SketchPt])[];
+  parallel: readonly (readonly SketchPt[])[];
+  perpendicular: readonly SketchPt[] | null;
+}
+
+/**
+ * Exact authored relation ink in model coordinates. Rendering, hit testing, marquee and
+ * fit all consume these same polylines so a visible tick tip or right-angle corner never
+ * becomes a dead zone at high zoom.
+ */
+export function sketchLineRelationPaths(
+  a: SketchPt,
+  b: SketchPt,
+  line: Pick<SketchLine, 'equalMarks' | 'parallelMarks' | 'perpendicularTo'>,
+  perpendicularVisible = true,
+): SketchLineRelationPaths {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy) || 1;
+  const ux = dx / length;
+  const uy = dy / length;
+  const px = -uy;
+  const py = ux;
+  const equal: [SketchPt, SketchPt][] = [];
+  const equalCount = line.equalMarks;
+  const equalCenter = line.parallelMarks > 0 ? 0.36 : 0.5;
+  const equalMid: SketchPt = [a[0] + dx * equalCenter, a[1] + dy * equalCenter];
+  for (let index = 0; index < equalCount; index += 1) {
+    const offset = (index - (equalCount - 1) / 2) * SKETCH_UNIT * 0.32;
+    const cx = equalMid[0] + ux * offset;
+    const cy = equalMid[1] + uy * offset;
+    const half = SKETCH_UNIT * 0.26;
+    equal.push([[cx - px * half, cy - py * half], [cx + px * half, cy + py * half]]);
+  }
+
+  const parallel: SketchPt[][] = [];
+  const parallelCount = line.parallelMarks;
+  const parallelCenter = line.equalMarks > 0 ? 0.64 : 0.5;
+  const parallelMid: SketchPt = [a[0] + dx * parallelCenter, a[1] + dy * parallelCenter];
+  const wing = SKETCH_UNIT * 0.22;
+  for (let index = 0; index < parallelCount; index += 1) {
+    const offset = (index - (parallelCount - 1) / 2) * SKETCH_UNIT * 0.34;
+    const tip: SketchPt = [
+      parallelMid[0] + ux * (offset + wing * 0.6),
+      parallelMid[1] + uy * (offset + wing * 0.6),
+    ];
+    const back: SketchPt = [
+      parallelMid[0] + ux * (offset - wing * 0.6),
+      parallelMid[1] + uy * (offset - wing * 0.6),
+    ];
+    parallel.push([
+      [back[0] + px * wing, back[1] + py * wing],
+      tip,
+      [back[0] - px * wing, back[1] - py * wing],
+    ]);
+  }
+
+  let perpendicular: SketchPt[] | null = null;
+  if (perpendicularVisible && line.perpendicularTo) {
+    const foot = line.perpendicularTo.at === 'a' ? a : b;
+    const toward = line.perpendicularTo.at === 'a' ? b : a;
+    const pdx = toward[0] - foot[0];
+    const pdy = toward[1] - foot[1];
+    const pLength = Math.hypot(pdx, pdy) || 1;
+    const pux = pdx / pLength;
+    const puy = pdy / pLength;
+    const ppx = -puy;
+    const ppy = pux;
+    const size = SKETCH_UNIT * 0.58;
+    perpendicular = [
+      [foot[0] + pux * size, foot[1] + puy * size],
+      [foot[0] + pux * size + ppx * size, foot[1] + puy * size + ppy * size],
+      [foot[0] + ppx * size, foot[1] + ppy * size],
+    ];
+  }
+  return { equal, parallel, perpendicular };
+}
+
+export function sketchLineRelationPolylines(paths: SketchLineRelationPaths): readonly (readonly SketchPt[])[] {
+  return [...paths.equal, ...paths.parallel, ...(paths.perpendicular ? [paths.perpendicular] : [])];
+}
+
 /** Visible line spans in model coordinates, including finite ray/line continuations. */
 export function sketchVisibleLineSegments(sketch: Pick<Sketch, 'points' | 'lines'>): { a: SketchPt; b: SketchPt }[] {
   const byId = new Map(sketch.points.map((point) => [point.id, point]));
@@ -119,8 +202,11 @@ export function sketchTextBounds(
   fontSize: number,
   anchor: 'start' | 'middle' = 'start',
 ): SketchRect {
+  // One em per Unicode code point is conservative for the widest system-ui glyphs
+  // (notably W/Ш and colour emoji). Combining marks and ZWJ emoji sequences deliberately
+  // overestimate rather than risk clipping or losing the far edge as a hit target.
   const glyphs = Math.max(1, Array.from(text).length);
-  const width = glyphs * fontSize * 0.78;
+  const width = glyphs * fontSize * 1.05;
   const halo = SKETCH_UNIT * 0.18;
   const minX = anchor === 'middle' ? at[0] - width / 2 : at[0];
   return {
@@ -148,8 +234,17 @@ export function sketchPlacedTextBounds(
   anchor: 'start' | 'middle',
   placement: SketchLabelPlacement | undefined,
 ): SketchRect | null {
-  if (text === '' || placement?.hidden) return null;
+  if (text.trim() === '' || placement?.hidden) return null;
   return sketchTextBounds(sketchPlacedTextAnchor(automatic, placement), text, fontSize, anchor);
+}
+
+/** Pointer padding around the same glyph rectangle used by fit and marquee selection. */
+export function sketchTextTargetContains(
+  point: SketchPt,
+  bounds: SketchRect,
+  radius: number,
+): boolean {
+  return pointInRect(point, expandedSketchRect(bounds, radius));
 }
 
 /** Caption anchor in model coordinates (positive y points up). */
@@ -171,6 +266,7 @@ export function lineCaptionAnchor(a: SketchPt, b: SketchPt): SketchPt {
 export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
   let bounds: SketchRect | null = null;
   const byId = new Map(sketch.points.map((point) => [point.id, point]));
+  const blobIds = new Set(sketch.blobs.map((blob) => blob.id));
   const lineSegments = sketchVisibleLineSegments(sketch);
 
   for (const point of sketch.points) {
@@ -222,12 +318,17 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
     const b = byId.get(line.b);
     if (!a || !b) continue;
     const [from, to] = lineDisplayEnds([a.x, a.y], [b.x, b.y], line.kind ?? 'segment');
-    // Tick, parallel and perpendicular glyphs extend off the centreline. A single fixed
-    // expansion is deliberately conservative and keeps those marks inside masks as well.
-    const markPadding = line.equalMarks > 0 || line.parallelMarks > 0 || !!line.perpendicularTo
-      ? SKETCH_UNIT * 0.7
-      : 0;
-    bounds = includeRect(bounds, expandedSketchRect(pathBounds([from, to])!, markPadding));
+    bounds = includeRect(bounds, expandedSketchRect(pathBounds([from, to])!, SKETCH_UNIT * 0.12));
+    const relationPaths = sketchLineRelationPaths(
+      [a.x, a.y],
+      [b.x, b.y],
+      line,
+      !!line.perpendicularTo && blobIds.has(line.perpendicularTo.blobId),
+    );
+    for (const path of sketchLineRelationPolylines(relationPaths)) {
+      const found = pathBounds(path);
+      if (found) bounds = includeRect(bounds, expandedSketchRect(found, SKETCH_UNIT * 0.12));
+    }
     if (line.kind === 'vector' || line.kind === 'ray') {
       bounds = includeRect(bounds, expandedSketchRect(pointRect(to), SKETCH_UNIT * 0.65));
     }
@@ -468,16 +569,22 @@ function ellipseWorldTolerance(
   point: readonly [number, number],
   circle: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry'>,
 ): number {
-  const scale = Math.max(
+  // Geometric scale and coordinate representation are different errors. Multiplying a
+  // huge world translation by the old geometric factor admitted visible gaps (at 1e12 it
+  // was close to one whole drawing unit). Allow a few ULPs for subtracting translated
+  // coordinates, while the ellipse's own scale controls the root/shape tolerance.
+  const geometryScale = Math.max(Number.MIN_VALUE, circle.rx, circle.ry);
+  const coordinateScale = Math.max(
     Number.MIN_VALUE,
     Math.abs(point[0]),
     Math.abs(point[1]),
     Math.abs(circle.cx),
     Math.abs(circle.cy),
-    circle.rx,
-    circle.ry,
   );
-  return 4096 * Number.EPSILON * scale;
+  return Math.max(
+    4096 * Number.EPSILON * geometryScale,
+    8 * Number.EPSILON * coordinateScale,
+  );
 }
 
 /** Exact intersections of a visible segment and a rotated ellipse, including tangency. */
@@ -497,31 +604,69 @@ export function lineEllipseIntersections(
       (dx * Math.sin(rotation) + dy * Math.cos(rotation)) / circle.ry,
     ];
   };
+  const world = (point: readonly [number, number]): SketchPt => {
+    const rotation = ((circle.rotation ?? 0) * Math.PI) / 180;
+    const x = point[0] * circle.rx;
+    const y = point[1] * circle.ry;
+    return [
+      circle.cx + x * Math.cos(rotation) - y * Math.sin(rotation),
+      circle.cy + x * Math.sin(rotation) + y * Math.cos(rotation),
+    ];
+  };
   const from = local(a);
   const to = local(b);
   const dx = to[0] - from[0];
   const dy = to[1] - from[1];
   const aa = dx * dx + dy * dy;
-  if (aa <= 1e-24) return [];
+  if (!Number.isFinite(aa) || aa <= 1e-24) return [];
   const bb = 2 * (from[0] * dx + from[1] * dy);
-  const cc = from[0] * from[0] + from[1] * from[1] - 1;
-  const discriminant = bb * bb - 4 * aa * cc;
-  const tolerance = 1e-12 * Math.max(1, bb * bb, Math.abs(4 * aa * cc));
-  if (discriminant < -tolerance) return [];
+  // Solve from the closest point on the transformed line instead of subtracting the two
+  // O(length⁴) products in the expanded discriminant. On a million-unit segment those
+  // products erase the distinction between y=.999, 1 and 1.001; the closest point keeps
+  // that geometric distance in its original scale.
+  const centreParameter = -bb / (2 * aa);
+  const closestX = from[0] + dx * centreParameter;
+  const closestY = from[1] + dy * centreParameter;
+  const closestDistance = Math.hypot(closestX, closestY);
+  const localCoordinateScale = Math.max(
+    1,
+    Math.abs(from[0]),
+    Math.abs(from[1]),
+    Math.abs(to[0]),
+    Math.abs(to[1]),
+  );
+  const radialTolerance = Math.max(256 * Number.EPSILON, 4 * Number.EPSILON * localCoordinateScale);
+  if (closestDistance > 1 + radialTolerance) return [];
   const parameters: number[] = [];
-  if (Math.abs(discriminant) <= tolerance) {
-    parameters.push(-bb / (2 * aa));
+  if (Math.abs(closestDistance - 1) <= radialTolerance) {
+    parameters.push(centreParameter);
   } else {
-    const root = Math.sqrt(discriminant);
-    const stable = -0.5 * (bb + (bb < 0 ? -root : root));
-    if (Math.abs(stable) > 1e-18) parameters.push(stable / aa, cc / stable);
-    else parameters.push((-bb - root) / (2 * aa), (-bb + root) / (2 * aa));
+    const reach = Math.sqrt(Math.max(0, 1 - closestDistance * closestDistance) / aa);
+    parameters.push(centreParameter - reach, centreParameter + reach);
   }
   const points: SketchPt[] = [];
   for (const parameter of parameters) {
     if (parameter < -1e-9 || parameter > 1 + 1e-9) continue;
-    const clamped = Math.max(0, Math.min(1, parameter));
-    const point: SketchPt = [a[0] + (b[0] - a[0]) * clamped, a[1] + (b[1] - a[1]) * clamped];
+    let clamped = Math.max(0, Math.min(1, parameter));
+    // Polish against the unit-circle equation in ellipse-local coordinates. Evaluating
+    // the enormous expanded quadratic loses the low bits near t≈1/2; the local residual
+    // keeps the shallow pair distinct and reconstructing through `world` avoids another
+    // cancellation in `a + (b-a)t`.
+    for (let iteration = 0; iteration < 4; iteration += 1) {
+      const localX = from[0] + dx * clamped;
+      const localY = from[1] + dy * clamped;
+      const residual = localX * localX + localY * localY - 1;
+      const derivative = 2 * (localX * dx + localY * dy);
+      if (!Number.isFinite(derivative) || Math.abs(derivative) <= Number.MIN_VALUE) break;
+      const next = clamped - residual / derivative;
+      if (!Number.isFinite(next) || next < -1e-9 || next > 1 + 1e-9) break;
+      clamped = Math.max(0, Math.min(1, next));
+    }
+    const point = world([from[0] + dx * clamped, from[1] + dy * clamped]);
+    // Even a correctly classified discriminant can lose bits while reconstructing a point
+    // on an extremely long segment. Never expose a candidate that is not on the ellipse in
+    // world-space units; this is the same final contract ellipse–ellipse uses below.
+    if (ellipseEquationWorldError(point, circle) > ellipseWorldTolerance(point, circle)) continue;
     if (!points.some((candidate) => Math.hypot(candidate[0] - point[0], candidate[1] - point[1]) <= 1e-8)) {
       points.push(point);
     }

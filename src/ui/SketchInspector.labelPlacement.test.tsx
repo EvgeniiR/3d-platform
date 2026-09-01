@@ -2,7 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { emptySketch } from '../model/sketch';
 import type { Sketch } from '../model/types';
-import { SketchInspector } from './SketchInspector';
+import {
+  nextSketchGeometryEditVisit,
+  normalizeSketchGeometryValue,
+  sketchObjectPickerItems,
+  SketchInspector,
+} from './SketchInspector';
 
 const sketch: Sketch = {
   ...emptySketch(),
@@ -29,6 +34,17 @@ function render(kind: 'point' | 'line' | 'blob' | 'angle', id: string, value = s
 }
 
 describe('SketchInspector label placement controls', () => {
+  it('normalizes geometry and label offsets to the displayed precision', () => {
+    expect(normalizeSketchGeometryValue(1.23456)).toBe(1.235);
+    expect(normalizeSketchGeometryValue(normalizeSketchGeometryValue(1.23456))).toBe(1.235);
+  });
+
+  it('keeps focus-visit keys unique when an inspector field is unmounted and remounted', () => {
+    const beforeUnmount = nextSketchGeometryEditVisit();
+    const afterRemount = nextSketchGeometryEditVisit();
+    expect(afterRemount).not.toBe(beforeUnmount);
+  });
+
   it.each([
     ['point', 'v'], ['line', 'line'], ['blob', 'blob'], ['angle', 'angle'],
   ] as const)('offers visibility, X/Y and reset for a %s label', (kind, id) => {
@@ -42,5 +58,27 @@ describe('SketchInspector label placement controls', () => {
   it('does not show placement controls before a line has actual caption text', () => {
     const withoutCaption = { ...sketch, lines: [{ ...sketch.lines[0], caption: undefined }] };
     expect(render('line', 'line', withoutCaption)).not.toContain('Размещение подписи');
+  });
+
+  it('disambiguates repeated point, dependent-line and angle names for assistive technology', () => {
+    const repeated: Sketch = {
+      ...sketch,
+      points: sketch.points.map((point) => ({ ...point, name: 'A' })),
+      lines: [
+        { ...sketch.lines[0], id: 'line-one' },
+        { ...sketch.lines[0], id: 'line-two' },
+      ],
+      angles: [
+        { ...sketch.angles[0], id: 'angle-one' },
+        { ...sketch.angles[0], id: 'angle-two' },
+      ],
+    };
+    const names = sketchObjectPickerItems(repeated).map((item) => item.accessibleLabel);
+    expect(names).toContain('Точка A, 1 из 3');
+    expect(names).toContain('Точка A, 3 из 3');
+    expect(names).toContain('Отрезок AA, 1 из 2');
+    expect(names).toContain('Отрезок AA, 2 из 2');
+    expect(names).toContain('Угол AAA, 1 из 2');
+    expect(names).toContain('Угол AAA, 2 из 2');
   });
 });

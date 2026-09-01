@@ -14,6 +14,9 @@ import {
   segmentIntersectsRect,
   sketchBlobLabelAnchor,
   sketchDisplayBounds,
+  sketchLineRelationPaths,
+  sketchLineRelationPolylines,
+  sketchPlacedTextBounds,
   sketchRectsIntersect,
   sketchTextBounds,
   sketchVisibleLineSegments,
@@ -61,7 +64,7 @@ describe('sketch display geometry', () => {
       circles: [{ id: 'c', cx: 10, cy: 0, rx: 4, ry: 1, rotation: 45, style: 'solid' as const }],
     };
     const bounds = sketchDisplayBounds(sketch)!;
-    expect(bounds.minX).toBeCloseTo(-1.8, 9);
+    expect(bounds.minX).toBeCloseTo(-1.8 - 0.6 * 0.12, 9);
     // Fit bounds include the ellipse ink, not only its mathematical centreline.
     expect(bounds.maxX).toBeCloseTo(10 + Math.sqrt(8.5) + 0.6 * 0.12, 9);
   });
@@ -101,6 +104,48 @@ describe('sketch display geometry', () => {
     const padded = expandedSketchRect(bounds, 0.3);
     expect(padded.minX).toBeCloseTo(bounds.minX - 0.3, 12);
     expect(padded.maxY).toBeCloseTo(bounds.maxY + 0.3, 12);
+  });
+
+  it('treats trim-empty owned labels as absent and bounds wide Unicode glyphs conservatively', () => {
+    expect(sketchPlacedTextBounds([50, 50], '   ', 1, 'middle', { offset: [100, 100] })).toBeNull();
+    for (const text of ['WWWWWWWW', 'ШШШШШШШШ', '👩‍🏫👩‍🏫']) {
+      const bounds = sketchPlacedTextBounds([0, 0], text, 1, 'middle', undefined)!;
+      expect(bounds.maxX - bounds.minX).toBeGreaterThanOrEqual(Array.from(text).length);
+      expect(sketchRectsIntersect(bounds, {
+        minX: bounds.maxX - 0.01, minY: -0.1, maxX: bounds.maxX + 0.01, maxY: 0.1,
+      })).toBe(true);
+    }
+  });
+
+  it('shares every relation glyph with marquee and exact fit geometry', () => {
+    const line = {
+      id: 'line', a: 'a', b: 'b', dashed: false,
+      equalMarks: 2 as const, parallelMarks: 2 as const,
+      perpendicularTo: { blobId: 'plane', at: 'a' as const },
+    };
+    const paths = sketchLineRelationPaths([0, 0], [10, 0], line, true);
+    expect(paths.equal).toHaveLength(2);
+    expect(paths.parallel).toHaveLength(2);
+    expect(paths.perpendicular).toHaveLength(3);
+    const polylines = sketchLineRelationPolylines(paths);
+    const tips = polylines.map((path) => path[Math.floor(path.length / 2)]);
+    for (const tip of tips) {
+      const narrow = { minX: tip[0] - 0.005, minY: tip[1] - 0.005, maxX: tip[0] + 0.005, maxY: tip[1] + 0.005 };
+      expect(polylines.some((path) => polylineIntersectsRect(path, narrow))).toBe(true);
+    }
+    const sketch = {
+      ...emptySketch(),
+      points: [{ id: 'a', name: 'A', x: 0, y: 0 }, { id: 'b', name: 'B', x: 10, y: 0 }],
+      lines: [line],
+      blobs: [{ id: 'plane', label: '', path: [[-1, -1], [1, -1], [1, 1]] as [number, number][] }],
+    };
+    const bounds = sketchDisplayBounds(sketch)!;
+    for (const path of polylines) for (const [x, y] of path) {
+      expect(x).toBeGreaterThanOrEqual(bounds.minX);
+      expect(x).toBeLessThanOrEqual(bounds.maxX);
+      expect(y).toBeGreaterThanOrEqual(bounds.minY);
+      expect(y).toBeLessThanOrEqual(bounds.maxY);
+    }
   });
 
   it('bounds the actual plane-label anchor after repeated line avoidance and ray extension', () => {
@@ -252,6 +297,37 @@ describe('precise marquee intersections', () => {
     for (const point of throughCentre) expect(Math.abs(ellipseResidual(point, thin))).toBeLessThan(1e-7);
   });
 
+  it('does not promote a long-segment miss to a tangent and keeps shallow crossings', () => {
+    const circle: SketchCircle = { id: 'unit', cx: 0, cy: 0, rx: 1, ry: 1, style: 'solid' };
+    for (const reach of [100_000, 1_000_000]) {
+      expect(lineEllipseIntersections([-reach, 1.001], [reach, 1.001], circle)).toEqual([]);
+      const tangent = lineEllipseIntersections([-reach, 1], [reach, 1], circle);
+      expect(tangent).toHaveLength(1);
+      expect(tangent[0][0]).toBeCloseTo(0, 6);
+      expect(tangent[0][1]).toBeCloseTo(1, 9);
+      const shallow = lineEllipseIntersections([-reach, 0.999], [reach, 0.999], circle);
+      expect(shallow).toHaveLength(2);
+      for (const point of shallow) expect(Math.abs(ellipseResidual(point, circle))).toBeLessThan(1e-8);
+    }
+
+    const thin: SketchCircle = {
+      id: 'translated-thin', cx: 1_000_000, cy: -2_000_000, rx: 0.15, ry: 100, rotation: 31, style: 'solid',
+    };
+    const radians = 31 * Math.PI / 180;
+    const tangentAt: [number, number] = [
+      thin.cx - thin.ry * Math.sin(radians),
+      thin.cy + thin.ry * Math.cos(radians),
+    ];
+    const along: [number, number] = [Math.cos(radians), Math.sin(radians)];
+    const tangent = lineEllipseIntersections(
+      [tangentAt[0] - along[0] * 1_000_000, tangentAt[1] - along[1] * 1_000_000],
+      [tangentAt[0] + along[0] * 1_000_000, tangentAt[1] + along[1] * 1_000_000],
+      thin,
+    );
+    expect(tangent).toHaveLength(1);
+    expect(Math.abs(ellipseResidual(tangent[0], thin))).toBeLessThan(1e-6);
+  });
+
   it('finds rotated ellipse intersections and retains one point for a tangency', () => {
     const one: SketchCircle = { id: 'one', cx: 0, cy: 0, rx: 3, ry: 2, style: 'solid' };
     const two: SketchCircle = { id: 'two', cx: 4, cy: 0, rx: 3, ry: 2, style: 'solid' };
@@ -284,5 +360,18 @@ describe('precise marquee intersections', () => {
     const separate: SketchCircle = { id: 'small', cx: 0.30000003, cy: 0, rx: 0.15, ry: 0.15, style: 'solid' };
     expect(ellipseEllipseIntersections(thin, separate)).toEqual([]);
     expect(ellipseEllipseIntersections(separate, thin)).toEqual([]);
+  });
+
+  it('keeps separated thin ellipses separated under large translations', () => {
+    for (const translate of [0, 1_000_000, 1_000_000_000_000]) {
+      const thin: SketchCircle = {
+        id: 'thin', cx: translate, cy: -translate, rx: 0.15, ry: 100, style: 'solid',
+      };
+      const separate: SketchCircle = {
+        id: 'small', cx: translate + 1, cy: -translate, rx: 0.15, ry: 0.15, style: 'solid',
+      };
+      expect(ellipseEllipseIntersections(thin, separate), `translation ${translate}`).toEqual([]);
+      expect(ellipseEllipseIntersections(separate, thin), `reverse translation ${translate}`).toEqual([]);
+    }
   });
 });

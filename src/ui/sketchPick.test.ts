@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SKETCH_PRESETS } from '../model/sketchPresets';
 import { smoothClosedPoints } from './sketchCloud';
-import { blobLabelAnchor, insidePolygon, pickBlob, polygonArea } from './sketchPick';
+import { blobLabelAnchor, insidePolygon, pickBlob, pickBlobWithLabelTargets, polygonArea } from './sketchPick';
 
 type Pt2 = [number, number];
 
@@ -157,6 +157,18 @@ describe('pickBlob', () => {
     }
     expect(pickBlob([3, 3], blobs)?.id).toBe('big');
     expect(pickBlob([9, 9], blobs)).toBeNull();
+  });
+
+  it('prioritizes nested geometry, then pads a moved outside label for mouse and touch', () => {
+    const big = blob('big', 0, 0, 5);
+    const small = blob('small', 0, 0, 1);
+    const bigCentredLabel = { blob: big, bounds: { minX: -2, minY: -1, maxX: 2, maxY: 1 } };
+    expect(pickBlobWithLabelTargets([0, 0], [small, big], [bigCentredLabel], 0.2)?.id).toBe('small');
+
+    const moved = { blob: small, bounds: { minX: 10, minY: 2, maxX: 12, maxY: 3 } };
+    expect(pickBlobWithLabelTargets([12.09, 2.5], [small, big], [moved], 0.1)?.id).toBe('small');
+    expect(pickBlobWithLabelTargets([12.19, 2.5], [small, big], [moved], 0.1)).toBeNull();
+    expect(pickBlobWithLabelTargets([12.19, 2.5], [small, big], [moved], 0.2)?.id).toBe('small');
   });
 });
 

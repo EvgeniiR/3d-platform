@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ANGLE_STEP_DEG,
   ANGLE_TOLERANCE_DEG,
+  createSketchSnapPreparationCache,
   MIN_COMPOSE_ANGLE_DEG,
   prepareSketchSnap,
   resolveDrawSnap,
+  sketchSnapGeometryKey,
   type Pt2,
   type SketchSnapOptions,
 } from './sketchSnap';
@@ -180,6 +182,31 @@ describe('resolveDrawSnap: circle and ellipse features', () => {
       });
       expect(result.kind).toBe('intersection');
     }
+  });
+
+  it('keeps prepared intersections by numeric geometry across immutable presentation edits', () => {
+    const compute = vi.fn(prepareSketchSnap);
+    const cache = createSketchSnapPreparationCache(compute);
+    const lines = [{ id: 'line', a: [-3, 0] as Pt2, b: [3, 0] as Pt2 }];
+    const circles = [{ id: 'circle', cx: 0, cy: 0, rx: 2, ry: 1 }];
+    const key = sketchSnapGeometryKey(lines, circles);
+    const first = cache.get(key, lines, circles);
+    // New immutable identities stand in for caption/style/label-placement updates. They
+    // carry the exact same snap geometry and must reuse the prepared object by identity.
+    const presentationLines = lines.map((line) => ({ ...line }));
+    const presentationCircles = circles.map((circle) => ({ ...circle }));
+    const second = cache.get(
+      sketchSnapGeometryKey(presentationLines, presentationCircles),
+      presentationLines,
+      presentationCircles,
+    );
+    expect(second).toBe(first);
+    expect(compute).toHaveBeenCalledTimes(1);
+
+    const moved = [{ ...presentationCircles[0], cx: 0.25 }];
+    const third = cache.get(sketchSnapGeometryKey(presentationLines, moved), presentationLines, moved);
+    expect(third).not.toBe(first);
+    expect(compute).toHaveBeenCalledTimes(2);
   });
 });
 

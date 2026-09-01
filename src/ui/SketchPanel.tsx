@@ -32,6 +32,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import type { Action, InteractionMode, SketchDragTarget } from '../app/store';
 import type { SketchRelationPick, SketchSelection } from '../app/sketchSelection';
 import {
+  addSketchBlob,
   duplicateSketchObjects,
   nextSketchLabelId,
   reverseSketchLineIssue,
@@ -54,11 +55,12 @@ import { screenSegmentDistance, svgScreenPoint } from './flat';
 import { cloudPath, smoothClosedPathD } from './sketchCloud';
 import { gridLines, gridStepFor, gridStepLabel, gridUnitsPerPixel, visibleGridFrame } from './sketchGrid';
 import { angleMark, angleMarkHit, angleMarkIntersectsRect } from './sketchAngle';
-import { insidePolygon, pickBlob } from './sketchPick';
+import { insidePolygon, pickBlobWithLabelTargets } from './sketchPick';
 import { simplifyStroke, smoothOpenPathD, smoothOpenPoints } from './sketchStroke';
 import {
-  prepareSketchSnap,
+  createSketchSnapPreparationCache,
   resolveDrawSnap,
+  sketchSnapGeometryKey,
   type SketchLineRef,
   type SketchSnapResult,
 } from './sketchSnap';
@@ -70,14 +72,18 @@ import {
   lineCaptionAnchor,
   lineDisplayEnds,
   pointInRect,
+  polylineIntersectsRect,
   polygonIntersectsRect,
   rectFromPoints,
   segmentIntersectsRect,
   sketchBlobLabelAnchor,
   sketchDisplayBounds,
+  sketchLineRelationPaths,
+  sketchLineRelationPolylines,
   sketchPlacedTextBounds,
   sketchRectsIntersect,
   sketchTextBounds,
+  sketchTextTargetContains,
   sketchVisibleLineSegments,
   smoothClosedIntersectsRect,
   smoothOpenIntersectsRect,
@@ -217,13 +223,18 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const selections = props.selections ?? (selection ? [selection] : []);
   const svgRef = useRef<SVGSVGElement>(null);
   const firstRelationChoiceRef = useRef<HTMLInputElement>(null);
+  const relationBlobSignature = sketch.blobs.map((blob) => blob.id).join('\u0000');
 
   // The transient picker appears over the drawing, so keyboard work begins on its first
   // real choice immediately. Selection changes do not steal focus back from Done/Cancel.
   useEffect(() => {
     if (!props.relationPick) return;
+    const picker = firstRelationChoiceRef.current?.closest('[data-testid="sketch-relation-picker"]');
+    // Do not steal focus from Done/Cancel while choices merely toggle. When Undo/delete
+    // unmounts the focused choice, however, hand focus to the first surviving plane.
+    if (picker?.contains(document.activeElement)) return;
     firstRelationChoiceRef.current?.focus();
-  }, [props.relationPick?.kind, props.relationPick?.lineId]);
+  }, [props.relationPick?.kind, props.relationPick?.lineId, relationBlobSignature]);
 
   const content = useMemo<ViewBox>(() => DEFAULT_CONTENT, []);
   const { box, setBox, fit } = useFlatView(svgRef, content);
@@ -316,6 +327,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const dragging = mode === 'blob' || mode === 'pencil' || mode === 'circle';
 
   const byId = useMemo(() => new Map(sketch.points.map((point) => [point.id, point])), [sketch.points]);
+  const blobIds = useMemo(() => new Set(sketch.blobs.map((blob) => blob.id)), [sketch.blobs]);
 
   /**
    * Every drawn line as a snap candidate. `a`/`b` describe the visible stroke so picking
@@ -341,10 +353,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return refs;
   }, [sketch.lines, byId]);
 
-  /** Expensive line×ellipse and ellipse×ellipse solves happen once per immutable sketch. */
-  const preparedSnap = useMemo(
-    () => prepareSketchSnap(lineRefs, sketch.circles),
+  /**
+   * Presentation edits replace immutable arrays too, but do not move geometry. Cache by
+   * numeric geometry so a caption/placement/style change cannot repeat every intersection
+   * solve; fresh line refs still flow into pointer constraints below.
+   */
+  const snapPreparationCache = useMemo(() => createSketchSnapPreparationCache(), []);
+  const snapGeometryKey = useMemo(
+    () => sketchSnapGeometryKey(lineRefs, sketch.circles),
     [lineRefs, sketch.circles],
+  );
+  const preparedSnap = useMemo(
+    () => snapPreparationCache.get(snapGeometryKey, lineRefs, sketch.circles),
+    [snapPreparationCache, snapGeometryKey, lineRefs, sketch.circles],
   );
   const visibleLineSegments = useMemo(
     () => sketchVisibleLineSegments(sketch),
@@ -472,7 +493,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         'start',
         point.labelPlacement,
       );
-      if (modelPointer && bounds && pointInRect(modelPointer, expandedSketchRect(bounds, modelRadius))) nameHit = point;
+      if (modelPointer && bounds && sketchTextTargetContains(modelPointer, bounds, modelRadius)) nameHit = point;
     }
     return nameHit ?? nearest?.point ?? null;
   };
@@ -496,6 +517,23 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       if (!from || !to) continue;
       const distance = screenSegmentDistance(pointer, from, to);
       if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { line, distance };
+      const relationPaths = sketchLineRelationPaths(
+        [a.x, a.y],
+        [b.x, b.y],
+        line,
+        !!line.perpendicularTo && blobIds.has(line.perpendicularTo.blobId),
+      );
+      for (const path of sketchLineRelationPolylines(relationPaths)) {
+        for (let index = 0; index + 1 < path.length; index += 1) {
+          const markFrom = svgScreenPoint(svg, toSvg(path[index]));
+          const markTo = svgScreenPoint(svg, toSvg(path[index + 1]));
+          if (!markFrom || !markTo) continue;
+          const markDistance = screenSegmentDistance(pointer, markFrom, markTo);
+          if (markDistance <= radius && (!nearest || markDistance < nearest.distance)) {
+            nearest = { line, distance: markDistance };
+          }
+        }
+      }
       const captionBounds = line.caption ? sketchPlacedTextBounds(
         lineCaptionAnchor([a.x, a.y], [b.x, b.y]),
         line.caption,
@@ -504,7 +542,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         line.labelPlacement,
       ) : null;
       if (modelPointer && captionBounds
-        && pointInRect(modelPointer, expandedSketchRect(captionBounds, modelRadius))) captionHit = line;
+        && sketchTextTargetContains(modelPointer, captionBounds, modelRadius)) captionHit = line;
     }
     // Captions are painted after their line and can sit well away from its centreline.
     // Treating the visible text as part of the owner keeps the far edge selectable.
@@ -552,7 +590,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           'middle',
           angle.labelPlacement,
         ) : null;
-        if (labelBounds && pointInRect(modelPointer, expandedSketchRect(labelBounds, radius * perUnit))) return angle;
+        if (labelBounds && sketchTextTargetContains(modelPointer, labelBounds, radius * perUnit)) return angle;
       }
       // Тот же радиус пометки, что и при отрисовке, переведённый в экранные точки: рисунок
       // и попадание должны говорить об одной и той же дуге.
@@ -627,10 +665,13 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * one drawn: a small plane cut from a bigger one must stay reachable everywhere it
    * visibly sits on top of the bigger cloud, not just be permanently swallowed by it.
    */
-  const blobAt = (spot: Pt2 | null): SketchBlob | null => {
+  const blobAt = (
+    spot: Pt2 | null,
+    pointerType: Pick<PointerEvent, 'pointerType'>['pointerType'] = 'mouse',
+  ): SketchBlob | null => {
     if (!spot) return null;
-    for (let index = sketch.blobs.length - 1; index >= 0; index -= 1) {
-      const blob = sketch.blobs[index];
+    const modelRadius = pickRadiusPx(pointerType) * unitsPerPixel();
+    const labelTargets = sketch.blobs.flatMap((blob) => {
       const bounds = sketchPlacedTextBounds(
         sketchBlobLabelAnchor(blob.path, visibleLineSegments, UNIT * 0.9),
         blob.label,
@@ -638,9 +679,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         'middle',
         blob.labelPlacement,
       );
-      if (bounds && pointInRect(spot, bounds)) return blob;
-    }
-    return pickBlob(spot, sketch.blobs);
+      return bounds ? [{ blob, bounds }] : [];
+    });
+    return pickBlobWithLabelTargets(spot, sketch.blobs, labelTargets, modelRadius);
   };
 
   const areaAt = (spot: Pt2 | null) => {
@@ -675,7 +716,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     const spot = at(event);
     const area = areaAt(spot);
     if (area) return { kind: 'area', id: area.id };
-    const blob = blobAt(spot);
+    const blob = blobAt(spot, event.pointerType);
     if (blob) return { kind: 'blob', id: blob.id };
     return null;
   };
@@ -747,7 +788,17 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           line.labelPlacement,
         ) : null;
         const hitsCaption = captionBounds ? sketchRectsIntersect(area, captionBounds) : false;
-        if (segmentIntersectsRect(from, to, area) || hitsCaption) picked.push({ kind: 'line', id: line.id });
+        const relationPaths = sketchLineRelationPaths(
+          [a.x, a.y],
+          [b.x, b.y],
+          line,
+          !!line.perpendicularTo && blobIds.has(line.perpendicularTo.blobId),
+        );
+        const hitsRelation = sketchLineRelationPolylines(relationPaths)
+          .some((path) => polylineIntersectsRect(path, area));
+        if (segmentIntersectsRect(from, to, area) || hitsCaption || hitsRelation) {
+          picked.push({ kind: 'line', id: line.id });
+        }
       }
     }
     for (const blob of sketch.blobs) {
@@ -1070,7 +1121,15 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       setBlobPreview(null);
       if (isTap(held, event)) return;
       const spot = at(event);
-      if (spot) props.dispatch({ type: 'add-sketch-blob', path: cloudPath(held.payload, spot) });
+      if (spot) {
+        const path = cloudPath(held.payload, spot);
+        // Select the object we are about to add. Besides making the just-drawn plane's
+        // label immediately editable, predicting through the model keeps this exact even
+        // when ids contain gaps after Undo/delete.
+        const prediction = addSketchBlob(sketch, path);
+        props.dispatch({ type: 'add-sketch-blob', path });
+        props.onSelect({ kind: 'blob', id: prediction.id });
+      }
       return;
     }
     if (pencilDraw.current) {
@@ -1212,7 +1271,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       }
       if (event.button !== 0) return;
       if (props.relationPick) {
-        const blob = blobAt(at(event));
+        const blob = blobAt(at(event), event.pointerType);
         if (blob) props.onRelationBlobPick?.(blob.id);
         return;
       }

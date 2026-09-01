@@ -917,6 +917,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     setSketchRelationPick((current) => {
       if (!current || !state.scene.sketch.lines.some((line) => line.id === current.lineId)) return null;
       const liveBlobs = new Set(state.scene.sketch.blobs.map((blob) => blob.id));
+      // A picker with no possible choice is not a usable mode. Closing through the same
+      // state path restores its drawer and trigger focus (or the canvas when that trigger
+      // disappeared with Undo) instead of leaving an empty fieldset over the drawing.
+      if (liveBlobs.size === 0) return null;
       return current.kind === 'occlusion'
         ? { ...current, blobIds: current.blobIds.filter((id) => liveBlobs.has(id)) }
         : { ...current, blobId: current.blobId && liveBlobs.has(current.blobId) ? current.blobId : null };
@@ -3655,6 +3659,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     aria-atomic="true"
                   >
                     {sceneStatus(removalNotice.label ?? 'Удалено', removalNotice.text, 'action')}
+                    <span className="sr-only">Доступно действие «Отменить».</span>
                   </span>
                 ) : sceneReport.unfolded ? (
                   sceneStatus('Развёртка', 'Точки не ставятся; любой режим работы сложит фигуру обратно', 'action')

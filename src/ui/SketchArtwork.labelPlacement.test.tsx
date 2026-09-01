@@ -99,4 +99,20 @@ describe('SketchArtwork anchored label placement', () => {
     expect(svg.querySelector('[data-testid="sketch-angle"] path')).not.toBeNull();
     expect(svg.querySelector('[data-testid="sketch-blob"] path')).not.toBeNull();
   });
+
+  it('does not render trim-empty object-owned text or invisible offset ink', () => {
+    const base = placedSketch();
+    const whitespace: Sketch = {
+      ...base,
+      points: base.points.map((point) => ({ ...point, name: '   ', labelPlacement: { offset: [100, 100] } })),
+      lines: base.lines.map((line) => ({ ...line, caption: ' \t ', labelPlacement: { offset: [100, 100] } })),
+      blobs: base.blobs.map((blob) => ({ ...blob, label: '  ', labelPlacement: { offset: [100, 100] } })),
+      angles: base.angles.map((angle) => ({ ...angle, label: '\n ', labelPlacement: { offset: [100, 100] } })),
+    };
+    const svg = mount(whitespace);
+    expect(svg.querySelector('[data-testid="sketch-point-name"]')).toBeNull();
+    expect(svg.querySelector('[data-testid="sketch-line-caption"]')).toBeNull();
+    expect(svg.querySelector('[data-testid="sketch-blob-label"]')).toBeNull();
+    expect(svg.querySelector('[data-testid="sketch-angle-label"]')).toBeNull();
+  });
 });

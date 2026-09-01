@@ -45,6 +45,54 @@ describe('store: anchored label placement', () => {
     expect(undoX.scene.sketch.points[0]).not.toHaveProperty('labelPlacement');
   });
 
+  it('starts a new Undo step when the same offset field receives focus again', () => {
+    const state = initial();
+    const firstVisit = reducer(state, {
+      type: 'set-sketch-label-offset',
+      kind: 'point',
+      id: 'a',
+      offset: [1, 0],
+      axis: 'x',
+      editKey: '1',
+    });
+    const secondVisit = reducer(firstVisit, {
+      type: 'set-sketch-label-offset',
+      kind: 'point',
+      id: 'a',
+      offset: [2, 0],
+      axis: 'x',
+      editKey: '2',
+    });
+
+    expect(secondVisit.history.past).toHaveLength(state.history.past.length + 2);
+    expect(reducer(secondVisit, { type: 'undo' }).scene.sketch.points[0].labelPlacement?.offset)
+      .toEqual([1, 0]);
+  });
+
+  it('keeps a refocus no-op after a longer decimal was normalized for display', () => {
+    const state = initial();
+    const normalized = 1.235;
+    const entered = reducer(state, {
+      type: 'set-sketch-label-offset',
+      kind: 'point',
+      id: 'a',
+      offset: [1.23456, 0],
+      axis: 'x',
+      editKey: '1',
+    });
+    const refocused = reducer(entered, {
+      type: 'set-sketch-label-offset',
+      kind: 'point',
+      id: 'a',
+      offset: [normalized, 0],
+      axis: 'x',
+      editKey: '2',
+    });
+
+    expect(refocused).toBe(entered);
+    expect(refocused.scene.sketch.points[0].labelPlacement?.offset).toEqual([1.235, 0]);
+  });
+
   it('makes visibility and reset ordinary single-step edits while no-ops stay identity', () => {
     const state = initial();
     const hidden = reducer(state, { type: 'set-sketch-label-hidden', kind: 'line', id: 'line', value: true });

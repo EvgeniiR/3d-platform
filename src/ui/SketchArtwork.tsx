@@ -22,6 +22,7 @@ import {
   lineDisplayEnds,
   sketchBlobLabelAnchor,
   sketchDisplayBounds,
+  sketchLineRelationPaths,
   sketchPlacedTextAnchor,
   sketchVisibleLineSegments,
   SKETCH_UNIT,
@@ -54,83 +55,6 @@ function sameSelection(selections: readonly SketchSelection[], kind: SketchSelec
  */
 function marks(base: string, selected: boolean, accent: boolean | undefined): string {
   return `${base}${selected ? ' is-selected' : ''}${accent ? ' is-accent' : ''}`;
-}
-
-/**
- * Короткие перпендикулярные засечки равенства у середины отрезка — 0..3 штуки.
- *
- * `centerT` (0..1 along `a`→`b`, default the true midpoint) exists for the rare segment
- * that carries both an equal-length tick and a parallel chevron at once (`square-trapezoid`'s
- * `KL`, marked equal to the square's other sides *and* parallel to `AD`): both groups
- * default to the same midpoint, and a chevron's stroke fully overlaps a tick's, silently
- * erasing whichever one draws on top even though the data model still carries both. The
- * caller nudges the two groups apart along the segment instead of layering them.
- */
-function equalTicks(a: Pt2, b: Pt2, count: number, centerT = 0.5): [Pt2, Pt2][] {
-  if (count === 0) return [];
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const mid: Pt2 = [a[0] + dx * centerT, a[1] + dy * centerT];
-  const spacing = SKETCH_UNIT * 0.32;
-  const half = SKETCH_UNIT * 0.26;
-  const ticks: [Pt2, Pt2][] = [];
-  for (let i = 0; i < count; i += 1) {
-    const offset = (i - (count - 1) / 2) * spacing;
-    const cx = mid[0] + ux * offset;
-    const cy = mid[1] + uy * offset;
-    ticks.push([[cx - px * half, cy - py * half], [cx + px * half, cy + py * half]]);
-  }
-  return ticks;
-}
-
-/** Стрелки-«галочки» параллельности вдоль отрезка у его середины — 0..2 штуки. `centerT` — see `equalTicks`. */
-function parallelChevrons(a: Pt2, b: Pt2, count: number, centerT = 0.5): Pt2[][] {
-  if (count === 0) return [];
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const mid: Pt2 = [a[0] + dx * centerT, a[1] + dy * centerT];
-  const spacing = SKETCH_UNIT * 0.34;
-  const wing = SKETCH_UNIT * 0.22;
-  const chevrons: Pt2[][] = [];
-  for (let i = 0; i < count; i += 1) {
-    const offset = (i - (count - 1) / 2) * spacing;
-    const tip: Pt2 = [mid[0] + ux * (offset + wing * 0.6), mid[1] + uy * (offset + wing * 0.6)];
-    const back: Pt2 = [mid[0] + ux * (offset - wing * 0.6), mid[1] + uy * (offset - wing * 0.6)];
-    chevrons.push([
-      [back[0] + px * wing, back[1] + py * wing],
-      tip,
-      [back[0] - px * wing, back[1] - py * wing],
-    ]);
-  }
-  return chevrons;
-}
-
-function perpendicularGlyph(a: Pt2, b: Pt2, at: 'a' | 'b'): Pt2[] {
-  const foot = at === 'a' ? a : b;
-  const toward = at === 'a' ? b : a;
-  const dx = toward[0] - foot[0];
-  const dy = toward[1] - foot[1];
-  const length = Math.hypot(dx, dy) || 1;
-  const ux = dx / length;
-  const uy = dy / length;
-  const px = -uy;
-  const py = ux;
-  const size = SKETCH_UNIT * 0.58;
-  return [
-    [foot[0] + ux * size, foot[1] + uy * size],
-    [foot[0] + ux * size + px * size, foot[1] + uy * size + py * size],
-    [foot[0] + px * size, foot[1] + py * size],
-  ];
 }
 
 export interface SketchArtworkProps {
@@ -312,7 +236,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                 strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
               />
-              {blob.label && !blob.labelPlacement?.hidden ? (
+              {blob.label.trim() !== '' && !blob.labelPlacement?.hidden ? (
                 <text
                   className="sketch-blob-label"
                   data-testid="sketch-blob-label"
@@ -438,27 +362,33 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
           const outsideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-outside)` : undefined;
           const insideMask = occluded ? `url(#${idPrefix}-mask-${groupIndex}-inside)` : undefined;
           const markerEnd = kind === 'vector' || kind === 'ray' ? `url(#${idPrefix}-arrow)` : undefined;
-          const caption = line.caption && !line.labelPlacement?.hidden
+          const caption = line.caption?.trim() && !line.labelPlacement?.hidden
             ? toSketchSvg(sketchPlacedTextAnchor(
               lineCaptionAnchor([a.x, a.y], [b.x, b.y]),
               line.labelPlacement,
             ))
             : null;
-          const equalMarkLines = equalTicks(svgA, svgB, line.equalMarks, line.parallelMarks > 0 ? 0.36 : 0.5);
-          const parallelMarkLines = parallelChevrons(svgA, svgB, line.parallelMarks, line.equalMarks > 0 ? 0.64 : 0.5);
-          const perpendicularMark = line.perpendicularTo && blobById.has(line.perpendicularTo.blobId)
-            ? perpendicularGlyph(svgA, svgB, line.perpendicularTo.at)
-            : null;
-          const relationMarks = (hidden: boolean): ReactNode => (
-            <g
-              mask={hidden ? insideMask : outsideMask}
-              data-testid={hidden ? 'sketch-line-hidden-marks' : 'sketch-line-visible-marks'}
-            >
+          const relationPaths = sketchLineRelationPaths(
+            [a.x, a.y],
+            [b.x, b.y],
+            line,
+            !!line.perpendicularTo && blobById.has(line.perpendicularTo.blobId),
+          );
+          const equalMarkLines = relationPaths.equal.map(([one, two]) => [toSketchSvg(one), toSketchSvg(two)] as const);
+          const parallelMarkLines = relationPaths.parallel.map((path) => path.map(toSketchSvg));
+          const perpendicularMark = relationPaths.perpendicular?.map(toSketchSvg) ?? null;
+          const relationMarks = (insideOcclusion: boolean): ReactNode => {
+            const dashedMarks = line.dashed || insideOcclusion;
+            return (
+              <g
+                mask={insideOcclusion ? insideMask : outsideMask}
+                data-testid={insideOcclusion ? 'sketch-line-hidden-marks' : 'sketch-line-visible-marks'}
+              >
               {equalMarkLines.map(([p1, p2], index) => (
                 <line
                   key={`equal-${index}`}
-                  className={`sketch-mark${hidden ? ' sketch-mark--occluded' : ''}`}
-                  data-testid={hidden ? 'sketch-equal-mark-hidden' : 'sketch-equal-mark'}
+                  className={`sketch-mark${dashedMarks ? ' sketch-mark--dashed' : ''}`}
+                  data-testid={insideOcclusion ? 'sketch-equal-mark-hidden' : 'sketch-equal-mark'}
                   x1={p1[0]}
                   y1={p1[1]}
                   x2={p2[0]}
@@ -469,8 +399,8 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
               {parallelMarkLines.map((chevron, index) => (
                 <polyline
                   key={`parallel-${index}`}
-                  className={`sketch-mark${hidden ? ' sketch-mark--occluded' : ''}`}
-                  data-testid={hidden ? 'sketch-parallel-mark-hidden' : 'sketch-parallel-mark'}
+                  className={`sketch-mark${dashedMarks ? ' sketch-mark--dashed' : ''}`}
+                  data-testid={insideOcclusion ? 'sketch-parallel-mark-hidden' : 'sketch-parallel-mark'}
                   points={chevron.map((p) => p.join(',')).join(' ')}
                   fill="none"
                   vectorEffect="non-scaling-stroke"
@@ -478,15 +408,16 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
               ))}
               {perpendicularMark ? (
                 <polyline
-                  className={`${marks('sketch-mark sketch-perpendicular-mark', selected, line.accent)}${hidden ? ' sketch-mark--occluded' : ''}`}
-                  data-testid={hidden ? 'sketch-perpendicular-mark-hidden' : 'sketch-perpendicular-mark'}
+                  className={`${marks('sketch-mark sketch-perpendicular-mark', selected, line.accent)}${dashedMarks ? ' sketch-mark--dashed' : ''}`}
+                  data-testid={insideOcclusion ? 'sketch-perpendicular-mark-hidden' : 'sketch-perpendicular-mark'}
                   points={perpendicularMark.map((point) => point.join(',')).join(' ')}
                   fill="none"
                   vectorEffect="non-scaling-stroke"
                 />
               ) : null}
-            </g>
-          );
+              </g>
+            );
+          };
           return (
             <g key={line.id} data-testid="sketch-line" data-selected={selected}>
               <line
@@ -570,7 +501,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                   <path key={index} className={className} d={d} fill="none" vectorEffect="non-scaling-stroke" />
                 ))
               )}
-              {angle.label && !angle.labelPlacement?.hidden ? (
+              {angle.label.trim() !== '' && !angle.labelPlacement?.hidden ? (
                 <text
                   className={marks('sketch-angle-label', selected, angle.accent)}
                   data-testid="sketch-angle-label"
@@ -606,7 +537,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                 cy={spot[1]}
                 r={SKETCH_UNIT * 0.22}
               />
-              {!point.labelPlacement?.hidden ? (
+              {point.name.trim() !== '' && !point.labelPlacement?.hidden ? (
                 <text
                   className="sketch-name"
                   data-testid="sketch-point-name"

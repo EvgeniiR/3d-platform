@@ -67,6 +67,32 @@ export function pickBlob<B extends { path: readonly Pt2[] }>(point: Pt2, blobs: 
   return best?.blob ?? null;
 }
 
+export interface BlobLabelTarget<B> {
+  blob: B;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+/**
+ * Geometry owns points inside clouds; an object-owned label is a padded fallback only
+ * after the teacher moves it outside every outline. This ordering preserves smallest-
+ * nested picking while giving mouse and touch the same visible outside-label contract.
+ */
+export function pickBlobWithLabelTargets<B extends { path: readonly Pt2[] }>(
+  point: Pt2,
+  blobs: readonly B[],
+  labels: readonly BlobLabelTarget<B>[],
+  radius: number,
+): B | null {
+  const containing = pickBlob(point, blobs);
+  if (containing) return containing;
+  for (let index = labels.length - 1; index >= 0; index -= 1) {
+    const { blob, bounds } = labels[index];
+    if (point[0] >= bounds.minX - radius && point[0] <= bounds.maxX + radius
+      && point[1] >= bounds.minY - radius && point[1] <= bounds.maxY + radius) return blob;
+  }
+  return null;
+}
+
 /** The point of segment `from`–`to` nearest to `point`, and the distance to it. */
 function nearestOnSegment(point: Pt2, from: Pt2, to: Pt2): { point: Pt2; distance: number } {
   const dx = to[0] - from[0];

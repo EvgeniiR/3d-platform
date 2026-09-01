@@ -308,6 +308,52 @@ export function prepareSketchSnap(
   return { intersections };
 }
 
+/**
+ * Stable geometry-only identity for the expensive intersection preparation. JSON tuples
+ * deliberately keep authored ids unambiguous (an id may contain any punctuation) while
+ * excluding captions, styles, names and label placement that cannot move an intersection.
+ */
+export function sketchSnapGeometryKey(
+  lines: readonly SketchLineRef[],
+  circles: readonly SketchCircleRef[],
+): string {
+  return JSON.stringify([
+    lines.map((line) => [line.id, line.a[0], line.a[1], line.b[0], line.b[1]]),
+    circles.map((circle) => [
+      circle.id,
+      circle.cx,
+      circle.cy,
+      circle.rx,
+      circle.ry,
+      circle.rotation ?? 0,
+    ]),
+  ]);
+}
+
+export interface SketchSnapPreparationCache {
+  get: (
+    key: string,
+    lines: readonly SketchLineRef[],
+    circles: readonly SketchCircleRef[],
+  ) => PreparedSketchSnap;
+}
+
+/** One-entry cache: immutable document edits are sequential, so the current geometry wins. */
+export function createSketchSnapPreparationCache(
+  compute: typeof prepareSketchSnap = prepareSketchSnap,
+): SketchSnapPreparationCache {
+  let previousKey: string | null = null;
+  let previous: PreparedSketchSnap | null = null;
+  return {
+    get(key, lines, circles) {
+      if (previous && key === previousKey) return previous;
+      previousKey = key;
+      previous = compute(lines, circles);
+      return previous;
+    },
+  };
+}
+
 /** Multiples of this many degrees make up the clean-angle ladder: horizontal, vertical, both diagonals. */
 export const ANGLE_STEP_DEG = 45;
 

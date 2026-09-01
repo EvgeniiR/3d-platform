@@ -280,7 +280,17 @@ test('линия становится пунктирной только внут
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.6, { steps: 6 });
   await page.mouse.up();
-  await page.getByLabel('Подпись условной плоскости').fill('α');
+  const planeLabelInput = page.getByLabel('Подпись условной плоскости');
+  await expect(planeLabelInput).toBeFocused();
+  await planeLabelInput.fill('α');
+  const placementX = page.getByRole('spinbutton', { name: 'Смещение X' });
+  const placementReset = page.getByRole('button', { name: 'Сбросить положение' });
+  const [placementBox, resetBox] = await Promise.all([placementX.boundingBox(), placementReset.boundingBox()]);
+  if (!placementBox || !resetBox) throw new Error('Поля размещения подписи не отрисованы');
+  expect(resetBox.height).toBeGreaterThanOrEqual(40);
+  expect(resetBox.y).toBeGreaterThanOrEqual(placementBox.y + placementBox.height);
+  await page.mouse.click(placementBox.x + placementBox.width / 2, placementBox.y + placementBox.height - 2);
+  await expect(placementX).toBeFocused();
   // A second plane deliberately repeats the same visible label. Both relation and object
   // lists must still expose stable, unique names to assistive technology.
   await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.15);
@@ -311,9 +321,11 @@ test('линия становится пунктирной только внут
   await parallelGroup.getByRole('button', { name: '1', exact: true }).click();
   const realSegmentTargets = await equalGroup.getByRole('button').evaluateAll((buttons) => buttons.map((button) => ({
     height: button.getBoundingClientRect().height,
+    width: button.getBoundingClientRect().width,
     after: getComputedStyle(button, '::after').content,
   })));
   expect(realSegmentTargets.every((target) => target.height >= 40)).toBe(true);
+  expect(realSegmentTargets.every((target) => target.width >= 40)).toBe(true);
   expect(realSegmentTargets.every((target) => target.after === 'none')).toBe(true);
 
   // At the drawer breakpoint the picker owns the drawing width. Starting it closes the
@@ -400,7 +412,7 @@ test('линия становится пунктирной только внут
   await expect(hiddenMarks).toHaveAttribute('mask', /inside/);
   for (const testId of ['sketch-equal-mark-hidden', 'sketch-parallel-mark-hidden']) {
     const mark = hiddenMarks.getByTestId(testId);
-    await expect(mark).toHaveClass(/sketch-mark--occluded/);
+    await expect(mark).toHaveClass(/sketch-mark--dashed/);
     expect(await mark.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(/inside/);
   }
 
@@ -423,8 +435,73 @@ test('линия становится пунктирной только внут
   await relationPicker.getByRole('button', { name: 'Готово' }).click();
   await expect(lineGroup.getByTestId('sketch-perpendicular-mark')).toHaveCount(1);
   const hiddenPerpendicular = hiddenMarks.getByTestId('sketch-perpendicular-mark-hidden');
-  await expect(hiddenPerpendicular).toHaveClass(/sketch-mark--occluded/);
+  await expect(hiddenPerpendicular).toHaveClass(/sketch-mark--dashed/);
   expect(await hiddenPerpendicular.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(/inside/);
+
+  // A wholly hidden line carries the same dashed language on every semantic mark.
+  const visibility = inspector.getByRole('group', { name: 'Видимость всей линии' });
+  await visibility.getByRole('button', { name: /Скрытая/ }).click();
+  for (const testId of ['sketch-equal-mark', 'sketch-parallel-mark', 'sketch-perpendicular-mark']) {
+    await expect(lineGroup.getByTestId(testId)).toHaveClass(/sketch-mark--dashed/);
+  }
+
+  // Returning to partial occlusion restores solid marks outside and keeps inside copies dashed.
+  await visibility.getByRole('button', { name: /Сплошная/ }).click();
+  for (const testId of ['sketch-equal-mark', 'sketch-parallel-mark', 'sketch-perpendicular-mark']) {
+    await expect(lineGroup.getByTestId(testId)).not.toHaveClass(/sketch-mark--dashed/);
+  }
+  for (const testId of ['sketch-equal-mark-hidden', 'sketch-parallel-mark-hidden', 'sketch-perpendicular-mark-hidden']) {
+    await expect(hiddenMarks.getByTestId(testId)).toHaveClass(/sketch-mark--dashed/);
+  }
+});
+
+test('relation picker follows planes removed through Undo', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+
+  const left = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.25 };
+  const right = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.25 };
+  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.mouse.click(left.x, left.y);
+  await page.mouse.click(right.x, right.y);
+  await page.keyboard.press('Escape');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  for (const [fromX, toX] of [[0.15, 0.35], [0.65, 0.85]] as const) {
+    await page.mouse.move(box.x + box.width * fromX, box.y + box.height * 0.62);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * toX, box.y + box.height * 0.8, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(2);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.click((left.x + right.x) / 2, left.y);
+  const trigger = page.locator('[data-sketch-route="line"]')
+    .getByRole('button', { name: 'Выбрать плоскости на чертеже' });
+  await trigger.click();
+  let picker = page.getByTestId('sketch-relation-picker');
+  const choices = picker.getByRole('checkbox');
+  await expect(choices).toHaveCount(2);
+  await choices.nth(1).focus();
+  await expect(choices.nth(1)).toBeFocused();
+
+  // The topbar operation removes the focused choice. The first surviving choice receives
+  // focus instead of leaving the keyboard on a detached input.
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(1);
+  picker = page.getByTestId('sketch-relation-picker');
+  await expect(picker.getByRole('checkbox')).toHaveCount(1);
+  await expect(picker.getByRole('checkbox')).toBeFocused();
+
+  // With no planes left there is no valid fieldset to show; close through the normal
+  // relation lifecycle and restore the still-live inspector trigger.
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(0);
+  await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
 test('ломаная продолжается, а рамка выбирает, двигает, дублирует и удаляет группу с клавиатуры', async ({ page }) => {
@@ -546,7 +623,29 @@ test('ручки меняют размер и поворот окружност�
   await widthField.press('Enter');
   await expect(widthField).toHaveValue(originalWidth);
   await expect(widthField).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('[data-sketch-route="circle"]')).toContainText('Минимальное значение');
+  const circleInspector = page.locator('[data-sketch-route="circle"]');
+  const validationStatus = circleInspector.getByRole('status').filter({ hasText: 'Минимальное значение' });
+  await expect(validationStatus).toBeVisible();
+  await expect(widthField).toHaveAttribute('aria-describedby', await validationStatus.getAttribute('id') ?? 'missing');
+  // Enter is allowed to move focus away, but the persistent polite status still announces
+  // the rejection and the visible invalid style follows aria-invalid.
+  await expect(widthField).toHaveClass(/is-invalid/);
+  await expect(widthField).toHaveCSS('border-color', 'rgb(220, 38, 38)');
+
+  const preciseWidth = Number(originalWidth) + 0.00056;
+  const normalizedWidth = String(Number(preciseWidth.toFixed(3)));
+  await widthField.focus();
+  await widthField.fill(String(preciseWidth));
+  await widthField.press('Enter');
+  await expect(widthField).toHaveValue(normalizedWidth);
+  expect(await widthField.evaluate((input: HTMLInputElement) => ({
+    valid: input.checkValidity(),
+    stepMismatch: input.validity.stepMismatch,
+  }))).toEqual({ valid: true, stepMismatch: false });
+  await widthField.focus();
+  await widthField.blur();
+  await expect(widthField).toHaveValue(normalizedWidth);
+  await expect(circleInspector.getByRole('group', { name: 'Размер и поворот окружности' })).toBeVisible();
   const resize = circleHandles.locator('.sketch-transform__handle').first();
   const resizeBox = await resize.boundingBox();
   if (!resizeBox) throw new Error('Ручка окружности не отрисована');
@@ -629,9 +728,13 @@ test('список объектов позволяет с клавиатуры �
     await page.keyboard.type('повтор');
   }
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
   await page.locator('[data-sketch-route="label"]').getByRole('button', { name: 'К обзору' }).click();
+  // Opening the list from any construction tool must itself enter Select; otherwise Done
+  // returns to a canvas where arrows do nothing and the next click creates an object.
+  await page.locator('.toolrail').getByRole('button', { name: 'Карандаш' }).click();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Объекты наброска' }).click();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбрать' })).toHaveAttribute('aria-pressed', 'true');
   const picker = page.locator('[data-sketch-route="objects"]');
   await expect(picker).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Плоскость α, 1 из 2' })).toBeVisible();
@@ -668,6 +771,16 @@ test('список объектов позволяет с клавиатуры �
   ));
   expect(after[0]).toBeGreaterThan(before[0]);
   expect(after[1]).toBeGreaterThan(before[1]);
+
+  // A single choice hands focus to its useful property instead of the canvas. This is a
+  // different completion contract from a group, whose next useful action is Arrow nudge.
+  await page.locator('[data-sketch-route="group"]').getByRole('button', { name: 'К обзору' }).click();
+  await page.getByRole('button', { name: 'Объекты наброска' }).click();
+  const singlePicker = page.locator('[data-sketch-route="objects"]');
+  await singlePicker.getByRole('button', { name: 'Точка A' }).click();
+  await singlePicker.getByRole('button', { name: 'Готово' }).click();
+  await expect(page.locator('[data-sketch-route="point"]')).toBeVisible();
+  await expect(page.getByLabel('Имя точки наброска')).toBeFocused();
 });
 
 test('удаление точки убирает её и зависимую линию, отменяется одним шагом', async ({ page }) => {
@@ -695,6 +808,7 @@ test('удаление точки убирает её и зависимую ли
   await expect(removalNotice).toHaveAttribute('role', 'status');
   await expect(removalNotice).toHaveAttribute('aria-live', 'polite');
   await expect(removalNotice).toHaveAttribute('aria-atomic', 'true');
+  await expect(removalNotice).toContainText('Доступно действие «Отменить»');
 
   await page.locator('.center-status').getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(sketchPointNames(page)).toHaveCount(2);

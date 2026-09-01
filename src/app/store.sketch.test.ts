@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { emptySketch } from '../model/sketch';
 import { SKETCH_PRESETS } from '../model/sketchPresets';
-import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+import {
+  createInitialState,
+  reducer,
+  toDocumentState,
+  toDraftHistoryRecord,
+  type Action,
+  type AppState,
+} from './store';
 import { parseDocument } from './persist';
 
 function run(state: AppState, ...actions: Action[]): AppState {
@@ -207,6 +214,41 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     expect(switched.pendingSketchLineStart).toBeNull();
     expect(switched.history).toEqual(history);
     expect(switched.revision).toBe(revision + 1);
+  });
+
+  it('settles a provisional endpoint before a task edit and keeps its Undo/Redo free of orphans', () => {
+    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });
+    const tasked = reducer(begun, { type: 'set-task-kind', kind: 'triangle-area' });
+    expect(tasked.scene.sketch.points).toEqual([]);
+    expect(tasked.pendingSketchLineStart).toBeNull();
+    expect(tasked.taskKind).toBe('triangle-area');
+    expect(tasked.history.past).toHaveLength(start.history.past.length + 1);
+
+    const undone = reducer(tasked, { type: 'undo' });
+    expect(undone.taskKind).toBe(start.taskKind);
+    expect(undone.scene.sketch.points).toEqual([]);
+    const redone = reducer(undone, { type: 'redo' });
+    expect(redone.taskKind).toBe('triangle-area');
+    expect(redone.scene.sketch.points).toEqual([]);
+  });
+
+  it('serializes provisional sketch construction and an active sketch drag from settled origins', () => {
+    const start = createInitialState();
+    const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });
+    expect(toDocumentState(begun).scene.sketch).toEqual(start.scene.sketch);
+    expect(toDraftHistoryRecord(begun).history).toEqual(start.history);
+
+    const withPoint = reducer(start, { type: 'add-sketch-point', x: 1, y: 2 });
+    const point = withPoint.scene.sketch.points[0];
+    const moved = run(
+      withPoint,
+      { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } },
+      { type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: 4, dy: -3 },
+    );
+    expect(moved.scene.sketch.points[0]).toMatchObject({ x: 5, y: -1 });
+    expect(toDocumentState(moved).scene.sketch).toEqual(withPoint.scene.sketch);
+    expect(toDraftHistoryRecord(moved).history).toEqual(withPoint.history);
   });
 
   it('commits the first auto-ended sketch line as one revision and one Undo step', () => {
@@ -823,6 +865,54 @@ describe('sketch: isolation from the task and the solver', () => {
     for (const action of staleActions) expect(reducer(state, action)).toBe(state);
   });
 
+  it('rejects every non-finite or too-short sketch primitive without revision, history or reload loss', () => {
+    const state = createInitialState();
+    const invalid: Action[] = [
+      { type: 'add-sketch-point', x: Number.NaN, y: 0 },
+      { type: 'add-sketch-point', x: 0, y: Number.POSITIVE_INFINITY },
+      { type: 'sketch-draw-at', x: Number.NEGATIVE_INFINITY, y: 0 },
+      { type: 'add-sketch-blob', path: [] },
+      { type: 'add-sketch-blob', path: [[0, 0], [1, 0]] },
+      { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [Number.NaN, 1]] },
+      { type: 'add-sketch-label', x: Number.POSITIVE_INFINITY, y: 0 },
+      { type: 'add-sketch-stroke', path: [[0, 0]] },
+      { type: 'add-sketch-stroke', path: [[0, 0], [1, Number.NEGATIVE_INFINITY]] },
+      { type: 'add-sketch-circle', cx: Number.NaN, cy: 0, rx: 1, ry: 1 },
+      { type: 'add-sketch-circle', cx: 0, cy: 0, rx: Number.POSITIVE_INFINITY, ry: 1 },
+      { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 0.01, ry: 1 },
+    ];
+
+    for (const action of invalid) {
+      const next = reducer(state, action);
+      expect(next).toBe(state);
+      expect(next.revision).toBe(state.revision);
+      expect(next.history).toBe(state.history);
+      expect(parseDocument(JSON.parse(JSON.stringify(toDocumentState(next)))).ok).toBe(true);
+    }
+  });
+
+  it('rejects non-finite nudge and active drag deltas without contaminating the transaction', () => {
+    const withPoint = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
+    const point = withPoint.scene.sketch.points[0];
+    expect(reducer(withPoint, {
+      type: 'nudge-sketch-objects',
+      refs: [{ kind: 'point', id: point.id }],
+      dx: Number.POSITIVE_INFINITY,
+      dy: 0,
+    })).toBe(withPoint);
+
+    const started = reducer(withPoint, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
+    const invalidMove = reducer(started, {
+      type: 'sketch-drag-move',
+      target: { kind: 'point', id: point.id },
+      dx: Number.NaN,
+      dy: 1,
+    });
+    expect(invalidMove).toBe(started);
+    expect(reducer(invalidMove, { type: 'sketch-drag-cancel' })).toBeTruthy();
+    expect(toDocumentState(invalidMove).scene.sketch).toEqual(withPoint.scene.sketch);
+  });
+
   it('rejects point drag and group nudge atomically when they would cross an area boundary', () => {
     let state = run(
       createInitialState(),
@@ -1136,7 +1226,8 @@ describe('sketch: «Добавить середину»', () => {
 
   it('does nothing for a line that is not there', () => {
     const { state } = joined(0, 0, 4, 0);
-    expect(reducer(state, { type: 'add-sketch-midpoint', id: 'sk-l-99' })).toBe(state);
+    const settled = reducer(state, { type: 'cancel-sketch-line' });
+    expect(reducer(settled, { type: 'add-sketch-midpoint', id: 'sk-l-99' })).toBe(settled);
   });
 });
 
