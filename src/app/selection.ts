@@ -9,7 +9,7 @@
 
 import type { MeasureScale } from '../math/dimension';
 import type { V3 } from '../math/vec3';
-import { topologyEdgeKeys, type FigureFace } from '../model/figure';
+import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { faceRefsForDisplay } from '../model/scene';
 import type { Scene } from '../model/types';
@@ -39,6 +39,11 @@ export interface PairTask {
 }
 
 const faceKey = (ids: readonly string[]): string => [...ids].sort().join('|');
+
+const samePointPair = (one: readonly [string, string], two: readonly [string, string]): boolean => (
+  (one[0] === two[0] && one[1] === two[1])
+  || (one[0] === two[1] && one[1] === two[0])
+);
 
 /** Semantic equality is independent of face traversal and line direction. */
 export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelection): boolean {
@@ -86,17 +91,35 @@ export function liveSelection(
   switch (selection.kind) {
     case 'point':
       return scene.points.some((point) => point.id === selection.id) ? selection : null;
-    case 'segment':
-      return scene.segments.some((segment) => segment.id === selection.id) ? selection : null;
-    case 'edge':
-      return topologyEdgeKeys(faces).has(selection.key) ? selection : null;
+    case 'segment': {
+      const segment = scene.segments.find((candidate) => candidate.id === selection.id);
+      if (!segment) return null;
+      const pointIds: [string, string] = [segment.a, segment.b];
+      return samePointPair(selection.pointIds, pointIds)
+        ? selection
+        : { kind: 'segment', id: segment.id, pointIds };
+    }
+    case 'edge': {
+      const endpoints = faceBoundaryEdges(faces).find(([a, b]) => (
+        (a < b ? `${a}|${b}` : `${b}|${a}`) === selection.key
+      ));
+      if (!endpoints) return null;
+      return samePointPair(selection.pointIds, endpoints)
+        ? selection
+        : { kind: 'edge', key: selection.key, pointIds: endpoints };
+    }
     case 'circle':
       return scene.circles.some((circle) => circle.id === selection.id) ? selection : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id) ? selection : null;
     case 'face': {
       const key = faceKey(selection.ids);
-      return faces.some((face) => faceKey(face.ids) === key) ? selection : null;
+      const face = faces.find((candidate) => faceKey(candidate.ids) === key);
+      if (!face) return null;
+      return selection.ids.length === face.ids.length
+        && selection.ids.every((id, index) => id === face.ids[index])
+        ? selection
+        : { kind: 'face', ids: [...face.ids] };
     }
   }
 }

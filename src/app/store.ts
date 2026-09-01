@@ -121,6 +121,7 @@ import {
   type SketchObjectRef,
 } from '../model/sketch';
 import type {
+  BodyRadius,
   EdgeStyleOverride,
   NewBody,
   PointDef,
@@ -133,7 +134,7 @@ import type {
   SketchCircle,
   SketchLine,
 } from '../model/types';
-import type { SegmentColor } from '../scene/palette';
+import { isSegmentColor, type SegmentColor } from '../scene/palette';
 import {
   FIGURE_TARGET,
   getTaskSpec,
@@ -890,6 +891,60 @@ function validFaceRefs(scene: Scene, ids: readonly string[]): boolean {
   return ids.length >= 3 && new Set(ids).size === ids.length && hasLivePointRefs(scene, ids);
 }
 
+function validBodyRadius(scene: Scene, value: unknown): value is BodyRadius {
+  if (!value || typeof value !== 'object') return false;
+  const radius = value as Record<string, unknown>;
+  if (radius.kind === 'expr') return typeof radius.value === 'string';
+  if (radius.kind === 'to-point') {
+    return typeof radius.from === 'string' && typeof radius.to === 'string'
+      && hasLivePointRefs(scene, [radius.from, radius.to]);
+  }
+  if (radius.kind === 'face-incircle' || radius.kind === 'face-circumcircle') {
+    return Array.isArray(radius.refs)
+      && radius.refs.every((ref): ref is string => typeof ref === 'string')
+      && validFaceRefs(scene, radius.refs);
+  }
+  return false;
+}
+
+/** Runtime actions cross the same trust boundary as imported JSON. */
+function validNewBody(scene: Scene, value: unknown): value is NewBody {
+  if (!value || typeof value !== 'object') return false;
+  const body = value as Record<string, unknown>;
+  if (!validBodyRadius(scene, body.radius)) return false;
+  if (body.color !== undefined && !isSegmentColor(body.color)) return false;
+  if (body.bold !== undefined && typeof body.bold !== 'boolean') return false;
+  if (body.hidden !== undefined && body.hidden !== true) return false;
+  if (body.kind === 'sphere') {
+    return typeof body.center === 'string' && hasLivePointRefs(scene, [body.center]);
+  }
+  if (body.kind === 'cylinder') {
+    return typeof body.base === 'string' && typeof body.top === 'string'
+      && hasLivePointRefs(scene, [body.base, body.top]);
+  }
+  if (body.kind === 'cone') {
+    return typeof body.base === 'string' && typeof body.apex === 'string'
+      && hasLivePointRefs(scene, [body.base, body.apex]);
+  }
+  return false;
+}
+
+function validSketchLineKind(value: unknown): value is NonNullable<SketchLine['kind']> {
+  return value === 'segment' || value === 'ray' || value === 'line' || value === 'vector';
+}
+
+function validSketchMarkCount(value: unknown, max: number): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+function validSketchCircleStyle(value: unknown): value is SketchCircle['style'] {
+  return value === 'solid' || value === 'dashed' || value === 'far-dashed';
+}
+
+function validSketchAreaStyle(value: unknown): value is SketchArea['style'] {
+  return value === 'fill' || value === 'hatch';
+}
+
 function usableScenePickHit(scene: Scene, hit: ScenePickHit): boolean {
   if (!finiteVec3(hit.at)) return false;
   if (hit.kind === 'line') {
@@ -1455,9 +1510,12 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'add-derived-point': {
       if (!hasLiveDefinitionRefs(state.scene, action.def)) return state;
+      const requestedName = action.name?.trim();
+      if (action.name !== undefined && (requestedName === ''
+        || state.scene.points.some((point) => point.name === requestedName))) return state;
       const twin = findPointAt(state.scene, action.def);
       if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
-      const name = action.name ?? suggestAuxName(state.scene);
+      const name = requestedName ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
       return { ...state, scene: added.scene, message: null };
     }
@@ -1575,7 +1633,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'add-body': {
-      if (!hasLivePointRefs(state.scene, bodyRefs(action.body as SceneBody))) return state;
+      if (!validNewBody(state.scene, action.body)) return state;
       const scene = withBody(state.scene, action.body);
       if (scene === state.scene) return { ...state, message: note('Такое тело уже построено') };
       return { ...state, scene, message: null };
@@ -2011,6 +2069,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-line-kind': {
+      if (!validSketchLineKind(action.kind)) return state;
       if (setSketchLineKindIssue(state.scene.sketch, action.id, action.kind) === 'duplicate') {
         return { ...state, message: note('Такая линия уже существует') };
       }
@@ -2027,11 +2086,13 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-line-equal-marks': {
+      if (!validSketchMarkCount(action.value, 3)) return state;
       const sketch = setSketchLineEqualMarks(state.scene.sketch, action.id, action.value);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
     case 'set-sketch-line-parallel-marks': {
+      if (!validSketchMarkCount(action.value, 2)) return state;
       const sketch = setSketchLineParallelMarks(state.scene.sketch, action.id, action.value);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
@@ -2166,6 +2227,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-sketch-circle-style':
       {
+        if (!validSketchCircleStyle(action.style)) return state;
         const sketch = setSketchCircleStyle(state.scene.sketch, action.id, action.style);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
@@ -2243,6 +2305,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-sketch-angle-arcs':
       {
+        if (action.value !== 1 && action.value !== 2 && action.value !== 3) return state;
         const sketch = setSketchAngleArcs(state.scene.sketch, action.id, action.value);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
@@ -2257,6 +2320,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'add-sketch-area': {
+      if (action.style !== undefined && !validSketchAreaStyle(action.style)) return state;
       const issue = sketchAreaIssue(state.scene.sketch, action.pointIds);
       if (issue) {
         const reason = issue === 'self-intersection'
@@ -2274,6 +2338,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-sketch-area-style': {
+      if (!validSketchAreaStyle(action.style)) return state;
       const sketch = setSketchAreaStyle(state.scene.sketch, action.id, action.style);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
@@ -2494,7 +2559,9 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'restart-slot': {
       if (!getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key)) return state;
-      if ((state.slots[action.key] ?? []).length === 0 && state.activeSlot === action.key) return state;
+      if ((state.slots[action.key] ?? []).length === 0) {
+        return state.activeSlot === action.key ? state : { ...state, activeSlot: action.key };
+      }
       return {
         ...state,
         slots: { ...state.slots, [action.key]: [] },
@@ -2506,8 +2573,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'clear-slots':
-      if (Object.values(state.slots).every((ids) => ids.length === 0)
-        && state.activeSlot === firstSlotKey(state.taskKind)) return state;
+      if (Object.values(state.slots).every((ids) => ids.length === 0)) {
+        const activeSlot = firstSlotKey(state.taskKind);
+        return state.activeSlot === activeSlot ? state : { ...state, activeSlot };
+      }
       return {
         ...state,
         slots: emptySlots(state.taskKind),
@@ -3114,7 +3183,7 @@ function cancelPendingConstructionTransaction(state: AppState): AppState {
     scene: origin.scene,
     figureEdited: origin.figureEdited,
     history: { ...state.history, past: state.history.past.slice(0, -1) },
-    lastEdit: null,
+    lastEdit: state.lastEdit,
   };
 }
 
@@ -3127,10 +3196,11 @@ function continuesPendingConstruction(state: AppState, action: Action): boolean 
   // Status timers are transaction-neutral. In particular, the four-second message clear
   // must not erase a first endpoint while the teacher is still choosing the second one.
   if (action.type === 'set-message') return true;
+  const statementEdit = editsStatementReference(action);
   let pending = false;
   if (state.pendingSegmentStart !== null) {
     pending = true;
-    if (![
+    if (!statementEdit && ![
       'pick-point',
       'pick-segment',
       'pick-face',
@@ -3141,7 +3211,8 @@ function continuesPendingConstruction(state: AppState, action: Action): boolean 
   }
   if (state.pendingSketchLineStart !== null) {
     pending = true;
-    if (!['sketch-draw-point', 'sketch-draw-at', 'cancel-sketch-line'].includes(action.type)) return false;
+    if (!statementEdit
+      && !['sketch-draw-point', 'sketch-draw-at', 'cancel-sketch-line'].includes(action.type)) return false;
   }
   if (state.pendingSketchAnglePointIds.length > 0) {
     pending = true;
@@ -3162,6 +3233,53 @@ function settledTransientState(state: AppState): AppState {
     : withoutDrag;
 }
 
+function editsStatementReference(action: Action): boolean {
+  return action.type === 'set-scene-statement' || action.type === 'replace-statement-reference';
+}
+
+/**
+ * Commit a statement-reference edit underneath a provisional line transaction.
+ *
+ * The auto-created first endpoint owns the private top history entry. Appending an
+ * ordinary statement edit above that entry would make both cancellation and completion
+ * mistake the statement snapshot for the line's origin. Detach the private entry, run
+ * the edit against the settled document, then resume the exact same transient scene on
+ * a fresh origin containing the edited statement. The two edits consequently remain
+ * independent: cancelling the line keeps the reference, while completing it makes the
+ * line the next Undo step.
+ */
+function editStatementBelowProvisionalLine(state: AppState, action: Action): AppState {
+  const origin = state.history.past[state.history.past.length - 1];
+  if (!origin) {
+    // Unreachable for reducer-produced state. Prefer a settled construction over
+    // manufacturing an orphan if damaged external state is ever passed directly.
+    return reducer(cancelPendingConstructions(state), action);
+  }
+
+  const settled: AppState = {
+    ...cancelPendingConstructions(state),
+    scene: origin.scene,
+    figureEdited: origin.figureEdited,
+    history: { ...state.history, past: state.history.past.slice(0, -1) },
+    lastEdit: null,
+  };
+  const edited = reducer(settled, action);
+  if (edited === settled) return state;
+
+  return {
+    ...edited,
+    scene: state.scene,
+    figureEdited: state.figureEdited,
+    pendingSegmentStart: state.pendingSegmentStart,
+    pendingSegmentPointIds: state.pendingSegmentPointIds,
+    pendingSketchLineStart: state.pendingSketchLineStart,
+    pendingSketchLinePointIds: state.pendingSketchLinePointIds,
+    pendingSketchAnglePointIds: state.pendingSketchAnglePointIds,
+    message: state.message,
+    history: rememberTransient(edited.history, snapshot(edited)),
+  };
+}
+
 export function reducer(state: AppState, action: Action): AppState {
   if (action.type === 'undo' || action.type === 'redo') {
     // A provisional point has its origin in the private transient history slot. Consume
@@ -3172,6 +3290,12 @@ export function reducer(state: AppState, action: Action): AppState {
     if (hasProvisionalConstructionPoint(state)) return cancelPendingConstructionTransaction(state);
     const settled = hasPendingConstruction(state) ? cancelPendingConstructions(state) : state;
     return settled.dragging ? cancelDragTransaction(settled) : travel(settled, action.type);
+  }
+
+  if (hasProvisionalConstructionPoint(state)
+    && editsStatementReference(action)
+    && state.pendingSketchAnglePointIds.length === 0) {
+    return editStatementBelowProvisionalLine(state, action);
   }
 
   // A provisional endpoint owns the private top history slot. Settle that transaction

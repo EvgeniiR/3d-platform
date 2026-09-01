@@ -378,15 +378,39 @@ test('ссылки выбираются из развёртки и проекц�
   await expect(page.locator('.statement-token--face')).toBeVisible();
 });
 
-test('выбор для условия не отменяет начатый отрезок', async ({ page }) => {
+test('statement selection preserves an unfinished segment as an independent transaction', async ({ page }) => {
+  const pointLabels = page.locator('.viewport-labels .scene-label__name');
+  const initialPointCount = await pointLabels.count();
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.topFace);
   await expect(page.getByText(/Отрезок начат в/)).toBeVisible();
+  await expect(pointLabels).toHaveCount(initialPointCount + 1);
 
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
   await clickScene(page, SPOT.rightFace);
   await expect(page.locator('.statement-token--face')).toBeVisible();
   await expect(page.getByText(/Отрезок начат в/)).toBeVisible();
+  await expect(pointLabels).toHaveCount(initialPointCount + 1);
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' })).toHaveClass(/is-active/);
+
+  // The same pending endpoint remains usable after the statement picker closes.
+  await clickScene(page, SPOT.faceFreeOther);
+  await expect(page.getByText(/Отрезок начат в/)).toHaveCount(0);
+  await expect(pointLabels).toHaveCount(initialPointCount + 2);
+
+  // The completed line and the statement insertion are adjacent, independent history
+  // steps. Neither Undo nor Redo exposes the private, line-owned first endpoint alone.
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.locator('.statement-token--face')).toBeVisible();
+  await expect(pointLabels).toHaveCount(initialPointCount);
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.locator('.statement-token--face')).toHaveCount(0);
+  await expect(pointLabels).toHaveCount(initialPointCount);
+
+  await page.locator('.topbar__history').getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect(page.locator('.statement-token--face')).toBeVisible();
+  await expect(pointLabels).toHaveCount(initialPointCount);
+  await page.locator('.topbar__history').getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect(pointLabels).toHaveCount(initialPointCount + 2);
 });

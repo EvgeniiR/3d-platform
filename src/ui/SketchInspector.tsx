@@ -119,14 +119,15 @@ function plural(count: number, one: string, few: string, many: string): string {
 
 /** Repeated visible labels stay terse while their accessible names remain unambiguous. */
 export function ordinalAccessibleNames(labels: readonly string[]): string[] {
+  const canonical = labels.map((label) => label.trim().replace(/\s+/gu, ' '));
   const totals = new Map<string, number>();
-  for (const label of labels) totals.set(label, (totals.get(label) ?? 0) + 1);
+  for (const label of canonical) totals.set(label, (totals.get(label) ?? 0) + 1);
   const seen = new Map<string, number>();
-  return labels.map((label) => {
+  return canonical.map((label) => {
     const ordinal = (seen.get(label) ?? 0) + 1;
     seen.set(label, ordinal);
     const total = totals.get(label) ?? 1;
-    return total > 1 ? `${label}, ${ordinal} из ${total}` : label;
+    return total > 1 ? `${label} · ${ordinal}/${total}` : label;
   });
 }
 
@@ -135,7 +136,9 @@ export function sketchObjectPickerItems(sketch: Sketch): {
   label: string;
   accessibleLabel: string;
 }[] {
-  const pointName = (id: string): string => sketch.points.find((point) => point.id === id)?.name ?? '?';
+  const pointName = (id: string): string => (
+    sketch.points.find((point) => point.id === id)?.name.trim().replace(/\s+/gu, ' ') || '?'
+  );
   const labelledObjects: { ref: SketchSelection; label: string }[] = [
     ...sketch.points.map((point) => ({ ref: { kind: 'point', id: point.id } as const, label: `Точка ${point.name}` })),
     ...sketch.lines.map((line) => ({
@@ -164,8 +167,12 @@ export function sketchObjectPickerItems(sketch: Sketch): {
       label: `Надпись ${label.text.trim() || index + 1}`,
     })),
   ];
-  const accessibleLabels = ordinalAccessibleNames(labelledObjects.map((object) => object.label));
-  return labelledObjects.map((object, index) => ({ ...object, accessibleLabel: accessibleLabels[index] }));
+  const visibleLabels = ordinalAccessibleNames(labelledObjects.map((object) => object.label));
+  return labelledObjects.map((object, index) => ({
+    ...object,
+    label: visibleLabels[index],
+    accessibleLabel: visibleLabels[index],
+  }));
 }
 
 /** Kept exported here for focused component tests; the policy itself belongs to the model. */
@@ -195,6 +202,7 @@ function GeometryNumber({
   const [draft, setDraft] = useState(displayValue);
   const [error, setError] = useState<string | null>(null);
   const focused = useRef(false);
+  const dirty = useRef(false);
   const editSession = useRef('0');
   const skipBlurCommit = useRef(false);
   const errorId = useId();
@@ -204,6 +212,14 @@ function GeometryNumber({
   }, [displayValue]);
 
   const commit = (): void => {
+    // Display precision is intentionally lower than the precision of some imported or
+    // intrinsically derived geometry. Merely visiting the field must not rewrite that
+    // untouched value to the formatted draft and create a phantom Undo step.
+    if (!dirty.current) {
+      setDraft(displayValue);
+      return;
+    }
+    dirty.current = false;
     const next = Number(draft);
     const issue = draft.trim() === '' || !Number.isFinite(next)
       ? 'Введите число. Оставлено прежнее значение.'
@@ -218,7 +234,9 @@ function GeometryNumber({
     const normalized = normalizeSketchGeometryValue(next);
     setError(null);
     setDraft(String(normalized));
-    if (Math.abs(normalized - value) > 1e-9) onChange(normalized, editSession.current);
+    if (Math.abs(normalized - normalizeSketchGeometryValue(value)) > 1e-9) {
+      onChange(normalized, editSession.current);
+    }
   };
 
   return (
@@ -235,10 +253,12 @@ function GeometryNumber({
         aria-describedby={errorId}
         onFocus={() => {
           focused.current = true;
+          dirty.current = false;
           editSession.current = nextSketchGeometryEditVisit();
           setError(null);
         }}
         onChange={(event) => {
+          dirty.current = true;
           setDraft(event.currentTarget.value);
           if (error) setError(null);
         }}
@@ -254,6 +274,7 @@ function GeometryNumber({
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape') {
             skipBlurCommit.current = true;
+            dirty.current = false;
             setDraft(displayValue);
             setError(null);
             event.currentTarget.blur();
