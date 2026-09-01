@@ -25,6 +25,13 @@
 		reverse_proxy api:3000
 	}
 
+	# Service worker лежит в папке приложения, а обслуживать обязан весь домен: на
+	# `mathplatform.app` без интернета браузер не выполнит редирект на `/stereometry/`
+	# и покажет свою страницу ошибки вместо сохранённой копии. Заголовок разрешает
+	# воркеру область шире собственной папки; без него регистрация такой области
+	# отвергается браузером (`public/sw.js`, `src/main.tsx`).
+	header /stereometry/sw.js Service-Worker-Allowed "/"
+
 	# handle_path срезает префикс, поэтому в томе лежит обычная сборка: /srv/index.html.
 	handle_path /stereometry/* {
 		root * /srv
