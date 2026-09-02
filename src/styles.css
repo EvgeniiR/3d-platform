@@ -3341,7 +3341,7 @@ kbd {
   cursor: crosshair;
 }
 
-/* «Обзор» — рука: раскрытая, пока лист стоит, и сжатая, пока его тащат. */
+/* «Обзор» is a hand: open while the sheet is still, closed while it is being dragged. */
 .sketch-svg--panning {
   cursor: grab;
 }

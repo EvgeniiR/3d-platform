@@ -1961,9 +1961,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         );
       }
       if (state.mode === 'pan') {
-        // Незавершённая ломаная переживает «Обзор» (`keepsPendingConstruction` в store.ts),
-        // и полоса обязана об этом сказать: иначе учитель, отъехавший посмотреть соседний
-        // угол листа, решит, что построение потеряно, и начнёт заново.
+        // An unfinished construction survives «Обзор» (`keepsPendingConstruction` in
+        // store.ts), and the strip has to say so: otherwise a teacher who went to look at
+        // another corner of the sheet decides the work is lost and starts over.
         if (state.pendingSketchLineStart) {
           return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая ломаная ждёт — вернитесь к «Линии», чтобы продолжить', 'action');
         }
@@ -2807,8 +2807,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       );
       if (tool >= 0) {
         const mode = toolOrder[tool];
-        // Показ отключает строящие инструменты, но не осмотр: «Выбрать» и «Обзор» ничего
-        // не создают, и рельс в показе оставляет ровно их — клавиши обязаны совпадать.
+        // Presentation disables the building tools but not looking around: «Выбрать» and
+        // «Обзор» create nothing, and the rail keeps exactly those two there — the keys have
+        // to agree with it.
         if (mode !== 'select' && mode !== 'pan' && presentationMode) return;
         if (mode === 'move' && moveDisabled) return;
         event.preventDefault();
@@ -2847,9 +2848,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   };
   const leavePresentation = (): void => {
     setPresentationMode(false);
-    // Вид могли переключить, пока инструмент лежал отложенным: возвращать «Обзор» или другой
-    // инструмент наброска на объёмную фигуру нельзя — его кнопки там нет, а щелчок по фигуре
-    // в таком режиме не выбирает ничего. `modeForView` — то же правило, что у смены чертежа.
+    // The view may have been switched while the tool lay stashed: «Обзор», or any other
+    // sketch tool, must not be restored onto the 3D figure — it has no button there, and a
+    // click on the figure in that mode selects nothing. `modeForView` is the same rule the
+    // view switch itself uses.
     dispatch({ type: 'set-mode', mode: modeForView(presentationPreviousMode.current, state.centerView) });
     if (!compactShell) {
       setLeftOpen(true);

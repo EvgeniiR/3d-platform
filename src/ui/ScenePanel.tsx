@@ -132,10 +132,11 @@ export interface ScenePanelProps {
  * предназначенный грани, и он молча пропадал.
  */
 const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
-  // «Обзор» — рука наброска: там жест целиком уходит на движение листа. Кнопки в рельсе
-  // объёмной сцены у него нет, но сама сцена этот режим видит — со включённой «фигурой
-  // рядом» она стоит на экране вместе с наброском и получает тот же общий `mode`. Ловить
-  // ей в нём нечего: инструмент двигает соседний лист, а не строит на фигуре.
+  // «Обзор» is the sketch's hand: there the whole gesture goes into moving the sheet. It has
+  // no button in the 3D scene's own rail, yet the scene does see the mode — with «фигура
+  // рядом» on it stands on screen beside the sketch and receives the same shared `mode`.
+  // There is nothing here for it to pick: the tool moves the sheet next door, it does not
+  // build on the figure.
   pan: [],
   select: ['point', 'segment', 'circle', 'body', 'face'],
   // Щелчок по вершине здесь и так разбирается привязкой грани — «уже есть точка A».

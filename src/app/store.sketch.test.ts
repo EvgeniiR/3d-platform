@@ -245,11 +245,11 @@ describe('sketch: drawing a line with the "draw" tool', () => {
   });
 
   it('opens the sketch with the hand, and never takes a chosen tool away on a save', () => {
-    // Инструмент не хранится ни в документе, ни в `PresentationState`, поэтому каждая
-    // загрузка и каждое открытие задачи начинаются с умолчания той страницы, которая
-    // открывается: набросок — «Обзором».
+    // The tool is stored neither in the document nor in `PresentationState`, so every load
+    // and every opened task starts from the default of whichever page opens: the sketch
+    // opens with «Обзор».
     const fresh = createInitialState();
-    expect(fresh.mode).toBe('select'); // рабочее место открывается на «Фигуре»
+    expect(fresh.mode).toBe('select'); // the workspace opens on «Фигура»
 
     const onSketch = reducer(fresh, { type: 'set-center-view', view: 'sketch' });
     const document = toDocumentState(onSketch);
@@ -259,12 +259,12 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const reopened = reducer(building, { type: 'apply-document', document });
     expect(reopened.mode).toBe('pan');
 
-    // …а на объёмной фигуре умолчание прежнее.
+    // …while on the 3D figure the default is the old one.
     const figureDocument = toDocumentState(fresh);
     expect(reducer(reopened, { type: 'apply-document', document: figureDocument }).mode).toBe('select');
 
-    // Подтверждение сохранения проходит той же дорогой, но документ не меняет: инструмент,
-    // выбранный учителем, обязан пережить автосохранение.
+    // Acknowledging a save travels the same road but switches no document: a tool the
+    // teacher chose has to survive an autosave.
     const working = reducer(reopened, { type: 'set-mode', mode: 'draw' });
     const saved = reducer(working, {
       type: 'apply-saved',
@@ -279,25 +279,25 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const onSketch = reducer(start, { type: 'set-center-view', view: 'sketch' });
     expect(onSketch.mode).toBe('points');
 
-    // «Перенести точку» на наброске нет — его место занимает умолчание страницы.
+    // The sketch has no «Перенести точку» — the page default takes its place.
     const moving = reducer(createInitialState(), { type: 'set-mode', mode: 'move' });
     expect(reducer(moving, { type: 'set-center-view', view: 'sketch' }).mode).toBe('pan');
 
-    // Умолчание переезжает вместе с чертежом: «Выбрать» на фигуре никто не выбирал — она
-    // просто с него открылась, — поэтому набросок открывается своей рукой…
+    // The default travels with the drawing: nobody chose «Выбрать» on the figure, that is
+    // simply what it opened with, so the sketch opens with its own hand…
     const fresh = createInitialState();
     expect(fresh.mode).toBe('select');
     const opened = reducer(fresh, { type: 'set-center-view', view: 'sketch' });
     expect(opened.mode).toBe('pan');
 
-    // …и наоборот. Круг «набросок → фигура → набросок» возвращает руку, а не «Выбрать»:
-    // прежде рука на фигуре заменялась, а вернувшееся «Выбрать» на наброске годилось и
-    // оставалось насовсем.
+    // …and the other way round. The round trip sketch → figure → sketch comes back on the
+    // hand rather than on «Выбрать»: the hand used to be replaced on the figure, and the
+    // «Выбрать» that came back was valid on the sketch and so stayed for good.
     const onFigure = reducer(opened, { type: 'set-center-view', view: 'figure' });
     expect(onFigure.mode).toBe('select');
     expect(reducer(onFigure, { type: 'set-center-view', view: 'sketch' }).mode).toBe('pan');
 
-    // А выбранный руками инструмент круг переживает.
+    // A tool picked by hand survives the round trip.
     const chosen = reducer(opened, { type: 'set-mode', mode: 'draw' });
     const roundTrip = reducer(reducer(chosen, { type: 'set-center-view', view: 'figure' }), { type: 'set-center-view', view: 'sketch' });
     expect(roundTrip.mode).toBe('draw');
@@ -309,8 +309,8 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const first = begun.pendingSketchLineStart;
     expect(first).not.toBeNull();
 
-    // «Обзор» строит ничего — он ровно на месте прежнего зажатого пробела, который
-    // ломаную не трогал.
+    // «Обзор» builds nothing — it stands exactly where the held Space bar used to, and that
+    // never touched a polyline.
     const panning = reducer(begun, { type: 'set-mode', mode: 'pan' });
     expect(panning.mode).toBe('pan');
     expect(panning.pendingSketchLineStart).toBe(first);
@@ -320,8 +320,8 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     expect(back.pendingSketchLineStart).toBe(first);
     expect(reducer(back, { type: 'sketch-draw-at', x: 12, y: 9 }).scene.sketch.lines).toHaveLength(1);
 
-    // Уход из «Обзора» к другому занятию — обычная смена инструмента, и построение
-    // отменяется вместе с точкой, созданной только для него.
+    // Leaving «Обзор» for another occupation is an ordinary tool change, and the
+    // construction is cancelled along with the point created only for it.
     const elsewhere = reducer(panning, { type: 'set-mode', mode: 'select' });
     expect(elsewhere.pendingSketchLineStart).toBeNull();
     expect(elsewhere.scene.sketch.points).toEqual([]);
