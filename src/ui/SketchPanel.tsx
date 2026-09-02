@@ -1285,8 +1285,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           return;
         }
       }
-      // «Обзор» — рука: весь левый жест уходит на лист, ничего не ставится и не выделяется.
-      // Средняя кнопка делает то же самое при любом инструменте.
+      // «Обзор» is the hand: the whole left gesture goes to the sheet, nothing is placed and
+      // nothing is selected. The middle button does the same under any tool.
       const forcePan = event.button === 1 || (event.button === 0 && mode === 'pan');
       if (forcePan) {
         panOnly.current = true;

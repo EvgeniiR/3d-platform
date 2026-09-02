@@ -359,9 +359,9 @@ SVG-текста читается в пользовательских едини
 `select`/`points`/`draw` означают на условном чертеже ровно то же действие, что на
 точной модели: учитель не учит второй словарь. A separate sketch `move` tool is intentionally
 absent: Select already provides direct manipulation, so two modes must not assign different
-meaning to the same drag. «Обзор» (`pan`) стоит в рельсе первым — это рука, которой двигают
-лист, и на других страницах её нет (там протяжка и так двигает лист или поворачивает камеру);
-за ней идут три общих инструмента, а следом — собственные инструменты наброска.
+meaning to the same drag. «Обзор» (`pan`) stands first in the rail — the hand that moves the
+sheet, and no other page has one (there a drag already moves the sheet or turns the camera);
+the three shared tools follow it, and the sketch's own tools come after them.
 `ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
 текущего вида (`toolsFor(view)`), и клавиши 1–9 берутся из того же списка
 (`toolOrderFor(view)`) — так же, как раньше 1–4 брались из единственного списка `TOOLS`
@@ -695,7 +695,7 @@ switch can leave the rail with no button pressed and clicks landing nowhere. Bec
 unfinished construction, one exception keeps the replacement honest: an unfinished polyline
 (or angle mark) survives the trip into «Обзор» and is continued on the way back to the tool
 that owns it (`keepsPendingConstruction` in `store.ts`) — the Space bar never cancelled
-anything, and «отъехал посмотреть соседний угол листа» must not cost a teacher their
+anything, and going to look at another corner of the sheet must not cost a teacher their
 drawing. Leaving «Обзор» for any *other* tool cancels it, exactly like every other tool
 change. The status strip says the construction is waiting for as long as the hand is
 active, so nobody has to guess. An armed task field survives the same trip for the same
@@ -1965,10 +1965,10 @@ the canvas during an interaction because a camera refit would move the point und
 pointer.
 
 Вертикальный рельс сохраняет ширину и в режиме показа, чтобы чертёж не сдвигался при входе
-в него. Инструменты построения тогда исчезают, а доступное разворачивание остаётся. На
-наброске остаются ещё два, которые ничего не создают, — «Обзор» и «Выбрать»: без первого
-лист во время урока нечем подвинуть. На страницах, где не строящим остаётся один «Выбрать»,
-рельс по-прежнему пуст: выбор из одного не выбор. Значок
+в него. Инструменты построения тогда исчезают, а доступное разворачивание остаётся. The sketch
+page keeps the two tools that create nothing — «Обзор» and «Выбрать» — because without the
+first there is no way to move the sheet during a lesson. On the pages where «Выбрать» is the
+only non-building tool left, the rail stays empty: a choice of one is not a choice. Значок
 сопровождается подписью: у интерактивной доски нет hover-подсказки, которая могла бы назвать
 неочевидную пиктограмму.
 

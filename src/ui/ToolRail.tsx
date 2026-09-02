@@ -17,7 +17,7 @@ import { ToolButton } from './atoms';
 const ICONS: Record<InteractionMode | 'fold', ReactNode> = {
   pan: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      {/* Рука: тот же значок, каким «руку» показывает любой просмотрщик карт. */}
+      {/* A hand — the same icon every map viewer uses for its own hand tool. */}
       <path d="M9 11V5.6a1.6 1.6 0 013.2 0V11" />
       <path d="M12.2 11V4.6a1.6 1.6 0 013.2 0V11" />
       <path d="M15.4 11.4V6.9a1.6 1.6 0 013.2 0V14a7 7 0 01-7 7h-.6a5 5 0 01-3.9-1.9l-3.3-4.2a1.6 1.6 0 012.4-2.1L9 15V8.6a1.6 1.6 0 00-1.6-1.6" />
@@ -138,7 +138,7 @@ const SKETCH_TOOLS: ToolSpec[] = [
   { value: 'label', label: 'Надпись', ariaLabel: 'Надпись — поставить произвольный текст', title: 'Щелчок по холсту ставит надпись' },
 ];
 
-/** Инструменты, которые ничего не строят и потому переживают показ. */
+/** The tools that create nothing and therefore survive presentation. */
 const VIEWING_TOOLS: readonly InteractionMode[] = ['pan', 'select'];
 
 function toolsFor(view: CenterView): readonly ToolSpec[] {
@@ -193,7 +193,7 @@ export function ToolRail({
    */
   const tools = toolsFor(view);
   const shown = authoringDisabled ? tools.filter((tool) => VIEWING_TOOLS.includes(tool.value)) : tools;
-  // Выбор из одного — не выбор: где показ оставил единственный инструмент, рельс пуст.
+  // A choice of one is not a choice: where presentation left a single tool, the rail is empty.
   const visibleTools = authoringDisabled && shown.length < 2 ? [] : shown;
   /* A figure with no faces has nothing to unfold either, so during a presentation the rail
      can hold nothing at all. Then it is a strip of layout and not a landmark: a navigation
