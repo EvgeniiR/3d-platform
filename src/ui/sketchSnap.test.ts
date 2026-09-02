@@ -735,9 +735,9 @@ describe('resolveDrawSnap: point alignment', () => {
     expect(result.kind).toBe('align');
   });
 
-  it('never applies the grid on top of an alignment lock', () => {
-    const raw: Pt2 = [5.13, 2.05]; // 5.13 is not a half-unit multiple, so a later grid pass would move it
-    const other: Pt2 = [0, 2.13]; // 2.13 is not a half-unit multiple either
+  it('slides along an alignment rail onto the grid without letting go of the locked row', () => {
+    const raw: Pt2 = [5.13, 2.05]; // 5.13 is not a half-unit multiple: the grid owns this, the free coordinate
+    const other: Pt2 = [0, 2.13]; // 2.13 is not one either: the lock owns this one, and the grid must not touch it
     const result = resolveDrawSnap({
       raw,
       start: null,
@@ -745,6 +745,20 @@ describe('resolveDrawSnap: point alignment', () => {
       lines: [],
       pointRadius: 0.3,
       options: { anchor: true, grid: true },
+    });
+    expect(result.kind).toBe('align');
+    expect(result.point[0]).toBeCloseTo(5, 9);
+    expect(result.point[1]).toBeCloseTo(2.13, 9);
+  });
+
+  it('leaves the alignment exactly where the pointer put it along the rail while the grid is off', () => {
+    const result = resolveDrawSnap({
+      raw: [5.13, 2.05],
+      start: null,
+      points: [{ id: 'o', at: [0, 2.13] }],
+      lines: [],
+      pointRadius: 0.3,
+      options: ANCHOR_ONLY,
     });
     expect(result.kind).toBe('align');
     expect(result.point[0]).toBeCloseTo(5.13, 9);
@@ -973,19 +987,95 @@ describe('resolveDrawSnap: grid fallback', () => {
     }
   });
 
-  it('never applies the grid on top of an angle lock', () => {
+  /**
+   * The reported bug: the grid quietly stopped working at exactly the directions a
+   * schematic is made of. A line drawn at 63° landed on a grid node (no lock had fired to
+   * skip the grid), while the same line drawn horizontally, vertically or at 45° ended
+   * wherever the pointer happened to sit along its own ray.
+   */
+  it('ends a locked line on the grid, on the ray, at every ladder direction, distance and step', () => {
     const start: Pt2 = [0, 0];
-    // A pointer angle that locks to 90° but whose distance is not a multiple of the grid step.
-    const raw = pointerAt(start, 90, 3.13);
+    for (const step of [0.25, 0.5, 2]) {
+      for (let angle = 0; angle < 360; angle += ANGLE_STEP_DEG) {
+        for (const length of [1.3, 2.7, 3.13, 5.05, 7.77]) {
+          // A drag shorter than the ray's own grid period has no crossing in front of the
+          // start to land on; its own rule, and its own test, follow this one.
+          if (length < step * 1.5) continue;
+          const raw = pointerAt(start, angle, length);
+          const result = resolveDrawSnap({
+            raw,
+            start,
+            points: [],
+            lines: [],
+            pointRadius: 0,
+            options: { anchor: true, grid: true, gridStep: step },
+          });
+          const where = `${angle}° · ${length} · шаг ${step}`;
+          expect(result.kind, where).toBe('angle');
+          // On the grid: the start is a grid node and every ladder direction crosses the
+          // grid, so both coordinates land on it — not merely one of them.
+          expect(result.point[0] / step, where).toBeCloseTo(Math.round(result.point[0] / step), 9);
+          expect(result.point[1] / step, where).toBeCloseTo(Math.round(result.point[1] / step), 9);
+          // Still on the ray, and still in front of the start rather than behind it.
+          const rad = (angle * Math.PI) / 180;
+          const reach = result.point[0] * Math.cos(rad) + result.point[1] * Math.sin(rad);
+          expect(reach, where).toBeGreaterThan(0);
+          expect(distanceBetween(result.point, pointerAt(start, angle, reach)), where).toBeLessThan(1e-9);
+          // And no further from the length the pointer asked for than the grid itself is coarse.
+          expect(Math.abs(reach - length), where).toBeLessThanOrEqual(step * 0.7072);
+        }
+      }
+    }
+  });
+
+  it('keeps the pointer’s own length when the only grid crossing along the ray is the start itself', () => {
+    // Half a cell of a coarse grid: rounding the length down would put the free end back on
+    // the start point, which finishes the polyline instead of drawing a short segment.
+    const start: Pt2 = [0, 0];
+    const raw = pointerAt(start, 45, 1.3);
     const result = resolveDrawSnap({
       raw,
       start,
       points: [],
       lines: [],
       pointRadius: 0,
+      options: { anchor: true, grid: true, gridStep: 2 },
+    });
+    expect(result.kind).toBe('angle');
+    expect(result.point[0]).toBeCloseTo(raw[0], 9);
+    expect(result.point[1]).toBeCloseTo(raw[1], 9);
+  });
+
+  it('leaves the locked length exactly where the pointer put it while the grid is off', () => {
+    const start: Pt2 = [0, 0];
+    const result = resolveDrawSnap({
+      raw: pointerAt(start, 90, 3.13),
+      start,
+      points: [],
+      lines: [],
+      pointRadius: 0,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('angle');
+    expect(result.point[1]).toBeCloseTo(3.13, 9);
+  });
+
+  it('never moves a placement that two locks have already fully determined', () => {
+    // A ladder direction crossing an alignment axis: the crossing is the whole answer, and
+    // the grid has no freedom left to claim without breaking one of the two locks.
+    const start: Pt2 = [0, 0];
+    const other: Pt2 = [3.13, 4.27];
+    const result = resolveDrawSnap({
+      raw: pointerAt(start, 45, 4.5),
+      start,
+      points: [{ id: 'o', at: other }],
+      lines: [],
+      pointRadius: 0.3,
       options: { anchor: true, grid: true },
     });
     expect(result.kind).toBe('angle');
+    expect(result.guides).toHaveLength(2);
+    expect(result.point[0]).toBeCloseTo(3.13, 9);
     expect(result.point[1]).toBeCloseTo(3.13, 9);
   });
 });
@@ -1092,6 +1182,107 @@ describe('resolveDrawSnap: landing on a drawn line', () => {
     });
     expect(result.kind).toBe('on-line');
     expect(offLine(result.point, a, b)).toBeLessThan(1e-9);
+  });
+
+  it('slides along the line onto the grid, at a sweep of slopes and places along it', () => {
+    for (const b of [[4, 2], [3, 3], [5, 1], [1, 4], [4, -3]] as Pt2[]) {
+      for (const t of [0.25, 0.4, 0.55, 0.7]) {
+        const a: Pt2 = [0, 0];
+        const raw = besideLine(a, b, t, 0.05);
+        const result = resolveDrawSnap({
+          raw,
+          start: null,
+          points: [],
+          lines: [{ id: 'l1', a, b }],
+          pointRadius: 0.3,
+          options: GRID_ONLY,
+        });
+        const where = `${JSON.stringify(b)} · ${t}`;
+        expect(result.kind, where).toBe('on-line');
+        // Still exactly on the line — the grid claimed the freedom along it, nothing else.
+        expect(offLine(result.point, a, b), where).toBeLessThan(1e-9);
+        // And on the grid: a slanted line meets one family of grid lines at a time, so the
+        // promise it can keep is that one coordinate is a whole step.
+        const residual = Math.min(
+          Math.abs(result.point[0] * 2 - Math.round(result.point[0] * 2)),
+          Math.abs(result.point[1] * 2 - Math.round(result.point[1] * 2)),
+        );
+        expect(residual, where).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('never slides onto the start of the line in progress, which would finish the polyline', () => {
+    // The start is on the line *and* on a grid crossing of it — exactly what this feature
+    // produces when a point is placed on a line with the grid on. A tap a little further
+    // along, too far out for the pick radius to read as that point, must not be pulled back
+    // onto it: `SketchPanel` would dispatch the start's own id, and tapping the start ends
+    // the chain instead of drawing a segment.
+    const a: Pt2 = [0, 0];
+    const b: Pt2 = [6, 0];
+    const start: Pt2 = [2, 0];
+    // Outside both regions that would read the pointer as the start point itself — wider
+    // than its grid cell (0.32 > half a step) and further than the pick radius
+    // (hypot(0.2, 0.32) ≈ 0.377 > 0.35) — but still on the stroke, and within half a step
+    // along it, which is exactly where the slide would reach back to the start.
+    const raw: Pt2 = [2.2, 0.32];
+    const result = resolveDrawSnap({
+      raw,
+      start,
+      points: [{ id: 'p', at: start }],
+      lines: [{ id: 'l1', a, b }],
+      pointRadius: 0.35,
+      options: { anchor: false, grid: true },
+    });
+    expect(result.kind).toBe('on-line');
+    expect(result.pointId).toBeUndefined();
+    expect(result.point[0]).toBeCloseTo(2.2, 9);
+    expect(result.point[1]).toBeCloseTo(0, 9);
+
+    // With no line in progress the same tap is free to land on the crossing as usual.
+    const standalone = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [],
+      lines: [{ id: 'l1', a, b }],
+      pointRadius: 0.35,
+      options: { anchor: false, grid: true },
+    });
+    expect(standalone.point[0]).toBeCloseTo(2, 9);
+  });
+
+  it('keeps the plain foot when the grid crossing would fall past the end of the line', () => {
+    const a: Pt2 = [0, 0];
+    const b: Pt2 = [3.4, 0];
+    const raw: Pt2 = [3.38, 0.05];
+    const result = resolveDrawSnap({
+      raw,
+      start: null,
+      points: [],
+      lines: [{ id: 'l1', a, b }],
+      pointRadius: 0.3,
+      options: GRID_ONLY,
+    });
+    expect(result.kind).toBe('on-line');
+    // 3.5 is the nearest grid line, and it is off the end of the segment: the foot stands.
+    expect(result.point[0]).toBeCloseTo(3.38, 9);
+    expect(result.point[1]).toBeCloseTo(0, 9);
+  });
+
+  it('leaves the crossing of two drawn lines exactly where they cross, grid or no grid', () => {
+    const first = { id: 'l1', a: [0, 0] as Pt2, b: [4.13, 4.13] as Pt2 };
+    const second = { id: 'l2', a: [0, 4.13] as Pt2, b: [4.13, 0] as Pt2 };
+    const result = resolveDrawSnap({
+      raw: [2.1, 2.02],
+      start: null,
+      points: [],
+      lines: [first, second],
+      pointRadius: 0.3,
+      options: GRID_ONLY,
+    });
+    expect(result.kind).toBe('on-line');
+    expect(result.point[0]).toBeCloseTo(2.065, 9);
+    expect(result.point[1]).toBeCloseTo(2.065, 9);
   });
 
   it('loses to an existing point sitting on the same line', () => {

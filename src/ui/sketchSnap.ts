@@ -103,6 +103,30 @@
  * deliberately *not* limited this way: a line constraint only ever fires with the pointer
  * on the stroke itself, which is on screen by definition.
  *
+ * **The grid and a lock — one point, two rules, no fight.** «Привязка к сетке» and the
+ * locks above are not two answers to the same question, and the page used to treat them as
+ * if they were: whichever lock fired first returned, and the grid never got a say. The
+ * result was a grid that quietly stopped working at exactly the directions a schematic is
+ * made of — a line drawn horizontally, vertically or at 45° ended wherever the pointer
+ * happened to be along its ray, while the same line drawn at 63° landed on a grid node,
+ * because there no lock had fired to skip the grid. A teacher who keeps both switches on is
+ * asking for both promises at once, and both can be kept.
+ *
+ * They can be kept because a lock and the grid claim *different* degrees of freedom. A
+ * point has two; a direction ray claims "which way" and leaves the length free; a single
+ * constraint (a row, a column, a drawn line) claims one coordinate and leaves sliding along
+ * itself free. The grid takes exactly that leftover freedom and nothing else: the resolved
+ * point slides **along** the locked line to the nearest grid crossing (`slideOntoGrid`),
+ * never off it. So the old objection to combining them — that rounding both coordinates
+ * would nudge the point off the very angle or alignment just caught — no longer applies,
+ * because no coordinate is rounded on its own any more.
+ *
+ * Where there is no freedom left, the grid stays out: two constraints crossing, a ray
+ * crossing a constraint, an existing point, a circle centre, a line×ellipse intersection.
+ * Those are already fully determined, and moving them would break the very crossing that
+ * defined them. A point on a circle's outline is left alone too — its remaining freedom
+ * runs along an arc, not a straight line, and this rule is stated over straight lines.
+ *
  * **At most one candidate per axis** (the nearest — smallest perpendicular offset, ties
  * broken by the candidate closer to the pointer overall, then by earlier point in `points`
  * for a stable, reproducible choice), so **at most two guides ever draw at once** — see the
@@ -257,6 +281,10 @@ export interface SketchSnapOptions {
    * fraction, so forcing the grid serves only a look, not a mathematical guarantee, and a
    * teacher who wants a genuinely freehand mark should be able to turn just this off
    * without losing the angle and parallel help.
+   *
+   * Independent of `anchor`, but not blind to it: with both on, the grid rounds whatever
+   * freedom the anchor lock leaves over rather than standing aside — «The grid and a lock»
+   * in this module's own doc comment.
    */
   grid: boolean;
   /**
@@ -562,6 +590,39 @@ function footOnConstraint(constraint: Constraint, p: Pt2): Pt2 {
 }
 
 /**
+ * How far along `dir` from `point` the nearest grid crossing sits — the grid's claim on the
+ * one degree of freedom a single lock leaves over (see «The grid and a lock» in this
+ * module's own doc comment).
+ *
+ * Both axes are tried and the shorter travel wins, which is the whole rule. Along a
+ * horizontal or a vertical line only one axis can offer anything at all — the other's
+ * component is zero, and the coordinate it would round is the very one the lock has already
+ * fixed. Along a diagonal both offer a crossing and the nearer is taken. Along an arbitrary
+ * slant the answer is the nearest single grid line the lock's own line crosses, which is
+ * what "on the grid" can honestly mean there.
+ *
+ * A unit direction always has one component of at least 1/√2, so the winning travel is never
+ * more than `step / 2 ÷ (1/√2)` ≈ 0.71 of a cell: the same bound plain grid rounding already
+ * carries when it moves a point diagonally to the nearest node. A near-parallel axis cannot
+ * drag the answer out with it — its huge candidate simply loses to the other one.
+ */
+function slideOntoGrid(point: Pt2, dir: Pt2, step: number): number {
+  if (!(step > 0)) return 0;
+  let best = 0;
+  let travel = Number.POSITIVE_INFINITY;
+  for (const axis of [0, 1] as const) {
+    const component = dir[axis];
+    if (Math.abs(component) < 1e-9) continue;
+    const shift = (snapTo(point[axis], step) - point[axis]) / component;
+    if (Math.abs(shift) < travel) {
+      travel = Math.abs(shift);
+      best = shift;
+    }
+  }
+  return Number.isFinite(travel) ? best : 0;
+}
+
+/**
  * The nearest point offering an alignment on one axis, within `tolerance` measured against
  * `raw` itself and no farther from it than `reachLimit`. Only one winner per axis: see this
  * module's own doc comment above for why a second, losing candidate on the same axis must
@@ -773,7 +834,12 @@ function composeDirection(
  * rejects on its own. Two lines that cross, or a line and an alignment axis, resolve to
  * their crossing — the intersection of two drawn lines is a place a teacher aims for.
  */
-function resolveConstraints(raw: Pt2, constraints: readonly Constraint[]): SketchSnapResult | null {
+function resolveConstraints(
+  raw: Pt2,
+  constraints: readonly Constraint[],
+  gridStep: number,
+  start: Pt2 | null,
+): SketchSnapResult | null {
   let first: Constraint | null = null;
   for (const constraint of constraints) {
     if (!first || constraintBetter(constraint, first)) first = constraint;
@@ -801,7 +867,23 @@ function resolveConstraints(raw: Pt2, constraints: readonly Constraint[]): Sketc
       guides: both.map((constraint) => constraintGuide(constraint, crossed)),
     };
   }
-  const point = footOnConstraint(winner, raw);
+  // One constraint leaves the point free to slide along it, and that freedom is the grid's
+  // to claim: see «The grid and a lock» in this module's own doc comment. Two slides are
+  // refused, and the plain foot stands instead — the same "what happens instead" as no grid
+  // at all. One leaves the stretch a drawn line actually covers (`withinSpan`: its own two
+  // ends). The other lands on the line in progress's own `start`: a free end that arrives
+  // back at the point the line began at *finishes* the polyline rather than drawing a
+  // segment, and the teacher aimed at a place the pick radius had already declined to read
+  // as that point. The direction ray refuses the same thing for the same reason (its own
+  // `slid > 1e-9` below), and it is reachable here because `start` is commonly both on a
+  // drawn line and on a grid crossing of it — the very placement this feature produces.
+  const foot = footOnConstraint(winner, raw);
+  const shift = slideOntoGrid(foot, winner.dir, gridStep);
+  const slid: Pt2 = [foot[0] + winner.dir[0] * shift, foot[1] + winner.dir[1] * shift];
+  const slidable = shift !== 0
+    && withinSpan(winner, alongConstraint(winner, slid))
+    && !(start && samePoint(slid, start));
+  const point = slidable ? slid : foot;
   return { point, kind: constraintKind([winner]), guides: [constraintGuide(winner, point)] };
 }
 
@@ -925,10 +1007,13 @@ function circleFeatureSnap(
  * end whose current angle from `start` matches nothing — the constraints resolve on their
  * own next (`resolveConstraints`): the nearest one crossed with the best other, or the
  * pointer's foot on the nearest one alone. Only once none of point, direction or constraint
- * matched does the coordinate grid apply, and only if `options.grid` is on — a locked point
- * is already exact enough that rounding it to the grid on top would nudge it visibly off the
- * very line, angle or alignment just caught, so grid and the other snaps never both act on
- * the same point.
+ * matched does the coordinate grid round the raw pointer itself, and only if `options.grid`
+ * is on. That last step is not the only place the grid acts, though: whenever a lock leaves
+ * one degree of freedom over — a direction ray's length, a lone constraint's own line — and
+ * `options.grid` is on, the resolved point slides along that freedom onto the nearest grid
+ * crossing, so both switches keep their promise at once. See «The grid and a lock» in this
+ * module's own doc comment above for why that is one rule rather than two fighting ones,
+ * and for the fully-determined placements it deliberately leaves alone.
  */
 export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
   const { raw, start, points, lines, circles = [], pointRadius, options } = input;
@@ -1010,7 +1095,16 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
           }, points);
         }
 
-        const reach = Math.max(dx * ux + dy * uy, 0);
+        // The ray fixes which way the segment points and leaves its length free, so the
+        // grid rounds *that* — sliding along the ray to the nearest grid crossing rather
+        // than rounding both coordinates and dropping the point off the very ray just
+        // caught («The grid and a lock», this module's own doc comment). A slide that
+        // would land behind `start` is dropped, the same way `rayCrossing` refuses a
+        // negative reach: it would flip the segment instead of setting its length.
+        const pointerReach = Math.max(dx * ux + dy * uy, 0);
+        const at: Pt2 = [start[0] + ux * pointerReach, start[1] + uy * pointerReach];
+        const slid = pointerReach + (options.grid ? slideOntoGrid(at, [ux, uy], step) : 0);
+        const reach = slid > 1e-9 ? slid : pointerReach;
         const point: Pt2 = [start[0] + ux * reach, start[1] + uy * reach];
         const guide = buildDirectionGuide(start, ux, uy, reach, best.candidate.sourceLineId);
         return reusingExistingPoint({ point, kind: best.candidate.kind, guides: [guide] }, points);
@@ -1018,7 +1112,7 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
     }
   }
 
-  const constrained = resolveConstraints(raw, constraints);
+  const constrained = resolveConstraints(raw, constraints, options.grid ? step : 0, start);
   if (constrained) return reusingExistingPoint(constrained, points);
 
   if (options.grid) {

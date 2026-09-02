@@ -327,13 +327,16 @@ test('штрих, засечки равенства и стрелки парал
   const box = await sketch.boundingBox();
   if (!box) throw new Error('Набросок не отрисован');
 
+  // Линия нарочно длинная: ниже проверяется, что щелчок по дальнему краю подписи достаётся
+  // линии, а для этого край подписи должен лежать заметно дальше радиуса попадания по её
+  // собственному концу — иначе тест мерил бы близость к точке B, а не принадлежность подписи.
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
-  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
+  await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.3);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
-  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
+  await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.3);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
@@ -501,7 +504,7 @@ test('линия становится пунктирной только внут
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveAttribute('aria-pressed', 'true');
   await relationTrigger.click();
   await expect(page.getByTestId('sketch-relation-picker').getByRole('checkbox').first()).toBeFocused();
-  await page.keyboard.press('2');
+  await page.keyboard.press('3');
   await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' })).toHaveAttribute('aria-pressed', 'true');
   await expect(sketch).toBeFocused();
@@ -677,37 +680,109 @@ test('ломаная продолжается, а рамка выбирает, �
   await expect(page.getByTestId('sketch-line')).toHaveCount(2);
 });
 
-test('пробел двигает лист, не меняя активный инструмент и не создавая объект', async ({ page }) => {
+test('«Обзор» двигает лист и ничего не строит, а пробел больше не трогает холст', async ({ page }) => {
   await openEmptySketch(page);
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
   if (!box) throw new Error('Набросок не отрисован');
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  const rail = page.locator('.toolrail');
 
-  // Space belongs to a focused native control first. The temporary hand must not steal
-  // its ordinary keyboard activation.
+  await rail.getByRole('button', { name: 'Обзор' }).click();
+  const before = await viewBoxOf(sketch);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 6 });
+  await page.mouse.up();
+  const after = await viewBoxOf(sketch);
+  expect(after[0]).not.toBeCloseTo(before[0], 5);
+  // Рука двигает лист и только: ни точки, ни выделения, и инструмент остаётся своим.
+  await expect(page.getByTestId('sketch-point')).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
+
+  // Пробел был временной рукой и больше ею не является: в «Выбрать» протяжка обводит
+  // рамкой, а лист остаётся на месте.
+  await rail.getByRole('button', { name: 'Выбрать' }).click();
+  await sketch.focus();
+  const beforeSpace = await viewBoxOf(sketch);
+  await page.keyboard.down('Space');
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  const afterSpace = await viewBoxOf(sketch);
+  expect(afterSpace[0]).toBeCloseTo(beforeSpace[0], 5);
+  expect(afterSpace[1]).toBeCloseTo(beforeSpace[1], 5);
+
+  // Пробел по-прежнему принадлежит кнопке, на которой стоит фокус.
   const zoomIn = page.getByRole('button', { name: 'Приблизить набросок' });
   await zoomIn.focus();
   const beforeButton = await viewBoxOf(sketch);
   await page.keyboard.press('Space');
   const afterButton = await viewBoxOf(sketch);
   expect(afterButton[2]).toBeLessThan(beforeButton[2]);
+});
 
-  // The board itself is keyboard-focusable, making the Space+drag gesture explicit
-  // instead of depending on whichever toolbar control happened to be focused last.
-  await sketch.focus();
-  await expect(sketch).toBeFocused();
-  const before = await viewBoxOf(sketch);
-  await page.keyboard.down('Space');
+test('после перезагрузки набросок открывается «Обзором», а не инструментом построения', async ({ page }) => {
+  await openEmptySketch(page);
+  const rail = page.locator('.toolrail');
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+
+  await rail.getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await expect(sketchPointNames(page)).toHaveCount(1);
+  await waitForStoredWork(page);
+
+  await page.reload();
+  await expect(page.getByTestId('sketch')).toBeVisible();
+  // Инструмент нигде не сохраняется, поэтому страница открывается умолчанием того чертежа,
+  // который открылся: у наброска это рука, а не «Поставить точку», под которой первый же
+  // случайный щелчок оставил бы точку.
+  await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rail.getByRole('button', { name: 'Поставить точку' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(sketchPointNames(page)).toHaveCount(1);
+
+  // Умолчание переезжает вместе с чертежом, а не теряется на первой же смене вкладки:
+  // «Выбрать» на фигуре никто не выбирал, поэтому набросок снова открывается рукой.
+  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await expect(rail.getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
+
+  // А выбранный руками инструмент круг переживает.
+  await rail.getByRole('button', { name: 'Построить линию' }).click();
+  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  await expect(rail.getByRole('button', { name: 'Построить линию' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('начатая ломаная переживает уход в «Обзор» и продолжается по возвращении', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+  const rail = page.locator('.toolrail');
+
+  await rail.getByRole('button', { name: 'Построить линию' }).click();
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+  await expect(page.getByTestId('sketch-point')).toHaveCount(1);
+
+  // Отъехали посмотреть соседний угол листа — первая точка ломаной должна остаться на
+  // месте, и полоса состояния обязана сказать, что построение ждёт.
+  await rail.getByRole('button', { name: 'Обзор' }).click();
+  await expect(page.getByTestId('sketch-point')).toHaveCount(1);
+  await expect(page.locator('.center-status')).toContainText('ломаная ждёт');
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 6 });
+  await page.mouse.move(box.x + box.width * 0.42, box.y + box.height * 0.46, { steps: 6 });
   await page.mouse.up();
-  await page.keyboard.up('Space');
-  const after = await viewBoxOf(sketch);
-  expect(after[0]).not.toBeCloseTo(before[0], 5);
-  await expect(page.getByTestId('sketch-blob')).toHaveCount(0);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' })).toHaveAttribute('aria-pressed', 'true');
+
+  await rail.getByRole('button', { name: 'Построить линию' }).click();
+  await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.35);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+  await expect(page.getByTestId('sketch-point')).toHaveCount(2);
 });
 
 test('ручки меняют размер и поворот окружности и плоскости прямо на холсте', async ({ page }) => {
@@ -1380,7 +1455,7 @@ test.describe('«Очистить набросок»', () => {
   });
 });
 
-test('режим показа прячет инструменты наброска, но не сам чертёж и не переключатель вида', async ({ page }) => {
+test('режим показа прячет строящие инструменты наброска, но оставляет осмотр, чертёж и переключатель вида', async ({ page }) => {
   await openEmptySketch(page);
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
@@ -1393,10 +1468,25 @@ test('режим показа прячет инструменты наброск
   await page.getByRole('button', { name: 'Режим показа' }).click();
   await nextFrames(page);
 
-  // Рельс инструментов пуст: ни одной кнопки построения не осталось.
-  await expect(page.locator('.toolrail').getByRole('button')).toHaveCount(0);
+  // Ни одной строящей кнопки не осталось — только то, что ничего не создаёт: «Обзор»,
+  // которым во время урока двигают лист, и «Выбрать».
+  const rail = page.locator('.toolrail');
+  await expect(rail.getByRole('button')).toHaveCount(2);
+  await expect(rail.getByRole('button', { name: 'Обзор' })).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Выбрать' })).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Поставить точку' })).toHaveCount(0);
   // Чертёж и уже поставленная точка остаются на экране.
   await expect(page.getByTestId('sketch')).toBeVisible();
+  await expect(sketchPointNames(page)).toHaveCount(1);
+
+  // И «Обзор» в показе действительно двигает лист, ничего на нём не меняя.
+  await rail.getByRole('button', { name: 'Обзор' }).click();
+  const beforePan = await viewBoxOf(sketch);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.58, box.y + box.height * 0.56, { steps: 6 });
+  await page.mouse.up();
+  expect((await viewBoxOf(sketch))[0]).not.toBeCloseTo(beforePan[0], 5);
   await expect(sketchPointNames(page)).toHaveCount(1);
   // Вид по-прежнему переключаем.
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
@@ -1608,6 +1698,57 @@ test.describe('опорные направления и сетка при рис
     await page.mouse.click(box.x + box.width * 0.6821, box.y + box.height * 0.2734);
     const gridOff = Number(await dot(1).getAttribute('cx'));
     expect(Math.abs(gridOff * 2 - Math.round(gridOff * 2))).toBeGreaterThan(0.05);
+  });
+
+  test('со включёнными обеими привязками захваченная линия кончается на узле сетки', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+    // Обе привязки включены по умолчанию: захват направления забирает «куда», сетка —
+    // «насколько далеко», и обещания не спорят.
+    const step = Number(await sketch.getByTestId('sketch-grid').getAttribute('data-step'));
+    expect(step).toBeGreaterThan(0);
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    const a = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.55 };
+    await page.mouse.click(a.x, a.y);
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.mouse.click(a.x, a.y);
+    // Почти горизонтально — внутри допуска захвата, но с длиной, никак не кратной шагу.
+    const end = { x: a.x + box.width * 0.37, y: a.y + 5 };
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await expect(sketch.getByTestId('sketch-snap-marker')).toHaveAttribute('data-snap-kind', 'angle');
+    await page.mouse.click(end.x, end.y);
+
+    const line = await readLine(lineEndpoints(page));
+    // Ровно горизонтальная — захват направления никуда не делся…
+    expect(line.y1).toBeCloseTo(line.y2, 6);
+    // …и оба конца стоят на линиях сетки, которые учитель видит под чертежом.
+    for (const value of [line.x1, line.y1, line.x2, line.y2]) {
+      expect(Math.abs(value / step - Math.round(value / step))).toBeLessThan(1e-6);
+    }
+  });
+
+  test('переключение привязок посреди ломаной не сбрасывает построение', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+    await expect(page.getByTestId('sketch-point')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
+
+    await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
+    await page.locator('label.switch').filter({ hasText: 'К опорным направлениям' }).click();
+
+    // Переключатель отвечает на вопрос «как встанет следующая точка», а не «начать заново»:
+    // первая точка ломаной и сама ломаная на месте.
+    await expect(page.getByTestId('sketch-point')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
+    await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.35);
+    await expect(page.getByTestId('sketch-line')).toHaveCount(1);
   });
 
   test('«Привязка к сетке» видна и при постановке надписи, у которой нет направления', async ({ page }) => {

@@ -15,6 +15,14 @@ import { ToolButton } from './atoms';
 
 /** Значки инструментов: тонкая линия по currentColor, чтобы жить и в активном состоянии. */
 const ICONS: Record<InteractionMode | 'fold', ReactNode> = {
+  pan: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      {/* Рука: тот же значок, каким «руку» показывает любой просмотрщик карт. */}
+      <path d="M9 11V5.6a1.6 1.6 0 013.2 0V11" />
+      <path d="M12.2 11V4.6a1.6 1.6 0 013.2 0V11" />
+      <path d="M15.4 11.4V6.9a1.6 1.6 0 013.2 0V14a7 7 0 01-7 7h-.6a5 5 0 01-3.9-1.9l-3.3-4.2a1.6 1.6 0 012.4-2.1L9 15V8.6a1.6 1.6 0 00-1.6-1.6" />
+    </svg>
+  ),
   select: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
       <path d="M5 3l14 8.5-6.2 1.4L9.6 19 5 3z" />
@@ -88,7 +96,7 @@ interface ToolSpec {
 
 /**
  * The tools in the order they stand in the rail. That order is also the order of keys
- * 1–4 (1–8 on the sketch page): there is one list per view, so rearranging the buttons
+ * 1–4 (1–9 on the sketch page): there is one list per view, so rearranging the buttons
  * rearranges the keys and the two have nowhere to diverge.
  */
 const STANDARD_TOOLS: ToolSpec[] = [
@@ -105,11 +113,21 @@ const STANDARD_TOOLS: ToolSpec[] = [
  * vocabulary — but their titles name the sketch's own objects, and two tools are added for
  * the schematic's own primitives that have no counterpart on the figure: freehand pencil,
  * a circle, an angle mark, the cloud "plane" and free text. The three shared tools keep
- * their places at the head of the rail — and with them keys 1–3 — so the two pages agree
- * on the tools they do share; the schematic's own follow in the order a drawing is
- * usually built up.
+ * their places at the head of the rail — so the two pages agree on the tools they do share;
+ * the schematic's own follow in the order a drawing is usually built up.
+ *
+ * «Обзор» stands above all of them, and only here. It is a hand tool: a drag moves the
+ * page and builds nothing. It exists because this page — unlike «Проекция» and «Развёртка»,
+ * where any left-drag already pans — hands the whole left-drag to whichever construction
+ * tool is active, so there was nothing left to pan with. That used to be a held Space bar,
+ * an invisible gesture with no button anywhere, which nobody could discover and which asked
+ * a teacher to hold a key with one hand while drawing with the other. A tool in the rail
+ * says the same thing out loud, and works with a finger as well as with a mouse. The
+ * figure page has no need of it (a drag there turns the camera, which is its own
+ * navigation), so it is not in `STANDARD_TOOLS`.
  */
 const SKETCH_TOOLS: ToolSpec[] = [
+  { value: 'pan', label: 'Обзор', ariaLabel: 'Обзор — двигать лист', title: 'Перетаскивайте лист мышью или пальцем; чертёж при этом не меняется' },
   { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов наброска', title: 'Щёлкните объект или протяните рамку; выбранное можно двигать прямо на холсте' },
   { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку наброска', title: 'Щелчок по холсту ставит точку наброска' },
   { value: 'draw', label: 'Линия / ломаная', ariaLabel: 'Построить линию — линия или ломаная, последовательно соединять точки наброска', title: 'Щёлкните начальную точку и продолжайте следующими; завершите видимой кнопкой или Escape' },
@@ -119,6 +137,9 @@ const SKETCH_TOOLS: ToolSpec[] = [
   { value: 'blob', label: 'Облако плоскости', ariaLabel: 'Облако плоскости — нарисовать условную плоскость', title: 'Протяните от одного угла до другого — облако впишется в это направление' },
   { value: 'label', label: 'Надпись', ariaLabel: 'Надпись — поставить произвольный текст', title: 'Щелчок по холсту ставит надпись' },
 ];
+
+/** Инструменты, которые ничего не строят и потому переживают показ. */
+const VIEWING_TOOLS: readonly InteractionMode[] = ['pan', 'select'];
 
 function toolsFor(view: CenterView): readonly ToolSpec[] {
   return view === 'sketch' ? SKETCH_TOOLS : STANDARD_TOOLS;
@@ -154,19 +175,26 @@ export function ToolRail({
   authoringDisabled?: boolean;
 }): ReactNode {
   /*
-   * Presentation shows no tool it cannot honour. Construction is forbidden there, which
-   * left three dead buttons and «Выбрать» as the only remaining mode — and a choice of
-   * one is not a choice: the teacher was shown four controls in front of a class, all of
-   * which did nothing. So the tools simply are not there while the presentation lasts.
+   * Presentation shows no tool it cannot honour. Construction is forbidden there, so on the
+   * figure page it left three dead buttons and «Выбрать» as the only remaining mode — and a
+   * choice of one is not a choice: the teacher was shown four controls in front of a class,
+   * all of which did nothing. There the tools simply are not there while the presentation
+   * lasts. The sketch page keeps two, «Обзор» and «Выбрать», because both are real choices
+   * that create nothing — and because «Обзор» is the only way to move the page at all now
+   * that the held Space bar is gone: a lesson shown on a projector that cannot be scrolled
+   * is worse than a rail with two buttons in it.
    *
-   * The rail itself stays: its width is part of the layout (`--rail`, and the view tabs
-   * are aligned to it), so removing the element would shift the drawing sideways on
-   * entering and leaving the presentation. An empty rail keeps the drawing where the
-   * teacher aimed. Entering presentation switches the mode to «Выбрать» anyway, so the
-   * removed buttons take no reachable state with them, and keys 1–4 are already inert
-   * there for exactly the same reason.
+   * The rail itself stays even when empty: its width is part of the layout (`--rail`, and
+   * the view tabs are aligned to it), so removing the element would shift the drawing
+   * sideways on entering and leaving the presentation. An empty rail keeps the drawing where
+   * the teacher aimed. Entering presentation switches the mode to «Выбрать» anyway, so the
+   * removed buttons take no reachable state with them, and their keys are inert there for
+   * exactly the same reason.
    */
-  const visibleTools = authoringDisabled ? [] : toolsFor(view);
+  const tools = toolsFor(view);
+  const shown = authoringDisabled ? tools.filter((tool) => VIEWING_TOOLS.includes(tool.value)) : tools;
+  // Выбор из одного — не выбор: где показ оставил единственный инструмент, рельс пуст.
+  const visibleTools = authoringDisabled && shown.length < 2 ? [] : shown;
   /* A figure with no faces has nothing to unfold either, so during a presentation the rail
      can hold nothing at all. Then it is a strip of layout and not a landmark: a navigation
      region named «Инструменты» that leads nowhere is worse than no region. */
@@ -174,7 +202,7 @@ export function ToolRail({
 
   return (
     <nav className="toolrail" aria-label="Инструменты" aria-hidden={empty || undefined}>
-      {visibleTools.map((tool, at) => (
+      {visibleTools.map((tool) => (
         <ToolButton
           key={tool.value}
           icon={ICONS[tool.value]}
@@ -185,7 +213,7 @@ export function ToolRail({
           title={
             tool.value === 'move' && moveDisabled
               ? 'Недоступно без объёмной фигуры рядом: включите «фигура рядом» или переключитесь на «Фигура»'
-              : `${tool.title} · клавиша ${at + 1}`
+              : `${tool.title} · клавиша ${tools.indexOf(tool) + 1}`
           }
           active={mode === tool.value}
           disabled={tool.value === 'move' && moveDisabled}

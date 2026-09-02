@@ -187,11 +187,12 @@ export type { DraftHistory as History, DraftSnapshot as Snapshot } from './histo
  * 'move'   — перетаскивание точек мышью (только точная фигура),
  * 'blob'   — набросок: нарисовать облако условной плоскости (только вкладка «Набросок»),
  * 'label'  — набросок: поставить произвольную надпись (только вкладка «Набросок»),
+ * 'pan'    — набросок: рука, двигать лист и ничего не строить (только вкладка «Набросок»),
  * 'pencil' — набросок: рисовать от руки (только вкладка «Набросок»),
  * 'circle' — набросок: окружность или эллипс от центра (только вкладка «Набросок»),
  * 'angle'  — набросок: пометка угла по трём точкам (только вкладка «Набросок»).
  *
- * The last five exist only for the sketch page: `select`/`points`/`draw` mean the same act
+ * The sketch-only tools (`pan` and the last five) exist only for that page: `select`/`points`/`draw` mean the same act
  * there as on the figure — a teacher does not learn a second vocabulary — but a schematic
  * also needs a cloud "plane", free text, a freehand mark, a circle and an angle mark, none
  * of which have a counterpart on the exact model. `ToolRail` shows only the tools that
@@ -200,9 +201,53 @@ export type { DraftHistory as History, DraftSnapshot as Snapshot } from './histo
  * `move` is the one shared name the sketch does *not* borrow: dragging an object there
  * lives inside «Выбрать», so a second mode would make the same gesture depend on which
  * tool happens to be active. `set-center-view` therefore rewrites `move` to `select` on
- * the way into the sketch, and `SketchPanel` has no branch for it.
+ * the way into the sketch, and `SketchPanel` has no branch for it — and rewrites every
+ * sketch-only tool, `pan` included, to `select` on the way out, so no drawing is left
+ * under a tool its own rail does not show.
  */
-export type InteractionMode = 'select' | 'points' | 'draw' | 'move' | 'blob' | 'label' | 'pencil' | 'circle' | 'angle';
+export type InteractionMode = 'pan' | 'select' | 'points' | 'draw' | 'move' | 'blob' | 'label' | 'pencil' | 'circle' | 'angle';
+
+/** Инструменты, у которых кнопка есть только в рельсе наброска (`SKETCH_TOOLS`). */
+const SKETCH_ONLY_MODES: readonly InteractionMode[] = ['pan', 'blob', 'label', 'pencil', 'circle', 'angle'];
+
+/**
+ * Инструмент, которым чертёж открывается, пока учитель не выбрал другой.
+ *
+ * У наброска это «Обзор» — рука. Активный инструмент нигде не сохраняется (его нет ни в
+ * документе, ни в `PresentationState`: задача, пришедшая по ссылке, не должна приносить
+ * получателю чужой инструмент), поэтому всякая загрузка страницы и всякое открытие задачи
+ * начинаются с этого умолчания. На условном чертеже первое действие почти всегда —
+ * осмотреться и подвинуть лист, а не построить: рука ничего не создаёт, и промах ею
+ * ничего не портит, тогда как открытая на «Поставить точку» страница ловит первый же
+ * случайный щелчок точкой. Остальные чертежи открываются «Выбрать»: там протяжка и так
+ * двигает лист или поворачивает камеру, и отдельной руки нет.
+ */
+export function defaultModeFor(view: CenterView): InteractionMode {
+  return view === 'sketch' ? 'pan' : 'select';
+}
+
+/**
+ * Инструмент, пригодный для этого чертежа: чужой заменяется на умолчание страницы.
+ *
+ * Нужен всюду, где активный инструмент и показанный чертёж меняются порознь, — иначе
+ * остаётся состояние, в котором в рельсе не нажата ни одна кнопка, а щелчок по чертежу не
+ * делает ничего: `PICK_ORDER` для инструмента наброска на объёмной сцене пуст. Таких мест
+ * два: смена чертежа (`set-center-view`) и возвращение инструмента после режима показа
+ * (`App.tsx`), в котором вид могли переключить, пока инструмент лежал отложенным.
+ *
+ * `from` — чертёж, с которого уходят, если уход и есть причина спрашивать. Инструмент,
+ * которым та страница просто открылась (её `defaultModeFor`), не выбирали — он достался
+ * учителю сам, и переносить его на другую страницу не за что: там своё умолчание. Иначе
+ * умолчание работало бы только до первой смены вкладки. Набросок → «Фигура» → набросок
+ * возвращал «Выбрать»: рука на фигуре не живёт и заменялась, а «Выбрать» на наброске
+ * годится и потому оставался. Всё, что выбрано руками и на новой странице есть, переживает
+ * переход — «Поставить точку» и «Линию» никто не отбирает.
+ */
+export function modeForView(mode: InteractionMode, view: CenterView, from?: CenterView): InteractionMode {
+  if (from !== undefined && mode === defaultModeFor(from)) return defaultModeFor(view);
+  if (view === 'sketch') return mode === 'move' ? defaultModeFor(view) : mode;
+  return SKETCH_ONLY_MODES.includes(mode) ? defaultModeFor(view) : mode;
+}
 
 /**
  * What a sketch drag gesture moves. Every kind here is one that moves as a whole: a point
@@ -312,10 +357,17 @@ export interface AppState {
    */
   sketchAnchorSnap: boolean;
   /**
-   * «Набросок»: округлять ли новую точку до полушага сетки (`COORD_STEP` в
-   * `model/drag.ts`) — независимый от `sketchAnchorSnap` переключатель, потому что
-   * координата наброска простое число без алгебры, и сетка тут вопрос вида, а не точности
-   * (сравните с `faceSnap`, где округление также защищает решатель от некрасивой дроби).
+   * «Набросок»: ставить ли новую точку на линии сетки, которые видно под чертежом. Шаг
+   * берётся у самой сетки (`gridStepFor` в `ui/sketchGrid.ts`, лесенка степеней двойки
+   * вокруг `COORD_STEP`), а не фиксирован, — иначе обещание «на сетке» нечем проверить
+   * глазами.
+   *
+   * Переключатель отдельный от `sketchAnchorSnap`, потому что координата наброска простое
+   * число без алгебры, и сетка тут вопрос вида, а не точности (сравните с `faceSnap`, где
+   * округление также защищает решатель от некрасивой дроби). Отдельный — но не
+   * безразличный к соседу: когда включены оба, сетка забирает ту степень свободы, которую
+   * захват оставил, и двигает точку вдоль пойманной прямой, а не поперёк неё («The grid
+   * and a lock» в `ui/sketchSnap.ts`).
    */
   sketchGridSnap: boolean;
   /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
@@ -662,7 +714,7 @@ export function createInitialState(): AppState {
     templateId: template.id,
     templateParams: params,
     templateError: built.ok ? null : built.error,
-    mode: 'select',
+    mode: defaultModeFor(DEFAULT_PRESENTATION.centerView),
     pendingSegmentStart: null,
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
@@ -1828,11 +1880,15 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'set-mode': {
-      const cancelled = cancelPendingConstructions(state);
+      const cancelled = keepsPendingConstruction(state, action) ? state : cancelPendingConstructions(state);
       // A construction tool and a waiting task field cannot both own the next click.
       // Selecting a tool explicitly stops task capture; arming a field uses `armSlot`
       // and switches back to Select through the same invariant in the opposite direction.
-      const activeSlot = action.mode === 'select' ? cancelled.activeSlot : null;
+      // «Обзор» ничего не строит, поэтому ждущее поле условия переживает его так же, как
+      // незавершённое построение: на наброске рука забирает жест целиком и заполнить поле
+      // нечем, а по фигуре рядом щелчок в поле идёт мимо инструмента вовсе (`taskPickActive`
+      // в `ScenePanel`), так что поле остаётся рабочим ровно там, где и было.
+      const activeSlot = action.mode === 'select' || action.mode === 'pan' ? cancelled.activeSlot : null;
       if (cancelled.mode === action.mode && cancelled.activeSlot === activeSlot) return cancelled;
       return { ...cancelled, mode: action.mode, activeSlot };
     }
@@ -2707,9 +2763,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       // Conversely, sketch-only construction tools cannot leak onto an exact drawing.
       {
         const cancelled = cancelPendingConstructions(state);
-        const mode = action.view === 'sketch'
-          ? (cancelled.mode === 'move' ? 'select' : cancelled.mode)
-          : (['blob', 'label', 'pencil', 'circle', 'angle'].includes(cancelled.mode) ? 'select' : cancelled.mode);
+        const mode = modeForView(cancelled.mode, action.view, state.centerView);
         if (cancelled === state && state.centerView === action.view && state.mode === mode) return state;
         return {
         ...cancelled,
@@ -2770,7 +2824,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         revealed: 0,
         activeStepId: null,
         hideAnswer: true,
-        mode: 'select',
+        mode: defaultModeFor(state.centerView),
         pendingSegmentStart: null,
         pendingSegmentPointIds: [],
         pendingSketchLineStart: null,
@@ -2823,6 +2877,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...applyDocumentState(state, action.document),
         history: action.history ?? EMPTY_HISTORY,
+        // Открытая задача — это открытая страница: инструмент не часть документа (его нет ни
+        // в нём, ни в `PresentationState`), поэтому берётся умолчание того чертежа, который
+        // задача открывает. Прежний инструмент принадлежал тому, что было на экране минуту
+        // назад, и на новом чертеже его кнопки может не быть вовсе.
+        mode: defaultModeFor(action.document.presentation?.centerView ?? DEFAULT_PRESENTATION.centerView),
       };
 
     /*
@@ -3260,14 +3319,70 @@ function cancelPendingConstructionTransaction(state: AppState): AppState {
 }
 
 /**
+ * Actions that answer «как встанет следующая точка» — or nothing at all — and touch neither
+ * the scene nor the history.
+ *
+ * The guard below exists to protect one thing: the private top history slot owned by a
+ * provisional endpoint, which any unrelated *document* edit would bury. These actions make
+ * no such edit, so settling the construction for them buys nothing and costs the teacher
+ * their work — turning «Привязка к сетке» on halfway through a polyline used to delete its
+ * first endpoint and drop the whole chain, which is the opposite of what a switch standing
+ * over the drawing promises. The status timer has always been on this list for the same
+ * reason: the four-second message clear must not erase a first endpoint while the teacher is
+ * still choosing the second one.
+ *
+ * `set-sketch-draw-kind` belongs here too: choosing «Луч» in the middle of a polyline is a
+ * choice about the *next* edge, and `continueSketchLine` reads the kind when it adds one.
+ */
+const TRANSACTION_NEUTRAL: readonly Action['type'][] = [
+  'set-message',
+  'set-face-snap',
+  'set-sketch-anchor-snap',
+  'set-sketch-grid-snap',
+  'set-sketch-draw-kind',
+];
+
+function transactionNeutral(action: Action): boolean {
+  return TRANSACTION_NEUTRAL.includes(action.type);
+}
+
+/**
+ * Инструмент, которому принадлежит незавершённое построение, или `null`, если строить
+ * нечего — а также если начатых построений почему-то два: смешанное состояние не
+ * принадлежит никому, и `continuesPendingConstruction` ниже нарочно не даёт ему уцелеть,
+ * чтобы одно построение не заняло чужое начало истории.
+ */
+function pendingConstructionMode(state: AppState): InteractionMode | null {
+  const angle = state.pendingSketchAnglePointIds.length > 0;
+  const line = state.pendingSketchLineStart !== null || state.pendingSegmentStart !== null;
+  if (angle && line) return null;
+  if (angle) return 'angle';
+  if (line) return 'draw';
+  return null;
+}
+
+/**
+ * «Обзор» ничего не строит — он двигает лист, и раньше это делал зажатый пробел, который
+ * незавершённую ломаную не трогал. Поэтому уход в «Обзор» её сохраняет, а возвращение к
+ * тому же инструменту продолжает: учитель отъехал посмотреть соседний угол чертежа и
+ * дорисовывает ту же ломаную. Уход из «Обзора» к любому *другому* инструменту — это уже
+ * смена занятия, и построение отменяется, как при всякой другой смене инструмента.
+ */
+function keepsPendingConstruction(state: AppState, action: { mode: InteractionMode }): boolean {
+  if (action.mode === 'pan') return true;
+  return state.mode === 'pan' && action.mode === pendingConstructionMode(state);
+}
+
+/**
  * Whether this action is another step of every unfinished construction currently owned
  * by the workspace. Invalid mixed pending state deliberately matches nothing: it is
  * safer to cancel both partial gestures than let one borrow the other's history origin.
  */
 function continuesPendingConstruction(state: AppState, action: Action): boolean {
-  // Status timers are transaction-neutral. In particular, the four-second message clear
-  // must not erase a first endpoint while the teacher is still choosing the second one.
-  if (action.type === 'set-message') return true;
+  // Transaction-neutral actions never settle a construction: see `TRANSACTION_NEUTRAL`.
+  if (transactionNeutral(action)) return true;
+  // Уход в «Обзор» и возвращение из него — не действие над построением: см. `keepsPendingConstruction`.
+  if (action.type === 'set-mode' && keepsPendingConstruction(state, action)) return true;
   const statementEdit = editsStatementReference(action);
   let pending = false;
   if (state.pendingSegmentStart !== null) {
@@ -3796,6 +3911,10 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
     // раскрытие сюда не входят — это состояние идущего урока.
     ...presentationOf(document),
+    // Инструмент здесь не трогается нарочно: через эту же функцию проходит подтверждение
+    // сохранения (`apply-saved`), которое случается само по себе, и сбрасывать им выбранный
+    // учителем инструмент нельзя. Смена документа делает это отдельно — `apply-document`.
+    mode: modeForView(state.mode, presentationOf(document).centerView),
   };
 }
 
