@@ -929,6 +929,51 @@ test('удаление точки убирает её и зависимую ли
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 });
 
+/**
+ * A key belongs to the topmost layer. An open dialog is that layer: while it stands,
+ * Delete has no business erasing what is selected on the paper behind it, and Escape must
+ * close the dialog without also resetting the tool and the selection under it.
+ *
+ * Both presses are tried on «Справка» — a dialog that has nothing to do with the sketch at
+ * all. If a key reaches the drawing from there, it reaches it from any dialog.
+ */
+test('an open dialog keeps Delete and Escape to itself, leaving the sketch behind it alone', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.35);
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5);
+  await expect(sketchPointNames(page)).toHaveCount(2);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.35);
+  await expect(page.locator('[data-sketch-route="point"]')).toBeVisible();
+
+  const dialog = page.locator('[aria-modal="true"]');
+  await page.getByRole('button', { name: 'Справка' }).click();
+  await expect(dialog).toBeVisible();
+
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Delete');
+  await nextFrames(page, 3);
+  // The point is intact and the dialog is still up: neither press went anywhere.
+  await expect(sketchPointNames(page)).toHaveCount(2);
+  await expect(dialog).toBeVisible();
+
+  // Escape closes the dialog and stops there: the selected point stays selected instead
+  // of being dropped along with it by the same press.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-sketch-route="point"]')).toBeVisible();
+
+  // With no dialog the same key works as always — the guard shuts a door, it does not weld it.
+  await page.keyboard.press('Delete');
+  await expect(sketchPointNames(page)).toHaveCount(1);
+});
+
 test('deleting a line drawn by tapping empty canvas twice removes both endpoints it created for itself, in one undo step', async ({ page }) => {
   await openEmptySketch(page);
   const sketch = page.getByTestId('sketch');

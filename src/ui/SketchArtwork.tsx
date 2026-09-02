@@ -68,10 +68,11 @@ export interface SketchArtworkProps {
 }
 
 /**
- * The layers of a sketch, bottom to top: plane clouds, circles, freehand strokes, lines
- * with their marks and captions, angle marks, points, labels — so a point or a label never
- * ends up hidden under a cloud, and the marks that explain a corner always draw over the
- * lines forming it.
+ * The layers of a sketch, bottom to top: plane clouds, filled or hatched areas, circles,
+ * freehand strokes, lines with their marks and captions, angle marks, points, labels — so a
+ * point or a label never ends up hidden under a cloud, and the marks that explain a corner
+ * always draw over the lines forming it. An area sits just above the clouds because it is
+ * a wash over the paper, not ink: the very lines that bound it have to stay legible on top.
  *
  * A line may explicitly name plane clouds it passes behind. In that case two complementary
  * SVG masks split the very same stroke: outside the cloud it remains solid, inside it is

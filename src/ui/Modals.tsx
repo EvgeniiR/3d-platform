@@ -33,9 +33,16 @@ export function Modal({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dismissible) {
+      if (event.key === 'Escape') {
+        // The dialog is the top layer, so Escape stops here whether or not it closes
+        // anything. The workspace behind it runs an Escape ladder of its own (`App.tsx`)
+        // — cancel a construction, drop the selection, return to «Выбрать» — and one
+        // press must not climb that ladder underneath a dialog the teacher is still
+        // reading. A non-dismissible dialog swallows the key too: refusing to close is
+        // not permission to act behind it.
         event.preventDefault();
-        closeRef.current();
+        event.stopPropagation();
+        if (dismissible) closeRef.current();
         return;
       }
       if (event.key !== 'Tab') return;

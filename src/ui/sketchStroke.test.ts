@@ -83,6 +83,37 @@ describe('simplifyStroke', () => {
     expect(simplifyStroke([[1, 1], [1, 1.0000001]], 0.02)).toBeNull();
   });
 
+  it('drops a click carrying hand tremor, at every zoom and on either pointer', () => {
+    // The spacing filter alone let this through: two samples a couple of pixels apart are
+    // far enough not to be "the pointer standing still", and the stored stroke was then a
+    // mark nobody can see and nobody meant. Swept across zoom because the threshold is a
+    // screen distance and the trail is in the drawing's own units.
+    for (const unitsPerPixel of [0.005, 0.02, 0.1, 0.5]) {
+      for (const tremorPx of [0.8, 1.5, 3]) {
+        const shake = trail([0, 0], [tremorPx * unitsPerPixel, 0], 4);
+        expect(simplifyStroke(shake, unitsPerPixel), `${unitsPerPixel} × ${tremorPx}px`).toBeNull();
+      }
+      // A finger is allowed more tremor than a mouse, so the same trail can be a mark for
+      // one pointer and a slip for the other. The panel passes the slop of the pointer in use.
+      const board = trail([0, 0], [9 * unitsPerPixel, 0], 6);
+      expect(simplifyStroke(board, unitsPerPixel, 5), `mouse ${unitsPerPixel}`).not.toBeNull();
+      expect(simplifyStroke(board, unitsPerPixel, 14), `finger ${unitsPerPixel}`).toBeNull();
+    }
+  });
+
+  it('keeps a freehand loop that ends where it began', () => {
+    // The travel is measured along the trail, not from its start to its end: a hand-drawn
+    // circle closes on itself, and a start-to-release test would throw it away.
+    const circle: Pt2[] = [];
+    for (let step = 0; step <= 40; step += 1) {
+      const angle = (step / 40) * Math.PI * 2;
+      circle.push([Math.cos(angle), Math.sin(angle)]);
+    }
+    const kept = simplifyStroke(circle, 0.02, 14);
+    expect(kept).not.toBeNull();
+    expect(kept!.length).toBeGreaterThan(4);
+  });
+
   it('survives a nonsense scale rather than dividing by it', () => {
     expect(simplifyStroke(trail([0, 0], [5, 5], 20), 0)).not.toBeNull();
     expect(simplifyStroke(trail([0, 0], [5, 5], 20), Number.NaN)).not.toBeNull();

@@ -40,13 +40,13 @@ import {
   sketchBlobFrame,
   sketchBlobPathInFrame,
   type SketchBlobFrame,
-  type SketchObjectRef,
 } from '../model/sketch';
 import type { Sketch, SketchAngle, SketchBlob, SketchCircle, SketchLabel, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import {
   advanceGesture,
   beginGesture,
   capturePointer,
+  gestureSlop,
   isTap,
   pickRadiusPx,
   type GestureSession,
@@ -387,6 +387,23 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     [sketch.lines, sketch.points],
   );
 
+  /**
+   * Where every plane letter is written and whether it was carried off its own cloud.
+   *
+   * The single answer both ways of selecting a cloud are given: a pointer click
+   * (`blobAt` → `pickBlobWithLabelTargets`) and a marquee (`objectsInRect`). They used to
+   * decide "is this label foreground ink" separately, and disagreed — the marquee asked
+   * about the label's anchor, the click about the pointer — so a letter still sitting
+   * inside its own cloud could win a click while losing the equivalent rectangle.
+   */
+  const blobLabelTargets = useMemo(() => sketch.blobs.flatMap((blob) => {
+    const automatic = sketchBlobLabelAnchor(blob.path, visibleLineSegments, UNIT * 0.9);
+    const bounds = sketchPlacedTextBounds(automatic, blob.label, UNIT * 1.5, 'middle', blob.labelPlacement);
+    if (!bounds) return [];
+    const anchor = sketchPlacedTextAnchor(automatic, blob.labelPlacement);
+    return [{ blob, bounds, exterior: !insidePolygon(anchor, smoothClosedPoints(blob.path)) }];
+  }), [sketch.blobs, visibleLineSegments]);
+
   /** Место щелчка в координатах наброска — тех же, что хранит модель (не экранных). */
   const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
     const svg = svgRef.current;
@@ -503,7 +520,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     const modelPointer = at(event);
     const modelRadius = radius * unitsPerPixel();
     let nearest: { point: SketchPoint; distance: number } | null = null;
-    let nameHit: SketchPoint | null = null;
+    // Two names can overlap where their points sit close together, and the pointer then
+    // falls inside both boxes. Resolve that by the letter the teacher actually aimed at —
+    // the one whose box the pointer is deepest inside — rather than by whichever happened
+    // to come last in `points`, which is an order nothing on the paper shows.
+    let nameHit: { point: SketchPoint; distance: number } | null = null;
     for (const point of sketch.points) {
       const screen = svgScreenPoint(svg, toSvg([point.x, point.y]));
       if (!screen) continue;
@@ -516,9 +537,13 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         'start',
         point.labelPlacement,
       );
-      if (modelPointer && bounds && sketchTextTargetContains(modelPointer, bounds, modelRadius)) nameHit = point;
+      if (modelPointer && bounds && sketchTextTargetContains(modelPointer, bounds, modelRadius)) {
+        const centre: Pt2 = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
+        const offset = Math.hypot(modelPointer[0] - centre[0], modelPointer[1] - centre[1]);
+        if (!nameHit || offset < nameHit.distance) nameHit = { point, distance: offset };
+      }
     }
-    return nameHit ?? nearest?.point ?? null;
+    return nameHit?.point ?? nearest?.point ?? null;
   };
 
   const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchLine | null => {
@@ -694,17 +719,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   ): SketchBlob | null => {
     if (!spot) return null;
     const modelRadius = pickRadiusPx(pointerType) * unitsPerPixel();
-    const labelTargets = sketch.blobs.flatMap((blob) => {
-      const bounds = sketchPlacedTextBounds(
-        sketchBlobLabelAnchor(blob.path, visibleLineSegments, UNIT * 0.9),
-        blob.label,
-        UNIT * 1.5,
-        'middle',
-        blob.labelPlacement,
-      );
-      return bounds ? [{ blob, bounds }] : [];
-    });
-    return pickBlobWithLabelTargets(spot, sketch.blobs, labelTargets, modelRadius);
+    return pickBlobWithLabelTargets(spot, sketch.blobs, blobLabelTargets, modelRadius);
   };
 
   const areaAt = (spot: Pt2 | null) => {
@@ -824,22 +839,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         }
       }
     }
-    const blobLabelTargets = sketch.blobs.flatMap((blob) => {
-      const automatic = sketchBlobLabelAnchor(blob.path, visibleLineSegments, UNIT * 0.9);
-      const anchor = sketchPlacedTextAnchor(automatic, blob.labelPlacement);
-      const bounds = sketchPlacedTextBounds(
-        automatic,
-        blob.label,
-        UNIT * 1.5,
-        'middle',
-        blob.labelPlacement,
-      );
-      return bounds ? [{
-        blob,
-        bounds,
-        exterior: !insidePolygon(anchor, smoothClosedPoints(blob.path)),
-      }] : [];
-    });
     // A moved plane label is foreground ink, just like it is for direct pointer picking.
     // If a narrow marquee reaches that label while lying over another cloud, selecting
     // the background cloud as well would make the label owner's inspector unreachable.
@@ -909,15 +908,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       }
     }
     return picked;
-  };
-
-  const draggableAt = (
-    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
-  ): SketchDragTarget | null => {
-    const picked = objectAt(event);
-    if (!picked) return null;
-    const refs: readonly SketchObjectRef[] = isSelected(picked) && selections.length > 0 ? selections : [picked];
-    return { kind: 'objects', refs };
   };
 
   const handleTap = (
@@ -1190,7 +1180,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       setStrokePreview(null);
       const spot = at(event);
       if (spot) held.trail.push(spot);
-      const path = simplifyStroke(held.trail, unitsPerPixel());
+      // A tap draws nothing, the same answer «Облако плоскости» and «Окружность» already
+      // give — but the pencil cannot ask it the way they do. `isTap` measures start to
+      // release, and a freehand loop ends where it began, so that test would throw away a
+      // hand-drawn circle. `simplifyStroke` weighs the trail it actually travelled instead.
+      const path = simplifyStroke(held.trail, unitsPerPixel(), gestureSlop(event.pointerType, 'click'));
       if (path) props.dispatch({ type: 'add-sketch-stroke', path });
       return;
     }
@@ -1360,16 +1354,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         if (spot) marqueeDrag.current = beginGesture(event, spot);
         return;
       }
-      if (mode === 'move') {
-        const target = draggableAt(event);
-        const spot = at(event);
-        if (target && spot) {
-          const picked = objectAt(event);
-          if (picked && !isSelected(picked)) props.onSelect(picked);
-          objectDrag.current = { session: beginGesture(event, target), last: spot };
-          return;
-        }
-      } else if (mode === 'blob') {
+      if (mode === 'blob') {
         const spot = at(event);
         if (spot) {
           blobDraw.current = beginGesture(event, spot);

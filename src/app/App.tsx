@@ -2731,19 +2731,23 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Delete' && event.key !== 'Backspace') return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      // A pair has no visually distinguished deletion target: both objects use the same
-      // selection highlight and the pair inspector speaks about them together. Deleting
-      // only the primary member here would therefore be a hidden destructive choice.
       if (presentationMode) return;
+      // One question for both drawings, asked before either of them acts. The sketch
+      // branch used to carry a shorter list of its own (a text field and a `<select>`),
+      // and so lost the two exceptions that matter most to a destructive key: an open
+      // modal and an open object menu. A press that belongs to a dialog must not delete
+      // what is selected on the paper behind it.
+      if (keyBelongsElsewhere(event.target)) return;
       if (state.centerView === 'sketch' && sketchSelections.length > 0) {
-        if (isTyping(event.target) || event.target instanceof HTMLSelectElement) return;
         event.preventDefault();
         if (state.dragging) dispatch({ type: 'sketch-drag-cancel' });
         dispatch({ type: 'remove-sketch-objects', refs: sketchSelections });
         setSketchSelections([]);
         return;
       }
-      if (keyBelongsElsewhere(event.target)) return;
+      // A pair has no visually distinguished deletion target: both objects use the same
+      // selection highlight and the pair inspector speaks about them together. Deleting
+      // only the primary member here would therefore be a hidden destructive choice.
       if (!selectedObject || secondarySelectedObject) return;
       const removal = objectActions({ state, faces: geometry.faces }, selectedObject)
         .find((action) => action.danger && !action.disabled);

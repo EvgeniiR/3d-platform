@@ -30,11 +30,11 @@ import {
   addSketchBlob,
   addSketchLine,
   addSketchPoint,
-  cycleSketchLineEqualMarks,
-  cycleSketchLineParallelMarks,
   emptySketch,
+  setSketchLineDashed,
+  setSketchLineEqualMarks,
+  setSketchLineParallelMarks,
   setSketchLinePerpendicularTo,
-  toggleSketchLineDashed,
 } from './sketch';
 import type { Sketch } from './types';
 
@@ -75,9 +75,9 @@ function line(sketch: Sketch, nameA: string, nameB: string, opts: LineOptions = 
   const added = addSketchLine(sketch, a.id, b.id);
   if (!added) throw new Error(`sketchPresets: cannot connect points "${nameA}" and "${nameB}"`);
   let next = added.sketch;
-  if (opts.dashed) next = toggleSketchLineDashed(next, added.id);
-  for (let i = 0; i < (opts.equalMarks ?? 0); i += 1) next = cycleSketchLineEqualMarks(next, added.id);
-  for (let i = 0; i < (opts.parallelMarks ?? 0); i += 1) next = cycleSketchLineParallelMarks(next, added.id);
+  if (opts.dashed) next = setSketchLineDashed(next, added.id, true);
+  if (opts.equalMarks) next = setSketchLineEqualMarks(next, added.id, opts.equalMarks);
+  if (opts.parallelMarks) next = setSketchLineParallelMarks(next, added.id, opts.parallelMarks);
   if (opts.perpendicularTo) next = setSketchLinePerpendicularTo(next, added.id, opts.perpendicularTo);
   return next;
 }

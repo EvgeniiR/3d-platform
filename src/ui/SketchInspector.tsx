@@ -835,9 +835,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
           </p>
           <Segmented
             value={stroke.dashed ? 'dashed' : 'solid'}
-            onChange={(value) => {
-              if ((value === 'dashed') !== stroke.dashed) dispatch({ type: 'toggle-sketch-stroke-dashed', id: stroke.id });
-            }}
+            onChange={(value) => dispatch({ type: 'set-sketch-stroke-dashed', id: stroke.id, value: value === 'dashed' })}
             ariaLabel="Стиль карандашного штриха"
             options={[
               { value: 'solid', label: 'Сплошной', icon: '━' },

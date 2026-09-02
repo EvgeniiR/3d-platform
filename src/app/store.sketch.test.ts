@@ -264,7 +264,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
   });
 });
 
-describe('sketch: line properties are toggles on the selected line', () => {
+describe('sketch: line properties are assigned on the selected line', () => {
   function lineState(): { state: AppState; id: string } {
     const joined = run(
       createInitialState(),
@@ -280,25 +280,27 @@ describe('sketch: line properties are toggles on the selected line', () => {
     return { state: withLine, id: withLine.scene.sketch.lines[0].id };
   }
 
-  it('dashed toggles back and forth', () => {
+  it('dashed is assigned, not flipped, so a repeated choice is not a change', () => {
     const { state, id } = lineState();
-    const once = reducer(state, { type: 'toggle-sketch-line-dashed', id });
-    const twice = reducer(once, { type: 'toggle-sketch-line-dashed', id });
-    expect(once.scene.sketch.lines.find((l) => l.id === id)?.dashed).toBe(true);
-    expect(twice.scene.sketch.lines.find((l) => l.id === id)?.dashed).toBe(false);
+    const dashed = reducer(state, { type: 'set-sketch-line-dashed', id, value: true });
+    const again = reducer(dashed, { type: 'set-sketch-line-dashed', id, value: true });
+    const solid = reducer(again, { type: 'set-sketch-line-dashed', id, value: false });
+    expect(dashed.scene.sketch.lines.find((l) => l.id === id)?.dashed).toBe(true);
+    // The inspector's control is a radio group: pressing the option already chosen must
+    // leave the document — and therefore the Undo history — exactly where it was.
+    expect(again.scene).toBe(dashed.scene);
+    expect(solid.scene.sketch.lines.find((l) => l.id === id)?.dashed).toBe(false);
   });
 
-  it('equal marks cycle 0..3 and parallel marks cycle 0..2, wrapping around', () => {
+  it('equal marks accept 0..3 and parallel marks 0..2, each assigned directly', () => {
     const { state, id } = lineState();
-    let equal = state;
-    for (let step = 1; step <= 5; step += 1) {
-      equal = reducer(equal, { type: 'cycle-sketch-line-equal-marks', id });
-      expect(equal.scene.sketch.lines.find((l) => l.id === id)?.equalMarks).toBe(step % 4);
+    for (const value of [1, 2, 3, 0] as const) {
+      const next = reducer(state, { type: 'set-sketch-line-equal-marks', id, value });
+      expect(next.scene.sketch.lines.find((l) => l.id === id)?.equalMarks).toBe(value);
     }
-    let parallel = state;
-    for (let step = 1; step <= 4; step += 1) {
-      parallel = reducer(parallel, { type: 'cycle-sketch-line-parallel-marks', id });
-      expect(parallel.scene.sketch.lines.find((l) => l.id === id)?.parallelMarks).toBe(step % 3);
+    for (const value of [1, 2, 0] as const) {
+      const next = reducer(state, { type: 'set-sketch-line-parallel-marks', id, value });
+      expect(next.scene.sketch.lines.find((l) => l.id === id)?.parallelMarks).toBe(value);
     }
   });
 
@@ -493,6 +495,31 @@ describe('sketch: deleting a line removes only the endpoints it created for itse
     const parsed = parseDocument(JSON.parse(JSON.stringify(toDocumentState(after))));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.document.scene.sketch).toEqual(after.scene.sketch);
+  });
+
+  it('says so when three taps name a corner that is already marked', () => {
+    let state = run(
+      createInitialState(),
+      { type: 'add-sketch-point', x: 0, y: 0 },
+      { type: 'add-sketch-point', x: 3, y: 0 },
+      { type: 'add-sketch-point', x: 0, y: 2 },
+    );
+    const [a, b, c] = state.scene.sketch.points.map((point) => point.id);
+    const picks: Action[] = [
+      { type: 'sketch-angle-pick', id: b },
+      { type: 'sketch-angle-pick', id: a },
+      { type: 'sketch-angle-pick', id: c },
+    ];
+    state = run(state, ...picks);
+    expect(state.scene.sketch.angles).toHaveLength(1);
+    expect(state.message).toBeNull();
+
+    // ∠ABC and ∠CBA are the same corner, so the second attempt has nothing to create.
+    // It must not therefore look like three taps that did nothing at all.
+    const again = run(state, ...picks.slice(0, 2), { type: 'sketch-angle-pick', id: c });
+    expect(again.scene.sketch.angles).toHaveLength(1);
+    expect(again.pendingSketchAnglePointIds).toEqual([]);
+    expect(again.message?.text).toContain('уже отмечен');
   });
 });
 
@@ -845,22 +872,22 @@ describe('sketch: isolation from the task and the solver', () => {
     expect(reducer(state, { type: 'remove-sketch-objects', refs: stale })).toBe(state);
   });
 
-  it('keeps identity for the legacy stale-id sketch action matrix', () => {
+  it('keeps identity for the stale-id sketch action matrix', () => {
     const state = createInitialState();
     const staleActions: Action[] = [
       { type: 'rename-sketch-point', id: 'gone', name: 'Q' },
-      { type: 'toggle-sketch-line-dashed', id: 'gone' },
-      { type: 'cycle-sketch-line-equal-marks', id: 'gone' },
-      { type: 'cycle-sketch-line-parallel-marks', id: 'gone' },
+      { type: 'set-sketch-line-dashed', id: 'gone', value: true },
+      { type: 'set-sketch-line-equal-marks', id: 'gone', value: 2 },
+      { type: 'set-sketch-line-parallel-marks', id: 'gone', value: 1 },
+      { type: 'set-sketch-line-occluded-by-list', id: 'gone', blobIds: ['also-gone'] },
       { type: 'relabel-sketch-blob', id: 'gone', label: 'β' },
-      { type: 'reshape-sketch-blob', id: 'gone', path: [[0, 0], [1, 0], [0, 1]] },
       { type: 'set-sketch-blob-geometry', id: 'gone', geometry: { width: 2, height: 2, rotation: 0 } },
       { type: 'edit-sketch-label', id: 'gone', text: 'x' },
-      { type: 'toggle-sketch-stroke-dashed', id: 'gone' },
-      { type: 'cycle-sketch-circle-style', id: 'gone' },
+      { type: 'set-sketch-stroke-dashed', id: 'gone', value: true },
+      { type: 'set-sketch-circle-style', id: 'gone', style: 'dashed' },
       { type: 'set-sketch-circle-geometry', id: 'gone', geometry: { cx: 0, cy: 0, rx: 2, ry: 2, rotation: 0 } },
-      { type: 'toggle-sketch-angle-square', id: 'gone' },
-      { type: 'cycle-sketch-angle-arcs', id: 'gone' },
+      { type: 'set-sketch-angle-square', id: 'gone', value: true },
+      { type: 'set-sketch-angle-arcs', id: 'gone', value: 2 },
     ];
     for (const action of staleActions) expect(reducer(state, action)).toBe(state);
   });
@@ -1125,9 +1152,9 @@ describe('sketch: isolation from the task and the solver', () => {
       { type: 'set-sketch-line-dashed', id: line.id, value: true },
       { type: 'set-sketch-line-equal-marks', id: line.id, value: 2 },
       { type: 'set-sketch-line-parallel-marks', id: line.id, value: 1 },
-      { type: 'set-sketch-line-occluded-by', id: line.id, blobId: blob.id, value: true },
+      { type: 'set-sketch-line-occluded-by-list', id: line.id, blobIds: [blob.id] },
       { type: 'set-sketch-line-perpendicular-to', id: line.id, value: { blobId: blob.id, at: 'a' } },
-      { type: 'reshape-sketch-blob', id: blob.id, path: [[-2, -1], [5, -1], [5, 3], [-2, 3]] },
+      { type: 'set-sketch-blob-geometry', id: blob.id, geometry: { width: 7, height: 4, rotation: 15 } },
       { type: 'set-sketch-circle-style', id: circle.id, style: 'far-dashed' },
       { type: 'sketch-circle-transform-move', id: circle.id, geometry: { cx: 2, cy: 2, rx: 3, ry: 1, rotation: 20 } },
       { type: 'set-sketch-angle-square', id: angle.id, value: true },

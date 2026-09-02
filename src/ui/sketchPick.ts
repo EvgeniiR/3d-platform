@@ -70,10 +70,22 @@ export function pickBlob<B extends { path: readonly Pt2[] }>(point: Pt2, blobs: 
 export interface BlobLabelTarget<B> {
   blob: B;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  /**
+   * Whether the label's own anchor sits outside the cloud it belongs to — the teacher
+   * carried its letter out onto open paper (`Смещение X`/`Y`), so it is ink in its own
+   * right rather than decoration lying inside its owner.
+   *
+   * A property of the *label*, deliberately, not of the pointer. Asking instead whether
+   * the click landed outside the cloud made every label foreground the moment its box
+   * poked past the outline it sits in, and the cloud underneath then lost clicks nobody
+   * aimed at its letter. `objectsInRect` in `SketchPanel` asks the same question of the
+   * marquee, so both must be handed the same answer rather than each deriving one.
+   */
+  exterior: boolean;
 }
 
 /**
- * A label moved outside its own cloud is explicit foreground ink, even when it overlaps
+ * A label carried outside its own cloud is explicit foreground ink, even when it overlaps
  * another cloud. Otherwise geometry owns the point and preserves smallest-containing
  * selection; labels that remain inside their owner are only the final fallback.
  */
@@ -89,9 +101,7 @@ export function pickBlobWithLabelTargets<B extends { path: readonly Pt2[] }>(
   );
   for (let index = labels.length - 1; index >= 0; index -= 1) {
     const target = labels[index];
-    if (hitsLabel(target) && !insidePolygon(point, smoothClosedPoints(target.blob.path))) {
-      return target.blob;
-    }
+    if (target.exterior && hitsLabel(target)) return target.blob;
   }
   const containing = pickBlob(point, blobs);
   if (containing) return containing;

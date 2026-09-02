@@ -27,6 +27,28 @@ export const STROKE_TOLERANCE_PX = 1;
 /** Points closer together than this (again in pixels) are the pointer standing still; only the first is kept. */
 const MIN_SPACING_PX = 0.6;
 
+/**
+ * How far the pointer must actually travel, in pixels, before the trail counts as a mark
+ * somebody meant to draw. The spacing filter alone is not that test: a click carrying a
+ * pixel of hand tremor clears it twice over and used to leave a stroke about one pixel
+ * long — nothing visible on the paper, and a selectable object stored in the document
+ * for good, which is exactly what a hidden object must never be.
+ *
+ * Measured along the trail rather than from its start to its end, because a freehand mark
+ * may very well come back to where it began — a hand-drawn circle does. The default is the
+ * mouse's own click slop, so no deliberate mark can fall below it; `SketchPanel` passes the
+ * slop of the pointer actually in use, which is larger for a finger.
+ */
+export const MIN_STROKE_TRAVEL_PX = 5;
+
+function travelled(points: readonly Pt2[]): number {
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    total += Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]);
+  }
+  return total;
+}
+
 function distanceToSegment(p: Pt2, a: Pt2, b: Pt2): number {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -75,9 +97,14 @@ function thin(points: readonly Pt2[], tolerance: number): Pt2[] {
  * on the glass either way.
  *
  * Never fewer than the two points a stroke needs to exist; `null` when even that is not
- * there, which is how a stray click that merely missed something leaves nothing behind.
+ * there, or when the pointer never travelled `minTravelPx` in total — the two ways a stray
+ * click that merely missed something leaves nothing behind.
  */
-export function simplifyStroke(raw: readonly Pt2[], unitsPerPixel: number): Pt2[] | null {
+export function simplifyStroke(
+  raw: readonly Pt2[],
+  unitsPerPixel: number,
+  minTravelPx: number = MIN_STROKE_TRAVEL_PX,
+): Pt2[] | null {
   const scale = unitsPerPixel > 0 && Number.isFinite(unitsPerPixel) ? unitsPerPixel : 1;
   const spaced: Pt2[] = [];
   for (const point of raw) {
@@ -86,6 +113,8 @@ export function simplifyStroke(raw: readonly Pt2[], unitsPerPixel: number): Pt2[
     spaced.push([point[0], point[1]]);
   }
   if (spaced.length < 2) return null;
+  const floor = Number.isFinite(minTravelPx) && minTravelPx > 0 ? minTravelPx : MIN_STROKE_TRAVEL_PX;
+  if (travelled(spaced) < floor * scale) return null;
   return thin(spaced, STROKE_TOLERANCE_PX * scale);
 }
 

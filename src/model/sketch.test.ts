@@ -13,10 +13,6 @@ import {
   captionSketchLine,
   canReverseSketchLine,
   canSetSketchLineKind,
-  cycleSketchAngleArcs,
-  cycleSketchCircleStyle,
-  cycleSketchLineEqualMarks,
-  cycleSketchLineParallelMarks,
   deleteSketchBlob,
   deleteSketchAngle,
   deleteSketchArea,
@@ -54,10 +50,11 @@ import {
   setSketchLineEqualMarks,
   setSketchLineKind,
   setSketchLineKindIssue,
-  setSketchLineOccludedBy,
+  setSketchLineParallelMarks,
   setSketchLineOccludedByList,
   setSketchLinePerpendicularTo,
   setSketchStrokeArrow,
+  setSketchStrokeDashed,
   sketchBlobFrame,
   sketchBlobPathInFrame,
   sketchBounds,
@@ -65,9 +62,6 @@ import {
   sketchObjectsMoveIssue,
   sketchPointMoveIssue,
   sketchPointAt,
-  toggleSketchAngleSquare,
-  toggleSketchLineDashed,
-  toggleSketchStrokeDashed,
   transformSketchBlob,
   transformSketchCircle,
   type SketchObjectKind,
@@ -294,35 +288,38 @@ describe('sketch lines', () => {
     return addSketchLine(b.sketch, a.id, b.id)!;
   }
 
-  it('toggles dashed back and forth from either starting state', () => {
+  it('assigns dashed from either starting state, and repeats are not changes', () => {
     for (const start of [false, true]) {
-      let { sketch, id } = lineSketch();
-      if (start) sketch = toggleSketchLineDashed(sketch, id);
-      const once = toggleSketchLineDashed(sketch, id);
-      const twice = toggleSketchLineDashed(once, id);
-      expect(once.lines.find((l) => l.id === id)?.dashed).toBe(!start);
-      expect(twice.lines.find((l) => l.id === id)?.dashed).toBe(start);
-    }
-  });
-
-  it('cycles equal-length marks 0→1→2→3→0 from every starting point in the cycle', () => {
-    for (let start = 0; start < 4; start += 1) {
       const { sketch, id } = lineSketch();
-      let current = { ...sketch, lines: sketch.lines.map((l) => (l.id === id ? { ...l, equalMarks: start as 0 | 1 | 2 | 3 } : l)) };
-      for (let step = 0; step < 4; step += 1) {
-        current = cycleSketchLineEqualMarks(current, id);
-        expect(current.lines.find((l) => l.id === id)?.equalMarks).toBe((start + step + 1) % 4);
+      const from = setSketchLineDashed(sketch, id, start);
+      for (const target of [false, true]) {
+        const next = setSketchLineDashed(from, id, target);
+        expect(next.lines.find((line) => line.id === id)?.dashed).toBe(target);
+        if (target === start) expect(next).toBe(from);
       }
     }
   });
 
-  it('cycles parallel marks 0→1→2→0 from every starting point in the cycle', () => {
-    for (let start = 0; start < 3; start += 1) {
+  it('assigns any equal-mark count from any other, and repeats are not changes', () => {
+    for (const start of [0, 1, 2, 3] as const) {
       const { sketch, id } = lineSketch();
-      let current = { ...sketch, lines: sketch.lines.map((l) => (l.id === id ? { ...l, parallelMarks: start as 0 | 1 | 2 } : l)) };
-      for (let step = 0; step < 3; step += 1) {
-        current = cycleSketchLineParallelMarks(current, id);
-        expect(current.lines.find((l) => l.id === id)?.parallelMarks).toBe((start + step + 1) % 3);
+      const from = setSketchLineEqualMarks(sketch, id, start);
+      for (const target of [0, 1, 2, 3] as const) {
+        const next = setSketchLineEqualMarks(from, id, target);
+        expect(next.lines.find((line) => line.id === id)?.equalMarks).toBe(target);
+        if (target === start) expect(next).toBe(from);
+      }
+    }
+  });
+
+  it('assigns any parallel-mark count from any other, and repeats are not changes', () => {
+    for (const start of [0, 1, 2] as const) {
+      const { sketch, id } = lineSketch();
+      const from = setSketchLineParallelMarks(sketch, id, start);
+      for (const target of [0, 1, 2] as const) {
+        const next = setSketchLineParallelMarks(from, id, target);
+        expect(next.lines.find((line) => line.id === id)?.parallelMarks).toBe(target);
+        if (target === start) expect(next).toBe(from);
       }
     }
   });
@@ -340,7 +337,7 @@ describe('line types and plane relations', () => {
   it('stores the authored kind, partial occlusion and perpendicular endpoint independently', () => {
     const source = relatedLine();
     let sketch = setSketchLineKind(source.sketch, source.lineId, 'vector');
-    sketch = setSketchLineOccludedBy(sketch, source.lineId, source.blobId, true);
+    sketch = setSketchLineOccludedByList(sketch, source.lineId, [source.blobId]);
     sketch = setSketchLinePerpendicularTo(sketch, source.lineId, { blobId: source.blobId, at: 'b' });
     expect(sketch.lines[0]).toMatchObject({
       kind: 'vector',
@@ -352,7 +349,7 @@ describe('line types and plane relations', () => {
 
   it('removing a plane scrubs every relation that named it but leaves the line', () => {
     const source = relatedLine();
-    let sketch = setSketchLineOccludedBy(source.sketch, source.lineId, source.blobId, true);
+    let sketch = setSketchLineOccludedByList(source.sketch, source.lineId, [source.blobId]);
     sketch = setSketchLinePerpendicularTo(sketch, source.lineId, { blobId: source.blobId, at: 'a' });
     sketch = deleteSketchBlob(sketch, source.blobId);
     expect(sketch.lines).toHaveLength(1);
@@ -443,7 +440,6 @@ describe('line types and plane relations', () => {
       const changed = setSketchLineKind(marked, source.lineId, kind);
       expect(changed.lines[0].equalMarks).toBe(0);
       expect(setSketchLineEqualMarks(changed, source.lineId, 2)).toBe(changed);
-      expect(cycleSketchLineEqualMarks(changed, source.lineId)).toBe(changed);
     }
   });
 });
@@ -475,7 +471,7 @@ describe('sketch object groups', () => {
     const b = addSketchPoint(a.sketch, 2, 0);
     const plane = addSketchBlob(b.sketch, [[-1, -1], [1, -1], [1, 1], [-1, 1]], 'α');
     const line = addSketchLine(plane.sketch, a.id, b.id)!;
-    const related = setSketchLineOccludedBy(line.sketch, line.id, plane.id, true);
+    const related = setSketchLineOccludedByList(line.sketch, line.id, [plane.id]);
     const result = duplicateSketchObjects(related, [
       { kind: 'blob', id: plane.id },
       { kind: 'line', id: line.id },
@@ -876,12 +872,15 @@ describe('freehand strokes', () => {
     expect(moved.strokes[0].path).toEqual([[1.5, -0.5], [3.5, 0.5], [5.5, -3.5]]);
   });
 
-  it('toggles dashed and deletes without touching anything else', () => {
+  it('assigns dashed and deletes without touching anything else', () => {
     const one = addSketchStroke(emptySketch(), [[0, 0], [1, 1]])!;
     const two = addSketchStroke(one.sketch, [[2, 2], [3, 3]])!;
-    const dashed = toggleSketchStrokeDashed(two.sketch, one.id);
+    const dashed = setSketchStrokeDashed(two.sketch, one.id, true);
     expect(dashed.strokes[0].dashed).toBe(true);
     expect(dashed.strokes[1].dashed).toBe(false);
+    // Assigning the value it already has is not a change, so it cannot cost an Undo step.
+    expect(setSketchStrokeDashed(dashed, one.id, true)).toBe(dashed);
+    expect(setSketchStrokeDashed(dashed, one.id, false).strokes[0].dashed).toBe(false);
     expect(deleteSketchStroke(dashed, one.id).strokes.map((stroke) => stroke.id)).toEqual([two.id]);
   });
 
@@ -907,15 +906,13 @@ describe('circles', () => {
     expect(added.sketch.circles[0]).toMatchObject({ cx: 1, cy: -2, rx: 4, ry: 1.5, style: 'solid' });
   });
 
-  it('cycles the three answers to «which part is hidden» and comes back round', () => {
+  it('takes each of the three answers to «which part is hidden» directly', () => {
     const added = addSketchCircle(emptySketch(), 0, 0, 2, 2)!;
-    let sketch = added.sketch;
-    const seen: string[] = [sketch.circles[0].style];
-    for (let step = 0; step < 3; step += 1) {
-      sketch = cycleSketchCircleStyle(sketch, added.id);
-      seen.push(sketch.circles[0].style);
+    expect(added.sketch.circles[0].style).toBe('solid');
+    for (const style of ['dashed', 'far-dashed', 'solid'] as const) {
+      expect(setSketchCircleStyle(added.sketch, added.id, style).circles[0].style).toBe(style);
     }
-    expect(seen).toEqual(['solid', 'dashed', 'far-dashed', 'solid']);
+    expect(setSketchCircleStyle(added.sketch, added.id, 'solid')).toBe(added.sketch);
   });
 
   it('moves by an offset, keeping its size', () => {
@@ -959,16 +956,14 @@ describe('angle marks', () => {
     expect(other.sketch.angles).toHaveLength(2);
   });
 
-  it('cycles one to three arcs without ever showing none', () => {
+  it('takes one, two or three arcs and is born with one — never none', () => {
     const { sketch, ids } = triangle();
     const added = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
-    let current = added.sketch;
-    const seen: number[] = [current.angles[0].arcs];
-    for (let step = 0; step < 3; step += 1) {
-      current = cycleSketchAngleArcs(current, added.id);
-      seen.push(current.angles[0].arcs);
+    expect(added.sketch.angles[0].arcs).toBe(1);
+    for (const arcs of [2, 3, 1] as const) {
+      expect(setSketchAngleArcs(added.sketch, added.id, arcs).angles[0].arcs).toBe(arcs);
     }
-    expect(seen).toEqual([1, 2, 3, 1]);
+    expect(setSketchAngleArcs(added.sketch, added.id, 1)).toBe(added.sketch);
   });
 
   it('takes a caption and the right-angle square', () => {
@@ -976,8 +971,10 @@ describe('angle marks', () => {
     const added = addSketchAngle(sketch, ids[1], ids[0], ids[2])!;
     const named = relabelSketchAngle(added.sketch, added.id, '30°');
     expect(named.angles[0].label).toBe('30°');
-    expect(toggleSketchAngleSquare(named, added.id).angles[0].square).toBe(true);
-    expect(toggleSketchAngleSquare(toggleSketchAngleSquare(named, added.id), added.id).angles[0].square).toBe(false);
+    const square = setSketchAngleSquare(named, added.id, true);
+    expect(square.angles[0].square).toBe(true);
+    expect(setSketchAngleSquare(square, added.id, true)).toBe(square);
+    expect(setSketchAngleSquare(square, added.id, false).angles[0].square).toBe(false);
   });
 
   it('goes with whichever of its three points is deleted — there is no corner left to draw', () => {
