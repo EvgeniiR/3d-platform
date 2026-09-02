@@ -120,14 +120,21 @@ test('wide owner labels stay fitted and selectable at their painted far edge', a
     await expect(page.locator(`[data-sketch-route="${route}"]`)).toBeVisible();
   };
 
+  const spot = { x: stage.x + stage.width * 0.25, y: stage.y + stage.height * 0.3 };
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  await page.mouse.click(stage.x + stage.width * 0.25, stage.y + stage.height * 0.3);
+  await page.mouse.click(spot.x, spot.y);
+  await expect(page.getByTestId('sketch-point')).toHaveCount(1);
+  // A placed point is NOT selected — it arrives auto-named and visible, unlike a label or a
+  // plane cloud, which are meaningless until typed into and therefore open their own route
+  // straight away (`SketchPanel.handleTap`). So its name is renamed the ordinary way: pick
+  // the point in «Выбрать» first, which is also the mode the far-edge checks below need.
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await page.mouse.click(spot.x, spot.y);
   const pointText = 'ШЩЖ'.repeat(12);
   await page.getByLabel('Имя точки наброска').fill(pointText);
   await fit.click();
   const pointName = page.getByTestId('sketch-point-name');
   await overview('point');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
   await selectFarEdge(pointName, 'point');
   await overview('point');
 
@@ -1166,8 +1173,11 @@ test('вложенное облако меньшего размера остаё
   await expect(label).toHaveValue('α');
 
   // A click well inside the big cloud but outside the small one still reaches the big
-  // one («β») — the fix does not make the big cloud unreachable in exchange.
-  await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.5);
+  // one («β») — the fix does not make the big cloud unreachable in exchange. It has to
+  // clear the small cloud's own caption too: the step above moved that caption out to the
+  // right, onto the big cloud, and the contract just checked is that it still belongs to
+  // the small one. So the click stays well above the captions' row rather than in it.
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.3);
   await expect(label).toHaveValue('β');
 });
 
