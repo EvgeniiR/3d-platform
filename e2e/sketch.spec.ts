@@ -1007,6 +1007,52 @@ test('облако плоскости и надпись появляются с�
   await expect(page.locator('.sketch-blob-label')).toHaveText('α');
 });
 
+// Placing a label focuses its «Текст» field — but a field inside a collapsed column is
+// `display: none`, and focus on it does nothing: the teacher placed an inscription, watched
+// a bare mark appear and typed into a canvas that answers keys with tool shortcuts. The
+// column that holds the field now opens with the object that needs it, so the promise holds
+// whatever state the teacher left the column in.
+test('«Надпись» и «Облако плоскости» открывают свёрнутую колонку и дают печатать сразу', async ({ page }) => {
+  await openEmptySketch(page);
+  await page.locator('.column--left .column__collapse').click();
+  await expect(page.locator('.column--left')).toBeHidden();
+
+  const sketch = page.getByTestId('sketch');
+  // Measured with the column already collapsed: the drawing owns the freed width now.
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await expect(page.getByTestId('sketch-label')).toHaveCount(1);
+  await expect(page.locator('[data-sketch-route="label"]')).toBeVisible();
+
+  const textInput = page.getByLabel('Текст надписи наброска');
+  await expect(textInput).toBeFocused();
+  await page.keyboard.type('AB ∥ CD');
+  await expect(page.locator('[data-testid="sketch-label"] .sketch-label-text')).toHaveText('AB ∥ CD');
+
+  // A plane cloud makes the same promise about its own caption, and used to lose it the
+  // same way.
+  await page.locator('.column--left .column__collapse').click();
+  await expect(page.locator('.column--left')).toBeHidden();
+  const wide = await sketch.boundingBox();
+  if (!wide) throw new Error('Набросок не отрисован');
+  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await page.mouse.move(wide.x + wide.width * 0.2, wide.y + wide.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(wide.x + wide.width * 0.45, wide.y + wide.height * 0.4, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('sketch-blob')).toHaveCount(1);
+  await expect(page.locator('.column--left')).toBeVisible();
+  // The caption arrives auto-named (α, β, …); the caret is already in it, so replacing that
+  // name takes no click either.
+  await expect(page.getByLabel('Подпись условной плоскости')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('β');
+  await expect(page.locator('.sketch-blob-label')).toHaveText('β');
+});
+
 // D-1: placing a label used to leave the teacher with an empty, barely-visible object and
 // no visible way to type into it — the mode stayed «Надпись», nothing was selected, and
 // the left column kept showing the sketch overview instead of the new label's own route.
@@ -1612,6 +1658,43 @@ test.describe('опорные направления и сетка при рис
     // alignment source.
     await expect(sketch.getByTestId('sketch-guide')).toHaveCount(1);
     await expect(sketch.getByTestId('sketch-align-source')).toHaveCount(0);
+  });
+
+  /*
+   * A row and a column run across the whole plane, so before `alignReach` the nearest
+   * point on one could be a mark the teacher cannot even see — far off in the drawing, or
+   * scrolled off the page — and it would quietly claim the placement anyway. The ceiling
+   * is four fifths of the shorter visible side (`ALIGN_REACH_SHARE`), read here off the
+   * canvas the same way the panel reads it off the frame on screen.
+   */
+  test('выравнивание не ловит точку дальше четырёх пятых видимого листа, но ловит ближнюю', async ({ page }) => {
+    const sketch = page.getByTestId('sketch');
+    const box = await sketch.boundingBox();
+    if (!box) throw new Error('Набросок не отрисован');
+    const reach = Math.min(box.width, box.height) * 0.8;
+
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
+    const row = box.y + box.height * 0.5;
+    const source = { x: box.x + 8, y: row };
+    await page.mouse.click(source.x, source.y);
+    await expect(page.getByTestId('sketch-point')).toHaveCount(1);
+
+    const marker = sketch.getByTestId('sketch-snap-marker');
+
+    // Level with the point — a few pixels inside the alignment corridor — but past the
+    // reach: nothing locks, and the placement stays exactly where the pointer is.
+    await page.mouse.move(source.x + reach * 1.05, row + 3, { steps: 8 });
+    await expect(marker).toHaveAttribute('data-snap-kind', 'none');
+    await expect(sketch.getByTestId('sketch-guide')).toHaveCount(0);
+    await expect(sketch.getByTestId('sketch-align-source')).toHaveCount(0);
+
+    // The same corridor, comfortably inside the reach: the rail draws and the source point
+    // is picked out, exactly as before.
+    await page.mouse.move(source.x + reach * 0.6, row + 3, { steps: 8 });
+    await expect(marker).toHaveAttribute('data-snap-kind', 'align');
+    await expect(sketch.getByTestId('sketch-guide')).toHaveCount(1);
+    await expect(sketch.getByTestId('sketch-align-source')).toHaveCount(1);
   });
 
   test.describe('касанием', () => {

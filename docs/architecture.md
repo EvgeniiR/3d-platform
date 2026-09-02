@@ -467,8 +467,18 @@ in priority order:
    plane cloud's wobbly boundary (`sketchSnap.ts`'s own doc comment has the full defence of
    both exclusions, plus why a second 45° ladder anchored at other points was rejected too).
    Tolerance reuses `pointRadius`, but as a perpendicular offset from the point's own row or
-   column — a straight corridor along the guide, not a circle around the point. When a
-   direction lock (step 3) is also active, the two no longer compete for the same point:
+   column — a straight corridor along the guide, not a circle around the point. A second,
+   independent limit bounds *how far away* the source point may be: `SketchSnapOptions.
+   alignReach`, which `SketchPanel` sets to `ALIGN_REACH_SHARE` (0.8) of the shorter side of
+   the frame actually on screen (`alignReachFor` over `visibleGridFrame` — the same
+   rectangle the grid is drawn across). A row and a column run across the whole plane, so
+   without it the nearest point on one could be a mark far off in the drawing or scrolled
+   out of sight, silently claiming a placement and drawing a rail towards nothing visible;
+   past the reach the candidate is dropped exactly as if the pointer had never been level
+   with it. It is a plain distance to the point, measured against the shorter side, so the
+   rule reads the same in every direction. Step 4's lines are deliberately *not* bounded
+   this way — a line only ever catches with the pointer on the stroke itself, which is on
+   screen by definition. When a direction lock (step 3) is also active, the two no longer compete for the same point:
    they **compose**. A direction constrains which way the segment points; an alignment
    constrains one coordinate of where it ends — different degrees of freedom, so the ray
    from `start` and the alignment line through the other point simply cross, and that
@@ -648,7 +658,13 @@ tool's own point).
 сам переводит фокус клавиатуры в поле «Текст» (`useEffect`, ключ — id выбранной надписи, а
 не факт монтирования: `TextInput`'s `autoFocus` сработал бы только один раз за сеанс,
 потому что повторный выбор надписи того же вида переиспользует тот же DOM-узел, а не
-пересоздаёт его) — учитель печатает без единого лишнего щелчка. Пустая ещё не набранная
+пересоздаёт его) — учитель печатает без единого лишнего щелчка. Одного фокуса для этого
+мало: в свёрнутой колонке поле — `display: none`, фокус на нём не делает ничего, и
+набранное уходило на холст, где клавиши переключают инструменты. Поэтому постановка просит
+колонку открыться (`SketchPanel.onRevealInspector` → `revealSketchInspector` в `App.tsx`) —
+той же просьбой, что `selectObject` уже выполняет при выборе объекта сцены, вплоть до
+уступки экрана одной панели там, где две рядом не помещаются. Свеженарисованное облако
+плоскости просит о том же и по той же причине: его «Подпись» тоже получает фокус сразу. Пустая ещё не набранная
 надпись рисуется не точкой-призраком, а подписанным контуром («надпись…», курсивом, в
 `SketchArtwork.tsx`): невидимый объект, который всё же можно нажать, — ровно то, что
 AGENTS.md запрещает отдельной строкой.

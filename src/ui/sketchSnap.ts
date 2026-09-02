@@ -90,6 +90,19 @@
  * never actually aimed the pointer through, the same unasked-for-lock failure mode the
  * midpoint and plane-cloud rejections above exist to avoid.
  *
+ * **Reach.** A row or a column reaches across the whole plane, so without a second limit
+ * the nearest point on it may be one the teacher cannot even see: a mark left in a far
+ * corner of the drawing, or scrolled off the page entirely, quietly claiming the placement
+ * and drawing a rail towards nothing on screen. `alignReach` is how far from the pointer an
+ * alignment's *source point* may sit and still offer its row or column — a plain distance
+ * to the point itself, so the rule reads the same in every direction, and one `SketchPanel`
+ * derives from the page actually on screen (`alignReachFor`: `ALIGN_REACH_SHARE` of the
+ * shorter visible side, so both ends of the promised rail fit on the page together). Past
+ * it the candidate is dropped exactly as if the pointer had never been level with it — the
+ * grid, or the raw pointer, resolves instead, never a jump towards the far point. Lines are
+ * deliberately *not* limited this way: a line constraint only ever fires with the pointer
+ * on the stroke itself, which is on screen by definition.
+ *
  * **At most one candidate per axis** (the nearest — smallest perpendicular offset, ties
  * broken by the candidate closer to the pointer overall, then by earlier point in `points`
  * for a stable, reproducible choice), so **at most two guides ever draw at once** — see the
@@ -247,6 +260,14 @@ export interface SketchSnapOptions {
    */
   grid: boolean;
   /**
+   * How far from the pointer an alignment's source point may sit and still offer its row
+   * or column, in sketch units. Unlimited when omitted — this module knows nothing about
+   * the viewport, so the ceiling belongs to the caller that does (`alignReachFor`, which
+   * `SketchPanel` feeds from the frame currently on screen). See «Reach» in this module's
+   * own doc comment for why an alignment needs one and a drawn line does not.
+   */
+  alignReach?: number;
+  /**
    * The grid step to round to, in sketch units — the spacing of the grid the teacher can
    * actually see, which `ui/sketchGrid.ts` chooses from the current zoom. Defaults to
    * `COORD_STEP`, the step a scene-point drag uses and the one this page shows at the
@@ -390,6 +411,39 @@ export const MIN_COMPOSE_ANGLE_DEG = 10;
 const MIN_COMPOSE_COMPONENT = Math.sin((MIN_COMPOSE_ANGLE_DEG * Math.PI) / 180);
 
 /**
+ * The share of the visible page an alignment may reach across for its source point.
+ *
+ * A point at four fifths of the shorter visible side is still on the page with the pointer
+ * — the teacher can see both ends of the rail the lock draws and read straight off the
+ * screen why the placement moved. Nothing beyond that is a promise this page can explain,
+ * and the case that made the limit necessary is exactly the one past it: a mark far off in
+ * the drawing, or scrolled out of sight, whose row or column silently caught a placement
+ * aimed nowhere near it. Measured against the *shorter* side so the reach means the same
+ * thing in every direction — a rule stated as one distance, like `pointRadius` above it —
+ * and against the frame actually visible rather than the drawing's own extent, because the
+ * question it answers is «can the teacher see it», not «is it in the document».
+ */
+export const ALIGN_REACH_SHARE = 0.8;
+
+/** The visible sketch rectangle, in sketch units — `ui/sketchGrid.ts`'s `visibleGridFrame`. */
+export interface SketchViewExtent {
+  w: number;
+  h: number;
+}
+
+/**
+ * `SketchSnapOptions.alignReach` for the page currently on screen: `ALIGN_REACH_SHARE` of
+ * its shorter side. Unlimited (`Infinity`) before the frame has been measured at all —
+ * with no page to measure against, an arbitrary ceiling would be a worse guess than the
+ * behaviour every other caller gets by omitting the option.
+ */
+export function alignReachFor(view: SketchViewExtent | null): number {
+  if (!view) return Number.POSITIVE_INFINITY;
+  const shorter = Math.min(Math.abs(view.w), Math.abs(view.h));
+  return Number.isFinite(shorter) && shorter > 0 ? shorter * ALIGN_REACH_SHARE : Number.POSITIVE_INFINITY;
+}
+
+/**
  * How far a guide ray reaches past its meaningful endpoints, so it reads as a direction or
  * an alignment rather than just the segment drawn so far. For a direction-from-start guide
  * that means past the resolved point; for an alignment guide, past *both* the source point
@@ -509,25 +563,31 @@ function footOnConstraint(constraint: Constraint, p: Pt2): Pt2 {
 
 /**
  * The nearest point offering an alignment on one axis, within `tolerance` measured against
- * `raw` itself. Only one winner per axis: see this module's own doc comment above for why a
- * second, losing candidate on the same axis must not draw its own guide.
+ * `raw` itself and no farther from it than `reachLimit`. Only one winner per axis: see this
+ * module's own doc comment above for why a second, losing candidate on the same axis must
+ * not draw its own guide, and «Reach» there for the distance ceiling.
  */
 function bestAlignConstraint(
   raw: Pt2,
   points: readonly SketchSnapPoint[],
   axis: AlignAxis,
   tolerance: number,
+  reachLimit: number,
   indexBase: number,
 ): Constraint | null {
   let best: Constraint | null = null;
   points.forEach((point, index) => {
     const offset = Math.abs(raw[axis] - point.at[axis]);
     if (offset > tolerance + 1e-9) return;
+    // Too far to be seen with the pointer is too far to explain the placement it would
+    // claim: «Reach» in this module's own doc comment.
+    const reach = distance(raw, point.at);
+    if (reach > reachLimit + 1e-9) return;
     const candidate: Constraint = {
       at: point.at,
       dir: axis === 0 ? [0, 1] : [1, 0],
       offset,
-      reach: distance(raw, point.at),
+      reach,
       index: indexBase + index,
       span: null,
       source: { kind: 'align', axis, pointId: point.id, at: point.at },
@@ -586,7 +646,8 @@ function lineConstraints(
  * Lines come first so that a drawn line wins an exact tie against an alignment corridor of
  * the same width — a line is an object on the page the teacher can point at, an alignment
  * is an aid inferred from a point somewhere else. They are also collected regardless of
- * `anchor`, while alignments are not: see this module's doc comment for that split.
+ * `anchor` and regardless of `alignReach`, while alignments are subject to both: see this
+ * module's doc comment for the first split and «Reach» there for the second.
  */
 function collectConstraints(
   raw: Pt2,
@@ -594,12 +655,13 @@ function collectConstraints(
   lines: readonly SketchLineRef[],
   tolerance: number,
   anchor: boolean,
+  alignReach: number,
 ): Constraint[] {
   if (tolerance <= 0) return [];
   const constraints = lineConstraints(raw, lines, tolerance, 0);
   if (anchor) {
-    const horizontal = bestAlignConstraint(raw, points, 1, tolerance, lines.length);
-    const vertical = bestAlignConstraint(raw, points, 0, tolerance, lines.length);
+    const horizontal = bestAlignConstraint(raw, points, 1, tolerance, alignReach, lines.length);
+    const vertical = bestAlignConstraint(raw, points, 0, tolerance, alignReach, lines.length);
     if (horizontal) constraints.push(horizontal);
     if (vertical) constraints.push(vertical);
   }
@@ -855,9 +917,10 @@ function circleFeatureSnap(
  * other existing line's own direction as `'parallel'`, and the fixed 45° ladder as
  * `'angle'`. When that direction locks, it does not win outright over the constraints
  * (`collectConstraints`: the drawn lines the pointer is on, plus the row/column alignments
- * it is level with): whichever of them the ray actually crosses composes with it into that
- * crossing, unless the ray runs too near parallel to it (`MIN_COMPOSE_ANGLE_DEG`) — in which
- * case the direction lock alone resolves, exactly as if no constraint had been nearby.
+ * it is level with, from points near enough to be seen alongside it — `alignReach`):
+ * whichever of them the ray actually crosses composes with it into that crossing, unless
+ * the ray runs too near parallel to it (`MIN_COMPOSE_ANGLE_DEG`) — in which case the
+ * direction lock alone resolves, exactly as if no constraint had been nearby.
  * If the direction lock did not fire at all — no `start` (the point tool), or a line's free
  * end whose current angle from `start` matches nothing — the constraints resolve on their
  * own next (`resolveConstraints`): the nearest one crossed with the best other, or the
@@ -886,7 +949,14 @@ export function resolveDrawSnap(input: SketchSnapInput): SketchSnapResult {
   // Tolerance is measured against `raw` (the pointer), never against a point already moved
   // by some other lock — this module's own doc comment on tolerance explains why that order
   // matters, and it is why the candidates are collected once, here, before anything resolves.
-  const constraints = collectConstraints(raw, points, lines, pointRadius, options.anchor);
+  const constraints = collectConstraints(
+    raw,
+    points,
+    lines,
+    pointRadius,
+    options.anchor,
+    options.alignReach ?? Number.POSITIVE_INFINITY,
+  );
 
   if (start && options.anchor) {
     const dx = raw[0] - start[0];

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ALIGN_REACH_SHARE,
+  alignReachFor,
   ANGLE_STEP_DEG,
   ANGLE_TOLERANCE_DEG,
   createSketchSnapPreparationCache,
@@ -621,6 +623,118 @@ describe('resolveDrawSnap: point alignment', () => {
     expect(result.kind).not.toBe('align');
   });
 
+  it('ignores a point level with the pointer but farther away than the alignment may reach', () => {
+    // The bug: a mark left far off in the drawing — or scrolled clean off the page — kept
+    // its row and column alive across the whole plane, so a placement aimed nowhere near it
+    // jumped onto a rail whose other end was nothing the teacher could see.
+    const raw: Pt2 = [0, 2.05];
+    for (const far of [12, 40, 500] as const) {
+      const result = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [{ id: 'far', at: [far, 2] }],
+        lines: [],
+        pointRadius: 0.3,
+        options: { anchor: true, grid: false, alignReach: 10 },
+      });
+      // Dropped exactly as if nothing had been level with the pointer at all: the raw
+      // position stands, never a pull towards the distant point.
+      expect(result.kind, `far ${far}`).toBe('none');
+      expect(result.point).toEqual(raw);
+    }
+  });
+
+  it('keeps aligning to a point just inside the reach and stops just outside it', () => {
+    const raw: Pt2 = [0, 2.05];
+    const reach = 10;
+    for (const [dx, aligns] of [[9.5, true], [9.99, true], [10.01, false], [11, false]] as const) {
+      const result = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [{ id: 'other', at: [dx, 2] }],
+        lines: [],
+        pointRadius: 0.3,
+        options: { anchor: true, grid: false, alignReach: reach },
+      });
+      expect(result.kind, `dx ${dx}`).toBe(aligns ? 'align' : 'none');
+      if (aligns) expect(result.point[1]).toBeCloseTo(2, 9);
+    }
+  });
+
+  it('measures the reach to the point itself, so the same distance is refused in every direction', () => {
+    // A row and a column of one point are the same candidate seen twice; the ceiling is a
+    // plain distance to the point, so both fall away at the same remove from the pointer.
+    for (const axis of ['row', 'column'] as const) {
+      const source: Pt2 = axis === 'row' ? [8, 2] : [2, 8];
+      const raw: Pt2 = axis === 'row' ? [0, 2.05] : [2.05, 0];
+      const near = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [{ id: 'o', at: source }],
+        lines: [],
+        pointRadius: 0.3,
+        options: { anchor: true, grid: false, alignReach: 9 },
+      });
+      const far = resolveDrawSnap({
+        raw,
+        start: null,
+        points: [{ id: 'o', at: source }],
+        lines: [],
+        pointRadius: 0.3,
+        options: { anchor: true, grid: false, alignReach: 7 },
+      });
+      expect(near.kind, axis).toBe('align');
+      expect(far.kind, axis).toBe('none');
+    }
+  });
+
+  it('leaves a drawn line reachable at any distance — the pointer is on the stroke itself', () => {
+    // A line only ever fires with the pointer between its own two ends, so a reach ceiling
+    // that would refuse its far endpoint must not refuse the line.
+    const result = resolveDrawSnap({
+      raw: [0, 0.05],
+      start: null,
+      points: [{ id: 'a', at: [-40, 0] }, { id: 'b', at: [40, 0] }],
+      lines: [{ id: 'l1', a: [-40, 0], b: [40, 0] }],
+      pointRadius: 0.3,
+      options: { anchor: true, grid: false, alignReach: 1 },
+    });
+    expect(result.kind).toBe('on-line');
+    expect(result.point[1]).toBeCloseTo(0, 9);
+    expect(result.guides?.[0]?.sourceLineId).toBe('l1');
+  });
+
+  it('never composes a locked direction with an alignment source beyond the reach', () => {
+    // The composition reads the very same candidates, so the ceiling holds there too: the
+    // vertical ray keeps its own placement instead of being flung onto a far point's row.
+    const start: Pt2 = [0, 0];
+    const raw: Pt2 = [0.02, 4];
+    const points = [{ id: 'far', at: [30, 4.05] as Pt2 }];
+    const composed = resolveDrawSnap({
+      raw, start, points, lines: [], pointRadius: 0.3, options: { anchor: true, grid: false, alignReach: 40 },
+    });
+    expect(composed.guides).toHaveLength(2);
+    expect(composed.point[1]).toBeCloseTo(4.05, 9);
+    const alone = resolveDrawSnap({
+      raw, start, points, lines: [], pointRadius: 0.3, options: { anchor: true, grid: false, alignReach: 10 },
+    });
+    expect(alone.kind).toBe('angle');
+    expect(alone.guides).toHaveLength(1);
+    expect(alone.point[1]).toBeCloseTo(4, 9);
+  });
+
+  it('reaches without limit when no ceiling is given at all', () => {
+    const result = resolveDrawSnap({
+      raw: [0, 2.05],
+      start: null,
+      points: [{ id: 'far', at: [1000, 2] }],
+      lines: [],
+      pointRadius: 0.3,
+      options: ANCHOR_ONLY,
+    });
+    expect(result.kind).toBe('align');
+  });
+
   it('never applies the grid on top of an alignment lock', () => {
     const raw: Pt2 = [5.13, 2.05]; // 5.13 is not a half-unit multiple, so a later grid pass would move it
     const other: Pt2 = [0, 2.13]; // 2.13 is not a half-unit multiple either
@@ -635,6 +749,26 @@ describe('resolveDrawSnap: point alignment', () => {
     expect(result.kind).toBe('align');
     expect(result.point[0]).toBeCloseTo(5.13, 9);
     expect(result.point[1]).toBeCloseTo(2.13, 9);
+  });
+});
+
+describe('alignReachFor', () => {
+  it('takes the agreed share of the shorter visible side, so the reach means one thing in every direction', () => {
+    expect(alignReachFor({ w: 20, h: 12 })).toBeCloseTo(12 * ALIGN_REACH_SHARE, 9);
+    expect(alignReachFor({ w: 12, h: 20 })).toBeCloseTo(12 * ALIGN_REACH_SHARE, 9);
+    expect(alignReachFor({ w: 18, h: 18 })).toBeCloseTo(18 * ALIGN_REACH_SHARE, 9);
+  });
+
+  it('stays under a whole screen, so an aligned point is always on the page with the pointer', () => {
+    expect(ALIGN_REACH_SHARE).toBeGreaterThan(0);
+    expect(ALIGN_REACH_SHARE).toBeLessThan(1);
+  });
+
+  it('reaches without limit while there is no measured page to reach across', () => {
+    expect(alignReachFor(null)).toBe(Number.POSITIVE_INFINITY);
+    expect(alignReachFor({ w: 0, h: 0 })).toBe(Number.POSITIVE_INFINITY);
+    expect(alignReachFor({ w: Number.NaN, h: 10 })).toBe(Number.POSITIVE_INFINITY);
+    expect(alignReachFor({ w: Number.POSITIVE_INFINITY, h: Number.POSITIVE_INFINITY })).toBe(Number.POSITIVE_INFINITY);
   });
 });
 
