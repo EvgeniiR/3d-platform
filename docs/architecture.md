@@ -630,6 +630,38 @@ single panel exposes coordinates outside that box. `visibleGridFrame` derives th
 coordinates from both stage axes and the uniform SVG scale; one cell of overscan replaces
 the former percentage margin, which could never cover every aspect-ratio change.
 
+**How far the sheet zooms.** The frame has two stops (`ui/sketchNavigation.ts`), and both
+are read off the drawing rather than off a round number. It used to have none at all, and
+nothing on the page could stand in for one: line strokes are `non-scaling-stroke` and hold
+their screen width at any zoom, but points, names, captions and halos are drawn in the
+sketch's own coordinates and shrink with the frame. On a full-screen desktop canvas the
+page opens at about 42 px to the unit, where a point is an 11 px dot with a 25 px letter
+beside it; five times further out those are 2 px and 5 px, the flat 2 px selection ring
+swallows the point it is meant to mark, the pick radius (10 px mouse, 20 px touch) covers a
+stretch of drawing wide enough to catch the wrong thing, and «Привязка к сетке» has climbed
+two rungs, so a tap lands on a coordinate nobody aimed at. None of that announces itself —
+an endless identical grid looks the same at every scale, and the step ladder keeps
+coarsening until about 23× out — so the sheet was easy to lose by accident.
+
+The zoom-out stop is «вписать» plus half again (`SKETCH_ZOOM_ROOM`), floored at the frame
+the page opens at (`SKETCH_OPENING_FRAME`) so that a small drawing cannot lock the teacher
+inside a sheet tighter than the one they started on. Measuring the room against the fit
+frame rather than against the drawing's own span is what makes «вписать» reachable by
+construction: the margin the fit adds is already counted inside the number, and both come
+from one `sketchFitFrame`. The stop travels with the drawing — build outward and the sheet
+opens outward. The zoom-in stop is `MIN_GRID_STEP / TARGET_CELL_PX`, the scale at which
+`gridStepFor` runs out of rungs and the cells merely grow; nothing on the page is drawn
+finer than that step, so there is nothing further in to look at.
+
+Every way of zooming passes its factor through `allowedSketchZoomFactor`. The wheel, the
++/− buttons and a pinch differ only in what they hold still while scaling, so each keeps its
+own anchor and none can slip past the stop — including by accumulating steps inside one
+pinch, which is bounded against the frame the gesture started from. A frame that ends up
+outside the range, because the drawing shrank under it, is not yanked back: it may always
+move toward the range and never further from it. And since a stop nobody can see reads as a
+broken button, the button with nowhere left to go goes grey and says why in its tooltip
+(`sketchZoomHasRoom`).
+
 The preview is the other half of the feature: what is about to happen must be visible
 *before* it happens, or a lock feels like the editor jerking the teacher's hand. `SketchPanel`
 calls `resolveDrawSnap` from the same place twice — once on every pointer move, to render a
