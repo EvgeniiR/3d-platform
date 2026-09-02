@@ -58,6 +58,7 @@ import { angleMark, angleMarkHit, angleMarkIntersectsRect } from './sketchAngle'
 import { insidePolygon, pickBlobWithLabelTargets } from './sketchPick';
 import { simplifyStroke, smoothOpenPathD, smoothOpenPoints } from './sketchStroke';
 import {
+  alignReachFor,
   createSketchSnapPreparationCache,
   resolveDrawSnap,
   sketchSnapGeometryKey,
@@ -209,6 +210,18 @@ export interface SketchPanelProps {
   onGridSnapChange: (value: boolean) => void;
   /** Store drag transaction state; lets external Undo/Delete also release local pointer refs. */
   dragging: boolean;
+  /**
+   * Bring the object inspector into view — the column that holds the «Текст» field of a
+   * label and the «Подпись» field of a plane cloud.
+   *
+   * Placing one of those two selects it and the inspector focuses its field, but a field
+   * inside a collapsed column is `display: none`, and focusing it does nothing at all: the
+   * teacher placed an inscription, saw a bare mark appear, and typed into a canvas that
+   * answers keys with tool shortcuts. Only the app knows where the inspector lives and
+   * whether it is open, so the panel asks rather than reaches — the same request
+   * `App.tsx` already honours when an object is selected in the scene.
+   */
+  onRevealInspector?: () => void;
   relationPick?: SketchRelationPick | null;
   onRelationBlobPick?: (blobId: string) => void;
   onRelationPickFinish?: () => void;
@@ -407,6 +420,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * the same number.
    */
   const gridStep = gridStepFor(box ? gridUnitsPerPixel(box, stageSize) : 0);
+  /**
+   * The page as it is actually on screen right now — the same rectangle the grid is drawn
+   * across below, and the one an alignment's reach is measured against («Reach» in
+   * `sketchSnap.ts`): a snap may only pull a placement onto a point the teacher can see
+   * next to the pointer, so the two answers must come from one frame.
+   */
+  const visibleFrame = box ? visibleGridFrame(box, stageSize) : null;
+  const alignReach = alignReachFor(visibleFrame);
   const handleUnit = box ? gridUnitsPerPixel(box, stageSize) : 0;
   const handleHalf = handleUnit > 0 ? handleUnit * 6 : UNIT * 0.32;
   const handleRadius = handleUnit > 0 ? handleUnit * 7 : UNIT * 0.4;
@@ -470,7 +491,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       circles: sketch.circles,
       prepared: preparedSnap,
       pointRadius: pickRadiusPx(event.pointerType) * unitsPerPixel(),
-      options: { anchor: props.anchorSnap, grid: props.gridSnap, gridStep },
+      options: { anchor: props.anchorSnap, grid: props.gridSnap, gridStep, alignReach },
     });
   };
 
@@ -945,9 +966,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       // deterministically, from the very `sketch` this dispatch is about to act on
       // (`nextSketchLabelId`'s doc comment) — landing the left column straight on its
       // «Текст» field instead of leaving the teacher to hunt for a barely-visible dot in
-      // «Выбрать» mode. `SketchInspector` focuses that field itself once it is open.
+      // «Выбрать» mode. `SketchInspector` focuses that field itself once it is open, and
+      // `onRevealInspector` below is what makes sure it is.
       props.dispatch({ type: 'add-sketch-label', x: placement.point[0], y: placement.point[1] });
       props.onSelect({ kind: 'label', id: nextSketchLabelId(sketch) });
+      // An empty label is nothing until it is typed into, so the field must be reachable
+      // the moment it is placed — including when the column holding it is collapsed, where
+      // focus alone would land on a hidden input and the keystrokes would go to the canvas.
+      props.onRevealInspector?.();
     }
   };
 
@@ -1152,6 +1178,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         const prediction = addSketchBlob(sketch, path);
         props.dispatch({ type: 'add-sketch-blob', path });
         props.onSelect({ kind: 'blob', id: prediction.id });
+        // Same promise as a freshly placed label: the caption field is focused on arrival,
+        // which is worth nothing while the column that holds it is collapsed.
+        props.onRevealInspector?.();
       }
       return;
     }
@@ -1431,7 +1460,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     .map((g) => (g.sourceLineId ? sketch.lines.find((line) => line.id === g.sourceLineId) : undefined))
     .map((line) => (line ? { id: line.id, a: byId.get(line.a), b: byId.get(line.b) } : undefined))
     .filter((line): line is { id: string; a: SketchPoint; b: SketchPoint } => !!line?.a && !!line.b);
-  const visibleFrame = box ? visibleGridFrame(box, stageSize) : null;
   const gridSpan = visibleFrame ? paddedGridFrame(visibleFrame, gridStep) : null;
   const grid = gridSpan ? gridLines(gridSpan, gridStep) : null;
   const anglePicks = props.anglePicks

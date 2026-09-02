@@ -2461,6 +2461,26 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   };
 
   const isolatedPanels = compactShell || presentationMode;
+  /**
+   * Show the column that holds the sketch inspector.
+   *
+   * A newly placed inscription or plane cloud is selected so its own text field can be
+   * typed into at once (`SketchPanel.onRevealInspector`), and that promise is empty while
+   * the column is collapsed: on a wide screen the field is `display: none` and cannot take
+   * focus at all, on a narrow one the drawer sits off the edge with the caret invisibly
+   * inside it. Both are the same fix — open the column — and it is the one `selectObject`
+   * already applies when an object is picked in the scene, right down to yielding the
+   * screen to a single panel where the two cannot stand side by side.
+   */
+  const revealSketchInspector = (): void => {
+    if (presentationMode) return;
+    setLeftOpen(true);
+    if (isolatedPanels) {
+      setRightOpen(false);
+      setStatementPickActive(false);
+      setPickedStatementReference(null);
+    }
+  };
   const selectObject = (
     selection: SceneObjectSelection | null,
     revealInspector = true,
@@ -3650,6 +3670,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onRelationBlobPick={pickSketchRelationBlob}
                 onRelationPickFinish={finishSketchRelationPick}
                 onRelationPickCancel={() => cancelSketchRelationPick('trigger')}
+                onRevealInspector={revealSketchInspector}
                 dispatch={(action) => {
                   if (!presentationMode) dispatch(action);
                 }}
