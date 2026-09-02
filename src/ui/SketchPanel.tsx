@@ -92,7 +92,16 @@ import {
 } from './sketchGeometry';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
-import { panSketchFrame, scaleSketchFrameAt, screenPointInSketch } from './sketchNavigation';
+import {
+  allowedSketchZoomFactor,
+  panSketchFrame,
+  SKETCH_OPENING_FRAME,
+  scaleSketchFrameAt,
+  screenPointInSketch,
+  sketchFitFrame,
+  sketchScaleRange,
+  sketchZoomHasRoom,
+} from './sketchNavigation';
 import { Button, Segmented, Select, Switch } from './atoms';
 
 type Pt2 = [number, number];
@@ -185,9 +194,6 @@ function paddedGridFrame(box: ViewBox, step: number): ViewBox {
   };
 }
 
-/** Стартовый кадр пустого наброска — с запасом, чтобы поставить с десяток точек без панорамы. */
-const DEFAULT_CONTENT: ViewBox = { x: -9, y: -9, w: 18, h: 18 };
-
 export interface SketchPanelProps {
   sketch: Sketch;
   mode: InteractionMode;
@@ -251,7 +257,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     firstRelationChoiceRef.current?.focus();
   }, [props.relationPick?.kind, props.relationPick?.lineId, relationBlobSignature]);
 
-  const content = useMemo<ViewBox>(() => DEFAULT_CONTENT, []);
+  const content = useMemo<ViewBox>(() => SKETCH_OPENING_FRAME, []);
   const { box, setBox, fit } = useFlatView(svgRef, content);
 
   const [blobPreview, setBlobPreview] = useState<{ start: Pt2; end: Pt2 } | null>(null);
@@ -421,6 +427,29 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    */
   const visibleFrame = box ? visibleGridFrame(box, stageSize) : null;
   const alignReach = alignReachFor(visibleFrame);
+
+  /** Everything drawn, including its names and captions: what «вписать» has to show. */
+  const displayBounds = useMemo(() => sketchDisplayBounds(sketch), [sketch]);
+  /**
+   * How far the sheet may be zoomed either way, given this drawing on this canvas.
+   *
+   * One range for every way of zooming — wheel, +/− and pinch all pass their factor
+   * through it — so none of them can leave the teacher somewhere the others refuse to go.
+   * It moves with the drawing: the stop is «вписать» plus room (`SKETCH_ZOOM_ROOM`), and
+   * «вписать» grows as the drawing does, so building outward opens the sheet outward too.
+   */
+  const scaleRange = useMemo(() => sketchScaleRange(
+    displayBounds ? sketchFitFrame(displayBounds, stageSize) : SKETCH_OPENING_FRAME,
+    stageSize,
+  ), [displayBounds, stageSize]);
+  /**
+   * Whether each zoom button still has somewhere to go. A stop nobody can see reads as a
+   * broken button — the page has no other cue that the sheet has stopped, an endless
+   * identical grid looking the same at every scale — so the button that can no longer
+   * move the sheet goes grey and says why in its tooltip.
+   */
+  const canZoomOut = !box || sketchZoomHasRoom(box, 1.25, stageSize, scaleRange);
+  const canZoomIn = !box || sketchZoomHasRoom(box, 1 / 1.25, stageSize, scaleRange);
   const handleUnit = box ? gridUnitsPerPixel(box, stageSize) : 0;
   const handleHalf = handleUnit > 0 ? handleUnit * 6 : UNIT * 0.32;
   const handleRadius = handleUnit > 0 ? handleUnit * 7 : UNIT * 0.4;
@@ -952,7 +981,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       if (heldPinch && rect && touches.length >= 2) {
         const midpoint: Pt2 = [(touches[0][0] + touches[1][0]) / 2, (touches[0][1] + touches[1][1]) / 2];
         const distance = Math.max(8, Math.hypot(touches[1][0] - touches[0][0], touches[1][1] - touches[0][1]));
-        const factor = heldPinch.distance / distance;
+        // The pinch scales the frame it started from, so its factor is bounded against
+        // that same frame — one gesture cannot walk past the stop by accumulating steps.
+        const factor = allowedSketchZoomFactor(
+          heldPinch.box,
+          heldPinch.distance / distance,
+          rect,
+          scaleRange,
+        );
         setBox(scaleSketchFrameAt(
           heldPinch.box,
           factor,
@@ -1371,9 +1407,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const zoom = (factor: number, around?: Pt2): void => {
     setBox((current) => {
       if (!current) return current;
+      const allowed = allowedSketchZoomFactor(current, factor, stageSize, scaleRange);
+      if (allowed === 1) return current;
       const center = around ?? [current.x + current.w / 2, current.y + current.h / 2];
-      const w = current.w * factor;
-      const h = current.h * factor;
+      const w = current.w * allowed;
+      const h = current.h * allowed;
       return {
         x: center[0] - ((center[0] - current.x) * w) / current.w,
         y: center[1] - ((center[1] - current.y) * h) / current.h,
@@ -1383,7 +1421,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     });
   };
 
-  /** «Вписать» считает по текущему содержимому наброска, а не по кадру, взятому при монтировании. */
+  /**
+   * «Вписать» считает по текущему содержимому наброска, а не по кадру, взятому при
+   * монтировании. Тот же `sketchFitFrame`, из которого берётся предел отдаления
+   * (`scaleRange` выше), поэтому «вписать» по построению не может выйти за него.
+   */
   const fitToSketch = (): void => {
     const svg = svgRef.current;
     const stage = svg?.getBoundingClientRect();
@@ -1391,22 +1433,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       fit();
       return;
     }
-    const bounds = sketchDisplayBounds(sketch);
-    if (!bounds) {
-      setBox(DEFAULT_CONTENT);
+    if (!displayBounds) {
+      setBox(SKETCH_OPENING_FRAME);
       return;
     }
-    const { minX, minY, maxX, maxY } = bounds;
-    const w = Math.max(maxX - minX, 2);
-    const h = Math.max(maxY - minY, 2);
-    const pad = Math.max(w, h) * 0.25 + 1;
-    const centre: Pt2 = [(minX + maxX) / 2, (minY + maxY) / 2];
-    const reachX = w / 2 + pad;
-    const reachY = h / 2 + pad;
-    const scale = Math.min(stage.width / (2 * reachX), stage.height / (2 * reachY));
-    const frameW = stage.width / scale;
-    const frameH = stage.height / scale;
-    setBox({ x: centre[0] - frameW / 2, y: -centre[1] - frameH / 2, w: frameW, h: frameH });
+    setBox(sketchFitFrame(displayBounds, stage));
   };
 
   const startPoint = mode === 'draw' && props.lineStart ? byId.get(props.lineStart) : undefined;
@@ -1819,10 +1850,26 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 ? 'колесо — масштаб · средняя кнопка или «Обзор» — двигать лист'
                 : 'два пальца — обзор и масштаб'}
             </span>
-            <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить набросок" title="Приблизить">
+            <Button
+              size="sm"
+              onClick={() => zoom(1 / 1.25)}
+              disabled={!canZoomIn}
+              ariaLabel="Приблизить набросок"
+              title={canZoomIn
+                ? 'Приблизить'
+                : 'Ближе некуда: на этом шаге сетка перестаёт дробиться вместе с чертежом'}
+            >
               +
             </Button>
-            <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить набросок" title="Отдалить">
+            <Button
+              size="sm"
+              onClick={() => zoom(1.25)}
+              disabled={!canZoomOut}
+              ariaLabel="Отдалить набросок"
+              title={canZoomOut
+                ? 'Отдалить'
+                : 'Дальше некуда: виден весь чертёж и запас вокруг него. Отдалять сверх этого нечего — точки и подписи станут неразличимы'}
+            >
               −
             </Button>
             <Button size="sm" onClick={fitToSketch} title="Показать набросок целиком">

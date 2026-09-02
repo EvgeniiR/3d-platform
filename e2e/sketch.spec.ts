@@ -8,6 +8,7 @@ import {
   waitForStoredWork,
 } from './helpers';
 import { SKETCH_TEXT_EM_PER_CODE_POINT } from '../src/ui/sketchGeometry';
+import { MIN_GRID_STEP } from '../src/ui/sketchGrid';
 
 /**
  * «Набросок»: условный чертёж по образцу учебника. Проверяется то, что не видно на
@@ -2198,4 +2199,65 @@ test.describe('линии, сетка и новые инструменты', () 
     await page.mouse.click(labelBox.x + labelBox.width - 2, labelBox.y + labelBox.height / 2);
     await expect(page.locator('[data-sketch-route="angle"]')).toBeVisible();
   });
+});
+/**
+ * Отдаление имеет предел, и предел этот виден.
+ *
+ * Кадр наброска раньше не был ограничен ничем: колесо уводило лист на два порядка, точки
+ * и подписи (они живут в координатах чертежа, в отличие от штрихов линий) превращались в
+ * крошки, попадание щелчком накрывало полчертежа, а понять по экрану, как далеко ты уехал,
+ * было нельзя — бесконечная одинаковая клетка выглядит одинаково на любом масштабе.
+ * Здесь проверяется то, чего не видно в модульном тесте: что предел один и тот же, каким бы
+ * способом до него ни доходили, что на нём точка остаётся точкой, и что он едет за чертежом.
+ */
+test('лист перестаёт отдаляться, пока чертёж ещё виден, и предел растёт вместе с чертежом', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('Набросок не отрисован');
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.click(centre.x, centre.y);
+  await expect(sketchPointNames(page)).toHaveCount(1);
+
+  // Кнопка «−» упирается в предел и гаснет: другого признака остановки на странице нет.
+  const zoomOut = page.getByRole('button', { name: 'Отдалить набросок' });
+  for (let press = 0; press < 12 && !(await zoomOut.isDisabled()); press += 1) await zoomOut.click();
+  await expect(zoomOut).toBeDisabled();
+  const stopped = await viewBoxOf(sketch);
+
+  // На пределе точка — всё ещё точка, в которую можно целиться, а не крошка.
+  const dot = await page.locator('.sketch-dot').first().boundingBox();
+  if (!dot) throw new Error('Точка пропала на пределе отдаления');
+  expect(dot.width).toBeGreaterThan(6);
+
+  // Колесо — отдельная дорога к тому же пределу. Сначала убеждаемся, что оно вообще двигает
+  // лист, иначе следующая проверка прошла бы и на неработающем колесе.
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.wheel(0, -120);
+  await nextFrames(page);
+  expect((await viewBoxOf(sketch))[2]).toBeLessThan(stopped[2]);
+  for (let notch = 0; notch < 10; notch += 1) await page.mouse.wheel(0, 120);
+  await nextFrames(page);
+  expect((await viewBoxOf(sketch))[2]).toBeCloseTo(stopped[2], 3);
+
+  // Предел считается от чертежа: вторая точка далеко от первой раздвигает и его, и «−» снова жива.
+  await page.mouse.click(box.x + box.width * 0.9, centre.y);
+  await expect(sketchPointNames(page)).toHaveCount(2);
+  await expect(zoomOut).toBeEnabled();
+  await zoomOut.click();
+  expect((await viewBoxOf(sketch))[2]).toBeGreaterThan(stopped[2]);
+});
+
+/**
+ * Приближение упирается в ступень, на которой сетка перестаёт дробиться вместе с чертежом:
+ * мельче `MIN_GRID_STEP` лесенка шагов не идёт, и приближать дальше нечего.
+ */
+test('приближение останавливается на самом мелком шаге сетки', async ({ page }) => {
+  await openEmptySketch(page);
+  const zoomIn = page.getByRole('button', { name: 'Приблизить набросок' });
+  for (let press = 0; press < 30 && !(await zoomIn.isDisabled()); press += 1) await zoomIn.click();
+  await expect(zoomIn).toBeDisabled();
+  await expect(page.getByTestId('sketch-grid')).toHaveAttribute('data-step', String(MIN_GRID_STEP));
 });
