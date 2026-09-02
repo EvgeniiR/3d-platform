@@ -357,6 +357,23 @@ describe('line types and plane relations', () => {
     expect(sketch.lines[0].perpendicularTo).toBeUndefined();
   });
 
+  it('hands back untouched lines by identity, so one plane deletion is not a change to all of them', () => {
+    // The page is memoised on object identity — the artwork, the snap-preparation cache,
+    // the marquee geometry. A line that never named the deleted cloud has not changed, and
+    // handing back a fresh copy of it would make every line look as if it had.
+    const source = relatedLine();
+    const other = addSketchPoint(source.sketch, 0, 4);
+    const bystander = addSketchLine(other.sketch, source.a, other.id)!;
+    const related = setSketchLineOccludedByList(bystander.sketch, source.lineId, [source.blobId]);
+    const before = related.lines.find((line) => line.id === bystander.id);
+
+    const after = deleteSketchBlob(related, source.blobId);
+    expect(after.lines.find((line) => line.id === bystander.id)).toBe(before);
+    // The line that did name the cloud is a new object, because it genuinely changed.
+    expect(after.lines.find((line) => line.id === source.lineId))
+      .not.toBe(related.lines.find((line) => line.id === source.lineId));
+  });
+
   it('keeps opposite directed vectors distinct while deduplicating undirected lines', () => {
     const a = addSketchPoint(emptySketch(), -1, 0);
     const b = addSketchPoint(a.sketch, 1, 0);
