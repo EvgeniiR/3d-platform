@@ -368,7 +368,13 @@ meaning to the same drag. These three stand first in the rail, and the sketch-on
 «Карандаш» ведёт штрих протяжкой и прореживает его один раз, на отпускании: порог
 прореживания задан в экранных точках и переводится в координаты чертежа текущим масштабом,
 поэтому рука, проведшая по стеклу одно и то же расстояние, оставляет один и тот же штрих на
-любом увеличении. «Окружность» тянется от центра, и оба конца протяжки — и центр, и обод —
+любом увеличении. A click leaves no stroke at all: `simplifyStroke` requires the pointer
+to have travelled at least the click slop of its own pointer kind (`gestureSlop`).
+Otherwise a pixel of hand tremor cleared the thinning filter and left a stroke about a
+pixel long — invisible on the paper and still selectable, exactly the hidden-but-active
+object AGENTS.md forbids. The distance is measured along the trail, not from its start to
+its release: a freehand circle closes where it began, and a straight-line test would throw
+it away. «Окружность» тянется от центра, и оба конца протяжки — и центр, и обод —
 проходят через ту же привязку, что и любая другая постановка: окружность можно построить с
 центром ровно в точке и провести ровно через другую точку, а обе полуоси выходят целыми
 шагами сетки, а не пиксельным расстоянием до центра, который с тех пор округлился.
@@ -678,6 +684,16 @@ AGENTS.md запрещает отдельной строкой.
 прямоугольнику — вытянутое узкое облако имеет большой прямоугольник и маленькую истинную
 площадь, и наоборот для почти круглого. При равной площади (совпадающие контуры) выигрывает
 последнее нарисованное — то же правило, что уже действовало для щелчка без вложенности.
+
+The one thing that beats this geometry is a plane letter **carried outside its own cloud**
+(«Смещение X»/«Смещение Y»): it then lies on open paper as ink in its own right, and a click
+on it must select its owner rather than the cloud underneath. "Carried out" is a property of
+the label — its anchor sits outside its owner's outline — never of where the click landed.
+Asking the latter handed the small cloud every click in the part of the letter's box that
+pokes past the outline, including clicks plainly aimed at the big cloud around it. The answer
+is computed once (`blobLabelTargets` in `SketchPanel.tsx`) and handed to both ways of selecting
+a cloud — the click (`pickBlobWithLabelTargets`) and the marquee (`objectsInRect`); each used
+to derive it separately, and the two drifted apart.
 
 **Выделение и свойства объекта.** `SketchSelection` (`src/app/sketchSelection.ts`) —
 намеренно отдельный от `SceneObjectSelection` тип, с собственными `liveSketchSelection`

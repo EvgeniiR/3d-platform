@@ -162,20 +162,43 @@ describe('pickBlob', () => {
   it('prioritizes an owner-exterior label, then nested geometry, with mouse/touch padding', () => {
     const big = blob('big', 0, 0, 5);
     const small = blob('small', 0, 0, 1);
-    const bigCentredLabel = { blob: big, bounds: { minX: -2, minY: -1, maxX: 2, maxY: 1 } };
+    const bigCentredLabel = { blob: big, bounds: { minX: -2, minY: -1, maxX: 2, maxY: 1 }, exterior: false };
     expect(pickBlobWithLabelTargets([0, 0], [small, big], [bigCentredLabel], 0.2)?.id).toBe('small');
 
     // The small label was moved outside its own cloud but remains over the big cloud.
     // Its visible foreground ink must stay reachable instead of silently selecting big.
-    const overBig = { blob: small, bounds: { minX: 2.5, minY: -0.5, maxX: 3.5, maxY: 0.5 } };
+    const overBig = { blob: small, bounds: { minX: 2.5, minY: -0.5, maxX: 3.5, maxY: 0.5 }, exterior: true };
     expect(pickBlobWithLabelTargets([3, 0], [small, big], [overBig], 0)?.id).toBe('small');
     expect(pickBlobWithLabelTargets([3.59, 0], [small, big], [overBig], 0.1)?.id).toBe('small');
     expect(pickBlobWithLabelTargets([3.69, 0], [small, big], [overBig], 0.2)?.id).toBe('small');
 
-    const moved = { blob: small, bounds: { minX: 10, minY: 2, maxX: 12, maxY: 3 } };
+    const moved = { blob: small, bounds: { minX: 10, minY: 2, maxX: 12, maxY: 3 }, exterior: true };
     expect(pickBlobWithLabelTargets([12.09, 2.5], [small, big], [moved], 0.1)?.id).toBe('small');
     expect(pickBlobWithLabelTargets([12.19, 2.5], [small, big], [moved], 0.1)).toBeNull();
     expect(pickBlobWithLabelTargets([12.19, 2.5], [small, big], [moved], 0.2)?.id).toBe('small');
+  });
+
+  it('reads "foreground" off the label, never off where the click landed', () => {
+    // A letter still written inside its own cloud is decoration, however far its glyph box
+    // spills past the outline. Judging by the pointer instead — "the click is outside the
+    // small cloud, so its label is foreground" — handed the small cloud every click in that
+    // spill, including clicks plainly aimed at the big cloud around it.
+    const big = blob('big', 0, 0, 5);
+    const small = blob('small', 0, 0, 1);
+    const spilling = { blob: small, bounds: { minX: -2, minY: -0.4, maxX: 2, maxY: 0.4 }, exterior: false };
+    // Inside both the box and the small cloud: geometry decides, and the smallest wins.
+    expect(pickBlobWithLabelTargets([0, 0], [small, big], [spilling], 0.1)?.id).toBe('small');
+    // Inside the box but outside the small cloud — the smoothed outline is what "outside"
+    // means here, so the spill points are taken from it rather than from the square path.
+    const outline = smoothClosedPoints(small.path);
+    const spill = [1.8, -1.8].filter((x) => !insidePolygon([x, 0], outline));
+    expect(spill).toHaveLength(2);
+    for (const x of spill) {
+      expect(pickBlobWithLabelTargets([x, 0], [small, big], [spilling], 0.1)?.id, `x=${x}`).toBe('big');
+    }
+    // The same box, once the teacher actually carries the letter out, does claim the click.
+    const carried = { ...spilling, exterior: true };
+    expect(pickBlobWithLabelTargets([spill[0], 0], [small, big], [carried], 0.1)?.id).toBe('small');
   });
 });
 

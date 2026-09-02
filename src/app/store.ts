@@ -54,8 +54,6 @@ import {
   addSketchLabel,
   addSketchLine,
   addSketchPoint,
-  cycleSketchLineEqualMarks,
-  cycleSketchLineParallelMarks,
   deleteSketchBlob,
   deleteSketchLabel,
   deleteSketchLineWithOwnedPoints,
@@ -68,7 +66,6 @@ import {
   moveSketchPoint,
   relabelSketchBlob,
   renameSketchPoint,
-  toggleSketchLineDashed,
   addSketchAngle,
   addSketchArea,
   addSketchCircle,
@@ -76,8 +73,6 @@ import {
   sketchLineMidpoint,
   sketchPointAt,
   captionSketchLine,
-  cycleSketchAngleArcs,
-  cycleSketchCircleStyle,
   reverseSketchLineIssue,
   setSketchLineKindIssue,
   deleteSketchAngle,
@@ -100,18 +95,16 @@ import {
   setSketchLineDashed,
   setSketchLineEqualMarks,
   setSketchLineKind,
-  setSketchLineOccludedBy,
   setSketchLineOccludedByList,
   setSketchLineParallelMarks,
   setSketchLinePerpendicularTo,
   setSketchLabelPlacement,
   sketchLabelPlacement,
   setSketchStrokeArrow,
+  setSketchStrokeDashed,
   sketchAreaIssue,
   sketchObjectsMoveIssue,
   sketchPointMoveIssue,
-  toggleSketchAngleSquare,
-  toggleSketchStrokeDashed,
   transformSketchBlob,
   transformSketchCircle,
   type SketchBlobGeometry,
@@ -191,18 +184,23 @@ export type { DraftHistory as History, DraftSnapshot as Snapshot } from './histo
  * 'select' — выбор объектов для условия задачи,
  * 'points' — постановка точек щелчком по грани,
  * 'draw'   — построение отрезков,
- * 'move'   — перетаскивание точек мышью,
+ * 'move'   — перетаскивание точек мышью (только точная фигура),
  * 'blob'   — набросок: нарисовать облако условной плоскости (только вкладка «Набросок»),
  * 'label'  — набросок: поставить произвольную надпись (только вкладка «Набросок»),
  * 'pencil' — набросок: рисовать от руки (только вкладка «Набросок»),
  * 'circle' — набросок: окружность или эллипс от центра (только вкладка «Набросок»),
  * 'angle'  — набросок: пометка угла по трём точкам (только вкладка «Набросок»).
  *
- * The last five exist only for the sketch page: `select`/`points`/`draw`/`move` mean the
- * same act there as on the figure — a teacher does not learn a second vocabulary — but a
- * schematic also needs a cloud "plane", free text, a freehand mark, a circle and an angle
- * mark, none of which have a counterpart on the exact model. `ToolRail` shows only the
- * tools that belong to the current `CenterView`.
+ * The last five exist only for the sketch page: `select`/`points`/`draw` mean the same act
+ * there as on the figure — a teacher does not learn a second vocabulary — but a schematic
+ * also needs a cloud "plane", free text, a freehand mark, a circle and an angle mark, none
+ * of which have a counterpart on the exact model. `ToolRail` shows only the tools that
+ * belong to the current `CenterView`.
+ *
+ * `move` is the one shared name the sketch does *not* borrow: dragging an object there
+ * lives inside «Выбрать», so a second mode would make the same gesture depend on which
+ * tool happens to be active. `set-center-view` therefore rewrites `move` to `select` on
+ * the way into the sketch, and `SketchPanel` has no branch for it.
  */
 export type InteractionMode = 'select' | 'points' | 'draw' | 'move' | 'blob' | 'label' | 'pencil' | 'circle' | 'angle';
 
@@ -449,17 +447,13 @@ export type Action =
   | { type: 'sketch-draw-at'; x: number; y: number }
   | { type: 'cancel-sketch-line' }
   | { type: 'remove-sketch-line'; id: string }
-  | { type: 'toggle-sketch-line-dashed'; id: string }
   | { type: 'set-sketch-line-dashed'; id: string; value: boolean }
   | { type: 'set-sketch-line-kind'; id: string; kind: NonNullable<SketchLine['kind']> }
   | { type: 'reverse-sketch-line'; id: string }
   | { type: 'set-sketch-line-equal-marks'; id: string; value: SketchLine['equalMarks'] }
   | { type: 'set-sketch-line-parallel-marks'; id: string; value: SketchLine['parallelMarks'] }
-  | { type: 'set-sketch-line-occluded-by'; id: string; blobId: string; value: boolean }
   | { type: 'set-sketch-line-occluded-by-list'; id: string; blobIds: readonly string[] }
   | { type: 'set-sketch-line-perpendicular-to'; id: string; value?: SketchLine['perpendicularTo'] }
-  | { type: 'cycle-sketch-line-equal-marks'; id: string }
-  | { type: 'cycle-sketch-line-parallel-marks'; id: string }
   | { type: 'insert-sketch-preset'; id: string }
   /** Wipes the whole sketch back to empty — one dispatch, one undo step. Refused (no-op) when it is already empty. */
   | { type: 'clear-sketch' }
@@ -478,7 +472,6 @@ export type Action =
   | { type: 'add-sketch-midpoint'; id: string }
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
-  | { type: 'reshape-sketch-blob'; id: string; path: readonly [number, number][] }
   | { type: 'set-sketch-blob-geometry'; id: string; geometry: SketchBlobGeometry; editKey?: string }
   | { type: 'remove-sketch-blob'; id: string }
   | { type: 'add-sketch-label'; x: number; y: number }
@@ -486,12 +479,11 @@ export type Action =
   | { type: 'remove-sketch-label'; id: string }
   /** Freehand: the traced path, already thinned by `simplifyStroke` (`ui/sketchStroke.ts`). */
   | { type: 'add-sketch-stroke'; path: readonly [number, number][] }
-  | { type: 'toggle-sketch-stroke-dashed'; id: string }
+  | { type: 'set-sketch-stroke-dashed'; id: string; value: boolean }
   | { type: 'set-sketch-stroke-arrow'; id: string; value: boolean }
   | { type: 'remove-sketch-stroke'; id: string }
   /** A circle or ellipse from its centre out — `rx`/`ry` are half-extents, not a drag corner. */
   | { type: 'add-sketch-circle'; cx: number; cy: number; rx: number; ry: number }
-  | { type: 'cycle-sketch-circle-style'; id: string }
   | { type: 'set-sketch-circle-style'; id: string; style: SketchCircle['style'] }
   | { type: 'set-sketch-circle-geometry'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>; editKey?: string }
   | { type: 'remove-sketch-circle'; id: string }
@@ -502,8 +494,6 @@ export type Action =
   | { type: 'sketch-angle-pick'; id: string }
   | { type: 'cancel-sketch-angle' }
   | { type: 'relabel-sketch-angle'; id: string; label: string }
-  | { type: 'toggle-sketch-angle-square'; id: string }
-  | { type: 'cycle-sketch-angle-arcs'; id: string }
   | { type: 'set-sketch-angle-square'; id: string; value: boolean }
   | { type: 'set-sketch-angle-arcs'; id: string; value: 1 | 2 | 3 }
   | { type: 'remove-sketch-angle'; id: string }
@@ -2166,11 +2156,6 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
-    case 'toggle-sketch-line-dashed': {
-      const sketch = toggleSketchLineDashed(state.scene.sketch, action.id);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-    }
-
     case 'set-sketch-line-dashed': {
       if (!validBoolean(action.value)) return state;
       const sketch = setSketchLineDashed(state.scene.sketch, action.id, action.value);
@@ -2206,12 +2191,6 @@ function baseReducer(state: AppState, action: Action): AppState {
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
-    case 'set-sketch-line-occluded-by':
-      {
-        const sketch = setSketchLineOccludedBy(state.scene.sketch, action.id, action.blobId, action.value);
-        return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-      }
-
     case 'set-sketch-line-occluded-by-list': {
       const sketch = setSketchLineOccludedByList(state.scene.sketch, action.id, action.blobIds);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
@@ -2223,16 +2202,6 @@ function baseReducer(state: AppState, action: Action): AppState {
         const sketch = setSketchLinePerpendicularTo(state.scene.sketch, action.id, action.value);
         return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
       }
-
-    case 'cycle-sketch-line-equal-marks': {
-      const sketch = cycleSketchLineEqualMarks(state.scene.sketch, action.id);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-    }
-
-    case 'cycle-sketch-line-parallel-marks': {
-      const sketch = cycleSketchLineParallelMarks(state.scene.sketch, action.id);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-    }
 
     case 'caption-sketch-line': {
       // Spaces are authored content (for example, `5 см`). Trimming every onChange
@@ -2250,11 +2219,6 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'relabel-sketch-blob': {
       const sketch = relabelSketchBlob(state.scene.sketch, action.id, action.label);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-    }
-
-    case 'reshape-sketch-blob': {
-      const sketch = reshapeSketchBlob(state.scene.sketch, action.id, action.path);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
@@ -2302,8 +2266,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
-    case 'toggle-sketch-stroke-dashed': {
-      const sketch = toggleSketchStrokeDashed(state.scene.sketch, action.id);
+    case 'set-sketch-stroke-dashed': {
+      if (!validBoolean(action.value)) return state;
+      const sketch = setSketchStrokeDashed(state.scene.sketch, action.id, action.value);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
@@ -2328,11 +2293,6 @@ function baseReducer(state: AppState, action: Action): AppState {
       const added = addSketchCircle(state.scene.sketch, action.cx, action.cy, action.rx, action.ry);
       if (!added) return state;
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
-    }
-
-    case 'cycle-sketch-circle-style': {
-      const sketch = cycleSketchCircleStyle(state.scene.sketch, action.id);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 
     case 'set-sketch-circle-style':
@@ -2381,11 +2341,16 @@ function baseReducer(state: AppState, action: Action): AppState {
       }
       const added = addSketchAngle(state.scene.sketch, picked[0], picked[1], action.id);
       if (!added) return { ...state, pendingSketchAnglePointIds: [], message: null };
+      // Marking a corner that is already marked hands back the mark that is already there
+      // (`addSketchAngle`), so the drawing does not change — and three deliberate taps that
+      // visibly do nothing read as a broken tool. Say which mark answered them instead, the
+      // way «Построить линию» reports the line it hands back rather than falling silent.
+      const existed = added.sketch === state.scene.sketch;
       return {
         ...state,
         scene: { ...state.scene, sketch: added.sketch },
         pendingSketchAnglePointIds: [],
-        message: null,
+        message: existed ? note('Этот угол уже отмечен — пометка выбрана, а не создана заново') : null,
       };
     }
 
@@ -2394,16 +2359,6 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'relabel-sketch-angle': {
       const sketch = relabelSketchAngle(state.scene.sketch, action.id, action.label);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-    }
-
-    case 'toggle-sketch-angle-square': {
-      const sketch = toggleSketchAngleSquare(state.scene.sketch, action.id);
-      return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
-    }
-
-    case 'cycle-sketch-angle-arcs': {
-      const sketch = cycleSketchAngleArcs(state.scene.sketch, action.id);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
     }
 

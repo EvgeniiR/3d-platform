@@ -523,11 +523,6 @@ function updateSketchLine(sketch: Sketch, id: string, change: (line: SketchLine)
   return { ...sketch, lines };
 }
 
-export function toggleSketchLineDashed(sketch: Sketch, id: string): Sketch {
-  if (!sketch.lines.some((line) => line.id === id)) return sketch;
-  return updateSketchLine(sketch, id, (line) => ({ ...line, dashed: !line.dashed }));
-}
-
 export function setSketchLineDashed(sketch: Sketch, id: string, dashed: boolean): Sketch {
   return updateSketchLine(sketch, id, (line) => line.dashed === dashed ? line : { ...line, dashed });
 }
@@ -610,25 +605,11 @@ export function setSketchLineParallelMarks(sketch: Sketch, id: string, marks: Sk
 }
 
 /**
- * Shows or hides the fragment of one line that falls under a named plane cloud. The
- * relation is kept as a unique, stable list so the canvas picker can toggle planes without
- * producing order-only revisions or duplicate targets.
+ * Which plane clouds this line passes behind — the fragments under them are the ones
+ * drawn dashed. Replaced as a whole set in one undoable canvas-pick operation, because
+ * that is how the picker asks the question: the teacher marks the planes on the drawing
+ * and confirms once, rather than toggling them one at a time down a list.
  */
-export function setSketchLineOccludedBy(sketch: Sketch, id: string, blobId: string, occluded: boolean): Sketch {
-  if (!sketch.blobs.some((blob) => blob.id === blobId)) return sketch;
-  return updateSketchLine(sketch, id, (line) => {
-    const ids = new Set(line.occludedBy ?? []);
-    if (ids.has(blobId) === occluded) return line;
-    if (occluded) ids.add(blobId);
-    else ids.delete(blobId);
-    const next = { ...line };
-    if (ids.size > 0) next.occludedBy = [...ids];
-    else delete next.occludedBy;
-    return next;
-  });
-}
-
-/** Replaces the full plane set in one undoable canvas-pick operation. */
 export function setSketchLineOccludedByList(sketch: Sketch, id: string, blobIds: readonly string[]): Sketch {
   const requested = new Set(blobIds);
   // Store relations in model order. The canvas picker is a set-like interaction, so
@@ -659,27 +640,6 @@ export function setSketchLinePerpendicularTo(
     else delete next.perpendicularTo;
     return next;
   });
-}
-
-/** One more equal-length tick, wrapping from three strokes back to none. */
-export function cycleSketchLineEqualMarks(sketch: Sketch, id: string): Sketch {
-  if (!sketch.lines.some((line) => line.id === id)) return sketch;
-  return updateSketchLine(sketch, id, (line) => {
-    const kind = line.kind ?? 'segment';
-    return kind === 'ray' || kind === 'line' ? line : {
-      ...line,
-      equalMarks: (((line.equalMarks + 1) % 4) as 0 | 1 | 2 | 3),
-    };
-  });
-}
-
-/** One more parallelism chevron, wrapping from two back to none. */
-export function cycleSketchLineParallelMarks(sketch: Sketch, id: string): Sketch {
-  if (!sketch.lines.some((line) => line.id === id)) return sketch;
-  return updateSketchLine(sketch, id, (line) => ({
-    ...line,
-    parallelMarks: (((line.parallelMarks + 1) % 3) as 0 | 1 | 2),
-  }));
 }
 
 /**
@@ -865,12 +825,21 @@ export function relabelSketchBlob(sketch: Sketch, id: string, label: string): Sk
   return { ...sketch, blobs };
 }
 
+/**
+ * Removes a plane cloud and scrubs every relation that named it. A line that never
+ * mentioned this cloud is returned by identity, not rebuilt: the whole page is memoised on
+ * object identity — the artwork, the snap-preparation cache, the marquee geometry — and
+ * handing back a fresh copy of every line would make deleting one plane look like a change
+ * to all of them.
+ */
 export function deleteSketchBlob(sketch: Sketch, id: string): Sketch {
   if (!sketch.blobs.some((blob) => blob.id === id)) return sketch;
   return {
     ...sketch,
     blobs: sketch.blobs.filter((blob) => blob.id !== id),
     lines: sketch.lines.map((line) => {
+      const namesBlob = (line.occludedBy ?? []).includes(id) || line.perpendicularTo?.blobId === id;
+      if (!namesBlob) return line;
       const next = { ...line };
       const occludedBy = (line.occludedBy ?? []).filter((blobId) => blobId !== id);
       if (occludedBy.length > 0) next.occludedBy = occludedBy;
@@ -954,12 +923,18 @@ export function moveSketchStroke(sketch: Sketch, id: string, dx: number, dy: num
   };
 }
 
-export function toggleSketchStrokeDashed(sketch: Sketch, id: string): Sketch {
-  if (!sketch.strokes.some((stroke) => stroke.id === id)) return sketch;
-  return {
-    ...sketch,
-    strokes: sketch.strokes.map((stroke) => (stroke.id === id ? { ...stroke, dashed: !stroke.dashed } : stroke)),
-  };
+/**
+ * Assigns the stroke's style explicitly, the same way every other sketch property is
+ * assigned (`setSketchLineDashed`, `setSketchCircleStyle`, `setSketchAngleArcs`). The
+ * inspector's control is a two-option `Segmented` — a radio group, which has to say
+ * which state it is in — so what it needs is the state to move to, not "the other one".
+ */
+export function setSketchStrokeDashed(sketch: Sketch, id: string, dashed: boolean): Sketch {
+  const index = sketch.strokes.findIndex((stroke) => stroke.id === id);
+  if (index < 0 || sketch.strokes[index].dashed === dashed) return sketch;
+  const strokes = sketch.strokes.slice();
+  strokes[index] = { ...strokes[index], dashed };
+  return { ...sketch, strokes };
 }
 
 export function setSketchStrokeArrow(sketch: Sketch, id: string, arrow: boolean): Sketch {
@@ -1014,6 +989,7 @@ export function moveSketchCircle(sketch: Sketch, id: string, dx: number, dy: num
   };
 }
 
+/** Solid, dashed, or far half dashed: the three answers to "which part is hidden" (see `SketchCircle.style`). */
 export function setSketchCircleStyle(sketch: Sketch, id: string, style: SketchCircle['style']): Sketch {
   const index = sketch.circles.findIndex((circle) => circle.id === id);
   if (index < 0 || sketch.circles[index].style === style) return sketch;
@@ -1043,17 +1019,6 @@ export function transformSketchCircle(
   const circles = sketch.circles.slice();
   circles[index] = next;
   return { ...sketch, circles };
-}
-
-/** Solid → dashed → far half dashed → solid: the three answers to "which part is hidden" (see `SketchCircle.style`). */
-export function cycleSketchCircleStyle(sketch: Sketch, id: string): Sketch {
-  if (!sketch.circles.some((circle) => circle.id === id)) return sketch;
-  const order: SketchCircle['style'][] = ['solid', 'dashed', 'far-dashed'];
-  return {
-    ...sketch,
-    circles: sketch.circles.map((circle) =>
-      circle.id === id ? { ...circle, style: order[(order.indexOf(circle.style) + 1) % order.length] } : circle),
-  };
 }
 
 export function deleteSketchCircle(sketch: Sketch, id: string): Sketch {
@@ -1109,22 +1074,12 @@ export function relabelSketchAngle(sketch: Sketch, id: string, label: string): S
   ));
 }
 
-/** «Прямой угол»: the square instead of arcs — the teacher's assertion, not a measurement (see `SketchAngle`). */
-export function toggleSketchAngleSquare(sketch: Sketch, id: string): Sketch {
-  if (!sketch.angles.some((angle) => angle.id === id)) return sketch;
-  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, square: !angle.square }));
-}
-
-/** One more concentric arc, wrapping from three back to one — an angle always draws at least one. */
-export function cycleSketchAngleArcs(sketch: Sketch, id: string): Sketch {
-  if (!sketch.angles.some((angle) => angle.id === id)) return sketch;
-  return updateSketchAngle(sketch, id, (angle) => ({ ...angle, arcs: ((angle.arcs % 3) + 1) as 1 | 2 | 3 }));
-}
-
+/** How many concentric arcs the mark draws — an angle always draws at least one. */
 export function setSketchAngleArcs(sketch: Sketch, id: string, arcs: SketchAngle['arcs']): Sketch {
   return updateSketchAngle(sketch, id, (angle) => angle.arcs === arcs ? angle : { ...angle, arcs });
 }
 
+/** «Прямой угол»: the square instead of arcs — the teacher's assertion, not a measurement (see `SketchAngle`). */
 export function setSketchAngleSquare(sketch: Sketch, id: string, square: boolean): Sketch {
   return updateSketchAngle(sketch, id, (angle) => angle.square === square ? angle : { ...angle, square });
 }
@@ -1520,7 +1475,7 @@ export function duplicateSketchObjects(
     const added = addSketchStroke(next, stroke.path.map(([x, y]): [number, number] => [x + dx, y + dy]));
     if (!added) continue;
     next = added.sketch;
-    if (stroke.dashed) next = toggleSketchStrokeDashed(next, added.id);
+    if (stroke.dashed) next = setSketchStrokeDashed(next, added.id, true);
     if (stroke.arrow) next = setSketchStrokeArrow(next, added.id, true);
     if (stroke.accent) next = setSketchAccent(next, 'stroke', added.id, true);
     copied.set(refKey(source), { kind: 'stroke', id: added.id });
