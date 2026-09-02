@@ -216,6 +216,118 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     expect(switched.revision).toBe(revision + 1);
   });
 
+  it('keeps an unfinished line through every switch that only says how the next point lands', () => {
+    // The bug: a switch standing over the drawing — «Привязка к сетке», «К опорным
+    // направлениям», the line type — settled the construction transaction, which deleted the
+    // provisional first endpoint and dropped the whole polyline. None of them touches the
+    // scene or the history, so none of them has any business ending a construction.
+    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });
+    const first = begun.pendingSketchLineStart;
+    expect(first).not.toBeNull();
+
+    for (const action of [
+      { type: 'set-sketch-grid-snap' as const, value: false },
+      { type: 'set-sketch-anchor-snap' as const, value: false },
+      { type: 'set-face-snap' as const, value: false },
+      { type: 'set-sketch-draw-kind' as const, kind: 'ray' as const },
+    ]) {
+      const toggled = reducer(begun, action);
+      expect(toggled.pendingSketchLineStart, action.type).toBe(first);
+      expect(toggled.scene.sketch.points, action.type).toHaveLength(1);
+      expect(toggled.history, action.type).toEqual(begun.history);
+      // …and the switch itself still did what it was pressed for.
+      expect(reducer(toggled, { type: 'sketch-draw-at', x: 12, y: 9 }).scene.sketch.lines).toHaveLength(1);
+    }
+
+    const kind = reducer(begun, { type: 'set-sketch-draw-kind', kind: 'ray' });
+    expect(reducer(kind, { type: 'sketch-draw-at', x: 12, y: 9 }).scene.sketch.lines[0].kind).toBe('ray');
+  });
+
+  it('opens the sketch with the hand, and never takes a chosen tool away on a save', () => {
+    // Инструмент не хранится ни в документе, ни в `PresentationState`, поэтому каждая
+    // загрузка и каждое открытие задачи начинаются с умолчания той страницы, которая
+    // открывается: набросок — «Обзором».
+    const fresh = createInitialState();
+    expect(fresh.mode).toBe('select'); // рабочее место открывается на «Фигуре»
+
+    const onSketch = reducer(fresh, { type: 'set-center-view', view: 'sketch' });
+    const document = toDocumentState(onSketch);
+    expect(document.presentation.centerView).toBe('sketch');
+
+    const building = reducer(fresh, { type: 'set-mode', mode: 'points' });
+    const reopened = reducer(building, { type: 'apply-document', document });
+    expect(reopened.mode).toBe('pan');
+
+    // …а на объёмной фигуре умолчание прежнее.
+    const figureDocument = toDocumentState(fresh);
+    expect(reducer(reopened, { type: 'apply-document', document: figureDocument }).mode).toBe('select');
+
+    // Подтверждение сохранения проходит той же дорогой, но документ не меняет: инструмент,
+    // выбранный учителем, обязан пережить автосохранение.
+    const working = reducer(reopened, { type: 'set-mode', mode: 'draw' });
+    const saved = reducer(working, {
+      type: 'apply-saved',
+      document: toDocumentState(working),
+      base: working.revision,
+    });
+    expect(saved.mode).toBe('draw');
+  });
+
+  it('keeps a tool that was chosen by hand when the view changes, and hands the page default over', () => {
+    const start = reducer(createInitialState(), { type: 'set-mode', mode: 'points' });
+    const onSketch = reducer(start, { type: 'set-center-view', view: 'sketch' });
+    expect(onSketch.mode).toBe('points');
+
+    // «Перенести точку» на наброске нет — его место занимает умолчание страницы.
+    const moving = reducer(createInitialState(), { type: 'set-mode', mode: 'move' });
+    expect(reducer(moving, { type: 'set-center-view', view: 'sketch' }).mode).toBe('pan');
+
+    // Умолчание переезжает вместе с чертежом: «Выбрать» на фигуре никто не выбирал — она
+    // просто с него открылась, — поэтому набросок открывается своей рукой…
+    const fresh = createInitialState();
+    expect(fresh.mode).toBe('select');
+    const opened = reducer(fresh, { type: 'set-center-view', view: 'sketch' });
+    expect(opened.mode).toBe('pan');
+
+    // …и наоборот. Круг «набросок → фигура → набросок» возвращает руку, а не «Выбрать»:
+    // прежде рука на фигуре заменялась, а вернувшееся «Выбрать» на наброске годилось и
+    // оставалось насовсем.
+    const onFigure = reducer(opened, { type: 'set-center-view', view: 'figure' });
+    expect(onFigure.mode).toBe('select');
+    expect(reducer(onFigure, { type: 'set-center-view', view: 'sketch' }).mode).toBe('pan');
+
+    // А выбранный руками инструмент круг переживает.
+    const chosen = reducer(opened, { type: 'set-mode', mode: 'draw' });
+    const roundTrip = reducer(reducer(chosen, { type: 'set-center-view', view: 'figure' }), { type: 'set-center-view', view: 'sketch' });
+    expect(roundTrip.mode).toBe('draw');
+  });
+
+  it('keeps an unfinished line through «Обзор» and continues it on the way back', () => {
+    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const begun = run(start, { type: 'set-mode', mode: 'draw' }, { type: 'sketch-draw-at', x: 8, y: 9 });
+    const first = begun.pendingSketchLineStart;
+    expect(first).not.toBeNull();
+
+    // «Обзор» строит ничего — он ровно на месте прежнего зажатого пробела, который
+    // ломаную не трогал.
+    const panning = reducer(begun, { type: 'set-mode', mode: 'pan' });
+    expect(panning.mode).toBe('pan');
+    expect(panning.pendingSketchLineStart).toBe(first);
+    expect(panning.scene.sketch.points).toHaveLength(1);
+
+    const back = reducer(panning, { type: 'set-mode', mode: 'draw' });
+    expect(back.pendingSketchLineStart).toBe(first);
+    expect(reducer(back, { type: 'sketch-draw-at', x: 12, y: 9 }).scene.sketch.lines).toHaveLength(1);
+
+    // Уход из «Обзора» к другому занятию — обычная смена инструмента, и построение
+    // отменяется вместе с точкой, созданной только для него.
+    const elsewhere = reducer(panning, { type: 'set-mode', mode: 'select' });
+    expect(elsewhere.pendingSketchLineStart).toBeNull();
+    expect(elsewhere.scene.sketch.points).toEqual([]);
+    expect(elsewhere.history).toEqual(start.history);
+  });
+
   it('settles a provisional endpoint before a task edit and keeps its Undo/Redo free of orphans', () => {
     const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
     const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });

@@ -355,13 +355,15 @@ SVG-текста читается в пользовательских едини
 страницы).
 
 **Инструменты.** `InteractionMode` (`src/app/store.ts`) расширен пятью режимами только для
-наброска — `'blob'`, `'label'`, `'pencil'`, `'circle'`, `'angle'` — а
+наброска — `'pan'`, `'blob'`, `'label'`, `'pencil'`, `'circle'`, `'angle'` — а
 `select`/`points`/`draw` означают на условном чертеже ровно то же действие, что на
 точной модели: учитель не учит второй словарь. A separate sketch `move` tool is intentionally
 absent: Select already provides direct manipulation, so two modes must not assign different
-meaning to the same drag. These three stand first in the rail, and the sketch-only tools follow.
+meaning to the same drag. «Обзор» (`pan`) стоит в рельсе первым — это рука, которой двигают
+лист, и на других страницах её нет (там протяжка и так двигает лист или поворачивает камеру);
+за ней идут три общих инструмента, а следом — собственные инструменты наброска.
 `ToolRail` (`src/ui/ToolRail.tsx`) показывает набор инструментов, зависящий от
-текущего вида (`toolsFor(view)`), и клавиши 1–8 берутся из того же списка
+текущего вида (`toolsFor(view)`), и клавиши 1–9 берутся из того же списка
 (`toolOrderFor(view)`) — так же, как раньше 1–4 брались из единственного списка `TOOLS`
 (теперь `STANDARD_TOOLS`/`SKETCH_TOOLS`).
 
@@ -508,10 +510,25 @@ in priority order:
    too, is the same rule, not a special case: at most two guides ever draw, because a point
    in the plane has exactly two degrees of freedom and every guide claims one of them.
 6. **The coordinate grid**, at the step the grid on screen is actually drawn at
-   (`SketchSnapOptions.gridStep`, chosen by `gridStepFor` — see «Сетка» below) — only once
-   none of the above matched, never on top of a direction, line or alignment lock: a locked
-   point is already exact enough that rounding it to the grid afterwards would nudge it
-   visibly off the very line, angle or alignment just caught.
+   (`SketchSnapOptions.gridStep`, chosen by `gridStepFor` — see «Сетка» below). It applies
+   in two places, not one. Once none of the above matched, it rounds the raw pointer itself,
+   both coordinates. And whenever a lock above left exactly one degree of freedom over — a
+   direction ray's length (step 3), or sliding along a lone constraint (steps 4 and 5) — it
+   claims *that* freedom: the resolved point slides **along** the locked line to the nearest
+   grid crossing (`slideOntoGrid`), never off it. Both switches therefore keep their promise
+   at once, which is the bug this rule fixes: the grid used to stand aside whenever a lock
+   had fired, so it quietly stopped working at exactly the directions a schematic is made of
+   — a line drawn horizontally, vertically or at 45° ended wherever the pointer happened to
+   sit along its ray, while the same line drawn at 63° landed on a grid node. Two axes are
+   tried and the shorter travel wins, so the move is never more than ≈0.71 of a cell — the
+   bound plain grid rounding already carries when it moves a point diagonally. Where nothing
+   is free the grid stays out: two constraints crossing, a ray crossing a constraint, an
+   existing point, a circle centre or an intersection are already fully determined, and a
+   point on a circle's outline is free only along an arc, which this rule is not stated over.
+   Two edges the rule refuses on purpose: a slide that would leave a drawn line between its
+   own endpoints (the plain foot stands instead), and one that would land at or behind the
+   ray's own start — rounding a short segment's length down to nothing would put its free end
+   back on the start point, which finishes the polyline instead of drawing it.
 7. Otherwise the raw pointer position, unrounded.
 
 Rules 4 and 5 are two forms of one idea. A row through another point, a column through
@@ -527,8 +544,11 @@ against the near-parallel case, and a drawn line only ever counts between its ow
 — extending one past its end is what the `'extension'` direction lock is for, and it says
 so with a guide ray.
 
-Two independent toggles gate steps 3, 5 and 6 (`sketchAnchorSnap` gates 3 and 5,
-`sketchGridSnap` gates 6; circle features and rule 4 are behind neither), both `AppState`
+Two toggles gate steps 3, 5 and 6 (`sketchAnchorSnap` gates 3 and 5, `sketchGridSnap`
+gates 6; circle features and rule 4 are behind neither). They are independent in the sense
+that either can be switched off without the other, and *not* independent in what they
+produce together: with both on, `sketchGridSnap` also decides where along steps 3, 4 and 5
+the point lands, which is what step 6 above describes. Both are `AppState`
 fields alongside
 `faceSnap`, neither persisted (workspace-only, like `faceSnap`). Both live together in one
 `overlay-group` inside `SketchPanel`'s own overlay, over the top-left corner of the canvas
@@ -641,10 +661,46 @@ click/pan threshold — the click/pan slop (14 px on a coarse pointer) is far sh
 natural drag toward "straight up", and treating that drag as a pan would spend the gesture
 before a preview ever showed. The trade-off is the one `'blob'` mode already accepted:
 `points`/`draw`/`label` give up only ordinary **left**-drag-to-pan while active. Wheel,
-middle-drag, Space+left-drag, the `+`/`−` buttons and «вписать» stay free to navigate; on a
-touch screen two fingers pan and zoom together. These temporary navigation gestures never
-switch the active construction tool, so a teacher can inspect another part of the page and
-continue the same polyline.
+middle-drag, the `+`/`−` buttons and «вписать» stay free to navigate; on a touch screen two
+fingers pan and zoom together. These temporary navigation gestures never switch the active
+construction tool, so a teacher can inspect another part of the page and continue the same
+polyline.
+
+**«Обзор» — рука.** The page's own first tool (`pan`, at the head of `SKETCH_TOOLS` and
+nowhere else — «Проекция» and «Развёртка» already pan on any left-drag, and a drag on the
+figure turns the camera): while it is active the whole left drag moves the page and builds
+nothing, and the cursor says so (`grab`/`grabbing`). It replaces a held Space bar, which
+did the same thing invisibly — no button anywhere named it, it could not be discovered, and
+it asked a teacher to hold a key with one hand while drawing with the other; on a touch
+screen it did not exist at all. Space is now bound to nothing on this page and belongs to
+whichever control holds focus.
+
+It is also the tool «Набросок» *opens* with (`defaultModeFor` in `store.ts`; the other
+drawings open with «Выбрать»). The active tool is stored nowhere — not in the document and
+not in `PresentationState`, so a task arriving by link never brings its author's tool with
+it — which means every page load and every opened task starts from that default. The hand is
+the right one to start from here: the first thing a teacher does with a schematic is look
+around and move the sheet, and a hand creates nothing, so a stray click costs nothing, while
+a page that opened on «Поставить точку» would answer the same click with a point. The default
+applies where the tool is *initialised* — a new workspace, an opened task (`apply-document`,
+never `apply-saved`: acknowledging a save must not take a chosen tool away mid-lesson), and
+a view switch (`modeForView`). On a switch the rule is "the default travels with the page":
+a tool that is merely the *previous* drawing's own default was never chosen, so the new
+drawing opens with its own — otherwise the default would hold only until the first tab
+switch, and «Набросок» → «Фигура» → «Набросок» came back on «Выбрать» (the hand cannot live
+on the figure and was replaced there, while «Выбрать» is valid on the sketch and therefore
+stayed for good). Anything chosen by hand that exists on the target page survives the
+switch untouched; anything that does not exist there is replaced by the page default, so no
+switch can leave the rail with no button pressed and clicks landing nowhere. Because the hand is a *tool* and switching tools cancels an
+unfinished construction, one exception keeps the replacement honest: an unfinished polyline
+(or angle mark) survives the trip into «Обзор» and is continued on the way back to the tool
+that owns it (`keepsPendingConstruction` in `store.ts`) — the Space bar never cancelled
+anything, and «отъехал посмотреть соседний угол листа» must not cost a teacher their
+drawing. Leaving «Обзор» for any *other* tool cancels it, exactly like every other tool
+change. The status strip says the construction is waiting for as long as the hand is
+active, so nobody has to guess. An armed task field survives the same trip for the same
+reason. «Обзор» also outlives presentation mode, where it is the only way to move the page
+at all: the rail there shows exactly the tools that create nothing — «Обзор» and «Выбрать».
 
 Postponed rather than built: a finer angle ladder than 45° (rejected — the request named
 "horizontal, vertical, and 45°," and a schematic's own oblique-projection convention already
@@ -844,8 +900,8 @@ plane hides a fragment of geometry, not the text that names the complete authore
 `SketchPanel` wraps the artwork with pointer handling, multi-selection, transform handles,
 hover, pan/zoom and the in-progress construction previews; selected relationship candidates
 are rendered by the same artwork as highlighted plane clouds. The navigation hint adapts to
-the last pointer family (wheel/Space drag for mouse, two-finger pan/zoom for touch) rather
-than advertising an unavailable gesture. The preset picker (below) wraps
+the last pointer family (wheel and middle-drag for mouse, two-finger pan/zoom for touch)
+rather than advertising an unavailable gesture, and names «Обзор» beside them. The preset picker (below) wraps
 it with nothing at all. A point's
 displayed name runs through `displayName` (`math/format.ts`, `A1` → `A₁`) here, matching how
 the exact scene labels its own vertices — a preset is the first place a sketch point is
@@ -1739,14 +1795,17 @@ together with whatever went with it. The message is workspace state: `DraftSnaps
 mathematics only, so the line never enters the document, the undo history, or autosave, and
 it expires on the timer every message already had.
 
-Keys `1`–`4` are the rail's tools and `F` fits the figure. The order comes from the rail
-itself (`TOOL_ORDER` in `src/ui/ToolRail.tsx`), so rearranging the buttons rearranges the
-keys and the two cannot drift. Keys are read by physical position (`event.code`), which
-leaves the Russian layout alone, and each button's tooltip names its key so it is learnt in
-passing. Presentation disables construction, so it disables the tool keys with it —
-«Выбрать» excepted — and «вписать» stays, because framing the camera builds nothing. Space
-is deliberately not bound to isometry: it belongs to whichever button holds focus, and
-taking it away would break keyboard navigation.
+Keys `1`–`4` are the rail's tools on the figure page (`1`–`9` on «Набросок», where «Обзор»
+takes `1` and everything after it moved down one) and `F` fits the figure. The order comes
+from the rail itself (`toolOrderFor` in `src/ui/ToolRail.tsx`), so rearranging the buttons
+rearranges the keys and the two cannot drift; a button's tooltip names its key by that same
+order, not by its place in a filtered rail, so presentation cannot renumber it. Keys are read
+by physical position (`event.code`), which leaves the Russian layout alone, and each tooltip
+names its key so it is learnt in passing. Presentation disables construction, so it disables
+the tool keys with it — «Выбрать» and «Обзор» excepted, the two that create nothing — and
+«вписать» stays, because framing the camera builds nothing. Space is deliberately bound to
+nothing at all: it belongs to whichever button holds focus, and taking it away would break
+keyboard navigation.
 
 Waiting for task data is started by the user, never by the app: opening a document, reloading
 the page, `Новая задача` and rebuilding the figure all leave `activeSlot` null. Otherwise the
@@ -1906,7 +1965,10 @@ the canvas during an interaction because a camera refit would move the point und
 pointer.
 
 Вертикальный рельс сохраняет ширину и в режиме показа, чтобы чертёж не сдвигался при входе
-в него. Инструменты построения тогда исчезают, а доступное разворачивание остаётся. Значок
+в него. Инструменты построения тогда исчезают, а доступное разворачивание остаётся. На
+наброске остаются ещё два, которые ничего не создают, — «Обзор» и «Выбрать»: без первого
+лист во время урока нечем подвинуть. На страницах, где не строящим остаётся один «Выбрать»,
+рельс по-прежнему пуст: выбор из одного не выбор. Значок
 сопровождается подписью: у интерактивной доски нет hover-подсказки, которая могла бы назвать
 неочевидную пиктограмму.
 

@@ -106,6 +106,7 @@ import {
   canUndo,
   createInitialState,
   emptyDraftHistoryRecord,
+  modeForView,
   reducer,
   restoreDraftHistory,
   toDocumentState,
@@ -1959,6 +1960,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           'action',
         );
       }
+      if (state.mode === 'pan') {
+        // Незавершённая ломаная переживает «Обзор» (`keepsPendingConstruction` в store.ts),
+        // и полоса обязана об этом сказать: иначе учитель, отъехавший посмотреть соседний
+        // угол листа, решит, что построение потеряно, и начнёт заново.
+        if (state.pendingSketchLineStart) {
+          return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая ломаная ждёт — вернитесь к «Линии», чтобы продолжить', 'action');
+        }
+        if (state.pendingSketchAnglePointIds.length > 0) {
+          return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая пометка угла ждёт — вернитесь к «Пометке угла», чтобы продолжить', 'action');
+        }
+        return sceneStatus('Обзор', 'Тащите лист мышью или пальцем — чертёж при этом не меняется', 'action');
+      }
       // Со включённой «фигурой рядом» на экране два чертежа, и общий для них инструмент
       // делает на каждом своё: щелчок по холсту наброска ставит точку наброска, щелчок по
       // грани — точку фигуры. Подсказка обязана называть оба, иначе она описывает половину
@@ -2779,7 +2792,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * itself: two lists would diverge on the first rearrangement of the buttons. A key is
    * read by its physical place (`event.code`), so the Russian layout does not get in its
    * way. Presentation disables construction, so it disables the tool keys with it —
-   * «Выбрать» excepted; fitting builds nothing and stays.
+   * «Выбрать» and «Обзор» excepted, the two that build nothing (`VIEWING_TOOLS` in the
+   * rail, which shows exactly the same pair there); fitting builds nothing and stays.
    */
   useEffect(() => {
     const toolOrder = toolOrderFor(state.centerView);
@@ -2793,7 +2807,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       );
       if (tool >= 0) {
         const mode = toolOrder[tool];
-        if (mode !== 'select' && presentationMode) return;
+        // Показ отключает строящие инструменты, но не осмотр: «Выбрать» и «Обзор» ничего
+        // не создают, и рельс в показе оставляет ровно их — клавиши обязаны совпадать.
+        if (mode !== 'select' && mode !== 'pan' && presentationMode) return;
         if (mode === 'move' && moveDisabled) return;
         event.preventDefault();
         if (sketchRelationPick) cancelSketchRelationPick('canvas');
@@ -2831,7 +2847,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   };
   const leavePresentation = (): void => {
     setPresentationMode(false);
-    dispatch({ type: 'set-mode', mode: presentationPreviousMode.current });
+    // Вид могли переключить, пока инструмент лежал отложенным: возвращать «Обзор» или другой
+    // инструмент наброска на объёмную фигуру нельзя — его кнопки там нет, а щелчок по фигуре
+    // в таком режиме не выбирает ничего. `modeForView` — то же правило, что у смены чертежа.
+    dispatch({ type: 'set-mode', mode: modeForView(presentationPreviousMode.current, state.centerView) });
     if (!compactShell) {
       setLeftOpen(true);
       setRightOpen(true);
@@ -3664,7 +3683,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
                 drawKind={state.sketchDrawKind}
                 onDrawKindChange={(kind) => dispatch({ type: 'set-sketch-draw-kind', kind })}
-                anglePicks={state.mode === 'angle' ? state.pendingSketchAnglePointIds : []}
+                anglePicks={state.mode === 'angle' || state.mode === 'pan' ? state.pendingSketchAnglePointIds : []}
                 anchorSnap={state.sketchAnchorSnap}
                 onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}
                 gridSnap={state.sketchGridSnap}

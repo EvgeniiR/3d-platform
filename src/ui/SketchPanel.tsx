@@ -260,7 +260,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const [circlePreview, setCirclePreview] = useState<{ cx: number; cy: number; rx: number; ry: number } | null>(null);
   const [marqueePreview, setMarqueePreview] = useState<{ start: Pt2; end: Pt2 } | null>(null);
   const [multiSelect, setMultiSelect] = useState(false);
-  const [spacePan, setSpacePan] = useState(false);
   const [lastPointerType, setLastPointerType] = useState<'mouse' | 'touch' | 'pen'>(() => (
     typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'
   ));
@@ -300,8 +299,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
    * recorded touch gesture, not by a passing assertion — the click/pan slop is only
    * 14 px on a coarse pointer, far short of a natural drag toward "straight up"). The
    * left-drag trade-off is the same one `blob` mode already accepts: that gesture stays
-   * with placement, while wheel, middle-drag, Space+drag, two fingers, the +/− buttons and
-   * «вписать» remain free to navigate without changing the active tool.
+   * with placement, while wheel, middle-drag, two fingers, the +/− buttons and «вписать»
+   * remain free to navigate without changing the active tool — and «Обзор» (`mode ===
+   * 'pan'`) hands the left drag to the page itself for as long as it is the chosen tool.
    */
   const placeDraw = useRef<GestureSession<null> | null>(null);
   const activeTouches = useRef(new Map<number, Pt2>());
@@ -311,30 +311,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     distance: number;
     anchor: Pt2;
   } | null>(null);
-
-  /** Space+drag is a temporary hand tool and never changes the active construction tool. */
-  useEffect(() => {
-    const interactive = (target: EventTarget | null): boolean => target instanceof Element && Boolean(target.closest(
-      'button, a, input, textarea, select, summary, [role="button"], [role="switch"], [role="menuitem"], [contenteditable="true"]',
-    ));
-    const down = (event: KeyboardEvent): void => {
-      if (event.code !== 'Space' || interactive(event.target)) return;
-      event.preventDefault();
-      setSpacePan(true);
-    };
-    const up = (event: KeyboardEvent): void => {
-      if (event.code === 'Space') setSpacePan(false);
-    };
-    const blur = (): void => setSpacePan(false);
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    window.addEventListener('blur', blur);
-    return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
-      window.removeEventListener('blur', blur);
-    };
-  }, []);
 
   /** Tools that resolve a single spot through `resolveDrawSnap` and preview it before the tap. */
   const placing = mode === 'points' || mode === 'draw' || mode === 'label';
@@ -1309,7 +1285,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           return;
         }
       }
-      const forcePan = event.button === 1 || (event.button === 0 && spacePan);
+      // «Обзор» — рука: весь левый жест уходит на лист, ничего не ставится и не выделяется.
+      // Средняя кнопка делает то же самое при любом инструменте.
+      const forcePan = event.button === 1 || (event.button === 0 && mode === 'pan');
       if (forcePan) {
         panOnly.current = true;
         panDrag.current = beginGesture(event, box);
@@ -1499,7 +1477,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
       <div className="flat-stage">
         <svg
           ref={svgRef}
-          className={`sketch-svg${placing || mode === 'angle' ? ' sketch-svg--placing' : ''}${dragging ? ' sketch-svg--blob' : ''}${spacePan ? ' sketch-svg--panning' : ''}`}
+          className={`sketch-svg${placing || mode === 'angle' ? ' sketch-svg--placing' : ''}${dragging ? ' sketch-svg--blob' : ''}${mode === 'pan' ? ' sketch-svg--panning' : ''}`}
           viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
           preserveAspectRatio="xMidYMid meet"
           role="graphics-document"
@@ -1820,11 +1798,13 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                   onChange={props.onGridSnapChange}
                   label="Привязка к сетке"
                   title={
-                    'Новая точка встаёт ровно на пересечение линий сетки, которые видно под чертежом. '
-                    + 'Шаг сетки меняется с приближением — вдвое мельче или вдвое крупнее, — поэтому '
-                    + 'точка, поставленная на крупном шаге, лежит на сетке и после приближения. '
-                    + 'Независимо от «К опорным направлениям»: там — чистые углы и параллели, здесь — '
-                    + 'координата. Действует и для надписи: у неё нет направления, но есть место.'
+                    'Новая точка встаёт на линии сетки, которые видно под чертежом: свободная — ровно '
+                    + 'на их пересечение. Шаг сетки меняется с приближением — вдвое мельче или вдвое '
+                    + 'крупнее, — поэтому точка, поставленная на крупном шаге, лежит на сетке и после '
+                    + 'приближения. Вместе с «К опорным направлениям» обе привязки работают разом: '
+                    + 'направление или выравнивание решает, куда идёт линия, а сетка — насколько далеко, '
+                    + 'сдвигая точку вдоль пойманной прямой до ближайшей линии сетки. Действует и для '
+                    + 'надписи: у неё нет направления, но есть место.'
                   }
                 />
                 {props.gridSnap ? (
@@ -1834,9 +1814,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             ) : null}
           </div>
           <div className="overlay-group">
-            <span className="overlay-note" title="Навигация не меняет инструмент: колесо масштабирует, пробел или средняя кнопка двигают, два пальца двигают и масштабируют.">
+            <span className="overlay-note" title="Навигация не меняет инструмент: колесо масштабирует, средняя кнопка двигает лист, два пальца двигают и масштабируют. Лист двигает и отдельный инструмент «Обзор» в рельсе слева.">
               {lastPointerType === 'mouse'
-                ? 'колесо — масштаб · пробел+перетаскивание — обзор'
+                ? 'колесо — масштаб · средняя кнопка или «Обзор» — двигать лист'
                 : 'два пальца — обзор и масштаб'}
             </span>
             <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить набросок" title="Приблизить">
