@@ -266,9 +266,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   const [circlePreview, setCirclePreview] = useState<{ cx: number; cy: number; rx: number; ry: number } | null>(null);
   const [marqueePreview, setMarqueePreview] = useState<{ start: Pt2; end: Pt2 } | null>(null);
   const [multiSelect, setMultiSelect] = useState(false);
-  const [lastPointerType, setLastPointerType] = useState<'mouse' | 'touch' | 'pen'>(() => (
-    typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'
-  ));
 
   /** Both stage axes determine the uniform SVG scale and the letterboxed visible frame. */
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
@@ -1292,9 +1289,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   useNativePointerStream(svgRef, true, {
     down: (event) => {
       if (!box || !svgRef.current) return;
-      if (event.pointerType === 'touch' || event.pointerType === 'pen' || event.pointerType === 'mouse') {
-        setLastPointerType(event.pointerType);
-      }
       capturePointer(svgRef.current, event);
       if (event.pointerType === 'touch') {
         activeTouches.current.set(event.pointerId, [event.clientX, event.clientY]);
@@ -1845,11 +1839,6 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             ) : null}
           </div>
           <div className="overlay-group">
-            <span className="overlay-note" title="Навигация не меняет инструмент: колесо масштабирует, средняя кнопка двигает лист, два пальца двигают и масштабируют. Лист двигает и отдельный инструмент «Обзор» в рельсе слева.">
-              {lastPointerType === 'mouse'
-                ? 'колесо — масштаб · средняя кнопка или «Обзор» — двигать лист'
-                : 'два пальца — обзор и масштаб'}
-            </span>
             <Button
               size="sm"
               onClick={() => zoom(1 / 1.25)}
