@@ -209,7 +209,12 @@ export function ToolRail({
   const empty = visibleTools.length === 0 && !foldAvailable;
 
   return (
-    <nav className="toolrail" aria-label="Инструменты" aria-hidden={empty || undefined}>
+    // `key={view}` remounts the rail on every view switch. Without it, a tool that exists in
+    // both tool sets — «Выбрать» — keeps its DOM node across the switch, so leaving it loses
+    // `.is-active` and plays its 0.12s fade-out while the freshly mounted new active tool
+    // («Обзор» entering the sketch) is already lit: for that overlap both read as selected,
+    // which looks like the old tool flashing before the real one takes over.
+    <nav key={view} className="toolrail" aria-label="Инструменты" aria-hidden={empty || undefined}>
       {visibleTools.map((tool) => (
         <ToolButton
           key={tool.value}
