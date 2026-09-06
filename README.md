@@ -47,7 +47,9 @@ current argument.
   to illustrate a problem, plus lightly filled or hatched closed faces and curved leaders.
   It can stand beside
   the 3D figure — the «фигура рядом» toggle the net and the projection already use — so a
-  schematic can be drawn while looking at the solid it describes. It is deliberately outside the exact model: no convex hull, no solver, no
+  schematic can be drawn while looking at the solid it describes, and a switch above the
+  left column hands that column and the tool rail to the figure's own catalogue and tools
+  (dragging a vertex included) without leaving the sketch. It is deliberately outside the exact model: no convex hull, no solver, no
   coordinate export — see [Deliberate limits](#deliberate-limits).
 - **Relationships survive edits.** A midpoint, projection, point on a surface, section,
   or inscribed body is stored by its definition instead of frozen screen coordinates.

@@ -252,6 +252,13 @@ export function modeForView(mode: InteractionMode, view: CenterView, from?: Cent
 }
 
 /**
+ * While a sketch and a figure stand paired, whose controls the left column and the tool
+ * rail currently show. Off the pair this has no effect: both surfaces simply follow
+ * `centerView` as they always did.
+ */
+export type SketchFocus = 'sketch' | 'figure';
+
+/**
  * What a sketch drag gesture moves. Every kind here is one that moves as a whole: a point
  * and a label by their own spot, a cloud, a freehand stroke and a circle by an offset. A
  * line and an angle mark are missing on purpose — both are written in terms of points, and
@@ -374,6 +381,13 @@ export interface AppState {
   centerView: CenterView;
   /** Стоит ли объёмная фигура рядом с плоским чертежом. При `centerView: 'figure'` не значит ничего. */
   withFigure: boolean;
+  /**
+   * Which of the paired drawings the left column and the tool rail currently serve, while
+   * `centerView === 'sketch'` and the figure stands paired beside it. Workspace state, like
+   * `mode`: not saved in `PresentationState`, not part of undo — a shared task must not
+   * arrive with its author's panel choice, and switching it never touches the document.
+   */
+  sketchFocus: SketchFocus;
   /**
    * Whether the scene writes the length of the selected segment and the area of the
    * selected face. Off by default — see `PresentationState.sceneMeasures`.
@@ -581,6 +595,7 @@ export type Action =
   | { type: 'set-flags'; flags: ViewportFlags }
   | { type: 'set-center-view'; view: CenterView }
   | { type: 'set-with-figure'; value: boolean }
+  | { type: 'set-sketch-focus'; focus: SketchFocus }
   | { type: 'set-scene-measures'; value: boolean }
   | { type: 'set-net-lengths'; value: boolean }
   | { type: 'set-projection-base'; base: ProjectionBase | null }
@@ -752,6 +767,7 @@ export function createInitialState(): AppState {
     flags: DEFAULT_PRESENTATION.flags,
     centerView: DEFAULT_PRESENTATION.centerView,
     withFigure: DEFAULT_PRESENTATION.withFigure,
+    sketchFocus: 'sketch',
     sceneMeasures: DEFAULT_PRESENTATION.sceneMeasures,
     netLengths: DEFAULT_PRESENTATION.netLengths,
     projectionBase: DEFAULT_PRESENTATION.projectionBase,
@@ -2793,16 +2809,48 @@ function baseReducer(state: AppState, action: Action): AppState {
       {
         const cancelled = cancelPendingConstructions(state);
         const mode = modeForView(cancelled.mode, action.view, state.centerView);
-        if (cancelled === state && state.centerView === action.view && state.mode === mode) return state;
+        // Leaving the sketch tab makes any figure-focus choice moot — it comes back to its
+        // default so a later pairing does not silently reopen where a different tab left off.
+        const sketchFocus: SketchFocus = action.view === 'sketch' ? cancelled.sketchFocus : 'sketch';
+        if (
+          cancelled === state
+          && state.centerView === action.view
+          && state.mode === mode
+          && state.sketchFocus === sketchFocus
+        ) return state;
         return {
         ...cancelled,
         centerView: action.view,
         mode,
+        sketchFocus,
         };
       }
 
-    case 'set-with-figure':
-      return state.withFigure === action.value ? state : { ...state, withFigure: action.value };
+    case 'set-with-figure': {
+      if (state.withFigure === action.value) return state;
+      // Turning pairing off removes the figure the focus switch was pointing at.
+      if (!action.value && state.centerView === 'sketch' && state.sketchFocus === 'figure') {
+        return {
+          ...state,
+          withFigure: action.value,
+          sketchFocus: 'sketch',
+          mode: modeForView(state.mode, 'sketch', 'figure'),
+        };
+      }
+      return { ...state, withFigure: action.value };
+    }
+
+    case 'set-sketch-focus': {
+      if (state.sketchFocus === action.focus) return state;
+      // The same boundary a tab switch crosses: an unfinished sketch line left waiting for
+      // its next point must not sit stranded once the rail no longer offers to continue it.
+      const cancelled = cancelPendingConstructions(state);
+      return {
+        ...cancelled,
+        sketchFocus: action.focus,
+        mode: modeForView(cancelled.mode, action.focus, state.sketchFocus),
+      };
+    }
 
     case 'set-scene-measures':
       return state.sceneMeasures === action.value ? state : { ...state, sceneMeasures: action.value };
@@ -3944,6 +3992,9 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     // through this same function, it happens by itself, and it must not reset a tool the
     // teacher chose. A document switch does that separately — `apply-document`.
     mode: modeForView(state.mode, presentationOf(document).centerView),
+    // Workspace-only, like `mode` above: an opened document never arrives with the previous
+    // one's figure-focus choice.
+    sketchFocus: 'sketch',
   };
 }
 
