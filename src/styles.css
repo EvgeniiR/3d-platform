@@ -32,6 +32,20 @@
   /* Тот же цвет, что и `PALETTE.cue.focus` в сцене: подсветка наведённого объекта
      обязана совпадать на всех трёх чертежах. */
   --cue-focus: #c026d3;
+  /* The step colours of a solution, the same values as `PALETTE.cue` in the scene: a
+     statement token wearing the accent of its object may not differ from the object by a
+     shade, so `statementAccent.test.ts` compares these against the palette itself. The
+     three that can stand for an object of the question — first, second, answer — also
+     carry a tint to fill a token with; the saturated value stays the token's border, where
+     it sits next to the drawing's own line at full strength. `aux` and `focus` colour no
+     token: one is the muted background of a step, the other belongs to the pointer. */
+  --cue-a: #2563eb;
+  --cue-a-soft: #e5ecfd;
+  --cue-b: #7c3aed;
+  --cue-b-soft: #f0e8fe;
+  --cue-result: #e11d48;
+  --cue-result-soft: #fde7ec;
+  --cue-aux: #64748b;
   /* Шкала кегля. Инструктивный текст не бывает мельче --fs-secondary: его читают
      с учебной дистанции, а не с расстояния вытянутой руки. */
   --fs-body: 14px;
@@ -1037,6 +1051,32 @@ kbd {
 .statement-token--figure {
   --statement-token-bg: #edf1f5;
   --statement-token-border: #8090a1;
+}
+
+/*
+ * A token of a task field carries the accent its own object was given in the drawing of
+ * the solution: the teacher points at the word in the statement and at the line on the
+ * figure with one gesture. Colour is not alone in saying it — the token keeps its text,
+ * and its title names the accent in words — and no colour is invented here: these are the
+ * step colours of the solver itself.
+ *
+ * Only a solution on screen paints anything (`accentOf`, `src/tasks/statement.ts`), so an
+ * edited statement or a changed task takes the accent away with the solution it belonged
+ * to, and a token of an object the solution does not use keeps the colour of its kind.
+ */
+.statement-token--cue-a {
+  --statement-token-bg: var(--cue-a-soft);
+  --statement-token-border: var(--cue-a);
+}
+
+.statement-token--cue-b {
+  --statement-token-bg: var(--cue-b-soft);
+  --statement-token-border: var(--cue-b);
+}
+
+.statement-token--cue-result {
+  --statement-token-bg: var(--cue-result-soft);
+  --statement-token-border: var(--cue-result);
 }
 
 .statement-token.is-active {
@@ -3975,31 +4015,34 @@ kbd {
   font-size: 12px;
 }
 
+/*
+ * A cue label wears the colour of the cue it names — the same values as `PALETTE.cue` in
+ * `scene/palette.ts`, kept by hand in one place (a WebGL palette cannot be reached through
+ * a CSS variable) and read from the same `--cue-*` tokens as the statement accents, so a
+ * label over the drawing and a token in the statement cannot drift apart.
+ */
 .scene-label--cue-a {
-  color: #2563eb;
+  color: var(--cue-a);
   border-color: #b9cdf8;
 }
 
 .scene-label--cue-b {
-  color: #7c3aed;
+  color: var(--cue-b);
   border-color: #d3c2fa;
 }
 
 .scene-label--cue-result {
-  /* Тот же малиновый, что PALETTE.cue.result в scene/palette.ts — держать вручную
-     в паре, как и --scene-surface: в CSS переменную из WebGL-палитры не протянуть. */
-  color: #e11d48;
+  color: var(--cue-result);
   border-color: #f6c6d3;
 }
 
 .scene-label--cue-aux {
-  color: #64748b;
+  color: var(--cue-aux);
   border-color: #d3dae4;
 }
 
 .scene-label--cue-focus {
-  /* Тот же цвет, что PALETTE.cue.focus в scene/palette.ts. */
-  color: #c026d3;
+  color: var(--cue-focus);
   border-color: #edb8f2;
 }
 
@@ -4722,8 +4765,9 @@ kbd {
   line-height: 1.5;
 }
 
-/* Темы справки: программная прокрутка тела модалки, не href="#…" — адрес вкладки
-   уже несёт share-ссылку задачи в hash. */
+/* Темы справки — лента вкладок: на экране живёт ровно выбранный раздел, а не все семь
+   сразу. Не обычные якоря и не прокрутка: адрес вкладки уже несёт share-ссылку задачи
+   в hash. Лента липкая, потому что она же и есть навигация по справке. */
 .help-topics {
   display: flex;
   flex-wrap: wrap;
@@ -4734,6 +4778,21 @@ kbd {
   background: var(--panel);
   padding: 2px 0 12px;
   margin-bottom: 4px;
+}
+
+/* Верхний отступ самого тела окна (16px) липкая полоса собой не закрывает: `top: 0`
+   у sticky отмеряется от края прокручиваемой области, а отрицательный верхний отступ
+   она компенсирует обратно. Без этой заглушки строка текста проезжала в просвете над
+   чипами и читалась обрезанной пополам. Полоса тянется и в боковые отступы, чтобы
+   закрыть их целиком. */
+.help-topics::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  top: -16px;
+  height: 16px;
+  background: var(--panel);
 }
 
 .help-topics__item {
@@ -4750,6 +4809,51 @@ kbd {
 
 .help-topics__item:hover {
   background: var(--border);
+}
+
+/* Выбранный раздел виден сам по себе, без наведения: у доски наведения нет вовсе.
+   Заливка, рамка и вес шрифта, а не один только цвет текста. */
+.help-topics__item.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: inset 0 -3px 0 var(--accent);
+  font-weight: 700;
+}
+
+.help-topics__item.is-active:hover {
+  background: var(--accent-soft);
+}
+
+.help-panel {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.help-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.help-panel > p {
+  margin: 0 0 10px;
+}
+
+/* Подзаголовок внутри раздела: он делит сплошной текст на куски, которые видно
+   с одного взгляда, поэтому отделён сверху заметно сильнее, чем снизу. */
+.help-panel h3 {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.help-panel h3:first-child {
+  margin-top: 2px;
+}
+
+.help-note {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .modal__body section h3 {

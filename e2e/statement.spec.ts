@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import {
+  canvas,
   clickScene,
   findPointSpot,
   openFigureEditor,
@@ -436,7 +437,7 @@ test('statement selection suspends a sketch line through Escape, Undo and comple
   if (!stage) throw new Error('Набросок не отрисован');
   const first = { x: stage.x + stage.width * 0.35, y: stage.y + stage.height * 0.45 };
   const second = { x: stage.x + stage.width * 0.65, y: stage.y + stage.height * 0.45 };
-  const draw = page.locator('.toolrail').getByRole('button', { name: 'Построить линию' });
+  const draw = page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' });
   const points = sketch.getByTestId('sketch-point');
   const lines = sketch.getByTestId('sketch-line');
   const pointTokens = page.locator('.statement-token--point');
@@ -506,4 +507,42 @@ test('statement selection suspends a sketch line through Escape, Undo and comple
   await redo.click();
   await expect(lines).toHaveCount(1);
   await expect(points).toHaveCount(2);
+});
+
+
+/**
+ * One click on one edge, one name.
+ *
+ * The ends of a line reach the reducer in the order the ray met them, and the statement
+ * used to spell that order out: the object menu over the very same edge said «Ребро AB»
+ * while the token in the sentence read «BA». The check goes through the drawing rather
+ * than through the lists of «Данные задачи», because that is where the two orders part.
+ */
+test('a line is called the same by the object menu and by the statement', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const a = await findPointSpot(page, 'A');
+  const b = await findPointSpot(page, 'B');
+  // A third of the way along AB and a touch inside the face: the ray has to meet the edge
+  // itself rather than a vertex at either end of it.
+  const spot: [number, number] = [a[0] + (b[0] - a[0]) * 0.35, a[1] + (b[1] - a[1]) * 0.35 - 0.012];
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const bounds = await canvas(page).boundingBox();
+  if (!bounds) throw new Error('Scene canvas has no bounds');
+  await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu.locator('.scene-context-menu__title')).toHaveText(/^Ребро /);
+  const named = (await menu.locator('.scene-context-menu__title').innerText()).replace('Ребро ', '').trim();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // The reported gesture: the placeholder of «Первая прямая», then the edge on the drawing.
+  await page.locator('.statement-token--taskField').first().getByRole('button').first().click();
+  await page.keyboard.press('Escape');
+  await clickScene(page, spot);
+
+  await expect(page.locator('.statement-token--taskField .statement-token__value').first()).toHaveText(named);
+  // And the sentence a teacher reads out loud says the same name in place.
+  await expect(page.getByRole('textbox', { name: 'Условие, связанное с фигурой' }))
+    .toContainText(`прямыми ${named}`);
 });

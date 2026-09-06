@@ -20,7 +20,7 @@ import { vApprox, type V3 } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
-import { bodyAnchorIds, bodyWord, canonicalEdgeKey, circleId, describeBody, describeCircle, describeDefinition, edgeName, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
+import { bodyAnchorIds, bodyWord, canonicalEdgeKey, circleId, describeBody, describeCircle, describeDefinition, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
 import { recognizeFaceCenter } from '../model/faceCenter';
@@ -37,6 +37,7 @@ import { bodyColor, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, type Segmen
 import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
 import { pairTask, type SceneObjectSelection } from '../app/selection';
+import { lineHeading, lineName, lineNaming } from '../app/segmentNames';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import {
   describeSelection,
@@ -754,20 +755,26 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
 
     const drawn: CatalogRow[] = scene.segments
       .filter((segment) => segment.kind === 'drawn')
-      .map((segment) => ({
-        key: `segment:${segment.id}`,
-        title: `${nameOf(segment.a)}${nameOf(segment.b)}`,
-        // Оформление — часть приметы объекта в списке: «жирный» и «прямая» отличают
-        // две одноимённые линии друг от друга.
-        detail: ['построенный отрезок',
-          segment.extend ? 'прямая' : null,
-          segment.bold ? 'жирный' : null,
-          segment.arrow ? `вектор ${nameOf(segment.a)} → ${nameOf(segment.b)}` : null,
-        ].filter((part): part is string => part !== null).join(' · '),
-        color: cssColor(segmentColor(segment.kind, segment.color)),
-        selection: { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] },
-        testId: 'segment-row',
-      }));
+      .map((segment) => {
+        // Noun and letters from the one rule (`src/app/segmentNames.ts`): a segment drawn
+        // from C to A stands here under the name the strip and the statement give it — AC —
+        // while a vector drawn the same way stands under CA, where its arrow points.
+        const { noun, name } = lineNaming(scene, segment);
+        return {
+          key: `segment:${segment.id}`,
+          title: name,
+          // Что это за линия и как она оформлена — примета, по которой две одноимённые
+          // строки различаются. Стрелка названа концами: направление читается без чертежа.
+          detail: [
+            `${noun.built} ${noun.one}`,
+            segment.arrow ? `${nameOf(segment.a)} → ${nameOf(segment.b)}` : null,
+            segment.bold ? noun.bold : null,
+          ].filter((part): part is string => part !== null).join(' · '),
+          color: cssColor(segmentColor(segment.kind, segment.color)),
+          selection: { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] } as const,
+          testId: 'segment-row',
+        };
+      });
 
     const circleRows: CatalogRow[] = circles.map((circle) => ({
       key: `circle:${circle.id}`,
@@ -799,7 +806,7 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
       .map((point) => ({
         key: `point:${point.id}`,
         title: displayName(point.name),
-        detail: describeDefinition(scene, edges, point.def),
+        detail: describeDefinition(scene, edges, point.def, point.id),
         error: errorOf(point.id) ?? (offFace(point.def, resolved) ? 'вне грани' : null),
         color: cssColor(PALETTE.aux),
         selection: { kind: 'point', id: point.id },
@@ -829,7 +836,10 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
       const style = scene.edgeStyles.find((candidate) => candidate.key === key);
       return {
         key: `edge:${key}`,
-        title: `${nameOf(pointIds[0])}${nameOf(pointIds[1])}`,
+        // The pair came out of a face traversal, and a traversal runs whichever way the
+        // face winds — the list used to show DA and B₁B where the heading it opens said
+        // «Ребро AD». The row is a row about the edge itself, so it takes the edge's name.
+        title: lineNameForDisplay(scene, pointIds[0], pointIds[1]),
         detail: style?.bold ? 'ребро · жирное' : 'ребро',
         color: style ? cssColor(segmentColor('edge', style.color)) : undefined,
         selection: { kind: 'edge', key, pointIds },
@@ -844,7 +854,7 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
     }));
 
     return [
-      { id: 'drawn', title: 'Отрезки', origin: 'built', kind: 'segment', rows: drawn },
+      { id: 'drawn', title: 'Линии', origin: 'built', kind: 'segment', rows: drawn },
       { id: 'circles', title: 'Окружности', origin: 'built', kind: 'circle', rows: circleRows },
       { id: 'bodies', title: 'Круглые тела', origin: 'built', kind: 'body', rows: bodyRows },
       { id: 'aux', title: 'Дополнительные точки', origin: 'built', kind: 'point', rows: auxRows },
@@ -1245,6 +1255,7 @@ function ObjectInspector(props: FigurePanelProps & {
     return shell(title, (
       <SegmentInspector
         segment={segment}
+        scene={scene}
         nameOf={nameOf}
         measurements={from && to ? segmentMeasures(from, to, state.scale) : []}
         actions={actionButtons(false)}
@@ -1266,7 +1277,7 @@ function ObjectInspector(props: FigurePanelProps & {
       <>
         <MeasurementList measurements={resolved?.position ? pointMeasures(resolved.position, state.scale) : []} />
         <div className="definition-card">
-          <strong>{describeDefinition(scene, props.edges, point.def)}</strong>
+          <strong>{describeDefinition(scene, props.edges, point.def, point.id)}</strong>
           {resolved?.error ? <span className="field-error">{resolved.error}</span> : null}
         </div>
         {/* Перетаскивание за край грани не пускает, а поле ввода принимает любое число:
@@ -1537,11 +1548,13 @@ function PointEditor({
 
   if (point.def.kind === 'on-line') {
     const def = point.def;
-    const line = edgeName(scene, def.a, def.b);
+    // The same three letters the catalogue row spells out, from the same place, so the row
+    // and this field cannot disagree about the point they are both talking about.
+    const { from, subject, vector } = onLineEquationParts(scene, def, point.id);
     return (
       <div className="point-list__edit point-list__edit--ratio">
         <span className="hint hint--tight">
-          {pointName(scene, def.a)}P =
+          {from}{subject} =
         </span>
         <TextInput
           mono
@@ -1549,9 +1562,9 @@ function PointEditor({
           value={def.t}
           invalid={!tryParseExact(def.t).ok}
           onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 't', value })}
-          ariaLabel={`Коэффициент вдоль ${line} для точки ${displayName(point.name)}`}
+          ariaLabel={`Коэффициент вдоль ${vector} для точки ${displayName(point.name)}`}
         />
-        <span className="hint hint--tight">·{line}</span>
+        <span className="hint hint--tight">·{vector}</span>
       </div>
     );
   }
@@ -1588,7 +1601,7 @@ function PointEditor({
     return (
       <div className="point-list__edit point-list__edit--ratio">
         <span className="hint hint--tight">
-          {edgeName(scene, def.a, def.b)}, от {pointName(scene, def.a)}
+          {lineNameForDisplay(scene, def.a, def.b)}, от {pointName(scene, def.a)}
         </span>
         <TextInput
           mono
@@ -1617,6 +1630,7 @@ function PointEditor({
 /** Все свойства выбранного отрезка находятся в одном стабильном полноразмерном блоке. */
 function SegmentInspector({
   segment,
+  scene,
   nameOf,
   measurements,
   actions,
@@ -1624,6 +1638,8 @@ function SegmentInspector({
   dispatch,
 }: {
   segment: Segment;
+  /** Where the noun and the letters of this line are read from — `lineNaming`. */
+  scene: Scene;
   nameOf: (id: string) => string;
   measurements: readonly Measurement[];
   /** The segment's ordinary actions; `objectActions` decides what they are. */
@@ -1633,7 +1649,11 @@ function SegmentInspector({
   dispatch: (action: Action) => void;
 }): ReactNode {
   const current = segment.color ?? 'default';
-  const name = `${nameOf(segment.a)}${nameOf(segment.b)}`;
+  // The bare letters of this line, for the colour labels that already carry a noun of
+  // their own, and what the arrow switch calls it with the arrow off: «Отрезок AC» for a
+  // plain line, «Прямая AC» for one continued past its ends.
+  const name = lineName(scene, segment);
+  const straight = lineHeading(scene, { ...segment, arrow: false });
   return (
     <div className="segment-inspector" data-testid="segment-inspector">
       <MeasureReveal measurements={measurements} />
@@ -1695,7 +1715,7 @@ function SegmentInspector({
               }
             }}
             options={[
-              { value: 'none', label: `Отрезок ${name}` },
+              { value: 'none', label: straight },
               { value: 'arrow', label: `Вектор ${nameOf(segment.a)} → ${nameOf(segment.b)}` },
             ]}
           />
@@ -2077,7 +2097,6 @@ function DerivedPointForm({
   const centerDef: PointDef | null = polyhedronCenter.supported
     ? { kind: 'polyhedron-center', refs: centerRefs, definition: polyhedronCenter.definition }
     : null;
-  const existingPolyhedronCenter = centerDef ? findPointByDefinition(scene, centerDef) : null;
   // Центр грани есть не у всякой грани, а плоскость — у любой: список зависит от способа.
   const faceChoices = useMemo(
     () => (isFaceKind(kind) ? faces.map((face) => ({ face, support: faceSupport(kind, face.positions) })) : []),
@@ -2115,8 +2134,9 @@ function DerivedPointForm({
     && !latitudeOutside
     && !shareOutside;
   const endpointsValid = first !== '' && second !== '' && first !== second;
-  const canAdd = needsPolyhedronCenter
-    ? centerDef !== null && existingPolyhedronCenter === null
+  /** Whether the form has been filled in far enough to state a definition at all. */
+  const ready = needsPolyhedronCenter
+    ? centerDef !== null
     : needsCoords
     ? coordsValid
     : isFaceKind(kind)
@@ -2133,10 +2153,18 @@ function DerivedPointForm({
                 ? endpointsValid && ratioError === null
                 : endpointsValid;
 
-  const add = () => {
+  /**
+   * The definition the filled-in form stands for, or null while it stands for none.
+   *
+   * The form asks it before the click as well as at it: a construction the scene already
+   * holds is our own point, and offering to build it a second time only to answer with a
+   * refusal is worse than saying so where the button is. The centre of the figure has said
+   * it that way from the start; `sameDefinition` (`src/model/scene.ts`) recognizes the rest.
+   */
+  function pendingDefinition(): PointDef | null {
     let def: PointDef;
     if (kind === 'polyhedron-center') {
-      if (!centerDef) return;
+      if (!centerDef) return null;
       def = centerDef;
     } else if (kind === 'coords') def = { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
     else if (kind === 'midpoint') def = { kind: 'midpoint', a: first, b: second };
@@ -2144,26 +2172,35 @@ function DerivedPointForm({
     else if (kind === 'reflect-point') def = { kind: 'reflect-point', point: source, center: first };
     else if (kind === 'foot-line') def = { kind: 'foot-line', point: source, a: first, b: second };
     else if (kind === 'rim-angle') {
-      if (!chosenBody) return;
+      if (!chosenBody) return null;
       // У конуса верхнего основания нет — выбор просто не предлагается.
       def = { kind: 'rim-angle', bodyId, cap: chosenBody.kind === 'cylinder' ? cap : 'base', angle };
     } else if (kind === 'side-angle') {
-      if (!chosenBody) return;
+      if (!chosenBody) return null;
       def = { kind: 'side-angle', bodyId, angle, t: share };
     } else if (kind === 'sphere-angle') {
-      if (!chosenBody) return;
+      if (!chosenBody) return null;
       def = { kind: 'sphere-angle', bodyId, latitude, longitude: angle };
-    } else if (!selectedFace) return;
+    } else if (!selectedFace) return null;
     else if (needsPlane) {
       def = { kind: kind === 'foot-plane' ? 'foot-plane' : 'reflect-plane', point: source, refs: faceRefsForDisplay(scene, selectedFace.ids) };
     } else if (kind === 'face-center') {
       const support = recognizeFaceCenter(selectedFace.positions);
-      if (!support.supported) return;
+      if (!support.supported) return null;
       def = { kind: 'face-center', refs: faceRefsForDisplay(scene, selectedFace.ids), definition: support.definition };
     } else {
       def = { kind, refs: faceRefsForDisplay(scene, selectedFace.ids) };
     }
-    dispatch({ type: 'add-derived-point', def });
+    return def;
+  }
+
+  const pendingDef = ready ? pendingDefinition() : null;
+  const alreadyBuilt = pendingDef ? findPointByDefinition(scene, pendingDef) : null;
+  const canAdd = ready && alreadyBuilt === null;
+
+  const add = () => {
+    if (!pendingDef) return;
+    dispatch({ type: 'add-derived-point', def: pendingDef });
     setFirst('');
     setSecond('');
     setSource('');
@@ -2212,11 +2249,9 @@ function DerivedPointForm({
         </div>
       ) : null}
 
-      {needsPolyhedronCenter ? (
+      {needsPolyhedronCenter && !alreadyBuilt ? (
         <p className="hint hint--tight">
-          {existingPolyhedronCenter
-            ? `Центр уже построен: ${existingPolyhedronCenter.name}.`
-            : polyhedronCenter.supported ? polyhedronCenter.label : polyhedronCenter.reason}
+          {polyhedronCenter.supported ? polyhedronCenter.label : polyhedronCenter.reason}
         </p>
       ) : null}
 
@@ -2357,6 +2392,17 @@ function DerivedPointForm({
           </div>
           {ratioError ? <p className="hint hint--tight">{ratioError}</p> : null}
         </>
+      ) : null}
+
+      {/* Названо своё построение своим именем: центр у фигуры один, и о нём так и говорили
+          с самого начала, а остальные виды до этого отвечали «Здесь уже есть точка N» —
+          как о чужой помехе на месте, куда собирались строить. */}
+      {alreadyBuilt ? (
+        <p className="hint hint--tight">
+          {needsPolyhedronCenter
+            ? `Центр уже построен: ${displayName(alreadyBuilt.name)}.`
+            : `Эта точка уже построена: ${displayName(alreadyBuilt.name)}.`}
+        </p>
       ) : null}
 
       <Button size="sm" onClick={add} disabled={!canAdd}>

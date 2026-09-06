@@ -210,7 +210,7 @@ Four additional lists each answer a distinct textbook-diagram need:
 `model/sketch.ts`), начиная заново с «A», а не продолжая буквы фигуры: подпись — это то,
 что отличает условную точку от настоящей вершины, и общий счётчик стёр бы этот сигнал.
 
-Точка наброска, появившаяся щелчком по пустому месту в инструменте «Построить линию»
+Точка наброска, появившаяся щелчком по пустому месту в инструменте «Линия / ломаная»
 (`sketch-draw-at`, `app/store.ts`), помечена `origin: 'line'` — та же мысль, что у
 `ScenePoint.origin: 'segment'` в точной сцене: конец построения, а не отдельно
 запрошенная точка. Точка, поставленная инструментом «Поставить точку», и точка готовой
@@ -366,6 +366,14 @@ the three shared tools follow it, and the sketch's own tools come after them.
 текущего вида (`toolsFor(view)`), и клавиши 1–9 берутся из того же списка
 (`toolOrderFor(view)`) — так же, как раньше 1–4 брались из единственного списка `TOOLS`
 (теперь `STANDARD_TOOLS`/`SKETCH_TOOLS`).
+
+Each tool has exactly one name. A `ToolSpec`'s `ariaLabel` therefore *starts with* its
+visible `label` and only then explains, so the caption a teacher reads, the name a screen
+reader announces and the phrase voice control accepts are the same words (WCAG 2.5.3
+«Label in Name»); prose anywhere else that names a tool spells it the way the button does.
+«Линия / ломаная» broke that once — it was announced as «Построить линию», and the sketch
+column taught that third spelling in turn. `src/ui/ToolRail.test.tsx` holds the property
+over every tool of every view in every rail state rather than over one example.
 
 «Карандаш» ведёт штрих протяжкой и прореживает его один раз, на отпускании: порог
 прореживания задан в экранных точках и переводится в координаты чертежа текущим масштабом,
@@ -813,6 +821,21 @@ re-announcing interactive controls on every choice.
 действий, а не веткой внутри `objectActions.ts`. Для группы инспектор показывает общие
 операции и подсказку перемещения, не выдумывая неоднозначное объединённое значение разных
 свойств.
+
+The column and the rail divide the page between them: the column owns what applies to the
+drawing as a whole («Готовые схемы», «Объекты наброска», «Очистить набросок») and the door
+into one object's properties, while the rail owns the tools. `SketchOverview` used to own
+both — two paragraphs, 632 of the overview's 755 characters on an empty document against
+two buttons, enumerating the very tools standing one hand's width to the right, partly
+under names those buttons did not carry. The pointer at the rail survives where a teacher
+is already looking: `App.tsx`'s status line under the canvas says «Выберите инструмент в
+рельсе слева от чертежа» for exactly the state in which no tool is chosen. What the
+overview keeps is the sentence separating a sketch from computed geometry — mistaking a
+schematic for a calculated drawing is this product's central confusion, and the overview of
+the page that invites it is where that has to be said. `SketchInspector.overview.test.tsx`
+holds both halves: the three whole-sketch actions present, full-size and confirmed where
+destructive, and the prose neither losing that sentence nor growing back into a retelling
+of the rail.
 
 Частые свойства одиночного объекта дублирует компактная панель прямо у нижнего края
 холста: у линии это тип, видимость и метки, у окружности — вид очертания, у угла — дуга или
@@ -1360,6 +1383,27 @@ hover, а failed-статус запускает повтор. Глобальн�
 уровнем «Мои задачи / Задачник»; в первой вкладке находятся текущая работа, именованные
 записи, recovery и, при входе, device-only работы.
 
+The dialog opens on whichever tab holds something. «Мои задачи» is the default only when this
+device already has the teacher's own work — a named task, a recent replacement, or a
+device-only record; otherwise the dialog opens on «Задачник» (`hasOwnWork` in
+`ui/Modals.tsx`). An empty shelf is not a greeting: before this, a teacher who had saved
+nothing was met by «Сохранённых задач нет.» while the ready-made library sat behind a
+neighbouring tab that said nothing about itself. The current-work card keeps its place at the
+head of «Мои задачи», one press away.
+
+## Встроенная справка
+
+`HelpModal` (`src/ui/Modals.tsx`) shows one topic at a time. `HELP_TOPICS` is a real tablist —
+`role="tab"`/`role="tabpanel"`, roving `tabindex` with arrows, Home and End, and a visible
+selected state that needs no hover — and only the selected topic exists in the markup
+(`HelpTopicBody`). The chips used to be a bookmark rather than a switch: they scrolled to a
+heading inside a single scroll of about forty thousand characters, whose longest paragraph ran
+to some six hundred words. Nobody reads that at a desk, let alone at a board. Each topic is
+laid out as headings, short paragraphs and lists; the text still describes actual behaviour, so
+the restructuring moved facts around rather than dropping them. The mouse-and-board note is
+common to every topic and therefore stands under the panel, outside all of them. Programmatic
+switching, not `href="#…"`: the tab address already carries a task's share link in its hash.
+
 ## Ссылка на сцену
 
 Обе формы ссылки дают получателю независимую копию: правки автора в неё не приезжают, а
@@ -1398,6 +1442,15 @@ hover, а failed-статус запускает повтор. Глобальн�
 сразу записывается как draft без recovery пустой заготовки. Meaningful работа остаётся на
 экране до контекстного выбора и при принятии ссылки переносится в recovery.
 
+The question about that choice is one dialog with three occasions (`ReplaceDocumentModal`,
+`kind`): opening a saved scene, accepting a shared link, and «Новая задача». The mechanics
+are shared — the same `replaceDocument` puts the current work into the draft and into
+«Недавние замены» before the new document arrives — and so is the sentence that says so,
+which is what makes the replacement undoable. The words around it are not: a teacher who
+pressed «Новая задача» opens nothing, so that occasion asks about starting a task and its
+button says the same. Only the shared link is undismissable: the platform holds it until it
+is answered, while the two the teacher started themselves close like any other dialog.
+
 После принятия или явного «Оставить текущую» share hash потребляется через
 `history.replaceState` с сохранением pathname и search. Ошибка оставляет hash для retry;
 для окончательно ненужного состояния есть явное удаление ссылки из адреса.
@@ -1411,6 +1464,111 @@ hover, а failed-статус запускает повтор. Глобальн�
 замены или удаления, но не блокирует вычисление. Наведение и фокус подсвечивают тот же
 семантический объект во всех видимых чертежах. Преобразование в обычный текст заменяет
 токены их текущими подписями и отменяется одним шагом истории.
+
+A line is named by the object, never by the click that reached it. The hit test answers the
+same edge as A,B through one face and as B,A through the other, so `lineEndsForDisplay`
+(`src/model/scene.ts`) runs a pair of ends through `faceRefsForDisplay` — the traversal
+that already names faces and names a selected edge in the strip under the drawing — and
+`pick-segment` puts them into a task field in that order. Everything reading the field then
+agrees: the chips of «Данные задачи», the token in the sentence, the label the solver draws
+on the direction vector, and the question over the solution. Points chosen one at a time are
+a list and keep the order they were chosen in; a field is never reordered at display time,
+so the text cannot disagree with the data it shows.
+
+That rule is not the statement's own: `lineNameForDisplay` (`src/model/scene.ts`) is
+where a surface asks what an undirected line is called, and no surface spells out the order
+it happens to hold the ends in. Each of them held a different one. `Scene.segments` keeps
+them as the pencil went — the click that started the line is `a` — so a segment drawn from C
+to A read «отрезок CA» in the strip, in the heading of its own menu and inspector, in the row
+of «Все объекты» and in the sentences about hiding and deleting it, all beside a statement
+calling the same line AC. The rows of «Рёбра» took theirs from the winding of the face they
+were walked out of, and showed DA and B₁B under a heading that said «Ребро AD». Now every
+surface that writes a line down asks one vocabulary instead of spelling a name of its own:
+`src/app/segmentNames.ts` answers with the noun and the letters together, and the strip and
+the menu (`selectionDescription`, `src/app/objectActions.ts`), the inspector with its
+«Вектор» switch, both groups of the catalogue (`src/ui/FigurePanel.tsx`) and the messages
+about hiding and deleting (`src/app/store.ts`) write down what they are given.
+
+That vocabulary is two rules, and the second one carries the mathematics. The noun follows
+the object: a plain construction is «отрезок», one continued past both ends is «прямая», one
+carrying an arrow is «вектор». The drawing already said all three — the dashes past the ends,
+the arrowhead at `b` — while the words said «отрезок» to every one of them, so the inspector
+could offer «Обратить вектор» over a heading calling the same object a segment. Russian
+agreement is data and not logic here: every form of each noun is spelled out in `LineNoun`,
+because «прямая» drags «прямую», «жирная» and «скрыта» along with it and no surface should
+have to derive one and get it wrong.
+
+The letters then follow the noun. «отрезок» and «прямая» are undirected words and take the
+undirected name: the line through A and C is AC however the pencil went. «вектор» is a
+directed word and may not — a vector drawn from C to A *is* CA, the very pair the inspector's
+«Вектор C → A» switch and the «Обратить вектор» action already spell out — so its letters come
+from `edgeName` and the arrow decides the order of the ends exactly as it decides the picture.
+A consequence worth stating: «Обратить вектор» renames the object, in the strip, in the menu,
+in the heading and in the catalogue, because the reversed arrow is a different vector, while
+the name of a segment depends on nothing at all.
+
+Two things stand outside that rule on purpose. The task statement's fields stand for an
+undirected прямая (`twoPointLine`, `src/solve/types.ts`) and no field of any task means a
+vector, so the token, the plain-text export and the object list of the statement editor keep
+the canonical name and never say «вектор»: a vector put into a field is the line it lies on.
+And the document keeps the ends the teacher drew, so dressing a line up moves no letter of
+what the class is asked about and nothing is rewritten under a saved lesson.
+
+The sentence a point's definition is written as asks there too. It is the row of the same
+catalogue the drawn segments are listed in, so «середина CA» stood one line away from the
+segment now called AC; `describeDefinition` (`src/model/scene.ts`) names the line of a
+`midpoint`, a `ratio`, an `on-line`, a `cross-lines`, a `cross-plane` and a `foot-line` the
+one way the figure names it. That is why the rule lives in the model rather than in
+`src/tasks`: the model may not reach up a layer to borrow it, and a second copy of it beside
+`describeDefinition` is exactly the thing that produced two names in the first place.
+
+Three of those definitions do carry a direction, and the sentence keeps it in words instead
+of in the order of the letters. A ratio names the end it counts from — «на отрезке AC,
+1 : 2 от C» — and the ghost label under the cursor names it too, because the name no longer
+says which end it is. A point on a line stays a vector equation, so only the line before it
+is canonical and the vector after the coefficient is not: «на прямой AC, CQ = 1/3·CA» is the
+point 1/3 of the way from C towards A, while `·AC` there would be the point on the other
+side of C.
+
+The letter on the left of that equals sign is the point the row is about, and it is the one
+thing a definition does not carry: `describeDefinition` takes the id of the point it is
+describing and asks `onLineEquationParts` (`src/model/scene.ts`) for the three letters of the
+equation. Until it did, a fixed `P` stood there, and the catalogue read «Q — на прямой AC,
+CP = 5/4·CA» about the point it had just named Q. A ghost under the cursor has no point to
+name yet, and none is invented for it: the sentence then states the same step the way a ratio
+row does — «на прямой AC, 5/4·CA от C». The editable row of the point inspector writes that
+equation around a text field for the coefficient and reads its letters from the same place, so
+the row and the field one click away cannot call the three things by different names.
+`src/model/definitionNames.test.ts` reads every kind of definition back letter by letter and
+requires each run of Latin letters to spell out points of the scene, with the coordinate frame
+of a longitude (D-083) as the single deliberate exception. A foot of a perpendicular has no direction to keep at all; it is named «на прямую
+AC», not «на ребро», because the foot is the one on the whole line and can land outside the
+edge that fixes it. `src/app/segmentNames.test.ts` compares those sentences with every other
+surface — the strip, the heading, the statement and the messages in one comparison, which is
+the only way «one row away from each other» can be checked at all — and
+`src/model/definitionNames.test.ts` reads the directed ones back as arithmetic and checks
+that they still land on the point the definition builds.
+
+The stored order is not rewritten: this is a display rule, and a reopened document keeps the
+ends exactly as they were drawn — the arrow of a vector still points where it pointed.
+`edgeName` (`src/model/scene.ts`) stays the raw spelling of a given pair, for the places that
+do mean a specific order: the ends of a vector, «Вектор C → A» in the inspector and «Обратить
+вектор: A → C» among the object's actions, and the vector equation of a point on a line
+(«CQ = 1/3·CA»), where the two letters are a direction rather than a name.
+
+Once a step of the solution is on screen, the token of a task field carries the accent its
+own object carries in the drawing — the first object blue, the second violet, the answer
+crimson. `taskFieldAccent` (`src/tasks/statement.ts`) declares one colour per field of each
+task, because the colour belongs to the object and not to the field's place in the list:
+«расстояние от точки до плоскости» draws the plane blue and the point violet. The
+declaration is pinned to the solvers themselves (`src/tasks/statementAccent.test.ts`): every
+kind of task is solved, the cues showing each field's object are found by their geometry, and
+a field drawn in more than one colour — the triangle of «площадь треугольника» is blue while
+its sides are multiplied and crimson once it is the answer — is given no accent at all.
+`aux` and `focus` are not accents: one is the muted background of a step, the other belongs
+to the pointer. The accent lives exactly as long as the drawing it promises — `state.solved`
+with at least one revealed step — and its colours are the `--cue-*` variables of
+`styles.css`, checked against `PALETTE.cue`.
 
 Ссылка на поле задачи — это само поле, а не его копия в тексте. Щелчок по нему включает
 ожидание объекта (`set-active-slot`) и открывает список, суженный до того, что поле
@@ -1714,6 +1872,26 @@ deleting someone else's point. The face-point button deliberately lands on a qua
 the middle, so it cannot coincide with the centre on a parallelogram and put two different
 constructions under one click.
 
+That identity is structural, and `sameDefinition` (`src/model/scene.ts`) sees through the one
+thing a definition writes down that its object does not have: an order. A line has no
+direction, so the ends of a `midpoint`, a `foot-line` and the line of a `cross-plane` are
+compared as a pair; a crossing is of two lines and of neither of them first, so `cross-lines`
+is compared as an unordered pair of unordered pairs; a face reaches a definition wound
+whichever way the traversal that found it ran, so the plane of a `foot-plane`, a
+`reflect-plane` or a `cross-plane` and the face of a centre are compared as the same cycle,
+and the vertex list of a `polyhedron-center` as a set. Where the order means something it is
+kept: a ratio turns over as a whole («AC, 1 : 3» is «CA, 3 : 1» and not «CA, 1 : 3»), a point
+on a line stays a vector equation along the ends it stores, `on-face` keeps the two edges u
+and v are measured along, and a reflection is of one point about another and not the reverse.
+Numbers stay text and are compared as text, as they are everywhere in the document. Until the
+projection was compared as a pair, the platform did not recognize the point it had built
+itself: the foot asked for on «CA» was a stranger to the foot standing on «AC», so nothing
+offered to remove it and the second attempt reported someone else's point in the way. Nothing
+is rewritten in a stored document by this: identity answers a question, and a file that spells
+one projection two ways opens with both of its points.
+`src/model/definitionIdentity.test.ts` puts the question to every kind of definition, both
+ways round, and sweeps the two undirected pairs over every pair of points of the figure.
+
 A transverse section is task preparation rather than a fake persisted polygon. The
 `prepare-transverse-section` store action creates three exact `on-body` points at `t=1/2`,
 selects the body, fills the section plane, and rebuilds the linked statement as one undo
@@ -1847,11 +2025,23 @@ in the statement instead of selecting an object.
 Camera navigation is explicit on the canvas (`+`, `−`, and fit). Unfolding stays in the
 tool rail behind a divider: it changes the figure rather than the camera, and remains
 available during presentation because it does not author the lesson. Presentation mode enters neutral selection mode,
-closes both editors and transient capture, then restores the previous interaction mode on
+closes both editors and transient capture — the statement pick and the armed task-data slot
+alike, because neither can be answered by a click the mode itself refuses — then restores the
+previous interaction mode on
 exit. The left drawer is forced to its read-only overview and the right drawer to a
 statement-and-data summary plus the prepared solution. UI controls and the figure-dispatch
 boundary both reject authoring while active; solution reveal and drawing navigation remain
 available.
+
+The status strip under the drawing changes with it. Every authoring prompt names something
+presentation has taken off the screen — a column, a rail tool, «Решить» — so one branch
+answers for all of them and stands above them, below the error branches only: a broken figure
+is news in the middle of a lesson too. What it says is what presentation really has: dragging
+the 3D drawing to turn it and the camera views above it while the figure is the main drawing,
+and the «Задача и решение» drawer, which is where the statement, the steps and the answer are
+during a lesson. A solved task says so and names that drawer instead of the right column.
+There is no branch for a stale answer, because a shown answer is never stale: the edit that
+makes one stale takes it down in the same step (`solved` and `solutionStale` below).
 Every global action the teacher presses stays visible in the top bar — saving, sharing, the
 task library, presentation, a new task, help, and account access. There is no `Ещё` menu:
 commands one reaches for mid-lesson cannot live behind a disclosure. The room for them comes
@@ -2013,12 +2203,30 @@ surface; in a narrower column it remains an ordinary tab because the strip may w
 переключателями и быстрыми видами. Привязка, направление переноса, координаты второго конца
 и раскрытие стоят оверлеями над холстом и потому не меняют его размер.
 
+The strip also carries the way back from a loss — «Отменить» beside a removal notice,
+«Вернуть как было» beside a broken or warned figure — and both stop at the door of
+presentation. They dispatch the same `undo` over the document, and a lesson screen that
+refuses every construction, folds both columns and leaves the rail only the tools that
+build nothing must not keep one document-editing button within a tap of the class. The
+reason itself stays on the strip: a broken drawing is news mid-lesson too, and the way to
+act on it is «Завершить показ» above the drawing. The removal notice goes with its button,
+because a report of an authoring step the class never saw is authoring as well.
+
+Свежесть ответа полоса описывает одним признаком, а не двумя. `solved` и `solutionStale`
+образуют ровно три состояния: решения нет, решение есть и относится к текущей фигуре, или
+прежнее решение устарело — и тогда его на экране уже нет. Пары «показан и устарел» не
+бывает: правка, поднимающая `solutionStale`, тем же действием снимает `solved`, а открытый
+документ приходит с обоими снятыми, потому что `DocumentState` их не хранит. Об устаревшем
+решении говорит колонка «Задача и решение» строкой «Задача изменилась — решите заново»,
+рядом с кнопкой «Решить»; полоса в этот момент зовёт нажать её. Инвариант закреплён
+перебором в `src/app/solutionFreshness.test.ts`.
+
 На рабочей десктопной ширине верхняя панель остаётся одной строкой. Ниже 1180 px перенос
 разрешён как предохранитель от горизонтальной прокрутки. Сплошной акцент принадлежит
 активному инструменту и основному действию; вкладки и глобальные команды отмечаются формой,
 не конкурируя с ними тем же цветом.
 
-When four drawing tabs leave insufficient room for five full camera labels, the camera
+When four drawing tabs leave insufficient room for the full row of camera words, the camera
 group becomes one native «Вид камеры…» selector through a centre-column query. Every
 command remains visible and usable without hover or a keyboard, while wider centres keep
 the direct buttons. This compact form, rather than smaller labels or touch targets, keeps
@@ -2101,6 +2309,44 @@ the stage and canvas boxes remain unchanged, so opening a drawer cannot refit th
 недействительным, а переключение единицы длины `a` — нет. Оно меняет запись ответа, а не
 задачу, поэтому решение пересчитывается синхронно и не устаревает. По той же причине
 отмена, не затронувшая фигуру, задачу и данные, не гасит показанное решение.
+
+## The camera frame
+
+The scene is drawn by a perspective camera. It holds one angle of its own — the vertical
+one — and derives the horizontal angle from the shape of its container, so the tighter side
+of the frame is the vertical one on a wide panel and the horizontal one on a narrow panel.
+Every number that decides where the camera stands comes from that single observation and
+lives in `src/scene/frame.ts`, apart from the scene itself: it is arithmetic over an angle
+and a proportion, and a test sweeps it over a grid of container shapes without WebGL
+(`frame.test.ts`).
+
+**Fitting** places the camera at the distance where a sphere around the figure, taken with
+a margin for labels and axis arrows, sits inside the tighter side. That one distance serves
+the standard views, the reset after the figure changes size (`resetView`) and the fit of an
+unfolded net, so «вписать» and «изометрия» cannot disagree about how much room a figure needs.
+
+**A container that changes shape keeps the reach of the frame, not the default view.** The
+camera's vertical angle does not depend on the panel, so a panel that grows narrower used to
+keep the figure's height on screen and lose it sideways: opening a flat drawing beside the
+figure — which every companion tab does by default — pushed the names of a cube's vertices
+outside the panel, and the teacher had to press «вписать» to see the figure whole. On every
+resize the distance is now scaled by exactly the ratio the frame narrowed by
+(`reframeScale`), which preserves the reach: the radius the frame covers around the point
+the camera looks at. Only the distance moves. A scene turned by hand keeps its direction, a
+scene zoomed in by hand keeps the same share of the figure in view, and a panel that returns
+to its width returns to the same picture; a container that only grows wider does not move
+the camera at all, because the vertical angle was already the tighter side. Moving a camera
+changes no DOM box, so the reframing cannot feed its own `ResizeObserver`.
+
+**The standard views** are the isometry, the four views along an axis — сверху, снизу,
+спереди, сбоку — and «вписать». Looking from below is a viewpoint of its own rather than a
+mirror the teacher has to imagine: a round body shows nothing of its lower base from above.
+An axis view does not aim exactly along its axis but a ten-thousandth off it, because the
+camera's up vector points along `Oz` and a direction that coincides with it leaves the
+orientation of the frame undefined — the deflection is invisible on screen, decides the
+rotation, and makes the bottom view an exact mirror of the top one. The letter of an axis
+that looks the camera in the eye is not drawn at all: it would stand in the middle of the
+figure and read as a label of whatever lies under it.
 
 ## Выбор точки
 

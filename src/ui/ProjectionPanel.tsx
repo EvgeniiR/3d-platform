@@ -500,7 +500,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         preserveAspectRatio="xMidYMid meet"
         role="graphics-document"
         aria-roledescription="интерактивный чертёж"
-        aria-label="Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
+        aria-label="Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева."
         data-testid="projection"
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
         onContextMenu={(event) => {

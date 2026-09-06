@@ -579,7 +579,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         preserveAspectRatio="xMidYMid meet"
         role="graphics-document"
         aria-roledescription="интерактивный чертёж"
-        aria-label="Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Отрезки» слева."
+        aria-label="Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева."
         data-testid="net"
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
         onContextMenu={(event) => {

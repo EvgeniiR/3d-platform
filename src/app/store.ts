@@ -1,6 +1,6 @@
 /** Состояние площадки и все действия над ним. */
 
-import { displayName } from '../math/format';
+import { capitalize, displayName } from '../math/format';
 import type { ProjectionBase } from '../geometry/project';
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
@@ -23,12 +23,12 @@ import {
   definitionBodyId,
   definitionRefs,
   describeCircle,
-  edgeName,
   emptyScene,
   findPoint,
   findPointAt,
   findPointByDefinition,
   faceRefsForDisplay,
+  lineEndsForDisplay,
   pointName,
   resolveScene,
   sameDefinition,
@@ -177,6 +177,7 @@ import {
 } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { liveSelections, pairTask, type SceneObjectSelections } from './selection';
+import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
 
@@ -303,10 +304,6 @@ const undoable = (text: string): AppMessage => ({ text, undo: true });
 
 /** The same, under its own heading: not every undoable change is a loss. */
 const undoableAs = (label: string, text: string): AppMessage => ({ text, undo: true, label });
-
-/** A phrase built from model words opens a sentence: «вписанная окружность…» → «Вписанная…». */
-const capitalize = (text: string): string =>
-  text.replace(/^./, (letter) => letter.toLocaleUpperCase('ru'));
 
 export interface AppState {
   documentId: string;
@@ -625,7 +622,10 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
       return `Точка ${pointName(scene, ref.id)}`;
     case 'segment': {
       const segment = scene.segments.find((item) => item.id === ref.id);
-      return segment ? `Отрезок ${edgeName(scene, segment.a, segment.b)}` : 'Отрезок';
+      // Noun and letters both from the one rule: the sentence about hiding this line says
+      // the very words the strip, the menu and the catalogue say — «Вектор CA», not
+      // «Отрезок AC» about the same object.
+      return segment ? lineHeading(scene, segment) : capitalize(MISSING_LINE_NOUN.one);
     }
     case 'circle': {
       const circle = scene.circles.find((item) => item.id === ref.id);
@@ -638,8 +638,18 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
   }
 }
 
-/** «Точка скрыта», но «отрезок скрыт»: род объекта решает окончание. */
-const feminine = (ref: HideableRef): boolean => ref.kind === 'point' || ref.kind === 'circle';
+/**
+ * «Точка скрыта», но «отрезок скрыт»: род объекта решает окончание.
+ *
+ * A line has no one gender: «отрезок» and «вектор» are masculine while «прямая» is
+ * feminine, so the ending is asked of the noun the object is actually called by.
+ */
+const feminine = (scene: Scene, ref: HideableRef): boolean => {
+  if (ref.kind === 'point' || ref.kind === 'circle') return true;
+  if (ref.kind !== 'segment') return false;
+  const segment = scene.segments.find((item) => item.id === ref.id);
+  return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).gender === 'feminine';
+};
 
 /** Оформление одного отрезка. Снимок для отмены кладётся сам: сцена изменилась. */
 function styleSegment(
@@ -1385,10 +1395,12 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
     return point?.role === 'aux' && !used.has(id);
   });
   const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
-  // The loss is named: one segment by its own name, several by their number. Points that
-  // lived only for them are counted apart — their disappearance is the easy one to miss.
+  // The loss is named: one line by its own noun and its own name — «Вектор CA удалён»,
+  // «Прямая AC удалена» — and several by their number, where the count is of the objects
+  // and not of any one of them. Points that lived only for them are counted apart: their
+  // disappearance is the easy one to miss.
   const gone = removed.length === 1
-    ? `Отрезок ${edgeName(state.scene, removed[0].a, removed[0].b)} удалён`
+    ? `${lineHeading(state.scene, removed[0])} ${lineNoun(removed[0]).removed}`
     : `Удалено отрезков: ${removed.length}`;
   const withPoints = deletable.length > 0 ? `; созданных с ними точек: ${deletable.length}` : '';
   return {
@@ -1656,6 +1668,13 @@ function baseReducer(state: AppState, action: Action): AppState {
       const requestedName = action.name?.trim();
       if (action.name !== undefined && (requestedName === ''
         || state.scene.points.some((point) => point.name === requestedName))) return state;
+      // Asked for the very same construction twice, the platform is refusing over its own
+      // work, not over someone else's: `sameDefinition` recognizes «проекция A на AC» as the
+      // point already standing in the list, whichever order that row wrote its ends in, and
+      // the sentence says which point that is. «Здесь уже есть точка» stays for what it
+      // really means — a point built some other way that happens to occupy the place.
+      const built = findPointByDefinition(state.scene, action.def);
+      if (built) return { ...state, message: note(`Эта точка уже построена: ${displayName(built.name)}`) };
       const twin = findPointAt(state.scene, action.def);
       if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
       const name = requestedName ?? suggestAuxName(state.scene);
@@ -1849,7 +1868,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene,
         message: undoableAs('Чертёж', action.hidden
-          ? `${describeHideable(state.scene, action.object)} ${feminine(action.object) ? 'скрыта' : 'скрыт'}`
+          ? `${describeHideable(state.scene, action.object)} ${feminine(state.scene, action.object) ? 'скрыта' : 'скрыт'}`
           : `${describeHideable(state.scene, action.object)} снова на чертеже`),
       };
     }
@@ -1939,13 +1958,21 @@ function baseReducer(state: AppState, action: Action): AppState {
       const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
       if (!spec || !slotTakes(spec, 'line')) return state;
       if (action.ids[0] === action.ids[1] || !hasLivePointRefs(state.scene, action.ids)) return state;
+      /*
+       * The ends go into the field in the order the figure names them, not in the order
+       * the click reached them: the hit test answers a cube edge as A,B from one face and
+       * as B,A from the other, and the field is read back as a name — in the statement, in
+       * «Данные задачи», and on the direction vector the solver labels. Two clicks on the
+       * same edge from two sides must give one question and one wording.
+       */
+      const ends = lineEndsForDisplay(state.scene, action.ids[0], action.ids[1]);
       // A line fills a line field whole, with both of its ends; into a field of three or
       // more points it puts those two ends and waits for the rest.
       if (spec.count === 2) {
-        const slots = { ...state.slots, [key]: [...action.ids] };
+        const slots = { ...state.slots, [key]: ends };
         return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
-      return pushIntoSlot(state, key, action.ids, 'line');
+      return pushIntoSlot(state, key, ends, 'line');
     }
 
     case 'pick-face': {
@@ -2402,7 +2429,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       // Marking a corner that is already marked hands back the mark that is already there
       // (`addSketchAngle`), so the drawing does not change — and three deliberate taps that
       // visibly do nothing read as a broken tool. Say which mark answered them instead, the
-      // way «Построить линию» reports the line it hands back rather than falling silent.
+      // way «Линия / ломаная» reports the line it hands back rather than falling silent.
       const existed = added.sketch === state.scene.sketch;
       return {
         ...state,

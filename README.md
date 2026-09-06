@@ -60,6 +60,11 @@ current argument.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
+- **The built-in help is read one topic at a time.** «Справка» opens on a strip of seven
+  topics; picking one replaces what is on screen instead of adding to a single long
+  scroll, and each topic is laid out as headings, short paragraphs and steps. The task
+  window follows the same idea: until this device holds the teacher's own work, it opens
+  on the ready-made task library rather than on an empty shelf.
 
 ![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)
 
@@ -109,7 +114,7 @@ current argument.
   whole-sketch actions together: «Готовые схемы» to insert, and — behind a separator,
   since it discards work — «Очистить набросок» to wipe the drawing back to empty; it
   asks for confirmation only when it would discard work; deleting a line drawn by
-  tapping empty canvas with «Построить линию» removes the
+  tapping empty canvas with «Линия / ломаная» removes the
   endpoint(s) it created for itself once no other line still names them, while a point
   placed on purpose with «Поставить точку» — or still shared with a surviving line —
   is never touched, and the undo message names how many points went with the line;

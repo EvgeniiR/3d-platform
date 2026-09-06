@@ -68,6 +68,11 @@ task library — because the audience is Russian school teachers.
   `npm run check`: вложенный preview-сервер попадёт в сетевую песочницу и вызовет
   лишний запрос разрешения. Прямой префикс `npm exec playwright test` уже разрешён
   постоянно и не требует подтверждения в новых сессиях.
+- Если в одном рабочем дереве прогон идёт не один, задайте свои `E2E_PORT`,
+  `E2E_BUILD_DIR` и `E2E_OUTPUT_DIR` — иначе прогоны затрут друг другу сборку и молча
+  проверят чужой бандл: `E2E_PORT=4207 E2E_BUILD_DIR=dist-e2e-имя
+  E2E_OUTPUT_DIR=test-results-имя npm exec playwright test [пути]`. Без этих переменных
+  всё как раньше: порт 4173, каталог `dist`, артефакты в `test-results`.
 - Перед выпуском выполняйте `npm run build`; полный регрессионный прогон состоит из
   `npm run typecheck`, `npm test`, `npm run build` и `npm exec playwright test`.
 - Не фиксируйте в документации количество тестов и локальные пути к браузерам: они

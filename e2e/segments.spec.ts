@@ -159,3 +159,159 @@ test('перезагрузка не включает выбор данных з�
   await page.keyboard.press('Escape');
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 });
+
+/**
+ * One line, one name — gathered from every surface that writes one down.
+ *
+ * The ends of a drawn segment are stored in the order the pencil went, and the surfaces
+ * used to spell that order out one by one: a segment drawn from C to A read «отрезок CA»
+ * in the strip, in the heading of its own menu and in the row of «Все объекты», beside a
+ * statement calling the same line AC. The names are compared with each other rather than
+ * with a word written into the test, so a surface that forgets the rule is caught here
+ * whatever the cube happens to be called.
+ */
+function sameNameEverywhere(names: Record<string, string>): void {
+  const values = Object.values(names);
+  expect(values[0], `собрано: ${JSON.stringify(names)}`).not.toBe('');
+  for (const [where, name] of Object.entries(names)) {
+    expect(`${where}: ${name}`).toBe(`${where}: ${values[0]}`);
+  }
+}
+
+test('проведённый в обратную сторону отрезок назван одинаково на всех поверхностях', async ({ page }) => {
+  const [c, a] = await vertexSpots(page, ['C', 'A']);
+  await drawSegment(page, c, a);
+  await expect(drawnRows(page)).toHaveCount(1);
+
+  const names: Record<string, string> = {};
+  names['строка каталога'] = ((await drawnRows(page).first().locator('.object-row__copy strong').innerText())).trim();
+
+  // The row opens the inspector of that very segment: its heading and its «Вектор» switch.
+  await drawnRows(page).first().click();
+  const inspector = page.getByTestId('segment-inspector');
+  await expect(inspector).toHaveCount(1);
+  names['заголовок инспектора'] = ((await page.locator('.context-panel__head strong').innerText()))
+    .replace('Отрезок ', '').trim();
+  names['переключатель «Вектор»'] = ((await inspector.getByRole('radio', { name: /^Отрезок / })
+    .or(inspector.getByRole('button', { name: /^Отрезок / })).first().innerText()))
+    .replace('Отрезок ', '').trim();
+
+  // The strip under the drawing, for the same segment picked on the drawing itself.
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const middle: [number, number] = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
+  await clickScene(page, middle);
+  await expect(page.locator('.center-status')).toContainText('Выбран отрезок');
+  names['строка состояния'] = ((await page.locator('.center-status__text').first().innerText()))
+    .replace(/^.*Выбран отрезок /s, '').replace(/ —.*$/s, '').trim();
+
+  const bounds = await canvas(page).boundingBox();
+  if (!bounds) throw new Error('Scene canvas has no bounds');
+  await page.mouse.click(
+    bounds.x + bounds.width * middle[0],
+    bounds.y + bounds.height * middle[1],
+    { button: 'right' },
+  );
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  names['заголовок меню'] = ((await menu.locator('.scene-context-menu__title').innerText()))
+    .replace('Отрезок ', '').trim();
+
+  // The same line inside the sentence, filled from the object's own menu.
+  await menu.getByRole('menuitem', { name: /В условие: Первая прямая/ }).click();
+  names['токен условия'] = ((await page
+    .locator('.statement-token--taskField .statement-token__value').first().innerText())).trim();
+
+  sameNameEverywhere(names);
+});
+
+/**
+ * A vector is named by its arrow — the word and the letters both — where React writes it.
+ *
+ * The row of «Все объекты» and the «Вектор» switch of the inspector are the two surfaces the
+ * unit sweep can only reach through the rule they call (`lineNaming`, `lineHeading` in
+ * `src/app/segmentNames.ts`); here they are the real thing. The same line is read twice: as a
+ * plain segment, where the undirected word keeps the canonical name whichever way the pencil
+ * went, and with the arrow on, where «вектор» is a directed word and has to spell the ends
+ * the arrow is drawn between. The letters are taken off the page, so the check does not have
+ * to know what this cube's vertices are called — only that the two readings differ, which is
+ * what says the arrow is being followed rather than the canon.
+ */
+test('вектор назван по стрелке — и словом, и буквами — в каталоге и в переключателе', async ({ page }) => {
+  const [c, a] = await vertexSpots(page, ['C', 'A']);
+  // Drawn from C to A: the stored order runs against the name, so a surface that spells the
+  // stored order out is telling on itself.
+  await drawSegment(page, c, a);
+  const row = () => drawnRows(page).first();
+  await expect(drawnRows(page)).toHaveCount(1);
+  const undirected = ((await row().locator('.object-row__copy strong').innerText())).trim();
+  await expect(row()).toContainText('построенный отрезок');
+
+  await row().click();
+  const inspector = page.getByTestId('segment-inspector');
+  await expect(inspector).toHaveCount(1);
+  const arrow = inspector.getByRole('radio', { name: /^Вектор .+ → .+$/ })
+    .or(inspector.getByRole('button', { name: /^Вектор .+ → .+$/ })).first();
+  await arrow.click();
+
+  const [from, to] = ((await arrow.innerText()).replace('Вектор ', '')).split('→').map((end) => end.trim());
+  expect(from).not.toBe('');
+  // The arrow reverses the canonical pair, and that is the whole point of reading it here.
+  expect(`${from}${to}`).not.toBe(undirected);
+  await expect(page.locator('.context-panel__head strong')).toHaveText(`Вектор ${from}${to}`);
+  // The off position of the same switch keeps the undirected word and the canonical letters.
+  await expect(inspector.getByRole('radio', { name: /^Отрезок / })
+    .or(inspector.getByRole('button', { name: /^Отрезок / })).first())
+    .toHaveText(`Отрезок ${undirected}`);
+
+  await openObjectCatalog(page);
+  await expect(row().locator('.object-row__copy strong')).toHaveText(`${from}${to}`);
+  await expect(row()).toContainText('построенный вектор');
+  await expect(row()).toContainText(`${from} → ${to}`);
+});
+
+/**
+ * The sentences about taking a line off the drawing name it too, and by the same rule: the
+ * line the teacher is told about must be the line they see in the list they clicked.
+ */
+test('сообщения о скрытии и удалении называют отрезок так же, как каталог', async ({ page }) => {
+  const [c, a] = await vertexSpots(page, ['C', 'A']);
+  await drawSegment(page, c, a);
+  const row = drawnRows(page).first();
+  const name = ((await row.locator('.object-row__copy strong').innerText())).trim();
+
+  // An undoable loss is announced under the drawing, beside its «Отменить».
+  const notice = page.getByTestId('removal-notice');
+  await row.locator('..').getByTestId('visibility-toggle').click();
+  await expect(notice).toContainText(`Отрезок ${name} скрыт`);
+
+  await row.locator('..').getByTestId('visibility-toggle').click();
+  await expect(notice).toContainText(`Отрезок ${name} снова на чертеже`);
+
+  await row.click();
+  await page.getByRole('button', { name: 'Удалить отрезок' }).click();
+  await expect(notice).toContainText(`Отрезок ${name} удалён`);
+});
+
+/**
+ * The «Рёбра» group used to be titled by the winding of the face the row was walked out of
+ * — DA, B₁B — while the heading that row opens said «Ребро AD». An edge is a row about the
+ * edge itself, so the list says what the heading and the list of objects the statement
+ * offers say; the three are compared with each other, not with names written down here.
+ */
+test('ребро названо одинаково в каталоге, в заголовке и в списке объектов условия', async ({ page }) => {
+  const group = page.locator('[data-catalog-group="edges"]');
+  await group.locator('.catalog-group__toggle').click();
+  const rows = group.locator('.object-row');
+  await expect(rows).toHaveCount(12);
+  const titles = (await rows.locator('.object-row__copy strong').allInnerTexts()).map((title) => title.trim());
+
+  await rows.first().click();
+  const heading = ((await page.locator('.context-panel__head strong').innerText()))
+    .replace('Ребро ', '').trim();
+  expect(heading).toBe(titles[0]);
+
+  // Every edge at once: the statement offers its own list of lines, built by the same rule.
+  await page.getByRole('button', { name: 'Вставить объект' }).click();
+  const offered = (await page.locator('.statement-picker__group[aria-label="Прямые"] button').allInnerTexts())
+    .map((label) => label.replace('Прямая ', '').trim());
+  for (const title of titles) expect(offered, title).toContain(title);
+});

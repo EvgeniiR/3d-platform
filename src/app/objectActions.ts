@@ -24,7 +24,7 @@
  * disappears with it is asked in the same words wherever the deletion was started from.
  */
 
-import { displayName } from '../math/format';
+import { capitalize, displayName } from '../math/format';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceSpotParameters } from '../model/onFace';
 import { isDraggable } from '../model/drag';
@@ -38,10 +38,10 @@ import {
   circleId,
   describeCircle,
   describeRemoval,
-  edgeName,
   faceEdges,
   faceName,
   faceRefsForDisplay,
+  lineNameForDisplay,
   findPointAt,
   findPointByDefinition,
   pointName,
@@ -57,6 +57,7 @@ import { getTaskSpec, slotFilled } from '../solve/types';
 import type { StatementReference } from './document';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
 import type { SceneObjectSelection } from './selection';
+import { lineLabel, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 import {
   flaggedHidden,
   hasHiddenObjects,
@@ -184,13 +185,25 @@ export function selectionDescription(
     case 'segment': {
       const segment = scene.segments.find((candidate) => candidate.id === selection.id);
       if (!segment) return null;
-      return { label: `отрезок ${edgeName(scene, segment.a, segment.b)}`, gender: 'masculine' };
+      /*
+       * The noun says what the line is and the letters follow the noun — one rule, in
+       * `src/app/segmentNames.ts`, which every surface that writes this object down asks.
+       *
+       * «отрезок» and «прямая» are undirected words: drawn from C to A the line is still
+       * AC, the name the statement token, the object picker of the statement editor and
+       * the field of the task give it. «вектор» is a directed word and takes the ends the
+       * arrow is drawn between, so this heading, the «Вектор C → A» switch of the
+       * inspector and «Обратить вектор» in this object's own actions cannot contradict
+       * one another. Nothing of that reaches the document, which keeps the ends the
+       * teacher drew.
+       */
+      return { label: lineLabel(scene, segment), gender: lineNoun(segment).gender };
     }
     case 'edge': {
       // The same traversal a face gets: edge A₁B₁ and edge B₁A₁ are one name, chosen by
       // the very function that names faces.
-      const [from, to] = faceRefsForDisplay(scene, selection.pointIds);
-      return { label: `ребро ${edgeName(scene, from, to)}`, gender: 'neuter' };
+      const name = lineNameForDisplay(scene, selection.pointIds[0], selection.pointIds[1]);
+      return { label: `ребро ${name}`, gender: 'neuter' };
     }
     case 'face': {
       const face = findFace(faces, selection.ids);
@@ -219,9 +232,6 @@ export function describeSelection(
   return description ? capitalize(description.label) : null;
 }
 
-function capitalize(text: string): string {
-  return text.replace(/^./, (letter) => letter.toLocaleUpperCase('ru'));
-}
 
 function findFace(faces: readonly FigureFace[], ids: readonly string[]): FigureFace | undefined {
   const key = [...ids].sort().join('|');
@@ -298,8 +308,12 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
   switch (ref.kind) {
     case 'point':
       return 'точку';
-    case 'segment':
-      return 'отрезок';
+    case 'segment': {
+      // «Скрыть вектор» and «Скрыть прямую»: the entry takes away this very object and
+      // has to call it what the heading above it calls it.
+      const segment = scene.segments.find((candidate) => candidate.id === ref.id);
+      return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).it;
+    }
     case 'circle':
       return 'окружность';
     case 'body': {
@@ -453,8 +467,9 @@ function placeHereAction(hit: ScenePickHit): ObjectAction {
   };
 }
 
-/** How an object is named in a thickness label: nominative, genitive, and «жирный» to match. */
+/** How an object is named in a thickness label: accusative, genitive, and «жирный» to match. */
 interface ThicknessNoun {
+  /** Accusative: «Сделать отрезок жирным», «Сделать прямую жирной». */
   one: string;
   of: string;
   /** Instrumental: «жирным» for a masculine or a neuter word, «жирной» for a feminine one. */
@@ -609,16 +624,20 @@ function segmentActions(
   const scene = state.scene;
   const segment = scene.segments.find((candidate) => candidate.id === id);
   if (!segment) return [];
+  // Every label below calls the object by the same noun the heading above them does:
+  // «Сделать вектор жирным», «Удалить прямую».
+  const noun = lineNoun(segment);
   const actions = lineActions(
     scene,
     segment.a,
     segment.b,
-    { one: 'отрезок', of: 'отрезка', bold: 'жирным' },
+    { one: noun.it, of: noun.of, bold: noun.boldWith },
     { bold: segment.bold, toggleBold: { type: 'toggle-segment-bold', id } },
     place,
   );
   if (segment.arrow) {
-    // Only a vector has a direction, so the entry appears together with the arrow.
+    // Only a vector has a direction, so the entry appears together with the arrow. It
+    // renames the object as it turns it: reversed, this is the other vector.
     actions.splice(1, 0, {
       id: 'reverse-segment',
       label: `Обратить вектор: ${pointName(scene, segment.b)} → ${pointName(scene, segment.a)}`,
@@ -630,7 +649,7 @@ function segmentActions(
   if (segment.kind === 'drawn') {
     actions.push({
       id: 'remove-segment',
-      label: 'Удалить отрезок',
+      label: `Удалить ${noun.it}`,
       effect: dispatch({ type: 'remove-segment', id }),
       danger: true,
       menu: true,

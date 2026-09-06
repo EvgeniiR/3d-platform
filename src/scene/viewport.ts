@@ -17,6 +17,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 
 import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
+import { fitDistance as frameFitDistance, reframeScale } from './frame';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
 export type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
@@ -770,18 +771,25 @@ export class Viewport {
 
   /** Расстояние, при котором фигура целиком помещается в кадр с небольшим полем. */
   private fitDistance(radius = this.sceneRadius): number {
-    const framed = Math.max(radius, 1) * 1.25;
-    const vertical = THREE.MathUtils.degToRad(this.camera.fov) / 2;
-    const horizontal = Math.atan(Math.tan(vertical) * Math.max(this.camera.aspect, 0.2));
-    return Math.max(framed / Math.sin(vertical), framed / Math.sin(horizontal));
+    return frameFitDistance(radius, this.camera.fov, this.camera.aspect);
   }
 
-  /** Стандартные виды: изометрия, сверху, спереди, сбоку. */
+  /**
+   * The standard views: the isometry and the four looks along an axis.
+   *
+   * A view along an axis aims a ten-thousandth off that axis rather than exactly at it.
+   * Exactly along `Oz` the direction would coincide with `camera.up`, and the orientation
+   * of the frame would be undefined — the camera is built by `lookAt`, which returns a
+   * degenerate basis on two collinear vectors. The deflection is invisible on screen, and
+   * it decides the rotation: the bottom view comes out an exact mirror of the top one
+   * instead of a random turn of it.
+   */
   setStandardView(view: StandardView): void {
     const distance = this.fitDistance();
     const directions: Record<StandardView, THREE.Vector3> = {
       iso: new THREE.Vector3(0.95, -1.35, 0.85).normalize(),
       top: new THREE.Vector3(0.0001, -0.0001, 1),
+      bottom: new THREE.Vector3(0.0001, -0.0001, -1),
       front: new THREE.Vector3(0, -1, 0.0001),
       side: new THREE.Vector3(1, 0.0001, 0.0001),
     };
@@ -3634,14 +3642,52 @@ export class Viewport {
   private resize(): void {
     const width = this.width;
     const height = this.height;
+    const previousAspect = this.camera.aspect;
     // updateStyle оставляем включённым: иначе canvas растягивается до размера
     // в физических пикселях и ломает раскладку колонок.
     this.renderer.setSize(width, height);
     this.labelRenderer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.keepFrameReach(previousAspect);
     for (const material of this.lineMaterials) material.resolution.set(width, height);
     this.labelsDirty = true;
+  }
+
+  /**
+   * Keep the reach of the frame when the container changes shape.
+   *
+   * The camera holds its vertical angle and derives the horizontal one from the container's
+   * proportions. So a panel that grew narrower — a flat drawing opened beside the figure, a
+   * column folded away, a resized window — used to keep the figure's height on screen and
+   * cut it off at the sides: the vertex names went past the edge, and by default the teacher
+   * saw a clipped drawing.
+   *
+   * The camera is pushed back by exactly the ratio the frame narrowed by (`reframeScale`),
+   * which preserves the reach — the radius the frame covers around the point it looks at —
+   * instead of restoring the opening isometry. A scene zoomed in or turned by hand stays
+   * zoomed in and turned: only the distance changes, the direction and the target are left
+   * alone. A container that only grows wider does not move the camera at all, because there
+   * the frame is already held by the vertical angle.
+   *
+   * Moving a camera changes no DOM box, so this cannot wake its own `ResizeObserver`: there
+   * is no «reframe — measure — reframe» loop to fall into.
+   */
+  private keepFrameReach(previousAspect: number): void {
+    const scale = reframeScale(this.camera.fov, previousAspect, this.camera.aspect);
+    if (!Number.isFinite(scale) || Math.abs(scale - 1) < 1e-6) return;
+    // The fold frames are recorded in the same world coordinates and the animation returns
+    // to them every frame: a recording left behind would undo the reframing right after it.
+    for (const frame of [this.foldCamera, this.foldCameraTarget]) {
+      if (!frame) continue;
+      const recorded = frame.position.clone().sub(frame.target);
+      if (recorded.lengthSq() < 1e-12) continue;
+      frame.position.copy(frame.target).addScaledVector(recorded, scale);
+    }
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    if (offset.lengthSq() < 1e-12) return;
+    this.camera.position.copy(this.controls.target).addScaledVector(offset, scale);
+    this.controls.update();
   }
 
   private markLabelsDirty = (): void => {

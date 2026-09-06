@@ -270,7 +270,7 @@ export interface SketchPoint {
   /**
    * The point appeared as a line's own endpoint and is deleted once nothing else needs
    * it — the sketch's own version of `ScenePoint.origin: 'segment'` above, set exactly
-   * where that one is: tapping empty canvas with «Построить линию» (`sketch-draw-at` in
+   * where that one is: tapping empty canvas with «Линия / ломаная» (`sketch-draw-at` in
    * `app/store.ts`), never «Поставить точку» (`add-sketch-point`) or a preset
    * (`model/sketchPresets.ts`, built from named points on purpose). See
    * `deleteSketchLineWithOwnedPoints` below for the "nothing else needs it" test.

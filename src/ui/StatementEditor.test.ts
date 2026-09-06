@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../app/store';
+import { computeFigure } from '../model/figure';
+import { resolveScene } from '../model/scene';
+import { resolveStatementReference } from '../tasks/statement';
 import { referenceOptions } from './StatementEditor';
 
 describe('statement reference options', () => {
@@ -17,5 +20,20 @@ describe('statement reference options', () => {
     expect(options.some((option) => option.reference.kind === 'face'
       && option.reference.refs.includes(blocked))).toBe(false);
     expect(options.some((option) => option.reference.kind === 'point')).toBe(true);
+  });
+
+  /**
+   * The list is a promise of what the token will say. A face traversal that runs B→A used
+   * to offer «Прямая BA» and insert a token reading AB, so the teacher chose one name from
+   * the list and read another out of the statement.
+   */
+  it('offers a line under the name its own token will show', () => {
+    const state = createInitialState();
+    const faces = computeFigure(state.scene, resolveScene(state.scene)).faces;
+    const lines = referenceOptions(state, faces).filter((option) => option.reference.kind === 'line');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const option of lines) {
+      expect(option.label).toBe(`Прямая ${resolveStatementReference(state, option.reference).text}`);
+    }
   });
 });

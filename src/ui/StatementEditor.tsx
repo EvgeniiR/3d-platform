@@ -6,11 +6,17 @@ import {
   type StatementReference,
 } from '../app/document';
 import { displayName, plainName } from '../math/format';
+import { lineEndsForDisplay } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import { getTaskSpec, type SlotSpec } from '../solve/types';
 import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
-import { resolveStatementReference, statementParts, type StatementPart } from '../tasks/statement';
+import {
+  resolveStatementReference,
+  statementParts,
+  type FieldAccent,
+  type StatementPart,
+} from '../tasks/statement';
 import { Button, Callout, Segmented } from './atoms';
 import { ConfirmModal } from './Modals';
 
@@ -68,11 +74,15 @@ export function referenceOptions(
     });
   }
   const lineKeys = new Set<string>();
-  const addLine = (a: string, b: string) => {
-    if (provisionalPointIds.has(a) || provisionalPointIds.has(b)) return;
-    const key = [a, b].sort().join('|');
-    if (a === b || lineKeys.has(key)) return;
+  const addLine = (from: string, to: string) => {
+    if (provisionalPointIds.has(from) || provisionalPointIds.has(to)) return;
+    const key = [from, to].sort().join('|');
+    if (from === to || lineKeys.has(key)) return;
     lineKeys.add(key);
+    // The list offers a line under the name the figure gives it, and inserts the very same
+    // pair — a face traversal that happens to run B→A must not put «Прямая BA» in a list
+    // whose token then reads AB.
+    const [a, b] = lineEndsForDisplay(state.scene, from, to);
     options.push({
       key: `line:${key}`,
       label: `Прямая ${nameOf(a)}${nameOf(b)}`,
@@ -123,6 +133,42 @@ export function referenceOptions(
       : option);
 }
 
+/**
+ * How the drawing calls the accent it gave this object. The colour is never the only
+ * carrier: the token still says which object it is, and this word says it again for
+ * whoever the colour does not reach — the projector at the back of the class, a teacher
+ * who does not separate blue from violet.
+ */
+const ACCENT_WORD: Record<FieldAccent, string> = {
+  a: 'синий на чертеже',
+  b: 'фиолетовый на чертеже',
+  result: 'малиновый на чертеже',
+};
+
+/**
+ * The classes of one token: the kind of object it names, whether that object is still
+ * available — and, once the solution is on screen, the accent the drawing gave this very
+ * object, so that pointing at the word and pointing at the line are the same gesture.
+ */
+function tokenClassName(part: Extract<StatementPart, { kind: 'reference' }>, active: boolean): string {
+  return [
+    'statement-token',
+    `statement-token--${part.type}`,
+    part.accent ? `statement-token--cue-${part.accent}` : null,
+    part.broken ? 'is-invalid' : part.valid ? null : 'is-pending',
+    active ? 'is-active' : null,
+  ].filter((name) => name !== null).join(' ');
+}
+
+/** The title and the spoken name of a token — one sentence, built once for both views. */
+function tokenDescription(part: Extract<StatementPart, { kind: 'reference' }>): { title: string; aria: string } {
+  const accent = part.accent ? ` (${ACCENT_WORD[part.accent]})` : '';
+  return {
+    title: `${part.label}${accent}`,
+    aria: `Объект условия, ${REFERENCE_TYPE_LABEL[part.type]}: ${part.text}${part.broken ? ' — недоступен' : accent}`,
+  };
+}
+
 export function ReferenceToken({
   part,
   activePointId,
@@ -137,9 +183,10 @@ export function ReferenceToken({
   onRemove?: () => void;
 }): ReactNode {
   const active = activePointId !== null && part.pointIds.includes(activePointId);
+  const description = tokenDescription(part);
   return (
     <span
-      className={`statement-token statement-token--${part.type}${part.broken ? ' is-invalid' : part.valid ? '' : ' is-pending'}${active ? ' is-active' : ''}`}
+      className={tokenClassName(part, active)}
       contentEditable={false}
       data-reference-id={part.id}
       onMouseEnter={() => onFocus(part.reference)}
@@ -148,8 +195,8 @@ export function ReferenceToken({
       <button
         type="button"
         className="statement-token__value"
-        title={part.label}
-        aria-label={`Объект условия, ${REFERENCE_TYPE_LABEL[part.type]}: ${part.text}${part.broken ? ' — недоступен' : ''}`}
+        title={description.title}
+        aria-label={description.aria}
         onFocus={() => onFocus(part.reference)}
         onBlur={() => onFocus(null)}
         onClick={() => {
@@ -207,10 +254,10 @@ function editorHtml(parts: readonly StatementPart[], removeLabelOf: (part: State
         : escapeHtml(part.text).replace(/\n/g, '<br>');
       return `<span data-text-id="${escapeHtml(part.id)}">${text}</span>`;
     }
-    const classes = `statement-token statement-token--${part.type}${part.broken ? ' is-invalid' : part.valid ? '' : ' is-pending'}`;
-    const aria = `Объект условия, ${REFERENCE_TYPE_LABEL[part.type]}: ${part.text}${part.broken ? ' — недоступен' : ''}`;
+    const classes = tokenClassName(part, false);
+    const { title, aria } = tokenDescription(part);
     return `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
-      `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(part.label)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
+      `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
       `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>` +
       '</span>';
   }).join('');

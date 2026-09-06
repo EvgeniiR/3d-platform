@@ -1,6 +1,9 @@
 node_modules/
 dist/
 dist-cloud-e2e/
+# Parallel e2e runs in one working tree: each one builds and reports into its own
+# directory (E2E_BUILD_DIR / E2E_OUTPUT_DIR), and none of them belongs in git.
+dist-e2e-*/
 .DS_Store
 *.local
 src/vendor/katex-inlined.css
@@ -12,6 +15,7 @@ src/vendor/katex-inlined.css
 # Отчёты браузерных тестов: пишутся только при падении
 playwright-report/
 test-results/
+test-results-*/
 
 # Throwaway files of a manual check: a screenshot taken to look at something once,
 # a one-off script run from the repo root. They are deleted after the check — this

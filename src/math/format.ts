@@ -136,6 +136,18 @@ export function displayName(name: string): string {
 }
 
 /**
+ * A phrase built out of model words, put at the head of a sentence: «вписанная окружность…»
+ * → «Вписанная окружность…».
+ *
+ * The locale matters: the Russian alphabet is what these phrases are written in, and the
+ * store, the object menu and the vocabulary of lines all had a two-line copy of this before
+ * they had one place to ask.
+ */
+export function capitalize(text: string): string {
+  return text.replace(/^./, (letter) => letter.toLocaleUpperCase('ru'));
+}
+
+/**
  * Subscripts back to ASCII digits — over a whole string, not only over a bare name:
  * the catalogue searches through ready sentences («Грань AA₁B₁B»), and a teacher types
  * the query as «A1».

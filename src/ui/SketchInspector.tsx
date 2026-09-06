@@ -1069,7 +1069,20 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
 }
 
 /**
- * The two whole-sketch actions.
+ * The whole-sketch actions, and the door into one object's properties.
+ *
+ * The column owns what applies to the drawing as a whole; the rail beside it owns the
+ * tools. It used to own both: two paragraphs (632 of the overview's 755 characters on an
+ * empty document, against two buttons) spelled out the tool list a teacher could read off
+ * the rail one hand's width to the right — and spelled some of it under names the buttons
+ * do not carry, so the prose taught a vocabulary the interface then failed to answer to.
+ * The pointer at the rail is not lost with them: `App.tsx`'s status line under the canvas
+ * already says «Выберите инструмент в рельсе слева от чертежа» for exactly the state in
+ * which nothing is chosen, and it says so where the teacher's eyes already are.
+ *
+ * What could not be cut is the one sentence separating a sketch from an exact drawing.
+ * Mistaking a schematic for computed geometry is this product's central confusion, and
+ * the overview of the page that invites it is where that has to be said.
  *
  * «Готовые схемы» inserts; «Очистить набросок» discards a drawing, so it stands alone
  * after a separator, the same idiom the context menu uses for its own destructive entries
@@ -1120,23 +1133,14 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
             <h3 id="sketch-overview-heading">Набросок</h3>
           </div>
         </div>
+        {/* The line that must survive every cut: a sketch looks like geometry and is not. */}
         <p className="overview-card__summary">
-          По образцу учебника: точки и линии без единой фигуры, окружности и эллипсы
-          оснований, пометки углов, «облако» плоскости с подписью буквой, штрих для
-          скрытых частей, засечки равенства и стрелки параллельности, свободный карандаш.
-          Это иллюстрация к условию, а не точная геометрия — набросок не участвует ни в
-          решателях, ни в «Выбрать на чертеже».
+          По образцу учебника: иллюстрация к условию, а не точная геометрия — набросок не
+          участвует ни в решателях, ни в «Выбрать на чертеже».
         </p>
         {props.authoringDisabled ? (
           <p className="overview-card__summary">Свойства объектов наброска скрыты в режиме показа.</p>
-        ) : empty ? (
-          <p className="overview-card__summary">
-            Выберите инструмент в рельсе слева от чертежа: «Поставить точку», «Построить
-            линию», «Карандаш», «Окружность», «Пометка угла», «Облако плоскости» или
-            «Надпись». Щелчок по уже поставленному объекту в режиме «Выбрать» открывает его
-            свойства здесь. Или начните с готовой схемы кнопкой ниже.
-          </p>
-        ) : (
+        ) : empty ? null : (
           <div className="object-counts">
             <span>точки: {sketch.points.length}</span>
             <span>линии: {sketch.lines.length}</span>
@@ -1149,10 +1153,23 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
           </div>
         )}
         {props.authoringDisabled ? null : (
-          <div className="overview-actions">
-            <Button onClick={props.onOpenPresets}>Готовые схемы</Button>
-            {!empty ? <Button onClick={props.onOpenObjects}>Объекты наброска</Button> : null}
-          </div>
+          <>
+            {/*
+              One line, and it says what this column does — not what the rail does. On an
+              empty sketch that is the offer below it; once something is drawn it is the
+              route into properties, which is the only place a teacher would not guess.
+            */}
+            <p className="hint">
+              {empty
+                ? 'Начните с готовой схемы — или рисуйте сами инструментами в рельсе слева.'
+                : 'Щелчок по объекту в режиме «Выбрать» открывает его свойства здесь.'}
+            </p>
+            <div className="overview-actions">
+              {/* On an empty page this is the one move the column offers, so it looks like one. */}
+              <Button variant={empty ? 'primary' : 'default'} onClick={props.onOpenPresets}>Готовые схемы</Button>
+              {!empty ? <Button onClick={props.onOpenObjects}>Объекты наброска</Button> : null}
+            </div>
+          </>
         )}
         {!props.authoringDisabled && !empty ? (
           <div className="overview-actions overview-actions--destructive">

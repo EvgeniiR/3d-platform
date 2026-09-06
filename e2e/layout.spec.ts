@@ -478,9 +478,12 @@ test('на широком экране три колонки и левая ро�
 
   // The fourth drawing tab leaves the full row of camera words in its compact form at
   // this width. All commands remain visibly reachable without hover or a keyboard.
-    const camera = page.getByRole('combobox', { name: 'Вид камеры' });
+  const camera = page.getByRole('combobox', { name: 'Вид камеры' });
   await expect(camera).toBeVisible();
-  await expect(camera.locator('option')).toHaveCount(6);
+  // Five viewpoints, «вписать» and the name of the list itself.
+  await expect(camera.locator('option')).toHaveCount(7);
+  await expect(camera.locator('option'))
+    .toContainText(['Вид камеры…', 'изометрия', 'сверху', 'снизу', 'спереди', 'сбоку', 'вписать']);
 
   // Режим показа убирает обвязку целиком, поэтому стоит в верхней панели рядом
   // с остальными действиями над окном, а не в полосе над холстом.
@@ -770,4 +773,162 @@ test('подписи инструментов переносятся между 
   const hyphenation = await page.locator('.toolrail .tool__label, .toolrail .tool')
     .evaluateAll((nodes) => [...new Set(nodes.map((node) => getComputedStyle(node).hyphens))]);
   expect(hyphenation, 'перенос по слогам в подписи инструмента').toEqual(['manual']);
+});
+
+/**
+ * Vertex names that ended up outside the drawing, together with the name each one carries.
+ *
+ * The labels live in their own layer over the canvas and are placed after projection, so
+ * this is the same thing the teacher sees: a name outside the canvas box is a name that is
+ * not on the drawing at all.
+ */
+async function namesOutsideCanvas(page: Page): Promise<string[]> {
+  return await page.evaluate(() => {
+    const surface = document.querySelector('.viewport canvas');
+    if (!surface) return ['the scene canvas is missing'];
+    const frame = surface.getBoundingClientRect();
+    const outside: string[] = [];
+    for (const label of document.querySelectorAll<HTMLElement>('.viewport-labels [data-point-label]')) {
+      const box = label.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      const name = label.querySelector('.scene-label__name')?.textContent ?? '?';
+      if (box.left < frame.left - 0.5 || box.right > frame.right + 0.5
+        || box.top < frame.top - 0.5 || box.bottom > frame.bottom + 0.5) {
+        outside.push(name);
+      }
+    }
+    return outside;
+  });
+}
+
+/** How wide the figure stands on screen, measured between the names at its ends. */
+async function figureSpread(page: Page): Promise<number> {
+  return await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll<HTMLElement>('.viewport-labels [data-point-label]')]
+      .map((label) => label.getBoundingClientRect())
+      .filter((box) => box.width > 0);
+    if (boxes.length < 2) return 0;
+    const xs = boxes.map((box) => box.left + box.width / 2);
+    const ys = boxes.map((box) => box.top + box.height / 2);
+    return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  });
+}
+
+/**
+ * A panel that narrows under the figure must keep showing the whole figure.
+ *
+ * The camera holds its vertical angle and derives the horizontal one from the shape of the
+ * container. So the drawing kept its height on screen and lost its sides whenever the panel
+ * became narrower: opening a flat drawing beside the figure — which is what the three
+ * companion tabs do by default — pushed half of the vertex names of a plain cube outside
+ * the panel, and the teacher had to press «вписать» to see the figure they had just built.
+ *
+ * The sweep runs over window sizes and over every companion drawing, because the defect
+ * lived in the proportion rather than in one panel: it hides at the width its author
+ * happened to try.
+ */
+test('the figure stays whole when a flat drawing takes half the panel', async ({ page }) => {
+  // Wide windows are where the pair stands side by side and the 3D panel loses its
+  // width; narrower ones stack the drawings and take height away instead. The frame has
+  // to survive both, so the sweep covers both.
+  for (const [width, height] of [[1920, 1080], [2560, 1440], [1680, 1000], [1280, 800]]) {
+    await open(page, width, height);
+    expect(await namesOutsideCanvas(page), `${width}×${height}, the figure alone`).toEqual([]);
+
+    for (const tab of ['Развёртка', 'Проекция', 'Набросок']) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      await expect(canvas(page)).toBeVisible();
+      await nextFrames(page);
+      await expect.poll(
+        () => namesOutsideCanvas(page),
+        { message: `${width}×${height}, «${tab}» beside the figure` },
+      ).toEqual([]);
+    }
+
+    // And the window itself: the same narrowing arrives from a resized browser window.
+    await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+    await page.setViewportSize({ width: 900, height });
+    await nextFrames(page);
+    await expect.poll(() => namesOutsideCanvas(page), { message: 'the window narrowed to 900 px' }).toEqual([]);
+  }
+});
+
+/**
+ * Reframing keeps the reach of the camera, not the default view.
+ *
+ * A teacher who has zoomed in on a corner is working; a panel that changes width must not
+ * throw that work away and return the figure to its opening isometry. So the same panel
+ * width has to give back the same picture after a round trip through another width — and
+ * a picture zoomed in stays zoomed in.
+ */
+test('a panel that comes back to its width comes back to the same picture', async ({ page }) => {
+  await open(page, 1920, 1080);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(canvas(page)).toBeVisible();
+  await nextFrames(page);
+  const fitted = await figureSpread(page);
+  expect(fitted).toBeGreaterThan(0);
+
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('The scene canvas is not drawn');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -400);
+  // The dolly is damped: it eases over frames, so the zoomed size is what it settles on.
+  await expect.poll(() => figureSpread(page), { message: 'the zoom taken with the wheel' })
+    .toBeGreaterThan(fitted * 1.2);
+  await nextFrames(page, 40);
+  const zoomed = await figureSpread(page);
+
+  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await nextFrames(page, 10);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(canvas(page)).toBeVisible();
+  await nextFrames(page, 10);
+
+  const returned = await figureSpread(page);
+  expect(returned, 'the zoom survived the reshaping').toBeGreaterThan(fitted * 1.2);
+  expect(Math.abs(returned - zoomed), 'the frame came back the same').toBeLessThan(zoomed * 0.02);
+});
+
+/**
+ * The camera group grew a sixth command with the view from below.
+ *
+ * The group is drawn in two forms: a row of words where the centre column is wide enough
+ * for them, and one native «Вид камеры…» list where it is not. Both have to carry every
+ * command whole — the row must not lose its last word behind the clipped edge of the
+ * group, and the strip must not wrap onto a second line and take that height from the
+ * drawing. Wider letters stand in for the system font, which differs on every machine.
+ */
+test('every camera command stays whole in the form the width chooses', async ({ page }) => {
+  // Just above the width at which the row of words replaces the compact list: the tightest
+  // place the six commands have.
+  await open(page, 2030, 1100);
+  await page.addStyleTag({ content: WIDE_TEXT });
+  await nextFrames(page);
+
+  const strip = await page.locator('.center-tabs').boundingBox();
+  const tab = await page.locator('.center-tabs__views .segmented__item.is-active').boundingBox();
+  expect(strip!.height, 'the strip stayed on one row').toBeLessThan(tab!.height * 1.6);
+
+  const row = page.locator('.center-tabs__camera-buttons');
+  if (await row.isVisible()) {
+    await expect(row.getByRole('button')).toHaveCount(6);
+    const clipped = await page.evaluate(() => {
+      const group = document.querySelector('.center-tabs__camera')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.center-tabs__camera-buttons button')]
+        .filter((button) => {
+          const box = button.getBoundingClientRect();
+          return box.width < 1 || box.left < group.left - 0.5 || box.right > group.right + 0.5;
+        })
+        .map((button) => button.textContent ?? '?');
+    });
+    expect(clipped, 'words cut off by the edge of the group').toEqual([]);
+    // The buttons remain a target for a hand at a board, not a strip of thin words.
+    const heights = await row.getByRole('button').evaluateAll(
+      (buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
+    );
+    expect(heights.every((height) => height >= 40), `button heights: ${heights.join(', ')}`).toBe(true);
+  } else {
+    await expect(page.getByRole('combobox', { name: 'Вид камеры' }).locator('option')).toHaveCount(7);
+  }
 });
