@@ -1,226 +1,240 @@
-# HTTP-контракт собственного бэкенда
+# HTTP contract of the custom backend
 
-Сервер по этому контракту написан и покрыт тестами, клиент на него переключён. Прежний
-облачный слой на Firebase удалён из проекта целиком.
+The server for this contract is written and covered by tests, and the client has been
+switched over to it. The former Firebase cloud layer has been removed from the project
+entirely.
 
-Документ покрывает ровно интерфейс `CloudBackend` (`src/app/cloud.ts`) плюс вход и написан
-так, чтобы сервер и клиент писались по нему независимо друг от друга: для каждого запроса
-задана форма тела, обязательные заголовки, все коды ответа и требуемое действие клиента.
+This document covers exactly the `CloudBackend` interface (`src/app/cloud.ts`) plus
+sign-in, and is written so that the server and the client can be written against it
+independently of each other: for every request it specifies the body shape, the required
+headers, every response code, and the client's required action.
 
-## Общее
+## General
 
-**Транспорт.** Всё под `/api`, тот же origin, что и статика: Caddy отдаёт `dist/` и
-проксирует `/api/*` в Fastify. Кросс-доменных запросов нет, поэтому нет ни CORS-заголовков,
-ни preflight, ни `Authorization`. Ответ на любой кросс-доменный запрос — обычный отказ
-браузера, сервер про такие запросы ничего не знает.
+**Transport.** Everything is under `/api`, on the same origin as the static files: Caddy
+serves `dist/` and proxies `/api/*` to Fastify. There are no cross-domain requests, so there
+are no CORS headers, no preflight, and no `Authorization`. The response to any cross-domain
+request is an ordinary browser refusal; the server knows nothing about such requests.
 
-**Сессия.** Cookie `session`, атрибуты `HttpOnly; Secure; SameSite=Lax; Path=/`. Значение —
-непрозрачные 32 случайных байта в base64url; в БД хранится только `sha256` (`sessions`).
-Срок жизни 30 суток, скользящий: `expires_at` продлевается не чаще одного раза в сутки при
-любом обращении с действующей cookie. Клиент учётных данных не хранит и не читает
-(`HttpOnly`), поэтому в браузере нет ни токена, ни логики его обновления.
+**Session.** The `session` cookie, with attributes `HttpOnly; Secure; SameSite=Lax; Path=/`.
+The value is 32 opaque random bytes in base64url; the database stores only its `sha256`
+(`sessions`). The lifetime is 30 days, sliding: `expires_at` is extended no more than once a
+day on any request with a working cookie. The client neither stores nor reads credentials
+(`HttpOnly`), so the browser holds neither a token nor any logic to refresh one.
 
-**CSRF.** `SameSite=Lax` уже отсекает кросс-сайтовые `POST`/`PUT`/`DELETE` с cookie.
-Дополнительно любой изменяющий запрос обязан прийти либо с `Origin`, равным собственному
-origin площадки, либо с `Sec-Fetch-Site: same-origin`. Иначе — `403 forbidden-origin`.
-Отдельного CSRF-токена нет.
+**CSRF.** `SameSite=Lax` already cuts off cross-site `POST`/`PUT`/`DELETE` requests carrying
+the cookie. In addition, any mutating request must arrive either with `Origin` equal to the
+platform's own origin, or with `Sec-Fetch-Site: same-origin`. Otherwise: `403
+forbidden-origin`. There is no separate CSRF token.
 
-**Content-Type.** Запросы с телом — только `application/json; charset=utf-8`; другой тип —
-`400 unsupported-content-type`. Ответы всегда `application/json; charset=utf-8`, кроме `302`
-редиректов входа и `204`. Тело ответа `204` пустое.
+**Content-Type.** Requests with a body accept only `application/json; charset=utf-8`; any
+other type gets `400 unsupported-content-type`. Responses are always `application/json;
+charset=utf-8`, except for `302` sign-in redirects and `204`. A `204` response body is
+empty.
 
-**Размер тела.** Жёсткий предел 2 МиБ на запрос — и в Caddy, и в Fastify. Значение
-намеренно не равно пределу `payload`: оно с запасом покрывает документ вместе с оболочкой.
-Превышение — `413`; при обрыве на уровне
-прокси клиент получает `413` без тела JSON и обязан трактовать его так же.
+**Body size.** A hard limit of 2 MiB per request, in both Caddy and Fastify. This value is
+deliberately not equal to the `payload` limit: it covers the document together with its
+envelope, with a margin. Exceeding it gives `413`; when the proxy layer cuts the connection,
+the client gets a `413` with no JSON body and must treat it the same way.
 
-**Неизвестный путь.** Любой не описанный здесь путь под `/api` — `404 not-found` с телом
-ошибки в JSON. Сервер никогда не отдаёт под `/api` ни HTML, ни `index.html` SPA: клиентский
-разбор ответа не должен натыкаться на HTML вместо JSON. Метод, не описанный для
-существующего пути, — `405 method-not-allowed` с заголовком `Allow`; клиент такой ответ не
-получает, он существует для диагностики.
+**Unknown path.** Any path under `/api` not described here gets `404 not-found` with a JSON
+error body. The server never serves HTML or the `index.html` SPA under `/api`: client-side
+response parsing must never run into HTML instead of JSON. A method not described for an
+existing path gets `405 method-not-allowed` with an `Allow` header; the client never
+receives this response — it exists for diagnostics.
 
-**Форма ошибки.** Единая для всех кодов ≥ 400:
+**Error shape.** The same for every code ≥ 400:
 
 ```json
 { "error": { "code": "payload-too-large", "message": "Работа слишком большая для облака…" } }
 ```
 
-- `code` — стабильная машинная строка из таблицы кодов ниже, `kebab-case`. Клиент
-  принимает решения только по паре «HTTP-статус + `code`».
-- `message` — готовый продуктовый текст на русском, который показывается учителю
-  дословно. Это требование транспорта, а не пожелание: `CloudSync` кладёт `error.message`
-  брошенного исключения в `CloudStatus.error` (функция `message` в `src/app/cloud.ts`) и в
-  `OutboxOperation.lastError` через `markOperationFailed`, а оттуда текст попадает в
-  `DocumentDurability.error` и в интерфейс. Сообщение пишется целыми предложениями, без
-  кодов, идентификаторов и слова «ошибка сервера»; оно говорит, что произошло с работой
-  учителя и что делать дальше.
-- `details` — необязательный массив `{ path, message }` в форме `DocumentIssue`
-  (`src/app/persist.ts`). Заполняется только при `400 invalid-document` и предназначен для
-  журнала и тестов, а не для показа.
-- `409` дополняет тело полем `current` (см. ниже). Других полей верхнего уровня нет.
+- `code` — a stable machine string from the code table below, `kebab-case`. The client
+  makes decisions only based on the pair "HTTP status + `code`".
+- `message` — ready-made product text in Russian, shown to the teacher verbatim. This is a
+  transport requirement, not a wish: `CloudSync` puts the thrown exception's `error.message`
+  into `CloudStatus.error` (the `message` function in `src/app/cloud.ts`) and into
+  `OutboxOperation.lastError` via `markOperationFailed`, and from there the text reaches
+  `DocumentDurability.error` and the interface. The message is written in complete
+  sentences, with no codes, no identifiers, and no phrase like "server error"; it says what
+  happened to the teacher's work and what to do next.
+- `details` — an optional array of `{ path, message }` in the shape of `DocumentIssue`
+  (`src/app/persist.ts`). Populated only for `400 invalid-document`, intended for logs and
+  tests, not for display.
+- `409` adds a `current` field to the body (see below). There are no other top-level fields.
 
-**Единицы.** Все байтовые пределы — байты UTF-8, как в `src/app/cloudLimits.ts`
-(`utf8ByteSize`); в базе им соответствует `octet_length` в UTF-8-базе.
+**Units.** All byte limits are UTF-8 bytes, as in `src/app/cloudLimits.ts`
+(`utf8ByteSize`); in the database they correspond to `octet_length` on a UTF-8 database.
 
-**Время.** `createdAt`/`updatedAt` документа — строки с устройства, сервер их не
-интерпретирует и не переписывает: по ним идут сортировка и разрешение расхождений.
-Серверное время фиксируется отдельно (`synced_at`) и наружу не отдаётся.
+**Time.** A document's `createdAt`/`updatedAt` are strings from the device; the server
+neither interprets nor rewrites them: sorting and conflict resolution run on them. Server
+time is recorded separately (`synced_at`) and is never sent back out.
 
-## Аутентификация
+## Authentication
 
-Три способа входа: пароль по адресу почты, `google`, `yandex`. Любой другой `:provider` —
-`400 unknown-provider`. Оба провайдера — authorization code + PKCE, обмен кода только на
-сервере.
+Three ways to sign in: a password by email address, `google`, `yandex`. Any other
+`:provider` gets `400 unknown-provider`. Both providers use authorization code + PKCE, with
+the code-for-token exchange happening only on the server.
 
-Идентичность аккаунта — подтверждённый адрес почты (D-065): способы, у которых адрес общий и
-подтверждён обеими сторонами, ведут в один и тот же аккаунт.
+Account identity is a verified email address (D-065): methods that share an address
+verified by both sides lead into the same account.
 
 ### `GET /api/auth/:provider`
 
-Начало входа. Ответ `302` на страницу согласия провайдера. Перед редиректом сервер ставит
-две короткоживущие cookie:
+The start of sign-in. Response: `302` to the provider's consent page. Before the redirect,
+the server sets two short-lived cookies:
 
-| Cookie | Содержимое | Атрибуты |
+| Cookie | Content | Attributes |
 |---|---|---|
-| `oauth_state` | 32 случайных байта base64url, они же `state` в адресе провайдера | `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600` |
-| `oauth_verifier` | code_verifier PKCE (43–128 символов), в адрес уходит `code_challenge` = base64url(sha256(verifier)), `code_challenge_method=S256` | те же |
+| `oauth_state` | 32 random bytes in base64url, the same value used as `state` in the provider's address | `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600` |
+| `oauth_verifier` | the PKCE code_verifier (43-128 characters); the address carries `code_challenge` = base64url(sha256(verifier)), `code_challenge_method=S256` | the same |
 
-`SameSite=Lax` здесь обязателен: возврат от провайдера — это top-level `GET`-навигация, при
-`SameSite=Strict` cookie не приедет и вход сломается. `Path=/api/auth` не даёт им уезжать в
-обычные запросы. Обе cookie удаляются в callback независимо от исхода.
+`SameSite=Lax` is mandatory here: the return from the provider is a top-level `GET`
+navigation, and under `SameSite=Strict` the cookie would not arrive and sign-in would break.
+`Path=/api/auth` keeps them from riding along on ordinary requests. Both cookies are deleted
+in the callback regardless of the outcome.
 
-Необязательный параметр `?next=<путь>` запоминается в cookie `oauth_next` с теми же
-атрибутами и применяется в callback только если это путь того же origin, начинающийся с
-`/`. Любое другое значение игнорируется молча — открытый редирект недопустим.
+The optional `?next=<path>` parameter is remembered in the `oauth_next` cookie with the same
+attributes and is applied in the callback only if it is a same-origin path starting with
+`/`. Any other value is silently ignored — an open redirect is not acceptable.
 
 ### `GET /api/auth/:provider/callback`
 
-Параметры от провайдера: `code`, `state` либо `error`. Обработка:
+Parameters from the provider: `code`, `state`, or `error`. Handling:
 
-1. `state` из адреса сравнивается с cookie `oauth_state` в постоянном времени. Несовпадение,
-   отсутствие или истёкшая cookie — сессия **не создаётся**, cookie входа удаляются,
-   событие пишется в журнал (провайдер, IP, причина). Ответ: `302` на `/?auth=failed`, а при
-   `Accept: application/json` — `400 oauth-state` (эта ветка существует для интеграционных
-   тестов). Никакого частичного состояния подделанный `state` не оставляет; навигация
-   уводит на `/stereometry/?auth=failed`.
-2. `?error=access_denied` — учитель отказал в согласии. Это не ошибка: cookie входа
-   удаляются, ответ `302` на `/stereometry/?auth=cancelled`, в журнал ничего тревожного не
-   пишется. Клиент открывает окно аккаунта и показывает «Вход отменён» обычным текстом, а
-   не как отказ. Любой другой `error` от провайдера — `302` на `/stereometry/?auth=failed`.
-3. `code` обменивается на токен провайдера на сервере, с `code_verifier` из cookie. Сбой
-   обмена или ответ без идентификатора — `302` на `/stereometry/?auth=failed`, `500` в
-   журнале.
-4. По идентификатору ищется строка `identities` по паре `(provider, provider_user_id)`.
-   Нашлась — вход в свой аккаунт. Свободна, но запрос пришёл с действующей сессией — это
-   добавление способа входа в свой аккаунт: привязка идёт к аккаунту сессии независимо от
-   адреса, потому что владение доказывают сессия и согласие у провайдера. Иначе решает
-   **адрес почты**: если провайдер назвал его
-   подтверждённым и такой адрес у нас есть, идентичность привязывается к тому аккаунту
-   (D-065). Аккаунт, не подтвердивший адрес, теряет его целиком: он помечается
-   подтверждённым, а его `password_hash` и все прежние привязки провайдеров исчезают — их
-   завели на чужой ящик, и владения ими не доказал никто. Иначе создаётся новый аккаунт.
-   Провайдер, не подтвердивший адрес, не сливается ни с чем.
-5. Сессия ротируется: если предъявлена cookie `session`, её строка удаляется; создаётся
-   новая с новым токеном. Фиксация сессии этим закрыта.
-6. `302` на `/stereometry/` либо на сохранённый `next`; `Set-Cookie: session=…`; cookie
-   входа удаляются. Неудачный возврат уводит на `/stereometry/?auth=failed` (или
-   `?auth=cancelled` при отказе в согласии) — клиент показывает это в окне аккаунта: отказ
-   красным, отмену обычным текстом.
-   Полный путь, а не `/`, потому что Caddy редиректит корень статическим адресом и
-   query-строка при этом теряется (`server/appPath.ts`).
+1. The `state` from the address is compared against the `oauth_state` cookie in constant
+   time. A mismatch, absence, or expired cookie means the session **is not created**, the
+   sign-in cookies are deleted, and the event is logged (provider, IP, reason). Response:
+   `302` to `/?auth=failed`, or, with `Accept: application/json`, `400 oauth-state` (this
+   branch exists for integration tests). A forged `state` leaves no partial state behind;
+   the navigation lands on `/stereometry/?auth=failed`.
+2. `?error=access_denied` — the teacher declined consent. This is not an error: the sign-in
+   cookies are deleted, the response is `302` to `/stereometry/?auth=cancelled`, and nothing
+   alarming is logged. The client opens the account window and shows «Вход отменён» (Sign-in
+   cancelled) as plain text, not as a failure. Any other `error` from the provider gets
+   `302` to `/stereometry/?auth=failed`.
+3. `code` is exchanged for the provider's token on the server, with the `code_verifier` from
+   the cookie. A failed exchange or a response with no identifier gets `302` to
+   `/stereometry/?auth=failed`, with `500` logged.
+4. The `identities` row is looked up by identifier, as the pair `(provider,
+   provider_user_id)`. If found — sign-in to that account. If it is free but the request
+   arrived with a working session, this is adding a sign-in method to the current account:
+   the link is made to the session's account regardless of address, because the session and
+   the provider's consent both prove ownership. Otherwise the **email address** decides: if
+   the provider reports it as verified and we already have that address, the identity is
+   linked to that account (D-065). An account that has not verified its address loses it
+   entirely: it is marked verified, and the account's `password_hash` and all previous
+   provider links disappear — they were set up on someone else's mailbox, and nobody proved
+   ownership of them. Otherwise a new account is created. A provider that does not verify
+   the address never merges with anything.
+5. The session is rotated: if a `session` cookie is presented, its row is deleted; a new one
+   is created with a new token. This closes session fixation.
+6. `302` to `/stereometry/` or to the saved `next`; `Set-Cookie: session=…`; the sign-in
+   cookies are deleted. A failed return lands on `/stereometry/?auth=failed` (or
+   `?auth=cancelled` on a declined consent) — the client shows this in the account window: a
+   failure in red, a cancellation as plain text. It is the full path, not `/`, because Caddy
+   redirects the root with a static address and the query string would be lost there
+   (`server/appPath.ts`).
 
-Обновлять при повторном входе нечего: кроме адреса, строка `users` не несёт ни одного поля,
-приходящего от провайдера. Права запрашиваются наименьшие, при которых выдаются
-идентификатор и адрес (`scope` в `server/auth/oauthProviders.ts`): ни имя, ни аватар не
-запрашиваются. Адрес нужен потому, что он и есть идентичность аккаунта.
+There is nothing to update on a repeat sign-in: besides the address, the `users` row carries
+no field coming from the provider. The narrowest scope that still yields an identifier and
+an address is requested (`scope` in `server/auth/oauthProviders.ts`): neither a name nor an
+avatar is requested. The address is needed because it is the account's identity.
 
-### Вход паролем
+### Password sign-in
 
-| Маршрут | Тело | Ответ |
+| Route | Body | Response |
 |---|---|---|
 | `POST /api/auth/send-link` | `{ email }` | `204` |
-| `POST /api/auth/login` | `{ email, password }` | `204` + cookie сессии |
-| `POST /api/auth/reset` | `{ token, password }` | `204` + cookie сессии |
+| `POST /api/auth/login` | `{ email, password }` | `204` + session cookie |
+| `POST /api/auth/reset` | `{ token, password }` | `204` + session cookie |
 | `POST /api/auth/password` | `{ current, next }` | `204` |
-| `DELETE /api/auth/:provider` | — | `204`, либо `409 last-way-in` |
+| `DELETE /api/auth/:provider` | — | `204`, or `409 last-way-in` |
 
-**`send-link` — одно действие на заведение аккаунта и на забытый пароль.** Раздельных
-маршрутов нет: и там и там человек называет адрес и получает ссылку, по которой задаёт
-пароль. Незнакомый адрес заводит аккаунт (без пароля и без подтверждения), знакомый получает
-ссылку восстановления.
+**`send-link` is one action for both creating an account and a forgotten password.** There
+are no separate routes: in both cases the person names an address and receives a link that
+lets them set a password. An unfamiliar address creates an account (with no password and
+unverified), a familiar one receives a recovery link.
 
-**Пароль здесь не принимается.** Задай его тот, кто заполнил форму, — и переход настоящего
-владельца по ссылке **узаконивал** бы чужой пароль: сервер не отличает владельца адреса от
-указавшего чужой (D-065).
+**A password is not accepted here.** If whoever filled in the form could set it, then the
+real owner following the link would **legitimize** someone else's password: the server
+cannot tell the address's owner apart from whoever entered someone else's address (D-065).
 
-**Ответ `204` всегда** — при любом состоянии адреса. Иначе форма превращается в способ
-узнать, есть ли у человека здесь аккаунт. Разница уезжает письмом, которое видит только
-владелец ящика: тема «задайте пароль» либо «восстановление доступа».
+**The response is always `204`** — whatever the address's state. Otherwise the form turns
+into a way to find out whether a given person has an account here. The difference travels
+in the email, seen only by the mailbox owner: the subject line is either «задайте пароль»
+(Set a password) or «восстановление доступа» (Recover access).
 
-**`reset` — одна ссылка на оба случая**, заведение аккаунта и восстановление: действие одно
-и то же. Токен гасится в том же запросе, которым проверяется, — повторный переход уже ничего
-не делает. Стойкость пароля проверяется **до** гашения, чтобы неудачная попытка не сжигала
-ссылку. Забирает адрес у того, кто владения не доказал: его пароль и привязки провайдеров
-исчезают. Гасит **все** сессии аккаунта и выдаёт новую.
+**`reset` is one link for both cases** — account creation and recovery: it is the same
+action. The token is spent in the same request that checks it, so following the link again
+does nothing. Password strength is checked **before** the token is spent, so a failed
+attempt does not burn the link. It takes the address away from whoever has not proven
+ownership: their password and provider links disappear. It invalidates **every** session on
+the account and issues a new one.
 
-**`DELETE /api/auth/:provider`** отвязывает способ входа и отказывает, если после этого не
-останется ни одного (`409 last-way-in`). Считается именно остаток: у аккаунта бывает две
-записи одного провайдера — рабочая и личная, — а удаление снимает их разом. аккаунт без пароля и без привязок недостижим, а библиотека в нём
-остаётся. Маршрут существует потому, что иначе привязка необратима — нажав «привязать» не в
-том аккаунте, учитель навсегда переадресовал бы свою кнопку в чужую библиотеку.
+**`DELETE /api/auth/:provider`** unlinks a sign-in method and refuses if none would remain
+afterward (`409 last-way-in`). What is counted is exactly what remains: an account can have
+two records for the same provider — a work one and a personal one — and removal takes both
+out at once. An account with no password and no links becomes unreachable, while its library
+stays behind. This route exists because otherwise linking would be irreversible — clicking
+«привязать» (link) in the wrong account would permanently redirect the teacher's button into
+someone else's library.
 
-**`password`** тоже гасит все сессии и выдаёт новую взамен: смену пароля затевают обычно
-потому, что доступом завладел кто-то ещё. У аккаунта, заведённого через провайдера, пароля
-нет — там `current` не спрашивается.
+**`password`** likewise invalidates every session and issues a new one in its place: a
+password change is usually started because someone else has gained access. An account
+created through a provider has no password — `current` is not asked there.
 
-**Коды отказов.** `401 bad-credentials` — один на все причины: неверный пароль,
-несуществующий адрес, пароль не задан, адрес не подтверждён. Различать их значит
-рассказывать подбирающему, где продолжать; по той же причине сверка хеша идёт даже тогда,
-когда сверять не с чем — иначе разницу выдало бы время ответа. `400 bad-email`,
-`400 weak-password`, `400 reset-token` — форма ввода. `403 bad-credentials` на `password` —
-не совпал прежний пароль.
+**Failure codes.** `401 bad-credentials` covers every cause: a wrong password, a nonexistent
+address, no password set, an unverified address. Telling them apart would tell an attacker
+where to continue; for the same reason, the hash comparison runs even when there is nothing
+to compare against — otherwise response time would give the difference away. `400
+bad-email`, `400 weak-password`, `400 reset-token` are input-form errors. `403
+bad-credentials` on `password` means the previous password did not match.
 
-**Пределы частоты — два, и каждый закрывает то, чего не закрывает другой.** Пер-аккаунтный
-(10 за 10 минут по паре «адрес почты + сеть») режет подбор пароля к одному аккаунту и не
-задевает соседа по школьному NAT. Поверх него общий потолок (60 за 10 минут по адресу
-запроса) — без него перебор по списку чужих адресов получал бы новый счётчик на каждый
-адрес, а каждая попытка стоит серверу одного `scrypt`. Потолок считает только `send-link`,
-`login` и `reset`: `GET /me` клиент запрашивает при каждом открытии страницы, и класс за
-общим NAT исчерпал бы такой счётчик за перемену. Сверяется подобранный маршрут, а не текст
-адреса: роутер декодирует путь, и `/api/auth/%6Cogin` дошёл бы до входа мимо счётчика.
+**There are two rate limits, and each closes what the other does not.** The per-account
+limit (10 per 10 minutes, keyed by the pair "email address + network") cuts off password
+guessing against one account without affecting a neighbor on the same school NAT. On top of
+it, an overall ceiling (60 per 10 minutes, keyed by the requesting address) exists because
+without it, working through a list of other people's addresses would get a fresh counter for
+every address, while every attempt costs the server one `scrypt` call. The ceiling counts
+only `send-link`, `login`, and `reset`: the client requests `GET /me` on every page open, and
+a class behind a shared NAT would exhaust such a counter in one recess. What is checked is
+the matched route, not the address text: the router decodes the path, and
+`/api/auth/%6Cogin` would reach sign-in past the counter otherwise.
 
 ### `POST /api/auth/logout`
 
-Тела нет. Удаляет строку сессии и очищает cookie (`Max-Age=0`). Ответ `204` — в том числе
-когда cookie не предъявлена или уже недействительна: выход идемпотентен и никогда не даёт
-`401`. Локальные данные аккаунта клиент при выходе не трогает: namespace `account:<uid>`
-переживает выход и вход (D-077).
+No body. Deletes the session row and clears the cookie (`Max-Age=0`). Response: `204` —
+including when no cookie is presented or it is already invalid: sign-out is idempotent and
+never returns `401`. The client does not touch the account's local data on sign-out: the
+`account:<uid>` namespace survives sign-out and sign-in (D-077).
 
 ### `GET /api/auth/me`
 
-`200` с телом ровно той формы, которую ждёт тип `AuthUser` (`src/auth/authService.ts`):
+`200` with a body in exactly the shape the `AuthUser` type expects
+(`src/auth/authService.ts`):
 
 ```json
 { "uid": "6a1c…", "email": "ivanova@example.com", "emailVerified": true, "hasPassword": true, "providers": ["google"] }
 ```
 
-`email` — адрес аккаунта, он же его идентичность; интерфейс показывает его вместо имени
-человека. `providers` — привязанные внешние способы входа, `google` | `yandex`; незнакомое
-значение клиент отбрасывает, а вот ответ без `uid` или `email` считает повреждённым.
-`hasPassword` нужен окну аккаунта: у заведённых через сервис пароля нет, и предлагать им
-«прежний пароль» бессмысленно. `uid` — `users.id` (UUID), стабилен на
-всё время жизни аккаунта и служит ключом локального namespace: `CloudSync` в конструкторе
-требует `repository.scope === accountPersistenceScope(backend.accountId)`, поэтому смена
-`uid` у того же человека означала бы потерю его локального кэша.
+`email` is the account's address, which is also its identity; the interface shows it in
+place of a person's name. `providers` lists the linked external sign-in methods, `google` |
+`yandex`; the client discards an unfamiliar value, but treats a response missing `uid` or
+`email` as corrupted. `hasPassword` is needed by the account window: accounts created
+through a provider have no password, and offering them a «Прежний пароль» (previous password)
+field would be meaningless. `uid` is `users.id` (a UUID), stable for the account's whole lifetime and
+serving as the key for the local namespace: `CloudSync`'s constructor requires
+`repository.scope === accountPersistenceScope(backend.accountId)`, so a change of `uid` for
+the same person would mean losing their local cache.
 
-Без действующей cookie — `401 unauthenticated`. Этот ответ ожидаем при старте и не является
-поводом показывать ошибку: хук входа переводит состояние в `signed-out`.
+With no working cookie: `401 unauthenticated`. This response is expected at startup and is
+not a reason to show an error: the sign-in hook moves the state to `signed-out`.
 
-## Документы
+## Documents
 
-Сцены и account draft — одна таблица с дискриминатором `kind`. Здесь описана форма
-**записи документа**, общая для всех обменов:
+Scenes and the account draft are one table with a `kind` discriminator. This section
+describes the shape of a **document record**, shared by every exchange:
 
 ```json
 {
@@ -231,42 +245,43 @@ origin площадки, либо с `Sec-Fetch-Site: same-origin`. Иначе �
 }
 ```
 
-Это поля `DocumentEnvelope` (`src/app/document.ts`) без маркеров `envelope` и `version`:
-адрес и версия API делают их избыточными. Клиент восстанавливает оболочку из ответа
-функцией `envelopeDocument(payload, { createdAt }, updatedAt)`. Поля `incompatible` и `sync`
-— локальные, наружу не уезжают никогда.
+These are the fields of `DocumentEnvelope` (`src/app/document.ts`) without the `envelope`
+and `version` markers: the address and the API version make them redundant. The client
+reconstructs the envelope from the response with `envelopeDocument(payload, { createdAt },
+updatedAt)`. The `incompatible` and `sync` fields are local and never travel outward.
 
-`payload` передаётся объектом. Сервер разбирает его тем же `parseDocument`
-(`src/app/persist.ts`), что и клиент.
+`payload` is sent as an object. The server parses it with the same `parseDocument`
+(`src/app/persist.ts`) as the client.
 
-**`seq`** — счётчик изменений библиотеки пользователя (`users.doc_seq`). Каждая запись
-двигает его в той же транзакции и запоминает новое значение в строке. Одно число решает две
-задачи: ETag строки (`If-Match`) и курсор инкрементального pull (`?since=`). В ответах `seq`
-всегда идёт рядом с записью, а не внутри неё: в `changes[]` — как поле элемента, в
-`GET /api/draft` — как соседнее поле.
+**`seq`** is the change counter of the user's library (`users.doc_seq`). Every write
+advances it in the same transaction and records the new value on the row. One number does
+two jobs: the row's ETag (`If-Match`) and the incremental pull cursor (`?since=`). In
+responses, `seq` always sits alongside the record, not inside it: in `changes[]` it is a
+field of the element, in `GET /api/draft` it is a sibling field.
 
-### Условные заголовки
+### Conditional headers
 
-Ровно один из двух заголовков обязателен на каждой записи:
+Exactly one of the two headers is required on every write:
 
-- `If-Match: <seq>` — «я изменяю строку, которую видел с этим `seq`». Сервер выполняет
-  `UPDATE … WHERE seq = <seq>`; ноль строк — `409`.
-- `If-None-Match: *` — «строки нет, я её создаю». Успешно **только если строки нет вовсе**.
-  Tombstone на этом месте — не отсутствие, а зафиксированное удаление, поэтому запись поверх
-  него отвергается: `409` с `current.deleted === true`. Воскресить удалённую сцену этим
-  заголовком нельзя ни устаревшему клиенту, ни новому — иначе решение «удаление побеждает»
-  (см. матрицу `409`) обходилось бы в один заголовок. Сцена с уже занятым удалением
-  `documentId` не создаётся заново никогда; работа, которую удаление застало, сохраняется
-  под новым `documentId`.
+- `If-Match: <seq>` — "I am modifying the row I last saw with this `seq`." The server runs
+  `UPDATE … WHERE seq = <seq>`; zero rows means `409`.
+- `If-None-Match: *` — "there is no row, I am creating it." Succeeds **only if the row does
+  not exist at all**. A tombstone in that place is not an absence but a recorded deletion,
+  so a write over it is rejected: `409` with `current.deleted === true`. Neither a stale
+  client nor a new one can resurrect a deleted scene with this header — otherwise the
+  "deletion wins" rule (see the `409` matrix) could be bypassed with a single header. A
+  scene whose `documentId` is already occupied by a deletion is never created again; work
+  that the deletion caught is saved under a new `documentId`.
 
-Оба заголовка сразу, ни одного, нечисловой `If-Match` — `400 missing-precondition`. Значение
-`If-Match` — десятичное число без кавычек и без `W/`: это не HTTP-ETag общего вида, а
-внутренний контракт одного клиента с одним сервером.
+Both headers at once, neither one, or a non-numeric `If-Match` — `400
+missing-precondition`. The `If-Match` value is a decimal number with no quotes and no `W/`:
+this is not a general-purpose HTTP ETag but an internal contract between one client and one
+server.
 
 ### `GET /api/scenes?since=<seq>`
 
-Инкрементальный список. `since` — последний `seq`, целиком принятый этим устройством;
-опущен или `0` — запрашивается полный список.
+The incremental list. `since` is the last `seq` this device has fully accepted; omitted or
+`0` requests the full list.
 
 ```json
 {
@@ -277,47 +292,50 @@ origin площадки, либо с `Sec-Fetch-Site: same-origin`. Иначе �
 }
 ```
 
-- `seq` верхнего уровня — новый курсор: значение `users.doc_seq` на момент чтения. Клиент
-  сохраняет его **только после того, как весь ответ применён**; при обрыве курсор остаётся
-  прежним и часть изменений приедет повторно — приём идемпотентен.
-- `changes` — записи с `seq > since`, каждая с собственным `seq` строки, полный `payload`.
-  Порядок — по возрастанию `seq`.
-- `deleted` — tombstone с `seq > since`: сцена удалена на другом устройстве. Это **явный
-  факт**, а не вывод из отсутствия в списке.
-- `full: true` — ответ является полным списком библиотеки: `deleted` пуст, `changes`
-  содержит все живые сцены. Сервер отвечает так, когда `since` опущен, равен `0`, больше
-  текущего `seq` (курсор из чужого аккаунта или после восстановления БД) либо старше
-  горизонта сборки tombstone (90 суток). Только в этом случае клиент вправе считать
-  отсутствие сцены в ответе доказательством удаления — это сегодняшняя ветка `pull`,
-  включаемая по `remote.complete` (`src/app/cloud.ts`). При `full: false` отсутствие не
-  означает ничего.
+- the top-level `seq` is the new cursor: the value of `users.doc_seq` at the time of
+  reading. The client saves it **only after the whole response has been applied**; on a
+  dropped connection the cursor stays as it was and part of the changes will arrive again —
+  applying them is idempotent.
+- `changes` — records with `seq > since`, each with the row's own `seq`, full `payload`.
+  Ordered by ascending `seq`.
+- `deleted` — tombstones with `seq > since`: a scene deleted on another device. This is an
+  **explicit fact**, not something inferred from absence in the list.
+- `full: true` — the response is the library's complete list: `deleted` is empty, `changes`
+  contains every live scene. The server answers this way when `since` is omitted, equals
+  `0`, is greater than the current `seq` (a cursor from someone else's account, or after a
+  database restore), or is older than the tombstone collection horizon (90 days). Only in
+  this case may the client treat a scene's absence from the response as proof of deletion —
+  this is today's `pull` branch, triggered by `remote.complete` (`src/app/cloud.ts`). When
+  `full: false`, absence means nothing.
 
-Клиент собирает из ответа `CloudSceneList`: `documents` — успешно разобранные записи,
-`seenIds` — **все** пришедшие `documentId`, включая те, чей `payload` разобрать не удалось,
-`complete` = `full`, `unreadable` — неразобранные. Поле `unreadable` в протоколе не
-существует: это результат клиентского разбора. Сервер отдаёт строку, записанную до
-ужесточения валидатора, как есть; «непонятная запись» не должна выглядеть удалением.
+The client assembles a `CloudSceneList` from the response: `documents` — successfully parsed
+records, `seenIds` — **every** `documentId` that arrived, including ones whose `payload`
+failed to parse, `complete` = `full`, `unreadable` — the unparsed ones. The `unreadable`
+field does not exist in the protocol: it is a result of client-side parsing. The server
+returns a row written before the validator was tightened exactly as it is; an "unreadable
+record" must not look like a deletion.
 
-Ошибки: `401`, `429`, `500`. Пустая библиотека — `200` с пустыми массивами, не `404`.
+Errors: `401`, `429`, `500`. An empty library gets `200` with empty arrays, not `404`.
 
 ### `PUT /api/scenes/:documentId`
 
-Тело — запись документа без `seq`. `:documentId` обязан совпадать с `documentId` в теле и с
-`payload.documentId`; кроме того, сервер сверяет `revision` с `payload.revision`, `source`
-с `payload.provenance.source`, `title` с `payload.scene.title` — те же проверки, что делает
-клиент на границе документа. Расхождение — `400 inconsistent-envelope`.
+Body: a document record without `seq`. `:documentId` must match the `documentId` in the body
+and `payload.documentId`; in addition, the server cross-checks `revision` against
+`payload.revision`, `source` against `payload.provenance.source`, and `title` against
+`payload.scene.title` — the same checks the client makes at the document boundary. A
+mismatch is `400 inconsistent-envelope`.
 
-Успех — `200`:
+Success: `200`:
 
 ```json
 { "documentId": "9e7c…", "seq": 132 }
 ```
 
-`200` возвращается и при создании, и при обновлении: клиент их не различает — `push`
-записывает подтверждение и удаляет операцию из очереди независимо от того, была ли строка
-раньше. `Location` не отдаётся.
+`200` is returned for both creation and update: the client does not distinguish them —
+`push` records the acknowledgment and removes the operation from the queue regardless of
+whether the row existed before. `Location` is not sent.
 
-`409` — предусловие не выполнено:
+`409` — the precondition was not met:
 
 ```json
 {
@@ -326,93 +344,97 @@ origin площадки, либо с `Sec-Fetch-Site: same-origin`. Иначе �
 }
 ```
 
-- `current.seq` — текущий `seq` строки; его клиент использует в повторе.
-- `current.deleted` — `true`, если на сервере tombstone; тогда `current.document` равен
-  `null`. Так отвечают оба заголовка: `If-Match` — потому что живой строки с таким `seq`
-  нет, `If-None-Match: *` — потому что удаление поверх себя писать не даёт.
-- `current` равен `null`, если строки нет вовсе (прислан `If-Match`, а записи никогда не
-  было).
+- `current.seq` — the row's current `seq`; the client uses it on retry.
+- `current.deleted` — `true` if the server holds a tombstone; then `current.document` is
+  `null`. Both headers respond this way: `If-Match` because there is no live row with that
+  `seq`, `If-None-Match: *` because a deletion refuses to be written over.
+- `current` is `null` if the row never existed at all (an `If-Match` was sent, but the
+  record never existed).
 
-Прочие ошибки: `400`, `401`, `403` (квота), `413`, `429`, `500`.
+Other errors: `400`, `401`, `403` (quota), `413`, `429`, `500`.
 
 ### `DELETE /api/scenes/:documentId`
 
-Тела нет. Обязателен `If-Match: <seq>`. Успех — `200 { "documentId": …, "seq": … }`: строка
-превращается в tombstone (`deleted_at`, `payload` вычищается), `seq` двигается.
+No body. `If-Match: <seq>` is required. Success: `200 { "documentId": …, "seq": … }`: the
+row becomes a tombstone (`deleted_at` is set, `payload` is cleared), `seq` advances.
 
-Удаление идемпотентно: если строка уже tombstone, ответ `200` с её текущим `seq` независимо
-от предъявленного `If-Match`. Это прямое требование повторяемой очереди — потерянный ответ
-не должен превращаться в конфликт. Если строки не было никогда — тоже `200`, с текущим
-`seq` пользователя; `404` на этом эндпоинте не бывает.
+Deletion is idempotent: if the row is already a tombstone, the response is `200` with its
+current `seq` regardless of the `If-Match` presented. This is a direct requirement of a
+repeatable queue — a lost response must not turn into a conflict. If the row never existed
+at all, the response is also `200`, with the user's current `seq`; there is no `404` on
+this endpoint.
 
-`409` возникает только в одном случае: строка жива и её `seq` не совпал с `If-Match` —
-значит, её изменили на другом устройстве. Тело — как у `PUT`, с непустым `current.document`.
+`409` occurs in exactly one case: the row is live and its `seq` did not match `If-Match` —
+meaning it was changed on another device. The body is the same as for `PUT`, with a
+non-empty `current.document`.
 
 ### `GET /api/draft`
 
-Account draft — один документ на пользователя.
+The account draft is one document per user.
 
 ```json
 { "seq": 128, "document": { "documentId": "3f2a…", "revision": 42, "…": "…" } }
 ```
 
-Draft отсутствует — `{ "seq": null, "document": null }`, статус `200`. Здесь `seq` — `seq`
-строки draft (для последующего `If-Match`), а не курсор библиотеки.
+If there is no draft: `{ "seq": null, "document": null }`, status `200`. Here `seq` is the
+draft row's `seq` (for a later `If-Match`), not the library cursor.
 
-Отображение в `CloudDraftSnapshot`: `document: null` → `{ document: null, seen: false,
-complete: true }`; запись есть, но `parseDocument` на клиенте её не принял → `{ document:
-null, seen: true, complete: true, unreadable: <сырое тело> }`. Обе ветки заставляют
-`pullDraft` выйти сразу, и локальный draft остаётся нетронутым: отсутствующий или
-непонятный облачный draft не доказывает, что исправный местный надо удалить. `complete`
-всегда `true` — неуспешный запрос не возвращается значением, он бросает.
+Mapping to `CloudDraftSnapshot`: `document: null` → `{ document: null, seen: false,
+complete: true }`; a record exists but the client's `parseDocument` did not accept it → `{
+document: null, seen: true, complete: true, unreadable: <raw body> }`. Both branches make
+`pullDraft` return immediately, and the local draft stays untouched: a missing or unreadable
+cloud draft does not prove that a sound local one should be deleted. `complete` is always
+`true` — an unsuccessful request does not return a value, it throws.
 
 ### `PUT /api/draft`
 
-Тело — запись документа без `seq`; адрес идентификатора не содержит. Заголовки — те же
-`If-Match: <seq>` / `If-None-Match: *`. Успех — `200 { "documentId": …, "seq": … }`.
+Body: a document record without `seq`; the address carries no identifier. Headers: the same
+`If-Match: <seq>` / `If-None-Match: *`. Success: `200 { "documentId": …, "seq": … }`.
 
-Особенность: `documentId` draft **меняется со временем** — открытие другого документа
-заменяет draft целиком (`replaceDraft` в `src/app/repository.ts`), и `pullDraft` прямо
-сравнивает `incoming.documentId !== local.documentId`. Поэтому `PUT /api/draft` с новым
-`documentId` при действующем `If-Match` заменяет строку draft целиком.
+A peculiarity: the draft's `documentId` **changes over time** — opening a different document
+replaces the draft entirely (`replaceDraft` in `src/app/repository.ts`), and `pullDraft`
+directly compares `incoming.documentId !== local.documentId`. So `PUT /api/draft` with a new
+`documentId` and a valid `If-Match` replaces the draft row entirely.
 
-Это **не `UPDATE`**: при первичном ключе `(user_id, kind, document_id)` идентификатор строки
-меняться не может, поэтому замена — удаление старой строки и вставка новой **в одной
-транзакции с одним инкрементом `seq`**. Одна операция клиента остаётся одним шагом счётчика:
-промежуточного состояния, в котором живого draft нет или их два, не существует, а
-единственность держит частичный индекс `documents_one_draft`. Ответный `seq` — это `seq`
-новой строки.
+This is **not an `UPDATE`**: with the primary key `(user_id, kind, document_id)`, a row's
+identifier cannot change, so the replacement is deleting the old row and inserting a new one
+**in one transaction with a single `seq` increment**. One client operation stays one step of
+the counter: there is no intermediate state with zero or two live drafts, and uniqueness is
+enforced by the partial index `documents_one_draft`. The `seq` in the response is the new
+row's `seq`.
 
-Tombstone для draft не создаётся никогда — ни при этой замене, ни как-либо ещё: draft не
-участвует в инкрементальном списке, а удаление draft не входит в продуктовый контракт.
+A tombstone for the draft is never created — not on this replacement, not any other way: the
+draft does not take part in the incremental list, and deleting the draft is not part of the
+product contract.
 
-`409` — как у сцены; `current.document` — облачный draft целиком, он нужен клиенту для
-`preserveDraftRecovery`.
+`409` — the same as for a scene; `current.document` is the entire cloud draft, needed by the
+client for `preserveDraftRecovery`.
 
-## Публикации
+## Publications
 
-Снимок для ссылки неизменяем и **неотзываем**: есть создание и чтение, нет ни `UPDATE`, ни
-удаления (D-026). `shareId` случайный, 16 символов base64url (`SHARE_ID_LENGTH`, `isShareId`
-в `src/app/share.ts`).
+A snapshot for a link is immutable and **irrevocable**: there is creation and reading, no
+`UPDATE`, no deletion (D-026). `shareId` is random, 16 base64url characters
+(`SHARE_ID_LENGTH`, `isShareId` in `src/app/share.ts`).
 
-**Публикация необратима, снимок живёт вечно.** Это доведённое до конца обещание D-023:
-ссылка не ломается и не меняется, когда автор правит или удаляет исходную сцену, — а
-значит, она не может перестать работать и посреди урока, ни по какой причине, включая
-раскаяние автора. Отметки отзыва в `shares` нет и не будет, эндпоинта удаления публикации
-не существует, кода `410` в контракте нет: отзывать нечего, и ссылка, которой нет,
-всегда `404`.
+**Publishing is irreversible, the snapshot lives forever.** This is D-023's promise carried
+through to the end: a link does not break or change when the author edits or deletes the
+source scene — meaning it cannot stop working in the middle of a lesson, for any reason,
+including the author's regret. There is no revocation flag in `shares` and there never will
+be, there is no publication-deletion endpoint, and there is no `410` code in the contract:
+there is nothing to revoke, and a link that does not exist is always `404`.
 
-Плата за это — на стороне интерфейса. AGENTS.md требует, чтобы разрушительное действие было
-явным, подтверждаемым или отменяемым; отменяемость здесь отсутствует, поэтому остальные два
-обязательны: **диалог публикации обязан прямо сказать, что отозвать ссылку потом нельзя**, и
-получить подтверждение. Контракт на это не влияет технически, но без такого предупреждения
-он становится ловушкой, поэтому требование записано здесь, а не только в задаче UI.
+The cost of this falls on the interface side. AGENTS.md requires a destructive action to be
+explicit, confirmable, or undoable; undoability is absent here, so the other two are
+mandatory: **the publish dialog must state plainly that the link cannot later be revoked**,
+and get confirmation. The contract is not technically affected by this, but without such a
+warning it becomes a trap, so the requirement is recorded here, not only in a UI task.
 
-Поэтому в `CloudBackend` нет метода удаления публикации; `listPublishedShares` остаётся.
+This is why `CloudBackend` has no publication-deletion method; `listPublishedShares`
+remains.
 
 ### `POST /api/shares`
 
-Требует сессии. Тело — `ShareRecord`:
+Requires a session. Body: a `ShareRecord`:
 
 ```json
 { "format": "stereometry-share", "version": 1, "shareId": "kZ3rQ1p…",
@@ -420,317 +442,333 @@ Tombstone для draft не создаётся никогда — ни при э
   "payload": { "format": "stereometry-document", "version": 10, "…": "…" } }
 ```
 
-`shareId` генерирует клиент (`createShareId`). Успех — `201` с телом
+`shareId` is generated by the client (`createShareId`). Success: `201` with body
 `{ "shareId": "kZ3rQ1p…" }`.
 
-`409 share-exists` — идентификатор уже занят: `INSERT … ON CONFLICT DO NOTHING` вернул ноль
-строк. Исключение — точный повтор: если существующая строка принадлежит тому же владельцу и
-её `title`, `createdAt` и `payload` совпадают с присланными, ответ `201`, а не `409` (см.
-«Идемпотентность»). Тела `current` у этого `409` нет: чужой снимок наружу не отдаётся.
+`409 share-exists` — the identifier is already taken: `INSERT … ON CONFLICT DO NOTHING`
+returned zero rows. The exception is an exact repeat: if the existing row belongs to the
+same owner and its `title`, `createdAt`, and `payload` match what was sent, the response is
+`201`, not `409` (see "Idempotency"). This `409` carries no `current` body: someone else's
+snapshot is never sent back out.
 
-Прочие ошибки: `400`, `401`, `403 forbidden-origin`, `413`, `429`, `500`. Квот на этом
-эндпоинте нет вовсе — ни на число публикаций, ни на их байты (см. «Лимиты и квоты»); рост
-сдерживает только rate limit, поэтому `429` здесь штатен и означает «сегодня уже
-достаточно», а не неисправность. `403 quota-*` `POST /api/shares` не возвращает никогда.
+Other errors: `400`, `401`, `403 forbidden-origin`, `413`, `429`, `500`. There is no quota
+at all on this endpoint — neither on the number of publications nor on their bytes (see
+"Limits and quotas"); growth is held back only by the rate limit, so `429` here is normal
+and means "that's enough for today," not a malfunction. `POST /api/shares` never returns
+`403 quota-*`.
 
 ### `GET /api/shares/:shareId`
 
-**Публичный**: cookie не требуется и не проверяется, получатель ссылки может быть кем
-угодно. Ответ `200` — `ShareRecord` в той же форме, что и в `POST`. Отображение в
-`ShareFetchOutcome` (`src/app/share.ts`) — обязательная часть контракта:
+**Public**: no cookie is required or checked, the link's recipient can be anyone. Response
+`200` is a `ShareRecord` in the same shape as in `POST`. The mapping to
+`ShareFetchOutcome` (`src/app/share.ts`) is a mandatory part of the contract:
 
-| Ответ | `ShareFetchOutcome` | Почему |
+| Response | `ShareFetchOutcome` | Why |
 |---|---|---|
-| `200`, `parseShareRecord` вернул запись | `{ kind: 'ready', record }` | снимок открыт |
-| `200`, `parseShareRecord` вернул `null` | `{ kind: 'invalid' }` | запись есть, но она не документ этой версии |
-| `404 not-found` | `{ kind: 'not-found' }` | такого снимка не существует — единственная причина, по которой снимка может не быть |
-| `400 invalid-share-id` | `{ kind: 'invalid' }` | адрес повреждён; клиент отсекает такое ещё в `readShare` через `isShareId` |
-| `401`, `403`, `429`, `5xx`, обрыв сети | **исключение**, не outcome | см. ниже |
+| `200`, `parseShareRecord` returned a record | `{ kind: 'ready', record }` | the snapshot opened |
+| `200`, `parseShareRecord` returned `null` | `{ kind: 'invalid' }` | the record exists but is not a document of this version |
+| `404 not-found` | `{ kind: 'not-found' }` | no such snapshot exists — the only reason a snapshot can be missing |
+| `400 invalid-share-id` | `{ kind: 'invalid' }` | the address is malformed; the client already filters this out in `readShare` via `isShareId` |
+| `401`, `403`, `429`, `5xx`, a dropped connection | **an exception**, not an outcome | see below |
 
-Ключевое правило: **отсутствие сети, отсутствие сессии и временный отказ сервера не
-превращаются в `not-found`.** `ShareFetchOutcome` описывает состояние снимка, а не состояние
-связи. Клиент различает их снаружи: `openSharedById` в `src/app/App.tsx` до вызова проверяет
-`cloud.available` (`unavailable-client`) и `cloud.online` (`offline`), а брошенное
-исключение превращает в `offline` либо `temporary-error` — состояния, у которых в интерфейсе
-есть кнопка «повторить». `not-found` кнопки повтора не имеет и говорит учителю, что такой
-ссылки не существует: выдать за это временный сбой значит объявить чужую работу пропавшей.
-Поэтому адаптер обязан бросать на всём, что не является достоверным ответом о снимке, и не
-имеет права возвращать `not-found` по умолчанию. Раз публикация неотзываема, `not-found` для
-ссылки, которая когда-то открывалась, означает опечатку в адресе или потерю данных на
-сервере — но никогда не действие владельца.
+The key rule: **no network, no session, and a temporary server failure never turn into
+`not-found`.** `ShareFetchOutcome` describes the snapshot's state, not the connection's
+state. The client tells them apart from the outside: `openSharedById` in `src/app/App.tsx`
+checks `cloud.available` (`unavailable-client`) and `cloud.online` (`offline`) before the
+call, and turns a thrown exception into `offline` or `temporary-error` — states that have a
+«повторить» (Retry) button in the interface. `not-found` has no retry button and tells the
+teacher that such a link does not exist: passing a temporary failure off as this would mean
+declaring someone's work lost. So the adapter must throw on anything that is not a reliable
+answer about the snapshot, and has no right to default to returning `not-found`. Since
+publishing is irrevocable, `not-found` for a link that was once opened means a typo in the
+address or data loss on the server — but never the owner's own action.
 
-Отсутствие сессии этот эндпоинт не касается вовсе: он публичный. HTTP-адаптер читает тот же
-адрес и тем же кодом независимо от входа. `useCloud.ts` не имеет права вернуть `invalid`
-только потому, что клиент недоступен в этой сборке: для этого есть отдельная ветка
-`unavailable-client` в UI.
+The absence of a session does not concern this endpoint at all: it is public. The HTTP
+adapter reads the same address with the same code regardless of sign-in. `useCloud.ts` has
+no right to return `invalid` just because the client is unavailable in this build: there is
+a separate `unavailable-client` branch in the UI for that.
 
-Rate limit на этом эндпоинте считается по IP и должен переживать целый класс за одним NAT
-(см. «Лимиты»).
+The rate limit on this endpoint is counted by IP and must survive a whole class behind one
+NAT (see "Limits").
 
 ### `GET /api/shares`
 
-Только владельцу. `200`:
+Owner only. `200`:
 
 ```json
 { "shares": [ { "shareId": "kZ3rQ1p…", "title": "Сечение куба", "createdAt": "2026-08-10T10:44:00.000Z" } ] }
 ```
 
-Ровно поля `PublishedShare`; `payload` в список не входит. Сервер фильтрует по владельцу
-сессии — чужие снимки не перечисляются никогда, анонимный запрос — `401`. Порядок сервер
-задаёт по `created_at desc`, клиент всё равно применяет `sortPublishedShares`. Пустой
-список — `200 { "shares": [] }`.
+Exactly the `PublishedShare` fields; `payload` is not part of the list. The server filters
+by the session's owner — someone else's snapshots are never listed, an anonymous request
+gets `401`. The server orders by `created_at desc`, and the client applies
+`sortPublishedShares` regardless. An empty list is `200 { "shares": [] }`.
 
-Список остаётся в контракте, хотя удалять из него нечего: владелец должен видеть, что он
-опубликовал, — чтобы найти нужную ссылку и скопировать её заново. Список только читается;
-действий над строкой, кроме копирования адреса, у него нет.
+The list stays in the contract even though there is nothing to delete from it: the owner
+needs to see what they have published — to find the right link and copy it again. The list
+is read-only; there are no actions on a row besides copying the address.
 
-## Коды ответа и обязательное действие клиента
+## Response codes and the client's required action
 
-Ниже «встать в `pending`» означает: операция остаётся в outbox, `push` бросает, `exchange`
-переводит `CloudStatus` в `error` с текстом `error.message`, а очередь уходит в следующий
-обмен — по сохранению, возврату сети или кнопке. Опроса по таймеру в клиенте нет.
+Below, "enter `pending`" means: the operation stays in the outbox, `push` throws, `exchange`
+moves `CloudStatus` to `error` with the text of `error.message`, and the queue moves on to
+the next exchange — triggered by a save, the network returning, or a button. There is no
+timer-based polling in the client.
 
-«Снять навсегда» означает противоположное: операция удаляется из outbox и больше не
-отправляется никогда, локальная копия работы остаётся цела и невредима, а запись о неудаче
-попадает в **видимый учителю список «не отправлено» в окне аккаунта** — с названием сцены и
-причиной из `error.message`. Молчаливого исчезновения нет: невозможность отправить работу в
-облако — это событие, о котором учитель должен узнать, а не строка в журнале.
+"Remove permanently" means the opposite: the operation is deleted from the outbox and never
+sent again, the local copy of the work stays completely intact, and a record of the failure
+goes into the **teacher-visible «не отправлено» (not sent) list in the account window** —
+with the scene's name and the reason from `error.message`. There is no silent
+disappearance: being unable to send work to the cloud is an event the teacher must learn
+about, not a line in a log.
 
-Список «не отправлено» обязан давать явное действие повторной отправки. Без него часть
-причин неустранима в принципе: учитель, упёршийся в квоту, освобождает место — но сцена с
-тех пор не менялась, новой операции не возникает, и работа остаётся вне облака навсегда,
-хотя препятствие исчезло. Это требование к клиенту, а не к протоколу: повторная
-отправка — обычная запись обычным эндпоинтом, ничего нового серверу не нужно.
+The «не отправлено» list must provide an explicit retry action. Without it, some causes are
+unfixable in principle: a teacher who hit a quota frees up space — but the scene has not
+changed since, so no new operation arises, and the work stays out of the cloud forever even
+though the obstacle is gone. This is a requirement on the client, not the protocol: a retry
+is an ordinary write through an ordinary endpoint, the server needs nothing new.
 
-**Два вида вызовов.** Всё сказанное про очередь относится к **операциям outbox** — записям
-сцен и draft, которые клиент отправляет сам, без участия человека. У площадки есть и
-**прямые вызовы**: публикация, чтение снимка по ссылке, вход, выход, `GET /api/auth/me`. Их
-инициирует человек и ждёт ответа здесь и сейчас; очереди за ними нет, снимать с неё нечего,
-отложить на «следующий обмен» невозможно. Отказ на прямом вызове показывается сразу и
-повторяет его человек — кнопкой, которую интерфейс обязан оставить доступной. Ниже это
-различие отмечено там, где оно меняет поведение.
+**Two kinds of calls.** Everything said about the queue applies to **outbox operations** —
+scene and draft writes that the client sends on its own, without a person involved. The
+platform also has **direct calls**: publishing, reading a snapshot by link, sign-in,
+sign-out, `GET /api/auth/me`. A person initiates these and waits for the answer here and
+now; there is no queue behind them, nothing to remove from one, and no deferring to a "next
+exchange." A failure on a direct call is shown immediately, and a person retries it — with a
+button the interface must keep available. Below, this distinction is noted wherever it
+changes the behavior.
 
-| Код | `code` | Где возникает | Что делает клиент |
+| Code | `code` | Where it occurs | What the client does |
 |---|---|---|---|
-| `400` | `invalid-json`, `unsupported-content-type`, `invalid-document`, `inconsistent-envelope`, `invalid-document-id`, `invalid-share-id`, `invalid-cursor`, `missing-precondition`, `unknown-provider`, `oauth-state` | любые записи и чтения с параметрами | **Постоянный отказ.** Повтор бессмысленен: то же тело даст тот же ответ. **Операция очереди** → снять навсегда: удаляется из очереди, `documentId`+`revision` помечается `failed` с текстом сервера, работа остаётся на диске, строка появляется в списке «не отправлено», очередь не блокируется. **Прямой вызов** → текст показывается человеку сразу; кнопка повтора бесполезна и не предлагается. |
-| `401` | `unauthenticated` | всё, кроме `GET /api/shares/:shareId` и входа | **Временный, но сам собой не проходит: нужен вход.** **Операция очереди** → обмен прекращается, очередь **сохраняется целиком**. **Прямой вызов** → отказ показывается человеку сразу, действие не выполнено. В обоих случаях клиент перезапрашивает `GET /api/auth/me`; `401` там переводит состояние в `signed-out`, и повтор становится возможен после входа. Локальный namespace аккаунта не очищается. |
-| `403` | `quota-scenes`, `quota-bytes` | записи документов (только очередь) | **Постоянный отказ → снять навсегда.** Операция удаляется из очереди, работа остаётся на диске, строка появляется в списке «не отправлено» с текстом про исчерпанную квоту и с указанием, что именно удалить. Автоповтора нет и быть не может: пока учитель не разберёт библиотеку, повтор даст тот же ответ, а висящая операция заблокировала бы очередь для всех остальных сцен. После освобождения места учитель отправляет работу заново из того же списка. |
-| `403` | `forbidden-origin` | любые изменяющие запросы | **Постоянный отказ.** **Операция очереди** → снять навсегда; **прямой вызов** → показать сразу, кнопки повтора нет. Правильно работающий клиент этого кода не получает никогда: он означает неисправность или подделку запроса, и повтор её не исправит. |
-| `404` | `not-found` | `GET /api/shares/:shareId`, неизвестный путь | Для чтения ссылки — `ShareFetchOutcome.not-found`: такого снимка не существует. На путях документов `404` не бывает. |
-| `409` | `conflict`, `share-exists` | `PUT /api/scenes/:id`, `PUT /api/draft`, `DELETE /api/scenes/:id`, `POST /api/shares` | По матрице ниже. |
-| `413` | `payload-too-large`, `title-too-large`, `body-too-large` | записи | **Постоянный отказ**, как `400`. **Операция очереди** → снять навсегда: удаляется из очереди, ревизия помечается `failed`, строка появляется в списке «не отправлено», текст объясняет, что работа сохранена локально и её надо уменьшить. **Прямой вызов** (публикация большой сцены) → тот же текст показывается человеку сразу. Тот же текст клиент выдаёт и сам ещё до отправки (`checkedCloudPayload`), серверный `413` — авторитетная проверка. |
-| `429` | `rate-limited` | любые группы | **Временный.** Заголовок `Retry-After` (секунды) кладётся в сообщение в обоих случаях. **Операция очереди** → остаётся в очереди, обмен прекращается, состояние `error`, повтор произойдёт сам по следующему поводу к обмену. **Прямой вызов** → отказ показывается человеку сразу вместе со сроком из `Retry-After`, кнопка повтора остаётся доступной, повтор делает человек. Автоматического повтора у прямых вызовов нет: за них никто не отвечает, кроме того, кто их вызвал. |
-| `500` | `internal` | любые | **Временный.** Сообщение нейтральное. **Операция очереди** → остаётся в очереди, состояние `error`, текст «не удалось связаться с облаком, работа сохранена локально»; повтор произойдёт сам. **Прямой вызов** → отказ показывается сразу, кнопка повтора доступна, повтор делает человек; для чтения снимка это `temporary-error`, у которого кнопка «повторить» есть по построению. Тот же разбор — для `502`/`503`/`504` от Caddy и для обрыва соединения. |
+| `400` | `invalid-json`, `unsupported-content-type`, `invalid-document`, `inconsistent-envelope`, `invalid-document-id`, `invalid-share-id`, `invalid-cursor`, `missing-precondition`, `unknown-provider`, `oauth-state` | any writes and parameterized reads | **Permanent failure.** A retry is pointless: the same body will give the same response. **Queue operation** → remove permanently: it is deleted from the queue, `documentId`+`revision` is marked `failed` with the server's text, the work stays on disk, a row appears in the «не отправлено» list, the queue is not blocked. **Direct call** → the text is shown to the person immediately; a retry button would be useless and is not offered. |
+| `401` | `unauthenticated` | everything except `GET /api/shares/:shareId` and sign-in | **Temporary, but does not clear on its own: sign-in is needed.** **Queue operation** → the exchange stops, the queue is **kept in full**. **Direct call** → the failure is shown to the person immediately, the action is not performed. In both cases the client re-requests `GET /api/auth/me`; a `401` there moves the state to `signed-out`, and a retry becomes possible after signing in. The account's local namespace is not cleared. |
+| `403` | `quota-scenes`, `quota-bytes` | document writes (queue only) | **Permanent failure → remove permanently.** The operation is deleted from the queue, the work stays on disk, a row appears in the «не отправлено» list with text about the exhausted quota and what exactly to delete. There is no auto-retry and there cannot be one: until the teacher clears out their library, a retry would give the same response, and a stuck operation would block the queue for every other scene. After freeing up space, the teacher sends the work again from the same list. |
+| `403` | `forbidden-origin` | any mutating request | **Permanent failure.** **Queue operation** → remove permanently; **direct call** → shown immediately, no retry button. A correctly working client never receives this code: it means a malfunction or a forged request, and a retry will not fix it. |
+| `404` | `not-found` | `GET /api/shares/:shareId`, an unknown path | For reading a link: `ShareFetchOutcome.not-found` — no such snapshot exists. There is no `404` on document paths. |
+| `409` | `conflict`, `share-exists` | `PUT /api/scenes/:id`, `PUT /api/draft`, `DELETE /api/scenes/:id`, `POST /api/shares` | Per the matrix below. |
+| `413` | `payload-too-large`, `title-too-large`, `body-too-large` | writes | **Permanent failure**, like `400`. **Queue operation** → remove permanently: deleted from the queue, the revision is marked `failed`, a row appears in the «не отправлено» list, the text explains that the work is saved locally and needs to be shrunk. **Direct call** (publishing a large scene) → the same text is shown to the person immediately. The client also produces the same text on its own before sending (`checkedCloudPayload`); the server's `413` is the authoritative check. |
+| `429` | `rate-limited` | any group | **Temporary.** The `Retry-After` header (in seconds) is folded into the message in both cases. **Queue operation** → stays in the queue, the exchange stops, state `error`, the retry will happen on its own at the next occasion for an exchange. **Direct call** → the failure is shown to the person immediately along with the time from `Retry-After`, the retry button stays available, and the person performs the retry. Direct calls have no automatic retry: nobody is responsible for them except whoever called them. |
+| `500` | `internal` | any | **Temporary.** The message is neutral. **Queue operation** → stays in the queue, state `error`, text «не удалось связаться с облаком, работа сохранена локально» (could not reach the cloud, the work is saved locally); the retry will happen on its own. **Direct call** → the failure is shown immediately, the retry button is available, the person performs the retry; for reading a snapshot this is `temporary-error`, which has a «повторить» button by construction. The same handling applies to `502`/`503`/`504` from Caddy and to a dropped connection. |
 
-Разделение «постоянный/временный» существенно и не имеет промежуточной степени: **каждая
-отвергнутая операция очереди либо повторяется, либо снимается с очереди навсегда**, третьего
-поведения нет. Единственное исключение — `409`: он не отказ, а сообщение о расхождении, и
-разрешается по матрице ниже, всегда за конечное число шагов. `push` снимает с очереди всё,
-что навсегда отвергнуто кодами `400`, `403` и `413`, сохраняет причину в
-`DocumentDurability` и показывает её в списке «не отправлено». Временные `401`, `429`,
-`500` и обрыв связи очередь не трогают.
+The split between "permanent" and "temporary" is essential and has no middle ground:
+**every rejected queue operation either gets retried or is removed from the queue
+permanently**, there is no third behavior. The one exception is `409`: it is not a failure
+but a notice of a conflict, and it is resolved per the matrix below, always in a finite
+number of steps. `push` removes from the queue everything permanently rejected by codes
+`400`, `403`, and `413`, saves the reason in `DocumentDurability`, and shows it in the «не
+отправлено» list. The temporary codes `401`, `429`, `500`, and a dropped connection leave
+the queue untouched.
 
-Для прямых вызовов та же ось читается иначе: повторяет их человек, поэтому «временный»
-означает «оставить кнопку повтора», а «постоянный» — «повтор не предлагать». Очередь
-прямые вызовы не затрагивают ни в одном случае.
+For direct calls, the same axis reads differently: a person retries them, so "temporary"
+means "keep the retry button," and "permanent" means "do not offer a retry." Direct calls
+never touch the queue in any case.
 
-### Матрица `409`
+### The `409` matrix
 
-| Операция | Что означает | Действие клиента |
+| Operation | What it means | Client action |
 |---|---|---|
-| `PUT /api/scenes/:id` | сцену изменили на другом устройстве после нашего `pull` | `acceptAsCopy(current.document)` — ровно то, что `pull` делает при `movedHere && movedThere`: облачная версия ложится рядом отдельной сценой со свободным названием (`suggestUniqueSceneTitle`, `copyDocument`), местная остаётся на месте. Операция считается завершённой и снимается с очереди: обе работы уцелели, отправлять местную поверх чужой нельзя. |
-| `PUT /api/scenes/:id`, `current.deleted === true` | сцену удалили на другом устройстве, а здесь она правится | **Удаление побеждает.** Повтора нет: местная правка сохраняется отдельной сценой с новым `documentId` и свободным названием — та же операция `acceptAsCopy` (`copyDocument` выдаёт новый `documentId`, `suggestUniqueSceneTitle` — незанятое название), только применённая к местной работе, а не к облачной. Прежняя строка остаётся tombstone, операция снимается с очереди как завершённая. |
-| `PUT /api/scenes/:id`, `current === null` | строки нет, а мы прислали `If-Match` (курсор устарел или база восстановлена) | Один повтор с `If-None-Match: *`. |
-| `PUT /api/draft` | облачный draft изменён другим устройством | `preserveDraftRecovery(current.document)` — чужая ветка уходит в recovery (не более 5 записей), местный draft и его очередь остаются на месте, — затем **один** повтор с `If-Match: current.seq`. Повторный `409` в том же обмене не повторяется: очередь ждёт следующего повода. Без этого ограничения два открытых устройства встают в livelock на автосохранениях. |
-| `DELETE /api/scenes/:id` | сцену изменили там, а здесь удалили | Удаление исполняется: облачная версия сохраняется в recovery через `preserveSceneRecovery`, затем **один** повтор `DELETE` с `If-Match: current.seq`. Явное подтверждённое удаление — решение учителя и должно исполниться, но чужая правка не исчезает бесследно. |
-| `POST /api/shares` | `shareId` занят чужой или другой записью | Показывается ошибка публикации; повтор возможен только с новым `shareId` (`createShareId`). Автоматического повтора нет — коллизия 96-битного случайного идентификатора означает не гонку, а неисправность генератора. |
+| `PUT /api/scenes/:id` | the scene was changed on another device after our `pull` | `acceptAsCopy(current.document)` — exactly what `pull` does for `movedHere && movedThere`: the cloud version is placed alongside as a separate scene with a free title (`suggestUniqueSceneTitle`, `copyDocument`), the local one stays in place. The operation is considered complete and is removed from the queue: both pieces of work survive, and the local one cannot be sent over the other. |
+| `PUT /api/scenes/:id`, `current.deleted === true` | the scene was deleted on another device while it is being edited here | **Deletion wins.** There is no retry: the local edit is saved as a separate scene with a new `documentId` and a free title — the same `acceptAsCopy` operation (`copyDocument` issues the new `documentId`, `suggestUniqueSceneTitle` the unused title), just applied to the local work instead of the cloud version. The former row stays a tombstone, and the operation is removed from the queue as complete. |
+| `PUT /api/scenes/:id`, `current === null` | the row does not exist, but we sent `If-Match` (a stale cursor, or a restored database) | One retry with `If-None-Match: *`. |
+| `PUT /api/draft` | the cloud draft was changed by another device | `preserveDraftRecovery(current.document)` — the other branch goes to recovery (at most 5 entries), the local draft and its queue stay in place — then **one** retry with `If-Match: current.seq`. A repeated `409` within the same exchange is not retried again: the queue waits for the next occasion. Without this limit, two open devices fall into a livelock over autosaves. |
+| `DELETE /api/scenes/:id` | the scene was changed there while it is deleted here | The deletion is carried out: the cloud version is saved to recovery via `preserveSceneRecovery`, then **one** `DELETE` retry with `If-Match: current.seq`. An explicit confirmed deletion is the teacher's decision and must go through, but the other edit does not disappear without a trace. |
+| `POST /api/shares` | `shareId` is taken by someone else's or a different record | A publish error is shown; a retry is only possible with a new `shareId` (`createShareId`). There is no automatic retry — a collision of a 96-bit random identifier signals not a race but a broken generator. |
 
-Две строки про удаление подчиняются одному правилу: **явное подтверждённое удаление — это
-решение учителя, а правка — нет.** Поэтому удаление выигрывает в обе стороны: и когда оно
-приехало из облака навстречу местной правке, и когда оно уходит отсюда навстречу чужой. Но
-работа, которую удаление застало, никогда не исчезает молча — в одну сторону она ложится
-отдельной сценой со свободным названием, в другую уходит в recovery. Правило D-078 «не
-выбирать за учителя, какую работу потерять» соблюдено: не теряется ни одна.
+Both deletion rows follow one rule: **an explicit confirmed deletion is the teacher's
+decision, an edit is not.** So deletion wins in both directions: whether it arrives from the
+cloud against a local edit, or it goes out from here against someone else's edit. But the
+work that the deletion caught never disappears silently — in one direction it is placed as a
+separate scene with a free title, in the other it goes to recovery. D-078's rule, "do not
+choose for the teacher which work to lose," is upheld: neither piece is lost.
 
-Правило «один повтор за обмен» относится к `PUT /api/draft` и `DELETE /api/scenes/:id` и
-считается **на весь обмен**, а не на операцию: счётчик живёт в `CloudSync.exchange` и
-сбрасывается вместе с ним. К `PUT /api/scenes/:id` оно неприменимо: там повторов нет вовсе —
-любой из трёх исходов, кроме `current === null`, разрешается за один шаг.
+The "one retry per exchange" rule applies to `PUT /api/draft` and `DELETE
+/api/scenes/:id` and is counted **for the whole exchange**, not per operation: the counter
+lives in `CloudSync.exchange` and resets along with it. It does not apply to `PUT
+/api/scenes/:id`: there are no retries there at all — any of the three outcomes except
+`current === null` is resolved in one step.
 
-Ветка разрешения в `pull` (`movedHere && movedThere → acceptAsCopy`) остаётся, но она
-оптимизация: она экономит выгрузку сотен килобайт, которые сервер всё равно отклонит.
-Авторитет принадлежит `409`.
+The resolution branch in `pull` (`movedHere && movedThere → acceptAsCopy`) remains, but it
+is an optimization: it saves uploading hundreds of kilobytes that the server would reject
+anyway. `409` is authoritative.
 
-## Лимиты и квоты
+## Limits and quotas
 
-Значения живут в одном модуле `src/app/cloudLimits.ts`, откуда их импортируют клиент,
-сервер и генератор миграции; в БД те же числа повторяются как `CHECK`.
+The values live in one module, `src/app/cloudLimits.ts`, imported from there by the client,
+the server, and the migration generator; the same numbers are repeated in the database as
+`CHECK` constraints.
 
-| Величина | Значение | Источник |
+| Value | Limit | Source |
 |---|---|---|
-| `payload`, байт UTF-8 | 1 048 576 (1 МиБ) | `CLOUD_PAYLOAD_MAX_BYTES` |
-| `title`, байт UTF-8 | 2 048 | `CLOUD_TITLE_MAX_BYTES` |
-| `createdAt`/`updatedAt`, байт UTF-8 | 64 | `CLOUD_TIMESTAMP_MAX_BYTES` |
-| `revision` | целое `1…2 147 483 647` | `CLOUD_REVISION_MAX` |
+| `payload`, bytes UTF-8 | 1,048,576 (1 MiB) | `CLOUD_PAYLOAD_MAX_BYTES` |
+| `title`, bytes UTF-8 | 2,048 | `CLOUD_TITLE_MAX_BYTES` |
+| `createdAt`/`updatedAt`, bytes UTF-8 | 64 | `CLOUD_TIMESTAMP_MAX_BYTES` |
+| `revision` | integer `1…2,147,483,647` | `CLOUD_REVISION_MAX` |
 | `documentId` | `^[A-Za-z0-9_-]{1,128}$` | `checkedCloudDocumentId` |
 | `shareId` | `^[A-Za-z0-9_-]{16}$` | `isShareId`, `SHARE_ID_LENGTH` |
-| тело запроса | 2 МиБ | Caddy и Fastify |
+| request body | 2 MiB | Caddy and Fastify |
 
-Предел применяется к компактной сериализации `payload`. Клиент считает её сам
-(`checkedCloudPayload`), сервер — после `parseDocument`, по своей канонической записи.
-Значения могут разойтись на единицы байт, если валидатор отбросил неизвестное поле, поэтому
-клиентская проверка — вежливость, а `413` — авторитет.
+The limit applies to the compact serialization of `payload`. The client computes it itself
+(`checkedCloudPayload`); the server computes it after `parseDocument`, from its own
+canonical record. The values can differ by a few bytes if the validator dropped an unknown
+field, so client-side validation is a courtesy, and `413` is authoritative.
 
-**Квоты на пользователя** проверяются в той же транзакции, что и запись. Квота допустима
-только там, где у учителя есть способ её разобрать: сцены удаляются, поэтому их предел
-преодолим, и упереться в него — временная неприятность, а не тупик.
+**Per-user quotas** are checked in the same transaction as the write. A quota is acceptable
+only where the teacher has a way to work through it: scenes can be deleted, so their limit
+is surmountable, and hitting it is a temporary nuisance, not a dead end.
 
-| Квота | Значение | Обоснование |
+| Quota | Value | Rationale |
 |---|---|---|
-| сцен | 500 (**число не подтверждено**) | годовой курс — около 200 уроков; 500 даёт запас и одновременно ограничивает полный pull |
-| суммарные байты `payload` документов (сцены + draft) | 128 МиБ (**число не подтверждено**) | 500 сцен по нынешнему пределу дают ~94 МиБ, то есть квота не мешает нормальной работе, но после подъёма предела до 1 МиБ становится связывающим ограничением — как и задумано |
+| scenes | 500 (**number not confirmed**) | an annual course is about 200 lessons; 500 leaves margin while still bounding a full pull |
+| total `payload` bytes across documents (scenes + draft) | 128 MiB (**number not confirmed**) | 500 scenes at the current limit come to ~94 MiB, so the quota does not get in the way of normal work, but once the limit is raised to 1 MiB it becomes a binding constraint — as intended |
 
-Превышение — `403` с `quota-scenes` / `quota-bytes` и сообщением, которое называет, что
-именно исчерпано и что удалить. Само существование этих двух квот принято; их числа —
-предложение и меняются без правки контракта: форма запросов и кодов от них не зависит.
+Exceeding it gives `403` with `quota-scenes` / `quota-bytes` and a message naming exactly
+what has run out and what to delete. The existence of these two quotas is a settled
+decision; their numbers are a proposal and can change without editing the contract: the
+shape of requests and codes does not depend on them.
 
-Байты публикаций в квоту **не входят** — это решено, а не оставлено на потом. Учитель не
-может удалить публикацию, поэтому байты, попавшие в `shares`, он не в силах освободить;
-включи их в `quota-bytes` — и достаточно активная раздача ссылок однажды закроет человеку
-сохранение сцен навсегда, ровно тем же тупиком, ради устранения которого отменена квота на
-число публикаций. Квота считается только по живым строкам `documents`; публикации
-сдерживаются суточным rate limit'ом и наблюдением за диском. Непреодолимых пределов в
-контракте нет ни одного: каждая квота считает то, что учитель может удалить.
+Publication bytes **do not** count toward the quota — this is a settled decision, not
+something left for later. A teacher cannot delete a publication, so they have no way to free
+up bytes that landed in `shares`; include them in `quota-bytes`, and sufficiently active
+link sharing would one day lock a person out of saving scenes forever — exactly the dead end
+that led to dropping the quota on the number of publications. The quota is counted only over
+live `documents` rows; publications are held back by the daily rate limit and by watching
+disk usage. There is not a single impassable limit in the contract: every quota counts
+something the teacher can delete.
 
-**Квоты на число публикаций нет.** Она была бы стеной, которую учитель никогда не разберёт:
-отзыва публикаций не существует, значит упёршийся в предел не публикует больше никогда — и
-единственный выход для него это завести второй аккаунт. Rate limit таким свойством не
-обладает: он ограничен по времени и отпускает сам, без действий человека и без обращения к
-владельцу площадки. Поэтому рост публикаций ограничивается только скоростью, а не объёмом.
+**There is no quota on the number of publications.** It would be a wall the teacher could
+never take apart: there is no revoking a publication, so anyone who hit the limit would
+never publish again — with starting a second account as their only way out. A rate limit
+does not have this property: it is bounded in time and releases on its own, with no action
+from the person and no need to contact the platform's owner. So the growth of publications
+is bounded only by speed, not by volume.
 
-Цена решения названа прямо: **суммарный объём `shares` растёт монотонно и никогда не
-убывает.** Ни удаление сцены, ни удаление аккаунта не должны уносить чужие открытые ссылки,
-поэтому место под публикации только накапливается. Это делает свободное место на диске
-величиной, за которой надо наблюдать, а не величиной, о которой можно
-забыть, положившись на квоту.
+The cost of this decision is stated plainly: **the total volume of `shares` grows
+monotonically and never shrinks.** Neither deleting a scene nor deleting an account should
+take away links already open to others, so space for publications only accumulates. This
+makes free disk space a value that has to be watched, not one that can be forgotten by
+relying on a quota.
 
-**Rate limit** — `@fastify/rate-limit`, по группам; ключ указан в скобках. Все числа ниже —
-**предложение, не подтверждены**; они настраиваются по наблюдению за боевой нагрузкой и в
-контракте закреплена только структура групп и то, что превышение даёт `429` с `Retry-After`:
+**The rate limit** is `@fastify/rate-limit`, per group; the key is given in parentheses.
+All the numbers below are **a proposal, not confirmed**; they are tuned by observing
+production load, and the contract only fixes the group structure and the fact that
+exceeding it gives `429` with `Retry-After`:
 
-| Группа | Предел |
+| Group | Limit |
 |---|---|
-| `GET /api/auth/:provider`, `…/callback` | 20 / 10 мин (IP) |
-| `GET /api/auth/me`, `POST /api/auth/logout` | 120 / мин (сессия) |
-| `PUT`/`DELETE` под `/api/scenes`, `PUT /api/draft` | 240 / мин (пользователь) |
-| `GET /api/scenes`, `GET /api/draft` | 60 / мин (пользователь) |
-| `POST /api/shares` | 20 / сутки и 10 / час (пользователь) |
-| `GET /api/shares` | 60 / час (пользователь) |
-| `GET /api/shares/:shareId` (публичный) | 300 / 5 мин (IP) |
+| `GET /api/auth/:provider`, `…/callback` | 20 / 10 min (IP) |
+| `GET /api/auth/me`, `POST /api/auth/logout` | 120 / min (session) |
+| `PUT`/`DELETE` under `/api/scenes`, `PUT /api/draft` | 240 / min (user) |
+| `GET /api/scenes`, `GET /api/draft` | 60 / min (user) |
+| `POST /api/shares` | 20 / day and 10 / hour (user) |
+| `GET /api/shares` | 60 / hour (user) |
+| `GET /api/shares/:shareId` (public) | 300 / 5 min (IP) |
 
-Суточный предел на `POST /api/shares` — тот самый заменитель квоты публикаций: он
-удерживает рост диска, но к утру отпускает сам и никого не запирает навсегда.
+The daily limit on `POST /api/shares` is exactly the substitute for a publication quota: it
+holds back disk growth but releases on its own by morning and locks no one out forever.
 
-Предел записей рассчитан на выгрузку очереди пачками по 25 операций подряд и на
-автосохранение draft; предел публичного чтения — на класс за одним школьным NAT. Поэтому
-IP служит ключом только там, где запрос ещё не назвал пользователя.
+The write limit is sized for uploading the queue in batches of 25 operations in a row and
+for draft autosaving; the public-read limit is sized for a class behind one school NAT. So
+the IP serves as the key only where the request has not yet identified a user.
 
-## Идемпотентность и порядок
+## Idempotency and ordering
 
-Очередь повторяется — это не редкость, а обычный ход событий: `push` отправляет операции по
-одной в порядке их появления и удаляет из outbox только после успешного ответа, поэтому
-любой обрыв между записью на сервере и получением ответа приводит к повторной отправке той
-же операции в следующем обмене.
+The queue repeats — this is not rare, it is the ordinary course of events: `push` sends
+operations one at a time in the order they appeared and removes them from the outbox only
+after a successful response, so any drop between the write on the server and receiving the
+response leads to the same operation being sent again on the next exchange.
 
-**Порядок.** Операции отправляются строго в порядке outbox: он и есть история изменений.
-Пачка — 25 операций; первая же неуспешная прекращает весь обмен. Сервер не имеет права
-переупорядочивать: каждая запись — отдельный запрос, конвейеризация запрещена.
+**Ordering.** Operations are sent strictly in outbox order: it is the change history
+itself. A batch is 25 operations; the very first failure stops the whole exchange. The
+server has no right to reorder: every write is a separate request, pipelining is forbidden.
 
-**Повтор той же записи.** Первая (доехавшая) попытка уже сдвинула `seq` строки, поэтому
-повтор придёт с устаревшим `If-Match` и по общему правилу дал бы `409` — а по матрице это
-`acceptAsCopy`, то есть **дубликат сцены в библиотеке учителя из-за одного потерянного
-ответа**. Это недопустимо, поэтому перед выдачей `409` сервер обязан сравнить присланную
-запись с сохранённой: если совпадают `documentId`, `revision`, `updatedAt` и `payload` —
-это тот же самый факт, ответ `200` с текущим `seq`, никакого конфликта. Правило действует
-для `PUT /api/scenes/:id` и `PUT /api/draft`.
+**A retry of the same write.** The first (successful) attempt already advanced the row's
+`seq`, so a retry arrives with a stale `If-Match` and, by the general rule, would give
+`409` — and per the matrix that is `acceptAsCopy`, i.e. **a duplicate scene in the teacher's
+library because of one lost response**. This is unacceptable, so before issuing a `409` the
+server must compare the incoming record against the stored one: if `documentId`,
+`revision`, `updatedAt`, and `payload` match, it is the very same fact, and the response is
+`200` with the current `seq`, no conflict at all. This rule applies to `PUT
+/api/scenes/:id` and `PUT /api/draft`.
 
-**Повтор удаления.** `DELETE` по уже удалённой строке — `200` с текущим `seq` независимо от
-`If-Match` (см. выше). Повтор удаления никогда не даёт `409` и не бывает `404`.
+**A retry of a deletion.** `DELETE` on an already-deleted row gives `200` with the current
+`seq` regardless of `If-Match` (see above). A retried deletion never gives `409` and is
+never `404`.
 
-**Повтор публикации.** `POST /api/shares` с уже существующим `shareId` того же владельца и
-полностью совпадающим содержимым — `201`, а не `409`: запись неизменяема, поэтому «уже
-записано ровно это» и «записал сейчас» неразличимы по последствиям. Отличающееся содержимое
-или другой владелец — `409 share-exists`.
+**A retry of a publish.** `POST /api/shares` with an already-existing `shareId` from the
+same owner and fully matching content gives `201`, not `409`: the record is immutable, so
+"this was already written" and "I just wrote it" are indistinguishable in their
+consequences. Different content or a different owner gives `409 share-exists`.
 
-**Повтор приёма.** `GET /api/scenes?since=` идемпотентен по определению: курсор двигается
-только после полного применения ответа, а повторное применение той же записи — обычный
-`acceptRemoteScene`, который перезаписывает строку и не создаёт операцию в outbox.
+**A retry of a pull.** `GET /api/scenes?since=` is idempotent by definition: the cursor
+advances only after the response has been fully applied, and re-applying the same record is
+an ordinary `acceptRemoteScene`, which overwrites the row and creates no operation in the
+outbox.
 
-**Чего сервер не делает.** Ключей идемпотентности (`Idempotency-Key`) в контракте нет:
-пара «`documentId` + `seq`» уже является ключом, а содержательное сравнение закрывает
-случай потерянного ответа. Вводить отдельный заголовок значило бы держать вторую таблицу
-ради того же результата.
+**What the server does not do.** There are no idempotency keys (`Idempotency-Key`) in the
+contract: the pair "`documentId` + `seq`" already serves as a key, and comparing content
+closes the case of a lost response. Introducing a separate header would mean maintaining a
+second table for the same result.
 
-## Покрытие защитных правил
+## Coverage of protection rules
 
-Таблица связывает каждое правило доступа, формы записи и публикации с действующим
-серверным тестом. Она фиксирует не исторический перенос между хранилищами, а текущую полноту
-контракта: новая ветка защиты добавляется сюда вместе с проверкой, снятая остаётся строкой с
-причиной.
+The table links every access, write-shape, and publication rule to a current server test.
+It records not a historical migration between stores but the contract's present
+completeness: a new protection branch is added here together with its check, and a retired
+one stays as a row with a reason.
 
-Названия тестов даны как в файлах; путь `documents.test.ts` — `server/documents/`,
-`shares.test.ts` — `server/routes/`, `schema.test.ts` — `server/db/`.
+Test names are given as they appear in the files; the path for `documents.test.ts` is
+`server/documents/`, for `shares.test.ts` it is `server/routes/`, for `schema.test.ts` it is
+`server/db/`.
 
-### Доступ и владение
+### Access and ownership
 
-| Сценарий правил | Где закрыт |
+| Rule scenario | Where it's covered |
 |---|---|
-| Анонимное чтение сцены — отказ | `app.test.ts` «не отдаёт данные аккаунта без сессии»; `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» |
-| Анонимная запись сцены — отказ | `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» |
-| Анонимное удаление сцены — отказ | **дописано**: там же, ветка `DELETE` без сессии |
-| Владелец пишет свою сцену | `documents.test.ts` «создаёт сцену по If-None-Match и отдаёт её полным списком» |
-| Запись в пространство чужого пользователя — отказ | `documents.test.ts` «запись в тот же documentId другим человеком не трогает чужую строку»: адреса чужого uid не существует, владелец берётся из сессии |
-| Чтение чужой библиотеки — отказ | `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» (список постороннего пуст) |
-| Владелец перечисляет свои сцены | `documents.test.ts` «создаёт сцену по If-None-Match и отдаёт её полным списком» |
-| Владелец пишет и читает account draft | `documents.test.ts` «пишет и отдаёт draft вместе с его собственным seq» |
-| Неизвестный путь аккаунта — отказ | `app.test.ts` «отдаёт неизвестный путь под /api как JSON, а не как разметку» |
-| Draft ровно один, других draft-id нет | `schema.test.ts` «держит единственный живой draft на пользователя»; `documents.test.ts` «заменяет draft с новым documentId одной транзакцией» |
-| Чтение владельцем при неподтверждённой почте разрешено | **снят**: неподтверждённый аккаунт не может получить сессию (D-065) |
-| Запись при неподтверждённой почте запрещена | **снят**: без сессии этот случай совпадает с анонимной записью (D-065) |
+| Anonymous scene read — refused | `app.test.ts` «не отдаёт данные аккаунта без сессии»; `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» |
+| Anonymous scene write — refused | `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» |
+| Anonymous scene delete — refused | **added**: same file, the `DELETE`-with-no-session branch |
+| Owner writes their own scene | `documents.test.ts` «создаёт сцену по If-None-Match и отдаёт её полным списком» |
+| Writing into another user's space — refused | `documents.test.ts` «запись в тот же documentId другим человеком не трогает чужую строку»: there is no address for someone else's uid, the owner is taken from the session |
+| Reading someone else's library — refused | `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» (an outsider's list is empty) |
+| Owner lists their own scenes | `documents.test.ts` «создаёт сцену по If-None-Match и отдаёт её полным списком» |
+| Owner writes and reads the account draft | `documents.test.ts` «пишет и отдаёт draft вместе с его собственным seq» |
+| Unknown account path — refused | `app.test.ts` «отдаёт неизвестный путь под /api как JSON, а не как разметку» |
+| Exactly one draft, no other draft ids | `schema.test.ts` «держит единственный живой draft на пользователя»; `documents.test.ts` «заменяет draft с новым documentId одной транзакцией» |
+| Owner reads with an unverified email allowed | **retired**: an unverified account cannot obtain a session (D-065) |
+| Write with an unverified email forbidden | **retired**: with no session this case coincides with an anonymous write (D-065) |
 
-### Форма записи документа (`validEnvelope`)
+### Document write shape (`validEnvelope`)
 
-| Сценарий правил | Где закрыт |
+| Rule scenario | Where it's covered |
 |---|---|
-| Лишнее поле оболочки не попадает в хранилище | **дописано**: `documents.test.ts` «не пропускает в хранилище полей, которых нет в контракте» |
-| Неверный тип поля оболочки — отказ | **дописано**: `documents.test.ts` «отвергает оболочку с неверным типом или значением вне диапазона» |
-| `revision` — целое 1…2 147 483 647 | **дописано**: тот же тест; в хранилище — `schema.test.ts` «отвергает ревизию вне диапазона» |
-| `createdAt`/`updatedAt` — не длиннее 64 байт UTF-8 | **дописано**: тот же тест; в хранилище — `schema.test.ts` «меряет пределы в байтах UTF-8, а не в символах» |
-| `title` — не длиннее 2 048 байт UTF-8 | `documents.test.ts` «отвергает работу, не помещающуюся в облачный предел»; `schema.test.ts` «меряет пределы в байтах UTF-8» |
-| `payload` — не длиннее 1 МиБ, счёт в байтах UTF-8 | `documents.test.ts` «меряет предел payload в байтах UTF-8, а не в символах» (точная граница и байт сверх неё) |
-| `documentId` формата `^[A-Za-z0-9_-]{1,128}$` | `schema.test.ts` «решает про documentId так же, как клиентская проверка»; `documents.test.ts` «отвергает оболочку, разъехавшуюся с содержимым» (`invalid-document-id`) |
-| `documentId` записи совпадает с адресом | `documents.test.ts` «отвергает оболочку, разъехавшуюся с содержимым» |
-| `source` из закрытого набора | **дописано**: `documents.test.ts` «отвергает происхождение вне известного набора» |
-| Формат и версия содержимого — те самые | **дописано**: `documents.test.ts` «отвергает невалидный документ до записи», ветки `format` и `version` |
-| Маркеры оболочки `format`/`version` | **снят**: адрес и версия API делают их избыточными, наружу запись передаётся без маркеров (раздел «Документы») |
-| `syncedAt` равен серверному времени запроса | **снят**: `synced_at` ставит сервер и наружу не отдаёт; присланное клиентом поле в строку не попадает («не пропускает в хранилище полей, которых нет в контракте») |
-| Содержимое `payload` непрозрачно и не проверяется | **снят и обращён**: сервер разбирает содержимое тем же `parseDocument`, что и клиент — `documents.test.ts` «отвергает невалидный документ до записи» |
+| An extra envelope field does not reach storage | **added**: `documents.test.ts` «не пропускает в хранилище полей, которых нет в контракте» |
+| Wrong type for an envelope field — refused | **added**: `documents.test.ts` «отвергает оболочку с неверным типом или значением вне диапазона» |
+| `revision` is an integer 1…2,147,483,647 | **added**: same test; in storage — `schema.test.ts` «отвергает ревизию вне диапазона» |
+| `createdAt`/`updatedAt` no longer than 64 bytes UTF-8 | **added**: same test; in storage — `schema.test.ts` «меряет пределы в байтах UTF-8, а не в символах» |
+| `title` no longer than 2,048 bytes UTF-8 | `documents.test.ts` «отвергает работу, не помещающуюся в облачный предел»; `schema.test.ts` «меряет пределы в байтах UTF-8» |
+| `payload` no longer than 1 MiB, counted in bytes UTF-8 | `documents.test.ts` «меряет предел payload в байтах UTF-8, а не в символах» (the exact boundary and one byte over it) |
+| `documentId` in the format `^[A-Za-z0-9_-]{1,128}$` | `schema.test.ts` «решает про documentId так же, как клиентская проверка»; `documents.test.ts` «отвергает оболочку, разъехавшуюся с содержимым» (`invalid-document-id`) |
+| The record's `documentId` matches the address | `documents.test.ts` «отвергает оболочку, разъехавшуюся с содержимым» |
+| `source` from a closed set | **added**: `documents.test.ts` «отвергает происхождение вне известного набора» |
+| Content format and version are the expected ones | **added**: `documents.test.ts` «отвергает невалидный документ до записи», the `format` and `version` branches |
+| Envelope markers `format`/`version` | **retired**: the address and the API version make them redundant, the record travels outward without markers (section "Documents") |
+| `syncedAt` equals the request's server time | **retired**: the server sets `synced_at` and never sends it back out; a field sent by the client does not reach the row («не пропускает в хранилище полей, которых нет в контракте») |
+| `payload` content is opaque and unchecked | **retired and reversed**: the server parses the content with the same `parseDocument` as the client — `documents.test.ts` «отвергает невалидный документ до записи» |
 
-### Публикации
+### Publications
 
-| Сценарий правил | Где закрыт |
+| Rule scenario | Where it's covered |
 |---|---|
-| Публичный `get` снимка без входа | `shares.test.ts` «отдаёт снимок кому угодно без входа» |
-| `get` по идентификатору неверного формата — отказ | `shares.test.ts` «отвергает повреждённый адрес ссылки» |
-| Анонимный список публикаций — отказ | `shares.test.ts` «не перечисляет снимки анонимному запросу» |
-| Неограниченный список — отказ | `shares.test.ts` «перечисляет только свои снимки и не отдаёт их содержимое»: фильтр не выбирается клиентом |
-| Список с фильтром по чужому владельцу — отказ | **дописано**: `shares.test.ts` «не даёт запросить чужой список параметром адреса» |
-| Свой список разрешён | `shares.test.ts` «перечисляет только свои снимки»; «отдаёт пустой список, а не отказ, когда публикаций нет» |
-| Владелец публикации — автор запроса | **дописано**: `shares.test.ts` «назначает владельца по сессии и не берёт его из тела запроса» |
-| Снимок нельзя изменить | `shares.test.ts` «не позволяет изменить уже опубликованный снимок даже в обход маршрута»; `schema.test.ts` «не допускает UPDATE опубликованного снимка» |
-| `shareId` формата `^[A-Za-z0-9_-]{16}$` | `schema.test.ts` «решает про shareId так же, как клиентская проверка»; `shares.test.ts` «отвергает идентификатор ссылки неверного формата» |
-| Состав, типы и пределы полей снимка | `shares.test.ts` «отвергает запись публикации незнакомого формата», «отвергает непонятную работу и называет места ошибок», «отвергает название сверх облачного предела», «отвергает работу сверх облачного предела» |
-| Удаление снимка не владельцем — отказ | **снят**: отзыва публикации не существует (D-026), удалять нечего и некому |
-| Удаление снимка владельцем разрешено | **снят**: тем же решением; обратное утверждение проверяется — `shares.test.ts` «не знает отзыва: снимок переживает любую попытку его убрать» |
-| `publishedAt` равен серверному времени | **снят**: серверной отметки публикации в `shares` нет, дата приходит с устройства и сервером не интерпретируется |
-| `owner` — непустая строка | **снят**: владелец стал внешним ключом на `users` и обнуляется при удалении аккаунта — `shares.test.ts` «оставляет ссылку рабочей и не отдаёт её ни в чей список» |
+| Public `get` of a snapshot without sign-in | `shares.test.ts` «отдаёт снимок кому угодно без входа» |
+| `get` by a malformed identifier — refused | `shares.test.ts` «отвергает повреждённый адрес ссылки» |
+| Anonymous publication list — refused | `shares.test.ts` «не перечисляет снимки анонимному запросу» |
+| Unrestricted list — refused | `shares.test.ts` «перечисляет только свои снимки и не отдаёт их содержимое»: the filter is not chosen by the client |
+| A list filtered by another owner — refused | **added**: `shares.test.ts` «не даёт запросить чужой список параметром адреса» |
+| One's own list allowed | `shares.test.ts` «перечисляет только свои снимки»; «отдаёт пустой список, а не отказ, когда публикаций нет» |
+| The publication's owner is the request's author | **added**: `shares.test.ts` «назначает владельца по сессии и не берёт его из тела запроса» |
+| A snapshot cannot be changed | `shares.test.ts` «не позволяет изменить уже опубликованный снимок даже в обход маршрута»; `schema.test.ts` «не допускает UPDATE опубликованного снимка» |
+| `shareId` in the format `^[A-Za-z0-9_-]{16}$` | `schema.test.ts` «решает про shareId так же, как клиентская проверка»; `shares.test.ts` «отвергает идентификатор ссылки неверного формата» |
+| Composition, types, and limits of snapshot fields | `shares.test.ts` «отвергает запись публикации незнакомого формата», «отвергает непонятную работу и называет места ошибок», «отвергает название сверх облачного предела», «отвергает работу сверх облачного предела» |
+| Deleting a snapshot by a non-owner — refused | **retired**: there is no revoking a publication (D-026), there is nothing to delete and no one to delete it |
+| Deleting a snapshot by its owner allowed | **retired**: by the same decision; the opposite claim is checked instead — `shares.test.ts` «не знает отзыва: снимок переживает любую попытку его убрать» |
+| `publishedAt` equals server time | **retired**: there is no server-side publication timestamp in `shares`, the date comes from the device and is not interpreted by the server |
+| `owner` is a non-empty string | **retired**: the owner became a foreign key into `users` and is nulled out when the account is deleted — `shares.test.ts` «оставляет ссылку рабочей и не отдаёт её ни в чей список» |

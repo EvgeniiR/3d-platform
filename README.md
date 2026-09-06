@@ -90,7 +90,7 @@ current argument.
   library of six ready-made textbook configurations to insert. It can stand beside the 3D
   figure so a schematic can be drawn while looking at the solid it describes. Full
   behavior is documented in
-  [the architecture notes](docs/architecture.md#набросок-условный-чертёж-вне-точной-модели).
+  [the architecture notes](docs/architecture.md#sketch-a-schematic-drawing-outside-the-exact-model).
 
 ### Exact solution types
 
