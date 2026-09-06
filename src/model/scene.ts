@@ -1023,23 +1023,54 @@ export function definitionBodyId(def: PointDef): string | null {
   }
 }
 
-/** Совпадают ли два определения точки — чтобы не плодить дубли при щелчках по грани. */
+/**
+ * Одно ли это построение — чтобы у одного объекта не заводилось двух записей.
+ *
+ * The question is identity, not position: `findPointAt` answers «is that place taken», and
+ * these two are deliberately different — a point on a face may happen to stand in the centre
+ * without being the centre of the face. So this compares what the definitions say, and it
+ * has to see through the one thing a definition writes down that its object does not have:
+ * an order.
+ *
+ * A line has no direction here — the projection onto CA is the projection onto AC — and a
+ * face has no starting corner. Wherever a reference order carries no meaning it is compared
+ * as the object it stands for: an unordered pair (`samePair`), an unordered pair of pairs
+ * for two crossing lines, a traversal of the same cycle for a face or a plane (`sameCycle`).
+ * Where the order does mean something it is kept: a ratio is counted from an end and turns
+ * over only as a whole, a point on a line is a vector equation along one, a face point
+ * measures u and v along the two edges leaving the first corner, and a reflection is of one
+ * point about another and not the other way round.
+ *
+ * Numbers stay text, compared as text: `1/2` and `0.5` are two records here, as they are
+ * everywhere else in the document. So a ratio counted the other way round is recognized —
+ * «AC, 1 : 2» is «CA, 2 : 1», the same two words swapped — while a point on a line written
+ * with `1 − t` is not, because that would take arithmetic this predicate deliberately avoids.
+ */
 export function sameDefinition(a: PointDef, b: PointDef): boolean {
   switch (a.kind) {
     case 'coords':
       return b.kind === 'coords' && a.x === b.x && a.y === b.y && a.z === b.z;
     case 'midpoint':
-      return b.kind === 'midpoint' && ((a.a === b.a && a.b === b.b) || (a.a === b.b && a.b === b.a));
+      return b.kind === 'midpoint' && samePair(a.a, a.b, b.a, b.b);
     case 'ratio':
-      return b.kind === 'ratio' && a.a === b.a && a.b === b.b && a.m === b.m && a.n === b.n;
+      // Directed, and the direction survives the swap: the ends and the two parts of the
+      // ratio turn over together, so «AC, 1 : 2» meets «CA, 2 : 1» and never «CA, 1 : 2».
+      return b.kind === 'ratio'
+        && ((a.a === b.a && a.b === b.b && a.m === b.m && a.n === b.n)
+          || (a.a === b.b && a.b === b.a && a.m === b.n && a.n === b.m));
     case 'polyhedron-center':
-      return b.kind === 'polyhedron-center' && a.definition === b.definition && sameRefs(a.refs, b.refs);
+      // Its refs are the vertices of the whole body, not a traversal of anything: the centre
+      // is read off their positions, so the same vertices in any order name the same centre.
+      return b.kind === 'polyhedron-center' && a.definition === b.definition && sameSet(a.refs, b.refs);
     case 'face-center':
-      return b.kind === 'face-center' && a.definition === b.definition && sameRefs(a.refs, b.refs);
+      return b.kind === 'face-center' && a.definition === b.definition && sameCycle(a.refs, b.refs);
     case 'face-incenter':
     case 'face-circumcenter':
-      return b.kind === a.kind && sameRefs(a.refs, b.refs);
+      return b.kind === a.kind && sameCycle(a.refs, b.refs);
     case 'on-face':
+      // The one definition whose face keeps its traversal: u runs along the edge from the
+      // first corner to the second and v to the last, so a rotated face is a different pair
+      // of edges and the same u and v then mean another place.
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
     case 'on-line':
       return b.kind === 'on-line' && a.a === b.a && a.b === b.b && a.t === b.t;
@@ -1047,18 +1078,21 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'on-body' && a.bodyId === b.bodyId && a.surface === b.surface &&
         a.chart === b.chart && a.u === b.u && a.v === b.v && a.t === b.t;
     case 'cross-lines':
-      return (
-        b.kind === 'cross-lines' &&
-        sameRefs([a.a, a.b, a.c, a.d], [b.a, b.b, b.c, b.d])
-      );
+      // Neither line is directed and neither of them is the first: AB×CD, BA×CD and CD×AB
+      // are one and the same crossing, and two lines meet in at most one point anyway.
+      return b.kind === 'cross-lines'
+        && ((samePair(a.a, a.b, b.a, b.b) && samePair(a.c, a.d, b.c, b.d))
+          || (samePair(a.a, a.b, b.c, b.d) && samePair(a.c, a.d, b.a, b.b)));
     case 'cross-plane':
-      return b.kind === 'cross-plane' && a.a === b.a && a.b === b.b && sameRefs(a.refs, b.refs);
+      return b.kind === 'cross-plane' && samePair(a.a, a.b, b.a, b.b) && sameCycle(a.refs, b.refs);
     case 'foot-plane':
     case 'reflect-plane':
-      return b.kind === a.kind && a.point === b.point && sameRefs(a.refs, b.refs);
+      return b.kind === a.kind && a.point === b.point && sameCycle(a.refs, b.refs);
     case 'foot-line':
-      return b.kind === 'foot-line' && a.point === b.point && a.a === b.a && a.b === b.b;
+      return b.kind === 'foot-line' && a.point === b.point && samePair(a.a, a.b, b.a, b.b);
     case 'reflect-point':
+      // Directed and not symmetric at all: the mirror image of P about C is not the mirror
+      // image of C about P, and swapping the two names another point entirely.
       return b.kind === 'reflect-point' && a.point === b.point && a.center === b.center;
     case 'rim-angle':
       return b.kind === 'rim-angle' && a.bodyId === b.bodyId && a.cap === b.cap && a.angle === b.angle;
@@ -1072,6 +1106,37 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
 
 function sameRefs(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((ref, index) => ref === b[index]);
+}
+
+/** The same two ends, whichever way round a definition happened to store them. */
+function samePair(a: string, b: string, c: string, d: string): boolean {
+  return (a === c && b === d) || (a === d && b === c);
+}
+
+/** The same vertices, in whatever order they were collected. */
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const seen = new Set(b);
+  return a.every((ref) => seen.has(ref));
+}
+
+/**
+ * The same face walked from any corner, in either direction.
+ *
+ * A face reaches a definition in the winding of whoever found it, and that winding is not
+ * part of the object: ABCD, BCDA and DCBA are one face, one plane and one centre. This is
+ * the structural half of what `faceRefsForDisplay` does for names — the same cycle, without
+ * asking the scene which of its traversals is the one to read aloud.
+ */
+function sameCycle(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  if (a.length === 0) return true;
+  for (const direction of [b, [...b].reverse()]) {
+    for (let start = 0; start < direction.length; start += 1) {
+      if (a.every((ref, index) => ref === direction[(start + index) % direction.length])) return true;
+    }
+  }
+  return false;
 }
 
 export function edgeName(scene: Scene, a: string, b: string): string {
@@ -1140,6 +1205,57 @@ export function faceName(scene: Scene, refs: readonly string[]): string {
   return faceRefsForDisplay(scene, refs).map((ref) => pointName(scene, ref)).join('');
 }
 
+/**
+ * The two ends of a line in the order the figure itself names them.
+ *
+ * A pair of point ids arrives in the order the click reached the line, which says how the
+ * ray met the drawing and nothing about what the line is called: the same edge of a cube
+ * answers A,B through one face and B,A through the other. The status strip under the
+ * drawing has always named it by the figure — `objectActions` runs a selected edge through
+ * `faceRefsForDisplay`, the very traversal that names faces — while the statement token
+ * spelled out the click, so one click on one edge produced «Выбрано ребро AB» under a
+ * statement reading «между прямыми BA и C₁B₁». The name is taken from the object here too:
+ * for a pair of points that traversal is their order by stored name, which is what a
+ * teacher reading the statement aloud expects and what no later click can flip.
+ *
+ * The order is a name, not a direction. Every field that stands for a line asks for an
+ * undirected прямая (`twoPointLine`, `src/solve/types.ts`) and no task field stands for a
+ * vector, so nothing of the question is lost by fixing it; a solver still derives its
+ * direction vector from these two ends and still draws it as an arrow, now always the
+ * same arrow for the same edge.
+ */
+export function lineEndsForDisplay(scene: Scene, a: string, b: string): [string, string] {
+  const [first, second] = faceRefsForDisplay(scene, [a, b]);
+  return [first, second];
+}
+
+/**
+ * The one word every surface writes a line down as — «AC».
+ *
+ * A pair of ends reaches a surface in whatever order that surface happens to hold it: the
+ * winding of the face the catalogue walked, the order the pencil went for a drawn segment,
+ * the side of the figure the ray came from for a click. None of those is the name, and each
+ * surface that spelled its own order out gave the teacher a second name for one object —
+ * «отрезок CA» in the strip under «прямыми AC» in the sentence, «DA» in the list of edges
+ * beside «ребро AD» in the heading above it.
+ *
+ * So the name is not each surface's own business: the strip, the object menu, the inspector
+ * and its «Вектор» switch, the rows of «Все объекты», the messages about hiding and deleting,
+ * the token of the statement and the sentence a point's definition is written as all ask
+ * here. `edgeName` stays the raw spelling of a given pair, for the few places that mean a
+ * specific order — the ends of a vector, the direction a ratio is measured from — and
+ * everything that means «the line through these two points» takes this.
+ *
+ * The rule lives in the model, beside the traversal it is built on, because the sentence
+ * `describeDefinition` writes a point's definition as needs it too, and the model may not
+ * reach up into `src/tasks` to borrow it. Everything above the model — the statement, the
+ * store, the panels — is a consumer of this one function; there is no second copy.
+ */
+export function lineNameForDisplay(scene: Scene, a: string, b: string): string {
+  const [first, second] = lineEndsForDisplay(scene, a, b);
+  return edgeName(scene, first, second);
+}
+
 /** Re-express a stored face point in the two canonical display edges exactly. */
 function onFaceForDisplay(
   scene: Scene,
@@ -1188,14 +1304,62 @@ function refNames(scene: Scene, refs: readonly string[]): string {
   return faceName(scene, refs);
 }
 
-export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def: PointDef): string {
+/**
+ * The letters of the equation a point on a line is written as: «C», «Q» and «CA» of «CQ = 5/4·CA».
+ *
+ * The catalogue writes that equation inside a whole sentence, the inspector writes it around
+ * a text field holding the coefficient, and the ghost under the cursor has no point to name
+ * yet. All three read the letters here, so a row and the field one click away cannot end up
+ * calling the same three things by different names.
+ *
+ * `subjectId` is the point the equation is about. Its name is the one thing the definition
+ * itself does not carry, and writing a letter of our own there — the fixed `P` this used to
+ * print — put a stranger into the sentence: the catalogue read «Q — на прямой AC, CP = 5/4·CA»
+ * about the point it had just named Q. Nothing to name is answered with `null`, not with a
+ * letter, and the sentence says where the point is without pretending to know what it is called.
+ */
+export function onLineEquationParts(
+  scene: Scene,
+  def: Extract<PointDef, { kind: 'on-line' }>,
+  subjectId: string | null,
+): { from: string; subject: string | null; vector: string } {
+  const subject = subjectId === null ? null : findPoint(scene, subjectId);
+  return {
+    // The end the coefficient is counted from, and the vector it multiplies: both keep the
+    // order the definition stores, because that order is the direction of the equation.
+    from: pointName(scene, def.a),
+    subject: subject ? displayName(subject.name) : null,
+    vector: edgeName(scene, def.a, def.b),
+  };
+}
+
+/**
+ * A point's definition as one Russian sentence — the catalogue row, the inspector card and
+ * the ghost label all read this one.
+ *
+ * `subjectId` is the point being described, for the one definition whose sentence has to
+ * name it. It is optional because the ghost under the cursor describes a point that does not
+ * exist yet; every surface that has a point passes its id, and none of them writes a letter
+ * of its own.
+ */
+export function describeDefinition(
+  scene: Scene,
+  edges: ReadonlySet<string>,
+  def: PointDef,
+  subjectId: string | null = null,
+): string {
   switch (def.kind) {
     case 'coords':
       return 'координаты';
     case 'midpoint':
-      return `середина ${pointName(scene, def.a)}${pointName(scene, def.b)}`;
+      // A midpoint has no direction: the middle of CA is the middle of AC, so the line is
+      // written the one way the figure names it.
+      return `середина ${lineNameForDisplay(scene, def.a, def.b)}`;
     case 'ratio':
-      return `на ${lineWord(scene, edges, def.a, def.b)} ${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
+      // The line is named as the figure names it and the ratio keeps the end it is counted
+      // from, spelled out as a word: «на отрезке AC, 1 : 2 от C» says the same as the stored
+      // «CA, 1 : 2» and says it in the name the catalogue row above uses for the same line.
+      return `на ${lineWord(scene, edges, def.a, def.b)} ${lineNameForDisplay(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
     case 'polyhedron-center':
       return def.definition === 'center-of-symmetry'
         ? 'центр симметрии многогранника'
@@ -1213,8 +1377,19 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
       return `на грани ${faceName(scene, shown.refs)}: ${shown.u} по ${along}, ${shown.v} по ${across}`;
     }
     case 'on-line': {
-      const line = edgeName(scene, def.a, def.b);
-      return `на прямой ${line}, ${pointName(scene, def.a)}P = ${def.t}·${line}`;
+      // Which line the point is on is a name and takes the figure's; the equation after it
+      // is a directed one — the point is measured from `def.a` along `def.a → def.b`, and t
+      // may be negative — so the vector it multiplies keeps the ends in that order. «на
+      // прямой AC, CQ = 1/3·CA» reads the line the way every other row does and still says
+      // exactly where Q is; writing `·AC` there would put Q on the other side of C.
+      const line = lineNameForDisplay(scene, def.a, def.b);
+      const { from, subject, vector } = onLineEquationParts(scene, def, subjectId);
+      // A ghost under the cursor has no name to put on the left of the equals sign, so the
+      // same fact is stated the way the ratio row states it — the step, and the end it is
+      // counted from — instead of borrowing a letter from a point that may well exist.
+      return subject === null
+        ? `на прямой ${line}, ${def.t}·${vector} от ${from}`
+        : `на прямой ${line}, ${from}${subject} = ${def.t}·${vector}`;
     }
     case 'on-body': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
@@ -1243,15 +1418,18 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
       return `на ${surface} ${which}`;
     }
     case 'cross-lines':
-      return `пересечение ${edgeName(scene, def.a, def.b)} и ${edgeName(scene, def.c, def.d)}`;
+      return `пересечение ${lineNameForDisplay(scene, def.a, def.b)} и ${lineNameForDisplay(scene, def.c, def.d)}`;
     case 'cross-plane':
-      return `пересечение ${edgeName(scene, def.a, def.b)} с плоскостью ${faceName(scene, def.refs)}`;
+      return `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью ${faceName(scene, def.refs)}`;
     case 'foot-plane':
       return `проекция ${pointName(scene, def.point)} на плоскость ${refNames(scene, def.refs)}`;
     case 'reflect-plane':
       return `симметрична ${pointName(scene, def.point)} относительно плоскости ${refNames(scene, def.refs)}`;
     case 'foot-line':
-      return `проекция ${pointName(scene, def.point)} на ${lineWord(scene, edges, def.a, def.b)}`;
+      // The foot of a perpendicular is not tied to either end, so the line takes the
+      // figure's name. It is «прямая» and not «ребро»: the foot is the one on the whole
+      // line and can land outside the edge that was picked to fix it.
+      return `проекция ${pointName(scene, def.point)} на прямую ${lineNameForDisplay(scene, def.a, def.b)}`;
     case 'reflect-point':
       return `симметрична ${pointName(scene, def.point)} относительно ${pointName(scene, def.center)}`;
     case 'rim-angle': {

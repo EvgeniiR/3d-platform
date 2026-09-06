@@ -87,6 +87,14 @@ const ICONS: Record<InteractionMode | 'fold', ReactNode> = {
   ),
 };
 
+/**
+ * One tool has one name. `ariaLabel` therefore always *starts with* `label` and only then
+ * explains — a rail button whose accessible name did not contain its printed caption
+ * cannot be reached by voice control (WCAG 2.5.3 «Label in Name»), is announced to a
+ * screen reader under a name nobody else in the room can see, and lets prose elsewhere
+ * teach a third spelling. `ToolRail.test.tsx` holds that shape over every tool of every
+ * view and every rail state, rather than over the one example that happened to break.
+ */
 interface ToolSpec {
   value: InteractionMode;
   label: string;
@@ -130,7 +138,7 @@ const SKETCH_TOOLS: ToolSpec[] = [
   { value: 'pan', label: 'Обзор', ariaLabel: 'Обзор — двигать лист', title: 'Перетаскивайте лист мышью или пальцем; чертёж при этом не меняется' },
   { value: 'select', label: 'Выбрать', ariaLabel: 'Выбрать — выбор объектов наброска', title: 'Щёлкните объект или протяните рамку; выбранное можно двигать прямо на холсте' },
   { value: 'points', label: 'Поставить точку', ariaLabel: 'Поставить точку наброска', title: 'Щелчок по холсту ставит точку наброска' },
-  { value: 'draw', label: 'Линия / ломаная', ariaLabel: 'Построить линию — линия или ломаная, последовательно соединять точки наброска', title: 'Щёлкните начальную точку и продолжайте следующими; завершите видимой кнопкой или Escape' },
+  { value: 'draw', label: 'Линия / ломаная', ariaLabel: 'Линия / ломаная — последовательно соединять точки наброска', title: 'Щёлкните начальную точку и продолжайте следующими; завершите видимой кнопкой или Escape' },
   { value: 'pencil', label: 'Карандаш', ariaLabel: 'Карандаш — рисовать от руки', title: 'Ведите мышью или пальцем — штрих останется таким, как нарисован' },
   { value: 'circle', label: 'Окружность', ariaLabel: 'Окружность — нарисовать окружность или эллипс', title: 'Протяните от центра: получится эллипс, а вблизи круга — ровная окружность' },
   { value: 'angle', label: 'Пометка угла', ariaLabel: 'Пометка угла — отметить угол дугой', title: 'Щёлкните вершину, затем точку на каждой стороне угла' },

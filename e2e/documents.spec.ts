@@ -107,17 +107,33 @@ test('Ctrl/Cmd+S повторяет главное сохранение без �
   await expect(page.getByLabel('Название задачи')).toHaveValue('Горячая клавиша — правка');
 });
 
+/**
+ * An empty shelf is not a greeting. A teacher who has saved nothing has nothing to meet on
+ * «Мои задачи», while the ready-made library sits behind a tab that says nothing about
+ * itself — so the dialog opens on whichever tab actually holds something.
+ */
 test('окно задач разделяет Мои задачи и Задачник верхними вкладками', async ({ page }) => {
+  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Задачи' });
+  await expect(dialog.getByRole('tab', { name: 'Задачник' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.locator('.library-item').first()).toBeVisible();
+  await expect(dialog.getByText('Текущая работа', { exact: true })).toHaveCount(0);
+
+  await dialog.getByRole('tab', { name: 'Мои задачи' }).click();
+  await expect(dialog.getByRole('tab', { name: 'Мои задачи' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText('Текущая работа', { exact: true })).toBeVisible();
+  await expect(dialog.locator('.library-item')).toHaveCount(0);
+});
+
+test('окно задач открывается на «Мои задачи», как только там есть своя работа', async ({ page }) => {
+  await page.getByLabel('Название задачи').fill('Урок про призму');
+  await saveCurrent(page);
+
   await page.getByRole('button', { name: 'Задачи', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Задачи' });
   await expect(dialog.getByRole('tab', { name: 'Мои задачи' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText('Текущая работа', { exact: true })).toBeVisible();
-  await expect(dialog.locator('.library-item')).toHaveCount(0);
-
-  await dialog.getByRole('tab', { name: 'Задачник' }).click();
-  await expect(dialog.getByRole('tab', { name: 'Задачник' })).toHaveAttribute('aria-selected', 'true');
-  await expect(dialog.locator('.library-item').first()).toBeVisible();
-  await expect(dialog.getByText('Текущая работа', { exact: true })).toHaveCount(0);
+  await expect(dialog.locator('.scene-card').filter({ hasText: 'Урок про призму' })).toHaveCount(1);
 });
 
 test('Сохранить копию создаёт новый documentId и не удаляет исходную сцену', async ({ page }) => {

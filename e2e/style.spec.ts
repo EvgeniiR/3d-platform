@@ -52,7 +52,7 @@ async function drawAndOpenStyle(page: Page): Promise<void> {
   await expect(page.getByTestId('segment-inspector')).toHaveCount(0);
 
   await openObjectCatalog(page);
-  // Последняя строка в группе «Отрезки» — только что проведённый отрезок.
+  // Последняя строка в группе «Линии» — только что проведённый отрезок.
   await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
   await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
 }
@@ -61,8 +61,10 @@ test('единый инспектор управляет геометрией, �
   await drawAndOpenStyle(page);
   const inspector = page.getByTestId('segment-inspector');
   // Имя объекта живёт в шапке маршрута колонки: у инспектора своей шапки больше нет.
+  // Существительное в имени следует объекту, а не тому, в каком порядке его создали:
+  // сейчас это обычное построение, и названо оно отрезком.
   const name = page.locator('.context-panel__head strong');
-  const before = (await name.textContent()) ?? '';
+  await expect(name).toHaveText(/^Отрезок /);
 
   // Все элементы управления пригодны для мыши, касания и интерактивной доски.
   for (const button of await inspector.getByRole('button').all()) {
@@ -73,18 +75,41 @@ test('единый инспектор управляет геометрией, �
 
   await inspector.getByRole('button', { name: 'Продолжить как прямую' }).click();
   await expect(inspector.getByRole('button', { name: 'Продолжить как прямую' })).toHaveAttribute('aria-pressed', 'true');
+  // Продолженная за концы линия — прямая, и в шапке она названа прямой.
+  await expect(name).toHaveText(/^Прямая /);
 
   // Происхождение линии не является редактируемым оформлением.
   await expect(inspector.getByRole('button', { name: 'Ребро', exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: 'Построение', exact: true })).toHaveCount(0);
 
-  await inspector.getByRole('button', { name: /^Вектор .+ → .+$/ }).click();
+  const arrow = inspector.getByRole('button', { name: /^Вектор .+ → .+$/ });
+  const reverse = inspector.getByRole('button', { name: /^Обратить вектор:/ });
+  await arrow.click();
   await expect(inspector.getByRole('button', { name: 'Продолжить как прямую' })).toHaveAttribute('aria-pressed', 'false');
-  await inspector.getByRole('button', { name: /^Обратить вектор:/ }).click();
-  await expect(name).not.toHaveText(before);
+  // Стрелка снимает продолжение и меняет само слово: это уже вектор.
+  await expect(name).toHaveText(/^Вектор /);
+
+  /*
+   * Обращение переставляет концы там, где живёт направление, — у стрелки, — и вместе с
+   * ними имя. Неориентированные слова «отрезок» и «прямая» имя держат: линия через A и C
+   * называется AC, с какого конца её ни начни. Слово «вектор» ориентированное, и вектор
+   * из C в A — это CA: назвать его канонически значило бы утверждать о нём неправду.
+   * Буквы берутся со страницы, а не пишутся здесь, чтобы проверялось согласие
+   * переключателя, обращения и шапки, а не то, как в этот раз назвали куб.
+   */
+  const [from, to] = ((await arrow.textContent()) ?? '')
+    .replace('Вектор ', '').split('→').map((end) => end.trim());
+  expect(from).not.toBe('');
+  await expect(name).toHaveText(`Вектор ${from}${to}`);
+  await reverse.click();
+  await expect(arrow).toHaveText(`Вектор ${to} → ${from}`);
+  await expect(reverse).toHaveText(`Обратить вектор: ${from} → ${to}`);
+  // Обращённая стрелка — другой вектор, и назван он по-другому.
+  await expect(name).toHaveText(`Вектор ${to}${from}`);
 
   // Продолженная прямая снова снимает вектор: у прямой нет конечной стрелки.
   await inspector.getByRole('button', { name: 'Продолжить как прямую' }).click();
+  await expect(name).toHaveText(/^Прямая /);
 
   await backFromInspector(page).click();
   // Приметы линии видны в строке каталога, а созданные для неё точки — своей группой.
@@ -92,7 +117,8 @@ test('единый инспектор управляет геометрией, �
   await expect(pointDefs(page)).toHaveCount(2);
 
   await page.getByTestId('segment-row').filter({ hasText: 'прямая' }).click();
-  await inspector.getByRole('button', { name: 'Удалить отрезок' }).click();
+  // Удаляют то, что выбрано, и подпись называет это тем же словом, что и строка списка.
+  await inspector.getByRole('button', { name: 'Удалить прямую' }).click();
   // Выделение исчезает вместе с объектом и возвращает колонку туда, откуда пришли.
   await expect(inspector).toHaveCount(0);
   await expect(page.locator('[data-catalog-group="drawn"]')).toHaveCount(0);

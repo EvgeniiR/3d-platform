@@ -7,9 +7,9 @@ import {
 } from '../app/document';
 import type { AppState } from '../app/store';
 import { displayName } from '../math/format';
-import { faceRefsForDisplay } from '../model/scene';
+import { faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { getTemplate } from '../model/templates';
-import type { TaskKind } from '../solve/types';
+import type { CueColor, TaskKind } from '../solve/types';
 import { getTaskSpec } from '../solve/types';
 
 export interface ResolvedStatementReference {
@@ -19,6 +19,77 @@ export interface ResolvedStatementReference {
   broken: boolean;
   pointIds: string[];
   type: StatementReference['kind'];
+  /**
+   * The accent this object carries in the drawing of the solution, once there is one.
+   * `undefined` means the object is not part of the current solution — or the solution is
+   * not on screen — and the token stays coloured by what it is, not by which object it is.
+   */
+  accent?: FieldAccent;
+}
+
+/**
+ * The colours that stand for an object of the question, and so can be worn by the word
+ * that names it: the first object, the second, the answer. The other two roles of
+ * `CueColor` are not accents — `aux` is the muted background of a step (the step that
+ * lists coordinates paints every point of the question with it, telling one object from
+ * another not at all), and `focus` belongs to the pointer rather than to the solution.
+ */
+export type FieldAccent = Extract<CueColor, 'a' | 'b' | 'result'>;
+
+/**
+ * The accent a task field's object carries in the drawing of the solution.
+ *
+ * The solvers paint a step: the first object blue, the second violet, the answer crimson,
+ * the background of the step muted (`CueColor`, `src/solve/types.ts`). Which colour a
+ * given field's object gets is fixed by the solver of its task and holds across every
+ * step of it — but it is *not* «the first field is blue»: «расстояние от точки до
+ * плоскости» draws the plane blue and the point violet, in the order the formula needs
+ * them, not the order the fields are listed in.
+ *
+ * So this table is a reading of the solvers, and it is not allowed to drift away from
+ * them: `statementAccent.test.ts` solves every kind of task, finds the cues that show each
+ * field's own object, and fails if the colour they carry is not the one named here.
+ *
+ * A field whose object is drawn in more than one colour is deliberately absent: the
+ * triangle of «площадь треугольника» is blue while its sides are being multiplied and
+ * crimson once it is the answer, and the vertices of a tetrahedron are three differently
+ * coloured vectors out of one corner. There is no single accent to promise for those, and
+ * their tokens keep the colour of their kind.
+ */
+const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
+  'angle-lines': { l1: 'a', l2: 'b' },
+  'angle-line-plane': { line: 'a', plane: 'b' },
+  'angle-planes': { plane1: 'a', plane2: 'b' },
+  'dihedral-edge': { p1: 'a', p2: 'b' },
+  'distance-point-plane': { point: 'b', plane: 'a' },
+  'distance-point-line': { point: 'b', line: 'a' },
+  'distance-skew-lines': { l1: 'a', l2: 'b' },
+  'plane-equation': { plane: 'a' },
+  'triangle-area': {},
+  'tetrahedron-volume': {},
+  'solid-volume': { body: 'result' },
+  'solid-surface-area': { body: 'result' },
+  section: { plane: 'a' },
+};
+
+/** The accent declared for this field of this task, if its object has one of its own. */
+export function taskFieldAccent(kind: TaskKind, key: string): FieldAccent | undefined {
+  return FIELD_ACCENT[kind][key];
+}
+
+/**
+ * The accent the token may show right now.
+ *
+ * Only a solution that is on screen colours anything: before «Решить» and until the first
+ * step is opened the drawing carries no step colours at all (`App.tsx` shows cues from
+ * `state.revealed` onwards), and a token promising «this word is the blue line» with no
+ * blue line to point at would be a promise about nothing. Editing the statement, changing
+ * the task or undoing clears `solved` in the reducer, so the accent leaves with the
+ * solution rather than outliving it.
+ */
+function accentOf(state: AppState, key: string): FieldAccent | undefined {
+  if (!state.solved || state.revealed === 0) return undefined;
+  return taskFieldAccent(state.taskKind, key);
 }
 
 export type StatementPart =
@@ -110,12 +181,15 @@ export function resolveStatementReference(
     case 'line': {
       const found = names([reference.a, reference.b]);
       const valid = found.length === 2 && reference.a !== reference.b;
+      // The line is named by the figure, not by the click that reached it — the same rule
+      // the status strip under the drawing has always used for a selected edge.
+      const ends = valid ? lineEndsForDisplay(state.scene, reference.a, reference.b) : [reference.a, reference.b];
       return {
-        text: valid ? displayNames([reference.a, reference.b]).join('') : 'линия удалена',
-        label: valid ? `Прямая через ${displayNames([reference.a, reference.b]).join(' и ')}` : 'Концы линии больше не существуют',
+        text: valid ? displayNames(ends).join('') : 'линия удалена',
+        label: valid ? `Прямая через ${displayNames(ends).join(' и ')}` : 'Концы линии больше не существуют',
         valid,
         broken: !valid,
-        pointIds: valid ? [reference.a, reference.b] : found.map((point) => point.id),
+        pointIds: valid ? ends : found.map((point) => point.id),
         type: reference.kind,
       };
     }
@@ -150,15 +224,16 @@ export function resolveStatementReference(
     case 'taskField': {
       const field = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === reference.key);
       const ids = state.slots[reference.key] ?? [];
+      const accent = accentOf(state, reference.key);
       if (field?.target) {
         const target = ids[0] ?? (field.target === 'figure-or-body' ? 'figure' : null);
         if (target === 'figure') {
           const resolved = resolveStatementReference(state, { kind: 'figure' }, validFaces);
-          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind };
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
         }
         if (target) {
           const resolved = resolveStatementReference(state, { kind: 'body', bodyId: target }, validFaces);
-          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind };
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
         }
         return {
           text: 'тело не выбрано',
@@ -169,6 +244,15 @@ export function resolveStatementReference(
           type: reference.kind,
         };
       }
+      /*
+       * A task field shows what it holds, in the order it holds it.
+       *
+       * The order is settled where the object enters the field — a line arriving as a
+       * line is stored in the figure's own order (`pick-segment`, `store.ts`) — and it is
+       * not settled a second time here: the chips of «Данные задачи», the label the solver
+       * draws on the direction vector and the question over the solution all read the same
+       * field, and a name invented at display time would disagree with every one of them.
+       */
       const found = names(ids);
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
@@ -177,6 +261,7 @@ export function resolveStatementReference(
         label: field ? `${field.label}: ${valid ? found.map((point) => displayName(point.name)).join('') : 'не заполнено'}` : 'Поле задачи больше не существует',
         valid,
         broken,
+        accent: valid ? accent : undefined,
         pointIds: found.map((point) => point.id),
         type: reference.kind,
       };

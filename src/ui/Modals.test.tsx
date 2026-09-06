@@ -1,0 +1,246 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DocumentEnvelope, DocumentState } from '../app/document';
+import { createInitialState, toDocumentState } from '../app/store';
+import { HelpModal, ScenesModal } from './Modals';
+
+/**
+ * Каждая тема справки узнаётся по одной своей фразе. Утверждения ниже смотрят на то, что
+ * учитель видит на экране, а не на разметку: «виден ровно один раздел», «щелчок по чипу
+ * сменил раздел», — поэтому проверять надо текст, а не имена классов.
+ */
+const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
+  { title: 'Начало работы', marker: 'Постройте фигуру' },
+  { title: 'Точки и отрезки', marker: 'Добавьте точки построением' },
+  { title: 'Развёртка и проекция', marker: 'Разверните фигуру на плоскость' },
+  { title: 'Набросок', marker: 'Нарисуйте условный чертёж' },
+  { title: 'Оформление', marker: 'Сделайте из фигуры чертёж' },
+  { title: 'История и задача', marker: 'Отменяйте смело' },
+  { title: 'Сохранение', marker: 'Читайте статус текущей задачи' },
+];
+
+const DOM_GLOBALS = [
+  'window', 'document', 'navigator', 'Element', 'HTMLElement', 'HTMLButtonElement',
+  'HTMLInputElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'FocusEvent',
+  'requestAnimationFrame', 'cancelAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT',
+] as const;
+
+let testWindow: Window;
+let container: HTMLElement;
+let root: Root;
+let saved: Map<string, unknown>;
+
+beforeEach(() => {
+  testWindow = new Window({ url: 'http://localhost/' });
+  saved = new Map(DOM_GLOBALS.map((key) => [key, Reflect.get(globalThis, key)]));
+  Reflect.set(globalThis, 'window', testWindow);
+  Reflect.set(globalThis, 'document', testWindow.document);
+  Reflect.set(globalThis, 'navigator', testWindow.navigator);
+  Reflect.set(globalThis, 'Element', testWindow.Element);
+  Reflect.set(globalThis, 'HTMLElement', testWindow.HTMLElement);
+  Reflect.set(globalThis, 'HTMLButtonElement', testWindow.HTMLButtonElement);
+  Reflect.set(globalThis, 'HTMLInputElement', testWindow.HTMLInputElement);
+  Reflect.set(globalThis, 'Node', testWindow.Node);
+  Reflect.set(globalThis, 'Event', testWindow.Event);
+  Reflect.set(globalThis, 'MouseEvent', testWindow.MouseEvent);
+  Reflect.set(globalThis, 'KeyboardEvent', testWindow.KeyboardEvent);
+  Reflect.set(globalThis, 'FocusEvent', testWindow.FocusEvent);
+  Reflect.set(globalThis, 'requestAnimationFrame', testWindow.requestAnimationFrame.bind(testWindow));
+  Reflect.set(globalThis, 'cancelAnimationFrame', testWindow.cancelAnimationFrame.bind(testWindow));
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  const host = testWindow.document.createElement('div');
+  testWindow.document.body.append(host);
+  container = host as unknown as HTMLElement;
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  testWindow.close();
+  for (const key of DOM_GLOBALS) {
+    const value = saved.get(key);
+    if (value === undefined) Reflect.deleteProperty(globalThis, key);
+    else Reflect.set(globalThis, key, value);
+  }
+});
+
+function query(selector: string): Element[] {
+  return [...testWindow.document.querySelectorAll(selector)] as unknown as Element[];
+}
+
+function tabs(): Element[] {
+  return query('[role="tab"]');
+}
+
+function panels(): Element[] {
+  return query('[role="tabpanel"]');
+}
+
+function visibleText(): string {
+  const panel = panels()[0];
+  return panel?.textContent ?? '';
+}
+
+async function openHelp(): Promise<void> {
+  await act(async () => {
+    root.render(<HelpModal onClose={() => undefined} />);
+  });
+}
+
+async function press(key: string): Promise<void> {
+  const active = testWindow.document.activeElement ?? tabs()[0];
+  await act(async () => {
+    active.dispatchEvent(new testWindow.KeyboardEvent('keydown', { key, bubbles: true }));
+  });
+}
+
+describe('HelpModal', () => {
+  it('shows exactly one topic and never the whole scroll at once', async () => {
+    await openHelp();
+    expect(panels()).toHaveLength(1);
+    expect(visibleText()).toContain(TOPIC_MARKERS[0].marker);
+    for (const other of TOPIC_MARKERS.slice(1)) {
+      expect(visibleText()).not.toContain(other.marker);
+    }
+    // The topic strip itself is the whole map of the help: nothing is reachable only by
+    // scrolling past it.
+    expect(tabs().map((tab) => tab.textContent)).toEqual(TOPIC_MARKERS.map((item) => item.title));
+  });
+
+  it('replaces the visible topic when a chip is pressed, one topic at a time', async () => {
+    await openHelp();
+    for (const [index, topic] of TOPIC_MARKERS.entries()) {
+      await act(async () => { (tabs()[index] as unknown as HTMLElement).click(); });
+      expect(panels()).toHaveLength(1);
+      expect(visibleText()).toContain(topic.marker);
+      for (const other of TOPIC_MARKERS) {
+        if (other === topic) continue;
+        expect(visibleText()).not.toContain(other.marker);
+      }
+    }
+  });
+
+  it('says which topic is open without asking for a hover', async () => {
+    await openHelp();
+    await act(async () => { (tabs()[4] as unknown as HTMLElement).click(); });
+    const selected = tabs().filter((tab) => tab.getAttribute('aria-selected') === 'true');
+    expect(selected).toHaveLength(1);
+    expect(selected[0].textContent).toBe(TOPIC_MARKERS[4].title);
+    // The panel names its own tab, so assistive technology reads the pair as one control.
+    expect(panels()[0].getAttribute('aria-labelledby')).toBe(selected[0].getAttribute('id'));
+    expect(selected[0].getAttribute('aria-controls')).toBe(panels()[0].getAttribute('id'));
+  });
+
+  it('reaches every topic from the keyboard alone', async () => {
+    await openHelp();
+    await act(async () => { (tabs()[0] as unknown as HTMLElement).focus(); });
+    // One Tab stop for the whole strip, arrows inside it: the roving-tabindex pattern.
+    expect(tabs().map((tab) => tab.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1', '-1', '-1']);
+
+    for (let index = 1; index < TOPIC_MARKERS.length; index += 1) {
+      await press('ArrowRight');
+      expect(visibleText()).toContain(TOPIC_MARKERS[index].marker);
+      // Focus travels with the selection, or the next arrow press would go nowhere.
+      expect(testWindow.document.activeElement).toBe(tabs()[index]);
+    }
+
+    await press('ArrowRight');
+    expect(visibleText()).toContain(TOPIC_MARKERS[0].marker);
+    await press('End');
+    expect(visibleText()).toContain(TOPIC_MARKERS[TOPIC_MARKERS.length - 1].marker);
+    await press('Home');
+    expect(visibleText()).toContain(TOPIC_MARKERS[0].marker);
+    await press('ArrowLeft');
+    expect(visibleText()).toContain(TOPIC_MARKERS[TOPIC_MARKERS.length - 1].marker);
+  });
+
+  it('keeps the mouse and board note out of the topics, where it belongs to all of them', async () => {
+    await openHelp();
+    for (const [index] of TOPIC_MARKERS.entries()) {
+      await act(async () => { (tabs()[index] as unknown as HTMLElement).click(); });
+      expect(container.textContent).toContain('Кнопки «сверху», «спереди», «сбоку» ставят');
+      expect(visibleText()).not.toContain('Кнопки «сверху», «спереди», «сбоку» ставят');
+    }
+  });
+});
+
+const CURRENT: DocumentState = toDocumentState(createInitialState());
+
+function envelope(documentId: string): DocumentEnvelope {
+  return {
+    envelope: 'stereometry-envelope',
+    version: 1,
+    documentId,
+    revision: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    source: 'user',
+    title: `Урок ${documentId}`,
+    payload: CURRENT,
+  };
+}
+
+function scenesMarkup(override: {
+  scenes?: DocumentEnvelope[];
+  recovery?: DocumentEnvelope[];
+  deviceDraft?: DocumentEnvelope | null;
+  deviceScenes?: DocumentEnvelope[];
+}): string {
+  return renderToStaticMarkup(
+    <ScenesModal
+      current={CURRENT}
+      currentNamed={false}
+      currentStatus="Только на устройстве"
+      scenes={override.scenes ?? []}
+      recovery={override.recovery ?? []}
+      deviceDraft={override.deviceDraft ?? null}
+      deviceScenes={override.deviceScenes ?? []}
+      hasMore={false}
+      onLoadMore={() => undefined}
+      onClose={() => undefined}
+      onOpen={() => undefined}
+      onCopy={() => undefined}
+      onSaveCurrent={() => undefined}
+      onAddDevice={() => undefined}
+      onDelete={() => undefined}
+      onPickTask={() => undefined}
+      onImport={() => undefined}
+      onExport={() => undefined}
+    />,
+  );
+}
+
+/** Какая вкладка встречает учителя: у неё `aria-selected="true"`. */
+function openTab(markup: string): 'mine' | 'library' {
+  const mine = /aria-selected="true"[^>]*>\s*Мои задачи/.test(markup)
+    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Мои задачи/.test(markup);
+  const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
+  if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
+  return mine ? 'mine' : 'library';
+}
+
+describe('ScenesModal', () => {
+  it('opens on the task library while the teacher has saved nothing', () => {
+    const markup = scenesMarkup({});
+    expect(openTab(markup)).toBe('library');
+    expect(markup).toContain('Задачи неизменяемы');
+    // The empty shelf is not what greets a new teacher any more.
+    expect(markup).not.toContain('Сохранённых задач нет.');
+  });
+
+  it.each([
+    ['именованная задача', { scenes: [envelope('a')] }],
+    ['недавняя замена', { recovery: [envelope('b')] }],
+    ['работа на этом устройстве', { deviceScenes: [envelope('c')] }],
+    ['черновик на этом устройстве', { deviceDraft: envelope('d') }],
+  ])('opens on «Мои задачи» when there is own work: %s', (_name, override) => {
+    const markup = scenesMarkup(override);
+    expect(openTab(markup)).toBe('mine');
+    // The current-work card is the reason that tab exists and must still lead it.
+    expect(markup).toContain('Текущая работа');
+    expect(markup).toContain('Добавить в мои задачи');
+  });
+});

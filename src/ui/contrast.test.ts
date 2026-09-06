@@ -49,6 +49,26 @@ describe('контраст текста', () => {
     }
   });
 
+  it('a word of the statement stays readable in the accent of its object', () => {
+    // A task field's token is filled with the accent its object carries in the drawing
+    // (`statement-token--cue-*`) while the text inside stays the ordinary one. Every fill
+    // is checked rather than a chosen one: the defect here lives in the colour, and there
+    // are three colours.
+    for (const accent of ['--cue-a-soft', '--cue-b-soft', '--cue-result-soft']) {
+      expect(contrast(token('--text'), token(accent)), accent).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('the accent is carried by the border too, not by the fill alone', () => {
+    // The three fills are pale and differ from one another only slightly; what says which
+    // object this is, at the back of the class, is the border — and it has to be visible
+    // both on its own fill and against the panel around the statement.
+    for (const [accent, soft] of [['--cue-a', '--cue-a-soft'], ['--cue-b', '--cue-b-soft'], ['--cue-result', '--cue-result-soft']]) {
+      expect(contrast(token(accent), token(soft)), accent).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(accent), panel), accent).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('выключенный элемент отличается от работающего цветом, а не только прозрачностью', () => {
     expect(token('--text-disabled')).not.toBe(token('--text-secondary'));
     expect(css).toContain('color: var(--text-disabled)');

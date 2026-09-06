@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE } from '../math/dimension';
 import { vApprox } from '../math/vec3';
+import { displayName } from '../math/format';
 import { computeFigure } from '../model/figure';
-import { canonicalEdgeKey, faceRefsForDisplay, resolveScene, sceneFromTemplate } from '../model/scene';
+import { addPoint, canonicalEdgeKey, faceRefsForDisplay, findPointByDefinition, resolveScene, sceneFromTemplate } from '../model/scene';
+import type { PointDef } from '../model/types';
 import { LIBRARY } from '../tasks/library';
 import { statementReferencesFigure, statementText } from '../tasks/statement';
 import { parseDocument, validateDocumentState } from './persist';
@@ -251,6 +253,98 @@ describe('состояние площадки', () => {
     const added = state.scene.points.at(-1)!;
     expect(added.role).toBe('aux');
     expect(resolveScene(state.scene).errors).toEqual([]);
+  });
+
+  /**
+   * The projection onto a line is one construction, and the platform has to know it as one.
+   *
+   * The two ends of a line reach a definition in whatever order the surface that asked held
+   * them, and the line does not have one: the foot of the perpendicular onto CA is the foot
+   * onto AC. While the comparison read that order literally, the platform did not recognize
+   * the point it had built itself — nothing could offer to remove it, and asking for it again
+   * answered with someone else's point standing in the way.
+   */
+  it('recognizes the projection it has already built, whichever way the line was read', () => {
+    const initial = createInitialState();
+    const id = (name: string) => initial.scene.points.find((point) => point.name === name)!.id;
+    const def: PointDef = { kind: 'foot-line', point: id('D1'), a: id('A'), b: id('C') };
+    const swapped: PointDef = { kind: 'foot-line', point: id('D1'), a: id('C'), b: id('A') };
+    const built = reducer(initial, { type: 'add-derived-point', def });
+    const foot = built.scene.points.filter((point) => point.role === 'aux');
+    expect(foot).toHaveLength(1);
+
+    // The construction, asked for by the other end of the same line, is this very point.
+    expect(findPointByDefinition(built.scene, swapped)?.id).toBe(foot[0].id);
+    const again = reducer(built, { type: 'add-derived-point', def: swapped });
+    expect(again.scene.points.filter((point) => point.role === 'aux')).toHaveLength(1);
+    expect(again.message?.text).toContain(displayName(foot[0].name));
+  });
+
+  /**
+   * The refusal says whose point is in the way.
+   *
+   * Asked for a construction it has already made, the platform is standing in its own way,
+   * and now it says so — it used to answer «Здесь уже есть точка N» and talk about its own
+   * work as if a stranger had left it there. That sentence is kept for what it really means:
+   * a point built some other way that happens to occupy the place. The two are told apart by
+   * `sameDefinition`, not by position — the centre of a square face stands exactly where the
+   * midpoint of its diagonal does, and is a different construction all the same.
+   */
+  it('tells its own construction apart from another point standing in the place', () => {
+    const initial = createInitialState();
+    const id = (name: string) => initial.scene.points.find((point) => point.name === name)!.id;
+    const projection: PointDef = { kind: 'foot-line', point: id('D1'), a: id('A'), b: id('C') };
+    const built = reducer(initial, { type: 'add-derived-point', def: projection });
+    const foot = built.scene.points.filter((point) => point.role === 'aux')[0];
+
+    const again = reducer(built, {
+      type: 'add-derived-point',
+      def: { ...projection, a: id('C'), b: id('A') },
+    });
+    expect(again.message?.text).toBe(`Эта точка уже построена: ${displayName(foot.name)}`);
+
+    const middle = reducer(initial, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: id('A'), b: id('C') },
+    });
+    const centrePoint = middle.scene.points.filter((point) => point.role === 'aux')[0];
+    const centre = reducer(middle, {
+      type: 'add-derived-point',
+      def: {
+        kind: 'face-center',
+        refs: [id('A'), id('B'), id('C'), id('D')],
+        definition: 'parallelogram-diagonals',
+      },
+    });
+    expect(centre.message?.text).toBe(`Здесь уже есть точка ${displayName(centrePoint.name)}`);
+  });
+
+  /**
+   * Identity is a question about a definition, not a rewrite of the document. A file written
+   * before the two writings were recognized as one holds both of them, and opening it gives
+   * back both points with their names: a lesson does not lose a letter it was drawn with.
+   */
+  it('keeps both points of a document that spelled one projection two ways', () => {
+    const initial = createInitialState();
+    const id = (name: string) => initial.scene.points.find((point) => point.name === name)!.id;
+    const first = addPoint(initial.scene, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'foot-line', point: id('D1'), a: id('A'), b: id('C') },
+    });
+    const second = addPoint(first.scene, {
+      name: 'N',
+      role: 'aux',
+      def: { kind: 'foot-line', point: id('D1'), a: id('C'), b: id('A') },
+    });
+    const state: AppState = { ...initial, scene: second.scene };
+    const parsed = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(state))));
+    expect(parsed).not.toBeNull();
+
+    const restored = reducer(createInitialState(), { type: 'apply-document', document: parsed! });
+    expect(restored.scene.points.filter((point) => point.role === 'aux').map((point) => point.name))
+      .toEqual(['M', 'N']);
+    expect(resolveScene(restored.scene).errors).toEqual([]);
   });
 
   it('смена типа задачи очищает условие и решение', () => {

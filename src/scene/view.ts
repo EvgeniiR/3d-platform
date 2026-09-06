@@ -18,7 +18,7 @@ export interface ViewportFlags {
   dashed: boolean;
 }
 
-export type StandardView = 'iso' | 'top' | 'front' | 'side';
+export type StandardView = 'iso' | 'top' | 'bottom' | 'front' | 'side';
 
 /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
 export type DragAxis = 'plane' | 'vertical';

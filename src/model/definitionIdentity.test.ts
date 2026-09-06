@@ -1,0 +1,337 @@
+/**
+ * One construction, one record: what `sameDefinition` has to see through.
+ *
+ * A definition stores an order its object does not have. The projection of a point onto the
+ * line CA is the projection onto AC; the crossing of AB and CD is the crossing of CD and BA;
+ * a face reaches a definition wound whichever way the traversal that found it happened to
+ * run. When the comparison read those orders literally, the platform stopped recognizing its
+ * own construction: the projection built on «AC» was a stranger to the projection asked for
+ * on «CA», so nothing offered to remove it and the second attempt reported someone else's
+ * point standing in the way.
+ *
+ * Position is a different question and has a different answer — `findPointAt` — and the two
+ * must not be confused: a point on a face that happens to stand in the centre of that face
+ * is not the centre of the face. So the identity swept here is structural, and every kind is
+ * swept both ways: the reorderings that name the same construction have to be recognized,
+ * and the changes that name another one have to survive. The table is typed by the kind of
+ * definition, so a kind added to the model cannot skip this question.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { computeFigure } from './figure';
+import { addPoint, resolveScene, sameDefinition, sceneFromTemplate, withBody } from './scene';
+import type { BodyRadius, PointDef, Scene } from './types';
+
+/** A cube with a constructed point and an axis, carrying all three round solids. */
+function figure(): Scene {
+  const built = sceneFromTemplate('cube', { a: '2' });
+  if (!built.ok) throw new Error(built.error);
+  const face = facesOf(built.scene)[0].ids;
+  const middle = addPoint(built.scene, {
+    name: 'M',
+    role: 'aux',
+    def: { kind: 'midpoint', a: face[0], b: face[2] },
+  });
+  const base = addPoint(middle.scene, { name: 'O', role: 'aux', def: { kind: 'coords', x: '1', y: '1', z: '0' } });
+  const top = addPoint(base.scene, { name: 'O1', role: 'aux', def: { kind: 'coords', x: '1', y: '1', z: '2' } });
+  const radius: BodyRadius = { kind: 'expr', value: '1' };
+  let scene = withBody(top.scene, { kind: 'cylinder', base: base.id, top: top.id, radius });
+  scene = withBody(scene, { kind: 'cone', base: base.id, apex: top.id, radius });
+  return withBody(scene, { kind: 'sphere', center: base.id, radius });
+}
+
+function facesOf(scene: Scene) {
+  return computeFigure(scene, resolveScene(scene)).faces;
+}
+
+interface Sample {
+  /** The definition as one surface happened to write it down. */
+  base: PointDef;
+  /** The same construction written down by another surface: recognized, in both directions. */
+  same: PointDef[];
+  /** Another construction, however small the difference: kept apart, in both directions. */
+  other: PointDef[];
+}
+
+/**
+ * Every kind of definition with the reorderings it has to survive.
+ *
+ * `same` holds the writings of one and the same construction — the ones a click from the
+ * other face, a pick in the other order or a traversal from another corner produces. `other`
+ * holds the nearest neighbours that are genuinely different points, and they are what keeps
+ * the answer from being «yes, always».
+ */
+function samples(scene: Scene): Record<PointDef['kind'], Sample> {
+  const [a, b, c, d, e] = scene.points.map((point) => point.id);
+  const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+  const face = facesOf(scene)[0].ids;
+  const rotated = [...face.slice(1), face[0]];
+  const reversed = [...face].reverse();
+  const otherFace = facesOf(scene)[1].ids;
+  const cylinder = scene.bodies.find((body) => body.kind === 'cylinder')?.id ?? '';
+  const cone = scene.bodies.find((body) => body.kind === 'cone')?.id ?? '';
+  const sphere = scene.bodies.find((body) => body.kind === 'sphere')?.id ?? '';
+  return {
+    coords: {
+      base: { kind: 'coords', x: '1', y: '2', z: '3' },
+      // Numbers are text here, as they are in the document: `1` and `1/1` are two records.
+      same: [],
+      other: [{ kind: 'coords', x: '1', y: '2', z: '4' }, { kind: 'coords', x: '1/1', y: '2', z: '3' }],
+    },
+    midpoint: {
+      base: { kind: 'midpoint', a, b },
+      same: [{ kind: 'midpoint', a: b, b: a }],
+      other: [{ kind: 'midpoint', a, b: c }],
+    },
+    ratio: {
+      // Directed, and the direction turns over as a whole: «AC, 1 : 3» is «CA, 3 : 1» and is
+      // not «CA, 1 : 3», which is another point of the same line.
+      base: { kind: 'ratio', a, b, m: '1', n: '3' },
+      same: [{ kind: 'ratio', a: b, b: a, m: '3', n: '1' }],
+      other: [
+        { kind: 'ratio', a: b, b: a, m: '1', n: '3' },
+        { kind: 'ratio', a, b, m: '3', n: '1' },
+        { kind: 'ratio', a, b: c, m: '1', n: '3' },
+      ],
+    },
+    'polyhedron-center': {
+      // Its refs are the vertices of the body, not a traversal: their order says nothing.
+      base: { kind: 'polyhedron-center', refs: vertices, definition: 'center-of-symmetry' },
+      same: [{ kind: 'polyhedron-center', refs: [...vertices].reverse(), definition: 'center-of-symmetry' }],
+      other: [
+        { kind: 'polyhedron-center', refs: vertices, definition: 'regular-tetrahedron-center' },
+        { kind: 'polyhedron-center', refs: vertices.slice(1), definition: 'center-of-symmetry' },
+      ],
+    },
+    'face-center': {
+      base: { kind: 'face-center', refs: face, definition: 'parallelogram-diagonals' },
+      same: [
+        { kind: 'face-center', refs: rotated, definition: 'parallelogram-diagonals' },
+        { kind: 'face-center', refs: reversed, definition: 'parallelogram-diagonals' },
+      ],
+      other: [{ kind: 'face-center', refs: otherFace, definition: 'parallelogram-diagonals' }],
+    },
+    'face-incenter': {
+      base: { kind: 'face-incenter', refs: face },
+      same: [{ kind: 'face-incenter', refs: rotated }, { kind: 'face-incenter', refs: reversed }],
+      other: [{ kind: 'face-incenter', refs: otherFace }],
+    },
+    'face-circumcenter': {
+      base: { kind: 'face-circumcenter', refs: face },
+      same: [{ kind: 'face-circumcenter', refs: rotated }, { kind: 'face-circumcenter', refs: reversed }],
+      other: [{ kind: 'face-circumcenter', refs: otherFace }],
+    },
+    'on-face': {
+      // The one face that keeps its traversal: u runs along the edge from the first corner to
+      // the second and v to the last, so the same u and v on a rotated face are another place.
+      base: { kind: 'on-face', refs: face, u: '1/3', v: '1/4' },
+      same: [],
+      other: [
+        { kind: 'on-face', refs: rotated, u: '1/3', v: '1/4' },
+        { kind: 'on-face', refs: reversed, u: '1/3', v: '1/4' },
+        { kind: 'on-face', refs: face, u: '1/4', v: '1/3' },
+      ],
+    },
+    'on-line': {
+      // A vector equation along the line: reading it from the other end would mean rewriting
+      // the coefficient as 1 − t, which is arithmetic and not a difference in spelling.
+      base: { kind: 'on-line', a, b, t: '5/4' },
+      same: [],
+      other: [{ kind: 'on-line', a: b, b: a, t: '5/4' }, { kind: 'on-line', a, b, t: '-1/4' }],
+    },
+    'on-body': {
+      base: { kind: 'on-body', bodyId: cylinder, surface: 'base', u: '1/2', v: '0' },
+      same: [],
+      other: [
+        { kind: 'on-body', bodyId: cylinder, surface: 'top', u: '1/2', v: '0' },
+        { kind: 'on-body', bodyId: cylinder, surface: 'base', u: '0', v: '1/2' },
+        { kind: 'on-body', bodyId: cone, surface: 'base', u: '1/2', v: '0' },
+      ],
+    },
+    'cross-lines': {
+      // Neither line is directed, and neither of the two is the first one.
+      base: { kind: 'cross-lines', a, b, c, d },
+      same: [
+        { kind: 'cross-lines', a: b, b: a, c, d },
+        { kind: 'cross-lines', a, b, c: d, d: c },
+        { kind: 'cross-lines', a: c, b: d, c: a, d: b },
+        { kind: 'cross-lines', a: d, b: c, c: b, d: a },
+      ],
+      other: [
+        { kind: 'cross-lines', a, b: c, c: b, d },
+        { kind: 'cross-lines', a, b, c, d: e },
+      ],
+    },
+    'cross-plane': {
+      base: { kind: 'cross-plane', a, b, refs: face },
+      same: [
+        { kind: 'cross-plane', a: b, b: a, refs: face },
+        { kind: 'cross-plane', a, b, refs: rotated },
+        { kind: 'cross-plane', a: b, b: a, refs: reversed },
+      ],
+      other: [
+        { kind: 'cross-plane', a, b: c, refs: face },
+        { kind: 'cross-plane', a, b, refs: otherFace },
+      ],
+    },
+    'foot-plane': {
+      base: { kind: 'foot-plane', point: c, refs: face },
+      same: [{ kind: 'foot-plane', point: c, refs: rotated }, { kind: 'foot-plane', point: c, refs: reversed }],
+      other: [{ kind: 'foot-plane', point: d, refs: face }, { kind: 'foot-plane', point: c, refs: otherFace }],
+    },
+    'foot-line': {
+      // The foot of a perpendicular does not know which end of the line came first.
+      base: { kind: 'foot-line', point: c, a, b },
+      same: [{ kind: 'foot-line', point: c, a: b, b: a }],
+      other: [{ kind: 'foot-line', point: d, a, b }, { kind: 'foot-line', point: c, a, b: d }],
+    },
+    'reflect-point': {
+      // Not symmetric at all: the mirror image of P about C is not the image of C about P.
+      base: { kind: 'reflect-point', point: c, center: d },
+      same: [],
+      other: [{ kind: 'reflect-point', point: d, center: c }],
+    },
+    'reflect-plane': {
+      base: { kind: 'reflect-plane', point: c, refs: face },
+      same: [
+        { kind: 'reflect-plane', point: c, refs: rotated },
+        { kind: 'reflect-plane', point: c, refs: reversed },
+      ],
+      other: [{ kind: 'reflect-plane', point: d, refs: face }, { kind: 'reflect-plane', point: c, refs: otherFace }],
+    },
+    'rim-angle': {
+      base: { kind: 'rim-angle', bodyId: cylinder, cap: 'base', angle: '30' },
+      same: [],
+      other: [
+        { kind: 'rim-angle', bodyId: cylinder, cap: 'top', angle: '30' },
+        { kind: 'rim-angle', bodyId: cylinder, cap: 'base', angle: '-30' },
+      ],
+    },
+    'sphere-angle': {
+      base: { kind: 'sphere-angle', bodyId: sphere, latitude: '45', longitude: '30' },
+      same: [],
+      other: [
+        { kind: 'sphere-angle', bodyId: sphere, latitude: '45', longitude: '-30' },
+        { kind: 'sphere-angle', bodyId: sphere, latitude: '30', longitude: '45' },
+      ],
+    },
+    'side-angle': {
+      base: { kind: 'side-angle', bodyId: cone, angle: '30', t: '1/3' },
+      same: [],
+      other: [
+        { kind: 'side-angle', bodyId: cone, angle: '30', t: '2/3' },
+        { kind: 'side-angle', bodyId: cone, angle: '60', t: '1/3' },
+      ],
+    },
+  };
+}
+
+describe('one construction is one definition, however it was written down', () => {
+  it('recognizes a reordering and keeps a real difference apart, both ways round', () => {
+    const table = samples(figure());
+    const all = Object.values(table).flatMap((sample) => [sample.base, ...sample.same, ...sample.other]);
+    let checked = 0;
+    for (const [kind, sample] of Object.entries(table)) {
+      const say = (left: PointDef, right: PointDef) => `${kind}: ${JSON.stringify(left)} / ${JSON.stringify(right)}`;
+      expect(sameDefinition(sample.base, sample.base), say(sample.base, sample.base)).toBe(true);
+      for (const twin of sample.same) {
+        expect(sameDefinition(sample.base, twin), say(sample.base, twin)).toBe(true);
+        // The relation is asked from both sides, because both sides ask it: the catalogue
+        // holds one writing and the click that comes next holds the other.
+        expect(sameDefinition(twin, sample.base), say(twin, sample.base)).toBe(true);
+        checked += 1;
+      }
+      for (const stranger of sample.other) {
+        expect(sameDefinition(sample.base, stranger), say(sample.base, stranger)).toBe(false);
+        expect(sameDefinition(stranger, sample.base), say(stranger, sample.base)).toBe(false);
+        checked += 1;
+      }
+    }
+    // Every kind of definition brought at least one question of its own.
+    expect(Object.values(table).every((sample) => sample.other.length > 0)).toBe(true);
+    expect(checked).toBe(all.length - Object.keys(table).length);
+  });
+
+  /**
+   * Two definitions of different kinds are never one, whatever they hold: the centre of a
+   * face and a point on that face at u = v = 1/2 stand in one place and remain two answers to
+   * two questions, and only `findPointAt` is allowed to say they share it.
+   */
+  it('never merges definitions of two different kinds', () => {
+    const table = samples(figure());
+    const entries = Object.entries(table);
+    for (const [leftKind, left] of entries) {
+      for (const [rightKind, right] of entries) {
+        if (leftKind === rightKind) continue;
+        expect(sameDefinition(left.base, right.base), `${leftKind} / ${rightKind}`).toBe(false);
+      }
+    }
+  });
+
+  /**
+   * The two undirected pairs, swept over the parameter the defect lived in rather than shown
+   * on the pair that happened to be picked: every ordered pair of points of the figure, every
+   * source point, and the answer compared with what the pair means and not with a wording.
+   */
+  it('reads the ends of a projection as a pair over every pair of the figure', () => {
+    const scene = figure();
+    const ids = scene.points.map((point) => point.id);
+    const source = ids[0];
+    const wrong: string[] = [];
+    let checked = 0;
+    for (const a of ids) {
+      for (const b of ids) {
+        if (a === b) continue;
+        for (const c of ids) {
+          for (const d of ids) {
+            if (c === d) continue;
+            const left: PointDef = { kind: 'foot-line', point: source, a, b };
+            const right: PointDef = { kind: 'foot-line', point: source, a: c, b: d };
+            // One line, two ends, no order: the same two points are the same perpendicular.
+            const oneLine = (a === c && b === d) || (a === d && b === c);
+            // Both directions, because both sides ask: the catalogue holds one writing of the
+            // pair and the click that comes next holds the other.
+            if (sameDefinition(left, right) !== oneLine) wrong.push(`${a}${b} / ${c}${d}`);
+            if (sameDefinition(right, left) !== oneLine) wrong.push(`${c}${d} / ${a}${b}`);
+            checked += 1;
+          }
+        }
+      }
+    }
+    expect(wrong.slice(0, 8)).toEqual([]);
+    // Every ordered pair of the figure's points against every other one.
+    const pairs = ids.length * (ids.length - 1);
+    expect(checked).toBe(pairs * pairs);
+  });
+
+  it('reads a crossing as two lines in no particular order', () => {
+    const scene = figure();
+    // Six points give ninety ordered pairs of lines — enough for every way the four names of
+    // a crossing can be shuffled, and small enough to compare all of them with all of them.
+    const ids = scene.points.map((point) => point.id).slice(0, 6);
+    const key = (def: Extract<PointDef, { kind: 'cross-lines' }>): string =>
+      [[def.a, def.b].sort().join(''), [def.c, def.d].sort().join('')].sort().join('|');
+    const defs: Extract<PointDef, { kind: 'cross-lines' }>[] = [];
+    for (const a of ids) {
+      for (const b of ids) {
+        for (const c of ids) {
+          for (const d of ids) {
+            if (a === b || c === d) continue;
+            defs.push({ kind: 'cross-lines', a, b, c, d });
+          }
+        }
+      }
+    }
+    const wrong: string[] = [];
+    for (const left of defs) {
+      for (const right of defs) {
+        // The crossing is named by the two lines it is of, and by nothing else about them.
+        if (sameDefinition(left, right) !== (key(left) === key(right))) {
+          wrong.push(`${key(left)} / ${key(right)}`);
+        }
+      }
+    }
+    expect(wrong.slice(0, 8)).toEqual([]);
+    expect(defs.length).toBe(900);
+  });
+});

@@ -45,10 +45,10 @@ import {
   canonicalEdgeKey,
   describeBody,
   describeDefinition,
-  edgeName,
   faceEdges,
   faceRefsForDisplay,
   isSceneEmpty,
+  lineNameForDisplay,
   pointName,
   resolveScene,
 } from '../model/scene';
@@ -69,6 +69,7 @@ import {
   ReplaceDocumentModal,
   SaveSceneModal,
   ScenesModal,
+  type ReplaceDocumentKind,
 } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
 import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
@@ -285,7 +286,12 @@ function previewLabel(scene: Scene, edges: ReadonlySet<string>, spot: FaceSpot):
     const { along, across } = faceEdges(scene, def.refs);
     return `${def.u} по ${along}, ${def.v} по ${across}`;
   }
-  if (def.kind === 'ratio') return `${edgeName(scene, def.a, def.b)}, ${def.m} : ${def.n}`;
+  // The ghost says the same sentence the catalogue row will say a click later, minus the
+  // word «на ребре»: the line under the cursor named as the figure names it, and the end the
+  // ratio is counted from spelled out, because the name no longer carries that end.
+  if (def.kind === 'ratio') {
+    return `${lineNameForDisplay(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
+  }
   return describeDefinition(scene, edges, def);
 }
 
@@ -401,10 +407,17 @@ const CENTER_VIEW_ICONS: Record<CenterView, ReactNode> = {
   ),
 };
 
-/** Виды камеры для панели вкладок: подпись и что она делает. */
+/**
+ * Camera views for the tab strip: the word on the button and what it does.
+ *
+ * Views along one axis stand together: «сверху» and «снизу» are the same `Oz` seen from its
+ * two sides, and on a round body the view from below answers what the view from above
+ * cannot — what happens on the lower base.
+ */
 const STANDARD_VIEWS = [
   { value: 'iso', label: 'изометрия', title: 'Изометрия' },
   { value: 'top', label: 'сверху', title: 'Вид сверху, вдоль Oz' },
+  { value: 'bottom', label: 'снизу', title: 'Вид снизу, вдоль Oz' },
   { value: 'front', label: 'спереди', title: 'Вид спереди, вдоль Oy' },
   { value: 'side', label: 'сбоку', title: 'Вид сбоку, вдоль Ox' },
 ] as const;
@@ -457,7 +470,8 @@ type SaveRequest = {
 type PendingDocument = {
   document: DocumentState;
   named: boolean;
-  fromShare?: boolean;
+  /** Чем вызвана замена: этим же словом диалог называет действие учителю. */
+  kind: ReplaceDocumentKind;
   incomingTitle?: string;
   currentTitle?: string;
 };
@@ -896,7 +910,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       const shared = readShare(location.hash);
       incomingShare.current = shared;
       acceptingShare.current = false;
-      setPendingDocument((current) => current?.fromShare ? null : current);
+      setPendingDocument((current) => current?.kind === 'share' ? null : current);
       if (!shared) {
         setIncomingShareState({ kind: 'idle' });
         return;
@@ -1909,13 +1923,52 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * nothing must not be promised. A frozen drag and an unfolded figure keep the line to
    * themselves: they describe what the drawing is doing right now, and that outranks a
    * loss that has already been reported.
+   *
+   * Presentation keeps none of it. The line is a report of an authoring step with its own
+   * way back, and during a lesson there is no authoring: it would tell the class about a
+   * deletion it never saw and hand it the one document-editing button left on the screen.
    */
-  const removalNotice = state.message?.undo
+  const removalNotice = !presentationMode
+    && state.message?.undo
     && canUndo(state)
     && !sceneReport.unfolded
     && !sceneReport.freeze
     ? state.message
     : null;
+
+  /**
+   * What the strip can honestly say while the lesson is on the screen.
+   *
+   * Presentation takes the whole authoring frame away: both columns are collapsed into
+   * drawers, the rail keeps only the tools that build nothing and every construction
+   * dispatch is refused. Every prompt written for the desk therefore turns into a lie at
+   * the board at once — «фигуру слева», «нажмите „Решить“ в правой колонке», «шаги и
+   * ответ открываются в правой колонке» all point the class at controls that are not on
+   * the screen. So the strip names what presentation really has: the drawing itself, the
+   * camera views above it and the «Задача и решение» drawer that holds the statement and
+   * the solution.
+   */
+  const presentationStatus: ReactNode = state.solved
+    ? sceneStatus(
+      null,
+      // `solved` and `solutionStale` never hold together: the edit that makes an answer
+      // stale is exactly the edit that drops `solved` (see `store.ts` — every place that
+      // raises `solutionStale` lowers `solved` in the same object, and a loaded document
+      // arrives with both clear). A shown answer therefore always belongs to the figure
+      // under it; a stale one is announced by «Задача изменилась — решите заново» in the
+      // «Задача и решение» panel, which presentation opens from the ribbon above.
+      'Задача решена — условие, шаги и ответ открывает «Задача и решение» над чертежом',
+    )
+    : sceneStatus(
+      'Показ',
+      // Повернуть перетаскиванием можно объёмный чертёж, и только когда он и есть
+      // главный: на плоской странице то же движение по листу принадлежит «Обзору», а
+      // фигура рядом — соседний чертёж, а не тот, о котором говорит полоса.
+      state.centerView === 'figure'
+        ? 'Тащите чертёж, чтобы повернуть, виды камеры — в строке над ним; условие и решение открывает «Задача и решение»'
+        : 'Условие и решение открывает «Задача и решение» над чертежом; строить во время показа нечем',
+      'action',
+    );
 
   const status: ReactNode = (() => {
     if (resolved.errors.length > 0) {
@@ -1963,11 +2016,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       if (state.mode === 'pan') {
         // An unfinished construction survives «Обзор» (`keepsPendingConstruction` in
         // store.ts), and the strip has to say so: otherwise a teacher who went to look at
-        // another corner of the sheet decides the work is lost and starts over.
-        if (state.pendingSketchLineStart) {
+        // another corner of the sheet decides the work is lost and starts over. In
+        // presentation the tool it would send them back to is not in the rail at all, so
+        // there the sentence would end in a search for a missing button.
+        if (!presentationMode && state.pendingSketchLineStart) {
           return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая ломаная ждёт — вернитесь к «Линии», чтобы продолжить', 'action');
         }
-        if (state.pendingSketchAnglePointIds.length > 0) {
+        if (!presentationMode && state.pendingSketchAnglePointIds.length > 0) {
           return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая пометка угла ждёт — вернитесь к «Пометке угла», чтобы продолжить', 'action');
         }
         return sceneStatus('Обзор', 'Тащите лист мышью или пальцем — чертёж при этом не меняется', 'action');
@@ -2015,10 +2070,15 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       if (sketchSelections.length > 1) return sceneStatus('Группа', `Выбрано объектов: ${sketchSelections.length}; тяните любой из них, чтобы двигать вместе`, 'action');
       if (sketchSelection) return sceneStatus('Набросок', 'Быстрые пометки — под чертежом, все свойства — в колонке слева', 'action');
       // В режиме показа рельс пуст намеренно: строить во время урока нечем. Совет
-      // «выберите инструмент» указывал бы классу на кнопки, которых на экране нет.
-      if (presentationMode) return null;
+      // «выберите инструмент» указывал бы классу на кнопки, которых на экране нет —
+      // но и молчать не стоит: у полосы есть что сказать про сам показ.
+      if (presentationMode) return presentationStatus;
       return sceneStatus(null, 'Выберите инструмент в рельсе слева от чертежа');
     }
+    // Ниже — только подсказки авторской работы: они называют инструменты, колонки и
+    // кнопки, которых в показе нет. Ошибки и предупреждения о фигуре остались выше:
+    // сломанный чертёж — новость и посреди урока.
+    if (presentationMode) return presentationStatus;
     if (state.mode === 'points') {
       return sceneStatus(
         'Точка',
@@ -2082,13 +2142,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     }
     if (allSlotsFilled) {
       // Задача уже решена — звать нажать «Решить» нечестно, в том числе на экране урока.
+      // A stale answer does not come through here: the edit that made it stale cleared
+      // `solved` with it, so the strip falls to the «нажмите „Решить"» line below and the
+      // right column adds «Задача изменилась — решите заново» beside the button it names.
       if (state.solved) {
-        return sceneStatus(
-          null,
-          state.solutionStale
-            ? 'Фигура изменилась — решите заново, чтобы ответ относился к ней'
-            : 'Задача решена — шаги и ответ открываются в правой колонке',
-        );
+        return sceneStatus(null, 'Задача решена — шаги и ответ открываются в правой колонке');
       }
       return sceneStatus(null, 'Условие заполнено — нажмите «Решить» в правой колонке');
     }
@@ -2170,8 +2228,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     }
   };
 
-  const requestDocument = (document: DocumentState, named = false): void => {
-    if (isMeaningfulDocument(toDocumentState(state))) setPendingDocument({ document, named });
+  const requestDocument = (
+    document: DocumentState,
+    named = false,
+    kind: ReplaceDocumentKind = 'scene',
+  ): void => {
+    if (isMeaningfulDocument(toDocumentState(state))) setPendingDocument({ document, named, kind });
     else void replaceDocument(document, named, false);
   };
 
@@ -2180,7 +2242,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     incomingShare.current = null;
     acceptingShare.current = false;
     setIncomingShareState({ kind: 'idle' });
-    setPendingDocument((current) => current?.fromShare ? null : current);
+    setPendingDocument((current) => current?.kind === 'share' ? null : current);
   };
 
   const acceptIncomingShare = async (
@@ -2192,7 +2254,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     if (await replaceDocument(copy, false, preserveCurrent)) finishIncomingShare();
     else {
       acceptingShare.current = false;
-      setPendingDocument((current) => current?.fromShare ? null : current);
+      setPendingDocument((current) => current?.kind === 'share' ? null : current);
       setIncomingShareState(stateFromShareApplyFailure(document, title));
     }
   };
@@ -2207,7 +2269,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       setPendingDocument({
         document: incomingShareState.document,
         named: false,
-        fromShare: true,
+        kind: 'share',
         incomingTitle,
         currentTitle: sceneDisplayTitle(current.scene),
       });
@@ -2470,7 +2532,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    */
   const startNewTask = (): void => {
     const fresh = reducer(state, { type: 'reset-figure' });
-    requestDocument(toDocumentState(fresh));
+    requestDocument(toDocumentState(fresh), false, 'new-task');
   };
 
   const isolatedPanels = compactShell || presentationMode;
@@ -2829,6 +2891,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const enterPresentation = (): void => {
     presentationPreviousMode.current = state.mode;
     dispatch({ type: 'set-mode', mode: 'select' });
+    // Ожидание данных задачи — такой же захват экрана, как вставка ссылки в условие, и
+    // уходит вместе с ней. Оставленное включённым, оно ждёт щелчка, которого в показе не
+    // будет: выбор объектов здесь очищается, а строка состояния звала бы класс указать
+    // точку или круглое тело на чертеже, где щелчок не выбирает ничего.
+    dispatch({ type: 'set-active-slot', key: null });
     setPresentationMode(true);
     setSelectedObjects([]);
     setSketchSelections([]);
@@ -2982,11 +3049,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       ) : null}
       {pendingDocument ? (
         <ReplaceDocumentModal
-          fromShare={pendingDocument.fromShare}
+          kind={pendingDocument.kind}
           incomingTitle={pendingDocument.incomingTitle}
           currentTitle={pendingDocument.currentTitle}
           onConfirm={() => {
-            if (pendingDocument.fromShare) {
+            if (pendingDocument.kind === 'share') {
               void acceptIncomingShare(
                 pendingDocument.document,
                 pendingDocument.incomingTitle ?? sceneDisplayTitle(pendingDocument.document.scene),
@@ -2996,7 +3063,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             else void replaceDocument(pendingDocument.document, pendingDocument.named);
           }}
           onClose={() => {
-            if (pendingDocument.fromShare) finishIncomingShare();
+            if (pendingDocument.kind === 'share') finishIncomingShare();
             else setPendingDocument(null);
           }}
         />
@@ -3741,7 +3808,16 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     one key is enough to delete a construction, so the answer to «как
                     вернуть» has to be visible where it is said what happened. An
                     interactive whiteboard has no Ctrl+Z, and the undo button in the
-                    header is far from the object that has just gone. */}
+                    header is far from the object that has just gone.
+
+                    Both offers below dispatch the same `undo` over the document, so both
+                    stop at the door of presentation: the lesson screen refuses every
+                    construction, folds both columns and leaves the rail only the tools
+                    that build nothing, and an undo button beside the drawing would be the
+                    one authoring control the class could still reach — one tap away on an
+                    interactive whiteboard. The reason stays on the strip: a broken drawing
+                    is news mid-lesson too. The way back to it is «Завершить показ» above
+                    the drawing, which presentation always shows. */}
                 {removalNotice ? (
                   <span className="center-status__action">
                     <Button
@@ -3752,7 +3828,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                       Отменить
                     </Button>
                   </span>
-                ) : (figureBroken || (figureWarning && !figureIncomplete))
+                ) : !presentationMode
+                  && (figureBroken || (figureWarning && !figureIncomplete))
                   && !sceneReport.unfolded && !sceneReport.freeze && canUndo(state) ? (
                   <span className="center-status__action">
                     <Button

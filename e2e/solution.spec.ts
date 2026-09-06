@@ -148,3 +148,42 @@ test('выключение единицы длины возвращает исх
   const plain = await page.locator('.step__title').allTextContents();
   expect(plain).toEqual(withScale.slice(1));
 });
+
+
+/**
+ * The word in the statement and the line on the figure are one gesture.
+ *
+ * Both tokens of «угол между прямыми» used to be the same lilac — coloured by what kind of
+ * object they were, not by which object — so a teacher pointing at a word in the sentence
+ * had nothing to connect it to the blue and the violet on the drawing.
+ */
+test('a task field token wears the accent its own object has in the drawing', async ({ page }) => {
+  await solveAngleLines(page);
+  // A solved question with every step still folded puts no step colours on the figure, and
+  // so may promise none in the text either.
+  await expect(page.locator('.statement-token--cue-a')).toHaveCount(0);
+  await expect(page.locator('.statement-token--cue-b')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Показать первый шаг' }).click();
+  await page.getByRole('button', { name: 'Следующий шаг' }).click();
+  await nextFrames(page);
+  await expect(page.locator('.statement-token--cue-a .statement-token__value')).toHaveText('AB');
+  await expect(page.locator('.statement-token--cue-b .statement-token__value')).toHaveText('AC');
+
+  // Not merely «some colour»: the same colour the drawing gave that object.
+  for (const accent of ['a', 'b']) {
+    const token = await page.locator(`.statement-token--cue-${accent}`)
+      .evaluate((element) => getComputedStyle(element).borderTopColor);
+    const drawn = await page.locator(`.viewport-labels .scene-label--cue-${accent}`).first()
+      .evaluate((element) => getComputedStyle(element).color);
+    expect(token, accent).toBe(drawn);
+  }
+
+  // The accent belongs to the solution and leaves with it: a question that changed has no
+  // drawing to point at any more.
+  await page.locator('.column--right').getByRole('button', { name: 'Изменить' }).click();
+  await page.locator('.task-panel').getByRole('button', { name: /Убрать точку .* из поля/ }).first().click();
+  await expect(page.getByText('Задача изменилась — решите заново.')).toBeVisible();
+  await expect(page.locator('.statement-token--cue-a')).toHaveCount(0);
+  await expect(page.locator('.statement-token--cue-b')).toHaveCount(0);
+});

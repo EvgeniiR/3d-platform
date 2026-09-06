@@ -14,6 +14,26 @@ import { existsSync } from 'node:fs';
 const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM || (process.env.CI ? undefined : systemChromium);
 
+/*
+ * Where this run builds, serves and writes — so that two runs can share one working tree.
+ *
+ * A second run in the same checkout collides three times over: it cannot bind the preview
+ * port, it overwrites the other run's `dist` while that run is still testing it, and both
+ * write failure artifacts into the same folder. The build directory is the dangerous one:
+ * a clobbered bundle fails nothing, it just means the suite checked something other than
+ * what it built. E2E_PORT, E2E_BUILD_DIR and E2E_OUTPUT_DIR move all three at once.
+ *
+ * The defaults are what the suite used before these variables existed, so a plain
+ * `npm exec playwright test` still builds `dist` and serves it on 4173. Parallel runs pass
+ * all three, e.g. `E2E_PORT=4207 E2E_BUILD_DIR=dist-e2e-sketch E2E_OUTPUT_DIR=test-results-sketch`.
+ */
+const previewPort = process.env.E2E_PORT || '4173';
+const buildDir = process.env.E2E_BUILD_DIR || 'dist';
+const outputDir = process.env.E2E_OUTPUT_DIR || 'test-results';
+// Явный IPv4 loopback работает и в изолированном окружении; `localhost`
+// мог разрешиться в ::1 и заставлял каждый прогон запрашивать эскалацию.
+const baseURL = `http://127.0.0.1:${previewPort}`;
+
 /**
  * Браузерные проверки того, что нельзя проверить модулем: попадание луча по грани,
  * отрисовка сцены и полный круг «построил — сохранил — открыл по ссылке».
@@ -47,10 +67,9 @@ export default defineConfig({
   // следит `expect`, на runner'е успевает не уложиться в пять секунд.
   expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   workers: 1,
+  outputDir,
   use: {
-    // Явный IPv4 loopback работает и в изолированном окружении; `localhost`
-    // мог разрешиться в ::1 и заставлял каждый прогон запрашивать эскалацию.
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL,
     screenshot: 'only-on-failure',
     // Трасса пишется на повторной попытке: у падения в CI повтор есть всегда, а на
     // первой попытке она удваивала выгружаемый архив — и он переставал скачиваться.
@@ -104,10 +123,15 @@ export default defineConfig({
      * Здесь проверяется поведение по умолчанию: самодостаточная офлайновая площадка.
      * Облачный слой проверяется модульно, поддельным бэкендом (src/app/cloud.test.ts).
      */
-    command: 'VITE_CLOUD_ENABLED= npm run build && npm run preview -- --host 127.0.0.1',
-    url: 'http://127.0.0.1:4173',
+    command:
+      `VITE_CLOUD_ENABLED= E2E_BUILD_DIR=${buildDir} npm run build` +
+      ` && npm run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort --outDir ${buildDir}`,
+    url: baseURL,
     // Нельзя переиспользовать preview, собранный с `.env.local`: тогда offline-suite
-    // незаметно начинает проверять другой продуктовый режим.
+    // незаметно начинает проверять другой продуктовый режим. По той же причине это
+    // остаётся `false` и для параллельных прогонов: свой порт у каждого свой, а чужой
+    // сервер раздаёт чужую сборку. `--strictPort` не даёт vite молча уехать на
+    // соседний порт, оставив suite смотреть непонятно на что.
     reuseExistingServer: false,
     timeout: 180_000,
   },

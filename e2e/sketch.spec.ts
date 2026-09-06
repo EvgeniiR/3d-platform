@@ -247,7 +247,7 @@ test.describe('касанием', () => {
     await expect(sketchPointNames(page).nth(0)).toHaveText('A');
     await expect(sketchPointNames(page).nth(1)).toHaveText('B');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3 }, 0, 0, 1);
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.6, y: box.y + box.height * 0.3 }, 0, 0, 1);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -266,7 +266,7 @@ test.describe('касанием', () => {
     await svgTouchDrag(sketch, a, 0, 0, 1);
     await svgTouchDrag(sketch, b, 0, 0, 1);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await svgTouchDrag(sketch, a, 0, 0, 1);
     await svgTouchDrag(sketch, b, 0, 0, 1);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -332,7 +332,7 @@ test('штрих, засечки равенства и стрелки парал
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -423,7 +423,7 @@ test('линия становится пунктирной только внут
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.mouse.click(left.x, left.y);
   await page.mouse.click(right.x, right.y);
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(left.x, left.y);
   await page.mouse.click(right.x, right.y);
 
@@ -581,7 +581,7 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
 
   const left = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.25 };
   const right = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.25 };
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(left.x, left.y);
   await page.mouse.click(right.x, right.y);
   await page.keyboard.press('Escape');
@@ -637,7 +637,7 @@ test('ломаная продолжается, а рамка выбирает, �
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   for (const point of points) await page.mouse.click(point.x, point.y);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   for (const point of points) await page.mouse.click(point.x, point.y);
   await expect(page.getByTestId('sketch-line')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
@@ -757,10 +757,10 @@ test('after a reload the sketch opens with «Обзор» rather than with a bui
   await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
 
   // A tool picked by hand survives the round trip.
-  await rail.getByRole('button', { name: 'Построить линию' }).click();
+  await rail.getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
-  await expect(rail.getByRole('button', { name: 'Построить линию' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rail.getByRole('button', { name: 'Линия / ломаная' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('an unfinished polyline survives the trip into «Обзор» and continues on the way back', async ({ page }) => {
@@ -770,7 +770,7 @@ test('an unfinished polyline survives the trip into «Обзор» and continues
   if (!box) throw new Error('Набросок не отрисован');
   const rail = page.locator('.toolrail');
 
-  await rail.getByRole('button', { name: 'Построить линию' }).click();
+  await rail.getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
   await expect(page.getByTestId('sketch-point')).toHaveCount(1);
 
@@ -784,7 +784,7 @@ test('an unfinished polyline survives the trip into «Обзор» and continues
   await page.mouse.move(box.x + box.width * 0.42, box.y + box.height * 0.46, { steps: 6 });
   await page.mouse.up();
 
-  await rail.getByRole('button', { name: 'Построить линию' }).click();
+  await rail.getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.35);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
   await expect(page.getByTestId('sketch-point')).toHaveCount(2);
@@ -986,7 +986,7 @@ test('удаление точки убирает её и зависимую ли
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -1064,7 +1064,7 @@ test('deleting a line drawn by tapping empty canvas twice removes both endpoints
 
   // Both taps land on empty canvas — the draw tool creates each endpoint itself, exactly
   // the case the product owner reported: points never asked for on their own.
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(spotA.x, spotA.y);
   await page.mouse.click(spotB.x, spotB.y);
   await expect(sketchPointNames(page)).toHaveCount(2);
@@ -1100,7 +1100,7 @@ test('deleting a line joining two deliberately placed points leaves both points 
   await page.mouse.click(spotB.x, spotB.y);
   await expect(sketchPointNames(page)).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
   await page.mouse.click(spotA.x, spotA.y);
   await page.mouse.click(spotB.x, spotB.y);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -1413,7 +1413,7 @@ test.describe('«Очистить набросок»', () => {
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
     await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
     await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
 
@@ -1556,7 +1556,7 @@ test.describe('опорные направления и сетка при рис
     await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -1576,7 +1576,7 @@ test.describe('опорные направления и сетка при рис
     const a = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 };
     await page.mouse.click(a.x, a.y);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
     // A few pixels off true vertical — well inside the lock's own tolerance.
     await page.mouse.move(a.x + 4, a.y - 140, { steps: 8 });
@@ -1598,7 +1598,7 @@ test.describe('опорные направления и сетка при рис
     const box = await sketch.boundingBox();
     if (!box) throw new Error('Набросок не отрисован');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     // A deliberately oblique source line — off the 45° ladder.
     const p1 = { x: box.x + 220, y: box.y + 560 };
     const p2 = { x: p1.x + 250, y: p1.y - 90 };
@@ -1639,7 +1639,7 @@ test.describe('опорные направления и сетка при рис
 
     const a = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.35 };
     await page.mouse.click(a.x, a.y);
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
 
     // ~24° off horizontal: comfortably outside the ladder's tolerance band around every
@@ -1661,7 +1661,7 @@ test.describe('опорные направления и сетка при рис
     const box = await sketch.boundingBox();
     if (!box) throw new Error('Набросок не отрисован');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.locator('label.switch').filter({ hasText: 'К опорным направлениям' }).click();
 
     const a = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.5 };
@@ -1718,7 +1718,7 @@ test.describe('опорные направления и сетка при рис
     const a = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.55 };
     await page.mouse.click(a.x, a.y);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
     // Almost horizontal — inside the lock's tolerance, at a length that is no multiple of
     // the step.
@@ -1741,7 +1741,7 @@ test.describe('опорные направления и сетка при рис
     const box = await sketch.boundingBox();
     if (!box) throw new Error('Набросок не отрисован');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
     await expect(page.getByTestId('sketch-point')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
@@ -1914,7 +1914,7 @@ test.describe('опорные направления и сетка при рис
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await svgTouchDrag(sketch, b, 0, 0, 1);
 
-      await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+      await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await svgTouchDrag(sketch, b, 0, 0, 1);
       await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -1956,7 +1956,7 @@ test.describe('опорные направления и сетка при рис
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await expect(sketchPointNames(page)).toHaveCount(1);
 
-      await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+      await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
       const hold = await svgTouchHold(sketch);
 
       // A few pixels off A — inside the touch pick radius — reuses the point instead of
@@ -2017,7 +2017,7 @@ test.describe('линии, сетка и новые инструменты', () 
     const a = await dotAt(page, 'A');
     const b = await dotAt(page, 'B');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -2141,7 +2141,7 @@ test.describe('линии, сетка и новые инструменты', () 
     const a = await dotAt(page, 'A');
     const b = await dotAt(page, 'B');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить линию' }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
 

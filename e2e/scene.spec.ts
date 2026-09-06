@@ -7,6 +7,7 @@ import {
   ON_FACE_SNAPPED,
   SPOT,
   addPointByCoords,
+  chooseCameraView,
   clickScene,
   closeDisplayMenu,
   copyShareLink,
@@ -463,17 +464,25 @@ test('«Новая задача» оставляет предыдущую раб
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Новая задача' }).click();
-  const confirmShare = page.getByRole('button', { name: 'Открыть сцену' });
-  if (await confirmShare.isVisible()) await confirmShare.click();
+  // Both dialogs are unconditional here: the work on the screen is meaningful, so the
+  // replacement always asks. A conditional click would swallow a renamed or vanished
+  // button and report it two lines later as an unexplained count mismatch.
+  await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Начать новую задачу?' })
+    .getByRole('button', { name: 'Начать новую задачу' })
+    .click();
   await expect(pointDefs(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Задачи', exact: true }).click();
   await page.getByRole('button', { name: 'Недавние замены' }).click();
   await page.getByRole('button', { name: 'Вернуть предыдущую работу' }).click();
-  const confirmRecovery = page.getByRole('button', { name: 'Открыть сцену' });
-  if (await confirmRecovery.isVisible()) await confirmRecovery.click();
+  // The work comes straight back, and the silence on the way is the rule rather than an
+  // accident: «Новая задача» restarts the document (`reset-figure` — revision 1, `new`
+  // provenance), and a replacement asks only when there is work on the screen to lose.
+  // Asserting the points first is what makes the second line mean something: the dialog
+  // would have to be answered before they could return.
   await expect(pointDefs(page)).toHaveCount(1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('ссылка восстанавливает точки на гранях и построенный отрезок', async ({ page }) => {
@@ -999,4 +1008,70 @@ test('у вершины многогранника пункта «Скрыть»
   const vertices = page.locator('[data-catalog-group="vertices"]');
   await vertices.locator('.catalog-group__toggle').click();
   await expect(vertices.getByTestId('visibility-toggle')).toHaveCount(0);
+});
+
+/**
+ * Where each vertex name stands and how deep it lies.
+ *
+ * The label layer writes a `z-index` onto every name from its distance to the camera —
+ * the nearest name wins. So the depth order of two names on one vertical is the plain
+ * answer to «which side is the camera on».
+ */
+async function labelPlaces(page: Page): Promise<Record<string, { x: number; y: number; depth: number }>> {
+  return await page.evaluate(() => {
+    const places: Record<string, { x: number; y: number; depth: number }> = {};
+    for (const label of document.querySelectorAll<HTMLElement>('.viewport-labels [data-point-label]')) {
+      const name = label.querySelector('.scene-label__name')?.textContent ?? '';
+      const box = label.getBoundingClientRect();
+      places[name] = {
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
+        depth: Number(getComputedStyle(label).zIndex) || 0,
+      };
+    }
+    return places;
+  });
+}
+
+/**
+ * The view from below is a viewpoint of its own, not a mirror the teacher has to imagine.
+ *
+ * A round body shows nothing of its lower base from above: whatever is drawn on it is
+ * behind the body itself. The bottom view answers that, and it has to be as sound as the
+ * top one — a camera looking straight along `Oz` meets its own up vector, and a degenerate
+ * basis would leave the drawing empty rather than upside down.
+ */
+test('the view from below stands opposite the view from above', async ({ page }) => {
+  const inFrame = async (): Promise<boolean> => {
+    const frame = await canvas(page).boundingBox();
+    const places = await labelPlaces(page);
+    const names = Object.values(places);
+    if (!frame || names.length < 8) return false;
+    return names.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)
+      && x >= frame.x && x <= frame.x + frame.width && y >= frame.y && y <= frame.y + frame.height);
+  };
+
+  await chooseCameraView(page, 'сверху');
+  await nextFrames(page);
+  expect(await inFrame(), 'the top view holds the figure inside the frame').toBe(true);
+  const above = await labelPlaces(page);
+  // Looking along an axis, its letter would sit in the middle of the figure and be read
+  // as a label of what lies under it, so it is not drawn — from either side of Oz.
+  await expect(page.locator('[data-axis-label="z"]')).toBeHidden();
+
+  await chooseCameraView(page, 'снизу');
+  await nextFrames(page);
+  expect(await inFrame(), 'the bottom view holds the figure inside the frame').toBe(true);
+  const below = await labelPlaces(page);
+  await expect(page.locator('[data-axis-label="z"]')).toBeHidden();
+
+  // The base is seen from the other side: B and D swap sides of the screen, and the
+  // column they stand in does not move.
+  expect(above.B.y - above.D.y).toBeGreaterThan(40);
+  expect(below.D.y - below.B.y).toBeGreaterThan(40);
+  expect(Math.abs((above.B.x - above.D.x) - (below.B.x - below.D.x))).toBeLessThan(60);
+
+  // And the camera really is underneath: the bottom of the cube is now the near side.
+  expect(above['A₁'].depth).toBeGreaterThan(above.A.depth);
+  expect(below.A.depth).toBeGreaterThan(below['A₁'].depth);
 });
