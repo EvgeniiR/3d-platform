@@ -1,10 +1,10 @@
-# Правила работы над проектом
+# Rules for working on this project
 
-Перед изменениями прочитайте [архитектуру](docs/architecture.md) и
-[принятые решения](docs/decisions.md). README описывает продукт для пользователя и не
-является полной внутренней спецификацией. Для задач по входу в аккаунт, облачным
-сохранениям и хостингу читайте [бэкенд](docs/backend.md) — устройство, окружение и
-карта файлов; форма запросов и коды ответов — в [контракте](docs/backend-api.md).
+Before making changes, read [the architecture](docs/architecture.md) and
+[the accepted decisions](docs/decisions.md). The README describes the product for the user
+and is not a complete internal specification. For tasks involving account sign-in, cloud
+saves, and hosting, read [the backend](docs/backend.md) — its design, environment, and file
+map; request shapes and response codes are in [the contract](docs/backend-api.md).
 
 ## Language
 
@@ -14,92 +14,97 @@ file by file, so match this rule in what you write, not in what you read. User-f
 product text stays Russian — interface strings, built-in help, task statements and the
 task library — because the audience is Russian school teachers.
 
-## Продуктовая область
+## Product scope
 
-- Платформа предназначена для стереометрии 10–11 классов и задач ЕГЭ на замкнутых
-  выпуклых многогранниках.
-- Поддержка невыпуклых тел и фигур более чем с 40 вершинами не входит в текущий scope.
-- Размеры записываются числами, в одном общем положительном масштабе `a` либо в обычной
-  единице длины (мм, см, дм, м). Полноценный CAS с несколькими независимыми параметрами
-  не входит в текущий scope.
-- Не расширяйте эти границы без отдельного продуктового решения с пользователем.
+- The platform is designed for grade 10-11 solid geometry and Unified State Exam (EGE)
+  problems on closed convex polyhedra.
+- Support for non-convex bodies and figures with more than 40 vertices is out of the
+  current scope.
+- Dimensions are written as numbers, in one shared positive scale `a`, or in an ordinary
+  unit of length (mm, cm, dm, m). A full computer-algebra system with several independent
+  parameters is out of the current scope.
+- Do not extend these boundaries without a separate product decision made with the user.
 
-## Подход к изменениям
+## Approach to changes
 
-- Сначала проверяйте актуальный код и тесты. Исторические планы и аудиты не являются
-  источником истины.
-- При содержательной продуктовой развилке опишите варианты и уточните выбор у
-  пользователя. Обычные локальные решения принимайте самостоятельно.
-- Предпочитайте согласованную архитектуру минимальному патчу, который оставляет
-  противоречивую модель или дублирует правила.
+- Check the current code and tests first. Historical plans and audits are not a source
+  of truth.
+- For a substantive product fork, describe the options and check the choice with the
+  user. Make ordinary local decisions yourself.
+- Prefer a coherent architecture over a minimal patch that leaves a contradictory model
+  or duplicates rules.
 - Do not treat a minimal diff as a goal in itself. Deliver a complete, high-quality
   solution; when it needs refactoring or coordinated changes across several parts of the
   project, carry those out too.
-- Не выдавайте приближённую визуализацию за точную математику. Неподдерживаемая операция
-  должна блокироваться с объяснением, а не возвращать правдоподобный неверный результат.
-- Пользовательские термины должны быть математическими. Не выносите внутренние поля
-  модели в интерфейс как будто это предметные действия.
-- Обновляйте README, встроенную справку и архитектурные документы вместе с изменением
-  поведения.
-- Сохранённые данные не должны зависеть от языка: в документе живут коды, а подписи
-  выбираются при выводе. Русский текст в документе — только тот, который ввёл человек.
+- Do not present an approximate visualization as exact mathematics. An unsupported
+  operation must be blocked with an explanation, not return a plausible but incorrect
+  result.
+- User-facing terms must be mathematical. Do not expose internal model fields in the
+  interface as if they were domain actions.
+- Update the README, the built-in help, and the architecture documents together with any
+  behavior change.
+- Stored data must not depend on language: the document holds codes, and labels are
+  chosen at display time. Russian text in the document is only text a person typed in.
 
 ## UX
 
-- Первый и основной сценарий — учитель работает за ПК: готовит материал к уроку и
-  демонстрирует его классу. Второй сценарий — тот же учитель работает непосредственно
-  у интерактивной доски.
-- На ПК интерфейс должен быть быстрым и понятным с мышью, а продвинутые функции —
-  доступными для исследования без перегрузки первого экрана. На интерактивной доске
-  основные действия не должны требовать клавиатуры или наведения.
-- Основные интерактивные элементы делайте не меньше 40 px.
-- Не прячьте важные действия в маленьких значках, наведении или неочевидном щелчке по
-  подписи.
-- Скрытый визуальный объект не должен оставаться неожиданной активной областью.
-- Разрушительные действия должны быть явными, подтверждаемыми или отменяемыми.
+- The first and primary scenario is a teacher working at a PC: preparing material for a
+  lesson and presenting it to the class. The second scenario is the same teacher working
+  directly at an interactive whiteboard.
+- On a PC, the interface must be fast and clear with a mouse, and advanced features must
+  be discoverable without overloading the first screen. On an interactive whiteboard,
+  primary actions must not require a keyboard or hover.
+- Make primary interactive elements at least 40 px.
+- Do not hide important actions behind small icons, hover, or a non-obvious click on a
+  label.
+- A hidden visual object must not remain an unexpected active area.
+- Destructive actions must be explicit, confirmable, or undoable.
 
-## Проверка
+## Verification
 
-- Всегда выполняйте `npm run typecheck` и `npm test` после изменения логики.
-- Для Three.js, raycasting, касаний, адаптивной компоновки и пользовательских сценариев
-  запускайте релевантные тесты Playwright прямой командой
-  `npm exec playwright test [пути к тестам]`.
-- В агентском окружении не запускайте Playwright через `npm run test:e2e` или
-  `npm run check`: вложенный preview-сервер попадёт в сетевую песочницу и вызовет
-  лишний запрос разрешения. Прямой префикс `npm exec playwright test` уже разрешён
-  постоянно и не требует подтверждения в новых сессиях.
-- Если в одном рабочем дереве прогон идёт не один, задайте свои `E2E_PORT`,
-  `E2E_BUILD_DIR` и `E2E_OUTPUT_DIR` — иначе прогоны затрут друг другу сборку и молча
-  проверят чужой бандл: `E2E_PORT=4207 E2E_BUILD_DIR=dist-e2e-имя
-  E2E_OUTPUT_DIR=test-results-имя npm exec playwright test [пути]`. Без этих переменных
-  всё как раньше: порт 4173, каталог `dist`, артефакты в `test-results`.
-- Перед выпуском выполняйте `npm run build`; полный регрессионный прогон состоит из
-  `npm run typecheck`, `npm test`, `npm run build` и `npm exec playwright test`.
-- Не фиксируйте в документации количество тестов и локальные пути к браузерам: они
-  зависят от версии и окружения.
-- Для точечной ручной проверки конкретного сценария в браузере (не через e2e-набор)
-  собственный Chromium из `playwright install` в агентском окружении обычно не скачан.
-  Запускайте `npm run dev`, затем разовый скрипт на Playwright с
+- Always run `npm run typecheck` and `npm test` after changing logic.
+- For Three.js, raycasting, touch handling, responsive layout, and user scenarios, run
+  the relevant Playwright tests directly with `npm exec playwright test [paths to
+  tests]`.
+- In an agent environment, do not run Playwright via `npm run test:e2e` or `npm run
+  check`: the nested preview server falls into the network sandbox and triggers an extra
+  permission request. The direct `npm exec playwright test` prefix is already
+  permanently allowed and needs no confirmation in new sessions.
+- If more than one run is happening in the same working tree, set your own `E2E_PORT`,
+  `E2E_BUILD_DIR`, and `E2E_OUTPUT_DIR` — otherwise the runs will overwrite each other's
+  build and silently check someone else's bundle: `E2E_PORT=4207
+  E2E_BUILD_DIR=dist-e2e-name E2E_OUTPUT_DIR=test-results-name npm exec playwright test
+  [paths]`. Without these variables everything is as before: port 4173, the `dist`
+  directory, artifacts in `test-results`.
+- Before a release, run `npm run build`; a full regression run consists of `npm run
+  typecheck`, `npm test`, `npm run build`, and `npm exec playwright test`.
+- Do not record the test count or local browser paths in documentation: they depend on
+  version and environment.
+- For a one-off manual check of a specific scenario in the browser (not through the e2e
+  suite), the dedicated Chromium from `playwright install` is usually not downloaded in
+  the agent environment. Run `npm run dev`, then a one-off Playwright script with
   `chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] })`
-  из корня проекта (чтобы резолвился `node_modules`), делайте скриншоты через
-  `page.screenshot(...)` и удаляйте временный скрипт после проверки.
-- Сцена рисуется на канвасе асинхронно. Перед скриншотом дожидайтесь
-  `page.waitForSelector('.viewport canvas')`, а не фиксированного `waitForTimeout` —
-  иначе есть риск заскриншотить пустой кадр до первого рендера.
-- Проверяйте свойства перебором, а не примером, там где дефект живёт в параметре:
-  в непрерывном (угол камеры, положение перетаскивания) или в области значений (любое
-  место поверхности, любое число во вводе). Образец — `src/geometry/invariants.test.ts`:
-  сетка направлений взгляда и сетка точек поверхности вместо одного удачного случая.
-  Три дефекта чертежа и щелчка по круглому телу дожили до ручной проверки именно потому,
-  что тесты подтверждали выбранные мной примеры.
-- Проверяйте состояние, в котором пользователь видит площадку впервые и после
-  перезагрузки, целиком и отдельным тестом (`e2e/board.spec.ts`). Тест на отдельную
-  функцию до этого состояния не доходит: он сам создаёт себе нужное, начиная словами
-  «сначала выберите тип задачи».
-- После заметных изменений интерфейса или геометрии прогоняйте
-  [teacher walkthrough](docs/testing/teacher-walkthrough.md) — проход площадки глазами учителя со
-  скриншотами. Утверждение в тесте видит то, что его автор решил проверить; чертёж
-  «выглядит криво» и «кнопка не там» видно только глазами.
+  from the project root (so `node_modules` resolves), take screenshots via
+  `page.screenshot(...)`, and delete the temporary script after checking.
+- The scene is drawn on the canvas asynchronously. Before a screenshot, wait for
+  `page.waitForSelector('.viewport canvas')` rather than a fixed `waitForTimeout` —
+  otherwise there is a risk of screenshotting an empty frame before the first render.
+- Check properties by sweeping the space, not by example, wherever the defect lives in a
+  parameter: in a continuum (camera angle, drag position) or in a range of values (any
+  point on a surface, any number in an input). The model is
+  `src/geometry/invariants.test.ts`: a grid of viewing directions and a grid of surface
+  points instead of one lucky case. Three drawing and round-solid-click defects survived
+  to manual testing precisely because the tests only confirmed the examples I had
+  picked.
+- Check, as a whole and in a separate test (`e2e/board.spec.ts`), the state in which the
+  user sees the board for the first time and after a reload. A test of an individual
+  feature never reaches this state: it creates whatever it needs itself, starting from
+  "first select a task type."
+- After a noticeable interface or geometry change, run the [teacher
+  walkthrough](docs/testing/teacher-walkthrough.md) — a walk through the board through a
+  teacher's eyes, with screenshots. An assertion in a test sees only what its author
+  decided to check; a drawing that "looks crooked" or a button that "isn't where it
+  should be" is visible only to the eye.
 - Never add `waitForTimeout` to `e2e/`: CI fails the build when one appears. Wait for
   what the sleep would have stood for — the animation frames the scene answers in
   (`nextFrames`), an assertion that retries itself, or `expect.poll` over the state that

@@ -1,401 +1,423 @@
-# Собственный бэкенд: вход, облачные сохранения, публикации
+# Custom backend: sign-in, cloud saves, publications
 
-Облако — **опциональный онлайн-слой** поверх офлайнового по умолчанию приложения, а не его
-фундамент. Собранный `dist/app.html` открывается двойным кликом через `file://`, без сервера
-и без интернета: интерфейса входа в нём нет, «Онлайн» в шеринге отключён, ни один запрос к
-`/api` не выполняется. Включает облако один явный флаг сборки `VITE_CLOUD_ENABLED=true`
-(`src/cloud/config.ts`), а не наличие ключа в окружении.
+The cloud is an **optional online layer** on top of an app that is offline by default, not
+its foundation. The built `dist/app.html` opens with a double click over `file://`, with no
+server and no internet: it has no sign-in interface, «Онлайн» (Online) in sharing is
+disabled, and no request to `/api` is ever made. The cloud is turned on by one explicit
+build flag, `VITE_CLOUD_ENABLED=true` (`src/cloud/config.ts`), not by the presence of a key
+in the environment.
 
-Когда флаг стоит, площадку обслуживает собственный сервер на том же origin: Caddy отдаёт
-статику и проксирует `/api/*` в Fastify, тот пишет в PostgreSQL. Кросс-доменных запросов
-нет, поэтому нет ни CORS, ни preflight, ни учётных данных в браузере: сессия живёт в
-`HttpOnly` cookie, и клиент её не читает.
+When the flag is set, the board is served by a backend the project owns, on the same
+origin: Caddy serves static files and proxies `/api/*` to Fastify, which writes to
+PostgreSQL. There are no cross-domain requests, so there is no CORS, no preflight, and no
+credentials in the browser: the session lives in an `HttpOnly` cookie, and the client never
+reads it.
 
-Полная форма запросов, коды ответов и требуемое действие клиента — в
-[контракте](backend-api.md). Здесь описано устройство: из чего система состоит, почему
-устроена так и где что лежит.
+The full shape of requests, response codes, and the client's required reaction are in
+[the contract](backend-api.md). This document describes the design: what the system is made
+of, why it is built this way, and where things live.
 
-## Стек и окружение
+## Stack and environment
 
-| Слой | Что |
+| Layer | What |
 |---|---|
-| Хост | один VPS в EU, Docker Compose |
-| TLS и статика | Caddy: `dist/` со сжатием, `/api/*` в Fastify, предел тела запроса |
-| API | Node 22 + Fastify + TypeScript, один файл сборки (`tsup`) |
-| БД | PostgreSQL 17, миграции применяются при старте сервера |
-| Вход | пароль по адресу почты, Google или Яндекс ID — один аккаунт на адрес |
-| Журнал | pino JSON |
+| Host | one VPS in the EU, Docker Compose |
+| TLS and static files | Caddy: `dist/` with compression, `/api/*` to Fastify, a request body limit |
+| API | Node 22 + Fastify + TypeScript, a single build file (`tsup`) |
+| Database | PostgreSQL 17, migrations applied on server start |
+| Sign-in | password by email address, Google, or Yandex ID — one account per address |
+| Logging | pino JSON |
 
-Сервер и клиент живут в одном пакете и импортируют один и тот же код: `parseDocument`
-(`src/app/persist.ts`) и пределы (`src/app/cloudLimits.ts`). Это и есть главный довод за
-TypeScript на сервере — валидатор документа один на оба конца, а не две расходящиеся копии.
-Workspaces сознательно не заводятся: выделение ядра в отдельную библиотеку — самостоятельная
-задача со своими вопросами к публичному API.
+The server and the client live in one package and import the same code: `parseDocument`
+(`src/app/persist.ts`) and the limits (`src/app/cloudLimits.ts`). This is the main argument
+for TypeScript on the server — one document validator for both ends, not two copies that
+drift apart. Workspaces are deliberately not introduced: pulling the core out into a
+separate library is a task of its own, with its own questions about a public API.
 
-**Переменные окружения сервера.** `DATABASE_URL` и `PUBLIC_ORIGIN` обязательны, `HOST`
-(по умолчанию `127.0.0.1` — наружу смотрит Caddy, а не Node), `PORT`, `LOG_LEVEL`,
-`NODE_ENV`. Проверка выполняется один раз при старте и падает на первой же неполноте, собрав
-все проблемы разом (`server/config.ts`): сервер, поднявшийся без базы, выглядит живым для
-uptime-пинга и отвечает `500` учителю — худший из возможных отказов.
+**Server environment variables.** `DATABASE_URL` and `PUBLIC_ORIGIN` are required; `HOST`
+(default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`. The
+check runs once at startup and fails on the very first gap, collecting every problem at once
+(`server/config.ts`): a server that comes up without a database looks alive to an uptime
+ping and answers `500` to a teacher — the worst possible failure.
 
-Секреты приложений у провайдеров — отдельно, парами `OAUTH_<PROVIDER>_CLIENT_ID` и
-`OAUTH_<PROVIDER>_CLIENT_SECRET` (`server/auth/providerEnv.ts`), и их отсутствие **старт не
-валит**. Провайдеров два, каждый регистрируется в своё время, а сервер без настроенного
-Google обязан обслуживать всё остальное: чтение публикаций, синхронизацию уже вошедших,
-проверку живости. Ненастроенный провайдер — отсутствие одного способа входа, проверяемое в
-момент обращения к маршруту.
+Provider application secrets are separate, as `OAUTH_<PROVIDER>_CLIENT_ID` /
+`OAUTH_<PROVIDER>_CLIENT_SECRET` pairs (`server/auth/providerEnv.ts`), and their absence
+**does not fail startup**. There are two providers, each registered at its own time, and a
+server without Google configured still has to serve everything else: reading publications,
+syncing already signed-in teachers, the liveness check. An unconfigured provider is the
+absence of one sign-in method, checked at the moment its route is hit.
 
-**Проверка живости.** `GET /api/health` обращается к базе. Сервер, потерявший базу, отвечает
-на запросы, но пользы от него нет, и внешний пингер обязан это видеть.
+**Liveness check.** `GET /api/health` reaches the database. A server that has lost the
+database still answers requests but is useless, and an external pinger has to be able to see
+that.
 
-## Вход: пароль или внешний провайдер
+## Sign-in: password or external provider
 
-У учителя три равноправных способа войти: пароль по адресу почты, Google и Яндекс ID.
-Пароль задаётся только после перехода по одноразовой ссылке из письма; внешние провайдеры
-используют authorization code + PKCE. Все способы сходятся в один аккаунт по подтверждённому
-адресу почты (D-029, D-065).
+A teacher has three equally valid ways to sign in: a password by email address, Google, and
+Yandex ID. A password is set only after following a one-time link from an email; the
+external providers use authorization code + PKCE. All methods converge on one account by
+verified email address (D-029, D-065).
 
-Оба провайдера используют authorization code + PKCE: `state` и `code_verifier` кладутся в
-короткоживущие cookie с `Path=/api/auth` и `Max-Age=600`, в адрес провайдера уходит
-`code_challenge`, обмен кода на токен происходит только на сервере
-(`server/auth/oauthProviders.ts`, `server/auth/loginState.ts`). `SameSite=Lax` здесь
-обязателен: возврат от провайдера — top-level навигация, при `Strict` cookie не приедет.
+Both providers use authorization code + PKCE: `state` and `code_verifier` are placed in
+short-lived cookies with `Path=/api/auth` and `Max-Age=600`, `code_challenge` is sent to the
+provider's address, and the code-for-token exchange happens only on the server
+(`server/auth/oauthProviders.ts`, `server/auth/loginState.ts`). `SameSite=Lax` is mandatory
+here: the return from the provider is a top-level navigation, and the cookie would not
+arrive under `Strict`.
 
-**Три способа войти, один аккаунт.** Адрес почты с паролем, Google и Яндекс ID. Общая точка
-у них — адрес: он и есть идентичность аккаунта (D-065). Вход через сервис приводит в
-аккаунт с тем же адресом, если обе стороны подтвердили владение им; иначе заводится новый.
+**Three ways to sign in, one account.** Email address with a password, Google, and Yandex
+ID. Their common point is the address: it is the account's identity (D-065). Signing in
+through a provider leads into the account with the same address if both sides have verified
+ownership of it; otherwise a new account is created.
 
-**Сливается только подтверждённое с подтверждённым.** Наш адрес подтверждён переходом по
-ссылке из письма, адрес провайдера — его собственным признаком. Слияние по
-неподтверждённому адресу открывало бы чужую библиотеку тому, кто завёл аккаунт на чужую
-почту у сервиса, который её не проверяет. Аккаунт, не подтвердивший адрес, не может ни
-войти, ни удержать адрес: вошедший через провайдера забирает его, а чужой пароль обнуляется.
+**Only a verified address merges with a verified one.** Our address is verified by following
+the link in an email; a provider's address is verified by its own means. Merging on an
+unverified address would hand a stranger's library to whoever registers with someone else's
+mailbox at a service that does not check it. An account that has not verified its address
+can neither sign in nor keep the address: whoever signs in through a provider takes it, and
+the other account's password is reset.
 
-**Пароли — `scrypt` из стандартной библиотеки**, параметры стоимости записаны в саму строку
-хеша, чтобы её можно было поднять, не отрезав старые аккаунты (D-066). Отказ во входе один
-на все причины: неверный пароль, несуществующий адрес и аккаунт без пароля снаружи
-неразличимы.
+**Passwords use `scrypt` from the standard library**, with cost parameters written into the
+hash string itself so they can be raised without cutting off old accounts (D-066). There is
+one refusal for every cause of sign-in failure: a wrong password, a nonexistent address, and
+an account with no password are indistinguishable from the outside.
 
-**Способы входа можно добавлять и убирать** изнутри аккаунта. Привязать провайдера, который
-не подтверждает адрес, можно только так — снаружи это запрещено; отвязать последний способ
-нельзя, иначе аккаунт с библиотекой станет недостижим.
+**Sign-in methods can be added and removed** from inside the account. Linking a provider
+that does not verify the address is only possible this way — it is forbidden from the
+outside; the last remaining method cannot be removed, or the account and its library would
+become unreachable.
 
-**Пароль задаёт только владелец ящика.** Заведение аккаунта и восстановление — одно
-действие: назвать адрес и получить ссылку (`POST /api/auth/send-link`). Пароль в форме не
-принимается вовсе, иначе переход владельца по ссылке узаконивал бы пароль, заданный тем, кто
-указал чужой адрес.
+**Only the mailbox owner can set a password.** Creating an account and recovering it are one
+action: name the address and receive a link (`POST /api/auth/send-link`). A password is
+never accepted in the form itself, or the owner following the link would legitimize a
+password set by whoever entered someone else's address.
 
-**Письмо одно** — «задайте пароль», с разной темой для нового аккаунта и восстановления.
-Одноразовые ссылки живут в `email_tokens`, где хранится только `sha256` токена: письмо с
-действующей ссылкой лежит в почтовом ящике, и дамп базы не должен давать второй такой же.
-Срок ссылки — час.
+**There is one email** — «задайте пароль» (Set a password), with a different subject line
+for a new account and for recovery. One-time links live in `email_tokens`, which stores only
+the token's `sha256`: the email with the working link sits in the mailbox, and a database
+dump must not yield a second one just like it. The link is valid for an hour.
 
-**Вход через сервис — редирект, а не всплывающее окно.** Всплывающие блокируются и плохо
-работают в мобильных браузерах, а терять при переходе нечего: draft непрерывно
-автосохраняется в IndexedDB.
+**Signing in through a provider is a redirect, not a popup.** Popups get blocked and work
+poorly in mobile browsers, and there is nothing to lose on navigation: the draft is
+continuously autosaved to IndexedDB.
 
-**Сессия.** 32 случайных байта, в базе только `sha256` (`sessions`), cookie
-`HttpOnly; Secure; SameSite=Lax; Path=/`, срок 30 суток со скользящим продлением не чаще
-раза в сутки — обычный запрос остаётся чтением. При каждом входе сессия ротируется: старая
-строка удаляется, выдаётся новый токен, чем закрыта фиксация сессии. Выход идемпотентен и
-никогда не даёт `401`.
+**Session.** 32 random bytes, with only the `sha256` stored in the database (`sessions`), a
+cookie set as `HttpOnly; Secure; SameSite=Lax; Path=/`, a 30-day lifetime with a sliding
+extension no more than once a day — an ordinary request remains a read. The session is
+rotated on every sign-in: the old row is deleted, a new token is issued, which closes
+session fixation. Sign-out is idempotent and never returns `401`.
 
-**Изменяющий запрос обязан прийти со своего origin.** `SameSite=Lax` уже отсекает
-кросс-сайтовые `POST`/`PUT`/`DELETE`, дополнительно проверяются `Origin` и
-`Sec-Fetch-Site` (`server/requestOrigin.ts`); иначе `403 forbidden-origin`. Отдельного
-CSRF-токена нет. Проверка стоит раньше всего остального — запрос со стороннего сайта не
-должен ни попасть в счётчик пределов, ни дойти до разбора тела.
+**A mutating request must come from its own origin.** `SameSite=Lax` already cuts off
+cross-site `POST`/`PUT`/`DELETE`; `Origin` and `Sec-Fetch-Site` are checked in addition
+(`server/requestOrigin.ts`), otherwise `403 forbidden-origin`. There is no separate CSRF
+token. The check runs before everything else — a request from a third-party site must not
+count against the rate limit, nor reach body parsing.
 
-Клиентская сторона входа — `src/auth/authService.ts` (единственное место, знающее, как вход
-устроен снаружи) и хук `useAuth()` (`src/auth/useAuth.ts`), возвращающий `{ user, status }`
-со статусами `unavailable | loading | signed-in | signed-out`. Стартовое состояние приходит
-одним `GET /api/auth/me`; подписки на внешнее событие входа нет, потому что вход — редирект.
+The client side of sign-in is `src/auth/authService.ts` (the only place that knows how
+sign-in works on the outside) and the `useAuth()` hook (`src/auth/useAuth.ts`), which
+returns `{ user, status }` with statuses `unavailable | loading | signed-in | signed-out`.
+The initial state arrives from a single `GET /api/auth/me`; there is no subscription to an
+external sign-in event, because sign-in is a redirect.
 
-## Обмен: `seq` и условная запись
+## Exchange: `seq` and conditional writes
 
-Владельцем библиотеки для вошедшего человека является аккаунт, IndexedDB — его устойчивый
-офлайн-кэш, recovery и очередь. Техническое правило неизменно: **пишем сначала на диск**.
-Сохранение draft, сохранение и удаление сцены кладут операцию в `outbox` в той же
-транзакции, что и саму работу; отправкой занимается `CloudSync` (`src/app/cloud.ts`) по
-поводу — вход, возврат сети, сохранение, кнопка, — а не по таймеру.
+For a signed-in person, the account owns the library; IndexedDB is its durable offline
+cache, recovery store, and queue. The technical rule never changes: **write to disk first.**
+Saving the draft, saving a scene, and deleting a scene all place the operation into the
+`outbox` in the same transaction as the work itself; sending it is `CloudSync`'s
+(`src/app/cloud.ts`) job, triggered by an occasion — sign-in, the network coming back, a
+save, a button — never by a timer.
 
-Расхождение определяет **сервер**, а не клиент. Механизм — одна колонка.
+**The server**, not the client, determines a conflict. The mechanism is a single column.
 
-`seq` — счётчик изменений библиотеки пользователя (`users.doc_seq`). Каждая запись двигает
-его в той же транзакции и запоминает новое значение в строке. Одно число решает две задачи:
+`seq` is the change counter of the user's library (`users.doc_seq`). Every write advances it
+in the same transaction and records the new value in the row. One number does two jobs:
 
-- **ETag строки.** Запись присылает `If-Match: <seq>`, сервер выполняет
-  `UPDATE … WHERE seq = $n`; ноль строк — `409` с текущим состоянием. Запись в другую сцену
-  двигает счётчик пользователя, но `seq` этой строки не трогает, поэтому ложных `409` не
-  возникает. Новая строка создаётся заголовком `If-None-Match: *`.
-- **Курсор.** `GET /api/scenes?since=<seq>` возвращает только изменившееся.
+- **The row's ETag.** A write sends `If-Match: <seq>`, and the server runs
+  `UPDATE … WHERE seq = $n`; zero rows means `409` with the current state. A write to another
+  scene advances the user's counter but leaves this row's `seq` untouched, so no false `409`
+  ever occurs. A new row is created with the `If-None-Match: *` header.
+- **The cursor.** `GET /api/scenes?since=<seq>` returns only what has changed.
 
-Транзакция записи открывается блокировкой строки пользователя (`select … for update`):
-инкремент счётчика, проверка предусловия, проверка квоты и сама запись становятся одним
-неделимым шагом. Плата — сериализация записей **одного** человека, что для площадки, где
-пишет один учитель со своих устройств, ничего не стоит.
+The write transaction opens with a lock on the user's row (`select … for update`): the
+counter increment, the precondition check, the quota check, and the write itself become one
+indivisible step. The cost is serializing writes for **one** person, which costs nothing for
+a board where one teacher writes from their own devices.
 
-Зачем это нужно, видно на гонке, которую локальная детекция не ловила: два устройства
-синхронны, одно правит и ставит операцию в очередь, выполняет приём (в облаке ещё старое —
-расхождения нет), второе за это время успевает записать своё, первое отправляет — и чужая
-работа исчезает молча. Номера ревизий тут не помогают: с общего предка обе стороны дают
-одинаковый номер. `seq` двигает только запись, поэтому расхождение видно всегда.
+Why this is needed shows up in a race that local detection did not catch: two devices are in
+sync, one edits and queues the operation, performs the exchange (the cloud still has the old
+version — no conflict), the second manages to write its own version in the meantime, the
+first one sends — and the other device's work disappears silently. Revision numbers do not
+help here: from a shared ancestor, both sides produce the same number. `seq` only advances on
+a write, so a conflict is always visible.
 
-Продуктовое правило при этом не менялось: **при расхождении сохраняются обе работы**
-(D-078). Изменилось только то, что оно соблюдается и в гонке.
+The product rule itself never changed: **on a conflict, both pieces of work are kept**
+(D-078). What changed is only that this now holds in the race too.
 
-| Что произошло | Что делает клиент |
+| What happened | What the client does |
 |---|---|
-| сцену изменили на другом устройстве | облачная версия ложится рядом отдельной сценой со свободным названием (`acceptAsCopy`), местная остаётся на месте |
-| сцену там удалили, а здесь правят | удаление побеждает; местная правка сохраняется отдельной сценой с новым `documentId` |
-| draft изменён другим устройством | чужая ветка уходит в recovery (`preserveDraftRecovery`), затем **один** повтор за обмен |
-| сцену изменили там, а здесь удалили | облачная версия уходит в recovery (`preserveSceneRecovery`), удаление исполняется, **один** повтор за обмен |
+| the scene was changed on another device | the cloud version is placed alongside as a separate scene with a free title (`acceptAsCopy`), the local one stays in place |
+| the scene was deleted there while it is being edited here | deletion wins; the local edit is saved as a separate scene with a new `documentId` |
+| the draft was changed by another device | the other branch goes to recovery (`preserveDraftRecovery`), then **one** retry per exchange |
+| the scene was changed there while it is deleted here | the cloud version goes to recovery (`preserveSceneRecovery`), the deletion is carried out, **one** retry per exchange |
 
-Обе строки про удаление подчиняются одному правилу: **явное подтверждённое удаление — это
-решение учителя, а правка — нет.** Поэтому удаление выигрывает в обе стороны, но работа,
-которую оно застало, никогда не исчезает молча.
+Both deletion rows follow one rule: **an explicit confirmed deletion is the teacher's
+decision, an edit is not.** So deletion wins in both directions, but the work it caught never
+disappears silently.
 
-Ограничение «один повтор за обмен» обязательно: без него два одновременно открытых
-устройства встают в livelock на автосохранениях. Бюджет считается на весь обмен и общий для
-`PUT /api/draft` и `DELETE /api/scenes/:id`.
+The "one retry per exchange" limit is mandatory: without it, two devices open at the same
+time fall into a livelock over autosaves. The budget is counted for the whole exchange and
+shared between `PUT /api/draft` and `DELETE /api/scenes/:id`.
 
-**Идемпотентность обязательна.** Операция снимается с очереди только после ответа сервера,
-поэтому обрыв связи после успешной записи гарантированно оставляет её в `outbox`, и повтор
-уйдёт со старым `If-Match`. Без защиты это `409` → копия работы учителя из-за одного
-потерянного пакета. Поэтому перед выдачей `409` сервер сравнивает содержимое: совпали
-`documentId`, `revision`, `updatedAt` и `payload` — это тот же факт, ответ `200` с текущим
-`seq`. `DELETE` идемпотентен по той же причине: удаление уже удалённого даёт `200`.
+**Idempotency is mandatory.** An operation leaves the queue only after the server responds,
+so a dropped connection after a successful write is guaranteed to leave it in the `outbox`,
+and the retry will go out with the old `If-Match`. Without protection this is `409` → a
+duplicate of the teacher's work because of one lost packet. So before issuing a `409`, the
+server compares the content: if `documentId`, `revision`, `updatedAt`, and `payload` match,
+it is the same fact, and the answer is `200` with the current `seq`. `DELETE` is idempotent
+for the same reason: deleting an already-deleted scene returns `200`.
 
-**Навсегда отвергнутая операция снимается с очереди.** Коды делятся на временные (`401`,
-`429`, `500`, обрыв — очередь не трогаем) и постоянные (`400`, `403`, `413` — снимаем).
-Иначе одна невозможная операция навечно заклинивала бы очередь: за ней не отправлялось бы
-ничего. Снятая операция не исчезает бесследно — локальная копия цела, а запись о неудаче
-попадает в хранилище `rejected` (`src/app/repository.ts`) и в видимый учителю список
-«не отправлено» с названием сцены и причиной. У списка есть повторная отправка: учитель,
-упёршийся в квоту и освободивший место, иначе никогда бы не отправил эту сцену — она с тех
-пор не менялась, и новой операции не возникнет.
+**A permanently rejected operation leaves the queue.** Codes split into temporary (`401`,
+`429`, `500`, a dropped connection — the queue is left untouched) and permanent (`400`,
+`403`, `413` — removed). Otherwise, one impossible operation would jam the queue forever:
+nothing after it would ever be sent. A removed operation does not vanish without a trace —
+the local copy stays intact, and a record of the failure goes into the `rejected` store
+(`src/app/repository.ts`) and into the teacher-visible «не отправлено» (not sent) list, with
+the scene's name and the reason. The list has a retry action: a teacher who hit a quota and
+then freed up space would otherwise never send that scene — it has not changed since, and no
+new operation would ever arise for it.
 
-**Серверная валидация содержимого.** Документ разбирается целиком тем же `parseDocument`,
-что и на клиенте, до записи; кроме того, сверяются `documentId` адреса, тела и содержимого,
-а также `revision`, `source` и `title` с их значениями внутри `payload`
-(`server/documents/record.ts`). Расхождение — `400 inconsistent-envelope`.
+**Server-side content validation.** The document is parsed in full with the same
+`parseDocument` used on the client, before the write; in addition, the `documentId` of the
+address, the envelope, and the content are cross-checked, along with `revision`, `source`,
+and `title` against their values inside `payload` (`server/documents/record.ts`). A mismatch
+is `400 inconsistent-envelope`.
 
-## Удаление: tombstone и инкрементальный список
+## Deletion: tombstones and the incremental list
 
-Удаление сцены строку не убирает: `payload` вычищается, ставится `deleted_at`, двигается
-`seq` (`server/documents/store.ts`). Удаление становится **явным фактом** в ответе
-(`deleted[]`), а не выводом из отсутствия строки в списке.
+Deleting a scene does not remove the row: `payload` is cleared, `deleted_at` is set, and
+`seq` advances (`server/documents/store.ts`). Deletion becomes an **explicit fact** in the
+response (`deleted[]`), not something inferred from a row's absence in a list.
 
-Это не украшение, а условие инкрементального обмена. Без курсора список тянул бы **все**
-сцены с полными payload при каждом обмене, а обмен идёт после каждого сохранения: у учителя
-со ста сценами это десятки мегабайт на каждое нажатие «сохранить». С курсором это
-`where seq > $1`, но тогда отсутствие сцены в ответе не значит ничего — значит, удаление
-обязано приезжать записью.
+This is not decoration but a condition for the incremental exchange. Without a cursor, the
+list would pull **every** scene with a full payload on every exchange, and an exchange
+happens after every save: for a teacher with a hundred scenes that is tens of megabytes on
+every press of «сохранить» (save). With a cursor this becomes `where seq > $1`, but then a
+scene's absence from the response means nothing — deletion has to arrive as a record.
 
-Клиент сохраняет курсор **только после того, как весь ответ применён**: при обрыве часть
-изменений приедет повторно, приём идемпотентен.
+The client saves the cursor **only after the entire response has been applied**: on a
+dropped connection, part of the changes will arrive again, and applying them is idempotent.
 
-Tombstone копились бы вечно — у активного учителя это сотни мёртвых строк в год, и каждая
-участвует в выборке при каждом обмене. Горизонт сборки — 90 суток
-(`server/maintenance/tombstones.ts`). Главное здесь не освобождённое место, а следствие:
-устройство, чей курсор старше горизонта, уже не может узнать об удалении, потому что записи
-о нём больше нет. Такому устройству сервер обязан ответить `full: true` — только полный
-список даёт право считать отсутствие сцены доказательством удаления. Чтобы сервер мог это
-заметить, сборщик оставляет след — наибольший собранный `seq` в
-`users.tombstones_collected_seq`: отсутствие tombstone одинаково выглядит и когда удалений
-не было, и когда их собрали.
+Tombstones would pile up forever — for an active teacher that is hundreds of dead rows a
+year, and every one of them takes part in the query on every exchange. The collection
+horizon is 90 days (`server/maintenance/tombstones.ts`). What matters here is not the freed
+space but the consequence: a device whose cursor is older than the horizon can no longer
+learn about a deletion, because the record of it no longer exists. The server must answer
+such a device with `full: true` — only a full list gives it the right to treat a scene's
+absence as proof of deletion. So the server can notice this, the collector leaves a trace —
+the largest collected `seq` in `users.tombstones_collected_seq`: the absence of a tombstone
+looks the same whether there were no deletions or whether they were already collected.
 
-`full: true` может прийти в ответ на любой `since`, и это не ошибка: о протухшем курсоре
-устройство узнаёт постфактум.
+`full: true` can arrive in response to any `since` value, and that is not a bug: a device
+learns about a stale cursor only after the fact.
 
-## Публикации: неотзываемы и дедуплицированы
+## Publications: irrevocable and deduplicated
 
-Снимок для ссылки неизменяем и **неотзываем**: есть создание и чтение, нет ни `UPDATE`, ни
-удаления. Неизменяемость обеспечивается первичным ключом и триггером `BEFORE UPDATE` с
-`raise exception`, а не договорённостью «мы не пишем UPDATE».
+A snapshot for a link is immutable and **irrevocable**: there is creation and reading, no
+`UPDATE`, no deletion. Immutability is enforced by the primary key and a `BEFORE UPDATE`
+trigger with `raise exception`, not by an agreement to "never write an UPDATE."
 
-Отзыва нет по существу, а не по недоделке: ссылка, отданная классу, не может перестать
-работать посреди урока ни по какой причине, включая раскаяние автора. Следствия названы
-прямо:
+There is no revocation as a matter of principle, not as an unfinished feature: a link handed
+to a class must not stop working in the middle of a lesson for any reason, including the
+author's regret. The consequences are named explicitly:
 
-- эндпоинта удаления публикации не существует, кода `410` в контракте нет, ссылка, которой
-  нет, всегда `404`;
-- удаление аккаунта ссылки не уносит: `shares.owner_id` обнуляется, а не каскадит — ученик
-  с прошлогодней ссылкой не должен страдать от того, что учитель ушёл с площадки;
-- **публикация обязана быть явной и подтверждаемой.** AGENTS.md требует, чтобы разрушительное
-  действие было явным, подтверждаемым или отменяемым; отменяемость здесь отсутствует, значит
-  остальные два обязательны, и диалог публикации прямо говорит, что отозвать ссылку нельзя;
-- **квоты на число публикаций нет.** Квота без отзыва — стена, которую учитель никогда не
-  разберёт. Рост ограничивает суточный rate limit: он отпускает сам.
+- there is no publication-deletion endpoint, no `410` code in the contract; a link that does
+  not exist is always `404`;
+- deleting an account does not take the link with it: `shares.owner_id` is set to null, not
+  cascaded — a pupil with last year's link must not suffer because the teacher has left the
+  platform;
+- **publishing must be explicit and confirmable.** AGENTS.md requires a destructive action
+  to be explicit, confirmable, or undoable; undoability is absent here, so the other two are
+  mandatory, and the publish dialog states plainly that the link cannot be revoked;
+- **there is no quota on the number of publications.** A quota with no revocation is a wall
+  the teacher can never take apart. Growth is bounded by the daily rate limit instead, which
+  releases on its own.
 
-Раз ничего не удаляется, объём монотонен, поэтому рост ограничен конструктивно. Тело снимка
-адресуется по `sha256` и лежит в отдельной таблице `share_payloads`, а `shares` на него
-ссылается (`server/shares/store.ts`). Типовой сценарий — опубликовал, заметил опечатку,
-поправил, опубликовал снова — занимает место один раз. Тот же хеш заодно отвечает на вопрос
-«пришло ли ровно то же содержимое», не поднимая мегабайт текста из базы: точный повтор того
-же владельца получает `201`, а не `409`.
+Since nothing is ever deleted, the volume grows monotonically, so growth is bounded by
+construction. A snapshot's body is addressed by `sha256` and lives in a separate
+`share_payloads` table, with `shares` referencing it (`server/shares/store.ts`). The typical
+scenario — publish, notice a typo, fix it, publish again — takes up space only once. The same
+hash also answers the question "did exactly the same content arrive," without pulling
+megabytes of text out of the database: an exact repeat from the same owner gets `201`, not
+`409`.
 
-Чтение снимка публично: cookie не требуется и не проверяется. Владельцу доступен список
-своих публикаций — без содержимого и без действий над строкой, кроме копирования адреса:
-видеть, что опубликовано, нужно, а удалять нечего.
+Reading a snapshot is public: no cookie is required or checked. The owner has access to a
+list of their own publications — with no content and no actions on the row besides copying
+the address: seeing what has been published is needed, and there is nothing to delete.
 
-## Пределы, квоты и частота
+## Limits, quotas, and rate
 
-Байтовые пределы живут в одном модуле `src/app/cloudLimits.ts`, откуда их импортируют
-клиент, сервер и тест миграции; в базе те же числа повторяются как `CHECK`. Числа в SQL не
-дублируются вслепую: `server/db/migrationLimits.test.ts` читает файл миграции и сверяет их с
-константами, а регулярки идентификаторов сверяет не текстом, а совпадением решений на общем
-наборе примеров.
+Byte limits live in one module, `src/app/cloudLimits.ts`, imported from there by the client,
+the server, and the migration test; the same numbers are repeated in the database as `CHECK`
+constraints. The SQL numbers are not duplicated blindly: `server/db/migrationLimits.test.ts`
+reads the migration file and checks them against the constants, and identifier regular
+expressions are checked not by text comparison but by matching decisions over a shared set
+of examples.
 
-| Величина | Значение |
+| Value | Limit |
 |---|---|
-| `payload`, байт UTF-8 | 1 048 576 (1 МиБ) |
-| `title`, байт UTF-8 | 2 048 |
-| `createdAt`/`updatedAt`, байт UTF-8 | 64 |
-| `revision` | целое `1…2 147 483 647` |
+| `payload`, bytes UTF-8 | 1,048,576 (1 MiB) |
+| `title`, bytes UTF-8 | 2,048 |
+| `createdAt`/`updatedAt`, bytes UTF-8 | 64 |
+| `revision` | integer `1…2,147,483,647` |
 | `documentId` | `^[A-Za-z0-9_-]{1,128}$` |
 | `shareId` | `^[A-Za-z0-9_-]{16}$` |
-| тело запроса | 2 МиБ (Caddy и Fastify) |
+| request body | 2 MiB (Caddy and Fastify) |
 
-Предел `payload` с большим запасом покрывает продуктовую границу: измерительный ориентир —
-замкнутая выпуклая 20-гранная призма с 40 вершинами, всеми 780 парами построений и
-оформления и насыщенным условием — занимает 147 313 байт, то есть помещается в предел семь
-раз (`src/app/cloudLimits.test.ts`). Это тяжёлый реалистичный документ в product scope, а не
-формальный максимум открытого формата: длины всех текстов и массивов валидатор сознательно
-не ограничивает. Oversized документ продолжает сохраняться локально и выгружаться файлом, а
-облачная запись отклоняется до сети с объяснением.
+The `payload` limit covers the product boundary with a wide margin: the measurement
+benchmark — a closed convex 20-face prism with 40 vertices, all 780 pairs of constructions
+and presentation, and a dense statement — takes up 147,313 bytes, i.e. it fits inside the
+limit seven times over (`src/app/cloudLimits.test.ts`). This is a heavy, realistic document
+within the product scope, not a formal maximum of the open format: the validator
+deliberately does not cap the length of every text and array. An oversized document keeps
+saving locally and exporting as a file; only the cloud write is rejected, before it ever
+reaches the network, with an explanation.
 
-Клиентская проверка — вежливость, авторитет у `413`: значения могут разойтись на единицы
-байт, если валидатор отбросил неизвестное поле.
+Client-side validation is a courtesy; `413` is authoritative: the values can differ by a few
+bytes if the validator has dropped an unknown field.
 
-**Квоты на пользователя** (`server/documents/quota.ts`) проверяются в той же транзакции, что
-и запись, — иначе две одновременные записи проскочат мимо них вдвоём. Правило, по которому
-они выбраны: **квота допустима только там, где у учителя есть способ её разобрать.**
+**Per-user quotas** (`server/documents/quota.ts`) are checked in the same transaction as the
+write — otherwise two simultaneous writes would slip past them together. The rule guiding
+their choice: **a quota is acceptable only where the teacher has a way to work through it.**
 
-| Квота | Значение |
+| Quota | Value |
 |---|---|
-| сцен | 500 |
-| суммарные байты `payload` живых строк `documents` | 128 МиБ |
+| scenes | 500 |
+| total `payload` bytes across live `documents` rows | 128 MiB |
 
-Байты публикаций в квоту не входят вовсе: снять публикацию нельзя, и включение их в предел
-однажды закрыло бы человеку сохранение сцен навсегда. Непреодолимых пределов нет ни одного:
-каждая квота считает то, что учитель может удалить.
+Publication bytes do not count toward the quota at all: a publication cannot be taken down,
+and including them in the limit would one day lock a person out of saving scenes forever.
+There is not a single impassable limit: every quota counts something the teacher can delete.
 
-**Rate limit** (`server/rateLimit.ts`) задан по группам маршрутов, а не одним числом на
-сервер. Ключ — не адрес: за одним школьным NAT сидит целый кабинет, и общий счётчик по IP
-отказывал бы всем сразу из-за одного. Ключом служит тот, кто прислал запрос; адрес остаётся
-только там, где спрашивающий ещё не назвался — начало входа и публичное чтение снимка, —
-иначе перебор без cookie шёл бы мимо любого предела. Превышение — `429` с `Retry-After`.
+**The rate limit** (`server/rateLimit.ts`) is set per route group, not as one number for the
+whole server. The key is not the address: a whole classroom sits behind one school's NAT, and
+a shared counter by IP would deny everyone at once because of one person. The key is whoever
+sent the request; the address is used only where the requester has not yet identified
+themselves — the start of sign-in and public snapshot reading — otherwise brute-forcing
+without a cookie would bypass any limit. Exceeding it returns `429` with `Retry-After`.
 
-## Обслуживание базы
+## Database maintenance
 
-Сборка tombstone и уборка просроченных сессий выполняются таймером внутри процесса
-(`server/maintenance/maintenance.ts`), а не внешним cron. Развёртывание — один контейнер на
-одной машине, то же допущение, на котором миграции применяются при старте; внешний cron
-добавил бы вторую копию окружения и второй способ узнать о сбое. Цена решения известна: при
-переходе на несколько экземпляров обслуживание начнёт выполняться в каждом — оно от этого не
-сломается, но станет лишней работой и потребует выноса отдельной командой, ровно как и
-миграции.
+Tombstone collection and expired-session cleanup run on an in-process timer
+(`server/maintenance/maintenance.ts`), not an external cron. Deployment is one container on
+one machine, the same assumption under which migrations run at startup; an external cron
+would add a second copy of the environment and a second way to learn about a failure. The
+cost of this choice is known: moving to several instances would make maintenance run in each
+of them — it would not break, but it would become redundant work and would need to be pulled
+out into a separate command, exactly like the migrations.
 
-Прогон идёт раз в шесть часов, первый — через минуту после старта. Обслуживание **не
-бросает**: сбой уборки — отложенная проблема места, а не повод уронить сервер, за которым
-идёт урок; каждая часть выполняется независимо и пишет результат в журнал. Tombstone
-собираются партиями по 500 строк с пределом партий за прогон: удаление одной большой
-командой держало бы блокировки до конца транзакции, и запись учителя ждала бы её целиком.
+The run happens every six hours, with the first one a minute after startup. Maintenance
+**never throws**: a cleanup failure is a deferred space problem, not a reason to bring down a
+server a lesson depends on; each part runs independently and logs its result. Tombstones are
+collected in batches of 500 rows, with a per-run batch limit: deleting everything in one big
+command would hold locks until the end of the transaction, and a teacher's write would have
+to wait for all of it.
 
-## Карта файлов
+## File map
 
-| Файл | Роль |
+| File | Role |
 |---|---|
-| `.env.example` | единственная переменная сборки клиента: `VITE_CLOUD_ENABLED` |
-| `src/cloud/config.ts` | предохранитель офлайн-сборки и адрес API |
-| `src/cloud/httpBackend.ts` | `CloudBackend` поверх `fetch`: условные заголовки и разбор кодов |
-| `src/auth/authService.ts` | `AuthUser`, вход тремя провайдерами, выход |
-| `src/auth/useAuth.ts` | хук `useAuth()` → `{ user, status }` |
-| `src/app/cloud.ts` | интерфейс `CloudBackend`, обмен `CloudSync`, разрешение `409` |
-| `src/app/cloudLimits.ts` | пределы облачной записи, общие для клиента, сервера и `CHECK` |
-| `src/app/cloudLimits.test.ts` | измеренный тяжёлый валидный документ и запас payload budget |
-| `src/app/repository.ts` | scoped `SceneRepository`: IndexedDB-кэш, recovery, `outbox`, `rejected`, курсор |
-| `src/app/useCloud.ts` | композиция обмена с сессией входа; поводы для запуска обмена |
-| `src/app/saveState.ts` | что показать пользователю о сохранности работы |
-| `src/app/share.ts` | создание и открытие ссылок: state machine, предел длины, `shareId` |
-| `src/ui/Account.tsx` | вход, состояние синхронизации, список публикаций и неотправленного |
-| `src/testing/memoryCloud.ts` | модель бэкенда в памяти: условная запись, tombstone, матрица `409` |
-| `src/testing/cloudE2e.ts` | подмена ровно двух внешних границ в сборке `cloud-e2e` |
-| `server/index.ts` | боевая точка входа: конфигурация → база → миграции → порт |
-| `server/app.ts` | фабрика Fastify: форма ошибки, проверка origin, rate limit, маршруты |
-| `server/config.ts` | окружение сервера, проверяемое один раз при старте |
-| `server/requestOrigin.ts` | `403 forbidden-origin` для изменяющих запросов |
-| `server/rateLimit.ts` | ключи счётчиков и пределы групп |
-| `server/errors.ts` | единая форма тела ошибки для всех кодов ≥ 400 |
-| `server/auth/oauthProviders.ts` | два провайдера за узким интерфейсом; адреса и профили |
-| `server/auth/providerEnv.ts` | секреты приложений; ненастроенный провайдер не валит старт |
-| `server/auth/loginState.ts` | cookie `state`/PKCE/`next` и безопасный возвратный путь |
-| `server/auth/session.ts` | выдача, чтение, ротация и уборка сессий |
-| `server/auth/accounts.ts` | поиск и создание аккаунта по паре `(provider, provider_user_id)` |
-| `server/routes/auth.ts` | вход, callback, выход, `GET /api/auth/me` |
-| `server/routes/scenes.ts` | инкрементальный список, запись и удаление сцен |
-| `server/routes/draft.ts` | чтение и запись account draft |
-| `server/routes/shares.ts` | публикация, публичное чтение, список владельца |
-| `server/documents/record.ts` | разбор записи документа и сверка оболочки с содержимым |
+| `.env.example` | the only client build variable: `VITE_CLOUD_ENABLED` |
+| `src/cloud/config.ts` | the offline-build safeguard and the API address |
+| `src/cloud/httpBackend.ts` | `CloudBackend` over `fetch`: conditional headers and code parsing |
+| `src/auth/authService.ts` | `AuthUser`, sign-in with three providers, sign-out |
+| `src/auth/useAuth.ts` | the `useAuth()` hook → `{ user, status }` |
+| `src/app/cloud.ts` | the `CloudBackend` interface, the `CloudSync` exchange, `409` resolution |
+| `src/app/cloudLimits.ts` | cloud write limits, shared by the client, the server, and `CHECK` |
+| `src/app/cloudLimits.test.ts` | the measured heavy valid document and the payload budget margin |
+| `src/app/repository.ts` | the scoped `SceneRepository`: IndexedDB cache, recovery, `outbox`, `rejected`, cursor |
+| `src/app/useCloud.ts` | composing the exchange with the sign-in session; occasions that trigger an exchange |
+| `src/app/saveState.ts` | what to show the user about the safety of their work |
+| `src/app/share.ts` | creating and opening links: the state machine, the length limit, `shareId` |
+| `src/ui/Account.tsx` | sign-in, sync state, the list of publications and unsent items |
+| `src/testing/memoryCloud.ts` | an in-memory backend model: conditional writes, tombstones, the `409` matrix |
+| `src/testing/cloudE2e.ts` | replacing exactly two external boundaries in the `cloud-e2e` build |
+| `server/index.ts` | the production entry point: configuration → database → migrations → port |
+| `server/app.ts` | the Fastify factory: error shape, origin check, rate limit, routes |
+| `server/config.ts` | server environment, checked once at startup |
+| `server/requestOrigin.ts` | `403 forbidden-origin` for mutating requests |
+| `server/rateLimit.ts` | counter keys and group limits |
+| `server/errors.ts` | one error body shape for every code ≥ 400 |
+| `server/auth/oauthProviders.ts` | two providers behind a narrow interface; addresses and profiles |
+| `server/auth/providerEnv.ts` | application secrets; an unconfigured provider does not fail startup |
+| `server/auth/loginState.ts` | the `state`/PKCE/`next` cookie and a safe return path |
+| `server/auth/session.ts` | issuing, reading, rotating, and cleaning up sessions |
+| `server/auth/accounts.ts` | finding and creating an account by the `(provider, provider_user_id)` pair |
+| `server/routes/auth.ts` | sign-in, callback, sign-out, `GET /api/auth/me` |
+| `server/routes/scenes.ts` | the incremental list, writing and deleting scenes |
+| `server/routes/draft.ts` | reading and writing the account draft |
+| `server/routes/shares.ts` | publishing, public reading, the owner's list |
+| `server/documents/record.ts` | parsing a document write and cross-checking the envelope against the content |
 | `server/documents/preconditions.ts` | `If-Match` / `If-None-Match` |
-| `server/documents/store.ts` | условная запись по `seq`, tombstone, выборка по курсору |
-| `server/documents/quota.ts` | квоты на пользователя и тексты отказов |
-| `server/shares/shareRecord.ts` | разбор `ShareRecord` и его пределы |
-| `server/shares/store.ts` | запись снимка с дедупликацией по `sha256`, чтение, список |
-| `server/maintenance/maintenance.ts` | расписание обслуживания в процессе сервера |
-| `server/maintenance/tombstones.ts` | сборка tombstone и отметка горизонта |
-| `server/db/migrate.ts` | нумерованные `.sql` и минимальный идемпотентный runner |
-| `server/db/migrations/*.sql` | схема: `users`, `identities`, `sessions`, `documents`, `shares`, `share_payloads` |
-| `server/db/pgDatabase.ts` | боевая реализация `Database` поверх `pg` |
-| `server/testing/pgliteDatabase.ts` | та же `Database` поверх PGlite для тестов |
-| `server/testing/harness.ts` | база с миграциями и приложение для интеграционных тестов |
+| `server/documents/store.ts` | conditional writes by `seq`, tombstones, cursor-based selection |
+| `server/documents/quota.ts` | per-user quotas and refusal texts |
+| `server/shares/shareRecord.ts` | parsing a `ShareRecord` and its limits |
+| `server/shares/store.ts` | writing a snapshot with `sha256` deduplication, reading, listing |
+| `server/maintenance/maintenance.ts` | the maintenance schedule inside the server process |
+| `server/maintenance/tombstones.ts` | tombstone collection and marking the horizon |
+| `server/db/migrate.ts` | numbered `.sql` files and a minimal idempotent runner |
+| `server/db/migrations/*.sql` | the schema: `users`, `identities`, `sessions`, `documents`, `shares`, `share_payloads` |
+| `server/db/pgDatabase.ts` | the production `Database` implementation over `pg` |
+| `server/testing/pgliteDatabase.ts` | the same `Database` over PGlite for tests |
+| `server/testing/harness.ts` | a database with migrations and an app instance for integration tests |
 
-## Тесты
+## Tests
 
-**Серверные тесты — интеграционные, против настоящего PostgreSQL.** База поднимается через
-PGlite — тот же PostgreSQL, собранный в WASM, — поэтому `CHECK`, частичные уникальные
-индексы, триггеры и транзакции работают по-настоящему, и тест проверяет ровно ту схему,
-которая поедет в бой. Приложение создаётся фабрикой и опрашивается через `app.inject()`, без
-свободного порта и без ожидания сокета. Экземпляр базы поднимается один раз на файл, изоляция
-между тестами — очистка таблиц; транзакция с откатом на эту роль не годится, потому что
-серверный код открывает собственные транзакции.
+**Server tests are integration tests against real PostgreSQL.** The database is brought up
+through PGlite — the same PostgreSQL, compiled to WASM — so `CHECK` constraints, partial
+unique indexes, triggers, and transactions all work for real, and a test checks exactly the
+schema that ships to production. The app is created by the factory and queried through
+`app.inject()`, with no free port and no waiting on a socket. One database instance is
+brought up per file; isolation between tests is table cleanup — a transaction with a rollback
+does not fit this role, because the server code opens its own transactions.
 
-Покрыты: доступ без сессии и к чужой библиотеке, форма и пределы записи, невалидный документ,
-превышение квоты, срабатывание rate limit, ротация и фиксация сессии, подделка `state`,
-неизменяемость снимка, публичное и владельческое чтение публикаций, обслуживание базы и вся
-матрица `409` — включая ту самую гонку двух устройств. Сверка полноты этого набора с
-защитой, которая была до собственного сервера, — таблица в конце [контракта](backend-api.md).
+Covered: access with no session and to someone else's library, the shape and limits of a
+write, an invalid document, exceeding a quota, the rate limit triggering, session rotation
+and pinning, `state` forgery, snapshot immutability, public and owner reading of
+publications, database maintenance, and the entire `409` matrix — including that very race
+between two devices. A comparison of how complete this set is against the protection that
+existed before the custom server is a table at the end of [the contract](backend-api.md).
 
-**Клиентские тесты обмена** используют `MemoryCloudBackend` (`src/testing/memoryCloud.ts`) —
-модель контракта, которая умеет **отказывать**: условная запись по `seq`, tombstone,
-инкрементальный список, идемпотентный повтор и матрица `409`. Бэкенд, принимающий любую
-запись, перестал бы быть честной моделью ровно в том месте, ради которого затевался сервер.
-Сообщения об отказе намеренно совпадают с серверными: тест читает тот же текст, что увидит
-человек.
+**Client exchange tests** use `MemoryCloudBackend` (`src/testing/memoryCloud.ts`) — a model
+of the contract that is able to **refuse**: conditional writes by `seq`, tombstones, the
+incremental list, an idempotent retry, and the `409` matrix. A backend that accepted any
+write would stop being an honest model at exactly the point the server was built for.
+Refusal messages deliberately match the server's: a test reads the same text a person will
+see.
 
-**Браузерный прогон облачного интерфейса** —
-`npm exec playwright test --config playwright.cloud.config.ts` — собирает отдельный mode
-`cloud-e2e` в `dist-cloud-e2e`, не перезаписывая production `dist`. Настоящими остаются UI,
-scoped IndexedDB и `CloudSync`; подменены ровно две внешние границы — вход и `CloudBackend`.
-Два независимых compile-time условия (mode `cloud-e2e` и `VITE_CLOUD_E2E=true`) не дают seam
-включиться в обычной сборке.
+**The browser run of the cloud interface** —
+`npm exec playwright test --config playwright.cloud.config.ts` — builds a separate
+`cloud-e2e` mode into `dist-cloud-e2e`, without overwriting the production `dist`. The UI,
+the scoped IndexedDB, and `CloudSync` remain real; exactly two external boundaries are
+replaced — sign-in and `CloudBackend`. Two independent compile-time conditions (the
+`cloud-e2e` mode and `VITE_CLOUD_E2E=true`) keep the seam from activating in an ordinary
+build.
 
-**Обычный браузерный прогон** (`npm exec playwright test`) собирает страницу без облака и
-проверяет в том числе офлайновый предохранитель: `dist/app.html` открывается через `file://`,
-интерфейса входа нет, «Онлайн» в шеринге отключён.
+**The ordinary browser run** (`npm exec playwright test`) builds the page without the cloud
+and checks, among other things, the offline safeguard: `dist/app.html` opens over `file://`,
+there is no sign-in interface, and «Онлайн» (Online) in sharing is disabled.
 
-Общие правила проверок — в `AGENTS.md` и
-[правилах автоматических проверок](testing/automation.md).
+The general testing rules are in `AGENTS.md` and the
+[automated testing rules](testing/automation.md).
 
-## Не сделано
+## Not done
 
-Инфраструктура развёртывания написана и работает ([`infra/README.md`](../infra/README.md)):
-compose с Caddy, PostgreSQL и образом, где клиент и сервер собраны вместе, ежедневные
-шифрованные бэкапы в Cloudflare R2 с проверкой чтением и учением по восстановлению. Не
-сделано: автоматический выкат — workflow написан, но ждёт секретов `DEPLOY_*` и доступа
-машины к GHCR, поэтому образ пока собирается на самой машине руками; внешнего
-uptime-пинга тоже нет. CI сегодня прогоняет
-типы, модульные и интеграционные тесты (на PGlite), сборку и браузерный набор; отдельной
-джобы против сервера в контейнере с настоящим PostgreSQL пока нет. Удаления аккаунта нет ни
-в интерфейсе, ни в контракте — есть только поведение схемы на случай, когда оно появится.
+The deployment infrastructure is written and works ([`infra/README.md`](../infra/README.md)):
+a compose setup with Caddy, PostgreSQL, and one image with the client and server built
+together, daily encrypted backups to Cloudflare R2 with read verification and a restore
+drill. Not done: automatic rollout — the workflow is written but waits on `DEPLOY_*` secrets
+and the machine's access to GHCR, so for now the image is built by hand on the machine
+itself; there is also no external uptime pinger yet. CI today runs the type check, unit and
+integration tests (on PGlite), the build, and the browser suite; there is no separate job yet
+against the server in a container with real PostgreSQL. There is no account deletion, neither
+in the interface nor in the contract — only the schema's behavior for when it appears.
