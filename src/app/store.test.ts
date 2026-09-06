@@ -2440,6 +2440,71 @@ describe('вид центральной колонки', () => {
   });
 });
 
+describe('фокус наброска и фигуры при паре', () => {
+  it('по умолчанию отдан наброску и меняется явным переключением, без повторной работы на том же значении', () => {
+    const start = createInitialState();
+    expect(start.sketchFocus).toBe('sketch');
+
+    const sketch = reducer(start, { type: 'set-center-view', view: 'sketch' });
+    const onFigure = reducer(sketch, { type: 'set-sketch-focus', focus: 'figure' });
+    expect(onFigure.sketchFocus).toBe('figure');
+    expect(reducer(onFigure, { type: 'set-sketch-focus', focus: 'figure' })).toBe(onFigure);
+
+    const backOnSketch = reducer(onFigure, { type: 'set-sketch-focus', focus: 'sketch' });
+    expect(backOnSketch.sketchFocus).toBe('sketch');
+  });
+
+  it('переключение фокуса снимает инструмент, которого нет на другой странице — как и смена вкладки', () => {
+    const sketch = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const pencil = reducer(sketch, { type: 'set-mode', mode: 'pencil' });
+    const onFigure = reducer(pencil, { type: 'set-sketch-focus', focus: 'figure' });
+    expect(onFigure.mode).toBe('select');
+
+    const moved = reducer(onFigure, { type: 'set-mode', mode: 'move' });
+    const backOnSketch = reducer(moved, { type: 'set-sketch-focus', focus: 'sketch' });
+    expect(backOnSketch.mode).toBe('pan');
+  });
+
+  it('переключение фокуса отменяет незавершённую линию наброска, как и смена вкладки', () => {
+    const sketch = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const drawing = reducer(sketch, { type: 'set-mode', mode: 'draw' });
+    const started = reducer(drawing, { type: 'sketch-draw-at', x: 3, y: 3 });
+    expect(started.pendingSketchLineStart).not.toBeNull();
+
+    // «Построить отрезок» общий с фигурой инструмент остаётся выбранным — только
+    // брошенная на середине линия наброска не должна пережить уход с её страницы.
+    const onFigure = reducer(started, { type: 'set-sketch-focus', focus: 'figure' });
+    expect(onFigure.mode).toBe('draw');
+    expect(onFigure.pendingSketchLineStart).toBeNull();
+  });
+
+  it('уход со вкладки «Набросок» и выключение пары отдают фокус обратно наброску', () => {
+    const sketch = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const onFigure = reducer(sketch, { type: 'set-sketch-focus', focus: 'figure' });
+
+    const figureTab = reducer(onFigure, { type: 'set-center-view', view: 'figure' });
+    expect(figureTab.sketchFocus).toBe('sketch');
+
+    const moved = reducer(onFigure, { type: 'set-mode', mode: 'move' });
+    const unpaired = reducer(moved, { type: 'set-with-figure', value: false });
+    expect(unpaired.sketchFocus).toBe('sketch');
+    // «Перенести» не существует на наброске — то же правило, что у смены вкладки.
+    expect(unpaired.mode).toBe('pan');
+  });
+
+  it('рабочее состояние: не переживает ни сохранение документа, ни отмену', () => {
+    const sketch = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const onFigure = reducer(sketch, { type: 'set-sketch-focus', focus: 'figure' });
+
+    // Как и активный инструмент, выбор колонки не идёт ни в документ, ни в ревизию.
+    expect(onFigure.revision).toBe(sketch.revision);
+    expect(onFigure.history).toBe(sketch.history);
+
+    const reopened = applyDocumentState(onFigure, toDocumentState(onFigure));
+    expect(reopened.sketchFocus).toBe('sketch');
+  });
+});
+
 describe('подготовка показа', () => {
   it('сохраняется вместе с задачей и восстанавливается целиком', () => {
     const start = createInitialState();

@@ -1,5 +1,7 @@
 import { expect, test } from './fixtures';
 import {
+  dragScene,
+  findPointSpot,
   nextFrames,
   openFigureRoute,
   svgTouchDrag,
@@ -226,6 +228,46 @@ test('«фигура рядом» ставит набросок рядом с ф
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.6);
   await expect(sketchPointNames(page)).toHaveCount(1);
   expect(await page.locator('.viewport-labels .scene-label__name').count()).toBe(figurePoints);
+});
+
+/**
+ * While paired, the left column and the tool rail used to stay the sketch's own no matter
+ * what — the figure sat visible beside the sketch with no «Перенести» to move its vertices
+ * and no catalogue to inspect it. The «Набросок / Построение» switch above the column hands
+ * both to the figure without leaving the Sketch tab, and hands them back the same way.
+ */
+test('«Набросок / Построение» отдаёт колонку и рельс фигуре, не покидая вкладку «Набросок»', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  await expect(page.getByTestId('sketch')).toBeVisible();
+  // Пара включена по умолчанию — сцена и так стоит рядом.
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+
+  const focusSwitch = page.getByRole('group', { name: 'Какую панель показывать слева' });
+  await expect(focusSwitch).toBeVisible();
+  await expect(page.locator('#column-figure').getByText('Готовые схемы')).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' })).toHaveCount(0);
+
+  await focusSwitch.getByText('Построение').click();
+  await expect(page.locator('#column-figure').getByText('Изменить')).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveCount(0);
+  const moveTool = page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' });
+  await expect(moveTool).toBeEnabled();
+
+  // Двигаем вершину фигуры, глядя на набросок рядом, — ровно то, ради чего нужен переключатель.
+  await moveTool.click();
+  const spot = await findPointSpot(page, 'A');
+  await dragScene(page, spot, [spot[0] - 0.1, spot[1] - 0.1]);
+  await expect(page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('sketch')).toBeVisible();
+
+  await focusSwitch.getByText('Набросок').click();
+  await expect(page.locator('#column-figure').getByText('Готовые схемы')).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' })).toHaveCount(0);
 });
 
 test.describe('касанием', () => {

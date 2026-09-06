@@ -1873,6 +1873,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * dependency — it drags itself, in its own flat coordinates — so it is never disabled.
    */
   const moveDisabled = (flatPanel === 'net' || flatPanel === 'projection') && !withFigure;
+  /** Обе панели показаны одновременно — есть кому передавать колонку и рельс инструментов. */
+  const sketchPaired = state.centerView === 'sketch' && layout === 'both';
+  /**
+   * Чья это колонка и чей рельс, пока «Набросок» и фигура стоят парой. Вне пары или вне
+   * «Наброска» вопрос не стоит — обе части экрана просто идут за открытой вкладкой.
+   */
+  const focusView: CenterView = sketchPaired ? state.sketchFocus : state.centerView;
 
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flat();
@@ -2002,8 +2009,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     }
     // Наброску не подходят подсказки точной модели («щёлкните по грани», перенос без
     // фигуры рядом): у него свой словарь инструментов, и переключатели типа задачи здесь
-    // не действуют вовсе.
-    if (state.centerView === 'sketch') {
+    // не действуют вовсе. Пока фокус переключён на «Построение», рельс и колонка уже
+    // фигуры — полоса обязана пойти за ними же, а не за вкладкой.
+    if (focusView === 'sketch') {
       if (sketchRelationPick) {
         return sceneStatus(
           sketchRelationPick.kind === 'occlusion' ? 'Линия за плоскостью' : 'Перпендикуляр к плоскости',
@@ -2549,6 +2557,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    */
   const revealSketchInspector = (): void => {
     if (presentationMode) return;
+    // The column may currently be handed to the figure (see the pairing focus switch); the
+    // sketch inspector this promise counts on isn't even mounted then.
+    if (state.sketchFocus === 'figure') dispatch({ type: 'set-sketch-focus', focus: 'sketch' });
     setLeftOpen(true);
     if (isolatedPanels) {
       setRightOpen(false);
@@ -2858,7 +2869,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    * rail, which shows exactly the same pair there); fitting builds nothing and stays.
    */
   useEffect(() => {
-    const toolOrder = toolOrderFor(state.centerView);
+    const toolOrder = toolOrderFor(focusView);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const insideRelationPicker = event.target instanceof Element
@@ -2886,7 +2897,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, presentationMode, sceneReport.dragging, state.centerView, moveDisabled, sketchRelationPick]);
+  }, [contextMenu, presentationMode, sceneReport.dragging, focusView, moveDisabled, sketchRelationPick]);
 
   const enterPresentation = (): void => {
     presentationPreviousMode.current = state.mode;
@@ -3304,19 +3315,34 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             переживают её прокрутка, фокус и смонтированное содержимое. */}
         <aside className="column column--left" id="column-figure">
           <div className="column__head">
-            <span>{state.centerView === 'sketch' ? 'Набросок' : 'Построение'}</span>
+            {sketchPaired ? (
+              <Segmented
+                value={state.sketchFocus}
+                onChange={(focus) => dispatch({ type: 'set-sketch-focus', focus })}
+                ariaLabel="Какую панель показывать слева"
+                options={[
+                  // Выключен во время выбора плоскости для линии: та кнопка «Готово» и
+                  // список щелчков живут в инспекторе наброска, и уводить колонку от
+                  // фигуры середина этого выбора оставила бы его без интерфейса.
+                  { value: 'sketch', label: 'Набросок', disabled: Boolean(sketchRelationPick) },
+                  { value: 'figure', label: 'Построение', disabled: Boolean(sketchRelationPick) },
+                ]}
+              />
+            ) : (
+              <span>{focusView === 'sketch' ? 'Набросок' : 'Построение'}</span>
+            )}
             <button
               type="button"
               className="column__collapse hit-target"
               onClick={() => setLeftOpen(false)}
-              aria-label={state.centerView === 'sketch' ? 'Скрыть колонку «Набросок»' : 'Скрыть колонку «Построение»'}
+              aria-label={focusView === 'sketch' ? 'Скрыть колонку «Набросок»' : 'Скрыть колонку «Построение»'}
             >
               <span aria-hidden="true">‹</span>
               <span className="column__collapse-label">Скрыть</span>
             </button>
           </div>
           <div className="column__scroll">
-            {state.centerView === 'sketch' ? (
+            {focusView === 'sketch' ? (
               <SketchInspector
                 sketch={state.scene.sketch}
                 selection={sketchSelection}
@@ -3362,9 +3388,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           type="button"
           className="column-stub column-stub--left hit-target"
           onClick={() => setLeftOpen(true)}
-          title={state.centerView === 'sketch' ? 'Показать колонку «Набросок»' : 'Показать колонку «Построение»'}
+          title={focusView === 'sketch' ? 'Показать колонку «Набросок»' : 'Показать колонку «Построение»'}
         >
-          {state.centerView === 'sketch' ? 'Набросок' : 'Построение'} ›
+          {focusView === 'sketch' ? 'Набросок' : 'Построение'} ›
         </button>
 
         <section className="column column--center">
@@ -3482,7 +3508,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             {/* Инструмент один на оба чертежа: на развёртке точки ставят теми же
                 режимами, что и на фигуре. */}
             <ToolRail
-              view={state.centerView}
+              view={focusView}
               mode={state.mode}
               onModeChange={(mode) => {
                 if (sketchRelationPick) cancelSketchRelationPick('none');
