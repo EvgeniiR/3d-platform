@@ -1,7 +1,10 @@
 # Stereometry lesson workspace
 
 An interactive workspace for preparing and presenting stereometry lessons in Russian
-grades 10–11 and Unified State Exam classes.
+grades 10–11 and Unified State Exam classes. Every measurement is exact: rational values,
+radicals, and symbolic `π` stay exact from construction through solution — no floating-point
+approximation, no plausible-looking wrong answer. A decimal appears only where it is
+explicitly marked as one.
 
 It keeps the construction, problem statement, exact coordinate-vector solution, and
 classroom presentation in one document. A teacher can prepare a figure, connect the
@@ -13,7 +16,7 @@ the class.
 The product interface is in Russian. Repository documentation and source code are in
 English.
 
-![A solved distance problem in the teacher workspace](docs/assets/readme-workspace.png)
+![Opening a library task and revealing its exact step-by-step solution](docs/assets/readme-demo.gif)
 
 ## From a problem to a classroom explanation
 
@@ -41,16 +44,12 @@ current argument.
   projection share the same mathematical objects and keep selection, constructions,
   labels, and solution cues coherent.
 - **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
-  view is a flat, non-rotating page for loose points, segments/rays/lines/vectors,
-  explicitly hidden fragments behind freehand "cloud" planes, circles and foreshortened
-  base ellipses, angle marks, perpendiculars, and equality/parallel marks a textbook uses
-  to illustrate a problem, plus lightly filled or hatched closed faces and curved leaders.
-  It can stand beside
-  the 3D figure — the «фигура рядом» toggle the net and the projection already use — so a
-  schematic can be drawn while looking at the solid it describes, and a switch above the
-  left column hands that column and the tool rail to the figure's own catalogue and tools
-  (dragging a vertex included) without leaving the sketch. It is deliberately outside the exact model: no convex hull, no solver, no
-  coordinate export — see [Deliberate limits](#deliberate-limits).
+  view is a flat, non-rotating page for the loose points, hidden-behind-a-plane lines, and
+  angle marks a textbook uses to illustrate a problem. It can stand beside the 3D figure —
+  the same «фигура рядом» toggle the net and the projection already use — so a schematic
+  can be drawn while looking at the solid it describes. It is deliberately outside the
+  exact model: no convex hull, no solver, no coordinate export — see
+  [Deliberate limits](#deliberate-limits).
 - **Relationships survive edits.** A midpoint, projection, point on a surface, section,
   or inscribed body is stored by its definition instead of frozen screen coordinates.
 - **Answers appear deliberately.** Computed measurements, solution steps, and the final
@@ -83,60 +82,15 @@ current argument.
   plane sections;
 - animated unfolding for polyhedra and cones, plus orthographic drawings and exact
   length labels;
-- a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points
-  and continuous polylines with no required figure; segment, ray, infinite-line and vector
-  display; solid or dashed lines; equal-length, parallelism and perpendicular marks; an
-  explicitly authored «behind this plane» relation that keeps the line solid outside the
-  plane cloud and dashes only the hidden fragment; a caption that rides with a line's own
-  middle; a one-click point at a line's midpoint; angle marks written
-  in terms of three points (arcs, or the square of a right angle, with a caption of their
-  own); persisted X/Y adjustment and show/hide controls for point names, line captions,
-  angle labels and plane letters, while each adjusted label still follows its owner;
-  circles and ellipses drawn out from their centre — whole, hidden, or with the far
-  half dashed the way a textbook draws the base of a standing solid — a freehand pencil for
-  the marks no object type will ever have a name for (optionally ending in an arrow as a
-  curved leader), lightly filled or hatched areas made from selected points, a freehand
-  "cloud" for an unspecified
-  plane (the smallest of several nested clouds under a click always wins, so one drawn
-  inside another stays selectable), free text (placed and selected in one tap, ready to type
-  into immediately), and a single accent colour on any object to pick out what is being
-  talked about. Select mode supports direct dragging, marquee (Shift-drag, or the persistent
-  «Несколько» switch, can start it over an occupied plane) and additive multi-selection,
-  group move/duplicate/delete, keyboard nudge (Shift for a larger step), an accessible
-  all-object list that enters Select and returns focus to the chosen property or group
-  canvas, validated numeric size/rotation fields, plus screen-size-stable resize/rotation
-  handles for ellipses and plane clouds. Line kind is sticky before construction; a compact
-  quickbar covers the frequent line properties, and rays/vectors can reverse direction.
-  Plane relationships are picked and highlighted directly on the canvas rather than in
-  lists that grow with the drawing.
-  Pan and zoom remain available without abandoning the active construction tool (middle
-  mouse, Space+drag, wheel, or a two-finger gesture). The page is available even in a
-  document with no figure at all, reached through
-  «Пустая сцена» in the polyhedron template list. The page's overview keeps two
-  whole-sketch actions together: «Готовые схемы» to insert, and — behind a separator,
-  since it discards work — «Очистить набросок» to wipe the drawing back to empty; it
-  asks for confirmation only when it would discard work; deleting a line drawn by
-  tapping empty canvas with «Линия / ломаная» removes the
-  endpoint(s) it created for itself once no other line still names them, while a point
-  placed on purpose with «Поставить точку» — or still shared with a surviving line —
-  is never touched, and the undo message names how many points went with the line;
-- construction aids while drawing on the Sketch page: a line being drawn previews live and
-  catches a clean angle from its own start (horizontal, vertical, the two diagonals), the
-  direction of an already-drawn line — genuinely parallel, or a straight continuation — or
-  an existing point, so a right angle or a level base line no longer depends on a lucky
-  tap; a point can also land *on* a line or circle/ellipse outline, at a circle/ellipse
-  centre, or at exact line–line, line–ellipse and ellipse–ellipse intersections, including
-  rotated and tangent ellipses; on by default
-  («К опорным направлениям»), paired on the canvas with a
-  «Привязка к сетке» toggle whose grid is drawn under the drawing in the drawing's own
-  coordinates — it pans and zooms with it, its step halves or doubles with the zoom so the
-  cells stay readable, and a placed point lands exactly on the crossings the teacher can
-  see; it rounds a placed label's position too;
-- a library of six ready-made sketch configurations («Готовые схемы», inside the Sketch
-  page) covering the recurring textbook setups — perpendiculars to a plane, a triangle cut
-  by a parallel line, a line crossing a plane with a parallel pair, a square and a
-  trapezoid outside one plane, three parallel segments through a plane, and a
-  quadrilateral's midpoints — each shown with a preview before it replaces the sketch.
+- a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points,
+  segments/rays/lines/vectors, circles and foreshortened ellipses, angle and equality
+  marks, a freehand "cloud" for an unspecified plane, filled or hatched areas, free text,
+  and a single accent colour to pick out what is being talked about, with select/drag/
+  marquee editing, snapping to grid and to existing points, lines and intersections, and a
+  library of six ready-made textbook configurations to insert. It can stand beside the 3D
+  figure so a schematic can be drawn while looking at the solid it describes. Full
+  behavior is documented in
+  [the architecture notes](docs/architecture.md#набросок-условный-чертёж-вне-точной-модели).
 
 ### Exact solution types
 
@@ -262,10 +216,13 @@ property-based coverage rules. Visible UI or geometry changes should also go thr
 | `server/` | Fastify API, authentication, PostgreSQL storage, and maintenance |
 | `e2e/` | Playwright workflows for desktop and interactive-board input |
 
-Start with the [architecture](docs/architecture.md) for the current data flow and model
-boundaries, then use the [decision log](docs/decisions.md) for the rationale behind stable
-product and technical constraints. The [contribution rules](AGENTS.md) define repository
-language, UX constraints, and required verification.
+New to the code? `src/math/rad.ts` and `src/math/rational.ts` are the exact arithmetic the
+rest of the model builds on, and `src/geometry/visible.ts` is where that arithmetic decides
+what a viewer actually sees. Start with the [architecture](docs/architecture.md) for the
+current data flow and model boundaries, then use the [decision log](docs/decisions.md) for
+the rationale behind stable product and technical constraints. The
+[contribution rules](AGENTS.md) define repository language, UX constraints, and required
+verification.
 
 ## License
 
