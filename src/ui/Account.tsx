@@ -265,6 +265,11 @@ function SignInPanel({
       <p className="hint">
         Вход через сервис и вход паролем ведут в один и тот же аккаунт, если адрес почты совпадает.
       </p>
+      <p className="hint">
+        <a href="/privacy" target="_blank" rel="noreferrer">Политика конфиденциальности</a>
+        {' · '}
+        <a href="/terms" target="_blank" rel="noreferrer">Условия использования</a>
+      </p>
     </div>
   );
 }
