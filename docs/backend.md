@@ -65,6 +65,16 @@ provider's address, and the code-for-token exchange happens only on the server
 here: the return from the provider is a top-level navigation, and the cookie would not
 arrive under `Strict`.
 
+**Registering the provider applications** happens in each provider's own console (Google
+Cloud Console, `oauth.yandex.ru`), outside this repository, and produces the
+`OAUTH_<PROVIDER>_CLIENT_ID`/`_CLIENT_SECRET` pair for the server's environment. Both
+consoles require a privacy policy and terms-of-service link before a provider's app can be
+used by everyone rather than a hand-picked test list; the pages live at `/privacy` and
+`/terms` on the production domain, built from static files in `public/legal/` and routed by
+`infra/Caddyfile` — plain HTML, outside the offline single-file app build, because they are
+documents about the platform as a whole rather than about the geometry tool. The sign-in
+form links to both (`src/ui/Account.tsx`).
+
 **Three ways to sign in, one account.** Email address with a password, Google, and Yandex
 ID. Their common point is the address: it is the account's identity (D-065). Signing in
 through a provider leads into the account with the same address if both sides have verified
