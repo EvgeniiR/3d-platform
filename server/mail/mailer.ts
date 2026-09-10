@@ -18,6 +18,13 @@ import { createTransport, type Transporter } from 'nodemailer';
 
 import type { MailConfig } from '../config';
 
+/**
+ * Имя отправителя в поле «От кого». Живёт в коде, а не в окружении: это решение о бренде,
+ * а не про инфраструктуру одной машины, и MAIL_FROM отвечает только за адрес, с которого
+ * реально уходит письмо и на который настроен DKIM.
+ */
+const MAIL_SENDER_NAME = 'MathPlatform · Стереометрия';
+
 export interface Letter {
   readonly to: string;
   readonly subject: string;
@@ -54,7 +61,12 @@ function smtpMailer(config: MailConfig, logger: Logger): Mailer {
         auth: { user: config.user, pass: config.password },
       });
       try {
-        await transport.sendMail({ from: config.from, to: letter.to, subject: letter.subject, text: letter.text });
+        await transport.sendMail({
+          from: { name: MAIL_SENDER_NAME, address: config.from },
+          to: letter.to,
+          subject: letter.subject,
+          text: letter.text,
+        });
       } catch (cause) {
         // Адресат в журнал не попадает: письмо не ушло, но чей это адрес — знать журналу
         // незачем. Вызывающий решает, что сказать человеку.

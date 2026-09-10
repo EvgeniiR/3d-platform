@@ -644,7 +644,7 @@ describe('вход паролем', () => {
     const { app, mail } = await appWithMail();
 
     await post(app, '/api/auth/send-link', { email: EMAIL });
-    expect(mail.lastTo(EMAIL)?.subject).toBe('Аккаунт на площадке: задайте пароль');
+    expect(mail.lastTo(EMAIL)?.subject).toBe('MathPlatform · Стереометрия: задайте пароль');
     // Пока по ссылке не перешли, аккаунт есть, но войти им нельзя ничем.
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
 
@@ -670,7 +670,7 @@ describe('вход паролем', () => {
     // Ответ неотличим от того, что получает новый адрес: иначе форма показывает, есть ли
     // здесь такой аккаунт. Разница только в теме письма, которое видит владелец ящика.
     expect(second.statusCode).toBe(204);
-    expect(mail.lastTo(EMAIL)?.subject).toBe('Восстановление доступа');
+    expect(mail.lastTo(EMAIL)?.subject).toBe('MathPlatform · Стереометрия: восстановление доступа');
     expect(await countRows('users')).toBe(1);
     // Пока по новой ссылке не перешли, прежний пароль работает.
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
@@ -708,7 +708,7 @@ describe('вход паролем', () => {
     const oldSession = await register(app, mail);
 
     await post(app, '/api/auth/send-link', { email: EMAIL });
-    expect(mail.lastTo(EMAIL)?.subject).toBe('Восстановление доступа');
+    expect(mail.lastTo(EMAIL)?.subject).toBe('MathPlatform · Стереометрия: восстановление доступа');
     const token = tokenFrom(mail);
 
     const reset = await post(app, '/api/auth/reset', { token, password: 'новый длинный пароль' });
@@ -727,7 +727,7 @@ describe('вход паролем', () => {
     const { app, mail } = await appWithMail();
     const response = await post(app, '/api/auth/send-link', { email: 'никого@example.com' });
     expect(response.statusCode).toBe(204);
-    expect(mail.lastTo('никого@example.com')?.subject).toBe('Аккаунт на площадке: задайте пароль');
+    expect(mail.lastTo('никого@example.com')?.subject).toBe('MathPlatform · Стереометрия: задайте пароль');
     // Войти этим аккаунтом нельзя, пока по ссылке не перешли: пароля у него нет.
     expect((await post(app, '/api/auth/login', { email: 'никого@example.com', password: PASSWORD })).statusCode)
       .toBe(401);
