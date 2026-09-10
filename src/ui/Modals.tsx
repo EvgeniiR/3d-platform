@@ -1,12 +1,8 @@
 /** Задачник и краткая справка. */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
-import { TASK_GROUPS, getTaskSpec } from '../solve/types';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Segmented } from './atoms';
-import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
-import { sceneDisplayTitle } from '../model/scene';
-import { downloadJson } from '../app/persist';
+import type { DocumentEnvelope } from '../app/document';
 import type { SceneOverwriteToken } from '../app/repository';
 import { chooseShareKind, defaultShareKind, type ShareKind } from '../app/share';
 import type { IncomingShareState } from '../app/share';
@@ -194,7 +190,7 @@ export function ReplaceDocumentModal({
           Она верна для всех трёх случаев: любой из них сначала доводит текущую работу
           до черновика и до «Недавних замен» (`replaceDocument` в `App.tsx`) и только
           потом кладёт на экран другой документ. */}
-      <p className="hint">Она останется в черновике и разделе «Недавние замены», поэтому её можно вернуть даже после перезагрузки.</p>
+      <p className="hint">Она останется в разделе «Библиотека → Сохранённые сцены → Восстановление», поэтому её можно вернуть даже после перезагрузки.</p>
       <div className="confirm__actions">
         <Button variant="primary" onClick={() => { onConfirm(); if (!fromShare) onClose(); }}>{copy.confirm}</Button>
         <Button variant="ghost" onClick={onClose}>{copy.keep}</Button>
@@ -316,10 +312,10 @@ export function SaveSceneModal({
   };
 
   return (
-    <Modal title={copy ? 'Сохранить копию' : 'Добавить в мои задачи'} onClose={onClose}>
+    <Modal title={copy ? 'Сохранить копию' : 'Сохранить сцену'} onClose={onClose}>
       <p className="modal__lead">
-        Текущая работа уже сохраняется как черновик. После добавления она появится среди «Моих задач»,
-        а следующие изменения будут сохраняться одним нажатием.
+        Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти сцену
+        в разделе «Сохранённые сцены». В дальнейшем кнопка «Сохранить» обновит эту сцену.
       </p>
       <label className="save-scene__field">
         <span>Название сцены</span>
@@ -347,13 +343,13 @@ export function SaveSceneModal({
         ) : null}
         {error ? <p className="field-error">{error}</p> : null}
       </div>
-      <div className="confirm__actions">
+      <div className="confirm__actions save-scene__actions">
         <Button
           variant={conflict ? 'danger' : 'primary'}
           disabled={!cleaned || busy}
           onClick={() => void submit()}
         >
-          {busy ? 'Сохраняем…' : conflict ? 'Перезаписать задачу' : copy ? 'Сохранить копию' : 'Добавить в мои задачи'}
+          {busy ? 'Сохраняем…' : conflict ? 'Перезаписать сцену' : copy ? 'Сохранить копию' : 'Сохранить'}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
       </div>
@@ -582,253 +578,7 @@ export function ShareModal({
   );
 }
 
-export function LibraryModal({
-  onClose,
-  onPick,
-  currentId,
-}: {
-  onClose: () => void;
-  onPick: (task: LibraryTask) => void;
-  currentId: string | null;
-}): ReactNode {
-  return (
-    <Modal title="Задачник" onClose={onClose} wide>
-      <p className="modal__lead">
-        Готовые задачи в стиле задания №14. Щелчок по задаче строит фигуру, расставляет точки и заполняет условие —
-        остаётся нажать «Решить».
-      </p>
-      {TASK_GROUPS.map((group) => {
-        const tasks = LIBRARY.filter((task) => getTaskSpec(task.kind).group === group.id);
-        if (tasks.length === 0) return null;
-        return (
-          <div key={group.id} className="library-group">
-            <h3>{group.title}</h3>
-            <ul className="library-list">
-              {tasks.map((task) => (
-                <li key={task.id} className={task.id === currentId ? 'is-current' : undefined}>
-                  <button
-                    type="button"
-                    className="library-item"
-                    onClick={() => {
-                      onPick(task);
-                      onClose();
-                    }}
-                  >
-                    <span className="library-item__title">{task.title}</span>
-                    <span className="library-item__statement">{libraryStatementText(task)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-    </Modal>
-  );
-}
-
-const SYNC_LABELS: Record<SceneSyncState, { text: string; title: string }> = {
-  local: { text: 'Только на устройстве', title: 'Задача хранится на этом устройстве' },
-  pending: { text: 'Сохранено на устройстве — ждёт сеть', title: 'Изменения стоят в очереди аккаунта' },
-  synced: { text: 'Сохранено в облаке', title: 'Эта версия доступна в аккаунте' },
-  failed: { text: 'Не удалось отправить', title: 'Работа сохранена на устройстве; повторите обмен' },
-};
-
-function SyncBadge({ state }: { state?: SceneSyncState }): ReactNode {
-  if (!state) return null;
-  const label = SYNC_LABELS[state];
-  return (
-    <span className={`sync-badge sync-badge--${state}`} title={label.title}>
-      {label.text}
-    </span>
-  );
-}
-
-function dateLabel(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
-}
-
-export function ScenesModal({
-  current,
-  currentNamed,
-  currentStatus,
-  scenes,
-  recovery,
-  deviceDraft,
-  deviceScenes,
-  hasMore,
-  onLoadMore,
-  onClose,
-  onOpen,
-  onCopy,
-  onSaveCurrent,
-  onAddDevice,
-  onDelete,
-  onPickTask,
-  onImport,
-  onExport,
-}: {
-  current: DocumentState;
-  currentNamed: boolean;
-  currentStatus: string;
-  scenes: readonly DocumentEnvelope[];
-  recovery: readonly DocumentEnvelope[];
-  deviceDraft: DocumentEnvelope | null;
-  deviceScenes: readonly DocumentEnvelope[];
-  hasMore: boolean;
-  onLoadMore: () => void;
-  onClose: () => void;
-  onOpen: (document: DocumentState) => void;
-  onCopy: (document: DocumentState) => void;
-  onSaveCurrent: () => void;
-  onAddDevice: (envelope: DocumentEnvelope) => void;
-  onDelete: (envelope: DocumentEnvelope) => void;
-  onPickTask: (task: LibraryTask) => void;
-  onImport: () => void;
-  onExport: () => void;
-}): ReactNode {
-  const [query, setQuery] = useState('');
-  /**
-   * A teacher who has saved nothing yet has nothing to meet on «Мои задачи»: the tab can
-   * only answer «Сохранённых задач нет.», while the ready-made task library sits behind a
-   * neighbouring tab that says nothing about itself. So the dialog opens on whichever tab
-   * actually has something in it — the library until this device holds the teacher's own
-   * work, «Мои задачи» from then on. The check counts every kind of own work the tab
-   * shows, not just named tasks: recent replacements and the device-only list are the
-   * teacher's work too, and a tab holding them must not be skipped past.
-   */
-  const hasOwnWork = scenes.length > 0 || recovery.length > 0
-    || deviceScenes.length > 0 || deviceDraft !== null;
-  const [section, setSection] = useState<'mine' | 'library'>(hasOwnWork ? 'mine' : 'library');
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const normalized = query.trim().toLocaleLowerCase('ru');
-  const shownScenes = useMemo(
-    () => scenes.filter((item) => !normalized || item.title.toLocaleLowerCase('ru').includes(normalized)),
-    [normalized, scenes],
-  );
-  const shownTasks = useMemo(
-    () => LIBRARY.filter((task) => {
-      const haystack = `${task.title} ${libraryStatementText(task)}`.toLocaleLowerCase('ru');
-      return !normalized || haystack.includes(normalized);
-    }),
-    [normalized],
-  );
-
-  const card = (item: DocumentEnvelope, recoveryItem = false, deviceItem = false, keyKind = 'scene') => (
-    <li className="scene-card" key={`${deviceItem ? 'device' : recoveryItem ? 'recovery' : 'account'}:${keyKind}:${item.documentId}:${item.updatedAt}`}>
-      <div className="scene-card__body">
-        <strong>{item.title || sceneDisplayTitle(item.payload.scene)}</strong>
-        <span>{dateLabel(item.updatedAt)}</span>
-        {recoveryItem ? null : <SyncBadge state={deviceItem ? 'local' : item.sync} />}
-        {/* Запись прежнего формата не открывается, но остаётся видимой: это работа
-            пользователя, и потерять её молча нельзя. */}
-        {item.incompatible ? (
-          <span className="scene-card__note">Прежний формат — можно только выгрузить файлом</span>
-        ) : null}
-        {/* Черновик попадает сюда, только когда именованная сцена его не представляет:
-            работа без имени вовсе либо правка поверх сохранённой. Подпись верна в обоих
-            случаях и не даёт спутать эту строку с сохранённой задачей. */}
-        {deviceItem && keyKind === 'draft' ? (
-          <span className="scene-card__note">Не сохранена в задачи</span>
-        ) : null}
-      </div>
-      <div className="scene-card__actions">
-        {deviceItem ? (
-          item.incompatible
-            ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button>
-            : <Button variant="primary" onClick={() => onAddDevice(item)}>Добавить в аккаунт</Button>
-        ) : (
-          <>
-            <Button disabled={item.incompatible} onClick={() => onOpen(item.payload)}>
-              {recoveryItem ? 'Вернуть предыдущую работу' : 'Открыть'}
-            </Button>
-            {item.incompatible ? (
-              <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button>
-            ) : (
-              <Button onClick={() => onCopy(item.payload)}>Сохранить копию</Button>
-            )}
-            {recoveryItem ? null : <Button variant="danger" onClick={() => onDelete(item)}>Удалить</Button>}
-          </>
-        )}
-      </div>
-    </li>
-  );
-
-  return (
-    <Modal title="Задачи" onClose={onClose} wide>
-      <div className="library-tabs" role="tablist" aria-label="Раздел задач">
-        <button type="button" role="tab" aria-selected={section === 'mine'} className={section === 'mine' ? 'is-active' : ''} onClick={() => setSection('mine')}>
-          Мои задачи
-        </button>
-        <button type="button" role="tab" aria-selected={section === 'library'} className={section === 'library' ? 'is-active' : ''} onClick={() => setSection('library')}>
-          Задачник
-        </button>
-      </div>
-      <div className="scenes-modal__tools">
-        <Button onClick={onImport}>Импорт</Button>
-        <Button onClick={onExport}>Экспорт</Button>
-        <input
-          className="text-input scenes-modal__search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={section === 'mine' ? 'Поиск по моим задачам' : 'Поиск по задачнику'}
-          aria-label="Поиск сцен и задач"
-        />
-      </div>
-
-      {section === 'mine' ? <section className="scenes-section" aria-labelledby="my-scenes-title">
-        <h3 id="my-scenes-title">Текущая работа</h3>
-        <div className="current-work">
-          <div>
-            <strong>{currentNamed ? 'Открытая задача' : 'Черновик'}</strong>
-            <span>{sceneDisplayTitle(current.scene)}</span>
-            <span>{currentStatus}</span>
-          </div>
-          <div className="scene-card__actions">
-            <Button variant="primary" onClick={onSaveCurrent}>{currentNamed ? 'Сохранить изменения' : 'Добавить в мои задачи'}</Button>
-            <Button onClick={() => onCopy(current)}>Сохранить копию</Button>
-          </div>
-        </div>
-        <h3>Именованные задачи</h3>
-        {shownScenes.length > 0 ? <ul className="scene-cards">{shownScenes.map((item) => card(item))}</ul> : <p className="empty">Сохранённых задач нет.</p>}
-        {hasMore ? <Button onClick={onLoadMore}>Показать ещё</Button> : null}
-        {recovery.length > 0 ? (
-          <div className="recovery-list">
-            <button type="button" className="segment-group__toggle" onClick={() => setRecoveryOpen(!recoveryOpen)} aria-expanded={recoveryOpen}>
-              <span>Недавние замены</span><span>{recovery.length}</span>
-            </button>
-            {recoveryOpen ? <ul className="scene-cards">{recovery.map((item) => card(item, true))}</ul> : null}
-          </div>
-        ) : null}
-        {deviceDraft || deviceScenes.length > 0 ? (
-          <section className="device-library" aria-labelledby="device-library-title">
-            <h3 id="device-library-title">На этом устройстве</h3>
-            <p className="modal__lead">Эти задачи не отправляются при входе автоматически. Добавьте нужные в аккаунт явно; исходники останутся на устройстве.</p>
-            <ul className="scene-cards">
-              {deviceDraft ? card(deviceDraft, false, true, 'draft') : null}
-              {deviceScenes.map((item) => card(item, false, true, 'scene'))}
-            </ul>
-          </section>
-        ) : null}
-      </section> : null}
-
-      {section === 'library' ? <section className="scenes-section" aria-labelledby="library-title">
-        <h3 id="library-title">Задачник</h3>
-        <p className="modal__lead">Задачи неизменяемы; открытие создаёт независимый новый документ.</p>
-        <ul className="library-list">
-          {shownTasks.map((task) => (
-            <li key={task.id}>
-              <button type="button" className="library-item" onClick={() => onPickTask(task)}>
-                <span className="library-item__title">{task.title}</span>
-                <span className="library-item__statement">{libraryStatementText(task)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section> : null}
-    </Modal>
-  );
-}
+export { TasksModal as ScenesModal } from './TasksModal';
 
 const HELP_TOPICS: { id: string; title: string }[] = [
   { id: 'start', title: 'Начало работы' },
@@ -1857,21 +1607,23 @@ function HelpTopicBody({ id }: { id: string }): ReactNode {
     case 'save':
       return (
         <>
-          <h3>Сохраняйте</h3>
+          <h3>Открывайте и сохраняйте сцены</h3>
+          <p>Кнопка «Библиотека» находится рядом с кнопкой «Новая задача», перед «Сохранить». В ней можно открыть свою сцену или выбрать готовую задачу. «Режим показа» расположен отдельно справа.</p>
           <p>
-            Текущая работа автоматически записывается как черновик. Первый раз нажмите «Добавить в
-            мои задачи» и введите имя. Открытая именованная задача затем обновляется одним нажатием
-            «Сохранить изменения» или <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>S</kbd>, без окна.
+            Текущая работа автоматически записывается как черновик. Первый раз нажмите «Сохранить»
+            и введите название сцены. Сохранённая сцена затем обновляется одним нажатием
+            «Сохранить» или <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>S</kbd>, без окна.
           </p>
           <p>
-            «Сохранить копию» остаётся отдельным действием, спрашивает имя и создаёт новую задачу.
+            «Сохранить копию» остаётся отдельным действием, спрашивает название и создаёт отдельную сцену.
             Имена уникальны без учёта регистра, а совпадение можно перезаписать только после
             предупреждения.
           </p>
           <p>
-            Окно задач разделено вкладками «Мои задачи» и «Задачник»; в первой видны текущая работа,
-            именованные задачи и пять недавних замен. Пока своих задач нет, окно открывается сразу на
-            «Задачнике» — на пустую вкладку смотреть незачем.
+            В «Библиотеке» три раздела: «Сохранённые сцены», «Задачник» и «Мои публикации». В разделе «Сохранённые сцены»
+            доступны список сцен и «Восстановление» — последние пять заменённых работ.
+            Поиск находит задачи по названию и условию. Если своей работы ещё нет, первым открывается
+            задачник; если вы уже начали урок — «Сохранённые сцены».
           </p>
           <p>
             При отказе хранилища появляется постоянное «Автосохранение недоступно» и действие
@@ -1894,7 +1646,7 @@ function HelpTopicBody({ id }: { id: string }): ReactNode {
             и ведут в один аккаунт, если адрес совпадает. Пароль задаётся по ссылке из письма.
           </p>
           <p>
-            Device-работы не отправляются при входе: они видны отдельно как «На этом устройстве», а
+            Работы устройства не отправляются при входе: они видны отдельно как «На устройстве», а
             «Добавить в аккаунт» копирует выбранную задачу, сохраняя оригинал. Там же раздел
             «Опубликованные ссылки» показывает онлайн-снимки с названием и датой, и адрес любого из
             них можно скопировать заново.
@@ -1910,9 +1662,35 @@ function HelpTopicBody({ id }: { id: string }): ReactNode {
             версию нужно сохранить заново, чтобы она уехала.
           </p>
 
+          <h3>Выбирайте задачи и публикуйте свои</h3>
+          <p>
+            В задачнике можно выбрать «Готовые задачи» площадки или «Задачи учителей», найти условие
+            и отфильтровать тип задачи. Карточка сначала показывает условие и обсуждение; кнопка
+            «Открыть задачу» или «Открыть копию» переносит независимую сцену на доску. Текущая работа
+            при замене остаётся в «Восстановлении».
+          </p>
+          <p>
+            «Опубликовать текущую сцену» в «Моих публикациях» добавляет её в общий задачник.
+            Перед подтверждением проверьте название, описание и публичное имя. Публикация хранит
+            эту версию сцены; последующие правки её не меняют. «Убрать из задачника» скрывает задачу
+            из поиска, но выданная ссылка продолжает работать. Задачу можно вернуть в общий список.
+          </p>
+          <p>
+            Публичное имя задаётся в аккаунте и подписывает все ваши задачи и комментарии. Его
+            изменение обновляет подписи; адрес почты не показывается. Просмотры считаются после
+            открытия сцены: повторные открытия в одном браузере за день и открытия автором из своего
+            аккаунта не добавляются. Чтение карточки просмотром сцены не считается.
+          </p>
+          <p>
+            Оценки и комментарии видны всем. После входа и выбора публичного имени можно поставить
+            «Нравится» или «Не нравится» и оставить комментарий к готовой задаче или задаче учителя.
+            Повторное нажатие своей оценки убирает её; противоположная оценка заменяет прежнюю.
+            Свой комментарий можно удалить. Без сети доступны сохранённые сцены и готовые задачи.
+          </p>
+
           <h3>Делитесь ссылкой</h3>
           <p>
-            Кнопка «Поделиться» отдаёт <b>копию</b> сцены на текущий момент: получатель работает со
+            «Поделиться» не добавляет сцену в общий задачник. Кнопка отдаёт <b>копию</b> сцены на текущий момент: получатель работает со
             своей, ваши дальнейшие правки к нему не попадут. До создания выберите способ.
           </p>
           <ul className="help-list">

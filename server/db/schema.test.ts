@@ -69,7 +69,7 @@ describe('миграции', () => {
     const applied = await database.db.query<{ version: string }>('select version from schema_migrations');
     expect(applied.rows.map((row) => row.version)).toEqual([
       '0001_initial.sql', '0002_share_payloads.sql', '0003_shares_outlive_accounts.sql',
-      '0004_tombstone_horizon.sql',
+      '0004_tombstone_horizon.sql', '0005_catalog.sql', '0006_taskbook_discussion.sql',
     ]);
     expect(await migrate(database.db)).toEqual([]);
   });
@@ -83,8 +83,8 @@ describe('миграции', () => {
         "select tablename from pg_tables where schemaname = 'public' order by tablename",
       );
       expect(tables.rows.map((row) => row.tablename)).toEqual([
-        'documents', 'email_tokens', 'identities', 'schema_migrations', 'sessions', 'share_payloads',
-        'shares', 'users',
+        'catalog_publications', 'catalog_view_receipts', 'documents', 'email_tokens', 'identities', 'schema_migrations', 'sessions', 'share_payloads',
+        'shares', 'taskbook_comments', 'taskbook_targets', 'taskbook_votes', 'users',
       ]);
     } finally {
       await fresh.close();

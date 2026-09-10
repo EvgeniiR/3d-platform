@@ -70,9 +70,9 @@ async function signOut(page: Page): Promise<void> {
 
 async function saveNamed(page: Page, title: string): Promise<void> {
   await page.getByLabel('Название задачи').fill(title);
-  await page.getByRole('button', { name: 'Добавить в мои задачи', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Добавить в мои задачи' });
-  await dialog.getByRole('button', { name: 'Добавить в мои задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
 }
 
@@ -106,9 +106,10 @@ test('верхний durable status не смешивается с глобал�
   await saveNamed(page, 'Первая синхронизированная');
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Задачи' }).locator('.scene-card')
-    .filter({ hasText: 'Первая синхронизированная' }).getByRole('button', { name: 'Сохранить копию' }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const sourceCard = page.getByRole('dialog', { name: 'Библиотека' }).locator('.scene-card').filter({ hasText: 'Первая синхронизированная' });
+  await sourceCard.getByRole('button', { name: 'Действия', exact: true }).click();
+  await sourceCard.getByRole('button', { name: 'Сохранить копию' }).click();
   const copy = page.getByRole('dialog', { name: 'Сохранить копию' });
   await copy.getByLabel('Название сцены').fill('Текущая синхронизированная');
   await copy.getByRole('button', { name: 'Сохранить копию' }).click();
@@ -120,17 +121,17 @@ test('верхний durable status не смешивается с глобал�
   await syncedAccount.getByRole('button', { name: 'Закрыть' }).click();
 
   await context.setOffline(true);
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const tasks = page.getByRole('dialog', { name: 'Задачи' });
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const tasks = page.getByRole('dialog', { name: 'Библиотека' });
   await tasks.locator('.scene-card').filter({ hasText: 'Первая синхронизированная' })
     .getByRole('button', { name: 'Открыть' }).click();
   await confirmDocumentReplacement(page);
   await page.getByLabel('Название задачи').fill('Первая — офлайн-правка');
-  await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.locator('.save-status')).toContainText('Сохранено на устройстве — ждёт сеть');
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Задачи' }).locator('.scene-card')
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Библиотека' }).locator('.scene-card')
     .filter({ hasText: 'Текущая синхронизированная' }).getByRole('button', { name: 'Открыть' }).click();
   await confirmDocumentReplacement(page);
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
@@ -161,11 +162,11 @@ test('IndexedDB сохраняет общий sync-предок при лока�
   expect(initial).toHaveLength(1);
 
   await page.getByLabel('Название задачи').fill('Локальная следующая ревизия');
-  await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
   await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
 
-  const updated = await page.evaluate((accountId) => {
+  const readUpdated = () => page.evaluate((accountId) => {
     const inspect = (window as typeof window & {
       __inspectCloudE2eAccount?: (uid: string) => {
         scenes: Map<string, { documentId: string; revision: number; title: string }>;
@@ -174,16 +175,19 @@ test('IndexedDB сохраняет общий sync-предок при лока�
     if (!inspect) throw new Error('Cloud E2E inspector is unavailable');
     return [...inspect(accountId).scenes.values()];
   }, uid);
-  expect(updated).toHaveLength(1);
-  expect(updated[0]).toMatchObject({
+  // The current draft can already be synced while the named-scene write is still pending.
+  // Wait for the named cloud record itself, preserving the identity and revision assertions.
+  await expect.poll(readUpdated).toMatchObject([{
     documentId: initial[0].documentId,
     title: 'Локальная следующая ревизия',
-  });
+  }]);
+  const updated = await readUpdated();
+  expect(updated).toHaveLength(1);
   expect(updated[0].revision).toBeGreaterThan(initial[0].revision);
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const accountCards = page.getByRole('dialog', { name: 'Задачи' })
-    .locator('.scenes-section > .scene-cards > .scene-card');
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const accountCards = page.getByRole('dialog', { name: 'Библиотека' })
+    .locator('.scenes-section:not(.device-library) > .scene-cards > .scene-card');
   await expect(accountCards).toHaveCount(1);
   await expect(accountCards).toContainText('Локальная следующая ревизия');
 });
@@ -232,8 +236,9 @@ test('правка поверх сохранённой остаётся отде
   await page.getByLabel('Название задачи').fill('Работа устройства — правка');
   await signIn(page, 'carol@example.test');
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const tasks = page.getByRole('dialog', { name: 'Задачи' });
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const tasks = page.getByRole('dialog', { name: 'Библиотека' });
+  await tasks.getByRole('tab', { name: /На устройстве/ }).click();
   const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Работа устройства' });
   await expect(deviceCards).toHaveCount(2);
   await expect(deviceCards.filter({ hasText: 'Не сохранена в задачи' })).toHaveCount(1);
@@ -244,8 +249,8 @@ test('uid меняет namespace без чужой библиотеки или d
   await signIn(page, 'alice@example.test');
 
   await expect(page.getByLabel('Название задачи')).not.toHaveValue('Только устройство');
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  let tasks = page.getByRole('dialog', { name: 'Задачи' });
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  let tasks = page.getByRole('dialog', { name: 'Библиотека' });
   /**
    * Считаем по разделам, а не «сколько всего карточек с таким названием»: суммарный счёт
    * совпадал бы с состоянием «копию ещё не сделали» и проходил, только пока успевает
@@ -255,14 +260,19 @@ test('uid меняет namespace без чужой библиотеки или d
    * скрыт, потому что именованная сцена его полностью представляет, — иначе у одной работы
    * было бы две неотличимые карточки и две кнопки переноса.
    */
+  await tasks.getByRole('tab', { name: /На устройстве/ }).click();
   const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Только устройство' });
-  const accountCopies = tasks.locator('.scenes-section > .scene-cards > .scene-card')
+  const accountCopies = tasks.locator('.scenes-section:not(.device-library) > .scene-cards > .scene-card')
     .filter({ hasText: 'Только устройство' });
   await expect(deviceCards).toHaveCount(1);
   // Вход не переносит работу устройства сам: до явного действия в аккаунте её нет.
+  await tasks.getByRole('tablist', { name: 'Моя работа' }).getByRole('tab', { name: /Сохранённые/ }).click();
   await expect(accountCopies).toHaveCount(0);
+  await tasks.getByRole('tab', { name: /На устройстве/ }).click();
   await deviceCards.first().getByRole('button', { name: 'Добавить в аккаунт' }).click();
+  await tasks.getByRole('tablist', { name: 'Моя работа' }).getByRole('tab', { name: /Сохранённые/ }).click();
   await expect(accountCopies).toHaveCount(1);
+  await tasks.getByRole('tab', { name: /На устройстве/ }).click();
   // Перенос односторонний: исходник остаётся на устройстве.
   await expect(deviceCards).toHaveCount(1);
   await tasks.getByRole('button', { name: 'Закрыть' }).click();
@@ -279,9 +289,9 @@ test('uid меняет namespace без чужой библиотеки или d
   await signOut(page);
   await signIn(page, 'alice@example.test');
   await expect(page.getByLabel('Название задачи')).toHaveValue('Черновик Алисы');
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  tasks = page.getByRole('dialog', { name: 'Задачи' });
-  const accountCards = tasks.locator('.scenes-section > .scene-cards > .scene-card');
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  tasks = page.getByRole('dialog', { name: 'Библиотека' });
+  const accountCards = tasks.locator('.scenes-section:not(.device-library) > .scene-cards > .scene-card');
   await expect(accountCards).toContainText('Только устройство');
   await expect(accountCards).not.toContainText('Задача Боба');
 });

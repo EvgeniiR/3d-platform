@@ -49,7 +49,7 @@ export function describeSaveState({ local, durability, queued }: SaveInput): Sav
     };
   }
 
-  const kind = durability.kind === 'draft' ? 'Текущая версия — черновик.' : 'Текущая версия добавлена в мои задачи.';
+  const kind = durability.kind === 'draft' ? 'Текущая версия — черновик.' : 'Текущая версия сохранена.';
   if (durability.location === 'device') {
     return {
       label: 'Только на устройстве',

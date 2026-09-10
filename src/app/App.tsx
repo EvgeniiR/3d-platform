@@ -65,10 +65,10 @@ import {
   DeleteSceneModal,
   ExportModal,
   HelpModal,
+  Modal,
   IncomingShareStatusModal,
   ReplaceDocumentModal,
   SaveSceneModal,
-  ScenesModal,
   type ReplaceDocumentKind,
 } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
@@ -115,6 +115,13 @@ import {
   type CenterView,
 } from './store';
 import { useCloud } from './useCloud';
+import { CloudConflictError } from './cloud';
+import { useCatalogBackend } from './useCatalog';
+import { isPublicationId, type CatalogDetail } from './catalog';
+import { recordAcceptedPublication } from './catalogViews';
+import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
+import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
+import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState, type LocalStage } from './saveState';
 import { AccountButton, AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
@@ -474,6 +481,7 @@ type PendingDocument = {
   kind: ReplaceDocumentKind;
   incomingTitle?: string;
   currentTitle?: string;
+  publication?: CatalogDetail;
 };
 
 type PersistenceModal =
@@ -482,19 +490,12 @@ type PersistenceModal =
   | { kind: 'delete'; scene: DocumentEnvelope }
   | { kind: 'export' }
   | { kind: 'share' }
+  | { kind: 'publish'; document: DocumentState }
   | { kind: 'account' }
   | null;
 
 async function listAllScenes(repository: SceneRepository | null): Promise<DocumentEnvelope[]> {
-  if (!repository) return [];
-  const items: DocumentEnvelope[] = [];
-  let cursor: string | null = null;
-  do {
-    const page = await repository.listScenes(cursor, 50);
-    items.push(...page.items);
-    cursor = page.cursor;
-  } while (cursor);
-  return items;
+  return repository ? repository.listAllScenes() : [];
 }
 
 export function App(): ReactNode {
@@ -513,9 +514,26 @@ export function App(): ReactNode {
 function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const repository = useMemo(() => createSceneRepository(scope), [scope]);
+  const catalog = useCatalogBackend(auth.user?.uid ?? null);
+  const [publicationPreview, setPublicationPreview] = useState<
+    { id: string; detail?: CatalogDetail; error?: string; loading: boolean } | null
+  >(null);
+  const publicationRequest = useRef(0);
+  const publicationApplying = useRef(false);
+  const documentReplacing = useRef(false);
+  const [replacementBusy, setReplacementBusy] = useState(false);
+  const deferredHashChange = useRef(false);
+  const [publicationSource, setPublicationSource] = useState<{ documentId: string; detail: CatalogDetail } | null>(null);
+  useEffect(() => () => { publicationRequest.current++; }, []);
   const deviceRepository = useMemo(() => scope === 'device' ? null : createSceneRepository('device'), [scope]);
-  const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(null);
+  const [taskbookReturn] = useState(() => auth.status === 'signed-in' ? consumeTaskbookReturn() : null);
+  const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => taskbookReturn ? { kind: 'scenes' } : null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const shareAttempt = useRef<ReturnType<typeof shareRecord> | null>(null);
+  useEffect(() => { if (persistenceModal?.kind !== 'share') shareAttempt.current = null; }, [persistenceModal?.kind]);
+  const [tasksView, setTasksView] = useState<TasksViewState | undefined>(() => taskbookReturn
+    ? { ...initialTasksView(false), section: taskbookReturn === 'publications' ? 'publications' : 'library',
+      selectedTask: taskbookReturn === 'publications' ? null : taskbookReturn } : undefined);
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');
   const [quotaWarning, setQuotaWarning] = useState(false);
@@ -544,7 +562,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
   const [deviceDraft, setDeviceDraft] = useState<DocumentEnvelope | null>(null);
   const [deviceScenes, setDeviceScenes] = useState<DocumentEnvelope[]>([]);
-  const [sceneCursor, setSceneCursor] = useState<string | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const libraryRequest = useRef(0);
+  useEffect(() => () => { libraryRequest.current++; }, []);
   const [pendingDocument, setPendingDocument] = useState<PendingDocument | null>(null);
   // На компактном рабочем месте колонки — взаимоисключающие створки поверх сцены.
   // Открытыми им стартовать незачем: первым учитель должен увидеть чертёж.
@@ -760,21 +781,25 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   }, []);
 
   const refreshLibrary = useCallback(async () => {
-    const [page, recent, localDeviceScenes, localDeviceDraft] = await Promise.all([
-      repository.listScenes(null, 50),
+    const request = ++libraryRequest.current;
+    setLibraryLoading(true);
+    setLibraryError(null);
+    try {
+    const [all, recent, localDeviceScenes, localDeviceDraft] = await Promise.all([
+      repository.listAllScenes(),
       repository.listRecovery(5),
       listAllScenes(deviceRepository),
       deviceRepository?.getDraft() ?? Promise.resolve(null),
     ]);
-    const durableScenes = await Promise.all(page.items.map(async (item) => {
+    const durableScenes = await Promise.all(all.map(async (item) => {
       const value = await repository.documentDurability('scene', item.documentId, item.revision);
       const sync = value?.location === 'device' ? 'local'
         : value?.location === 'synced' ? 'synced'
           : value?.location === 'failed' ? 'failed' : 'pending';
       return { ...item, sync } as DocumentEnvelope;
     }));
+    if (request !== libraryRequest.current) return;
     setScenes(durableScenes);
-    setSceneCursor(page.cursor);
     setRecovery(recent);
     setDeviceScenes(localDeviceScenes);
     // Сохранение именованной сцены обновляет и черновик того же документа, поэтому
@@ -786,9 +811,56 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       && localDeviceScenes.some((item) => item.documentId === localDeviceDraft.documentId
         && item.revision >= localDeviceDraft.revision);
     setDeviceDraft(coveredByNamed ? null : localDeviceDraft);
+    } catch (error) {
+      if (request === libraryRequest.current) setLibraryError(error instanceof Error ? error.message : 'Не удалось прочитать ваши задачи.');
+    } finally {
+      if (request === libraryRequest.current) setLibraryLoading(false);
+    }
   }, [deviceRepository, repository]);
 
   const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });
+
+  const openPublicationPreview = useCallback(async (id: string) => {
+    if (documentReplacing.current) { deferredHashChange.current = true; return; }
+    const request = ++publicationRequest.current;
+    setPendingDocument((pending) => pending?.publication ? null : pending);
+    setPersistenceModal(null);
+    setPublicationPreview({ id, loading: true });
+    if (!catalog || !cloud.online || !isPublicationId(id)) {
+      setPublicationPreview({ id, loading: false, error: !catalog
+        ? 'Общий задачник доступен в веб-версии площадки. В этой сборке можно открыть встроенные задачи или файл.'
+        : !isPublicationId(id) ? 'Адрес публикации повреждён.' : 'Нет сети. Подключитесь и повторите попытку.' });
+      return;
+    }
+    try {
+      const detail = await catalog.getPublication(id);
+      if (request === publicationRequest.current) setPublicationPreview({ id, detail, loading: false });
+    } catch (error) {
+      if (request === publicationRequest.current) setPublicationPreview({ id, loading: false,
+        error: error instanceof Error ? error.message : 'Не удалось открыть публикацию.' });
+    }
+  }, [catalog, cloud.online]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const read = () => {
+      if (documentReplacing.current) { deferredHashChange.current = true; return; }
+      setPendingDocument((pending) => pending?.publication ? null : pending);
+      const match = /^#p=(.*)$/.exec(location.hash);
+      if (match) void openPublicationPreview(match[1]);
+      else { publicationRequest.current++; setPublicationPreview(null); }
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, [hydrated, openPublicationPreview]);
+
+  const closePublicationPreview = () => {
+    publicationRequest.current++;
+    setPublicationPreview(null);
+    if (location.hash.startsWith('#p=')) consumeShareHash();
+  };
+
 
   const listRejectedOperations = useCallback(
     () => repository.listRejectedOperations(),
@@ -907,6 +979,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Такой снимок обрабатываем тем же подтверждаемым импортом, что и входящий URL при старте.
   useEffect(() => {
     const onHashChange = () => {
+      if (documentReplacing.current) { deferredHashChange.current = true; return; }
       const shared = readShare(location.hash);
       incomingShare.current = shared;
       acceptingShare.current = false;
@@ -2204,6 +2277,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     named: boolean,
     preserveCurrent = true,
   ): Promise<boolean> => {
+    if (documentReplacing.current) return false;
+    documentReplacing.current = true;
+    setReplacementBusy(true);
     try {
       if (preserveCurrent) {
         // Meaningful работа сначала доводится до draft, затем атомарно уходит в recovery.
@@ -2233,7 +2309,43 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         message: error instanceof Error ? error.message : 'Не удалось заменить текущую работу',
       });
       return false;
+    } finally {
+      documentReplacing.current = false;
+      setReplacementBusy(false);
+      if (deferredHashChange.current) {
+        deferredHashChange.current = false;
+        // Resume navigation after the caller has acknowledged the committed document.
+        window.setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 0);
+      }
     }
+  };
+
+  const applyPublication = async (publication: CatalogDetail, preserveCurrent: boolean) => {
+    if (publicationApplying.current) return;
+    publicationApplying.current = true;
+    const epoch = publicationRequest.current;
+    const copy = { ...copyDocument(publication.payload, 'share'), scene: { ...publication.payload.scene, title: publication.title } };
+    const applied = await replaceDocument(copy, false, preserveCurrent);
+    publicationApplying.current = false;
+    if (epoch !== publicationRequest.current) return;
+    if (applied) {
+      setPublicationSource({ documentId: copy.documentId, detail: publication });
+      publicationRequest.current++;
+      setPublicationPreview(null);
+      if (location.hash === `#p=${publication.publicationId}`) consumeShareHash();
+      if (catalog) void recordAcceptedPublication(catalog, publication.publicationId);
+    } else {
+      setPublicationPreview({ id: publication.publicationId, detail: publication, loading: false,
+        error: 'Не удалось сохранить копию на устройстве. Повторите открытие; публикация уже загружена.' });
+    }
+  };
+
+  const requestPublication = (publication: CatalogDetail) => {
+    setPersistenceModal(null);
+    setPublicationPreview(null);
+    if (isMeaningfulDocument(toDocumentState(state))) {
+      setPendingDocument({ document: publication.payload, named: false, kind: 'scene', publication });
+    } else void applyPublication(publication, false);
   };
 
   const requestDocument = (
@@ -2245,8 +2357,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     else void replaceDocument(document, named, false);
   };
 
-  const finishIncomingShare = (): void => {
-    consumeShareHash();
+  const finishIncomingShare = (acceptedHash?: string): void => {
+    if (acceptedHash === undefined || location.hash === acceptedHash) consumeShareHash();
     incomingShare.current = null;
     acceptingShare.current = false;
     setIncomingShareState({ kind: 'idle' });
@@ -2258,8 +2370,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     title: string,
     preserveCurrent: boolean,
   ): Promise<void> => {
+    const acceptedHash = location.hash;
     const copy = copyDocument(document, 'share');
-    if (await replaceDocument(copy, false, preserveCurrent)) finishIncomingShare();
+    if (await replaceDocument(copy, false, preserveCurrent)) finishIncomingShare(acceptedHash);
     else {
       acceptingShare.current = false;
       setPendingDocument((current) => current?.kind === 'share' ? null : current);
@@ -2348,10 +2461,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       return { ok: false, kind: 'error', message: 'Онлайн-публикация сейчас недоступна. Проверьте вход и сеть.' };
     }
     try {
-      const record = shareRecord(document, sceneDisplayTitle(document.scene));
+      const record = shareAttempt.current ??= shareRecord(document, sceneDisplayTitle(document.scene));
       await cloud.publishShare(record);
       return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
     } catch (error) {
+      if (error instanceof CloudConflictError) shareAttempt.current = null;
       return {
         ok: false,
         kind: 'error',
@@ -2505,20 +2619,6 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     } catch (error) {
       dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось добавить задачу в аккаунт' });
     }
-  };
-
-  const loadMore = async (): Promise<void> => {
-    if (!sceneCursor) return;
-    const page = await repository.listScenes(sceneCursor, 50);
-    const items = await Promise.all(page.items.map(async (item) => {
-      const value = await repository.documentDurability('scene', item.documentId, item.revision);
-      const sync = value?.location === 'device' ? 'local'
-        : value?.location === 'synced' ? 'synced'
-          : value?.location === 'failed' ? 'failed' : 'pending';
-      return { ...item, sync } as DocumentEnvelope;
-    }));
-    setScenes((current) => [...current, ...items]);
-    setSceneCursor(page.cursor);
   };
 
   const exportArchive = async (): Promise<void> => {
@@ -3040,7 +3140,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onClose={() => setContextRemoval(null)}
         />
       ) : null}
-      {shareStatus ? (
+      {shareStatus && !replacementBusy ? (
         <IncomingShareStatusModal
           state={shareStatus}
           onRetry={() => {
@@ -3055,16 +3155,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               void openSharedById(shareStatus.shareId);
             }
           }}
-          onClear={finishIncomingShare}
+          onClear={() => finishIncomingShare()}
         />
       ) : null}
-      {pendingDocument ? (
+      {pendingDocument && !replacementBusy ? (
         <ReplaceDocumentModal
           kind={pendingDocument.kind}
           incomingTitle={pendingDocument.incomingTitle}
           currentTitle={pendingDocument.currentTitle}
           onConfirm={() => {
-            if (pendingDocument.kind === 'share') {
+            if (pendingDocument.publication) {
+              void applyPublication(pendingDocument.publication, true);
+            } else if (pendingDocument.kind === 'share') {
               void acceptIncomingShare(
                 pendingDocument.document,
                 pendingDocument.incomingTitle ?? sceneDisplayTitle(pendingDocument.document.scene),
@@ -3112,6 +3214,31 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
+      {publicationPreview && !replacementBusy ? publicationPreview.detail ? (
+        <PublicationPreviewModal
+          publication={publicationPreview.detail} openError={publicationPreview.error} catalog={catalog} signedIn={auth.status === 'signed-in'} online={cloud.online}
+          onSignIn={() => {
+            history.replaceState(null, '', `${location.pathname}${location.search}#p=${publicationPreview.id}`);
+            publicationRequest.current++;
+            setPublicationPreview(null);
+            setPersistenceModal({ kind: 'account' });
+          }}
+          onOpen={() => requestPublication(publicationPreview.detail!)} onClose={closePublicationPreview}
+        />
+      ) : (
+        <Modal title="Задача из задачника" onClose={closePublicationPreview}>
+          <p role={publicationPreview.error ? 'alert' : 'status'}>{publicationPreview.error ?? 'Загружаем публикацию…'}</p>
+          {!publicationPreview.loading && catalog ? <Button onClick={() => void openPublicationPreview(publicationPreview.id)}>Повторить</Button> : null}
+        </Modal>
+      ) : null}
+      {replacementBusy ? <Modal title="Открываем сцену" onClose={() => undefined} dismissible={false}>
+        <p role="status">Сохраняем текущую работу и открываем выбранную сцену…</p>
+      </Modal> : null}
+      {persistenceModal?.kind === 'publish' && catalog ? (
+        <PublishCatalogModal document={persistenceModal.document} catalog={catalog}
+          onClose={() => setPersistenceModal({ kind: 'scenes' })}
+          onPublished={() => { setTasksView({ ...initialTasksView(true), section: 'publications' }); setPersistenceModal({ kind: 'scenes' }); }} />
+      ) : null}
       {persistenceModal?.kind === 'share' ? (
         <ShareModal
           title={sceneDisplayTitle(state.scene)}
@@ -3137,6 +3264,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       {persistenceModal?.kind === 'account' ? (
         <AccountModal
           auth={cloud.auth}
+          catalog={catalog}
+          onPublications={() => { setTasksView({ ...initialTasksView(true), section: 'publications' }); setPersistenceModal({ kind: 'scenes' }); }}
           notice={authOutcome}
           cloudStatus={cloud.status}
           online={cloud.online}
@@ -3199,13 +3328,29 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         </div>
 
         <div className="topbar__actions">
-          <div className="topbar__save">
+          <div className="topbar__navigation" role="group" aria-label="Создание и открытие">
+            <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
+              Новая задача
+            </Button>
+            <Button onClick={() => { setTasksView(undefined); setPersistenceModal({ kind: 'scenes' }); }}>
+              <span className="button-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2 3h4v14H2zM8 3h4v14H8zM14 4l2-.5 3 12-2 .5z" />
+                </svg>
+              </span>
+              Библиотека
+            </Button>
+          </div>
+          <div className="topbar__save" role="group" aria-label="Сохранение и передача сцены">
             <Button variant="primary" onClick={() => void saveCurrent()}>
-              {namedRevision === null ? 'Добавить в мои задачи' : 'Сохранить изменения'}
+              Сохранить
             </Button>
             <Button onClick={() => setPersistenceModal({ kind: 'share' })} title="Отдать копию сцены ссылкой">
               Поделиться
             </Button>
+            {saveView.offerExport ? (
+              <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button>
+            ) : null}
             {/* Какая версия сейчас на экране и в каком она состоянии. «Сохраняем на
                 устройстве…» говорится о двух разных вещах — идущей записи и версии,
                 которой нет в записанном черновике, — и по одному тексту их не различить
@@ -3225,32 +3370,29 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               <span className="save-status__detail">{saveView.detail}</span>
             </span>
           </div>
-          <div className="topbar__library">
-            <Button onClick={() => setPersistenceModal({ kind: 'scenes' })}>Задачи</Button>
-            {/* Показ убирает всю обвязку целиком, а не что-то в чертеже, поэтому стоит
-                рядом с остальными действиями над окном, а не в полосе над холстом:
-                там он отнимал у неё ширину и ломал ленту на две строки. Выход из
-                показа остаётся в самом показе — на ленте панелей. */}
+          <div className="topbar__workspace" role="group" aria-label="Показ и помощь">
+            {/* Presentation changes the whole workspace and remains separate from file actions. */}
             {presentationMode ? null : (
               <Button onClick={enterPresentation} title="Оставить максимум места для чертежа">
+                <span className="button-icon" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 3h16v10H2zM10 13v4M6 18l4-1 4 1" />
+                  </svg>
+                </span>
                 Режим показа
               </Button>
             )}
-            {/* Начать заново и спросить справку — не редкие действия «на всякий случай»:
-                за списком «Ещё» их приходилось искать, и одно из них учитель ищет
-                посреди урока. Экспорт остаётся условным и появляется, только когда
-                площадка правда предлагает выгрузку. */}
-            <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
-              Новая задача
-            </Button>
-            {saveView.offerExport ? (
-              <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button>
-            ) : null}
             <Button onClick={() => setHelpOpen(true)} title="Как устроена площадка">Справка</Button>
             <AccountButton auth={cloud.auth} onOpen={() => setPersistenceModal({ kind: 'account' })} />
           </div>
         </div>
       </header>
+      {publicationSource?.documentId === state.documentId ? (
+        <div className="catalog-source" role="status">
+          Открыта копия задачи «{publicationSource.detail.title}». Автор: {publicationSource.detail.authorName ?? 'не указан'}.
+          <Button variant="ghost" onClick={() => void openPublicationPreview(publicationSource.detail.publicationId)}>Публикация и обсуждение</Button>
+        </div>
+      ) : null}
 
       {/*
         The badge at the top speaks about the workspace: a file opened, a scene saved, a
@@ -3265,7 +3407,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       {incompatibleDraft ? (
         <div className="storage-warning" role="status" aria-live="polite">
           Локальный черновик записан в прежнем формате и не открыт. Он сохранён — выгрузить его можно
-          в разделе «Мои задачи».
+          в разделе «Сохранённые сцены».
         </div>
       ) : null}
       {quotaWarning ? (
@@ -4040,16 +4182,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       />
 
       {persistenceModal?.kind === 'scenes' ? (
-        <ScenesModal
+        <TasksModal
           current={toDocumentState(state)}
+          catalog={catalog} signedIn={auth.status === 'signed-in'} online={cloud.online}
+          viewState={tasksView} onViewStateChange={setTasksView}
+          loading={libraryLoading} loadError={libraryError} onRetry={() => void refreshLibrary()}
+          onSignIn={() => { rememberTaskbookReturn(tasksView?.selectedTask ?? 'publications'); setPersistenceModal({ kind: 'account' }); }}
+          onPublish={(document) => setPersistenceModal({ kind: 'publish', document: structuredClone(document) })}
+          onOpenPublication={requestPublication}
+          onRestore={(document) => { setPersistenceModal(null); requestDocument(copyDocument(document, 'recovery')); }}
           currentNamed={namedRevision !== null}
           currentStatus={saveView.label}
           scenes={scenes}
           recovery={recovery}
           deviceDraft={deviceDraft}
           deviceScenes={deviceScenes}
-          hasMore={sceneCursor !== null}
-          onLoadMore={() => void loadMore()}
           onClose={() => setPersistenceModal(null)}
           onOpen={(document) => { setPersistenceModal(null); requestDocument(document, true); }}
           onCopy={(document) => void openSaveDialog(document, true, true)}

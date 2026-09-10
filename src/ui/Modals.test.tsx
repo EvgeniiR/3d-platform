@@ -215,8 +215,8 @@ function scenesMarkup(override: {
 
 /** Какая вкладка встречает учителя: у неё `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
-  const mine = /aria-selected="true"[^>]*>\s*Мои задачи/.test(markup)
-    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Мои задачи/.test(markup);
+  const mine = /aria-selected="true"[^>]*>\s*Сохранённые сцены/.test(markup)
+    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые сцены/.test(markup);
   const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
   if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
   return mine ? 'mine' : 'library';
@@ -236,11 +236,11 @@ describe('ScenesModal', () => {
     ['недавняя замена', { recovery: [envelope('b')] }],
     ['работа на этом устройстве', { deviceScenes: [envelope('c')] }],
     ['черновик на этом устройстве', { deviceDraft: envelope('d') }],
-  ])('opens on «Мои задачи» when there is own work: %s', (_name, override) => {
+  ])('opens Saved scenes when personal work exists: %s', (_name, override) => {
     const markup = scenesMarkup(override);
     expect(openTab(markup)).toBe('mine');
     // The current-work card is the reason that tab exists and must still lead it.
     expect(markup).toContain('Текущая работа');
-    expect(markup).toContain('Добавить в мои задачи');
+    expect(markup).toContain('Сохранить');
   });
 });

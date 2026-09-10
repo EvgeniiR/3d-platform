@@ -99,7 +99,7 @@ describe('прогон обслуживания', () => {
     const log = recordingLogger();
     const report = await runMaintenance({ db: database.db, log });
 
-    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0, abandoned: 0 });
+    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0, abandoned: 0, viewReceipts: 0 });
     expect(log.lines).toEqual([]);
     expect(log.errors).toEqual([]);
   });
@@ -127,11 +127,12 @@ describe('прогон обслуживания', () => {
 
     const report = await runMaintenance({ db: broken, log });
 
-    expect(report).toEqual({ tombstones: null, sessions: null, abandoned: null });
+    expect(report).toEqual({ tombstones: null, sessions: null, abandoned: null, viewReceipts: null });
     expect(log.errors.map((line) => line.message)).toEqual([
       'сборка tombstone не удалась',
       'уборка просроченных сессий не удалась',
       'уборка брошенных заготовок не удалась',
+      'Publication view receipt collection failed',
     ]);
   });
 });

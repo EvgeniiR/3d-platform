@@ -1,4 +1,4 @@
-# Custom backend: sign-in, cloud saves, publications
+# Custom backend: sign-in, cloud saves, sharing, and the taskbook
 
 The cloud is an **optional online layer** on top of an app that is offline by default, not
 its foundation. The built `dist/app.html` opens with a double click over `file://`, with no
@@ -233,7 +233,9 @@ looks the same whether there were no deletions or whether they were already coll
 `full: true` can arrive in response to any `since` value, and that is not a bug: a device
 learns about a stale cursor only after the fact.
 
-## Publications: irrevocable and deduplicated
+## Share links: irrevocable and deduplicated
+
+This section describes the share-link operation, not catalog discovery.
 
 A snapshot for a link is immutable and **irrevocable**: there is creation and reading, no
 `UPDATE`, no deletion. Immutability is enforced by the primary key and a `BEFORE UPDATE`
@@ -266,6 +268,93 @@ megabytes of text out of the database: an exact repeat from the same owner gets 
 Reading a snapshot is public: no cookie is required or checked. The owner has access to a
 list of their own publications — with no content and no actions on the row besides copying
 the address: seeing what has been published is needed, and there is nothing to delete.
+
+## Public profiles and the taskbook
+
+Sharing a scene and publishing it to the taskbook are separate operations. Existing
+`shares`, `#i` addresses, and private cloud scenes do not become public catalog entries.
+Catalog publication is an explicit action in «Задачи», with its own `publicationId` and
+`#p` address. `src/app/catalog.ts` supplies the shared types; `src/cloud/httpCatalog.ts`
+implements the direct HTTP boundary independently from `CloudBackend` and its outbox.
+Offline failures never queue a future public publication or interfere with scene saving.
+
+`users.public_name` is an optional name or pseudonym chosen in the profile. It starts empty,
+is never populated from email or OAuth data, and is required for catalog publication, votes,
+and comments. `/api/profile` is a separate endpoint, leaving the sign-in user model alone.
+Names are normalized and limited to 2–80 Unicode code points. They need not be unique: the
+name is a public byline, not an account identifier. All bylines join the current profile;
+renaming the profile changes all publications and comments without rewriting snapshots.
+Neither public catalog metadata nor discussion responses expose email or account ids.
+
+Migration `0005_catalog.sql` adds `catalog_publications` with owner, title, description,
+server publication time, derived task/template codes, listing status, and view total. Its
+snapshot references the existing content-addressed `share_payloads`, so catalog publication
+and ordinary sharing can reuse one canonical document body. No migration enumerates or
+publishes existing shares. The server validates each new snapshot with `parseDocument` and
+the same 1 MiB payload limit; catalog titles and descriptions have their own shorter limits
+in `src/app/catalog.ts`.
+
+The snapshot, title, description, original date, and derived filters are immutable in SQL.
+Creating the same id with the same owner and canonical content is idempotent. A collision
+with different content or owner rolls back the write and any otherwise orphaned payload.
+Updating a prepared scene requires a new explicit catalog publication. The original
+publication is not a live view of the owner's working document.
+
+Listing is independent from the snapshot. The owner can remove an entry from discovery and
+relist it, while the known `#p` address continues to open. The owner list includes withdrawn
+entries; the public list includes only listed entries. Neither action resets the date,
+views, votes, or comments. Account deletion at the database level nulls the owner and
+unlists the entry; the snapshot stays readable with a neutral byline and cannot be relisted
+without an owner. There is still no account-deletion endpoint or interface.
+
+Public discovery fetches bounded metadata pages rather than scene payloads: search matches
+literal substrings of title, description, or current author name, with optional task and
+figure-template filters. Order is original server date and id, both descending. The cursor
+binds that position to the query and owner scope. Removing the last visible row does not
+restart pagination, and new rows ahead of the cursor do not repeat on the next page.
+Opening a card fetches one document; reading either endpoint does not count a view.
+
+### Accepted openings
+
+The browser reports a view separately after a publication has successfully opened on the
+board. Looking at a list or detail, dismissing the preview, or failing to replace the
+current scene does not count. The browser uses a random token scoped to the publication
+and UTC day. The server defines the receipt day independently and excludes a valid signed-in
+owner; anonymous and expired-session viewers can still record an opening. The count is
+accepted openings with daily browser deduplication, not a claim about unique people.
+
+A transaction locks the publication, inserts a receipt with unique key `(publication_id,
+UTC day, token hash)`, and increments the total only for a new receipt. The hash is scoped
+to the publication and day. Receipts store neither account identity nor IP; route rate
+limits bound request volume. `catalog_view_receipts` keeps the current and previous UTC day,
+with expired rows removed by the existing six-hour maintenance schedule. The total survives
+receipt cleanup and unlisting and saturates at the largest safe JavaScript integer.
+
+### Votes and comments
+
+Migration `0006_taskbook_discussion.sql` creates `taskbook_targets`, `taskbook_votes`, and
+`taskbook_comments`. A target is an existing built-in `LIBRARY` task or a catalog
+publication; private scenes and arbitrary source/id combinations are refused. A catalog
+target has a foreign key to its publication. Withdrawn publications keep their discussions.
+
+Readers need no account. A valid optional session personalizes `myVote` and `canDelete`, so
+discussion responses are always `private, no-store`. Contributions require a session and a
+chosen public name. A unique `(source, target_id, user_id)` vote is replaced with like or
+dislike, or removed; retrying never adds a second vote. Counts are computed from current
+votes and non-deleted comments.
+
+Comments have a client-generated id, canonical plain text, server time, and owner. Repeated
+creation with the same id/owner/target/text returns the same comment; conflicting content is
+refused. The author can delete their comment explicitly. Its text is erased while a
+receipt remains, preventing a delayed create retry from resurrecting the comment. Comments
+are not editable. Pages use descending date/id and a target-bound cursor; deletion of a
+boundary comment does not break continuation. Account deletion removes votes and leaves
+existing comments with an anonymous byline. Changing a name changes all comment bylines.
+
+Catalog and discussion rate limits are independent from document synchronization and
+ordinary share links. They protect snapshot growth, comment volume, and public reads while
+leaving the teacher's local work available. The precise shapes, limits, and failure actions
+are in [the contract](backend-api.md#public-profile).
 
 ## Limits, quotas, and rate
 
@@ -307,20 +396,20 @@ their choice: **a quota is acceptable only where the teacher has a way to work t
 | scenes | 500 |
 | total `payload` bytes across live `documents` rows | 128 MiB |
 
-Publication bytes do not count toward the quota at all: a publication cannot be taken down,
-and including them in the limit would one day lock a person out of saving scenes forever.
+Share-link and catalog snapshot bytes do not count toward the quota: unlisting does not
+reclaim an immutable snapshot. Including those bytes in the limit would eventually block
+scene saving without giving the teacher a way to free that space.
 There is not a single impassable limit: every quota counts something the teacher can delete.
 
 **The rate limit** (`server/rateLimit.ts`) is set per route group, not as one number for the
-whole server. The key is not the address: a whole classroom sits behind one school's NAT, and
-a shared counter by IP would deny everyone at once because of one person. The key is whoever
-sent the request; the address is used only where the requester has not yet identified
-themselves — the start of sign-in and public snapshot reading — otherwise brute-forcing
-without a cookie would bypass any limit. Exceeding it returns `429` with `Retry-After`.
+whole server. Authenticated writes use the account or session as their key; public reads
+and view receipts use IP even when an optional session is present. Public limits allow a
+classroom behind one school NAT, while account limits remain shared across that account's
+devices. Exceeding it returns `429` with `Retry-After`.
 
 ## Database maintenance
 
-Tombstone collection and expired-session cleanup run on an in-process timer
+Tombstone collection, session/account cleanup, and expired view-receipt collection run on an in-process timer
 (`server/maintenance/maintenance.ts`), not an external cron. Deployment is one container on
 one machine, the same assumption under which migrations run at startup; an external cron
 would add a second copy of the environment and a second way to learn about a failure. The
@@ -351,9 +440,11 @@ to wait for all of it.
 | `src/app/useCloud.ts` | composing the exchange with the sign-in session; occasions that trigger an exchange |
 | `src/app/saveState.ts` | what to show the user about the safety of their work |
 | `src/app/share.ts` | creating and opening links: the state machine, the length limit, `shareId` |
-| `src/ui/Account.tsx` | sign-in, sync state, the list of publications and unsent items |
+| `src/ui/Account.tsx` | sign-in, public profile access, shared-link history, sync state and unsent items |
+| `src/ui/TasksModal.tsx` | taskbook, saved scenes, recovery, and catalog publication management |
 | `src/testing/memoryCloud.ts` | an in-memory backend model: conditional writes, tombstones, the `409` matrix |
-| `src/testing/cloudE2e.ts` | replacing exactly two external boundaries in the `cloud-e2e` build |
+| `src/testing/cloudE2e.ts` | sign-in and cloud exchange fixture for the `cloud-e2e` build |
+| `src/testing/memoryCatalog.ts` | direct catalog/profile/discussion fixture with validation and ownership |
 | `server/index.ts` | the production entry point: configuration → database → migrations → port |
 | `server/app.ts` | the Fastify factory: error shape, origin check, rate limit, routes |
 | `server/config.ts` | server environment, checked once at startup |
@@ -368,7 +459,14 @@ to wait for all of it.
 | `server/routes/auth.ts` | sign-in, callback, sign-out, `GET /api/auth/me` |
 | `server/routes/scenes.ts` | the incremental list, writing and deleting scenes |
 | `server/routes/draft.ts` | reading and writing the account draft |
-| `server/routes/shares.ts` | publishing, public reading, the owner's list |
+| `server/routes/shares.ts` | share-link creation, public reading, the owner's private list |
+| `server/routes/catalog.ts` | public profile, catalog discovery, publication, listing status, views |
+| `server/routes/discussion.ts` | public taskbook discussions and authenticated contributions |
+| `server/catalog/record.ts` | catalog metadata/payload validation and query-bound cursors |
+| `server/catalog/store.ts` | profiles, immutable catalog snapshots, listing state, transactional view receipts and collection |
+| `server/catalog/discussion.ts` | allowed targets, votes, comment pages, idempotent creation and deletion |
+| `src/app/catalog.ts` | shared catalog/profile/discussion contract and limits |
+| `src/cloud/httpCatalog.ts` | direct catalog HTTP client, response validation and failures |
 | `server/documents/record.ts` | parsing a document write and cross-checking the envelope against the content |
 | `server/documents/preconditions.ts` | `If-Match` / `If-None-Match` |
 | `server/documents/store.ts` | conditional writes by `seq`, tombstones, cursor-based selection |
@@ -378,7 +476,7 @@ to wait for all of it.
 | `server/maintenance/maintenance.ts` | the maintenance schedule inside the server process |
 | `server/maintenance/tombstones.ts` | tombstone collection and marking the horizon |
 | `server/db/migrate.ts` | numbered `.sql` files and a minimal idempotent runner |
-| `server/db/migrations/*.sql` | the schema: `users`, `identities`, `sessions`, `documents`, `shares`, `share_payloads` |
+| `server/db/migrations/*.sql` | the account/document/share schema, catalog publications and receipts, taskbook targets/votes/comments |
 | `server/db/pgDatabase.ts` | the production `Database` implementation over `pg` |
 | `server/testing/pgliteDatabase.ts` | the same `Database` over PGlite for tests |
 | `server/testing/harness.ts` | a database with migrations and an app instance for integration tests |
@@ -407,11 +505,20 @@ write would stop being an honest model at exactly the point the server was built
 Refusal messages deliberately match the server's: a test reads the same text a person will
 see.
 
+**Catalog fixture tests** use `MemoryCatalogBackend` (`src/testing/memoryCatalog.ts`).
+It preserves the direct API's ownership, explicit-name requirement, normalized validation,
+idempotency, listing lifecycle, stable query-bound pages, daily view deduplication, and
+comment deletion receipts. `src/testing/memoryCatalog.test.ts` compares normalization and
+refusals with the server validators and exercises continuation after a cursor row disappears.
+Rate-limit scheduling and receipt cleanup are covered by the server integration tests.
+`server/db/catalogMigration.test.ts` also upgrades populated share data and verifies that
+existing shares remain undiscoverable and existing profiles remain unnamed.
+
 **The browser run of the cloud interface** —
 `npm exec playwright test --config playwright.cloud.config.ts` — builds a separate
 `cloud-e2e` mode into `dist-cloud-e2e`, without overwriting the production `dist`. The UI,
-the scoped IndexedDB, and `CloudSync` remain real; exactly two external boundaries are
-replaced — sign-in and `CloudBackend`. Two independent compile-time conditions (the
+the scoped IndexedDB, and `CloudSync` remain real; the external boundaries are
+replaced — sign-in and the online data backends (`CloudBackend` and `CatalogBackend`). Two independent compile-time conditions (the
 `cloud-e2e` mode and `VITE_CLOUD_E2E=true`) keep the seam from activating in an ordinary
 build.
 

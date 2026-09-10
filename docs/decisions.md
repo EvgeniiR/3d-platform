@@ -406,9 +406,9 @@ given to a class.
 Opening a share cannot replace meaningful local work without a deliberate choice. Solution
 state and answer reveal are not part of the shared snapshot (D-016, D-024).
 
-## D-026. Online publications are immutable, irrevocable, and owner-listed
+## D-026. Sharing snapshots are immutable, irrevocable, and owner-listed
 
-Every publication creates a new immutable snapshot with a random share id. An issued link
+Every online sharing action creates a new immutable snapshot with a random share id. An issued link
 cannot be updated or revoked, including by deleting the source lesson or its account.
 
 This is a strong promise to a class: a link must not change or stop working during a
@@ -419,6 +419,9 @@ free it; rate limits constrain growth without creating an unrecoverable wall.
 Public reading requires a known id. Only the owner may enumerate publication metadata,
 because the random id protects a snapshot only while the collection itself cannot be
 listed.
+
+Catalog publication is a separate explicit action under D-090; existing sharing snapshots
+never enter public discovery automatically.
 
 ## Task and solution
 
@@ -589,15 +592,16 @@ password.
 
 Current providers and mail delivery belong in `backend.md`, not in this decision.
 
-## D-064. The platform stores only the teacher's email address
+## D-064. Public authorship uses an explicit profile name
 
-The user record stores an email address, its verification state, and a password hash when
-one exists. The platform does not request or store a display name or avatar.
+The account email remains the identity for sign-in and recovery (D-065). A teacher may
+separately set one public name or pseudonym for task-book publications and discussion.
+The platform does not obtain this name or an avatar from an authentication provider.
 
-The address is required for account identity and recovery (D-065); the other profile data
-has no product use. The accepted cost is that the interface can identify the account only
-by its address. Data that is never collected cannot leak or create an unexplained privacy
-obligation.
+Publication and comment labels use the current public profile, so changing the name
+updates every attribution. Public responses never substitute an email or expose the
+private account identifier. A missing/deleted author has a neutral label. This supersedes
+the email-only data boundary: public authorship now has an explicit product purpose.
 
 ## D-065. Account identity is a verified email address
 
@@ -633,6 +637,26 @@ The rejected alternative is a vertex-wise morph between the spatial mesh and the
 outline. It looks plausible but stretches lengths during the transition, teaching a false
 geometric operation. A separate approximate endpoint is rejected as well because the
 animated scene and the net panel could then disagree about the same surface.
+
+## D-090. Publishing to the task book is separate from sharing
+
+Sharing issues an immutable classroom snapshot under D-026. Publishing to the task book
+creates a separate, explicitly reviewed snapshot with a public profile attribution.
+Only catalog publications can be discovered; old sharing links remain unlisted.
+
+A publication can be withdrawn from discovery and restored by its author. Its known
+address, prepared copies, publication date, and opening count survive withdrawal. Account
+deletion removes its listing while keeping the known address readable. Content is a
+snapshot; editing the working scene never silently edits the public task.
+
+Views mean successfully accepted scene openings, deduplicated per publication, browser
+token, and UTC day, excluding its signed-in owner. Fetching a preview or declining an
+opening does not count. Metrics are best effort and never block local work.
+
+Built-in and published tasks share a public discussion model: authenticated people with
+an explicit public name can keep one changeable/removable like or dislike per task, and
+post plain-text comments. Only a comment's author can remove it through the user API.
+Discussion and votes are server data, independent of mathematical document state.
 
 ## Retired decisions
 

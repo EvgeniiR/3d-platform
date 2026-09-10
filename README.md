@@ -57,15 +57,15 @@ current argument.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
   while view navigation, drawings, solution steps, and answer reveal remain available.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
-  device. An account, synchronization, and online publication are optional.
+  device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
 - **The built-in help is read one topic at a time.** «Справка» opens on a strip of seven
   topics; picking one replaces what is on screen instead of adding to a single long
   scroll, and each topic is laid out as headings, short paragraphs and steps. The task
-  window follows the same idea: until this device holds the teacher's own work, it opens
-  on the ready-made task library rather than on an empty shelf.
+  window separates personal work, the task book, and publication management. A clean
+  start opens ready-made tasks; existing work opens the personal collection.
 
 ![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)
 
@@ -145,6 +145,34 @@ When cloud support is enabled, signing in adds synchronization across devices an
 links to immutable lesson snapshots. A shared lesson is a copy: recipients cannot modify
 the teacher's working document.
 
+Use Save to name a scene the first time and update it on subsequent saves. Save a copy
+creates a separate scene. Autosave continues to protect the current draft.
+
+The top bar groups New task and Library before Save and Share. Presentation stays in
+a separate group beside Help and account access. The same order remains visible when
+a narrow window wraps the controls.
+
+«Библиотека» brings the lesson lifecycle together:
+
+- **Saved scenes:** continue the current draft, search all saved scenes, restore a recently
+  replaced scene, or explicitly copy device work into the signed-in account. Recovery
+  keeps the latest five replacements and opens a separate copy.
+- **Task book:** filter ready-made and teacher-published tasks, read a preview, and then
+  open an independent editable copy. Built-in tasks remain available offline.
+- **My publications:** publish a reviewed snapshot under the public name from your
+  profile, find its address, and inspect its opening count. Removing a publication from
+  discovery keeps its address working; it can later be returned to the task book.
+
+Sharing a scene and publishing to the task book are separate actions. Existing sharing
+links never appear in the public catalog automatically. Profile name changes update all
+public author labels; the account email remains private. Views count successful scene
+openings, once per publication and browser per UTC day, excluding the signed-in author.
+They are not a count of unique people.
+
+Everyone can read task discussions. Signed-in users with a public name can like or dislike
+built-in and published tasks, change or remove their vote, and post comments. Authors can
+remove their own comments. Voting and discussion never change the lesson on the board.
+
 ## Run locally
 
 You need Node.js 22 or newer, npm, and a modern browser with WebGL support.
@@ -174,8 +202,9 @@ VITE_CLOUD_ENABLED=true npm run build
 ```
 
 The same-origin Fastify and PostgreSQL service provides password, Google, and Yandex ID
-authentication; synchronized per-account libraries; immutable online publications; and
-server-side validation, quotas, and conflict protection.
+authentication; synchronized per-account libraries; immutable sharing snapshots; a public
+task book with profiles, opening counts, votes and comments; and server-side validation,
+quotas, and conflict protection.
 
 Read the [backend architecture](docs/backend.md),
 [HTTP contract](docs/backend-api.md), and [deployment guide](infra/README.md) before

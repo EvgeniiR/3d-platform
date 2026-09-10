@@ -12,6 +12,8 @@ import { authRoutes } from './routes/auth';
 import { draftRoutes } from './routes/draft';
 import { sceneRoutes } from './routes/scenes';
 import { shareRoutes } from './routes/shares';
+import { catalogRoutes, profileRoutes } from './routes/catalog';
+import { discussionRoutes } from './routes/discussion';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -83,6 +85,9 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(sceneRoutes, { prefix: '/api/scenes' });
   await app.register(draftRoutes, { prefix: '/api/draft' });
   await app.register(shareRoutes, { prefix: '/api/shares' });
+  await app.register(profileRoutes, { prefix: '/api/profile' });
+  await app.register(catalogRoutes, { prefix: '/api/catalog' });
+  await app.register(discussionRoutes, { prefix: '/api/discussion' });
 
   return app;
 }

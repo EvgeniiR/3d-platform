@@ -22,6 +22,8 @@ import { shareUrlById, type PublishedShare } from '../app/share';
 import type { RejectedOperation } from '../app/repository';
 import { Button } from './atoms';
 import { Modal } from './Modals';
+import { ProfilePanel } from './Catalog';
+import type { CatalogBackend } from '../app/catalog';
 import type { CloudStatus } from '../app/cloud';
 
 export function AccountButton({
@@ -66,8 +68,12 @@ function AccountPanel({
   listPublishedShares,
   listRejectedOperations,
   retryRejectedOperation,
+  catalog,
+  onPublications,
 }: {
   auth: AuthState;
+  catalog?: CatalogBackend | null;
+  onPublications?: () => void;
   notice?: string | null;
   cloudStatus: CloudStatus;
   online: boolean;
@@ -125,6 +131,8 @@ function AccountPanel({
         <p className="hint">
           Выход не удаляет кэш аккаунта с устройства: он снова станет виден только после входа в этот аккаунт.
         </p>
+        {catalog ? <ProfilePanel catalog={catalog} online={online} /> : null}
+        {onPublications ? <Button onClick={onPublications}>Мои публикации в задачнике</Button> : null}
         <LinkedProviders linked={auth.user?.providers ?? []} busy={busy} run={run} />
         <PasswordSection hasPassword={auth.user?.hasPassword ?? false} />
         <RejectedOperationsPanel
@@ -535,16 +543,17 @@ function PublishedSharesPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [manualLink, setManualLink] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setShares(null);
     setLoadError(null);
     try {
-      if (!listPublishedShares) throw new Error('Список публикаций в этой сборке недоступен');
+      if (!listPublishedShares) throw new Error('Список ссылок в этой сборке недоступен');
       setShares(await listPublishedShares());
     } catch (failure) {
       setShares([]);
-      setLoadError(failure instanceof Error ? failure.message : 'Не удалось загрузить публикации');
+      setLoadError(failure instanceof Error ? failure.message : 'Не удалось загрузить ссылки');
     }
   }, [listPublishedShares]);
 
@@ -555,24 +564,26 @@ function PublishedSharesPanel({
   const copy = async (share: PublishedShare): Promise<void> => {
     setActionError(null);
     setCopied(null);
+    setManualLink(null);
     try {
       if (!navigator.clipboard) throw new Error('Буфер обмена недоступен');
       await navigator.clipboard.writeText(shareUrlById(share.shareId));
       setCopied(share.shareId);
-    } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : 'Не удалось скопировать ссылку');
+    } catch {
+      setManualLink(shareUrlById(share.shareId));
+      setActionError('Браузер не дал скопировать ссылку. Выделите адрес и скопируйте вручную.');
     }
   };
 
   return (
     <section className="published-shares" aria-labelledby="published-shares-heading">
-      <h3 id="published-shares-heading">Опубликованные ссылки</h3>
+      <h3 id="published-shares-heading">Ссылки на сцены</h3>
       <p className="hint">
-        Каждая онлайн-ссылка — отдельный снимок задачи на момент публикации. Такой адрес
-        работает всегда: он не меняется от ваших правок и его нельзя убрать. Здесь можно найти
-        нужную публикацию и скопировать адрес заново.
+        Ссылки из «Поделиться сценой» дают отдельную копию и не добавляют задачу в общий
+        задачник. Выданный адрес продолжает работать и не меняется от ваших правок.
+        Здесь можно найти ссылку и скопировать её заново.
       </p>
-      {shares === null ? <p role="status" aria-live="polite">Загружаем публикации…</p> : null}
+      {shares === null ? <p role="status" aria-live="polite">Загружаем ссылки…</p> : null}
       {loadError ? (
         <div className="published-shares__error" role="alert">
           <p>{loadError}</p>
@@ -580,6 +591,7 @@ function PublishedSharesPanel({
         </div>
       ) : null}
       {actionError ? <p className="field-error" role="alert">{actionError}</p> : null}
+      {manualLink ? <label>Адрес сцены<input className="text-input" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} /></label> : null}
       {shares?.length === 0 && !loadError ? <p className="hint">Опубликованных онлайн-ссылок пока нет.</p> : null}
       {shares && shares.length > 0 ? (
         <ul className="published-shares__list">
@@ -695,6 +707,8 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
 
 export function AccountModal(props: {
   auth: AuthState;
+  catalog?: CatalogBackend | null;
+  onPublications?: () => void;
   /** Чем закончился возврат от провайдера; показывается на экране входа. */
   notice?: string | null;
   cloudStatus: CloudStatus;

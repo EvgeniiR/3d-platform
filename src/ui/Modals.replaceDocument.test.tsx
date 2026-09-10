@@ -61,7 +61,7 @@ describe('ReplaceDocumentModal', () => {
     // The sentence is the only place a teacher can learn that, so no variant may drop it.
     for (const kind of KINDS) {
       expect(markup(kind), kind).toContain(
-        'Она останется в черновике и разделе «Недавние замены», поэтому её можно вернуть даже после перезагрузки.',
+        'Она останется в разделе «Библиотека → Сохранённые сцены → Восстановление», поэтому её можно вернуть даже после перезагрузки.',
       );
     }
   });

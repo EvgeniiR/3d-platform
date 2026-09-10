@@ -473,9 +473,9 @@ test('«Новая задача» оставляет предыдущую раб
     .click();
   await expect(pointDefs(page)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.getByRole('button', { name: 'Недавние замены' }).click();
-  await page.getByRole('button', { name: 'Вернуть предыдущую работу' }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('tab', { name: /Восстановление/ }).click();
+  await page.getByRole('button', { name: 'Восстановить' }).click();
   // The work comes straight back, and the silence on the way is the rule rather than an
   // accident: «Новая задача» restarts the document (`reset-figure` — revision 1, `new`
   // provenance), and a replacement asks only when there is work on the screen to lose.

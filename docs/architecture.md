@@ -1427,19 +1427,25 @@ cloud. Visible labels require no hover, and a failed status triggers a retry. Th
 queue and the most recent sync are shown separately in the account panel. The label is
 decided by the pure function `describeSaveState` (`src/app/saveState.ts`).
 
-The first manual save adds the work to «Мои задачи» after a name is entered. An open named
-task is updated with a single press of «Сохранить изменения» or `Ctrl`/`Cmd`+`S`;
-«Сохранить копию» separately asks for a name and creates a new UUID. The tasks panel is
-split by a top level of «Мои задачи / Задачник»; the first tab holds the current work,
-named records, recovery, and, when signed in, device-only work.
+The primary action is always labeled Save. The first invocation asks for a scene title in
+the Save scene dialog and adds work to the Saved scenes collection; subsequent saves update
+that scene, while autosave remains a separate draft. `TasksModal` (`src/ui/TasksModal.tsx`)
+is titled Library and provides Saved scenes, Task book, and Publications destinations. Saved scenes explicitly
+separates saved scenes, recovery, and device originals. Meaningful current work selects Saved scenes on
+entry; a clean first use selects the task book. Search and filters persist through
+subordinate dialogs as transient `TasksViewState`, outside the document and undo history.
 
-The dialog opens on whichever tab holds something. «Мои задачи» is the default only when this
-device already has the teacher's own work — a named task, a recent replacement, or a
-device-only record; otherwise the dialog opens on «Задачник» (`hasOwnWork` in
-`ui/Modals.tsx`). An empty shelf is not a greeting: before this, a teacher who had saved
-nothing was met by «Сохранённых задач нет.» while the ready-made library sat behind a
-neighbouring tab that said nothing about itself. The current-work card keeps its place at the
-head of «Мои задачи», one press away.
+`SceneRepository.listAllScenes` returns a complete scoped snapshot in one read. IndexedDB
+reads only the current namespace's compound-key range, rather than re-reading every
+account's payloads once per page. App guards refresh completion with an epoch and retains
+usable results on failure. The UI searches the full snapshot and limits rendered rows.
+Recovery opens a new independent document with `source: recovery`; it never marks a
+recovered snapshot as a named saved scene. Incompatible records remain exportable.
+
+The built-in and community task-book sources are visibly distinct. A preview and discussion
+leave the board untouched; only the explicit open action passes through replacement and
+recovery. Built-in task types filter locally; public query/pagination executes on the
+server. Expected fixture answers never enter previews.
 
 ## Built-in help
 
@@ -1666,6 +1672,38 @@ separate scoped IndexedDB store. It is keyed to the current draft's document id 
 revision and every snapshot is validated through the document parser on hydration. It is
 not part of `DocumentState`, envelopes, recovery, archives, shares, named scenes, or cloud
 operations. Replacing the current document writes an empty companion for the replacement.
+
+## Public task book and discussion
+
+Catalog publication (`#p=<publicationId>`) is separate from immutable sharing (`#i`, `#s`).
+`src/app/catalog.ts` defines a dedicated `CatalogBackend` for profiles, catalog metadata,
+publication detail, listing lifecycle, accepted-opening statistics, votes, and comments.
+`HttpCatalogBackend` implements it without the document synchronization outbox. The
+browser test build uses `MemoryCatalogBackend`; an offline build makes no catalog calls.
+Profile changes do not replace `AuthUser` or recreate the document session.
+
+Catalog content is a validated immutable snapshot, deduplicated in `share_payloads`.
+Only explicitly listed catalog rows enter anonymous discovery. Withdrawing a publication
+changes its listing state; its known address remains readable, with a withdrawn notice.
+The author can relist it. Catalog and comment author labels join the current public profile;
+email and private owner ids are excluded from response metadata.
+
+App handles incoming `#p` with an epoch-guarded preview fetch. It creates an independent
+copy only on explicit opening, preserves meaningful work through the existing replacement
+boundary, and keeps the loaded snapshot available after a local apply error. A successful
+apply shows an attribution notice for that current document session and sends a best-effort
+view event. A new working document does not inherit that notice as a claim of authorship.
+The event uses a random publication/day-scoped browser token, with in-memory fallback if
+storage is unavailable. The server hashes it, deduplicates transactionally by UTC day,
+excludes the authenticated owner, and retains only recent dedup buckets. Counts measure
+openings, not unique people; metrics never affect scene durability or block opening.
+
+The same discussion target identifies either a checked built-in task id or a catalog
+publication id. Anonymous readers can inspect ratings and paginated comments. A signed-in
+user with a public name can keep one vote (-1/+1), replace it, or remove it (0). Comments
+have client-generated retry-stable ids, bounded plain text, live attribution, and an explicit
+own-comment removal action. Profile, vote, and comment writes are online-only and use the
+server's session, origin, validation, and rate-limit rules. They do not edit the lesson.
 
 ## Solvers and visualization
 
@@ -2105,8 +2143,11 @@ and the «Задача и решение» drawer, which is where the statement,
 during a lesson. A solved task says so and names that drawer instead of the right column.
 There is no branch for a stale answer, because a shown answer is never stale: the edit that
 makes one stale takes it down in the same step (`solved` and `solutionStale` below).
-Every global action the teacher presses stays visible in the top bar — saving, sharing, the
-task library, presentation, a new task, help, and account access. There is no `Ещё` menu:
+The top bar keeps the scene title and Undo/Redo together. Its action groups follow one
+DOM and visual order: New task and Library; Save, Share and the current save status;
+Presentation, Help and account access. Library opens the saved-scene, task-book and
+publication workspace. Save remains the primary accent, while Library and Presentation
+have supporting icons and visible text. All header buttons have targets of at least 40 px. There is no `Ещё` menu:
 commands one reaches for mid-lesson cannot live behind a disclosure. The room for them comes
 from the visible product name, which moved to the left column's overview; the page `h1`
 stays in the header, unseen, addressed to the document outline and the screen reader.
@@ -2293,8 +2334,10 @@ on screen. There is no "shown and stale" pair: an edit that raises `solutionStal
 solve again"), next to the «Решить» button; at that moment the strip calls for pressing it.
 The invariant is pinned by exhaustive sweep in `src/app/solutionFreshness.test.ts`.
 
-At working desktop width, the top bar stays on one line. Below 1180 px, wrapping is allowed
-as a safeguard against horizontal scrolling. A solid accent belongs to the active tool and
+The top bar stays on one line when its complete action groups fit. An intrinsic-width
+wrap keeps the fixed save-status slot clear of neighboring controls when account access,
+export fallback or wider text needs extra room. Below 1180 px, the title/history take the
+first row and action groups can also wrap internally, preserving their order. A solid accent belongs to the active tool and
 the primary action; tabs and global commands are marked by shape, without competing with
 them for the same color.
 

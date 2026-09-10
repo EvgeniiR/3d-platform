@@ -49,7 +49,7 @@ const WIDE_TEXT = 'body, button, input, select, textarea { letter-spacing: 1px; 
 /** Пары групп верхней панели, наехавшие друг на друга. */
 async function topbarOverlaps(page: Page): Promise<string[]> {
   return await page.evaluate(() => {
-    const boxes = ['.topbar__scene', '.topbar__history', '.topbar__save', '.topbar__library']
+    const boxes = ['.topbar__scene', '.topbar__history', '.topbar__navigation', '.topbar__save', '.topbar__workspace']
       .map((selector) => ({ selector, box: document.querySelector(selector)?.getBoundingClientRect() }))
       .filter((group): group is { selector: string; box: DOMRect } => group.box !== undefined);
 
@@ -104,6 +104,38 @@ test('верхняя панель не прячет кнопку под кноп
     expect(await topbarOverlaps(page), `${width}px, широкий шрифт`).toEqual([]);
   }
 });
+
+for (const storage of ['available', 'blocked'] as const) {
+test(`library and scene commands remain reachable across widths with storage ${storage}`, async ({ page }) => {
+  if (storage === 'blocked') await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', { configurable: true, value: { open() { throw new DOMException('blocked', 'InvalidStateError'); } } });
+  });
+  await open(page, 1920, 1080);
+  const expected = ['Новая задача', 'Библиотека', 'Сохранить', 'Поделиться', ...(storage === 'blocked' ? ['Экспортировать'] : []), 'Режим показа', 'Справка'];
+  if (storage === 'blocked') await expect(page.locator('.topbar').getByRole('button', { name: 'Экспортировать' })).toBeVisible();
+  const buttons = page.locator('.topbar__actions .btn, .topbar__actions .save-status');
+  for (const width of [1920, 1680, 1440, 1400, 1366, 1280, 1181, 1180, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 1080 });
+    await nextFrames(page);
+    expect(await horizontalOverflow(page), `${width}px page overflow`).toBe(0);
+    expect(await topbarOverlaps(page), `${width}px command groups`).toEqual([]);
+    const items = await buttons.evaluateAll((nodes) => nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return { isButton: node.classList.contains('btn'), text: node.textContent?.trim(), x: box.x, y: box.y, right: box.right, bottom: box.bottom, height: box.height };
+    }));
+    expect(items.filter((item) => item.isButton).slice(0, expected.length).map((item) => item.text)).toEqual(expected);
+    for (const [index, item] of items.entries()) {
+      if (item.isButton) expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
+      expect(item.x, `${width}px ${item.text} left edge`).toBeGreaterThanOrEqual(0);
+      expect(item.right, `${width}px ${item.text} right edge`).toBeLessThanOrEqual(width);
+      for (const other of items.slice(index + 1)) {
+        const overlap = item.right > other.x + 0.5 && other.right > item.x + 0.5 && item.bottom > other.y + 0.5 && other.bottom > item.y + 0.5;
+        expect(overlap, `${width}px ${item.text} overlaps ${other.text}`).toBe(false);
+      }
+    }
+  }
+});
+}
 
 test('save status changes do not move the compact workspace', async ({ page }) => {
   const labels = [
@@ -487,7 +519,7 @@ test('на широком экране три колонки и левая ро�
 
   // Режим показа убирает обвязку целиком, поэтому стоит в верхней панели рядом
   // с остальными действиями над окном, а не в полосе над холстом.
-  await expect(page.locator('.topbar__library').getByRole('button', { name: 'Режим показа' })).toBeVisible();
+  await expect(page.locator('.topbar__workspace').getByRole('button', { name: 'Режим показа' })).toBeVisible();
   await expect(page.locator('.center-tabs').getByRole('button', { name: 'Режим показа' })).toHaveCount(0);
 
   // История относится ко всему открытому документу и стоит рядом с его названием.

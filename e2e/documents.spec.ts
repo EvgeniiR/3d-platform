@@ -18,11 +18,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function saveCurrent(page: import('@playwright/test').Page, title?: string): Promise<void> {
-  await page.getByRole('button', { name: 'Добавить в мои задачи', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Добавить в мои задачи' });
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
   await expect(dialog).toBeVisible();
   if (title !== undefined) await dialog.getByLabel('Название сцены').fill(title);
-  await dialog.getByRole('button', { name: 'Добавить в мои задачи' }).click();
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
 }
 
 async function embeddedLink(page: import('@playwright/test').Page, title: string): Promise<string> {
@@ -61,7 +61,7 @@ test('именованная сцена создаётся, обновляетс
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
 
   await page.getByLabel('Название задачи').fill('Урок о кубе — обновлён');
-  await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // Запись асинхронна: перезагружаться можно, только когда правка уже в черновике,
   // который эта перезагрузка и прочитает.
@@ -89,18 +89,18 @@ test('the local undo stack survives a reload beside the current draft', async ({
 test('Ctrl/Cmd+S повторяет главное сохранение без модального шага для именованной задачи', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Горячая клавиша');
   await page.keyboard.press('Control+S');
-  const firstSave = page.getByRole('dialog', { name: 'Добавить в мои задачи' });
+  const firstSave = page.getByRole('dialog', { name: 'Сохранить сцену' });
   await expect(firstSave).toBeVisible();
-  await firstSave.getByRole('button', { name: 'Добавить в мои задачи' }).click();
+  await firstSave.getByRole('button', { name: 'Сохранить' }).click();
   // Первое сохранение должно договорить: правка поверх ещё идущей записи оставляет
   // строку состояния той же самой, и «черновик» ниже проверял бы не то.
-  await expect(page.locator('.save-status__detail')).toContainText('добавлена в мои задачи');
+  await expect(page.locator('.save-status__detail')).toContainText('сохранена');
 
   await page.getByLabel('Название задачи').fill('Горячая клавиша — правка');
   await expect(page.locator('.save-status__detail')).toContainText('черновик');
   await page.keyboard.press('Control+S');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.save-status__detail')).toContainText('добавлена в мои задачи');
+  await expect(page.locator('.save-status__detail')).toContainText('сохранена');
   await waitForSavedDraft(page, 'Горячая клавиша — правка');
   await page.reload();
   await waitForScene(page);
@@ -109,67 +109,66 @@ test('Ctrl/Cmd+S повторяет главное сохранение без �
 
 /**
  * An empty shelf is not a greeting. A teacher who has saved nothing has nothing to meet on
- * «Мои задачи», while the ready-made library sits behind a tab that says nothing about
+ * «Сохранённые сцены», while the ready-made library sits behind a tab that says nothing about
  * itself — so the dialog opens on whichever tab actually holds something.
  */
-test('окно задач разделяет Мои задачи и Задачник верхними вкладками', async ({ page }) => {
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Задачи' });
+test('Tasks separates Saved scenes and Task book with top-level tabs', async ({ page }) => {
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека' });
   await expect(dialog.getByRole('tab', { name: 'Задачник' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.locator('.library-item').first()).toBeVisible();
-  await expect(dialog.getByText('Текущая работа', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText(/^Сейчас на доске/)).toHaveCount(0);
 
-  await dialog.getByRole('tab', { name: 'Мои задачи' }).click();
-  await expect(dialog.getByRole('tab', { name: 'Мои задачи' })).toHaveAttribute('aria-selected', 'true');
-  await expect(dialog.getByText('Текущая работа', { exact: true })).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Сохранённые сцены' }).click();
+  await expect(dialog.getByRole('tab', { name: 'Сохранённые сцены' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText(/^Сейчас на доске/)).toBeVisible();
   await expect(dialog.locator('.library-item')).toHaveCount(0);
 });
 
-test('окно задач открывается на «Мои задачи», как только там есть своя работа', async ({ page }) => {
+test('Tasks opens Saved scenes when personal work exists', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Урок про призму');
   await saveCurrent(page);
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Задачи' });
-  await expect(dialog.getByRole('tab', { name: 'Мои задачи' })).toHaveAttribute('aria-selected', 'true');
-  await expect(dialog.getByText('Текущая работа', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека' });
+  await expect(dialog.getByRole('tab', { name: 'Сохранённые сцены' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText(/^Сейчас на доске/)).toBeVisible();
   await expect(dialog.locator('.scene-card').filter({ hasText: 'Урок про призму' })).toHaveCount(1);
 });
 
 test('Сохранить копию создаёт новый documentId и не удаляет исходную сцену', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Оригинал');
   await saveCurrent(page);
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
   const saveCopy = page.getByRole('dialog', { name: 'Сохранить копию' });
   await expect(saveCopy.getByLabel('Название сцены')).toHaveValue('Оригинал (2)');
   await saveCopy.getByRole('button', { name: 'Сохранить копию' }).click();
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await expect(page.locator('.scene-card')).toHaveCount(2);
 });
 
 test('совпадающее имя предупреждает и перезаписывается только явно', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Первая сцена');
   await saveCurrent(page);
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
   const copyDialog = page.getByRole('dialog', { name: 'Сохранить копию' });
   await copyDialog.getByLabel('Название сцены').fill('Вторая сцена');
   await copyDialog.getByRole('button', { name: 'Сохранить копию' }).click();
-  // Дальше проверяется столкновение имён, а для него открытой должна быть уже копия:
-  // пока сохранение не договорило, на экране прежняя задача, и «Сохранить изменения»
-  // относилось бы к ней.
+  // Wait for the copy to become current before checking a title conflict; otherwise
+  // Save would still update the original scene.
   await expect(page.getByLabel('Название задачи')).toHaveValue('Вторая сцена');
 
   await page.getByLabel('Название задачи').fill('  первая СЦЕНА  ');
-  await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click();
-  const saveDialog = page.getByRole('dialog', { name: 'Добавить в мои задачи' });
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const saveDialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
   await expect(saveDialog).toContainText('уже существует');
-  await expect(saveDialog.getByRole('button', { name: 'Перезаписать задачу' })).toBeVisible();
-  await saveDialog.getByRole('button', { name: 'Перезаписать задачу' }).click();
+  await expect(saveDialog.getByRole('button', { name: 'Перезаписать сцену' })).toBeVisible();
+  await saveDialog.getByRole('button', { name: 'Перезаписать сцену' }).click();
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await expect(page.locator('.scene-card')).toHaveCount(1);
   await expect(page.locator('.scene-card strong')).toHaveText('первая СЦЕНА');
 });
@@ -177,23 +176,26 @@ test('совпадающее имя предупреждает и перезап
 test('удаление заменяет окно сцен видимым подтверждением и возвращает список', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Удаляемая сцена');
   await saveCurrent(page);
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.locator('.scene-card').getByRole('button', { name: 'Удалить' }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.locator('.scene-card').getByRole('button', { name: 'Действия', exact: true }).click();
+  await page.locator('.scene-card').getByRole('button', { name: 'Удалить', exact: true }).click();
 
   await expect(page.getByRole('dialog')).toHaveCount(1);
   const deletion = page.getByRole('dialog', { name: 'Удалить сцену?' });
   await expect(deletion).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Задачи' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
 
-  await page.locator('.scene-card').getByRole('button', { name: 'Удалить' }).click();
+  await page.locator('.scene-card').getByRole('button', { name: 'Действия', exact: true }).click();
+  await page.locator('.scene-card').getByRole('button', { name: 'Удалить', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await deletion.getByRole('button', { name: 'Отмена' }).click();
-  await expect(page.getByRole('dialog', { name: 'Задачи' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
 
-  await page.locator('.scene-card').getByRole('button', { name: 'Удалить' }).click();
+  await page.locator('.scene-card').getByRole('button', { name: 'Действия', exact: true }).click();
+  await page.locator('.scene-card').getByRole('button', { name: 'Удалить', exact: true }).click();
   await page.getByRole('dialog', { name: 'Удалить сцену?' }).getByRole('button', { name: 'Удалить сцену' }).click();
-  await expect(page.getByRole('dialog', { name: 'Задачи' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
   await expect(page.locator('.scene-card')).toHaveCount(0);
 });
 
@@ -211,22 +213,22 @@ test('авточерновик восстанавливается, не пере
   await expect(page.getByLabel('Название задачи')).toHaveValue('Изменения в черновике');
   await expect(page.locator('.save-status')).toContainText('Только на устройстве');
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await expect(page.locator('.current-work')).toContainText('Изменения в черновике');
   await expect(page.locator('.scene-card strong')).toHaveText('Сохранённая версия');
 });
 
 test('архив экспортируется и несовместимый JSON объясняется', async ({ page }) => {
   await saveCurrent(page);
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Все пользовательские сцены' }).click();
   expect((await download).suggestedFilename()).toContain('сцены');
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Импорт' }).click();
+  await page.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooser).setFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from('{"version":1}') });
   // Файл не открыт, и сказано, что именно с ним не так.
   await expect(page.locator('.toast')).toContainText('Файл не открыт');
@@ -234,8 +236,8 @@ test('архив экспортируется и несовместимый JSON
 });
 
 test('основные действия окна задач не мельче 40 px', async ({ page }) => {
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const buttons = page.getByRole('dialog', { name: 'Задачи' }).locator('button:not(.modal__close)');
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const buttons = page.getByRole('dialog', { name: 'Библиотека' }).locator('button:not(.modal__close)');
   const heights = await buttons.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
   expect(heights.every((height) => height >= 40)).toBe(true);
 });
@@ -344,8 +346,8 @@ test('hidden construction survives an embedded link and an exported file', async
   await expectHiddenPoint(linkRecipient, name);
   await linkContext.close();
 
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.getByRole('button', { name: 'Экспорт', exact: true }).click();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Экспорт файлом' });
   const downloadEvent = page.waitForEvent('download');
   await exportDialog.getByRole('button', { name: 'Текущая сцена' }).click();
@@ -357,9 +359,9 @@ test('hidden construction survives an embedded link and an exported file', async
   const fileRecipient = await fileContext.newPage();
   await fileRecipient.goto('/');
   await waitForScene(fileRecipient);
-  await fileRecipient.getByRole('button', { name: 'Задачи', exact: true }).click();
+  await fileRecipient.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const chooserEvent = fileRecipient.waitForEvent('filechooser');
-  await fileRecipient.getByRole('button', { name: 'Импорт' }).click();
+  await fileRecipient.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooserEvent).setFiles(filePath);
   await expectHiddenPoint(fileRecipient, name);
   await fileContext.close();
@@ -424,13 +426,12 @@ test('состояние сохранения различает чернови�
 
   await saveCurrent(page, 'Именованная');
   await waitForStoredWork(page);
-  await expect(page.locator('.save-status__detail')).toContainText('добавлена в мои задачи');
+  await expect(page.locator('.save-status__detail')).toContainText('сохранена');
 
   await page.getByLabel('Название задачи').fill('Именованная — правка');
   await waitForStoredWork(page);
 
-  // Правка поверх сохранённой задачи — снова черновик, и версия на экране не та,
-  // которую добавили в мои задачи.
+  // Editing a saved scene creates a draft; the displayed revision is no longer the named save.
   await expect(page.locator('.save-status__detail')).toContainText('черновик');
 });
 
@@ -445,8 +446,8 @@ test('чистая стартовая задача автоматически п
   await expect(recipient.getByLabel('Название задачи')).toHaveValue('Входящая задача');
   await expect.poll(() => recipient.evaluate(() => location.hash)).toBe('');
 
-  await recipient.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await expect(recipient.getByText('Недавние замены')).toHaveCount(0);
+  await recipient.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await expect(recipient.locator('.recovery-list')).toHaveCount(0);
   await recipient.getByRole('button', { name: 'Закрыть' }).click();
 
   await recipient.reload();
@@ -470,9 +471,9 @@ test('meaningful работа остаётся до решения, подтве
 
   await expect(page.getByLabel('Название задачи')).toHaveValue('Задача из ссылки');
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  await page.getByText('Недавние замены').click();
-  await expect(page.locator('.recovery-list')).toContainText('Текущая подготовка');
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('tab', { name: /Восстановление/ }).click();
+  await expect(page.getByRole('tabpanel', { name: /Восстановление/ })).toContainText('Текущая подготовка');
 });
 
 test('осознанное «Оставить текущую» сохраняет работу и потребляет hash', async ({ page }) => {

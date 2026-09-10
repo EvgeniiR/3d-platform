@@ -9,6 +9,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * учителя, без кодов, идентификаторов и слова «ошибка сервера».
  */
 export type ApiErrorCode =
+  | 'invalid-publication'
+  | 'invalid-public-name'
+  | 'profile-required'
+  | 'publication-exists'
+  | 'invalid-discussion'
+  | 'comment-exists'
   | 'invalid-json'
   | 'unsupported-content-type'
   | 'invalid-document'

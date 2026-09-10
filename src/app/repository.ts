@@ -177,6 +177,8 @@ export interface SceneRepository {
   ): Promise<DocumentEnvelope>;
   deleteScene(documentId: string): Promise<void>;
   listScenes(cursor?: string | null, limit?: number): Promise<ScenePage>;
+  /** A complete scoped snapshot for local search; no repeated payload reads per page. */
+  listAllScenes(): Promise<DocumentEnvelope[]>;
   listRecovery(limit?: number): Promise<DocumentEnvelope[]>;
   storageUsage(): Promise<StorageUsage | null>;
   /** Изменения, ещё не отправленные в облако, в порядке появления. */
@@ -739,12 +741,17 @@ export class IndexedDbSceneRepository implements SceneRepository {
     return { kind, documentId, revision, location: isSyncedPoint(synced, documentId, revision) ? 'synced' : 'queued', error: null };
   }
 
-  async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
+  async listAllScenes(): Promise<DocumentEnvelope[]> {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readonly');
-    const stored = await request(tx.objectStore('scenes').getAll() as IDBRequest<StoredScene[]>);
-    const all = stored.filter((scene) => scene.scope === this.scope).map((scene) => checkFormat(fromStoredScene(scene))!);
-    all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const range = IDBKeyRange.bound([this.scope], [this.scope, []]);
+    const stored = await request(tx.objectStore('scenes').getAll(range) as IDBRequest<StoredScene[]>);
+    return stored.map((scene) => checkFormat(fromStoredScene(scene))!)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId));
+  }
+
+  async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
+    const all = await this.listAllScenes();
     const start = cursor ? Math.max(0, all.findIndex((item) => item.documentId === cursor) + 1) : 0;
     const items = all.slice(start, start + Math.max(1, Math.min(limit, 50)));
     return { items, cursor: start + items.length < all.length ? items.at(-1)?.documentId ?? null : null };
@@ -1016,10 +1023,12 @@ export class MemorySceneRepository implements SceneRepository {
     const synced = kind === 'draft' ? this.data.draftSynced : this.data.synced.get(documentId) ?? null;
     return { kind, documentId, revision, location: isSyncedPoint(synced, documentId, revision) ? 'synced' : 'queued', error: null };
   }
+  async listAllScenes(): Promise<DocumentEnvelope[]> {
+    return [...this.data.scenes.values()].map((scene) => checkFormat(scene)!)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId));
+  }
   async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
-    const all = [...this.data.scenes.values()]
-      .map((scene) => checkFormat(scene)!)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const all = await this.listAllScenes();
     const start = cursor ? Math.max(0, all.findIndex((item) => item.documentId === cursor) + 1) : 0;
     const items = all.slice(start, start + Math.min(50, limit));
     return { items, cursor: start + items.length < all.length ? items.at(-1)?.documentId ?? null : null };

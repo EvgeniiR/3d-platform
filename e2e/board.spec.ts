@@ -343,3 +343,33 @@ test('пункт меню, выбранный касанием, срабатыв
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
 });
+
+test('Tasks starts with useful content and resumes the whole prepared board after reload', async ({ page }) => {
+  await useCoarsePointer(page);
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await expect(dialog.getByRole('tab', { name: 'Задачник', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await dialog.locator('.library-item').first().tap();
+  await expect(page.getByLabel('Название задачи')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.getByLabel('Название задачи')).not.toHaveValue('');
+  const title = await page.getByLabel('Название задачи').inputValue();
+  await expect.poll(() => page.locator('.save-status').innerText()).not.toContain('Сохраняем');
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.getByLabel('Название задачи')).toHaveValue(title);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+  await expect(dialog.getByRole('tab', { name: 'Сохранённые сцены', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.locator('.current-work')).toContainText(title);
+  await dialog.getByRole('button', { name: 'Продолжить работу', exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+});
