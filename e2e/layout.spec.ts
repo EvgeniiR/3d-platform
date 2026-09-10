@@ -7,7 +7,6 @@ import {
   openFigureEditor,
   sceneSwitch,
   waitForScene,
-  waitForStoredWork,
   openTaskFields,
 } from './helpers';
 
@@ -106,86 +105,97 @@ test('верхняя панель не прячет кнопку под кноп
 });
 
 for (const storage of ['available', 'blocked'] as const) {
-test(`library and scene commands remain reachable across widths with storage ${storage}`, async ({ page }) => {
-  if (storage === 'blocked') await page.addInitScript(() => {
-    Object.defineProperty(window, 'indexedDB', { configurable: true, value: { open() { throw new DOMException('blocked', 'InvalidStateError'); } } });
-  });
-  await open(page, 1920, 1080);
-  const expected = ['Новая задача', 'Библиотека', 'Сохранить', 'Поделиться', ...(storage === 'blocked' ? ['Экспортировать'] : []), 'Режим показа', 'Справка'];
-  if (storage === 'blocked') await expect(page.locator('.topbar').getByRole('button', { name: 'Экспортировать' })).toBeVisible();
-  const buttons = page.locator('.topbar__actions .btn, .topbar__actions .save-status');
-  for (const width of [1920, 1680, 1440, 1400, 1366, 1280, 1181, 1180, 1024, 768, 390]) {
-    await page.setViewportSize({ width, height: 1080 });
-    await nextFrames(page);
-    expect(await horizontalOverflow(page), `${width}px page overflow`).toBe(0);
-    expect(await topbarOverlaps(page), `${width}px command groups`).toEqual([]);
-    const items = await buttons.evaluateAll((nodes) => nodes.map((node) => {
-      const box = node.getBoundingClientRect();
-      return { isButton: node.classList.contains('btn'), text: node.textContent?.trim(), x: box.x, y: box.y, right: box.right, bottom: box.bottom, height: box.height };
-    }));
-    expect(items.filter((item) => item.isButton).slice(0, expected.length).map((item) => item.text)).toEqual(expected);
-    for (const [index, item] of items.entries()) {
-      if (item.isButton) expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
-      expect(item.x, `${width}px ${item.text} left edge`).toBeGreaterThanOrEqual(0);
-      expect(item.right, `${width}px ${item.text} right edge`).toBeLessThanOrEqual(width);
-      for (const other of items.slice(index + 1)) {
-        const overlap = item.right > other.x + 0.5 && other.right > item.x + 0.5 && item.bottom > other.y + 0.5 && other.bottom > item.y + 0.5;
-        expect(overlap, `${width}px ${item.text} overlaps ${other.text}`).toBe(false);
+  test(`document commands remain reachable across header breakpoints with storage ${storage}`, async ({ page }) => {
+    if (storage === 'blocked') await page.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', { configurable: true, value: { open() { throw new DOMException('blocked', 'InvalidStateError'); } } });
+    });
+    await open(page, 1920, 1080);
+    const topbar = page.locator('.topbar');
+    const commands = ['Новая задача', 'Библиотека', 'Сохранить', 'Поделиться', 'Режим показа', 'Справка', 'Отменить', 'Вернуть'];
+    if (storage === 'blocked') await expect(topbar.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
+    for (const wideText of [false, true]) {
+      if (wideText) await page.addStyleTag({ content: WIDE_TEXT });
+      for (const width of [1920, 1701, 1700, 1680, 1440, 1400, 1366, 1280, 1001, 1000, 768, 601, 600, 390]) {
+        await page.setViewportSize({ width, height: 1080 });
+        await nextFrames(page);
+        expect(await horizontalOverflow(page), `${width}px page overflow, wide text ${wideText}`).toBe(0);
+        if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+        for (const command of commands) await expect(topbar.getByRole('button', { name: command, exact: true })).toBeVisible();
+        await expect(topbar.locator('.save-status__line')).toHaveText('Черновик');
+        const items = await topbar.locator('button:visible, input:visible, .save-status:visible').evaluateAll((nodes) => nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { interactive: node.matches('button, input'), text: node.textContent?.trim() || 'title', x: box.x, y: box.y, right: box.right, bottom: box.bottom, height: box.height };
+        }));
+        for (const [index, item] of items.entries()) {
+          if (item.interactive) expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
+          expect(item.x, `${width}px ${item.text} left`).toBeGreaterThanOrEqual(0);
+          expect(item.right, `${width}px ${item.text} right`).toBeLessThanOrEqual(width);
+          for (const other of items.slice(index + 1)) {
+            const overlap = item.right > other.x + 0.5 && other.right > item.x + 0.5 && item.bottom > other.y + 0.5 && other.bottom > item.y + 0.5;
+            expect(overlap, `${width}px ${item.text} overlaps ${other.text}`).toBe(false);
+          }
+        }
+        if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+        if (storage === 'blocked') {
+          const issue = topbar.locator('.topbar__issue');
+          await expect(issue).toContainText('Экспортируйте задачу файлом');
+          expect(await issue.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
+        }
       }
+    }
+  });
+}
+
+test('current document owns the first row and save stays beside its status', async ({ page }) => {
+  for (const width of [1920, 1280]) {
+    await open(page, width, 1080);
+    const topbar = page.locator('.topbar');
+    const box = async (selector: string) => (await topbar.locator(selector).boundingBox())!;
+    const title = await box('.topbar__scene');
+    const navigation = await box('.topbar__navigation');
+    const save = await box('.topbar__save');
+    const history = await box('.topbar__history');
+    const workspace = await box('.topbar__workspace');
+    expect(Math.abs(title.y - navigation.y)).toBeLessThanOrEqual(4);
+    expect(Math.abs(title.y - save.y)).toBeLessThanOrEqual(4);
+    expect(title.width).toBeGreaterThanOrEqual(260);
+    if (width === 1920) expect(Math.abs(title.y - workspace.y)).toBeLessThanOrEqual(4);
+    else {
+      expect(history.y).toBeGreaterThan(title.y + title.height);
+      expect(Math.abs(history.y - workspace.y)).toBeLessThanOrEqual(4);
     }
   }
 });
-}
 
-test('save status changes do not move the compact workspace', async ({ page }) => {
-  const labels = [
-    'Сохраняем на устройстве…',
-    'Автосохранение недоступно',
-    'Только на устройстве',
-    'Сохранено на устройстве — ждёт сеть',
-    'В облако не отправлено',
-    'Не удалось сохранить в облаке — повторить',
-    'Сохранено в облаке',
-  ];
-  const layout = async () => page.evaluate(() => {
-    const roundedBox = (selector: string) => {
-      const box = document.querySelector(selector)?.getBoundingClientRect();
-      if (!box) return null;
-      return {
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-      };
-    };
-    return {
-      topbar: roundedBox('.topbar'),
-      rail: roundedBox('.toolrail'),
-      canvas: roundedBox('.viewport canvas'),
-    };
-  });
-
-  for (const width of [1280, 1366, 1400]) {
-    await open(page, width, 768);
-    await waitForStoredWork(page);
-    // System fonts differ between a workstation and the CI image. A small, explicit
-    // expansion keeps the regression from proving the layout only for this machine.
-    await page.addStyleTag({ content: '.save-status__line { letter-spacing: 1px; }' });
-    expect(await horizontalOverflow(page), `${width}px horizontal overflow`).toBe(0);
-    expect(await topbarOverlaps(page), `${width}px topbar groups`).toEqual([]);
-    expect((await page.locator('.topbar__scene').boundingBox())?.width ?? 0, `${width}px scene-name field`)
-      .toBeGreaterThanOrEqual(88);
-    const status = page.locator('.save-status__line');
-    let expected: Awaited<ReturnType<typeof layout>> | null = null;
-
-    for (const label of labels) {
-      await status.evaluate((element, text) => { element.textContent = text; }, label);
-      await nextFrames(page);
-      const current = await layout();
-      if (expected === null) expected = current;
-      expect(current, `${width}px with status "${label}"`).toEqual(expected);
-    }
+test('narrow Actions supports keyboard, modal return, outside dismissal and breakpoint focus', async ({ page }) => {
+  await open(page, 390, 700);
+  const topbar = page.locator('.topbar');
+  const trigger = topbar.getByRole('button', { name: 'Действия', exact: true });
+  await expect(topbar.getByRole('button', { name: 'Сохранить', exact: true })).toBeHidden();
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(topbar.getByRole('button', { name: 'Новая задача', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  for (const command of ['Сохранить', 'Поделиться', 'Справка']) {
+    await trigger.click();
+    await topbar.getByRole('button', { name: command, exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   }
+  await trigger.click();
+  await page.getByLabel('Название задачи').click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  await topbar.getByRole('button', { name: 'Новая задача', exact: true }).focus();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByLabel('Название задачи')).toBeFocused();
+  await expect(topbar.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
 });
 
 test('порог 1400 не меняет процесс скачком', async ({ page }) => {
@@ -523,8 +533,8 @@ test('на широком экране три колонки и левая ро�
   await expect(page.locator('.center-tabs').getByRole('button', { name: 'Режим показа' })).toHaveCount(0);
 
   // История относится ко всему открытому документу и стоит рядом с его названием.
-  await expect(page.locator('.topbar__document .topbar__history')).toHaveCount(1);
-  await expect(page.locator('.topbar__actions .topbar__history')).toHaveCount(0);
+  await expect(page.locator('.topbar > .topbar__history')).toHaveCount(1);
+  await expect(page.locator('.topbar__document .save-status')).toHaveCount(1);
 });
 
 test('выбранная вкладка сливается с тем чертежом, который под ней', async ({ page }) => {

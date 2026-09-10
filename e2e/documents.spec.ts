@@ -14,7 +14,7 @@ import {
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
 });
 
 async function saveCurrent(page: import('@playwright/test').Page, title?: string): Promise<void> {
@@ -94,13 +94,13 @@ test('Ctrl/Cmd+S повторяет главное сохранение без �
   await firstSave.getByRole('button', { name: 'Сохранить' }).click();
   // Первое сохранение должно договорить: правка поверх ещё идущей записи оставляет
   // строку состояния той же самой, и «черновик» ниже проверял бы не то.
-  await expect(page.locator('.save-status__detail')).toContainText('сохранена');
+  await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
 
   await page.getByLabel('Название задачи').fill('Горячая клавиша — правка');
-  await expect(page.locator('.save-status__detail')).toContainText('черновик');
+  await expect(page.locator('.save-status__line')).toHaveText('Изменения в черновике');
   await page.keyboard.press('Control+S');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.save-status__detail')).toContainText('сохранена');
+  await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
   await waitForSavedDraft(page, 'Горячая клавиша — правка');
   await page.reload();
   await waitForScene(page);
@@ -207,11 +207,11 @@ test('авточерновик восстанавливается, не пере
   // ещё не дошедшую до записи, она застаёт словами «Только на устройстве» — то есть
   // перезагружаться по ней рано. Ждём сам черновик, который эта перезагрузка прочитает.
   await waitForSavedDraft(page, 'Изменения в черновике');
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Изменения в черновике');
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await expect(page.locator('.current-work')).toContainText('Изменения в черновике');
@@ -285,7 +285,7 @@ test('отказ IndexedDB виден постоянно и предлагает
   });
   await page.reload();
   await waitForScene(page);
-  await expect(page.locator('.save-status')).toContainText('Автосохранение недоступно');
+  await expect(page.locator('.topbar__issue')).toContainText('Автосохранение недоступно');
   await expect(page.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
 });
 
@@ -420,19 +420,37 @@ test('ссылка не передаёт раскрытие ответа и не
   await recipientContext.close();
 });
 
-test('состояние сохранения различает черновик и именованную сцену', async ({ page }) => {
-  const status = page.locator('.save-status__line').first();
-  await expect(status).toHaveText('Только на устройстве');
-
+test('work identity and Save emphasis survive autosave, width changes and named updates', async ({ page }) => {
+  const topbar = page.locator('.topbar');
+  const check = async (label: string, accented: boolean) => {
+    for (const width of [1920, 1280, 601, 600, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(topbar.locator('.save-status__line')).toHaveText(label);
+      await expect(topbar.locator('.save-status__line')).toBeVisible();
+      await expect(topbar.locator('.save-status__detail')).toHaveText('на устройстве');
+      await expect(topbar.locator('.save-status__detail')).toBeVisible();
+      if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+      const save = topbar.getByRole('button', { name: 'Сохранить', exact: true });
+      if (accented) await expect(save).toHaveClass(/btn--primary/);
+      else await expect(save).not.toHaveClass(/btn--primary/);
+      if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+    }
+    await page.setViewportSize({ width: 1680, height: 1000 });
+  };
+  await waitForStoredWork(page);
+  await check('Черновик', false);
+  await page.getByLabel('Название задачи').fill('Именованная');
+  await waitForStoredWork(page);
+  await check('Черновик', true);
   await saveCurrent(page, 'Именованная');
   await waitForStoredWork(page);
-  await expect(page.locator('.save-status__detail')).toContainText('сохранена');
-
+  await check('Сохранено в библиотеке', false);
   await page.getByLabel('Название задачи').fill('Именованная — правка');
   await waitForStoredWork(page);
-
-  // Editing a saved scene creates a draft; the displayed revision is no longer the named save.
-  await expect(page.locator('.save-status__detail')).toContainText('черновик');
+  await check('Изменения в черновике', true);
+  await page.keyboard.press('Control+s');
+  await waitForStoredWork(page);
+  await check('Сохранено в библиотеке', false);
 });
 
 test('чистая стартовая задача автоматически принимает embedded-копию, потребляет hash и не создаёт recovery', async ({ page, browser }) => {

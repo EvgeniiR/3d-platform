@@ -360,7 +360,7 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.getByLabel('Название задачи')).not.toHaveValue('');
   const title = await page.getByLabel('Название задачи').inputValue();
-  await expect.poll(() => page.locator('.save-status').innerText()).not.toContain('Сохраняем');
+  await expect.poll(() => page.locator('.save-status').innerText()).not.toContain('сохраняем');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue(title);

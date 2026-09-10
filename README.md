@@ -148,9 +148,15 @@ the teacher's working document.
 Use Save to name a scene the first time and update it on subsequent saves. Save a copy
 creates a separate scene. Autosave continues to protect the current draft.
 
-The top bar groups New task and Library before Save and Share. Presentation stays in
-a separate group beside Help and account access. The same order remains visible when
-a narrow window wraps the controls.
+The top bar centers the editable scene title, Save and the current work state. Library and
+New task open or create work; Undo/Redo remain global, and Presentation sits on the right.
+The status distinguishes a draft, changes to a saved scene, and the revision saved in the
+library, with its device/cloud location underneath. Save is emphasized when meaningful
+work needs an explicit save and becomes neutral after saving. New task retains the current
+figure template and clears constructions and the statement, with confirmation for existing work.
+Notebook windows use two composed rows. At phone widths, title and state stay visible beside
+a compact row with Library, Presentation and an explicit Actions disclosure for the remaining
+commands. Storage errors and their recovery actions always remain visible.
 
 «Библиотека» brings the lesson lifecycle together:
 

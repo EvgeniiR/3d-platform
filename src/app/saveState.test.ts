@@ -1,43 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentDurability } from './repository';
-import { describeSaveState } from './saveState';
+import { describeSaveState, type SaveInput } from './saveState';
 
+const base: SaveInput = { local: 'saved', durability: null, queued: false, documentId: 'doc', revision: 7, namedRevision: null };
 function durable(location: DocumentDurability['location'], kind: DocumentDurability['kind'] = 'draft'): DocumentDurability {
-  return { kind, documentId: 'doc', revision: 7, location, error: location === 'failed' ? 'сеть недоступна' : null };
+  return { kind, documentId: 'doc', revision: 7, location, error: location === 'failed' ? 'Сеть недоступна.' : null };
 }
 
-describe('статус текущей ревизии', () => {
-  it('показывает device, queued и synced без глобального CloudStatus', () => {
-    expect(describeSaveState({ local: 'saved', durability: durable('device'), queued: false }).label)
-      .toBe('Только на устройстве');
-    expect(describeSaveState({ local: 'saved', durability: durable('queued'), queued: true }).label)
-      .toBe('Сохранено на устройстве — ждёт сеть');
-    expect(describeSaveState({ local: 'saved', durability: durable('synced', 'scene'), queued: false }).label)
-      .toBe('Сохранено в облаке');
+describe('work state and current revision durability', () => {
+  it('keeps new drafts, edited scenes and saved scenes distinct at every destination', () => {
+    for (const location of ['device', 'queued', 'synced', 'failed'] as const) {
+      for (const namedRevision of [null, 6, 7]) {
+        const view = describeSaveState({ ...base, namedRevision, durability: durable(location, namedRevision === 7 ? 'scene' : 'draft'), queued: true });
+        expect(view.label).toBe(namedRevision === null ? 'Черновик' : namedRevision === 6 ? 'Изменения в черновике' : 'Сохранено в библиотеке');
+        expect(view.namedSaved).toBe(namedRevision === 7);
+        expect(view.detail).toContain(location === 'synced' ? 'в облаке' : 'на устройстве');
+      }
+    }
   });
-
-  it('ревизия вне очереди не выдаётся за ожидание сети', () => {
-    // После расхождения местная ревизия остаётся на устройстве, а очередь пуста: сама
-    // она никуда не уедет, и подпись обязана назвать действие, а не обещать сеть.
-    expect(describeSaveState({ local: 'saved', durability: durable('queued', 'scene'), queued: false }))
-      .toMatchObject({ label: 'В облако не отправлено', tone: 'warn', retryable: false });
-    expect(describeSaveState({ local: 'saved', durability: durable('queued', 'scene'), queued: false }).detail)
-      .toContain('сохраните задачу заново');
+  it('never borrows a location or named confirmation from another document, revision or record kind', () => {
+    for (const mismatch of [{ documentId: 'another' }, { revision: 6 }, { kind: 'draft' as const }]) {
+      const view = describeSaveState({ ...base, namedRevision: 7, durability: { ...durable('synced', 'scene'), ...mismatch } });
+      expect(view).toMatchObject({ label: 'Сохранение сцены', detail: 'сохраняем на устройстве…', namedSaved: false });
+    }
+    expect(describeSaveState({ ...base, namedRevision: 6, durability: { ...durable('synced', 'scene'), revision: 6 } }))
+      .toMatchObject({ label: 'Изменения в черновике', namedSaved: false });
   });
-
-  it('ошибка относится к операции этой ревизии и предлагает retry', () => {
-    expect(describeSaveState({ local: 'saved', durability: durable('failed'), queued: true })).toMatchObject({
-      label: 'Не удалось сохранить в облаке — повторить',
-      retryable: true,
-      tone: 'danger',
+  it('requires a new save for a revision outside the queue', () => {
+    const view = describeSaveState({ ...base, durability: durable('queued') });
+    expect(view).toMatchObject({ label: 'Черновик', detail: 'на устройстве', tone: 'warn', retryable: false });
+    expect(view.issue).toContain('сохраните задачу заново');
+  });
+  it('preserves the full cloud error and offers retry for this revision', () => {
+    expect(describeSaveState({ ...base, durability: durable('failed'), queued: true })).toMatchObject({
+      label: 'Черновик', issue: 'Не удалось сохранить в облаке. Сеть недоступна.', retryable: true, tone: 'danger',
     });
   });
-
-  it('локальная запись и отказ хранилища перекрывают destination', () => {
-    expect(describeSaveState({ local: 'saving', durability: durable('synced'), queued: false }).label)
-      .toBe('Сохраняем на устройстве…');
-    expect(describeSaveState({ local: 'unavailable', durability: durable('synced'), queued: false })).toMatchObject({
-      label: 'Автосохранение недоступно', offerExport: true,
-    });
+  it('routes rejected operations to account recovery instead of retrying an empty queue', () => {
+    expect(describeSaveState({ ...base, durability: durable('failed'), queued: false }))
+      .toMatchObject({ retryable: false, offerAccount: true });
+  });
+  it('does not claim previous durability while saving or when storage is blocked', () => {
+    for (const local of ['saving', 'unavailable'] as const) {
+      const view = describeSaveState({ ...base, local, namedRevision: 7, durability: durable('synced', 'scene') });
+      expect(view.namedSaved).toBe(false);
+      expect(view.detail).not.toContain('в облаке');
+      expect(view.offerExport).toBe(local === 'unavailable');
+    }
   });
 });

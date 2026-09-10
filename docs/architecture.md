@@ -1423,7 +1423,12 @@ responses in [backend-api.md](backend-api.md).
 The top-level status is built only from the durable state of the open `documentId+revision`:
 a device draft, an account draft, or a named account scene in the queued/synced/failed
 state. So another task's queue cannot pass itself off as the current one saved to the
-cloud. Visible labels require no hover, and a failed status triggers a retry. The global
+cloud. The primary label always distinguishes a new draft, edits beyond the named revision, and
+an explicitly saved current library revision. Device/cloud location is secondary and remains
+visible at every width. A durability result must match document id, revision and expected
+record kind; pending/stale reads cannot claim a saved named revision. Retry is offered only
+for an operation still in the outbox; a rejected operation links to account recovery, and an
+unconfirmed revision outside the queue asks for a new save. Visible labels require no hover. The global
 queue and the most recent sync are shown separately in the account panel. The label is
 decided by the pure function `describeSaveState` (`src/app/saveState.ts`).
 
@@ -2143,14 +2148,26 @@ and the «Задача и решение» drawer, which is where the statement,
 during a lesson. A solved task says so and names that drawer instead of the right column.
 There is no branch for a stale answer, because a shown answer is never stale: the edit that
 makes one stale takes it down in the same step (`solved` and `solutionStale` below).
-The top bar keeps the scene title and Undo/Redo together. Its action groups follow one
-DOM and visual order: New task and Library; Save, Share and the current save status;
-Presentation, Help and account access. Library opens the saved-scene, task-book and
-publication workspace. Save remains the primary accent, while Library and Presentation
-have supporting icons and visible text. All header buttons have targets of at least 40 px. There is no `Ещё` menu:
-commands one reaches for mid-lesson cannot live behind a disclosure. The room for them comes
-from the visible product name, which moved to the left column's overview; the page `h1`
-stays in the header, unseen, addressed to the document outline and the screen reader.
+The header is document-centered (`src/ui/Topbar.tsx`): Library and New task are navigation;
+the editable title, Save and work state form the current-document group; global Undo/Redo and Share follow in the same visual and keyboard
+order; Presentation, Help and account access sit on the right.
+At wide desktop widths this is one row. At notebook widths navigation and the document
+occupy the first row, with history left and Share/workspace commands right on the second.
+Targets are at least 40 px on desktop and 48 px with a coarse pointer. Save keeps its label
+and position: meaningful work awaiting an explicit save gets the accent, and a confirmed
+current named save is neutral. No other global command inherits that accent.
+
+At widths up to 600 px, the title and work state stay visible, followed by Library,
+Presentation and the labeled «Действия» disclosure. Remaining commands are ordinary buttons
+in that panel, reachable with Tab and touch. Escape closes it and restores focus; outside
+interaction/focus departure closes it. Modal commands first focus the persistent disclosure
+trigger so modal focus restoration has a live destination. Crossing the breakpoint resets
+the disclosure and restores header focus if a replaced control held it. This narrow-only
+exception keeps direct actions on desktop and interactive boards without changing the editor's
+interaction model. Storage/cloud errors use a separate wrapping row with complete explanation
+and recovery actions; no actionable text is clamped or hidden. The header reports its measured height through a
+CSS variable so transient document notices appear below it instead of covering the work state. The visible product name
+remains in the construction overview and the header retains an accessible `h1`.
 
 ## Checks: properties over examples
 
@@ -2334,12 +2351,12 @@ on screen. There is no "shown and stale" pair: an edit that raises `solutionStal
 solve again"), next to the «Решить» button; at that moment the strip calls for pressing it.
 The invariant is pinned by exhaustive sweep in `src/app/solutionFreshness.test.ts`.
 
-The top bar stays on one line when its complete action groups fit. An intrinsic-width
-wrap keeps the fixed save-status slot clear of neighboring controls when account access,
-export fallback or wider text needs extra room. Below 1180 px, the title/history take the
-first row and action groups can also wrap internally, preserving their order. A solid accent belongs to the active tool and
-the primary action; tabs and global commands are marked by shape, without competing with
-them for the same color.
+The header uses explicit layout tiers rather than allowing unrelated command groups to
+wrap opportunistically: a single row above 1700 px; two rows through 1001–1700 px;
+a stacked adaptation through 601–1000 px; and the narrow disclosure at 600 px or below.
+The primary work state and secondary location remain readable throughout. A solid accent
+belongs to the active tool and meaningful work awaiting explicit Save; tabs and global
+commands use shape without competing for that color.
 
 When four drawing tabs leave insufficient room for the full row of camera words, the camera
 group becomes one native «Вид камеры…» selector through a centre-column query. Every

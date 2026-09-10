@@ -98,13 +98,13 @@ test('signed-out и signed-in состояния проходят через н�
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account).toContainText('Все очереди отправлены');
   await account.getByRole('button', { name: 'Закрыть' }).click();
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 });
 
 test('верхний durable status не смешивается с глобальной очередью Account', async ({ page, context }) => {
   await signIn(page, 'status@example.test');
   await saveNamed(page, 'Первая синхронизированная');
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const sourceCard = page.getByRole('dialog', { name: 'Библиотека' }).locator('.scene-card').filter({ hasText: 'Первая синхронизированная' });
@@ -113,7 +113,7 @@ test('верхний durable status не смешивается с глобал�
   const copy = page.getByRole('dialog', { name: 'Сохранить копию' });
   await copy.getByLabel('Название сцены').fill('Текущая синхронизированная');
   await copy.getByRole('button', { name: 'Сохранить копию' }).click();
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const syncedAccount = page.getByRole('dialog', { name: 'Аккаунт' });
   await syncedAccount.getByRole('button', { name: 'Синхронизировать сейчас' }).click();
@@ -128,19 +128,19 @@ test('верхний durable status не смешивается с глобал�
   await confirmDocumentReplacement(page);
   await page.getByLabel('Название задачи').fill('Первая — офлайн-правка');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.locator('.save-status')).toContainText('Сохранено на устройстве — ждёт сеть');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве · ждёт сеть');
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('dialog', { name: 'Библиотека' }).locator('.scene-card')
     .filter({ hasText: 'Текущая синхронизированная' }).getByRole('button', { name: 'Открыть' }).click();
   await confirmDocumentReplacement(page);
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account.locator('.account__status')).toContainText('Нет сети — отправим позже');
   // Глобальная ошибка другой задачи не меняет верхнюю подпись открытой ревизии.
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 });
 
 test('IndexedDB сохраняет общий sync-предок при локальном обновлении именованной сцены', async ({ page }) => {
@@ -148,7 +148,7 @@ test('IndexedDB сохраняет общий sync-предок при лока�
   const uid = `cloud-e2e:${identity}`;
   await signIn(page, identity);
   await saveNamed(page, 'Синхронизированная ревизия');
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   const initial = await page.evaluate((accountId) => {
     const inspect = (window as typeof window & {
@@ -164,7 +164,7 @@ test('IndexedDB сохраняет общий sync-предок при лока�
   await page.getByLabel('Название задачи').fill('Локальная следующая ревизия');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   const readUpdated = () => page.evaluate((accountId) => {
     const inspect = (window as typeof window & {
@@ -195,7 +195,7 @@ test('IndexedDB сохраняет общий sync-предок при лока�
 test('online-share выбран по умолчанию, а без сети виден явный embedded fallback', async ({ page, context }) => {
   await signIn(page, 'share@example.test');
   await page.getByLabel('Название задачи').fill('Снимок к уроку');
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   await page.getByRole('button', { name: 'Поделиться' }).click();
   let share = page.getByRole('dialog', { name: 'Поделиться сценой' });
@@ -278,7 +278,7 @@ test('uid меняет namespace без чужой библиотеки или d
   await tasks.getByRole('button', { name: 'Закрыть' }).click();
 
   await page.getByLabel('Название задачи').fill('Черновик Алисы');
-  await expect(page.locator('.save-status')).toContainText('Сохранено в облаке');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
   await signOut(page);
   const bobFrames = await signIn(page, 'bob@example.test', true);
   expect(bobFrames, 'между Auth callback и гидрацией Bob не рисуется draft Alice')

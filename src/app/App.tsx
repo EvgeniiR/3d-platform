@@ -79,7 +79,7 @@ import { flatStyles } from '../ui/flat';
 import { ScenePanel, type SceneController, type SceneReport } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
 import { ToolRail, toolOrderFor } from '../ui/ToolRail';
-import { Button, Popover, Segmented, Switch, TextInput } from '../ui/atoms';
+import { Button, Popover, Segmented, Switch } from '../ui/atoms';
 import {
   describeIssues,
   downloadJson,
@@ -123,7 +123,8 @@ import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigat
 import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
 import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState, type LocalStage } from './saveState';
-import { AccountButton, AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
+import { Topbar } from '../ui/Topbar';
+import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
 import { sceneDisplayTitle } from '../model/scene';
@@ -888,9 +889,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const kind = namedRevision === state.revision ? 'scene' : 'draft';
     void (async () => {
       const value = await repository.documentDurability(kind, state.documentId, state.revision);
-      // Очередь спрашиваем только там, где ответ что-то меняет: `queued` — единственное
-      // состояние, у которого «ждёт сеть» и «уже не уедет» выглядят одинаково.
-      const queued = value?.location === 'queued'
+      // Queue membership distinguishes a pending upload from a branch outside the
+      // queue, and a retryable error from a rejected operation in account recovery.
+      const queued = value?.location === 'queued' || value?.location === 'failed'
         ? await isQueuedRevision(repository, kind, state.documentId, state.revision)
         : false;
       if (!active) return;
@@ -3043,7 +3044,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
   }
   // Две независимые вещи: что сохранено и докуда доехало. Решение — в чистой функции.
-  const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision });
+  const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision, documentId: state.documentId, revision: state.revision, namedRevision });
   const onlineShareAvailable = canPublishOnline(cloud.publishShare !== null, cloud.online);
   const onlineShareUnavailableReason = onlineShareAvailable
     ? null
@@ -3280,113 +3281,25 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         />
       ) : null}
 
-      <header className="topbar">
-        <div className="topbar__document">
-          {/* Видимое название площадки стоит в обзоре левой колонки: см. `AppBrand`. */}
-          <h1 className="sr-only">{`${APP_NAME} — ${APP_TAGLINE}`}</h1>
-
-          <div className="topbar__scene">
-            <TextInput
-              value={state.scene.title}
-              onChange={(title) => dispatch({ type: 'set-scene-title', title })}
-              ariaLabel="Название задачи"
-              placeholder={sceneDisplayTitle(state.scene)}
-            />
-          </div>
-          {/* История относится к открытому документу, поэтому стоит рядом с его
-              названием, но остаётся вне обвязки конкретного чертежа. */}
-          <div className="topbar__history">
-            <Button
-              size="sm"
-              onClick={() => dispatch({ type: 'undo' })}
-              disabled={!canUndo(state)}
-              title="Отменить последнее изменение (Ctrl+Z)"
-            >
-              <span className="button-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M7 5H3v-4" />
-                  <path d="M3.5 5a7 7 0 1 1-.2 8.5" />
-                </svg>
-              </span>
-              Отменить
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => dispatch({ type: 'redo' })}
-              disabled={!canRedo(state)}
-              title="Вернуть отменённое (Ctrl+Shift+Z)"
-            >
-              <span className="button-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M13 5h4v-4" />
-                  <path d="M16.5 5a7 7 0 1 0 .2 8.5" />
-                </svg>
-              </span>
-              Вернуть
-            </Button>
-          </div>
-        </div>
-
-        <div className="topbar__actions">
-          <div className="topbar__navigation" role="group" aria-label="Создание и открытие">
-            <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
-              Новая задача
-            </Button>
-            <Button onClick={() => { setTasksView(undefined); setPersistenceModal({ kind: 'scenes' }); }}>
-              <span className="button-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M2 3h4v14H2zM8 3h4v14H8zM14 4l2-.5 3 12-2 .5z" />
-                </svg>
-              </span>
-              Библиотека
-            </Button>
-          </div>
-          <div className="topbar__save" role="group" aria-label="Сохранение и передача сцены">
-            <Button variant="primary" onClick={() => void saveCurrent()}>
-              Сохранить
-            </Button>
-            <Button onClick={() => setPersistenceModal({ kind: 'share' })} title="Отдать копию сцены ссылкой">
-              Поделиться
-            </Button>
-            {saveView.offerExport ? (
-              <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button>
-            ) : null}
-            {/* Какая версия сейчас на экране и в каком она состоянии. «Сохраняем на
-                устройстве…» говорится о двух разных вещах — идущей записи и версии,
-                которой нет в записанном черновике, — и по одному тексту их не различить
-                ни в отчёте упавшей проверки, ни в чужом CI. */}
-            <span
-              className="save-status"
-              role="status"
-              data-revision={state.revision}
-              data-document={state.documentId}
-              data-stage={saveStatus}
-            >
-              {saveView.retryable ? (
-                <button type="button" className={`save-status__line save-status__retry save-status__line--${saveView.tone}`} onClick={cloud.refresh}>
-                  {saveView.label}
-                </button>
-              ) : <span className={`save-status__line save-status__line--${saveView.tone}`}>{saveView.label}</span>}
-              <span className="save-status__detail">{saveView.detail}</span>
-            </span>
-          </div>
-          <div className="topbar__workspace" role="group" aria-label="Показ и помощь">
-            {/* Presentation changes the whole workspace and remains separate from file actions. */}
-            {presentationMode ? null : (
-              <Button onClick={enterPresentation} title="Оставить максимум места для чертежа">
-                <span className="button-icon" aria-hidden="true">
-                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 3h16v10H2zM10 13v4M6 18l4-1 4 1" />
-                  </svg>
-                </span>
-                Режим показа
-              </Button>
-            )}
-            <Button onClick={() => setHelpOpen(true)} title="Как устроена площадка">Справка</Button>
-            <AccountButton auth={cloud.auth} onOpen={() => setPersistenceModal({ kind: 'account' })} />
-          </div>
-        </div>
-      </header>
+      <Topbar
+        appTitle={`${APP_NAME} — ${APP_TAGLINE}`}
+        title={state.scene.title}
+        placeholder={sceneDisplayTitle(state.scene)}
+        documentId={state.documentId}
+        revision={state.revision}
+        stage={saveStatus}
+        save={saveView}
+        emphasizeSave={isMeaningfulDocument(toDocumentState(state)) && (!saveView.namedSaved || saveView.offerSave)}
+        canUndo={canUndo(state)} canRedo={canRedo(state)} auth={cloud.auth}
+        onTitle={(title) => dispatch({ type: 'set-scene-title', title })}
+        onLibrary={() => { setTasksView(undefined); setPersistenceModal({ kind: 'scenes' }); }}
+        onNew={startNewTask} onSave={() => void saveCurrent()}
+        onShare={() => setPersistenceModal({ kind: 'share' })}
+        onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })}
+        onPresentation={enterPresentation} onHelp={() => setHelpOpen(true)}
+        onAccount={() => setPersistenceModal({ kind: 'account' })}
+        onExport={() => setPersistenceModal({ kind: 'export' })} onRetry={cloud.refresh}
+      />
       {publicationSource?.documentId === state.documentId ? (
         <div className="catalog-source" role="status">
           Открыта копия задачи «{publicationSource.detail.title}». Автор: {publicationSource.detail.authorName ?? 'не указан'}.
@@ -4192,7 +4105,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onOpenPublication={requestPublication}
           onRestore={(document) => { setPersistenceModal(null); requestDocument(copyDocument(document, 'recovery')); }}
           currentNamed={namedRevision !== null}
-          currentStatus={saveView.label}
+          currentStatus={`${saveView.label} · ${saveView.detail}`}
           scenes={scenes}
           recovery={recovery}
           deviceDraft={deviceDraft}

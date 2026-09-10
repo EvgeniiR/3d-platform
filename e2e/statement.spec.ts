@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
   await openFigureEditor(page);
-  await expect(page.locator('.save-status')).toContainText('Только на устройстве');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
 });
 
 test('visible control labels are their accessible names', async ({ page }) => {
