@@ -25,7 +25,7 @@ export function setPasswordLetter(to: string, origin: string, token: string, isN
   const link = `${origin}${APP_PATH}#reset=${encodeURIComponent(token)}`;
   return {
     to,
-    subject: isNew ? 'Аккаунт на площадке: задайте пароль' : 'Восстановление доступа',
+    subject: isNew ? 'MathPlatform · Стереометрия: задайте пароль' : 'MathPlatform · Стереометрия: восстановление доступа',
     text: [
       'Здравствуйте!',
       '',

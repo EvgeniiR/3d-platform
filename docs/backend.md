@@ -103,7 +103,9 @@ never accepted in the form itself, or the owner following the link would legitim
 password set by whoever entered someone else's address.
 
 **There is one email** — «задайте пароль» (Set a password), with a different subject line
-for a new account and for recovery. One-time links live in `email_tokens`, which stores only
+for a new account and for recovery, both carrying the fixed brand prefix `MathPlatform ·
+Стереометрия:` so the message is recognizable in an inbox (`server/mail/mailer.ts`,
+`server/mail/letters.ts`). One-time links live in `email_tokens`, which stores only
 the token's `sha256`: the email with the working link sits in the mailbox, and a database
 dump must not yield a second one just like it. The link is valid for an hour.
 

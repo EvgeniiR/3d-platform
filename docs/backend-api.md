@@ -162,8 +162,9 @@ cannot tell the address's owner apart from whoever entered someone else's addres
 
 **The response is always `204`** — whatever the address's state. Otherwise the form turns
 into a way to find out whether a given person has an account here. The difference travels
-in the email, seen only by the mailbox owner: the subject line is either «задайте пароль»
-(Set a password) or «восстановление доступа» (Recover access).
+in the email, seen only by the mailbox owner: the subject line, after the fixed brand prefix
+`MathPlatform · Стереометрия:`, is either «задайте пароль» (Set a password) or «восстановление
+доступа» (Recover access).
 
 **`reset` is one link for both cases** — account creation and recovery: it is the same
 action. The token is spent in the same request that checks it, so following the link again
