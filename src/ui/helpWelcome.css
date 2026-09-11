@@ -1,0 +1,32 @@
+.overview-card.help-welcome {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+.help-welcome h2 { margin: 0; font-size: 18px; line-height: 1.25; }
+.help-welcome p { margin: 0 0 4px; font-size: var(--fs-body); line-height: 1.5; }
+.help-welcome .btn { width: 100%; min-height: var(--target); }
+.help-welcome__copy { display: grid; gap: 4px; }
+.overview-card.help-welcome--compact {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 12px 20px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.help-welcome--compact .btn { width: auto; }
+@media (max-width: 700px) {
+  .overview-card.help-welcome--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+  .help-welcome--compact .help-welcome__copy { grid-column: 1 / -1; }
+  .help-welcome--compact .btn { min-width: 0; white-space: normal; }
+}
+@media (max-width: 420px) {
+  .overview-card.help-welcome--compact { grid-template-columns: minmax(0, 1fr); }
+  .help-welcome--compact .help-welcome__copy { grid-column: auto; }
+}

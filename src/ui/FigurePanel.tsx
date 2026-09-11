@@ -124,6 +124,8 @@ export interface FigurePanelProps {
   route: FigureRoute;
   onRoute: (route: FigureRoute) => void;
   brand: ReactNode;
+  /** Optional first-visit guidance replaces the generic quick-start card. */
+  introduction?: ReactNode;
   /** Presentation keeps the construction summary visible but removes every editing route. */
   authoringDisabled?: boolean;
   dispatch: (action: Action) => void;
@@ -278,6 +280,7 @@ function FigureOverview({
   onSelect,
   onRoute,
   brand,
+  introduction,
   authoringDisabled = false,
   dispatch,
 }: FigurePanelProps): ReactNode {
@@ -308,6 +311,7 @@ function FigureOverview({
   return (
     <div className="panel figure-overview" data-figure-route="overview">
       {brand}
+      {introduction}
       <section className="overview-card" aria-labelledby="figure-overview-heading">
         <div className="overview-card__head">
           <div>
@@ -385,7 +389,7 @@ function FigureOverview({
 
       {authoringDisabled ? (
         <Callout kind="info">В режиме показа построения и данные задачи доступны только для просмотра.</Callout>
-      ) : constructed === 0 ? (
+      ) : constructed === 0 && !introduction ? (
         <section className="overview-card overview-card--tips">
           <span className="overview-card__eyebrow">Быстрый старт</span>
           <p>Щелчок выбирает объект. Меню его действий открывают правая кнопка мыши, долгое нажатие пальцем и клавиша Menu — оно подписано именем объекта и действует там, куда нажали.</p>
@@ -536,7 +540,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: F
 
       <Section
         title={roundTemplate ? 'Параметры круглого тела' : 'Многогранник'}
-        hint="Выберите заготовку и задайте размеры — фигура перестроится сразу. Значения можно писать выражениями: 2, 5/2, √3, 2√3, 4cos(30)."
+        hint="Выберите заготовку и задайте размеры — фигура перестроится сразу. Примеры записи: 5/2, sqrt(3), корень(3), 2*sqrt(3)."
       >
         <Field label="Заготовка">
           <Select
@@ -581,7 +585,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: F
         ) : null}
 
         <p className="hint hint--tight">
-          Размеры записаны в величине «{scaleSummary(state.scale)}» — она выбирается в обзоре колонки.
+          Единица длины: «{scaleSummary(state.scale)}». Изменить её можно в обзоре «Построения».
         </p>
 
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}

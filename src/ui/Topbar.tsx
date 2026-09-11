@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
 import type { LocalStage, SaveView } from '../app/saveState';
 import { AccountButton } from './Account';
@@ -25,6 +25,7 @@ interface TopbarProps {
   onRedo: () => void;
   onPresentation: () => void;
   onHelp: () => void;
+  helpReturnRef?: RefObject<HTMLButtonElement | null>;
   onAccount: () => void;
   onExport: () => void;
   onRetry: () => void;
@@ -43,6 +44,10 @@ export function Topbar(props: TopbarProps) {
   const [expanded, setExpanded] = useState(false);
   const header = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const helpTrigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (props.helpReturnRef) props.helpReturnRef.current = narrow ? trigger.current : helpTrigger.current;
+  }, [narrow, props.helpReturnRef]);
   const disclosure = useRef<HTMLDivElement>(null);
   const panelId = useId();
   useLayoutEffect(() => {
@@ -94,7 +99,7 @@ export function Topbar(props: TopbarProps) {
     <Button onClick={run(props.onUndo)} disabled={!props.canUndo} title="Отменить последнее изменение (Ctrl+Z)"><Icon kind="undo" />Отменить</Button>
     <Button onClick={run(props.onRedo)} disabled={!props.canRedo} title="Вернуть отменённое (Ctrl+Shift+Z)"><Icon kind="redo" />Вернуть</Button>
   </div>;
-  const services = <><Button onClick={run(props.onHelp)}>Справка</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} /></>;
+  const services = <><Button buttonRef={helpTrigger} onClick={run(props.onHelp)}>Справка</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} /></>;
   const title = <div className="topbar__scene"><TextInput value={props.title} onChange={props.onTitle} ariaLabel="Название задачи" placeholder={props.placeholder} /></div>;
   const status = <span className="save-status" role="status" data-revision={props.revision} data-document={props.documentId} data-stage={props.stage}>
     <span className={`save-status__line save-status__line--${props.save.tone}`}>{props.save.label}</span>

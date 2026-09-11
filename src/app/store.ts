@@ -606,10 +606,10 @@ export type Action =
   | { type: 'load-scene'; scene: Scene; title?: string }
   | { type: 'apply-document'; document: DocumentState; history?: DraftHistory }
   /**
-   * Результат сохранения, вернувшийся к той же задаче: `base` — ревизия, с которой
-   * сохранение начиналось.
+   * A completed save carries the original document identity and revision. Copies may
+   * return a different identity, so the saved payload cannot identify the source.
    */
-  | { type: 'apply-saved'; document: DocumentState; base: number }
+  | { type: 'apply-saved'; document: DocumentState; base: number; sourceDocumentId: string }
   | { type: 'set-statement-mode'; mode: StatementState['mode'] }
   | { type: 'set-plain-statement'; text: string }
   | { type: 'set-scene-statement'; nodes: StatementNode[] }
@@ -2961,32 +2961,6 @@ function baseReducer(state: AppState, action: Action): AppState {
         mode: defaultModeFor(action.document.presentation?.centerView ?? DEFAULT_PRESENTATION.centerView),
       };
 
-    /*
-     * Сохранение записало ту версию, которую взяло. Если учитель за это время что-то
-     * набрал, набранное остаётся на экране: сохранение идёт через диск и сеть, за это
-     * время успевают дописать название, и молча заменять экран сохранённой версией
-     * значит терять работу — вместе с историей отмены, которую замена обнуляет.
-     * Экранная версия при этом впереди сохранённой, и строка состояния честно
-     * называет её черновиком, пока её не сохранят снова.
-     */
-    case 'apply-saved':
-      if (state.revision === action.base) {
-        return {
-          ...applyDocumentState(state, action.document),
-          history: state.history,
-          // Saving acknowledges this document; it is not a document switch.
-          lastConstruction: state.lastConstruction,
-        };
-      }
-      /*
-       * Экранная версия разошлась с сохранённой, и номер ей нужен свой: сохранение
-       * прибавляет единицу к той ревизии, с которой начиналось, — ровно столько же
-       * прибавляет набранная в это время правка. Совпавший номер строка состояния
-       * прочитала бы как «эта версия и есть сохранённая» и назвала бы набранное
-       * сохранённым. Номер больше обоих не совпадёт ни с чем.
-       */
-      return { ...state, revision: Math.max(state.revision, action.document.revision) + 1 };
-
     case 'set-statement-mode':
       if (action.mode === state.statement.mode) return state;
       if (action.mode === 'plain') {
@@ -3566,7 +3540,49 @@ function editStatementBelowProvisionalLine(state: AppState, action: Action): App
   };
 }
 
+/**
+ * A save acknowledges the current lesson; it does not reopen its stored projection.
+ * The producer changes only identity, revision, provenance and title. In particular,
+ * toDocumentState settles transient geometry, so adopting its scene would discard a
+ * live endpoint or drag even when no durable revision has changed.
+ * The source identity belongs to the save request; saved copies may have a new id.
+ */
+function acknowledgeSavedDocument(state: AppState, document: DocumentState, base: number, sourceDocumentId: string): AppState {
+  if (state.documentId !== sourceDocumentId) return state;
+  if (state.revision !== base) {
+    // Keep newer work distinct from both the acknowledged and current revisions.
+    return { ...state, revision: Math.max(state.revision, document.revision) + 1 };
+  }
+  const titleChanged = state.scene.title !== document.scene.title;
+  const scene = titleChanged ? { ...state.scene, title: document.scene.title } : state.scene;
+  let history = state.history;
+  if (titleChanged && (state.dragging || hasProvisionalConstructionPoint(state))) {
+    // The private transaction origin must keep the saved title on cancel or no-op end.
+    // Ordinary Undo snapshots remain unchanged: they still describe the teacher's edits.
+    const origin = history.past.at(-1);
+    if (origin) {
+      history = {
+        ...history,
+        past: [...history.past.slice(0, -1), { ...origin, scene: { ...origin.scene, title: document.scene.title } }],
+      };
+    }
+  }
+  return {
+    ...state,
+    documentId: document.documentId,
+    revision: document.revision,
+    provenance: document.provenance,
+    libraryTaskId: document.provenance.libraryTaskId,
+    scene,
+    history,
+  };
+}
+
 export function reducer(state: AppState, action: Action): AppState {
+  // Acknowledgments own no gesture or history entry; do not settle or reject them through
+  // the ordinary editing guards below.
+  if (action.type === 'apply-saved') return acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId);
+
   if (action.type === 'undo' || action.type === 'redo') {
     // A provisional point has its origin in the private transient history slot. Consume
     // that slot without creating a redo entry: otherwise Redo could resurrect the
@@ -3704,13 +3720,8 @@ export function reducer(state: AppState, action: Action): AppState {
           };
     }
   }
-  // `apply-saved` is an acknowledgement of an already numbered revision, not a new
-  // document edit. Running it through the ordinary change path would immediately add
-  // another revision and make a just-saved named scene look like a draft again.
-  if (action.type === 'apply-saved') return next;
   if (RESET_HISTORY.has(action.type)) {
-    // Прошлое теряет смысл там, где задачу заменили. Отклонённое `apply-saved` ничего
-    // не заменило — набранное на экране осталось, и отменять его по-прежнему есть чем.
+    // Replacing a document resets its history unless an explicit companion was restored.
     if (action.type === 'apply-document' && action.history) return next;
     return next.scene === state.scene ? next : { ...next, history: EMPTY_HISTORY, lastEdit: null };
   }
@@ -3988,9 +3999,8 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
     // раскрытие сюда не входят — это состояние идущего урока.
     ...presentationOf(document),
-    // The tool is deliberately left alone here: acknowledging a save (`apply-saved`) comes
-    // through this same function, it happens by itself, and it must not reset a tool the
-    // teacher chose. A document switch does that separately — `apply-document`.
+    // Adapt the current tool to the projected view. The application-level open action
+    // selects that view's default tool explicitly in `apply-document`.
     mode: modeForView(state.mode, presentationOf(document).centerView),
     // Workspace-only, like `mode` above: an opened document never arrives with the previous
     // one's figure-focus choice.

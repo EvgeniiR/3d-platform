@@ -55,6 +55,8 @@ The main implementation lives in `src/model/figure.ts`, exact operations in
 `src/math/` uses rational numbers on `BigInt` and finite sums of radicals of the form
 Σ cᵢ√rᵢ. Model coordinates, vectors, products, and semantic predicates remain exact
 wherever possible.
+Absolute value uses a certified exact sign: fixed-point root bounds account for
+coefficient-weighted truncation, and an unresolved sign is refused rather than guessed.
 
 That set is a field, division included, and `radDiv` writes the quotient out for divisors
 of up to four independent radicals: one and two are cleared by the conjugate, wider ones
@@ -1299,12 +1301,25 @@ Replacing the document in one transaction moves the previous draft into recovery
 conflict creates a copy. Autosaving the draft never changes a named scene and is explicitly
 shown as a local draft.
 
-The draft is written from one place — autosave in `App`. Saving a task under a name goes
-over disk and network, and everything the teacher typed in the meantime stays on screen: a
-save result is applied by the `apply-saved` action, and it replaces the state only if the
-revision on screen is still the one the save started from (D-032). The draft then appends
-that same autosave — whatever was left on screen — and the status turns green after this
-write, not before it.
+The draft is written from one place — autosave in `App`. A named save is acknowledged by
+`apply-saved`, which first checks the request's `sourceDocumentId` against the current
+workspace and ignores a different source without changing state. If the source and base
+revision still match, it adopts only the saved identity, revision, provenance, library-task
+association, and title. Live geometry, typed expressions, prepared solution and reveal state,
+tools, selections, camera fitting, and pending gestures remain intact. A changed title is
+also carried into the private origin of an active drag or provisional construction so that
+cancelling it retains the saved name; ordinary undo snapshots remain unchanged. If the source
+matches but its revision differs from the captured base, current work stays intact and its revision becomes
+one greater than both the current and saved revisions (D-032). Autosave then writes that
+live work as the draft; durability status follows the completed write.
+
+`App` also checks the live workspace identity after asynchronous save completion before
+updating named-save metadata, draft scheduling, or feedback. It closes only the save dialog
+that owns the completed request. Saving a copy from the library may open that copy only
+while the original workspace identity, revision, and originating save dialog still match;
+otherwise the copy remains in the library. This prevents a late completion from replacing
+newer work or dismissing a newer dialog. Actually opening a document still uses
+`apply-document` and resets the solution and transient workspace state.
 
 User scene names are unique after whitespace normalization and case-insensitive comparison.
 Case folding does not depend on the locale: the key is stored, and a rule that differs
@@ -1454,16 +1469,60 @@ server. Expected fixture answers never enter previews.
 
 ## Built-in help
 
-`HelpModal` (`src/ui/Modals.tsx`) shows one topic at a time. `HELP_TOPICS` is a real tablist —
-`role="tab"`/`role="tabpanel"`, roving `tabindex` with arrows, Home and End, and a visible
-selected state that needs no hover — and only the selected topic exists in the markup
-(`HelpTopicBody`). The chips used to be a bookmark rather than a switch: they scrolled to a
-heading inside a single scroll of about forty thousand characters, whose longest paragraph ran
-to some six hundred words. Nobody reads that at a desk, let alone at a board. Each topic is
-laid out as headings, short paragraphs and lists; the text still describes actual behaviour, so
-the restructuring moved facts around rather than dropping them. The mouse-and-board note is
-common to every topic and therefore stands under the panel, outside all of them. Programmatic
-switching, not `href="#…"`: the tab address already carries a task's share link in its hash.
+`HelpModal` (`src/ui/HelpModal.tsx`, re-exported by `Modals.tsx`) is a wide illustrated
+handbook with a five-step cube lesson and six independently readable reference topics.
+`HelpLesson`, `HelpReference`, and `HelpPrimitives` separate shared lesson actions, reference
+compositions, and disclosure behavior. The rail separates introductory steps from lookup;
+at narrow widths a labelled disclosure opens the topic list. Arrow keys and Home/End move
+between topics, with one tab stop for the rail.
+
+`useHelpSession`, owned by `App`, keeps the current topic, lesson step, reference return
+step, per-topic scroll offsets, and topic/item disclosure state for the loaded page.
+Closing and reopening resumes the same reading position; a reference detour returns to the
+same lesson step. Step navigation starts that step at its top; «К первому шагу» restarts
+only guide navigation. A reload resets this state. No help action writes the URL hash,
+document, undo history, autosave, account, export, or share state.
+
+«Попробовать с подсказкой» closes the handbook and displays `HelpCompanion`: a non-modal
+instruction strip above the existing workspace. It uses the same step actions and preserves
+the real figure, editor route, and active tool/task mode. The teacher performs every action
+manually; Next changes the instruction without claiming completion. The strip does not add
+a fourth column or cover the drawing. Its height is stable across steps at each responsive
+breakpoint, so step navigation cannot resize the canvas during work. Opening/hiding the
+strip is an explicit workspace resize, outside the drawing's two fixed control strips.
+It stays mounted behind an open handbook, preserving the invoking control for focus return,
+and is absent during presentation. Only the deliberate handoff focuses the strip; normal
+modal dismissal restores the invoking control. Hiding it keeps progress until reload.
+
+Real UI screenshots are imported into the single-file build and remain available offline.
+Manual switches show control/result alternatives, drawing views, and save/transfer/present
+stages. Screenshots are labelled examples, never invisible interactive scene controls.
+`ExpressionPractice` uses the production exact parser and formatter. Six always-expanded
+recipe groups expose square roots, absolute value, fractions/decimals, arithmetic and
+parentheses, integer powers, and all four trigonometric functions with their degree
+restriction and naming aliases. Every keyboard recipe can be tried in the same practice
+field without searching an unspecified examples disclosure. Field-specific rules remain
+separate; units and the shared scale are selected separately from a numeric coefficient.
+Practice never reaches the scene reducer. Ordinary Save retains the current workspace
+and revealed solution; opening a saved copy or reloading resets solution reveal and
+requires pressing «Решить» again. Workspace undo/redo shortcuts stay inactive while
+any modal is open; editable fields retain native browser undo, and normal scene undo works
+again while the non-modal companion is visible.
+
+`HelpWelcome` and `useHelpWelcome` offer «Короткое знакомство» on an ordinary fresh visit
+after draft restoration. At desktop widths the card replaces generic quick-start content
+in the construction overview; when columns are drawers it appears once in the visible
+outer header so discovering help does not require already knowing the panel controls.
+Both placements share the same eligibility and actions. Meaningful work, incoming links,
+presentation, and competing dialogs suppress the offer. Starting the guide or pressing
+«Не показывать снова» writes only `stereometry.help-welcome.dismissed` in browser storage.
+A failed initial draft read does not suppress guidance on a fresh board. Eligibility is
+recorded as soon as a draft is read, so later history or library failures cannot turn
+known meaningful or incompatible work into a first visit. The normal scene, link, and
+dialog guards still apply. If preference storage is blocked, dismissal still lasts for
+the application session. The permanent
+Help entry receives focus before the invitation disappears. The guide remains available
+there after dismissal; it is never opened automatically.
 
 ## Scene link
 

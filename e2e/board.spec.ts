@@ -373,3 +373,154 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await dialog.getByRole('button', { name: 'Продолжить работу', exact: true }).tap();
   await expect(dialog).toHaveCount(0);
 });
+
+/** Review the entire initial board, including the optional introduction, before authoring. */
+test('first-visit introduction is optional, dismissible, and leaves a neutral board after reload', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  const welcome = page.getByRole('region', { name: 'Знакомство с площадкой' });
+  await expect(welcome).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const before = await canvas(page).boundingBox();
+  await welcome.getByRole('button', { name: 'Короткое знакомство' }).tap();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(welcome).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).tap();
+  await expect(page.getByRole('button', { name: 'Справка', exact: true })).toBeFocused();
+  expect(await canvas(page).boundingBox()).toEqual(before);
+  await page.reload();
+  await waitForScene(page);
+  await expect(welcome).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Справка', exact: true }).tap();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('declining the first-visit card survives reload without opening a dialog', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByRole('button', { name: 'Не показывать снова', exact: true }).tap();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.locator('.help-welcome')).toHaveCount(0);
+});
+
+test('restored teacher work does not receive first-visit guidance', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByLabel('Название задачи').fill('Lesson prepared before introduction');
+  await expect(page.locator('.help-welcome')).toHaveCount(0);
+  // The visible durability detail belongs to this revision; a prior save may finish meanwhile.
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Lesson prepared before introduction');
+  await expect(page.locator('.help-welcome')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('an incoming lesson link suppresses introduction even on a clean board', async ({ page }) => {
+  await page.goto('/#i=abcdefghijklmnop');
+  await waitForScene(page);
+  await expect(page.locator('.help-welcome')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Короткое знакомство' })).toHaveCount(0);
+});
+
+test('blocked welcome preference storage still allows dismissal for the session', async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key: string) {
+      if (key === 'stereometry.help-welcome.dismissed') throw new DOMException('Storage blocked', 'SecurityError');
+      return get.call(this, key);
+    };
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'stereometry.help-welcome.dismissed') throw new DOMException('Storage blocked', 'SecurityError');
+      return set.call(this, key, value);
+    };
+  });
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByRole('button', { name: 'Не показывать снова', exact: true }).tap();
+  await openFigureEditor(page);
+  await page.locator('.column--left .context-panel__head .btn').first().tap();
+  await expect(page.locator('.help-welcome')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Справка', exact: true }).tap();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+for (const width of [1366, 1680]) {
+test(`first-visit guidance accompanies touch work and resets after reload at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/');
+  await waitForScene(page);
+  await useCoarsePointer(page);
+  await page.getByRole('button', { name: 'Короткое знакомство', exact: true }).tap();
+  await page.getByRole('button', { name: 'Попробовать с подсказкой', exact: true }).tap();
+  const hint = page.getByRole('region', { name: 'Подсказка первого урока' });
+  await expect(hint).toBeVisible();
+  const geometry = await canvas(page).boundingBox();
+  const sizes = await hint.locator('button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height));
+  expect(sizes.every((height) => height >= 48)).toBe(true);
+  expect(await hint.locator('.help-actions').evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(18);
+  await hint.getByRole('button', { name: 'Далее →', exact: true }).tap();
+  await expect(hint).toContainText('шаг 2 из 5');
+  expect(await canvas(page).boundingBox()).toEqual(geometry);
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await page.reload();
+  await waitForScene(page);
+  await expect(hint).toHaveCount(0);
+  await expect(page.locator('.help-welcome')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+});
+
+}
+
+// Storage availability must not determine whether the first board explains itself.
+test('blocked draft storage retains optional guidance and a neutral board after reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => { throw new DOMException('Storage blocked', 'SecurityError'); };
+  });
+  await page.goto('/');
+  await waitForScene(page);
+  const welcome = page.getByRole('region', { name: 'Знакомство с площадкой' });
+  await expect(welcome).toBeVisible();
+  await expect(page.locator('.save-status__detail')).toHaveText('не записано на устройстве');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await waitForScene(page);
+  await expect(welcome).toBeVisible();
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+  await welcome.getByRole('button', { name: 'Не показывать снова', exact: true }).tap();
+  await expect(welcome).toHaveCount(0);
+});
+
+test('known teacher work suppresses guidance even when its history cannot be restored', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByLabel('Название задачи').fill('Prepared lesson with unreadable history');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (query: IDBValidKey | IDBKeyRange) {
+      if (this.name === 'draftHistory') throw new DOMException('History blocked', 'UnknownError');
+      return get.call(this, query);
+    };
+  });
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.locator('.save-status__detail')).toHaveText('не записано на устройстве');
+  await expect(page.getByRole('region', { name: 'Знакомство с площадкой' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

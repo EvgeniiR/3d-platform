@@ -607,6 +607,7 @@ describe('сохранение и восстановление', () => {
       type: 'apply-saved',
       document: { ...saving, revision: savedRevision },
       base: state.revision,
+      sourceDocumentId: state.documentId,
     });
     expect(after.scene.title).toBe('Урок о кубе — правка');
     expect(after.revision).toBeGreaterThan(savedRevision);
@@ -617,7 +618,7 @@ describe('сохранение и восстановление', () => {
   it('принимает сохранённую версию, когда с начала записи ничего не набрали', () => {
     const state = reducer(createInitialState(), { type: 'set-scene-title', title: 'Урок о кубе' });
     const saved = { ...toDocumentState(state), revision: state.revision + 1 };
-    const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision });
+    const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision, sourceDocumentId: state.documentId });
     expect(after.revision).toBe(saved.revision);
     expect(after.scene.title).toBe('Урок о кубе');
   });
@@ -625,7 +626,7 @@ describe('сохранение и восстановление', () => {
   it('does not create a new revision merely by acknowledging the current saved one', () => {
     const state = reducer(createInitialState(), { type: 'set-scene-title', title: 'Saved lesson' });
     const saved = toDocumentState(state);
-    const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision });
+    const after = reducer(state, { type: 'apply-saved', document: saved, base: state.revision, sourceDocumentId: state.documentId });
 
     expect(after.revision).toBe(saved.revision);
     expect(after.history).toBe(state.history);

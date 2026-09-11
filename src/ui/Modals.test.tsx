@@ -7,19 +7,15 @@ import type { DocumentEnvelope, DocumentState } from '../app/document';
 import { createInitialState, toDocumentState } from '../app/store';
 import { HelpModal, ScenesModal } from './Modals';
 
-/**
- * Каждая тема справки узнаётся по одной своей фразе. Утверждения ниже смотрят на то, что
- * учитель видит на экране, а не на разметку: «виден ровно один раздел», «щелчок по чипу
- * сменил раздел», — поэтому проверять надо текст, а не имена классов.
- */
+/** Markers verify each visible workflow, independently of content implementation. */
 const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
-  { title: 'Начало работы', marker: 'Постройте фигуру' },
-  { title: 'Точки и отрезки', marker: 'Добавьте точки построением' },
-  { title: 'Развёртка и проекция', marker: 'Разверните фигуру на плоскость' },
-  { title: 'Набросок', marker: 'Нарисуйте условный чертёж' },
-  { title: 'Оформление', marker: 'Сделайте из фигуры чертёж' },
-  { title: 'История и задача', marker: 'Отменяйте смело' },
-  { title: 'Сохранение', marker: 'Читайте статус текущей задачи' },
+  { title: 'Первый урок', marker: 'Выберите фигуру' },
+  { title: 'Как вводить значения', marker: 'Попробуйте запись' },
+  { title: 'Построить и изменить', marker: 'Постройте середину ребра' },
+  { title: 'Задать и решить задачу', marker: 'Заполните данные' },
+  { title: 'Чертёж и набросок', marker: 'Оставить на чертеже главное' },
+  { title: 'Сохранить и показать', marker: 'Сохраните урок под именем' },
+  { title: 'Если не получается', marker: 'Интерактивная доска' },
 ];
 
 const DOM_GLOBALS = [
@@ -107,7 +103,7 @@ describe('HelpModal', () => {
     }
     // The topic strip itself is the whole map of the help: nothing is reachable only by
     // scrolling past it.
-    expect(tabs().map((tab) => tab.textContent)).toEqual(TOPIC_MARKERS.map((item) => item.title));
+    expect(tabs().map((tab) => tab.querySelector('.help-navigation__title')?.textContent)).toEqual(TOPIC_MARKERS.map((item) => item.title));
   });
 
   it('replaces the visible topic when a chip is pressed, one topic at a time', async () => {
@@ -128,7 +124,7 @@ describe('HelpModal', () => {
     await act(async () => { (tabs()[4] as unknown as HTMLElement).click(); });
     const selected = tabs().filter((tab) => tab.getAttribute('aria-selected') === 'true');
     expect(selected).toHaveLength(1);
-    expect(selected[0].textContent).toBe(TOPIC_MARKERS[4].title);
+    expect(selected[0].querySelector('.help-navigation__title')?.textContent).toBe(TOPIC_MARKERS[4].title);
     // The panel names its own tab, so assistive technology reads the pair as one control.
     expect(panels()[0].getAttribute('aria-labelledby')).toBe(selected[0].getAttribute('id'));
     expect(selected[0].getAttribute('aria-controls')).toBe(panels()[0].getAttribute('id'));
@@ -157,14 +153,18 @@ describe('HelpModal', () => {
     expect(visibleText()).toContain(TOPIC_MARKERS[TOPIC_MARKERS.length - 1].marker);
   });
 
-  it('keeps the mouse and board note out of the topics, where it belongs to all of them', async () => {
+  it('returns from input help to the guide without stranding keyboard focus', async () => {
     await openHelp();
-    for (const [index] of TOPIC_MARKERS.entries()) {
-      await act(async () => { (tabs()[index] as unknown as HTMLElement).click(); });
-      expect(container.textContent).toContain('Кнопки «сверху», «спереди», «сбоку» ставят');
-      expect(visibleText()).not.toContain('Кнопки «сверху», «спереди», «сбоку» ставят');
-    }
+    const link = query('button').find((button) => button.textContent?.includes('Как вводить корни'))!;
+    await act(async () => { (link as HTMLElement).click(); });
+    expect(visibleText()).toContain('Попробуйте запись');
+    expect(testWindow.document.activeElement).toBe(panels()[0]);
+    const back = query('button').find((button) => button.textContent?.includes('Вернуться к шагу 1'))!;
+    await act(async () => { (back as HTMLElement).click(); });
+    expect(visibleText()).toContain('Выберите фигуру');
+    expect(testWindow.document.activeElement).toBe(panels()[0]);
   });
+
 });
 
 const CURRENT: DocumentState = toDocumentState(createInitialState());

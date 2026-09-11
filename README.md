@@ -61,11 +61,19 @@ current argument.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
-- **The built-in help is read one topic at a time.** «Справка» opens on a strip of seven
-  topics; picking one replaces what is on screen instead of adding to a single long
-  scroll, and each topic is laid out as headings, short paragraphs and steps. The task
-  window separates personal work, the task book, and publication management. A clean
-  start opens ready-made tasks; existing work opens the personal collection.
+- **Help follows the teacher's next action.** «Справка» opens a wide illustrated guide:
+  a five-step first lesson, keyboard-friendly value entry, and short recipes for
+  construction, solving, drawings, saving, and presentation. For example, type
+  `2*sqrt(3)` or `2*корень(3)` for 2√3, and `abs(-3)` for |−3|. Visible recipe groups
+  also cover fractions, decimals, arithmetic, parentheses, integer powers, and trigonometry.
+  The practice field shows the exact result without changing the lesson. «Попробовать с подсказкой» keeps the current lesson instructions
+  visible above the working area while you perform the actions. Help remembers the topic,
+  step, and reading position until the page is reloaded. A dismissible first-visit card
+  offers the guide in the construction column, or above the work area on a laptop,
+  including when the browser prevents draft storage.
+- **The library separates personal work and ready-made tasks.** A clean start opens the
+  task book; existing work opens the personal collection. Publication management stays
+  alongside those collections in the library window.
 
 ![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)
 

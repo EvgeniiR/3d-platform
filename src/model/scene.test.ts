@@ -405,7 +405,7 @@ describe('проекции, симметрия и точка окружност�
 
     // 20° точным косинусом не выражается — площадка говорит это, а не приближает.
     const rough = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'rim-angle', bodyId, cap: 'base', angle: '20' } });
-    expect(resolveScene(rough.scene).byId.get(rough.id)?.error).toMatch(/кратных 15/);
+    expect(resolveScene(rough.scene).byId.get(rough.id)?.error).toMatch(/поддерживаются углы, кратные 15/);
   });
 
   it('removes every surface definition with its supporting solid', () => {
