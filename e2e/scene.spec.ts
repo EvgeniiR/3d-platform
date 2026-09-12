@@ -533,7 +533,7 @@ test('проекция точки на плоскость грани строи�
   await expect(pointDefs(page).filter({ hasText: 'проекция M на плоскость' })).toHaveCount(1);
 });
 
-test('a base-rim point accepts only exact 15-degree angle steps', async ({ page }) => {
+test('a base-rim point accepts 15-degree steps and blocks unsupported angles', async ({ page }) => {
   await openFigureEditor(page);
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openPointForm(page);
@@ -552,7 +552,7 @@ test('a base-rim point accepts only exact 15-degree angle steps', async ({ page 
   await page.getByLabel('Угол на окружности основания').fill('20');
 
   // An unsupported angle is blocked before it can become an invalid persisted object.
-  await expect(page.locator('.derived-form').getByText(/Точное значение.*кратн.*15/)).toBeVisible();
+  await expect(page.locator('.derived-form').getByText('Здесь поддерживаются углы, кратные 15°: например, 15, 30 или 45.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Добавить точку' })).toBeDisabled();
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(pointCount);

@@ -1,3 +1,4 @@
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   dragScene,
@@ -8,6 +9,7 @@ import {
   svgTouchHold,
   viewBoxOf,
   waitForStoredWork,
+  waitForScene,
 } from './helpers';
 import { SKETCH_TEXT_EM_PER_CODE_POINT } from '../src/ui/sketchGeometry';
 import { MIN_GRID_STEP } from '../src/ui/sketchGrid';
@@ -26,7 +28,7 @@ import { MIN_GRID_STEP } from '../src/ui/sketchGrid';
 
 async function openEmptySketch(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/');
-  await expect(page.locator('.viewport canvas')).toBeVisible();
+  await waitForScene(page);
   // The default document starts on a cube; the sketch's own primary scenario is a
   // document with no figure at all.
   await page.locator('.column--left').getByRole('button', { name: 'Изменить' }).click();
@@ -40,8 +42,21 @@ function sketchPointNames(page: import('@playwright/test').Page) {
   return page.locator('[data-testid="sketch-point"] .sketch-name');
 }
 
+/** Creation snaps to the grid; later gestures target the object where it is drawn. */
+async function renderedSpot(object: Locator, x = 0.5, y = 0.5): Promise<{ x: number; y: number }> {
+  const box = await object.boundingBox();
+  if (!box) throw new Error('The sketch object has no rendered screen bounds');
+  return { x: box.x + box.width * x, y: box.y + box.height * y };
+}
+
+async function clickRendered(page: Page, object: Locator, x = 0.5, y = 0.5): Promise<void> {
+  const spot = await renderedSpot(object, x, y);
+  await page.mouse.click(spot.x, spot.y);
+}
+
 test('conservative sketch text bounds cover the browser system font for wide Unicode', async ({ page }) => {
   await page.goto('/');
+  await waitForScene(page);
   const measurements = await page.evaluate((emPerCodePoint) => {
     const namespace = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(namespace, 'svg');
@@ -166,7 +181,7 @@ test('wide owner labels stay fitted and selectable at their painted far edge', a
  */
 test('«фигура рядом» ставит набросок рядом с фигурой и не мешает на нём рисовать', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.viewport canvas')).toBeVisible();
+  await waitForScene(page);
   const figurePoints = await page.locator('.viewport-labels .scene-label__name').count();
 
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
@@ -238,7 +253,7 @@ test('«фигура рядом» ставит набросок рядом с ф
  */
 test('«Набросок / Построение» отдаёт колонку и рельс фигуре, не покидая вкладку «Набросок»', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.viewport canvas')).toBeVisible();
+  await waitForScene(page);
 
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   await expect(page.getByTestId('sketch')).toBeVisible();
@@ -380,7 +395,7 @@ test('штрих, засечки равенства и стрелки парал
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
-  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.3);
+  await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
 
   const line = page.getByTestId('sketch-line').locator('line.sketch-line');
@@ -638,7 +653,7 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
   await expect(page.getByTestId('sketch-blob')).toHaveCount(2);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
-  await page.mouse.click((left.x + right.x) / 2, left.y);
+  await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   const trigger = page.locator('[data-sketch-route="line"]')
     .getByRole('button', { name: 'Выбрать плоскости на чертеже' });
   await trigger.click();
@@ -707,13 +722,17 @@ test('ломаная продолжается, а рамка выбирает, �
 
   const before = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
     dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
-  await page.mouse.move(points[0].x, points[0].y);
+  const dragStart = await renderedSpot(sketch.getByTestId('sketch-point').first().locator('.sketch-dot'));
+  await page.mouse.move(dragStart.x, dragStart.y);
   await page.mouse.down();
-  await page.mouse.move(points[0].x + 45, points[0].y + 30, { steps: 6 });
+  await page.mouse.move(dragStart.x + 45, dragStart.y + 30, { steps: 6 });
   await page.mouse.up();
   const after = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
     dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
   expect(after).toHaveLength(before.length);
+  expect(Math.hypot(after[0][0] - before[0][0], after[0][1] - before[0][1])).toBeGreaterThan(0);
+  await expect(sketch.locator('[data-testid="sketch-point"][data-selected="true"]')).toHaveCount(3);
+  await expect(sketch.locator('[data-testid="sketch-line"][data-selected="true"]')).toHaveCount(2);
   for (let index = 1; index < after.length; index += 1) {
     expect(after[index][0] - before[index][0]).toBeCloseTo(after[0][0] - before[0][0], 5);
     expect(after[index][1] - before[index][1]).toBeCloseTo(after[0][1] - before[0][1], 5);
@@ -848,7 +867,7 @@ test('ручки меняют размер и поворот окружност�
   const beforeRx = Number(await ellipse.getAttribute('rx'));
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
-  await page.mouse.click(centre.x + 90, centre.y);
+  await clickRendered(page, ellipse, 1, 0.5);
   const circleHandles = page.getByTestId('sketch-circle-handles');
   await expect(circleHandles).toBeVisible();
   const widthField = page.locator('[data-sketch-route="circle"]').getByRole('spinbutton', { name: 'Ширина' });
@@ -1071,7 +1090,7 @@ test('an open dialog keeps Delete and Escape to itself, leaving the sketch behin
   await expect(sketchPointNames(page)).toHaveCount(2);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
-  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.35);
+  await clickRendered(page, sketch.getByTestId('sketch-point').first().locator('.sketch-dot'));
   await expect(page.locator('[data-sketch-route="point"]')).toBeVisible();
 
   const dialog = page.locator('[aria-modal="true"]');
@@ -1113,7 +1132,7 @@ test('deleting a line drawn by tapping empty canvas twice removes both endpoints
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
-  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.3);
+  await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
   await page.getByRole('button', { name: /Удалить линию/ }).click();
 
@@ -1148,7 +1167,7 @@ test('deleting a line joining two deliberately placed points leaves both points 
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
-  await page.mouse.click((spotA.x + spotB.x) / 2, spotA.y);
+  await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
   await page.getByRole('button', { name: /Удалить линию/ }).click();
 
@@ -1546,6 +1565,7 @@ test('presentation hides the sketch building tools but keeps looking around, the
 // same scenario an arbitrary hand-built polyhedron starts from too (per the in-app help).
 test('«Изменить → Пустая сцена» открывает фигуру без единой вершины, и «Набросок» рядом с ней работает как обычно', async ({ page }) => {
   await page.goto('/');
+  await waitForScene(page);
   await page.locator('.column--left').getByRole('button', { name: 'Изменить' }).click();
   await page.getByLabel('Шаблон многогранника').selectOption('empty');
 
@@ -1615,8 +1635,8 @@ test.describe('опорные направления и сетка при рис
     const rubberBand = sketch.getByTestId('sketch-draw-preview');
 
     await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-    const a = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 };
-    await page.mouse.click(a.x, a.y);
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+    const a = await renderedSpot(sketch.getByTestId('sketch-point').first().locator('.sketch-dot'));
 
     await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     await page.mouse.click(a.x, a.y);
@@ -1642,7 +1662,7 @@ test.describe('опорные направления и сетка при рис
 
     await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
     // A deliberately oblique source line — off the 45° ladder.
-    const p1 = { x: box.x + 220, y: box.y + 560 };
+    const p1 = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.55 };
     const p2 = { x: p1.x + 250, y: p1.y - 90 };
     await page.mouse.click(p1.x, p1.y);
     await page.mouse.click(p2.x, p2.y);
@@ -1650,15 +1670,25 @@ test.describe('опорные направления и сетка при рис
     // independent parallel line below it.
     await page.keyboard.press('Escape');
 
-    const p3 = { x: box.x + 260, y: box.y + 760 };
-    await page.mouse.click(p3.x, p3.y);
-    await page.mouse.move(p3.x + 240, p3.y - 86, { steps: 10 });
+    const sourceStart = await renderedSpot(sketch.getByTestId('sketch-point').nth(0).locator('.sketch-dot'));
+    const sourceEnd = await renderedSpot(sketch.getByTestId('sketch-point').nth(1).locator('.sketch-dot'));
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.8);
+    const origin = await renderedSpot(sketch.getByTestId('sketch-point').nth(2).locator('.sketch-dot'));
+    // The pointer is four pixels from the translated visible source direction.
+    const target = { x: origin.x + sourceEnd.x - sourceStart.x, y: origin.y + sourceEnd.y - sourceStart.y + 4 };
+    for (const point of [p1, p2, sourceStart, sourceEnd, origin, target]) {
+      expect(point.x).toBeGreaterThan(box.x);
+      expect(point.x).toBeLessThan(box.x + box.width);
+      expect(point.y).toBeGreaterThan(box.y);
+      expect(point.y).toBeLessThan(box.y + box.height);
+    }
+    await page.mouse.move(target.x, target.y, { steps: 10 });
 
     const marker = sketch.getByTestId('sketch-snap-marker');
     await expect(marker).toHaveAttribute('data-snap-kind', 'parallel');
     await expect(sketch.getByTestId('sketch-guide-source')).toHaveCount(1);
 
-    await page.mouse.click(p3.x + 240, p3.y - 86);
+    await page.mouse.click(target.x, target.y);
     const source = await readLine(lineEndpoints(page, 0));
     const drawn = await readLine(lineEndpoints(page, 1));
     const sourceSlope = (source.y2 - source.y1) / (source.x2 - source.x1);
