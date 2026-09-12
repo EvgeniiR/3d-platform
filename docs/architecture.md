@@ -1467,62 +1467,106 @@ leave the board untouched; only the explicit open action passes through replacem
 recovery. Built-in task types filter locally; public query/pagination executes on the
 server. Expected fixture answers never enter previews.
 
-## Built-in help
+## Built-in help and practical introduction
 
-`HelpModal` (`src/ui/HelpModal.tsx`, re-exported by `Modals.tsx`) is a wide illustrated
-handbook with a five-step cube lesson and six independently readable reference topics.
-`HelpLesson`, `HelpReference`, and `HelpPrimitives` separate shared lesson actions, reference
-compositions, and disclosure behavior. The rail separates introductory steps from lookup;
-at narrow widths a labelled disclosure opens the topic list. Arrow keys and Home/End move
-between topics, with one tab stop for the rail.
+A fresh ordinary visit shows `HelpWelcome` after draft hydration. Starting and skipping
+both record the existing browser dismissal preference; unavailable preference storage falls
+back to page memory. Meaningful restored work, incoming links and account-return visits
+never receive an automatic invitation. Help remains a permanent manual entry.
 
-`useHelpSession`, owned by `App`, keeps the current topic, lesson step, reference return
-step, per-topic scroll offsets, and topic/item disclosure state for the loaded page.
-Closing and reopening resumes the same reading position; a reference detour returns to the
-same lesson step. Step navigation starts that step at its top; «К первому шагу» restarts
-only guide navigation. A reload resets this state. No help action writes the URL hash,
-document, undo history, autosave, account, export, or share state.
+`WorkspaceSessions` in `App.tsx` owns an ordinary `ScopedApp` and at most one temporary
+practice `ScopedApp`. They use the same reducer, controls, solver and renderer. Each has
+its own React portal host; only the active host is attached to the document. Inactive UI
+state and camera therefore survive without duplicate document ids, focus targets or
+canvas hit areas. A shared activity boundary guards App and Viewport global keyboard
+handlers. `Viewport.setActive` suspends animation frames and long-press handling, and
+resize ignores detached hosts; the camera is retained rather than fitted to a zero-size
+container. Detached dialogs also ignore document-level keyboard/focus work.
 
-«Попробовать с подсказкой» closes the handbook and displays `HelpCompanion`: a non-modal
-instruction strip above the existing workspace. It uses the same step actions and preserves
-the real figure, editor route, and active tool/task mode. The teacher performs every action
-manually; Next changes the instruction without claiming completion. The strip does not add
-a fourth column or cover the drawing. Its height is stable across steps at each responsive
-breakpoint, so step navigation cannot resize the canvas during work. Opening/hiding the
-strip is an explicit workspace resize, outside the drawing's two fixed control strips.
-It stays mounted behind an open handbook, preserving the invoking control for focus return,
-and is absent during presentation. Only the deliberate handoff focuses the strip; normal
-modal dismissal restores the invoking control. Hiding it keeps progress until reload.
+The ordinary session remains mounted and owns its original repository, draft debounce,
+in-flight writes, save acknowledgement guards, document, history, panel routes and selections.
+Starting practice does not cancel or redirect any ordinary persistence. Practice has a
+memory repository, unavailable authentication, no autosave and no URL imports. Its top bar
+exposes return and help; guided work does not expose unrestricted Undo/Redo. An ordinary storage error remains visible in practice
+and directs the teacher back to export the actual work. Account-scope changes dispose the
+scoped sessions; a hash navigation returns to the ordinary session and is handled there once.
 
-Real UI screenshots are imported into the single-file build and remain available offline.
-Manual switches show control/result alternatives, drawing views, and save/transfer/present
-stages. Screenshots are labelled examples, never invisible interactive scene controls.
-`ExpressionPractice` uses the production exact parser and formatter. Six always-expanded
-recipe groups expose square roots, absolute value, fractions/decimals, arithmetic and
-parentheses, integer powers, and all four trigonometric functions with their degree
-restriction and naming aliases. Every keyboard recipe can be tried in the same practice
-field without searching an unspecified examples disclosure. Field-specific rules remain
-separate; units and the shared scale are selected separately from a numeric coefficient.
-Practice never reaches the scene reducer. Ordinary Save retains the current workspace
-and revealed solution; opening a saved copy or reloading resets solution reveal and
-requires pressing «Решить» again. Workspace undo/redo shortcuts stay inactive while
-any modal is open; editable fields retain native browser undo, and normal scene undo works
-again while the non-modal companion is visible.
+Return detaches practice without discarding it, and Help resumes it during the same page.
+Restart confirms loss of the practice only. Reload restores the ordinary draft; practice
+is intentionally temporary, explained before entry and in its visible identity. On a clean
+original, the primary completion action explicitly adopts the practice document through
+`apply-document` and points to ordinary Save. Adoption does not transfer solution reveal
+or temporary guidance into the document. With meaningful ordinary work, completion returns
+to that work; it never adopts the example over it.
 
-`HelpWelcome` and `useHelpWelcome` offer «Короткое знакомство» on an ordinary fresh visit
-after draft restoration. At desktop widths the card replaces generic quick-start content
-in the construction overview; when columns are drawers it appears once in the visible
-outer header so discovering help does not require already knowing the panel controls.
-Both placements share the same eligibility and actions. Meaningful work, incoming links,
-presentation, and competing dialogs suppress the offer. Starting the guide or pressing
-«Не показывать снова» writes only `stereometry.help-welcome.dismissed` in browser storage.
-A failed initial draft read does not suppress guidance on a fresh board. Eligibility is
-recorded as soon as a draft is read, so later history or library failures cannot turn
-known meaningful or incompatible work into a first visit. The normal scene, link, and
-dialog guards still apply. If preference storage is blocked, dismissal still lasts for
-the application session. The permanent
-Help entry receives focus before the invitation disappears. The guide remains available
-there after dismissal; it is never opened automatically.
+`practiceStep` observes a bounded sequence of real states: box template, teacher-created
+AB₁ diagonal, leaving the drawing tool, net, projection, vertex-A projection basis, figure,
+wireframe flags, and «По умолчанию» flags. Practice starts with a clean display: axes,
+coordinates and the grid are hidden. The final preset shows filled faces, axes and the
+grid; coordinate labels remain hidden. Net and projection dimension/height
+labels are also off in the temporary lesson, so incidental lengths do not compete with
+the taught construction. Practice also omits the 3D projection-plane and ray decoration;
+the actual projection and chosen direction remain unchanged. Ordinary document display defaults remain independent. The
+observed milestone index is page-local; the initial clean flags cannot count as having
+tried wireframe. The next actual control is the continuation. One principal explanation belongs to the actual current subaction;
+Net, vertex-A projection and Wireframe prioritize the visible result while the next actual
+action remains available. No timer, acknowledgement button or camera-motion threshold
+advances the lesson.
+
+`practiceAllows` guards only the temporary session's user commands. `PracticeGuide` makes
+nonparticipating controls inert, highlights the exact live target, and exposes compact
+panels only when needed. The appearance popover is bounded to the remaining workspace.
+Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
+remain reachable. Native selects retain their actual options and taught/current choices.
+Practice omits the inactive task tab, coordinate editor, shared-unit controls and quick-start
+card. Selecting the requested box returns its editor to the figure overview. Completing
+the final display comparison closes the appearance popover so the result is visible.
+
+Scene taps and hover promises share `practiceEndpointAllowed`; a forbidden face, edge or
+vertex cannot promise or create extra geometry. The filter runs after normal tap/drag
+classification, so camera orbit/pan works when a drag starts on a vertex or face, even with
+a pending first endpoint. An explicitly visual endpoint ring follows the real viewport
+projection without creating a document object. The teacher chooses the tool, both ends,
+each tab, the projection basis and display presets. Guide transitions do none of these
+learning actions. The gate ends when the result becomes ordinary work.
+
+`practiceGuidance` supplies one title, action sentence and short teaching observation
+for each real subaction, with an optional practical tip. `ContextualGuidance` renders
+that explanation once in normal document flow. On a desktop, `PracticeGuide` occupies
+an instruction card in place of the otherwise inactive task column; the card sizes to
+its content. At widths up to 1400 px, compact layouts put it above the workspace in a
+bounded instruction row, with more room for the completion actions and saving note.
+Both layouts show the complete current instruction without reserving a separate slot
+for a floating explanation. A four-chapter progress map supplies orientation; the
+highlighted live control or vertex supplies the action. No explanation is positioned
+over geometry or duplicated in a separate locator strip. The current control describes
+its explanation accessibly. Instruction updates do not move focus; closing the completed
+appearance choice returns focus to its opener when necessary.
+
+Endpoint rings, the existing orange segment and brief reduced-motion-aware emphasis of
+the actual net segment/projection label connect explanations to the rendered result.
+The first endpoint instruction distinguishes a short tap from a drag to rotate the
+figure. These cues never rotate the scene or add a mathematical object. Completion
+links open the specific solving and saving/presentation reference topics; they do not
+perform those actions or bypass practice isolation.
+
+`HelpWelcome` and the Help overview use the same code-native `IntroDrawing` illustration
+of the taught face diagonal. The invitation names a concrete teaching result without
+showing incidental dimensions or promising a solved problem. The overview has one
+start/resume action, a concise explanation of practice isolation and lifetime, and
+three direct reference routes for construction, solving and the lesson lifecycle.
+
+`HelpModal`, `HelpReference` and `HelpPrimitives` provide that overview/practice entry and
+six independently readable lookup topics. The first topic is «Первый чертёж». Reference
+detours from the overview include a return to it; closing Help during practice returns
+to the same practice state. The overview avoids duplicating its primary resume action
+in the navigation. `useHelpSession` retains per-topic scrolling, disclosures and a return from an overview reference detour within the page. Handbook
+navigation neither changes the URL nor edits scene/history/storage. Real screenshot assets
+are embedded in the single-file build. Manual switches compare actual views and lesson
+lifecycle stages. `ExpressionPractice` uses the production exact parser/formatter; roots,
+absolute value, fractions/decimals, arithmetic/parentheses, integer powers and all four
+trigonometric functions have visible recipes and their actual syntax limits. Restricted
+field rules and shared units/scales remain separate from general numeric expression syntax.
 
 ## Scene link
 

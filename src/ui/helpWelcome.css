@@ -1,32 +1,25 @@
-.overview-card.help-welcome {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 14px;
-  padding: 14px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-}
-.help-welcome h2 { margin: 0; font-size: 18px; line-height: 1.25; }
-.help-welcome p { margin: 0 0 4px; font-size: var(--fs-body); line-height: 1.5; }
-.help-welcome .btn { width: 100%; min-height: var(--target); }
-.help-welcome__copy { display: grid; gap: 4px; }
-.overview-card.help-welcome--compact {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 16px;
-  margin: 0;
-  padding: 12px 20px;
-  border-width: 0 0 1px;
-  border-radius: 0;
-}
-.help-welcome--compact .btn { width: auto; }
-@media (max-width: 700px) {
-  .overview-card.help-welcome--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
-  .help-welcome--compact .help-welcome__copy { grid-column: 1 / -1; }
-  .help-welcome--compact .btn { min-width: 0; white-space: normal; }
-}
-@media (max-width: 420px) {
-  .overview-card.help-welcome--compact { grid-template-columns: minmax(0, 1fr); }
-  .help-welcome--compact .help-welcome__copy { grid-column: auto; }
-}
+.modal.modal--welcome { width: min(980px, calc(100vw - 32px)); max-width: 980px; border-radius: 20px; }
+.modal--welcome .modal__header { padding: 16px 24px; }
+.modal--welcome .modal__header h2 { color: var(--text-secondary); font-size: 15px; font-weight: 600; }
+.modal--welcome .modal__body { padding: 0; }
+.modal--welcome .modal__close { font-size: var(--fs-body); min-height: var(--target); padding: 8px 12px; border-radius: 8px; }
+.welcome-layout { display: grid; grid-template-columns: .94fr 1.06fr; align-items: stretch; }
+.welcome-layout figure { margin: 0; padding: 36px 28px 24px; background: linear-gradient(145deg, #f0f5ff, #e7eefb); display: flex; flex-direction: column; justify-content: center; border-radius: 0 0 0 20px; }
+.welcome-visual-label { color: #65799b; font-size: 13px; font-weight: 600; text-align: center; letter-spacing: .015em; margin-bottom: 20px; }
+.welcome-layout .intro-drawing { margin: auto 0; }
+.welcome-layout figcaption { display: flex; justify-content: center; align-items: center; gap: 9px; margin-top: 20px; color: #536887; font-size: 13px; line-height: 1.5; }
+.welcome-layout figcaption > span { width: 24px; height: 3px; border-radius: 4px; background: #e88b24; }
+.welcome-copy { padding: 36px 36px 30px; font-size: 16px; line-height: 1.55; }
+.welcome-copy h3 { font-size: clamp(28px, 2.2vw, 36px); line-height: 1.13; margin: 8px 0 20px; letter-spacing: -.035em; font-weight: 720; }
+.welcome-copy p { margin: 0 0 16px; }
+.welcome-eyebrow { color: var(--text-secondary); font-size: 13px; }
+.welcome-lead { color: var(--text-secondary); }
+.welcome-route { padding: 0; margin: 22px 0; list-style: none; counter-reset: welcome-step; display: flex; flex-direction: column; gap: 10px; }
+.welcome-route li { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+.welcome-route li::before { counter-increment: welcome-step; content: counter(welcome-step); display: grid; place-items: center; flex: 0 0 23px; height: 23px; border-radius: 50%; background: #eef3fd; color: #476caa; font-size: 12px; }
+.welcome-copy .welcome-meta { color: var(--text-secondary); font-size: 13px; margin-bottom: 10px; }
+.welcome-copy .btn { min-height: 48px; width: 100%; border-radius: 9px; font-size: 15px; box-shadow: 0 3px 9px #2463d522; }
+.welcome-copy .welcome-safety { font-size: 13px; color: var(--text-secondary); margin: 15px 0 8px; }
+.welcome-copy .welcome-later { font-size: 12px; color: var(--text-secondary); margin: 0; }
+@media (pointer: coarse) { .welcome-copy { font-size: 18px; } .welcome-route li, .welcome-copy .btn { font-size: 16px; } .welcome-copy .welcome-meta, .welcome-copy .welcome-safety, .welcome-copy .welcome-later, .welcome-visual-label, .welcome-layout figcaption { font-size: 15px; } }
+@media (max-width: 760px) { .welcome-layout { grid-template-columns: 1fr; } .welcome-layout figure { display: none; } .welcome-copy { padding: 24px; } .welcome-copy h3 { font-size: 30px; } }

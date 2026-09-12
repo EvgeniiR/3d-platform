@@ -902,7 +902,7 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
     id: 'direction-and-offset',
     title: 'Направляющий вектор и вектор к точке',
     lines: [vectorLine(a1, a2, direction), vectorLine(a1, m, am)],
-    note: 'Берём любую точку прямой (здесь A) и вектор от неё к данной точке.',
+    note: `Берём любую точку прямой (здесь ${displayName(a1.name)}) и вектор от неё к данной точке.`,
     cues: setupCues,
   });
 

@@ -9,9 +9,9 @@ import { HelpModal, ScenesModal } from './Modals';
 
 /** Markers verify each visible workflow, independently of content implementation. */
 const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
-  { title: 'Первый урок', marker: 'Выберите фигуру' },
+  { title: 'Первый чертёж', marker: 'Первый чертёж для урока' },
   { title: 'Как вводить значения', marker: 'Попробуйте запись' },
-  { title: 'Построить и изменить', marker: 'Постройте середину ребра' },
+  { title: 'Построить и изменить', marker: 'Соединить две точки' },
   { title: 'Задать и решить задачу', marker: 'Заполните данные' },
   { title: 'Чертёж и набросок', marker: 'Оставить на чертеже главное' },
   { title: 'Сохранить и показать', marker: 'Сохраните урок под именем' },
@@ -153,15 +153,15 @@ describe('HelpModal', () => {
     expect(visibleText()).toContain(TOPIC_MARKERS[TOPIC_MARKERS.length - 1].marker);
   });
 
-  it('returns from input help to the guide without stranding keyboard focus', async () => {
+  it('returns from a teacher reference to the guide without stranding keyboard focus', async () => {
     await openHelp();
-    const link = query('button').find((button) => button.textContent?.includes('Как вводить корни'))!;
+    const link = query('button').find((button) => button.getAttribute('aria-label') === 'Построить и изменить')!;
     await act(async () => { (link as HTMLElement).click(); });
-    expect(visibleText()).toContain('Попробуйте запись');
+    expect(visibleText()).toContain('Постройте середину ребра');
     expect(testWindow.document.activeElement).toBe(panels()[0]);
-    const back = query('button').find((button) => button.textContent?.includes('Вернуться к шагу 1'))!;
+    const back = query('button').find((button) => button.textContent?.includes('Вернуться к знакомству'))!;
     await act(async () => { (back as HTMLElement).click(); });
-    expect(visibleText()).toContain('Выберите фигуру');
+    expect(visibleText()).toContain('Первый чертёж для урока');
     expect(testWindow.document.activeElement).toBe(panels()[0]);
   });
 

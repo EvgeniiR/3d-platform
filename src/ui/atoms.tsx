@@ -21,6 +21,7 @@ export function Formula({ tex, block = false }: { tex: string; block?: boolean }
 }
 
 interface ButtonProps {
+  practiceTarget?: string;
   children: ReactNode;
   onClick?: () => void;
   variant?: 'primary' | 'default' | 'ghost' | 'danger';
@@ -43,6 +44,7 @@ interface ButtonProps {
 }
 
 export function Button({
+  practiceTarget,
   children,
   onClick,
   variant = 'default',
@@ -61,6 +63,7 @@ export function Button({
   return (
     <button
       ref={buttonRef}
+      data-practice-target={practiceTarget}
       type={type}
       className={`btn hit-target btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
       onClick={onClick}
@@ -321,6 +324,7 @@ export function Segmented<T extends string>({
       {options.map((option) => (
         <button
           key={option.value}
+          data-control-value={option.value}
           type="button"
           className={`segmented__item hit-target${option.value === value ? ' is-active' : ''}`}
           onClick={() => onChange(option.value)}
@@ -391,21 +395,30 @@ export function Popover({
   label,
   title,
   children,
+  closeRequested = false,
 }: {
   label: ReactNode;
   title?: string;
   children: ReactNode;
+  closeRequested?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!closeRequested) return;
+    if (host.current?.contains(document.activeElement)) host.current.querySelector<HTMLButtonElement>('.popover__button')?.focus();
+    setOpen(false);
+  }, [closeRequested]);
+
+  useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event: PointerEvent) => {
+      if (!host.current?.isConnected) return;
       if (!host.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (!host.current?.isConnected || event.key !== 'Escape') return;
       // Esc закрывает список и дальше не идёт: иначе он заодно обрывал бы
       // начатый отрезок или выбор объекта для условия.
       event.stopPropagation();

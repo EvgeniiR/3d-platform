@@ -26,12 +26,12 @@ export function ExpressionPractice(): ReactNode {
     }
   };
   const groups = [
-    { id: 'root', title: 'Квадратный корень', note: <>Оба варианта равноправны. Множитель отделяйте знаком <code>*</code>.</> },
-    { id: 'absolute', title: 'Модуль', note: <>Для модуля используйте <code>abs(…)</code>; например, <Formula tex="|{-3}|" /> равно 3.</> },
+    { id: 'root', title: 'Квадратный корень', note: <>Также можно писать <code>√3</code>. Для ясности отделяйте множитель знаком <code>*</code>. Корень из отрицательного числа не принимается; некоторые вложенные корни площадка не умеет вычислять.</> },
+    { id: 'absolute', title: 'Модуль', note: <>Для модуля используйте <code>abs(…)</code>; например, <Formula tex="|{-3}|" /> равно 3. Вертикальные черты <code>|-3|</code> для ввода не поддерживаются.</> },
     { id: 'fraction', title: 'Дроби', note: <>Деление — <code>/</code>. Десятичную дробь можно писать с запятой или точкой: <code>2,5</code> = <code>2.5</code>.</> },
-    { id: 'arithmetic', title: 'Действия и скобки', note: <><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> — обычные действия. Скобки задают порядок вычислений.</> },
-    { id: 'power', title: 'Степень', note: <>После <code>^</code> — целое число, в том числе отрицательное. Для квадратного корня используйте <code>sqrt(…)</code>.</> },
-    { id: 'trigonometry', title: 'Тригонометрия', note: <>Угол — в градусах, кратный 15, без знака °. Вместо <code>tg</code> и <code>ctg</code> можно писать <code>tan</code> и <code>cot</code>.</> },
+    { id: 'arithmetic', title: 'Действия и скобки', note: <><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> — обычные действия. Скобки задают порядок вычислений. В знаменателе не может быть нуля. Если числитель или знаменатель — сумма или разность, заключите его в скобки: например, <code>(1+sqrt(5))/2</code>.</> },
+    { id: 'power', title: 'Степень', note: <>После <code>^</code> — целое число, в том числе отрицательное. Дробная степень <code>3^(1/2)</code> не принимается — используйте <code>sqrt(3)</code>. Допустимы также знаки <code>²</code> и <code>³</code>.</> },
+    { id: 'trigonometry', title: 'Тригонометрия', note: <>Угол — в градусах, кратный 15, без знака °. Вместо <code>tg</code> и <code>ctg</code> можно писать <code>tan</code> и <code>cot</code>. <code>sin(20)</code> не принимается. Тангенс не определён при 90° + 180°k, котангенс — при 180°k (k — целое). Запись в радианах и константы <code>pi</code>, <code>π</code> для ввода не поддерживаются.</> },
   ] as const;
   return (
     <div className="help-input-workbench"><section className="help-practice" aria-labelledby="help-practice-title">

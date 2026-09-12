@@ -61,16 +61,28 @@ current argument.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
-- **Help follows the teacher's next action.** «Справка» opens a wide illustrated guide:
-  a five-step first lesson, keyboard-friendly value entry, and short recipes for
-  construction, solving, drawings, saving, and presentation. For example, type
-  `2*sqrt(3)` or `2*корень(3)` for 2√3, and `abs(-3)` for |−3|. Visible recipe groups
-  also cover fractions, decimals, arithmetic, parentheses, integer powers, and trigonometry.
-  The practice field shows the exact result without changing the lesson. «Попробовать с подсказкой» keeps the current lesson instructions
-  visible above the working area while you perform the actions. Help remembers the topic,
-  step, and reading position until the page is reloaded. A dismissible first-visit card
-  offers the guide in the construction column, or above the work area on a laptop,
-  including when the browser prevents draft storage.
+- **The first drawing comes with practical guidance.** Start from the welcome or open
+  «Справка» → «Первый чертёж» whenever you need it. Choose a rectangular parallelepiped,
+  draw a face diagonal, compare the same construction on its net and projection, and
+  try «Каркас», then choose «По умолчанию» for the usual filled view with axes and a grid.
+  The example omits incidental dimension labels. Each step gives one action and explains
+  what the drawing can show a class. A compact progress map and a stable instruction
+  panel keep the current step visible without covering the figure. The actual next control or vertex
+  is highlighted; progress follows your work. Camera gestures, Help and return remain
+  available throughout the introduction.
+  Your ordinary document and undo history stay intact, including pending autosave.
+  Return and resume during the same page session. The practice disappears on reload;
+  ordinary work follows its usual storage status. On a clean start, «Продолжить работу
+  с этим примером» keeps the result as ordinary work; use «Сохранить» to add it to the library.
+- **Help connects the first drawing to lesson preparation.** Its overview offers direct
+  routes to construction, setting and solving a problem, and saving and presenting a
+  lesson. Six reference topics cover input, construction, solving, drawings,
+  saving/presentation, and troubleshooting. Illustrations and switchable examples work
+  offline, including in `dist/app.html`. The independent input practice uses the real
+  exact parser. Visible recipes include roots (`2*sqrt(3)`, `корень(3)`), absolute value
+  (`abs(-3)`), fractions, decimals, arithmetic, parentheses, integer powers and
+  degree-based trigonometry, with each syntax restriction beside its recipe. Closing
+  and reopening help retains its topic and reading position until reload.
 - **The library separates personal work and ready-made tasks.** A clean start opens the
   task book; existing work opens the personal collection. Publication management stays
   alongside those collections in the library window.

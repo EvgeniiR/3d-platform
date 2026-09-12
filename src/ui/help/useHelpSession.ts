@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 export const HELP_TOPICS = [
-  { id: 'start', title: 'Первый урок' },
+  { id: 'start', title: 'Первый чертёж' },
   { id: 'input', title: 'Как вводить значения' },
   { id: 'build', title: 'Построить и изменить' },
   { id: 'solve', title: 'Задать и решить задачу' },
@@ -11,25 +11,14 @@ export const HELP_TOPICS = [
 ] as const;
 export type HelpTopicId = typeof HELP_TOPICS[number]['id'];
 
-/** Reading position lives only in the current page, outside scene persistence and undo. */
+/** Reading position is page-local; practical achievements belong to the actual scene. */
 export function useHelpSession(initialTopic: HelpTopicId = 'start') {
   const [topic, setTopic] = useState<HelpTopicId>(initialTopic);
-  const [step, setStep] = useState(0);
-  const [navigationRevision, setNavigationRevision] = useState(0);
-  const [returnStep, setReturnStep] = useState<number | null>(null);
-  const [companion, setCompanion] = useState(false);
+  const [returnToStart, setReturnToStart] = useState(false);
   const [disclosures, setDisclosures] = useState<Record<string, boolean>>({});
   const scroll = useRef<Record<string, number>>({});
-  const selectTopic = (next: HelpTopicId) => { setTopic(next); setReturnStep(null); };
-  const reference = (next: HelpTopicId) => {
-    if (topic === 'start') setReturnStep(step);
-    setTopic(next);
-  };
-  const moveStep = (next: number) => {
-    scroll.current[`start:${next}`] = 0; setStep(next); setNavigationRevision((value) => value + 1);
-  };
-  const restart = () => { setTopic('start'); moveStep(0); setReturnStep(null); };
-  return { topic, setTopic, step, setStep, returnStep, setReturnStep, companion, setCompanion,
-    disclosures, setDisclosures, scroll, selectTopic, reference, restart, moveStep, navigationRevision };
+  const selectTopic = (next: HelpTopicId) => { setTopic(next); setReturnToStart(false); };
+  const reference = (next: HelpTopicId) => { if (topic === 'start') setReturnToStart(true); setTopic(next); };
+  return { topic, returnToStart, disclosures, setDisclosures, scroll, selectTopic, reference };
 }
 export type HelpSession = ReturnType<typeof useHelpSession>;

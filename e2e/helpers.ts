@@ -263,12 +263,16 @@ export async function revealMeasures(scope: Locator): Promise<void> {
 }
 
 /** Ждём, пока сцена соберётся: канвас есть и вершины куба посчитаны. */
-export async function waitForScene(page: Page): Promise<void> {
+export async function waitForScene(page: Page, dismissWelcome = true): Promise<void> {
   await expect(canvas(page)).toBeVisible();
   await expect.poll(
     () => page.locator('.viewport-labels .scene-label__name').count(),
     { message: 'the initial figure vertices are rendered' },
   ).toBeGreaterThanOrEqual(8);
+  if (dismissWelcome) {
+    const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+  }
 }
 
 /**

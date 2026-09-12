@@ -192,6 +192,9 @@ function shareAlong(a: readonly [number, number], b: readonly [number, number], 
 }
 
 export interface ViewportCallbacks {
+  /** Optional guided-workspace filter shared by tap and hover; camera gestures stay untouched. */
+  allowPracticePick?: (hit: { kind: string; id?: string }) => boolean;
+  onPracticeMiss?: () => void;
   onPickPoint(id: string, additive: boolean): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
   onPickCircle(id: string, additive: boolean): void;
@@ -379,6 +382,8 @@ export class Viewport {
   private readonly labelsGroup = new THREE.Group();
   private readonly cuesGroup = new THREE.Group();
   private readonly markersGroup = new THREE.Group();
+  private practicePoint: string | null = null;
+  private practiceMarker: HTMLDivElement | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly pickGroup = new THREE.Group();
   private readonly foldGroup = new THREE.Group();
@@ -2234,6 +2239,22 @@ export class Viewport {
     this.hideFoldBodies();
   }
 
+
+  setPracticePoint(id: string | null): void {
+    if (this.practicePoint === id) return;
+    this.practicePoint = id;
+    if (id && !this.practiceMarker) {
+      this.practiceMarker = document.createElement('div');
+      this.practiceMarker.className = 'practice-point-target';
+      this.practiceMarker.setAttribute('aria-hidden', 'true');
+      this.labelRenderer.domElement.append(this.practiceMarker);
+    }
+    if (this.practiceMarker) this.practiceMarker.hidden = !id;
+    if (!id) this.focusPoint(null);
+    this.rebuildMarkers();
+    this.showPreview(null);
+  }
+
   private rebuildMarkers(): void {
     this.clear(this.markersGroup);
     const radius = Math.max(this.unit * 0.032, 0.035);
@@ -2259,6 +2280,7 @@ export class Viewport {
     if (this.dragEnabled) {
       for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 1, 2.4, this.coarse);
     }
+    if (this.practicePoint) add(this.practicePoint, 0xffa400, 0.55, 4, 1.6, this.coarse);
     for (const id of this.selectedIds) add(id, PALETTE.selection, 0.4, 2);
     if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45, 3);
   }
@@ -2900,6 +2922,7 @@ export class Viewport {
       if (!this.pick(event, ANY_PICK)) this.callbacks.onPickNothing();
       return;
     }
+    if (this.callbacks.allowPracticePick && !this.callbacks.allowPracticePick(hit)) { this.callbacks.onPracticeMiss?.(); return; }
     // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
     const additive = event.ctrlKey || event.metaKey;
     if (hit.kind === 'point') this.focusPoint(hit.id);
@@ -3007,7 +3030,8 @@ export class Viewport {
       return;
     }
     if (this.pointerDown) return;
-    const hit = this.pick(event, this.pickOrder);
+    const picked = this.pick(event, this.pickOrder);
+    const hit = picked && (!this.callbacks.allowPracticePick || this.callbacks.allowPracticePick(picked)) ? picked : null;
     const bodyPreview = hit?.kind === 'body'
       ? this.callbacks.previewBody(hit.id, { at: hit.at })
       : null;
@@ -3146,6 +3170,7 @@ export class Viewport {
    * правого щелчка и у долгого нажатия, — иначе без мыши к нему хода нет вовсе.
    */
   private handleKeyDown = (event: KeyboardEvent): void => {
+    if (!this.active) return;
     if (event.key === 'Escape') {
       if (this.drag) this.cancelDrag();
       return;
@@ -3640,6 +3665,7 @@ export class Viewport {
   }
 
   private resize(): void {
+    if (!this.active || !this.container.isConnected) return;
     const width = this.width;
     const height = this.height;
     const previousAspect = this.camera.aspect;
@@ -3712,7 +3738,16 @@ export class Viewport {
     }
   }
 
+  private active = true;
+  setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    if (active) { this.resize(); this.animate(); }
+    else { cancelAnimationFrame(this.frameHandle); this.cancelLongPress(); }
+  }
+
   private animate = (): void => {
+    if (!this.active) return;
     this.frameHandle = requestAnimationFrame(this.animate);
     this.controls.update();
     // Штриховка зависит от того, откуда смотрят, поэтому проверяется каждый кадр —
@@ -3722,6 +3757,16 @@ export class Viewport {
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
     this.layoutLabels();
+    if (this.practiceMarker && this.practicePoint) {
+      const at = this.positionOf(this.practicePoint)?.clone().project(this.camera);
+      const size = this.renderer.getSize(new THREE.Vector2());
+      this.practiceMarker.hidden = !at || at.z < -1 || at.z > 1;
+      if (at) {
+        this.practiceMarker.style.left = `${(at.x + 1) * size.x / 2}px`;
+        this.practiceMarker.style.top = `${(1 - at.y) * size.y / 2}px`;
+        this.practiceMarker.dataset.point = this.practicePoint;
+      }
+    }
   };
 }
 

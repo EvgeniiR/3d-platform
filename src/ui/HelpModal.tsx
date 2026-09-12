@@ -1,6 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from './Modals';
-import { GuideStep, STEPS } from './help/HelpLesson';
+import { IntroDrawing } from './help/IntroDrawing';
 import { ReferenceTopic } from './help/HelpReference';
 import { HelpSessionContext } from './help/HelpPrimitives';
 import { HELP_TOPICS, type HelpTopicId, type HelpSession, useHelpSession } from './help/useHelpSession';
@@ -8,18 +8,19 @@ import './help/help.css';
 
 export { HELP_TOPICS, type HelpTopicId } from './help/useHelpSession';
 
-export function HelpModal({ onClose, onTry, initialTopic = 'start', session: suppliedSession }: {
+export function HelpModal({ onClose, onTry, initialTopic = 'start', session: suppliedSession, practiceActive = false, hasPractice = false }: {
   onClose: () => void; onTry?: () => void; initialTopic?: HelpTopicId; session?: HelpSession;
+  practiceActive?: boolean; hasPractice?: boolean;
 }): ReactNode {
   const localSession = useHelpSession(initialTopic);
   const session = suppliedSession ?? localSession;
-  const { topic, step, returnStep, setStep, setTopic, setReturnStep } = session;
+  const { topic, returnToStart } = session;
   const [topicsExpanded, setTopicsExpanded] = useState(false);
   const articleRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const focusArticleAfterRoute = useRef(false);
   const current = HELP_TOPICS.find((item) => item.id === topic)!;
-  const scrollKey = topic === 'start' ? `start:${step}` : topic;
+  const scrollKey = topic;
   const reference = (id: HelpTopicId) => { focusArticleAfterRoute.current = true; session.reference(id); };
   const selectTopic = (id: HelpTopicId) => {
     if (topicsExpanded) {
@@ -34,8 +35,8 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
       articleRef.current?.focus({ preventScroll: true });
       focusArticleAfterRoute.current = false;
     }
-  }, [scrollKey, session.scroll, session.navigationRevision]);
-  const moveStep = session.moveStep;
+  }, [scrollKey, session.scroll]);
+
 
   return <Modal title="Как работать с площадкой" className="modal--help" closeText="Закрыть" onClose={onClose}>
     <HelpSessionContext.Provider value={session}>
@@ -64,37 +65,52 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
               </button>
             </div>)}
           </div>
-          <button type="button" className="help-link help-navigation__exit" onClick={onClose}>Вернуться к работе</button>
+          {!(practiceActive && topic === 'start' && onTry) ? <button type="button" className="help-link help-navigation__exit" onClick={onClose}>{practiceActive ? 'Продолжить знакомство' : 'Вернуться к работе'}</button> : null}
         </aside>
         <div className="help-content">
           <div ref={articleRef} className="help-article" role="tabpanel" id={`help-panel-${topic}`}
             aria-labelledby={`help-tab-${topic}`} tabIndex={0}
             onScroll={(event) => { session.scroll.current[scrollKey] = event.currentTarget.scrollTop; }}>
-            {returnStep !== null && topic !== 'start' ? <button type="button" className="help-link help-return"
-              onClick={() => { focusArticleAfterRoute.current = true; setStep(returnStep); setTopic('start'); setReturnStep(null); }}>
-              ← Вернуться к шагу {returnStep + 1}
+            {returnToStart && topic !== 'start' ? <button type="button" className="help-link help-return"
+              onClick={() => { focusArticleAfterRoute.current = true; session.selectTopic('start'); }}>
+              ← Вернуться к знакомству
             </button> : null}
-            {topic === 'start' ? <>
-              <div className="help-lesson-heading"><h3>{STEPS[step].title}</h3><button type="button" className="help-link" onClick={session.restart}>К первому шагу</button></div>
-              <p className="help-lead">Дан куб с ребром 4. M — середина AB. Найдём расстояние от точки M до прямой CC₁.</p>
-              <div className="help-step-map" role="group" aria-label="Шаги первого урока">
-                {STEPS.map((item, index) => <button type="button" key={item.title} onClick={() => moveStep(index)}
-                  aria-label={`Шаг ${index + 1}: ${item.title}`} aria-current={step === index ? 'step' : undefined}>
-                  <span>{index + 1}</span><span>{item.short}</span>
-                </button>)}
+            {topic === 'start' ? <div className="help-start">
+              <div className="help-start__hero">
+                <div className="help-start__copy">
+                  <p className="help-start__eyebrow">Попробуйте вместе с подсказками</p>
+                  <h3>Первый чертёж для урока</h3>
+                  <p className="help-lead">Проведите диагональ грани, рассмотрите её на развёртке и выберите вид, удобный для объяснения классу.</p>
+                  <p className="help-start__meta">Около 5 минут · Мышь или касание</p>
+                  {onTry ? <button type="button" className="help-button help-button--primary" onClick={onTry}>{practiceActive || hasPractice ? 'Продолжить знакомство' : 'Начать знакомство'}</button> : null}
+                  <p className="help-start__safety">{practiceActive || hasPractice
+                    ? 'Продолжите с того места, где остановились. Ваша работа осталась на месте.'
+                    : 'Учебный пример откроется отдельно. Ваша работа останется на месте.'} Пример доступен до перезагрузки страницы.</p>
+                </div>
+                <figure className="help-start__visual help-lesson-visual">
+                  <IntroDrawing />
+                  <figcaption>Вы построите эту диагональ сами и сравните её вид на фигуре, развёртке и проекции.</figcaption>
+                </figure>
               </div>
-              <p className="help-small help-demo-note">Пример экрана. Кнопки на иллюстрациях не меняют вашу задачу.</p>
-              <GuideStep step={step} reference={reference} />
-            </> : <><h3>{current.title}</h3><ReferenceTopic key={topic} topic={topic} reference={reference} /></>}
+              <p className="help-start__orientation">В рабочем окне слева — «Построение», в центре — чертёж, справа — «Задача и решение». Закрытые панели открываются одноимёнными кнопками над чертежом.</p>
+              <h4>Что пригодится дальше</h4>
+              <div className="help-start__routes">
+                <button type="button" className="help-start__route" aria-label="Построить и изменить" onClick={() => reference('build')}>
+                  <strong>Построить и изменить</strong>
+                  <span>Добавьте середину ребра, соедините точки и задайте размеры.</span>
+                </button>
+                <button type="button" className="help-start__route" aria-label="Задать и решить задачу" onClick={() => reference('solve')}>
+                  <strong>Задать и решить задачу</strong>
+                  <span>Выберите вопрос и раскрывайте шаги решения вместе с классом.</span>
+                </button>
+                <button type="button" className="help-start__route" aria-label="Сохранить и показать" onClick={() => reference('save')}>
+                  <strong>Сохранить и показать</strong>
+                  <span>Сохраните подготовку к уроку и откройте её на доске.</span>
+                </button>
+              </div>
+            </div> : <><h3>{current.title}</h3><ReferenceTopic key={topic} topic={topic} reference={reference} /></>}
           </div>
-          {topic === 'start' ? <footer className="help-footer">
-            <span className="help-footer__progress" aria-live="polite">Шаг {step + 1} из {STEPS.length}</span>
-            {onTry ? <button type="button" className="help-button help-button--primary" onClick={onTry}>Попробовать с подсказкой</button> : null}
-            <div className="help-footer__actions">
-              <button type="button" className="help-button" disabled={step === 0} onClick={() => moveStep(step - 1)}>Назад</button>
-              <button type="button" className="help-button" onClick={() => step === STEPS.length - 1 ? onClose() : moveStep(step + 1)}>{step === STEPS.length - 1 ? 'К работе' : 'Далее →'}</button>
-            </div>
-          </footer> : null}
+
         </div>
       </div>
     </HelpSessionContext.Provider>

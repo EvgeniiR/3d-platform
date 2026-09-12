@@ -320,7 +320,7 @@ class Parser {
       const name = t.text;
       if (!FUNCTIONS.has(name)) {
         throw new ExprError(
-          `Неизвестное обозначение «${t.text}». Доступны числа, дроби, √, sqrt(), cos(), sin(), tg()`,
+          `Неизвестное обозначение «${t.text}». Используйте числа и действия; из функций доступны sqrt(), abs(), sin(), cos(), tg(), ctg()`,
         );
       }
       this.pos += 1;

@@ -12,7 +12,7 @@
  */
 
 import { displayName, plainName } from '../math/format';
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign } from '../math/rational';
@@ -309,7 +309,7 @@ function FigureOverview({
   ];
 
   return (
-    <div className="panel figure-overview" data-figure-route="overview">
+    <div className="panel figure-overview" data-figure-route="overview" data-practice-target="select-edge">
       {brand}
       {introduction}
       <section className="overview-card" aria-labelledby="figure-overview-heading">
@@ -318,7 +318,7 @@ function FigureOverview({
             <span className="overview-card__eyebrow">Фигура</span>
             <h3 id="figure-overview-heading">{template?.title ?? 'Ручной многогранник'}</h3>
           </div>
-          <Button size="sm" disabled={authoringDisabled} onClick={() => onRoute('editor')}>Изменить</Button>
+          <Button practiceTarget="figure-editor" size="sm" disabled={authoringDisabled} onClick={() => onRoute('editor')}>Изменить</Button>
         </div>
         <p className="overview-card__summary">
           {parameterSummary ? `${parameterSummary} · ` : ''}
@@ -1088,7 +1088,7 @@ function ObjectActionButtons({
   return (
     <>
       {actions.map((action) => (
-        <Fragment key={action.id}>
+        <span className="object-action-entry" key={action.id} data-practice-target={action.id === 'midpoint' ? 'midpoint' : undefined}>
           <Button
             variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
             active={action.active}
@@ -1098,7 +1098,7 @@ function ObjectActionButtons({
             {action.label}
           </Button>
           {action.hint ? <p className="hint hint--tight">{action.hint}</p> : null}
-        </Fragment>
+        </span>
       ))}
     </>
   );
@@ -2356,10 +2356,10 @@ function DerivedPointForm({
           ) : null}
           <p className="hint hint--tight">
             {needsSphereAngle
-              ? 'Широта и долгота кратны 15°: у остальных косинус не записывается радикалами. Широта 0° — экватор, ±90° — полюс; долгота считается от оси Ox.'
+              ? 'Площадка поддерживает широту и долготу, кратные 15°. Широта 0° — экватор, ±90° — полюс; долгота считается от оси Ox.'
               : needsSide
-                ? 'Угол кратен 15°: у остальных косинус не записывается радикалами. Доля 1/3 ставит точку, делящую образующую 1 : 2 от основания.'
-                : 'Угол кратен 15°: у остальных косинус не записывается радикалами. 0° — та же точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела, 180° — противоположная ей.'}
+                ? 'Площадка поддерживает углы, кратные 15°. Доля 1/3 ставит точку, делящую образующую 1 : 2 от основания.'
+                : 'Площадка поддерживает углы, кратные 15°. 0° — та же точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела, 180° — противоположная ей.'}
           </p>
           {bodyError ? <p className="hint hint--tight">{bodyError}</p> : null}
           {bodyOptions.length === 0 ? (

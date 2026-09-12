@@ -33,6 +33,7 @@ export function Modal({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!dialogRef.current?.isConnected) return;
       if (event.key === 'Escape') {
         // The dialog is the top layer, so Escape stops here whether or not it closes
         // anything. The workspace behind it runs an Escape ladder of its own (`App.tsx`)
@@ -69,7 +70,7 @@ export function Modal({
     document.addEventListener('keydown', onKey);
     requestAnimationFrame(() => {
       const dialog = dialogRef.current;
-      if (!dialog || dialog.contains(document.activeElement)) return;
+      if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
       (dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? dialog).focus();
     });
     return () => {
@@ -93,7 +94,7 @@ export function Modal({
         <header className="modal__header">
           <h2>{title}</h2>
           {dismissible ? (
-            <button type="button" className="modal__close hit-target" onClick={onClose} aria-label="Закрыть">
+            <button type="button" className="modal__close hit-target" onClick={onClose} aria-label={closeText ?? 'Закрыть'}>
               {closeText ?? '×'}
             </button>
           ) : null}
@@ -110,6 +111,7 @@ export function Modal({
  * и читают издалека.
  */
 export function ConfirmModal({
+  undoable = true,
   title,
   lost,
   consequence,
@@ -119,6 +121,7 @@ export function ConfirmModal({
 }: {
   title: string;
   lost?: string;
+  undoable?: boolean;
   consequence?: string;
   confirmLabel: string;
   onConfirm: () => void;
@@ -129,7 +132,7 @@ export function ConfirmModal({
       {consequence ? <p className="confirm__lost">{consequence}</p> : (
         <p className="confirm__lost">Будет удалено: <b>{lost}</b>.</p>
       )}
-      <p className="hint">Если передумаете — «Отменить» в строке под чертежом вернёт всё обратно.</p>
+      {undoable ? <p className="hint">Если передумаете — «Отменить» в строке под чертежом вернёт всё обратно.</p> : null}
       <div className="confirm__actions">
         <Button
           variant="danger"
