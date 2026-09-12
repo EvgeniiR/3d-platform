@@ -55,6 +55,8 @@ The main implementation lives in `src/model/figure.ts`, exact operations in
 `src/math/` uses rational numbers on `BigInt` and finite sums of radicals of the form
 Σ cᵢ√rᵢ. Model coordinates, vectors, products, and semantic predicates remain exact
 wherever possible.
+Absolute value uses a certified exact sign: fixed-point root bounds account for
+coefficient-weighted truncation, and an unresolved sign is refused rather than guessed.
 
 That set is a field, division included, and `radDiv` writes the quotient out for divisors
 of up to four independent radicals: one and two are cleared by the conjugate, wider ones
@@ -1299,12 +1301,25 @@ Replacing the document in one transaction moves the previous draft into recovery
 conflict creates a copy. Autosaving the draft never changes a named scene and is explicitly
 shown as a local draft.
 
-The draft is written from one place — autosave in `App`. Saving a task under a name goes
-over disk and network, and everything the teacher typed in the meantime stays on screen: a
-save result is applied by the `apply-saved` action, and it replaces the state only if the
-revision on screen is still the one the save started from (D-032). The draft then appends
-that same autosave — whatever was left on screen — and the status turns green after this
-write, not before it.
+The draft is written from one place — autosave in `App`. A named save is acknowledged by
+`apply-saved`, which first checks the request's `sourceDocumentId` against the current
+workspace and ignores a different source without changing state. If the source and base
+revision still match, it adopts only the saved identity, revision, provenance, library-task
+association, and title. Live geometry, typed expressions, prepared solution and reveal state,
+tools, selections, camera fitting, and pending gestures remain intact. A changed title is
+also carried into the private origin of an active drag or provisional construction so that
+cancelling it retains the saved name; ordinary undo snapshots remain unchanged. If the source
+matches but its revision differs from the captured base, current work stays intact and its revision becomes
+one greater than both the current and saved revisions (D-032). Autosave then writes that
+live work as the draft; durability status follows the completed write.
+
+`App` also checks the live workspace identity after asynchronous save completion before
+updating named-save metadata, draft scheduling, or feedback. It closes only the save dialog
+that owns the completed request. Saving a copy from the library may open that copy only
+while the original workspace identity, revision, and originating save dialog still match;
+otherwise the copy remains in the library. This prevents a late completion from replacing
+newer work or dismissing a newer dialog. Actually opening a document still uses
+`apply-document` and resets the solution and transient workspace state.
 
 User scene names are unique after whitespace normalization and case-insensitive comparison.
 Case folding does not depend on the locale: the key is stored, and a rule that differs
@@ -1423,36 +1438,135 @@ responses in [backend-api.md](backend-api.md).
 The top-level status is built only from the durable state of the open `documentId+revision`:
 a device draft, an account draft, or a named account scene in the queued/synced/failed
 state. So another task's queue cannot pass itself off as the current one saved to the
-cloud. Visible labels require no hover, and a failed status triggers a retry. The global
+cloud. The primary label always distinguishes a new draft, edits beyond the named revision, and
+an explicitly saved current library revision. Device/cloud location is secondary and remains
+visible at every width. A durability result must match document id, revision and expected
+record kind; pending/stale reads cannot claim a saved named revision. Retry is offered only
+for an operation still in the outbox; a rejected operation links to account recovery, and an
+unconfirmed revision outside the queue asks for a new save. Visible labels require no hover. The global
 queue and the most recent sync are shown separately in the account panel. The label is
 decided by the pure function `describeSaveState` (`src/app/saveState.ts`).
 
-The first manual save adds the work to «Мои задачи» after a name is entered. An open named
-task is updated with a single press of «Сохранить изменения» or `Ctrl`/`Cmd`+`S`;
-«Сохранить копию» separately asks for a name and creates a new UUID. The tasks panel is
-split by a top level of «Мои задачи / Задачник»; the first tab holds the current work,
-named records, recovery, and, when signed in, device-only work.
+The primary action is always labeled Save. The first invocation asks for a scene title in
+the Save scene dialog and adds work to the Saved scenes collection; subsequent saves update
+that scene, while autosave remains a separate draft. `TasksModal` (`src/ui/TasksModal.tsx`)
+is titled Library and provides Saved scenes, Task book, and Publications destinations. Saved scenes explicitly
+separates saved scenes, recovery, and device originals. Meaningful current work selects Saved scenes on
+entry; a clean first use selects the task book. Search and filters persist through
+subordinate dialogs as transient `TasksViewState`, outside the document and undo history.
 
-The dialog opens on whichever tab holds something. «Мои задачи» is the default only when this
-device already has the teacher's own work — a named task, a recent replacement, or a
-device-only record; otherwise the dialog opens on «Задачник» (`hasOwnWork` in
-`ui/Modals.tsx`). An empty shelf is not a greeting: before this, a teacher who had saved
-nothing was met by «Сохранённых задач нет.» while the ready-made library sat behind a
-neighbouring tab that said nothing about itself. The current-work card keeps its place at the
-head of «Мои задачи», one press away.
+`SceneRepository.listAllScenes` returns a complete scoped snapshot in one read. IndexedDB
+reads only the current namespace's compound-key range, rather than re-reading every
+account's payloads once per page. App guards refresh completion with an epoch and retains
+usable results on failure. The UI searches the full snapshot and limits rendered rows.
+Recovery opens a new independent document with `source: recovery`; it never marks a
+recovered snapshot as a named saved scene. Incompatible records remain exportable.
 
-## Built-in help
+The built-in and community task-book sources are visibly distinct. A preview and discussion
+leave the board untouched; only the explicit open action passes through replacement and
+recovery. Built-in task types filter locally; public query/pagination executes on the
+server. Expected fixture answers never enter previews.
 
-`HelpModal` (`src/ui/Modals.tsx`) shows one topic at a time. `HELP_TOPICS` is a real tablist —
-`role="tab"`/`role="tabpanel"`, roving `tabindex` with arrows, Home and End, and a visible
-selected state that needs no hover — and only the selected topic exists in the markup
-(`HelpTopicBody`). The chips used to be a bookmark rather than a switch: they scrolled to a
-heading inside a single scroll of about forty thousand characters, whose longest paragraph ran
-to some six hundred words. Nobody reads that at a desk, let alone at a board. Each topic is
-laid out as headings, short paragraphs and lists; the text still describes actual behaviour, so
-the restructuring moved facts around rather than dropping them. The mouse-and-board note is
-common to every topic and therefore stands under the panel, outside all of them. Programmatic
-switching, not `href="#…"`: the tab address already carries a task's share link in its hash.
+## Built-in help and practical introduction
+
+A fresh ordinary visit shows `HelpWelcome` after draft hydration. Starting and skipping
+both record the existing browser dismissal preference; unavailable preference storage falls
+back to page memory. Meaningful restored work, incoming links and account-return visits
+never receive an automatic invitation. Help remains a permanent manual entry.
+
+`WorkspaceSessions` in `App.tsx` owns an ordinary `ScopedApp` and at most one temporary
+practice `ScopedApp`. They use the same reducer, controls, solver and renderer. Each has
+its own React portal host; only the active host is attached to the document. Inactive UI
+state and camera therefore survive without duplicate document ids, focus targets or
+canvas hit areas. A shared activity boundary guards App and Viewport global keyboard
+handlers. `Viewport.setActive` suspends animation frames and long-press handling, and
+resize ignores detached hosts; the camera is retained rather than fitted to a zero-size
+container. Detached dialogs also ignore document-level keyboard/focus work.
+
+The ordinary session remains mounted and owns its original repository, draft debounce,
+in-flight writes, save acknowledgement guards, document, history, panel routes and selections.
+Starting practice does not cancel or redirect any ordinary persistence. Practice has a
+memory repository, unavailable authentication, no autosave and no URL imports. Its top bar
+exposes return and help; guided work does not expose unrestricted Undo/Redo. An ordinary storage error remains visible in practice
+and directs the teacher back to export the actual work. Account-scope changes dispose the
+scoped sessions; a hash navigation returns to the ordinary session and is handled there once.
+
+Return detaches practice without discarding it, and Help resumes it during the same page.
+Restart confirms loss of the practice only. Reload restores the ordinary draft; practice
+is intentionally temporary, explained before entry and in its visible identity. On a clean
+original, the primary completion action explicitly adopts the practice document through
+`apply-document` and points to ordinary Save. Adoption does not transfer solution reveal
+or temporary guidance into the document. With meaningful ordinary work, completion returns
+to that work; it never adopts the example over it.
+
+`practiceStep` observes a bounded sequence of real states: box template, teacher-created
+AB₁ diagonal, leaving the drawing tool, net, projection, vertex-A projection basis, figure,
+wireframe flags, and «По умолчанию» flags. Practice starts with a clean display: axes,
+coordinates and the grid are hidden. The final preset shows filled faces, axes and the
+grid; coordinate labels remain hidden. Net and projection dimension/height
+labels are also off in the temporary lesson, so incidental lengths do not compete with
+the taught construction. Practice also omits the 3D projection-plane and ray decoration;
+the actual projection and chosen direction remain unchanged. Ordinary document display defaults remain independent. The
+observed milestone index is page-local; the initial clean flags cannot count as having
+tried wireframe. The next actual control is the continuation. One principal explanation belongs to the actual current subaction;
+Net, vertex-A projection and Wireframe prioritize the visible result while the next actual
+action remains available. No timer, acknowledgement button or camera-motion threshold
+advances the lesson.
+
+`practiceAllows` guards only the temporary session's user commands. `PracticeGuide` makes
+nonparticipating controls inert, highlights the exact live target, and exposes compact
+panels only when needed. The appearance popover is bounded to the remaining workspace.
+Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
+remain reachable. Native selects retain their actual options and taught/current choices.
+Practice omits the inactive task tab, coordinate editor, shared-unit controls and quick-start
+card. Selecting the requested box returns its editor to the figure overview. Completing
+the final display comparison closes the appearance popover so the result is visible.
+
+Scene taps and hover promises share `practiceEndpointAllowed`; a forbidden face, edge or
+vertex cannot promise or create extra geometry. The filter runs after normal tap/drag
+classification, so camera orbit/pan works when a drag starts on a vertex or face, even with
+a pending first endpoint. An explicitly visual endpoint ring follows the real viewport
+projection without creating a document object. The teacher chooses the tool, both ends,
+each tab, the projection basis and display presets. Guide transitions do none of these
+learning actions. The gate ends when the result becomes ordinary work.
+
+`practiceGuidance` supplies one title, action sentence and short teaching observation
+for each real subaction, with an optional practical tip. `ContextualGuidance` renders
+that explanation once in normal document flow. On a desktop, `PracticeGuide` occupies
+an instruction card in place of the otherwise inactive task column; the card sizes to
+its content. At widths up to 1400 px, compact layouts put it above the workspace in a
+bounded instruction row, with more room for the completion actions and saving note.
+Both layouts show the complete current instruction without reserving a separate slot
+for a floating explanation. A four-chapter progress map supplies orientation; the
+highlighted live control or vertex supplies the action. No explanation is positioned
+over geometry or duplicated in a separate locator strip. The current control describes
+its explanation accessibly. Instruction updates do not move focus; closing the completed
+appearance choice returns focus to its opener when necessary.
+
+Endpoint rings, the existing orange segment and brief reduced-motion-aware emphasis of
+the actual net segment/projection label connect explanations to the rendered result.
+The first endpoint instruction distinguishes a short tap from a drag to rotate the
+figure. These cues never rotate the scene or add a mathematical object. Completion
+links open the specific solving and saving/presentation reference topics; they do not
+perform those actions or bypass practice isolation.
+
+`HelpWelcome` and the Help overview use the same code-native `IntroDrawing` illustration
+of the taught face diagonal. The invitation names a concrete teaching result without
+showing incidental dimensions or promising a solved problem. The overview has one
+start/resume action, a concise explanation of practice isolation and lifetime, and
+three direct reference routes for construction, solving and the lesson lifecycle.
+
+`HelpModal`, `HelpReference` and `HelpPrimitives` provide that overview/practice entry and
+six independently readable lookup topics. The first topic is «Первый чертёж». Reference
+detours from the overview include a return to it; closing Help during practice returns
+to the same practice state. The overview avoids duplicating its primary resume action
+in the navigation. `useHelpSession` retains per-topic scrolling, disclosures and a return from an overview reference detour within the page. Handbook
+navigation neither changes the URL nor edits scene/history/storage. Real screenshot assets
+are embedded in the single-file build. Manual switches compare actual views and lesson
+lifecycle stages. `ExpressionPractice` uses the production exact parser/formatter; roots,
+absolute value, fractions/decimals, arithmetic/parentheses, integer powers and all four
+trigonometric functions have visible recipes and their actual syntax limits. Restricted
+field rules and shared units/scales remain separate from general numeric expression syntax.
 
 ## Scene link
 
@@ -1666,6 +1780,38 @@ separate scoped IndexedDB store. It is keyed to the current draft's document id 
 revision and every snapshot is validated through the document parser on hydration. It is
 not part of `DocumentState`, envelopes, recovery, archives, shares, named scenes, or cloud
 operations. Replacing the current document writes an empty companion for the replacement.
+
+## Public task book and discussion
+
+Catalog publication (`#p=<publicationId>`) is separate from immutable sharing (`#i`, `#s`).
+`src/app/catalog.ts` defines a dedicated `CatalogBackend` for profiles, catalog metadata,
+publication detail, listing lifecycle, accepted-opening statistics, votes, and comments.
+`HttpCatalogBackend` implements it without the document synchronization outbox. The
+browser test build uses `MemoryCatalogBackend`; an offline build makes no catalog calls.
+Profile changes do not replace `AuthUser` or recreate the document session.
+
+Catalog content is a validated immutable snapshot, deduplicated in `share_payloads`.
+Only explicitly listed catalog rows enter anonymous discovery. Withdrawing a publication
+changes its listing state; its known address remains readable, with a withdrawn notice.
+The author can relist it. Catalog and comment author labels join the current public profile;
+email and private owner ids are excluded from response metadata.
+
+App handles incoming `#p` with an epoch-guarded preview fetch. It creates an independent
+copy only on explicit opening, preserves meaningful work through the existing replacement
+boundary, and keeps the loaded snapshot available after a local apply error. A successful
+apply shows an attribution notice for that current document session and sends a best-effort
+view event. A new working document does not inherit that notice as a claim of authorship.
+The event uses a random publication/day-scoped browser token, with in-memory fallback if
+storage is unavailable. The server hashes it, deduplicates transactionally by UTC day,
+excludes the authenticated owner, and retains only recent dedup buckets. Counts measure
+openings, not unique people; metrics never affect scene durability or block opening.
+
+The same discussion target identifies either a checked built-in task id or a catalog
+publication id. Anonymous readers can inspect ratings and paginated comments. A signed-in
+user with a public name can keep one vote (-1/+1), replace it, or remove it (0). Comments
+have client-generated retry-stable ids, bounded plain text, live attribution, and an explicit
+own-comment removal action. Profile, vote, and comment writes are online-only and use the
+server's session, origin, validation, and rate-limit rules. They do not edit the lesson.
 
 ## Solvers and visualization
 
@@ -2105,11 +2251,26 @@ and the «Задача и решение» drawer, which is where the statement,
 during a lesson. A solved task says so and names that drawer instead of the right column.
 There is no branch for a stale answer, because a shown answer is never stale: the edit that
 makes one stale takes it down in the same step (`solved` and `solutionStale` below).
-Every global action the teacher presses stays visible in the top bar — saving, sharing, the
-task library, presentation, a new task, help, and account access. There is no `Ещё` menu:
-commands one reaches for mid-lesson cannot live behind a disclosure. The room for them comes
-from the visible product name, which moved to the left column's overview; the page `h1`
-stays in the header, unseen, addressed to the document outline and the screen reader.
+The header is document-centered (`src/ui/Topbar.tsx`): Library and New task are navigation;
+the editable title, Save and work state form the current-document group; global Undo/Redo and Share follow in the same visual and keyboard
+order; Presentation, Help and account access sit on the right.
+At wide desktop widths this is one row. At notebook widths navigation and the document
+occupy the first row, with history left and Share/workspace commands right on the second.
+Targets are at least 40 px on desktop and 48 px with a coarse pointer. Save keeps its label
+and position: meaningful work awaiting an explicit save gets the accent, and a confirmed
+current named save is neutral. No other global command inherits that accent.
+
+At widths up to 600 px, the title and work state stay visible, followed by Library,
+Presentation and the labeled «Действия» disclosure. Remaining commands are ordinary buttons
+in that panel, reachable with Tab and touch. Escape closes it and restores focus; outside
+interaction/focus departure closes it. Modal commands first focus the persistent disclosure
+trigger so modal focus restoration has a live destination. Crossing the breakpoint resets
+the disclosure and restores header focus if a replaced control held it. This narrow-only
+exception keeps direct actions on desktop and interactive boards without changing the editor's
+interaction model. Storage/cloud errors use a separate wrapping row with complete explanation
+and recovery actions; no actionable text is clamped or hidden. The header reports its measured height through a
+CSS variable so transient document notices appear below it instead of covering the work state. The visible product name
+remains in the construction overview and the header retains an accessible `h1`.
 
 ## Checks: properties over examples
 
@@ -2293,10 +2454,12 @@ on screen. There is no "shown and stale" pair: an edit that raises `solutionStal
 solve again"), next to the «Решить» button; at that moment the strip calls for pressing it.
 The invariant is pinned by exhaustive sweep in `src/app/solutionFreshness.test.ts`.
 
-At working desktop width, the top bar stays on one line. Below 1180 px, wrapping is allowed
-as a safeguard against horizontal scrolling. A solid accent belongs to the active tool and
-the primary action; tabs and global commands are marked by shape, without competing with
-them for the same color.
+The header uses explicit layout tiers rather than allowing unrelated command groups to
+wrap opportunistically: a single row above 1700 px; two rows through 1001–1700 px;
+a stacked adaptation through 601–1000 px; and the narrow disclosure at 600 px or below.
+The primary work state and secondary location remain readable throughout. A solid accent
+belongs to the active tool and meaningful work awaiting explicit Save; tabs and global
+commands use shape without competing for that color.
 
 When four drawing tabs leave insufficient room for the full row of camera words, the camera
 group becomes one native «Вид камеры…» selector through a centre-column query. Every

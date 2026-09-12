@@ -102,7 +102,7 @@ test('«Новая задача» asks about starting a task, not about opening 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Открыть сцену' })).toHaveCount(0);
   // The sentence that makes a destructive action undoable has to survive the new wording.
-  await expect(dialog).toContainText('Недавние замены');
+  await expect(dialog).toContainText('Восстановление');
 
   await dialog.getByRole('button', { name: 'Оставить текущую работу' }).click();
   await expect(dialog).toHaveCount(0);
@@ -115,23 +115,23 @@ test('«Новая задача» asks about starting a task, not about opening 
   await expect(pointDefs(page)).toHaveCount(0);
 
   // And the promise the dialog made holds: the replaced work is in «Недавние замены».
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const scenes = page.getByRole('dialog', { name: 'Задачи' });
-  await expect(scenes.getByRole('button', { name: /Недавние замены/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const scenes = page.getByRole('dialog', { name: 'Библиотека' });
+  await expect(scenes.getByRole('tab', { name: /Восстановление/ })).toBeVisible();
 });
 
 test('opening a saved scene keeps its own question', async ({ page }) => {
   await addPointByCoords(page, '1', '1', '1');
   await page.getByLabel('Название задачи').fill('Сохранённая задача');
-  await page.getByRole('button', { name: 'Добавить в мои задачи', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Добавить в мои задачи' })
-    .getByRole('button', { name: 'Добавить в мои задачи', exact: true })
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Сохранить сцену' })
+    .getByRole('button', { name: 'Сохранить', exact: true })
     .click();
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
 
   await addPointByCoords(page, '2', '2', '2');
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const scenes = page.getByRole('dialog', { name: 'Задачи' });
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const scenes = page.getByRole('dialog', { name: 'Библиотека' });
   await scenes.locator('.scene-card').filter({ hasText: 'Сохранённая задача' })
     .getByRole('button', { name: 'Открыть' }).click();
 

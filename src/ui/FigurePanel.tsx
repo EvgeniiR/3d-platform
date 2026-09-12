@@ -12,7 +12,7 @@
  */
 
 import { displayName, plainName } from '../math/format';
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign } from '../math/rational';
@@ -124,6 +124,8 @@ export interface FigurePanelProps {
   route: FigureRoute;
   onRoute: (route: FigureRoute) => void;
   brand: ReactNode;
+  /** Optional first-visit guidance replaces the generic quick-start card. */
+  introduction?: ReactNode;
   /** Presentation keeps the construction summary visible but removes every editing route. */
   authoringDisabled?: boolean;
   dispatch: (action: Action) => void;
@@ -278,6 +280,7 @@ function FigureOverview({
   onSelect,
   onRoute,
   brand,
+  introduction,
   authoringDisabled = false,
   dispatch,
 }: FigurePanelProps): ReactNode {
@@ -306,15 +309,16 @@ function FigureOverview({
   ];
 
   return (
-    <div className="panel figure-overview" data-figure-route="overview">
+    <div className="panel figure-overview" data-figure-route="overview" data-practice-target="select-edge">
       {brand}
+      {introduction}
       <section className="overview-card" aria-labelledby="figure-overview-heading">
         <div className="overview-card__head">
           <div>
             <span className="overview-card__eyebrow">Фигура</span>
             <h3 id="figure-overview-heading">{template?.title ?? 'Ручной многогранник'}</h3>
           </div>
-          <Button size="sm" disabled={authoringDisabled} onClick={() => onRoute('editor')}>Изменить</Button>
+          <Button practiceTarget="figure-editor" size="sm" disabled={authoringDisabled} onClick={() => onRoute('editor')}>Изменить</Button>
         </div>
         <p className="overview-card__summary">
           {parameterSummary ? `${parameterSummary} · ` : ''}
@@ -385,7 +389,7 @@ function FigureOverview({
 
       {authoringDisabled ? (
         <Callout kind="info">В режиме показа построения и данные задачи доступны только для просмотра.</Callout>
-      ) : constructed === 0 ? (
+      ) : constructed === 0 && !introduction ? (
         <section className="overview-card overview-card--tips">
           <span className="overview-card__eyebrow">Быстрый старт</span>
           <p>Щелчок выбирает объект. Меню его действий открывают правая кнопка мыши, долгое нажатие пальцем и клавиша Menu — оно подписано именем объекта и действует там, куда нажали.</p>
@@ -536,7 +540,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: F
 
       <Section
         title={roundTemplate ? 'Параметры круглого тела' : 'Многогранник'}
-        hint="Выберите заготовку и задайте размеры — фигура перестроится сразу. Значения можно писать выражениями: 2, 5/2, √3, 2√3, 4cos(30)."
+        hint="Выберите заготовку и задайте размеры — фигура перестроится сразу. Примеры записи: 5/2, sqrt(3), корень(3), 2*sqrt(3)."
       >
         <Field label="Заготовка">
           <Select
@@ -581,7 +585,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: F
         ) : null}
 
         <p className="hint hint--tight">
-          Размеры записаны в величине «{scaleSummary(state.scale)}» — она выбирается в обзоре колонки.
+          Единица длины: «{scaleSummary(state.scale)}». Изменить её можно в обзоре «Построения».
         </p>
 
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
@@ -1084,7 +1088,7 @@ function ObjectActionButtons({
   return (
     <>
       {actions.map((action) => (
-        <Fragment key={action.id}>
+        <span className="object-action-entry" key={action.id} data-practice-target={action.id === 'midpoint' ? 'midpoint' : undefined}>
           <Button
             variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
             active={action.active}
@@ -1094,7 +1098,7 @@ function ObjectActionButtons({
             {action.label}
           </Button>
           {action.hint ? <p className="hint hint--tight">{action.hint}</p> : null}
-        </Fragment>
+        </span>
       ))}
     </>
   );
@@ -2352,10 +2356,10 @@ function DerivedPointForm({
           ) : null}
           <p className="hint hint--tight">
             {needsSphereAngle
-              ? 'Широта и долгота кратны 15°: у остальных косинус не записывается радикалами. Широта 0° — экватор, ±90° — полюс; долгота считается от оси Ox.'
+              ? 'Площадка поддерживает широту и долготу, кратные 15°. Широта 0° — экватор, ±90° — полюс; долгота считается от оси Ox.'
               : needsSide
-                ? 'Угол кратен 15°: у остальных косинус не записывается радикалами. Доля 1/3 ставит точку, делящую образующую 1 : 2 от основания.'
-                : 'Угол кратен 15°: у остальных косинус не записывается радикалами. 0° — та же точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела, 180° — противоположная ей.'}
+                ? 'Площадка поддерживает углы, кратные 15°. Доля 1/3 ставит точку, делящую образующую 1 : 2 от основания.'
+                : 'Площадка поддерживает углы, кратные 15°. 0° — та же точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела, 180° — противоположная ей.'}
           </p>
           {bodyError ? <p className="hint hint--tight">{bodyError}</p> : null}
           {bodyOptions.length === 0 ? (

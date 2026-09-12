@@ -321,14 +321,19 @@ export function radToNumber(a: Rad): number {
 }
 
 /**
- * Точный знак числа. Считаем сумму в целых числах с масштабом 10^p; если модуль
- * заметно больше накопленной погрешности — знак определён. Иначе повышаем точность.
- * Ноль распознаётся структурно (пустая нормализованная сумма), поэтому цикл
- * всегда завершается.
+ * Certify the sign using integer fixed-point sums. Each square root is rounded down
+ * by less than one scaled unit, contributing an error below |coefficient|; truncating
+ * the rational product contributes less than one more. Accept a sign only outside
+ * the total error bound. Increase precision or refuse when cancellation is too close.
+ * Exact zero is already recognized by the normalized representation.
  */
 export function radSign(a: Rad): -1 | 0 | 1 {
   if (radIsZero(a)) return 0;
   if (a.terms.length === 1) return ratSign(a.terms[0].c);
+  const tolerance = a.terms.reduce((total, t) => {
+    const coefficientBound = t.r === 1n ? 0n : (bigAbs(t.c.n) + t.c.d - 1n) / t.c.d;
+    return total + coefficientBound + 1n;
+  }, 0n);
   for (const precision of [40n, 120n, 400n, 1200n]) {
     const scale = 10n ** precision;
     let sum = 0n;
@@ -336,7 +341,6 @@ export function radSign(a: Rad): -1 | 0 | 1 {
       const rootScaled = t.r === 1n ? scale : bigISqrt(t.r * scale * scale);
       sum += (t.c.n * rootScaled) / t.c.d;
     }
-    const tolerance = BigInt(a.terms.length + 2);
     if (bigAbs(sum) > tolerance) return sum > 0n ? 1 : -1;
   }
   throw new Error('Не удалось определить знак точного числа');

@@ -205,7 +205,7 @@ describe('разбор пользовательского ввода', () => {
   });
 
   it('сообщает об ошибках по-русски', () => {
-    expect(() => parseExact('')).toThrow('Пустое поле');
+    expect(() => parseExact('')).toThrow('Введите число или выражение.');
     expect(() => parseExact('2+')).toThrow(ExprError);
     expect(() => parseExact('abc')).toThrow(ExprError);
     expect(() => parseExact('1/0')).toThrow('Деление на нуль');

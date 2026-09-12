@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "node scripts/gen-katex-css.mjs && vite",
     "build": "node scripts/gen-katex-css.mjs && tsc --noEmit && vite build --outDir \"${E2E_BUILD_DIR:-dist}\" && node scripts/pack.mjs \"${E2E_BUILD_DIR:-dist}\"",
-    "build:cloud-e2e": "node scripts/gen-katex-css.mjs && tsc --noEmit && VITE_CLOUD_E2E=true VITE_CLOUD_ENABLED= vite build --mode cloud-e2e --outDir dist-cloud-e2e && node scripts/pack.mjs dist-cloud-e2e",
+    "build:cloud-e2e": "node scripts/gen-katex-css.mjs && tsc --noEmit && VITE_CLOUD_E2E=true VITE_CLOUD_ENABLED= vite build --mode cloud-e2e --outDir \"${E2E_BUILD_DIR:-dist-cloud-e2e}\" && node scripts/pack.mjs \"${E2E_BUILD_DIR:-dist-cloud-e2e}\"",
     "prepare": "node scripts/gen-katex-css.mjs",
     "preview": "vite preview",
     "test": "vitest run",

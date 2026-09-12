@@ -212,72 +212,39 @@ kbd {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+/* The current document owns the visual center; navigation and workspace controls frame it. */
 .topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
-
-.topbar__document {
+.topbar__document, .topbar__navigation, .topbar__save, .topbar__history, .topbar__workspace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+}
+.topbar__document { border-left: 1px solid var(--border); padding-left: 16px; }
+.topbar__scene { flex: 1 1 280px; min-width: 200px; max-width: 300px; }
+.topbar__scene .text-input { width: 100%; font-weight: 600; min-height: 40px; }
+.topbar__save { flex: 1 0 auto; }
+.topbar__history { border-left: 1px solid var(--border); padding-left: 12px; }
+.topbar__workspace { justify-content: flex-end; }
+.topbar__issue {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 12px;
-  flex: 1 1 520px;
+  flex-wrap: wrap;
+  font-size: var(--fs-secondary);
+  overflow-wrap: anywhere;
 }
-
-/* Поле названия задачи отдаёт место первым: коэффициент сжатия у него большой, а нижний
-   предел — 88 px, меньше в него всё равно не набрать. Ряд кнопок справа не сжимается
-   вовсе, иначе он переносится и растит панель, опуская вниз весь чертёж. */
-.topbar__scene {
-  flex: 0 100 320px;
-  min-width: 88px;
-}
-
-.topbar__scene .text-input {
-  width: 100%;
-  font-weight: 600;
-}
-
-/*
- * Ряд кнопок не переносится: перенос растит верхнюю панель, а вместе с ней вниз
- * уезжает вся рабочая область. Место находится сжатием состояния сохранения — там
- * оно и предусмотрено многоточием.
- */
-.topbar__actions {
-  margin-left: auto;
-  display: flex;
-  min-width: 0;
-  gap: 6px;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-}
-
-.topbar__history,
-.topbar__save,
-.topbar__library {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.topbar__history,
-.topbar__save,
-.topbar__library {
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-
-.topbar__history {
-  flex: none;
-}
-
-.topbar__save {
-  min-width: 0;
-}
+.topbar__issue > span { flex: 1 1 260px; }
+.topbar__panel[hidden] { display: none; }
 
 .button-icon {
   width: 17px;
@@ -291,7 +258,8 @@ kbd {
   height: 100%;
 }
 
-.topbar__history .btn {
+.topbar .btn {
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -299,7 +267,7 @@ kbd {
 
 .toast {
   position: fixed;
-  top: 62px;
+  top: calc(var(--topbar-height, 62px) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast);
@@ -1231,61 +1199,21 @@ kbd {
   outline: 2px solid var(--accent-border);
 }
 
-/*
- * Состояние сохранения — единственное в верхней панели, что можно ужать: кнопки
- * нажимают, а это читают. Поэтому оно сжимается с многоточием, а не переносит
- * ряд кнопок на вторую строку — иначе панель растёт и весь чертёж уезжает вниз.
- */
 .save-status {
+  min-width: 220px;
+  min-height: 40px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  min-width: 0;
-  flex: 0 1 auto;
   padding: 0 4px;
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
-  line-height: 1.25;
+  line-height: 1.3;
 }
-
-.save-status__line {
-  display: block;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.save-status__retry {
-  appearance: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.save-status__detail {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--fs-secondary) - 1px);
-  color: var(--text-secondary);
-}
-
-.save-status__line--warn {
-  color: var(--warning, #8a5a00);
-  font-weight: 600;
-}
-
-.save-status__line--danger {
-  color: var(--danger, #a72222);
-  font-weight: 700;
-}
+.save-status__line { display: block; color: var(--text); font-weight: 600; }
+.save-status__detail { display: block; color: var(--text-secondary); }
+.save-status__line--warn { color: var(--warning, #8a5a00); }
+.save-status__line--danger { color: var(--danger, #a72222); }
 
 /* Значок синхронизации в списке сцен: спокойный, читается издалека, не спорит с названием. */
 .sync-badge {
@@ -4757,107 +4685,6 @@ kbd {
   color: var(--text-secondary);
 }
 
-.help-list {
-  margin: 0 0 14px;
-  padding-left: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-/* Темы справки — лента вкладок: на экране живёт ровно выбранный раздел, а не все семь
-   сразу. Не обычные якоря и не прокрутка: адрес вкладки уже несёт share-ссылку задачи
-   в hash. Лента липкая, потому что она же и есть навигация по справке. */
-.help-topics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
-  padding: 2px 0 12px;
-  margin-bottom: 4px;
-}
-
-/* Верхний отступ самого тела окна (16px) липкая полоса собой не закрывает: `top: 0`
-   у sticky отмеряется от края прокручиваемой области, а отрицательный верхний отступ
-   она компенсирует обратно. Без этой заглушки строка текста проезжала в просвете над
-   чипами и читалась обрезанной пополам. Полоса тянется и в боковые отступы, чтобы
-   закрыть их целиком. */
-.help-topics::before {
-  content: '';
-  position: absolute;
-  left: -18px;
-  right: -18px;
-  top: -16px;
-  height: 16px;
-  background: var(--panel);
-}
-
-.help-topics__item {
-  min-height: var(--target);
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel-soft);
-  color: var(--text);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.help-topics__item:hover {
-  background: var(--border);
-}
-
-/* Выбранный раздел виден сам по себе, без наведения: у доски наведения нет вовсе.
-   Заливка, рамка и вес шрифта, а не один только цвет текста. */
-.help-topics__item.is-active {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  box-shadow: inset 0 -3px 0 var(--accent);
-  font-weight: 700;
-}
-
-.help-topics__item.is-active:hover {
-  background: var(--accent-soft);
-}
-
-.help-panel {
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.help-panel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.help-panel > p {
-  margin: 0 0 10px;
-}
-
-/* Подзаголовок внутри раздела: он делит сплошной текст на куски, которые видно
-   с одного взгляда, поэтому отделён сверху заметно сильнее, чем снизу. */
-.help-panel h3 {
-  margin: 18px 0 6px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.help-panel h3:first-child {
-  margin-top: 2px;
-}
-
-.help-note {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
 .modal__body section h3 {
   margin: 18px 0 6px;
   font-size: 14px;
@@ -4905,51 +4732,6 @@ kbd {
  * прокрутка и фокус живы, а сцена не размонтируется вместе с контекстом WebGL.
  */
 @media (max-width: 1400px) {
-  /*
-   * На ноутбуке верхняя панель отдаёт место действиям. Название площадки уходит
-   * первым: оно ничего не делает, а «Поделиться» и «Режим показа» нажимают.
-   * Перенос ряда здесь по-прежнему запрещён — он растит панель и опускает чертёж.
-   */
-  .topbar {
-    gap: 8px;
-  }
-
-  .topbar__history,
-  .topbar__save,
-  .topbar__library {
-    padding-left: 8px;
-  }
-
-  .topbar__scene {
-    flex: 0 100 200px;
-  }
-
-  .topbar .btn {
-    padding-inline: 6px;
-    font-size: var(--fs-secondary);
-  }
-
-  .save-status {
-    width: 210px;
-    min-width: 0;
-    /* Keep a predictable two-line slot. System fonts do not have identical metrics,
-       so width alone cannot guarantee that the longest real status stays on two
-       lines; the line clamp below is the actual height invariant. */
-    flex: 0 0 210px;
-  }
-
-  .save-status__detail {
-    display: none;
-  }
-
-  .save-status__line {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-    overflow: hidden;
-  }
-
   /*
    * `clip`, а не `hidden`: створка, уехавшая за край, остаётся в дереве и растит
    * область прокрутки. У `hidden` эта область прокручиваема, и браузер, показывая
@@ -5133,34 +4915,48 @@ kbd {
   }
 }
 
-@media (max-width: 1180px) {
-  /* Здесь верхняя панель уже не помещается в одну строку: перенос лучше
-     горизонтальной прокрутки, а режим показа всё равно возвращает высоту холсту. */
-  .topbar {
-    flex-wrap: wrap;
+/* Notebook: keep navigation, title, Save and work state together on the first row. */
+@media (max-width: 1700px) {
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 16px; }
+  .topbar__navigation { grid-row: 1; grid-column: 1; }
+  .topbar__document { grid-row: 1; grid-column: 2 / -1; }
+  .topbar__scene { flex-basis: 280px; }
+  .topbar__save { flex: 0 0 auto; }
+  .topbar__history { grid-row: 2; grid-column: 1; border-left: 0; padding-left: 0; }
+  .topbar__share { grid-row: 2; grid-column: 3; }
+  .topbar__workspace { grid-row: 2; grid-column: 4; }
+}
+@media (max-width: 1000px) {
+  .topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .topbar__navigation { grid-column: 1 / -1; }
+  .topbar__document { grid-row: 2; grid-column: 1 / -1; border-left: 0; padding-left: 0; }
+  .topbar__history { grid-row: 3; grid-column: 1; }
+  .topbar__share { grid-row: 3; grid-column: 2; }
+  .topbar__workspace { grid-row: 4; grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .topbar { display: flex; flex-direction: column; align-items: stretch; padding: 8px; gap: 8px; }
+  .topbar__document { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+  .topbar__scene { flex: auto; min-width: 0; max-width: none; }
+  .save-status { min-width: 0; min-height: 0; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 0 6px; }
+  .save-status__detail::before { content: '· '; }
+  .topbar__compact-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .topbar .btn { padding-inline: 8px; }
+  .topbar__compact-actions > .btn .button-icon { display: none; }
+  .topbar__disclosure { display: contents; }
+  .topbar__disclosure > .btn { margin-left: auto; }
+  .topbar__panel {
+    width: 100%; flex: 1 0 100%;
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 12px;
+    max-height: max(100px, calc(100dvh - 220px)); overflow-y: auto;
+    margin-top: 6px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; box-shadow: 0 8px 24px #0002;
   }
-
-  .topbar__actions {
-    flex-wrap: wrap;
-    width: 100%;
-  }
-
-  /* Действия над окном переносятся и внутри группы: иначе их общая ширина
-     становится минимальной шириной страницы и растягивает раскладку на телефоне. */
-  .topbar__library {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
-  .topbar__save {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
-  .topbar__document {
-    flex-basis: 100%;
-  }
+  .topbar__panel .topbar__history { width: 100%; }
+}
+@media (pointer: coarse) {
+  .topbar .btn, .topbar__scene .text-input { min-height: 48px; }
+  .topbar { gap: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5169,3 +4965,612 @@ kbd {
     transition: none;
   }
 }
+
+/* The Tasks workspace has its own reading width and list/detail hierarchy. */
+.modal:has(.tasks-workspace) {
+  width: min(1220px, 100%);
+  height: min(890px, 100%);
+}
+.modal:has(.tasks-workspace) .modal__header {
+  padding: 18px 24px;
+}
+.modal:has(.tasks-workspace) .modal__header h2 {
+  font-size: 22px;
+}
+.modal:has(.tasks-workspace) .modal__body {
+  padding: 0 24px 18px;
+}
+.tasks-workspace {
+  min-width: 0;
+  font-size: 14px;
+}
+.tasks-workspace button,
+.catalog-detail button,
+.catalog-profile button,
+.catalog-publish-form button,
+.catalog-publish-success button {
+  min-height: 44px;
+}
+.tasks-lead {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin: 16px 0;
+}
+.tasks-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 0 0 18px;
+}
+.tasks-tabs > button {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.tasks-tabs > button[aria-selected="true"] {
+  background: var(--panel);
+  color: var(--accent);
+  border-color: var(--border);
+  box-shadow: 0 2px 6px rgb(20 40 70 / 7%);
+}
+.tasks-toolbar,
+.tasks-source-filters,
+.tasks-publications-heading,
+.catalog-open-actions,
+.catalog-profile__form,
+.task-votes,
+.tasks-card-secondary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tasks-toolbar {
+  margin: 0 0 14px;
+}
+.tasks-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.tasks-search input {
+  width: 100%;
+}
+.tasks-kind {
+  max-width: 310px;
+}
+.tasks-sort {
+  max-width: 100%;
+}
+.tasks-workspace input,
+.tasks-workspace select,
+.catalog-profile input,
+.catalog-publish-form input,
+.catalog-publish-form textarea,
+.task-comment-form textarea {
+  min-height: 44px;
+  font-size: 14px;
+}
+.tasks-source-filters {
+  margin-bottom: 20px;
+}
+.tasks-source-filters .btn.is-active,
+.task-votes .btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.tasks-browser {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(350px, 1.08fr);
+  gap: 24px;
+  align-items: start;
+}
+.tasks-browser__list,
+.tasks-detail {
+  min-width: 0;
+}
+.tasks-detail {
+  position: sticky;
+  top: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.tasks-detail > .btn {
+  margin-bottom: 18px;
+}
+.tasks-preview-empty {
+  padding: 42px 15px;
+  text-align: center;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.tasks-preview-empty > span {
+  display: block;
+  font-size: 64px;
+  line-height: 1.2;
+  color: var(--accent);
+}
+.tasks-preview-empty h3 {
+  font-size: 18px;
+  color: var(--text);
+}
+.tasks-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.tasks-section-heading h3,
+.tasks-browser__list section > h3 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+.tasks-section-heading > span {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.tasks-results {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  margin: 12px 0 24px;
+  list-style: none;
+}
+.tasks-result.library-item,
+.tasks-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tasks-result:hover,
+.tasks-result[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.tasks-result strong {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.tasks-eyebrow {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.tasks-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0;
+}
+.tasks-result__action {
+  color: var(--accent);
+  font-weight: 650;
+  font-size: 13px;
+}
+.tasks-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tasks-current.current-work {
+  padding: 18px;
+  margin-bottom: 20px;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  align-items: start;
+}
+.tasks-current strong {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.tasks-current .scene-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 54%;
+}
+.tasks-current > div:first-child {
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+}
+.tasks-scene-card.scene-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 17px;
+  align-items: start;
+}
+.tasks-scene-card .scene-card__body {
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.tasks-scene-card strong {
+  font-size: 15px;
+}
+.tasks-card-secondary {
+  grid-column: 1 / -1;
+  padding-top: 10px;
+}
+.tasks-publication-card > .tasks-card-secondary {
+  padding: 8px 0;
+}
+.tasks-workspace .scenes-section {
+  margin-top: 12px;
+}
+.tasks-workspace .device-library {
+  border-top: 0;
+  padding-top: 0;
+}
+.tasks-empty {
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  padding: 24px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.tasks-empty h3 {
+  color: var(--text);
+  font-size: 17px;
+  margin-top: 0;
+}
+.tasks-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 16px;
+}
+.tasks-footer > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tasks-footer > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.tasks-publications-heading {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.tasks-publications-heading p {
+  flex: 1 1 200px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin: 0;
+}
+.catalog-detail h3 {
+  font-size: 22px;
+  line-height: 1.35;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.catalog-byline {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  font-size: 13px;
+}
+.catalog-statement,
+.task-comment__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.catalog-condition h4 {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 0;
+}
+.catalog-views {
+  margin: 18px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.catalog-views span {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.catalog-callout {
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  line-height: 1.6;
+  margin: 14px 0;
+  font-size: 13px;
+}
+.catalog-callout p:first-child {
+  margin-top: 0;
+}
+.catalog-callout p:last-child {
+  margin-bottom: 0;
+}
+.catalog-callout .btn + .btn {
+  margin-left: 8px;
+}
+.catalog-profile,
+.task-discussion {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 18px;
+}
+.catalog-profile h3,
+.task-discussion h3 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+.catalog-profile__form {
+  align-items: flex-end;
+}
+.catalog-profile__form label {
+  flex: 1 1 180px;
+}
+.catalog-profile label,
+.catalog-publish-form label,
+.catalog-publish-success label,
+.task-comment-form label,
+.catalog-copy__manual {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  width: 100%;
+}
+.catalog-copy__manual {
+  margin-top: 10px;
+}
+.catalog-copy {
+  min-width: 0;
+}
+.catalog-copy input {
+  width: 100%;
+  min-width: 0;
+}
+.task-comments {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.task-comments > li {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+.task-comment__byline {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.task-comment__byline span {
+  color: var(--text-secondary);
+}
+.task-comment__text {
+  margin: 8px 0;
+}
+.task-comment-form,
+.catalog-publish-form,
+.catalog-publish-success {
+  display: grid;
+  gap: 14px;
+}
+.task-comment-form {
+  margin-top: 18px;
+}
+.task-comment-form textarea,
+.catalog-publish-form textarea {
+  resize: vertical;
+  width: 100%;
+}
+.task-comment-form > .btn,
+.catalog-publish-form > .btn,
+.catalog-publish-success > .btn {
+  justify-self: start;
+}
+.task-comment__delete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tasks-status {
+  color: var(--text-secondary);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 6px;
+}
+@media (max-width: 850px) {
+  .modal:has(.tasks-workspace) .modal__body {
+    padding: 0 16px 16px;
+  }
+  .tasks-browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tasks-browser:not(.has-selection) .tasks-detail,
+  .tasks-browser.has-selection .tasks-browser__list {
+    display: none;
+  }
+  .tasks-detail {
+    position: static;
+  }
+  .tasks-current.current-work {
+    flex-direction: column;
+  }
+  .tasks-current .scene-card__actions {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .tasks-tabs > button {
+    padding: 9px 7px;
+    font-size: 13px;
+  }
+  .tasks-scene-card.scene-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tasks-kind {
+    width: 100%;
+    max-width: none;
+  }
+}
+@media (max-width: 480px) {
+  .modal-backdrop:has(.tasks-workspace) {
+    padding: 8px;
+  }
+  .tasks-footer > div {
+    width: 100%;
+  }
+  .tasks-footer > div > button {
+    flex: 1;
+  }
+  .tasks-detail {
+    padding: 14px;
+  }
+  .tasks-result.library-item,
+  .tasks-result {
+    padding: 13px;
+  }
+}
+
+.app:has(> .catalog-source) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.catalog-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 7px 20px;
+  color: var(--text-secondary);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--accent-border);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.catalog-source .btn {
+  min-height: 40px;
+}
+
+/* Keep file actions and primary destinations visible while either collection scrolls. */
+.modal:has(.tasks-workspace) .modal__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.tasks-workspace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+.tasks-workspace > [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+.tasks-workspace > .tasks-tabs,
+.tasks-workspace > .tasks-footer,
+.tasks-workspace > .tasks-lead {
+  flex-shrink: 0;
+}
+.tasks-footer {
+  margin-top: 14px;
+}
+.tasks-browser__list > section + section {
+  margin-top: 24px;
+}
+
+.modal__body .catalog-detail > h3 {
+  font-size: 22px;
+  line-height: 1.35;
+  margin: 10px 0 14px;
+}
+.modal__body .task-discussion > h3,
+.modal__body .catalog-profile > h3 {
+  font-size: 16px;
+}
+
+.modal__close {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+/* Direct account navigation is also a primary touch action. */
+.account > .btn { min-height: 44px; }
+
+/* A long discussion must not scroll the selected task out of its neighboring list. */
+.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) > .tasks-toolbar,
+.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) > .tasks-source-filters,
+.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) > .tasks-publications-heading {
+  flex-shrink: 0;
+}
+.tasks-browser {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  overflow: hidden;
+}
+.tasks-browser__list,
+.tasks-detail {
+  min-height: 0;
+  overflow-y: auto;
+}
+.tasks-browser__list {
+  padding-right: 4px;
+}
+.tasks-detail {
+  position: static;
+}
+.catalog-publish-form textarea,
+.task-comment-form textarea {
+  font: inherit;
+}
+
+.save-scene__actions .btn { min-height: 44px; }

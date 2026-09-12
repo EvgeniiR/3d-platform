@@ -4,8 +4,8 @@ The server for this contract is written and covered by tests, and the client has
 switched over to it. The former Firebase cloud layer has been removed from the project
 entirely.
 
-This document covers exactly the `CloudBackend` interface (`src/app/cloud.ts`) plus
-sign-in, and is written so that the server and the client can be written against it
+This document covers `CloudBackend` (`src/app/cloud.ts`), `CatalogBackend`
+(`src/app/catalog.ts`), and sign-in, and is written so that the server and the client can be written against it
 independently of each other: for every request it specifies the body shape, the required
 headers, every response code, and the client's required action.
 
@@ -411,7 +411,10 @@ product contract.
 `409` — the same as for a scene; `current.document` is the entire cloud draft, needed by the
 client for `preserveDraftRecovery`.
 
-## Publications
+## Share links
+
+This section covers `/api/shares` and `#i=` only. Explicit publication to the public
+catalog is a separate operation described below.
 
 A snapshot for a link is immutable and **irrevocable**: there is creation and reading, no
 `UPDATE`, no deletion (D-026). `shareId` is random, 16 base64url characters
@@ -509,6 +512,160 @@ The list stays in the contract even though there is nothing to delete from it: t
 needs to see what they have published — to find the right link and copy it again. The list
 is read-only; there are no actions on a row besides copying the address.
 
+## Public profile
+
+`GET /api/profile` requires a session and returns `200 { publicName: string | null }`.
+Existing accounts start with `null`. `PUT /api/profile` accepts `{ publicName: string }`
+and returns the normalized value in the same shape. The name is explicitly chosen, never
+copied from email or an identity provider. Names are not unique and are not account handles.
+
+Normalization is NFC, trimming, and collapsing whitespace to one space. The result must
+contain 2–80 Unicode code points; control and format characters are refused. Empty values
+and `null` are not accepted by `PUT`: `400 invalid-public-name`. Both responses use
+`Cache-Control: private, no-store`. Updating the name changes the byline on every catalog
+publication and comment through a live join; it does not rewrite snapshots.
+
+## Catalog publications
+
+Catalog publication is separate from sharing by link. `/api/shares` and `#i=` retain their
+existing behavior; no existing share appears in public discovery. The new identity is a
+random 16-character base64url `publicationId`, opened as `#p=<publicationId>`.
+`src/app/catalog.ts` defines the shared types and `CatalogBackend` interface.
+
+A catalog metadata record has these fields:
+
+```ts
+{
+  publicationId: string;
+  title: string;
+  description: string;
+  authorName: string | null;
+  publishedAt: string; // Server UTC ISO timestamp, millisecond precision.
+  taskKind: TaskKind;
+  templateId: string | null;
+  views: number;
+  status: 'published' | 'withdrawn';
+}
+```
+
+`CatalogDetail` adds `payload: DocumentState`. Public metadata never contains an account
+identifier, email, or payload. The document itself is the author-approved scene snapshot;
+its authored text is public when published.
+
+| Route | Access and input | Success |
+|---|---|---|
+| `GET /api/catalog` | Public; optional `q`, `taskKind`, `templateId`, `limit`, `cursor` | `200 { publications: CatalogPublication[], nextCursor: string \| null }`; listed entries only |
+| `GET /api/catalog/mine` | Session; same query parameters | Same page shape; only this account's entries, including withdrawn entries |
+| `POST /api/catalog` | Session and public name; `{ publicationId, title, description, payload }` | `201 CatalogDetail` |
+| `GET /api/catalog/:id` | Public, including known withdrawn entries | `200 CatalogDetail` |
+| `PUT /api/catalog/:id/listing` | Owner session; `{ listed: boolean }` | `200 CatalogDetail` |
+| `POST /api/catalog/:id/views` | Public; `{ token: string }` | `200 { counted: boolean, views: number }` |
+
+The metadata lists are bounded: default page size 24, maximum 48. `q` is at most 200
+Unicode code points, normalized to NFC and trimmed, and searched case-insensitively as a
+literal substring of title, description, and current author name. `%` and `_` have no
+wildcard meaning. `taskKind` is a known task code; `templateId` is a 1–64-character ASCII
+identifier (`A–Z`, `a–z`, digits, `_`, `-`). Filters are combined. Empty results are a
+successful page, not an unavailable-service state.
+
+Order is server publication time descending, then publication identifier descending. The
+opaque cursor carries this position and a fingerprint of normalized search, filters, and
+owner scope. Changing search/filter/scope requires restarting at the first page. A missing
+boundary row does not restart the list, and a new publication inserted ahead of a cursor
+does not duplicate previous entries. Invalid query parameters or cursor give `400
+invalid-cursor`. Public lists and detail responses use `Cache-Control: no-store`; the owner
+list uses `private, no-store`.
+
+`POST` normalizes title and description to NFC and trims both. Title is required and at
+most 160 Unicode code points; description may be empty and is at most 1,200. A title cannot
+contain control/format characters; description permits ordinary line breaks and tabs but
+refuses format characters and unsafe controls. Invalid metadata gives `400
+invalid-publication`. `parseDocument` validates the payload and derives task and template
+codes from it; submitted metadata cannot override them. The canonical serialized payload
+must fit the shared 1 MiB limit (`413 payload-too-large`). Missing public name gives `409
+profile-required`, and the client offers editing the profile before retrying.
+
+The server supplies owner and publication time. Title, description, snapshot, task/template
+codes, and original publication time are immutable in SQL. Repeating the same identifier,
+owner, canonical title, description, and payload returns `201` with the existing detail.
+Different content or owner gives `409 publication-exists` without exposing the occupying
+record. A retry does not relist a withdrawn publication. Publishing an edited scene creates
+a new publication explicitly; there is no snapshot-edit endpoint.
+
+`PUT …/listing` is idempotent. Unlisting removes an entry from public discovery while its
+known `#p` address remains readable; the owner can relist it. Neither action changes the
+snapshot, publication date, views, votes, or comments. A missing publication or another
+owner's mutation gives `404 not-found`; malformed identifiers give `400
+invalid-publication`. There is no `410` state. If an account is deleted in the database, its
+catalog entries become withdrawn and their author becomes `null`; their known addresses
+continue to work. Ownerless entries cannot be relisted. Account deletion itself has no
+public endpoint yet.
+
+### Views
+
+List reads, detail reads, previews, cancellation, and failed scene application never count.
+The client calls `POST …/views` only after a scene successfully opens on the board, using a
+random 16-character base64url token scoped to that publication and browser UTC day. A
+repeated opening with that token on the same server UTC day returns `counted: false`.
+This measures accepted openings with daily browser deduplication, not verified unique
+people. The service cannot prove browser identity, and rate limits bound obvious abuse.
+
+The server optionally reads the session to exclude the publication owner. Anonymous and
+expired-cookie requests remain valid. Within one transaction it locks the publication,
+inserts a unique receipt `(publication_id, UTC day, token hash)`, and increments the total
+only if that insertion succeeded. The hash includes publication and day. No email, user id,
+IP address, or long-lived visitor identifier is stored in a receipt. Totals saturate at
+`Number.MAX_SAFE_INTEGER`; a saturated counter returns `counted: false`. Known withdrawn
+publications use the same opening rule.
+
+Maintenance deletes receipts older than the previous UTC day, on the existing six-hour
+schedule; aggregate totals are preserved. Receipt expiry can lag until the next maintenance
+run. A bad token gives `400 invalid-publication`; a missing publication gives `404`.
+
+## Taskbook votes and comments
+
+Discussion targets are `{ source: 'builtin' | 'publication', id: string }`: an existing
+built-in `LIBRARY` task or a known catalog publication, including withdrawn publications.
+Private scene ids, unknown task ids, and other source values give `404 not-found`.
+The common route prefix below is `/api/discussion/:source/:id`.
+
+| Route | Access and body | Success |
+|---|---|---|
+| `GET <prefix>` | Public; optional `cursor`; optional session personalizes the result | `200 { summary, comments, nextCursor }` |
+| `PUT <prefix>/vote` | Session and public name; `{ value: -1 \| 0 \| 1 }` | `200 SocialSummary` |
+| `POST <prefix>/comments` | Session and public name; `{ commentId, text }` | `201 TaskbookComment` |
+| `DELETE <prefix>/comments/:commentId` | Comment author's session | `200 { deleted: true }` |
+
+`SocialSummary` is `{ likes, dislikes, myVote: -1 | 0 | 1, commentCount }`. Anonymous readers
+have `myVote: 0`. There is exactly one vote per account and task: `1` is like, `-1` is
+dislike, and `0` removes the vote. Repeating, replacing, or removing a vote is idempotent;
+a transaction and composite unique key enforce this under concurrent requests.
+
+A comment is `{ commentId, authorName: string | null, text, createdAt, canDelete: boolean }`.
+The client creates a random 16-character base64url `commentId`; the server sets the time.
+Text is NFC-normalized, trimmed, required, and at most 2,000 Unicode code points. Ordinary
+newlines and tabs are allowed; format characters and unsafe controls are refused. Comment
+text is plain text, not HTML. Invalid votes or comments give `400 invalid-discussion`;
+missing public name gives `409 profile-required`.
+
+Comments are newest first with identifier as the tie breaker, in pages of 30. The opaque
+cursor binds the date/identifier position to the target. Invalid or cross-target cursors
+give `400 invalid-cursor`. `summary.commentCount` counts all current comments, not just the
+page. `canDelete` is true only for the currently signed-in author. The GET response uses
+`Cache-Control: private, no-store`, including for anonymous requests, so a viewer's vote and
+author controls cannot be cached for another viewer.
+
+The same comment id, owner, target, and canonical text returns the original comment with
+`201`; different content, target, or owner gives `409 comment-exists`. Deletion is
+idempotent for its owner, removes the text, and leaves a receipt so a retried POST cannot
+resurrect it (`404 not-found`). A missing comment or another author's deletion also gives
+`404`. There is no comment-edit endpoint. Deleting an account removes its votes; existing
+comments remain with `authorName: null` and `canDelete: false`. Changing a profile name
+updates all comment bylines immediately.
+
+Catalog and discussion mutations are direct user actions. They never enter the document
+sync outbox and cannot block scene saving or become a queued offline publication.
+
 ## Response codes and the client's required action
 
 Below, "enter `pending`" means: the operation stays in the outbox, `push` throws, `exchange`
@@ -531,8 +688,8 @@ is an ordinary write through an ordinary endpoint, the server needs nothing new.
 
 **Two kinds of calls.** Everything said about the queue applies to **outbox operations** —
 scene and draft writes that the client sends on its own, without a person involved. The
-platform also has **direct calls**: publishing, reading a snapshot by link, sign-in,
-sign-out, `GET /api/auth/me`. A person initiates these and waits for the answer here and
+platform also has **direct calls**: sharing, catalog/profile/discussion operations, reading
+a snapshot by link, sign-in, sign-out, and `GET /api/auth/me`. A person initiates these and waits for the answer here and
 now; there is no queue behind them, nothing to remove from one, and no deferring to a "next
 exchange." A failure on a direct call is shown immediately, and a person retries it — with a
 button the interface must keep available. Below, this distinction is noted wherever it
@@ -540,12 +697,12 @@ changes the behavior.
 
 | Code | `code` | Where it occurs | What the client does |
 |---|---|---|---|
-| `400` | `invalid-json`, `unsupported-content-type`, `invalid-document`, `inconsistent-envelope`, `invalid-document-id`, `invalid-share-id`, `invalid-cursor`, `missing-precondition`, `unknown-provider`, `oauth-state` | any writes and parameterized reads | **Permanent failure.** A retry is pointless: the same body will give the same response. **Queue operation** → remove permanently: it is deleted from the queue, `documentId`+`revision` is marked `failed` with the server's text, the work stays on disk, a row appears in the «не отправлено» list, the queue is not blocked. **Direct call** → the text is shown to the person immediately; a retry button would be useless and is not offered. |
-| `401` | `unauthenticated` | everything except `GET /api/shares/:shareId` and sign-in | **Temporary, but does not clear on its own: sign-in is needed.** **Queue operation** → the exchange stops, the queue is **kept in full**. **Direct call** → the failure is shown to the person immediately, the action is not performed. In both cases the client re-requests `GET /api/auth/me`; a `401` there moves the state to `signed-out`, and a retry becomes possible after signing in. The account's local namespace is not cleared. |
+| `400` | `invalid-json`, `unsupported-content-type`, `invalid-document`, `inconsistent-envelope`, `invalid-document-id`, `invalid-share-id`, `invalid-cursor`, `invalid-publication`, `invalid-public-name`, `invalid-discussion`, `missing-precondition`, `unknown-provider`, `oauth-state` | any writes and parameterized reads | **Permanent failure.** A retry is pointless: the same body will give the same response. **Queue operation** → remove permanently: it is deleted from the queue, `documentId`+`revision` is marked `failed` with the server's text, the work stays on disk, a row appears in the «не отправлено» list, the queue is not blocked. **Direct call** → the text is shown to the person immediately; a retry button would be useless and is not offered. |
+| `401` | `unauthenticated` | session-required routes; public shares, catalog reads/views, and discussion reads remain anonymous | **Temporary, but does not clear on its own: sign-in is needed.** **Queue operation** → the exchange stops, the queue is **kept in full**. **Direct call** → the failure is shown to the person immediately, the action is not performed. In both cases the client re-requests `GET /api/auth/me`; a `401` there moves the state to `signed-out`, and a retry becomes possible after signing in. The account's local namespace is not cleared. |
 | `403` | `quota-scenes`, `quota-bytes` | document writes (queue only) | **Permanent failure → remove permanently.** The operation is deleted from the queue, the work stays on disk, a row appears in the «не отправлено» list with text about the exhausted quota and what exactly to delete. There is no auto-retry and there cannot be one: until the teacher clears out their library, a retry would give the same response, and a stuck operation would block the queue for every other scene. After freeing up space, the teacher sends the work again from the same list. |
 | `403` | `forbidden-origin` | any mutating request | **Permanent failure.** **Queue operation** → remove permanently; **direct call** → shown immediately, no retry button. A correctly working client never receives this code: it means a malfunction or a forged request, and a retry will not fix it. |
-| `404` | `not-found` | `GET /api/shares/:shareId`, an unknown path | For reading a link: `ShareFetchOutcome.not-found` — no such snapshot exists. There is no `404` on document paths. |
-| `409` | `conflict`, `share-exists` | `PUT /api/scenes/:id`, `PUT /api/draft`, `DELETE /api/scenes/:id`, `POST /api/shares` | Per the matrix below. |
+| `404` | `not-found` | share/catalog reads, unknown discussion targets, foreign catalog/comment mutations, an unknown path | For reading a link: `ShareFetchOutcome.not-found` — no such snapshot exists. There is no `404` on document paths. |
+| `409` | `conflict`, `share-exists`, `publication-exists`, `comment-exists`, `profile-required` | conditional document writes and direct sharing/catalog/discussion mutations | Per the matrix below. |
 | `413` | `payload-too-large`, `title-too-large`, `body-too-large` | writes | **Permanent failure**, like `400`. **Queue operation** → remove permanently: deleted from the queue, the revision is marked `failed`, a row appears in the «не отправлено» list, the text explains that the work is saved locally and needs to be shrunk. **Direct call** (publishing a large scene) → the same text is shown to the person immediately. The client also produces the same text on its own before sending (`checkedCloudPayload`); the server's `413` is the authoritative check. |
 | `429` | `rate-limited` | any group | **Temporary.** The `Retry-After` header (in seconds) is folded into the message in both cases. **Queue operation** → stays in the queue, the exchange stops, state `error`, the retry will happen on its own at the next occasion for an exchange. **Direct call** → the failure is shown to the person immediately along with the time from `Retry-After`, the retry button stays available, and the person performs the retry. Direct calls have no automatic retry: nobody is responsible for them except whoever called them. |
 | `500` | `internal` | any | **Temporary.** The message is neutral. **Queue operation** → stays in the queue, state `error`, text «не удалось связаться с облаком, работа сохранена локально» (could not reach the cloud, the work is saved locally); the retry will happen on its own. **Direct call** → the failure is shown immediately, the retry button is available, the person performs the retry; for reading a snapshot this is `temporary-error`, which has a «повторить» button by construction. The same handling applies to `502`/`503`/`504` from Caddy and to a dropped connection. |
@@ -573,6 +730,9 @@ never touch the queue in any case.
 | `PUT /api/draft` | the cloud draft was changed by another device | `preserveDraftRecovery(current.document)` — the other branch goes to recovery (at most 5 entries), the local draft and its queue stay in place — then **one** retry with `If-Match: current.seq`. A repeated `409` within the same exchange is not retried again: the queue waits for the next occasion. Without this limit, two open devices fall into a livelock over autosaves. |
 | `DELETE /api/scenes/:id` | the scene was changed there while it is deleted here | The deletion is carried out: the cloud version is saved to recovery via `preserveSceneRecovery`, then **one** `DELETE` retry with `If-Match: current.seq`. An explicit confirmed deletion is the teacher's decision and must go through, but the other edit does not disappear without a trace. |
 | `POST /api/shares` | `shareId` is taken by someone else's or a different record | A publish error is shown; a retry is only possible with a new `shareId` (`createShareId`). There is no automatic retry — a collision of a 96-bit random identifier signals not a race but a broken generator. |
+| `POST /api/catalog` | `publicationId` belongs to another owner or different canonical content | Preserve the input; creating a different publication requires a new id. Retry unchanged input with the same id after temporary transport failures. |
+| `POST …/comments` | `commentId` belongs to another owner, target, or text | Preserve the text and use a new id for a new comment. Retry unchanged input with the same id after temporary transport failures. |
+| Catalog creation, votes, comment creation | `profile-required`: no chosen public name | Open profile editing, retain the pending form, and allow retry after saving the name. |
 
 Both deletion rows follow one rule: **an explicit confirmed deletion is the teacher's
 decision, an edit is not.** So deletion wins in both directions: whether it arrives from the
@@ -626,8 +786,8 @@ what has run out and what to delete. The existence of these two quotas is a sett
 decision; their numbers are a proposal and can change without editing the contract: the
 shape of requests and codes does not depend on them.
 
-Publication bytes **do not** count toward the quota — this is a settled decision, not
-something left for later. A teacher cannot delete a publication, so they have no way to free
+Share-link and catalog snapshot bytes **do not** count toward the quota — this is a settled decision, not
+something left for later. A teacher cannot reclaim an immutable snapshot by unlisting it, so they have no way to free
 up bytes that landed in `shares`; include them in `quota-bytes`, and sufficiently active
 link sharing would one day lock a person out of saving scenes forever — exactly the dead end
 that led to dropping the quota on the number of publications. The quota is counted only over
@@ -662,6 +822,15 @@ exceeding it gives `429` with `Retry-After`:
 | `POST /api/shares` | 20 / day and 10 / hour (user) |
 | `GET /api/shares` | 60 / hour (user) |
 | `GET /api/shares/:shareId` (public) | 300 / 5 min (IP) |
+| `GET` / `PUT /api/profile` | 60 / min (user) |
+| `POST /api/catalog` | 20 / day and 10 / hour (user), separate from share-link creation |
+| `GET /api/catalog`, `GET /api/catalog/:id` | 300 / 5 min (IP) |
+| `GET /api/catalog/mine` | 120 / min (user) |
+| `PUT /api/catalog/:id/listing` | 60 / min (user) |
+| `POST /api/catalog/:id/views` | 300 / 5 min (IP) |
+| `GET /api/discussion/:source/:id` | 300 / 5 min (IP) |
+| `PUT …/vote`, `DELETE …/comments/:commentId` | 60 / min (user) |
+| `POST …/comments` | 10 / min and 100 / day (user) |
 
 The daily limit on `POST /api/shares` is exactly the substitute for a publication quota: it
 holds back disk growth but releases on its own by morning and locks no one out forever.
@@ -755,7 +924,7 @@ Test names are given as they appear in the files; the path for `documents.test.t
 | `syncedAt` equals the request's server time | **retired**: the server sets `synced_at` and never sends it back out; a field sent by the client does not reach the row («не пропускает в хранилище полей, которых нет в контракте») |
 | `payload` content is opaque and unchecked | **retired and reversed**: the server parses the content with the same `parseDocument` as the client — `documents.test.ts` «отвергает невалидный документ до записи» |
 
-### Publications
+### Share links
 
 | Rule scenario | Where it's covered |
 |---|---|
@@ -773,3 +942,16 @@ Test names are given as they appear in the files; the path for `documents.test.t
 | Deleting a snapshot by its owner allowed | **retired**: by the same decision; the opposite claim is checked instead — `shares.test.ts` «не знает отзыва: снимок переживает любую попытку его убрать» |
 | `publishedAt` equals server time | **retired**: there is no server-side publication timestamp in `shares`, the date comes from the device and is not interpreted by the server |
 | `owner` is a non-empty string | **retired**: the owner became a foreign key into `users` and is nulled out when the account is deleted — `shares.test.ts` «оставляет ссылку рабочей и не отдаёт её ни в чей список» |
+
+
+### Catalog and discussion protection
+
+| Rule scenario | Coverage |
+|---|---|
+| Existing shares stay undiscoverable after migration; names are never derived from email | `server/db/catalogMigration.test.ts`, `server/routes/catalog.test.ts` |
+| Canonical idempotent creation, owner isolation, immutable snapshot, unlist/relist and anonymous fallback | `server/routes/catalog.test.ts` |
+| Stable query-bound pagination and literal search; GET never increments views | `server/routes/catalog.test.ts` |
+| Concurrent view deduplication, owner exclusion, expiry and safe aggregate ceiling | `server/routes/catalog.test.ts` |
+| Real task targets, one replaceable vote, concurrent retries and account deletion | `server/routes/discussion.test.ts` |
+| Comment idempotency, own deletion, no resurrection, live byline and target-bound pages | `server/routes/discussion.test.ts` |
+| Browser fixture parity, including removed cursor boundaries and Unicode normalization | `src/testing/memoryCatalog.test.ts` |

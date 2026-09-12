@@ -1,19 +1,15 @@
 /**
- * Разбор того, что учитель или ученик пишет в поле координаты.
- *
- * Поддерживается всё, что встречается в условиях задач:
- *   3        -2,5      7/2       √3      sqrt(3)      2√3      √3/2
- *   (1+√5)/2          2^3       -√(6)/4              4cos(30)
- *
- * Результат — точное число, а не приближение: √3 остаётся √3 до самого ответа.
- * Тригонометрия принимает аргумент в градусах и допускает только те углы,
- * значение которых записывается точно (кратные 15°).
+ * Parse numeric coordinate and dimension expressions without floating-point arithmetic.
+ * Supported input includes fractions, decimal commas, square roots, integer powers,
+ * and trigonometric functions of degree arguments divisible by 15.
+ * The supported radical field is narrower than general symbolic algebra.
  */
 
 import {
   RAD_ONE,
   RAD_ZERO,
   type Rad,
+  radAbs,
   radAdd,
   radDiv,
   radFromInt,
@@ -22,6 +18,7 @@ import {
   radMul,
   radNeg,
   radPow,
+  radSign,
   radSqrt,
   radSub,
 } from './rad';
@@ -113,7 +110,7 @@ function tokenize(input: string): Token[] {
       i += 1;
       continue;
     }
-    throw new ExprError(`Непонятный символ «${ch}»`);
+    throw new ExprError(`Не поддерживается символ «${ch}»`);
   }
   return tokens;
 }
@@ -124,7 +121,7 @@ const FUNCTIONS = new Set(['sqrt', 'корень', 'cos', 'sin', 'tg', 'tan', 'c
 export function cosDeg(deg: Rat): Rad {
   const fifteenths = ratDiv(deg, rat(15n));
   if (!ratIsInt(fifteenths)) {
-    throw new ExprError('Точное значение известно только для углов, кратных 15°');
+    throw new ExprError('Здесь поддерживаются углы, кратные 15°: например, 15, 30 или 45.');
   }
   let k = fifteenths.n % 24n;
   if (k < 0n) k += 24n;
@@ -159,21 +156,22 @@ function applyFunction(name: string, arg: Rad): Rad {
   switch (name) {
     case 'sqrt':
     case 'корень': {
+      if (radSign(arg) < 0) throw new ExprError('Квадратный корень из отрицательного числа не определён в действительных числах');
       const root = radSqrt(arg);
       if (root === null) {
-        throw new ExprError('Такой корень нельзя записать точно — упростите выражение');
+        throw new ExprError('Площадка не умеет вычислять такой корень. Проверьте или упростите выражение.');
       }
       return root;
     }
     case 'abs':
-      return radIsZero(arg) ? RAD_ZERO : arg;
+      return radAbs(arg);
     case 'cos':
     case 'sin':
     case 'tg':
     case 'tan':
     case 'ctg':
     case 'cot': {
-      const deg = radAsRatStrict(arg, 'Аргумент тригонометрической функции должен быть числом в градусах');
+      const deg = radAsRatStrict(arg, 'В скобках укажите угол в градусах, кратный 15: например, cos(30).');
       const cos = cosDeg(deg);
       const sin = sinDeg(deg);
       if (name === 'cos') return cos;
@@ -181,12 +179,12 @@ function applyFunction(name: string, arg: Rad): Rad {
       if (name === 'tg' || name === 'tan') {
         if (radIsZero(cos)) throw new ExprError('Тангенс не определён для этого угла');
         const q = radDiv(sin, cos);
-        if (q === null) throw new ExprError('Значение тангенса нельзя записать точно');
+        if (q === null) throw new ExprError('Площадка не умеет вычислять тангенс для этого угла.');
         return q;
       }
       if (radIsZero(sin)) throw new ExprError('Котангенс не определён для этого угла');
       const q = radDiv(cos, sin);
-      if (q === null) throw new ExprError('Значение котангенса нельзя записать точно');
+      if (q === null) throw new ExprError('Площадка не умеет вычислять котангенс для этого угла.');
       return q;
     }
     default:
@@ -241,7 +239,7 @@ class Parser {
         else {
           if (radIsZero(right)) throw new ExprError('Деление на нуль');
           const q = radDiv(left, right);
-          if (q === null) throw new ExprError('Такое деление нельзя записать точно');
+          if (q === null) throw new ExprError('Площадка не умеет вычислять такое частное. Попробуйте упростить выражение.');
           left = q;
         }
       } else if (this.startsAtom(t)) {
@@ -282,7 +280,7 @@ class Parser {
       const k = Number(asRat.n);
       if (k < 0) {
         const q = radDiv(RAD_ONE, radPow(base, -k));
-        if (q === null) throw new ExprError('Такую отрицательную степень нельзя записать точно');
+        if (q === null) throw new ExprError('Площадка не умеет вычислять такую степень. Попробуйте упростить выражение.');
         return q;
       }
       return radPow(base, k);
@@ -296,7 +294,7 @@ class Parser {
 
   private parseAtom(): Rad {
     const t = this.peek();
-    if (!t) throw new ExprError('Выражение оборвано');
+    if (!t) throw new ExprError('Допишите выражение.');
 
     if (t.kind === 'number') {
       this.pos += 1;
@@ -322,7 +320,7 @@ class Parser {
       const name = t.text;
       if (!FUNCTIONS.has(name)) {
         throw new ExprError(
-          `Неизвестное обозначение «${t.text}». Доступны числа, дроби, √, sqrt(), cos(), sin(), tg()`,
+          `Неизвестное обозначение «${t.text}». Используйте числа и действия; из функций доступны sqrt(), abs(), sin(), cos(), tg(), ctg()`,
         );
       }
       this.pos += 1;
@@ -347,9 +345,9 @@ class Parser {
 /** Разбор строки в точное число. Бросает ExprError с понятным текстом. */
 export function parseExact(text: string): Rad {
   const trimmed = text.trim();
-  if (trimmed === '') throw new ExprError('Пустое поле');
+  if (trimmed === '') throw new ExprError('Введите число или выражение.');
   const tokens = tokenize(trimmed);
-  if (tokens.length === 0) throw new ExprError('Пустое поле');
+  if (tokens.length === 0) throw new ExprError('Введите число или выражение.');
   return new Parser(tokens).parse();
 }
 

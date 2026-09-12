@@ -1,96 +1,49 @@
-/** Честная подпись сохранности ровно открытого documentId+revision. */
-
+/** Work identity and durability of exactly the open document revision. */
 import type { DocumentDurability } from './repository';
 
 export type LocalStage = 'saving' | 'saved' | 'unavailable';
 export type Tone = 'normal' | 'warn' | 'danger';
-
 export interface SaveView {
   label: string;
-  tone: Tone;
-  /** Пояснение остаётся видимым рядом со статусом и доступно без hover. */
   detail: string;
+  tone: Tone;
+  issue: string | null;
   offerExport: boolean;
   retryable: boolean;
+  namedSaved: boolean;
+  offerAccount: boolean;
+  offerSave: boolean;
 }
-
 export interface SaveInput {
   local: LocalStage;
   durability: DocumentDurability | null;
-  /**
-   * Стоит ли ровно эта запись в очереди отправки.
-   *
-   * `documentDurability` называет `queued` две разные вещи: запись, которая ждёт своей
-   * очереди, и запись, которую облако не подтверждало и уже не подтвердит само. Вторая
-   * появляется после расхождения: местная правка остаётся на устройстве, подтверждённой
-   * для строки становится облачная ветка, а очередь пуста. Обещать там «ждёт сеть»
-   * значило бы отправить учителя домой с работой, которая никуда не уедет.
-   */
   queued: boolean;
+  documentId: string;
+  revision: number;
+  namedRevision: number | null;
 }
 
-export function describeSaveState({ local, durability, queued }: SaveInput): SaveView {
-  if (local === 'unavailable') {
-    return {
-      label: 'Автосохранение недоступно',
-      tone: 'danger',
-      detail: 'Экспортируйте задачу файлом, чтобы не потерять работу.',
-      offerExport: true,
-      retryable: false,
-    };
-  }
-  if (local === 'saving' || durability === null) {
-    return {
-      label: 'Сохраняем на устройстве…',
-      tone: 'normal',
-      detail: 'Записываем текущую версию задачи.',
-      offerExport: false,
-      retryable: false,
-    };
-  }
-
-  const kind = durability.kind === 'draft' ? 'Текущая версия — черновик.' : 'Текущая версия добавлена в мои задачи.';
-  if (durability.location === 'device') {
-    return {
-      label: 'Только на устройстве',
-      tone: 'normal',
-      detail: kind,
-      offerExport: false,
-      retryable: false,
-    };
-  }
-  if (durability.location === 'queued') {
-    if (!queued) {
-      return {
-        label: 'В облако не отправлено',
-        tone: 'warn',
-        detail: `${kind} Эта версия не стоит в очереди и сама в облако не уедет: сохраните задачу заново.`,
-        offerExport: false,
-        retryable: false,
-      };
-    }
-    return {
-      label: 'Сохранено на устройстве — ждёт сеть',
-      tone: 'warn',
-      detail: kind,
-      offerExport: false,
-      retryable: false,
-    };
-  }
-  if (durability.location === 'failed') {
-    return {
-      label: 'Не удалось сохранить в облаке — повторить',
-      tone: 'danger',
-      detail: `${kind} ${durability.error ?? 'Облако не ответило.'}`,
-      offerExport: false,
-      retryable: true,
-    };
-  }
-  return {
-    label: 'Сохранено в облаке',
-    tone: 'normal',
-    detail: kind,
-    offerExport: false,
-    retryable: false,
-  };
+export function describeSaveState(input: SaveInput): SaveView {
+  const { local, queued, documentId, revision, namedRevision } = input;
+  const expectedKind = namedRevision === revision ? 'scene' : 'draft';
+  // Asynchronous repository reads can still describe the previous screen revision.
+  const durability = local === 'saved' && input.durability?.documentId === documentId
+    && input.durability.revision === revision && input.durability.kind === expectedKind
+    ? input.durability : null;
+  const namedSaved = expectedKind === 'scene' && durability !== null;
+  const label = namedSaved ? 'Сохранено в библиотеке'
+    : namedRevision === null ? 'Черновик'
+      : namedRevision !== revision ? 'Изменения в черновике' : 'Сохранение сцены';
+  const base: SaveView = { label, detail: '', tone: 'normal', issue: null, offerExport: false, retryable: false, namedSaved, offerAccount: false, offerSave: false };
+  if (local === 'unavailable') return { ...base, detail: 'не записано на устройстве', tone: 'danger',
+    issue: 'Автосохранение недоступно. Экспортируйте задачу файлом, чтобы не потерять работу.', offerExport: true };
+  if (!durability) return { ...base, detail: 'сохраняем на устройстве…' };
+  if (durability.location === 'device') return { ...base, detail: 'на устройстве' };
+  if (durability.location === 'queued') return queued
+    ? { ...base, detail: 'на устройстве · ждёт сеть', tone: 'warn' }
+    : { ...base, detail: 'на устройстве', tone: 'warn', offerSave: true,
+      issue: 'В облако не отправлено. Эта версия не стоит в очереди и сама в облако не уедет: сохраните задачу заново.' };
+  if (durability.location === 'failed') return { ...base, detail: 'на устройстве · ошибка облака', tone: 'danger',
+    issue: `Не удалось сохранить в облаке. ${durability.error ?? 'Облако не ответило.'}${queued ? '' : ' Откройте «Не отправлено в облако» в аккаунте, чтобы отправить эту версию заново.'}`, retryable: queued, offerAccount: !queued };
+  return { ...base, detail: 'в облаке' };
 }

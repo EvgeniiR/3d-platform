@@ -1,5 +1,8 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
+import { createPortal } from 'react-dom';
+import { practiceAllows, practiceEndpointAllowed, practiceStep, PRACTICE_CLEAN } from './practice';
+import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { displayName, radIsSimpleRational, radToLabel, rootSumValue, rootValue, vecToLabel } from '../math/format';
 import { dimensionalPlain, hasLabel, type MeasureScale } from '../math/dimension';
@@ -59,16 +62,18 @@ import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, 
 import { solve } from '../solve/solvers';
 import { reconcileProgress } from '../solve/steps';
 import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue, type SolveOutcome } from '../solve/types';
+import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
+import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
 import {
   ConfirmModal,
   DeleteSceneModal,
   ExportModal,
   HelpModal,
+  Modal,
   IncomingShareStatusModal,
   ReplaceDocumentModal,
   SaveSceneModal,
-  ScenesModal,
   type ReplaceDocumentKind,
 } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
@@ -79,7 +84,7 @@ import { flatStyles } from '../ui/flat';
 import { ScenePanel, type SceneController, type SceneReport } from '../ui/ScenePanel';
 import { TaskPanel } from '../ui/TaskPanel';
 import { ToolRail, toolOrderFor } from '../ui/ToolRail';
-import { Button, Popover, Segmented, Switch, TextInput } from '../ui/atoms';
+import { Button, Popover, Segmented, Switch } from '../ui/atoms';
 import {
   describeIssues,
   downloadJson,
@@ -115,8 +120,16 @@ import {
   type CenterView,
 } from './store';
 import { useCloud } from './useCloud';
+import { CloudConflictError } from './cloud';
+import { useCatalogBackend } from './useCatalog';
+import { isPublicationId, type CatalogDetail } from './catalog';
+import { recordAcceptedPublication } from './catalogViews';
+import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
+import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
+import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState, type LocalStage } from './saveState';
-import { AccountButton, AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
+import { Topbar } from '../ui/Topbar';
+import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
 import { sceneDisplayTitle } from '../model/scene';
@@ -127,6 +140,7 @@ import {
   cleanSceneTitle,
   copyEnvelopeToAccount,
   createSceneRepository,
+  MemorySceneRepository,
   RevisionConflictError,
   SceneTitleConflictError,
   type PersistenceScope,
@@ -474,6 +488,7 @@ type PendingDocument = {
   kind: ReplaceDocumentKind;
   incomingTitle?: string;
   currentTitle?: string;
+  publication?: CatalogDetail;
 };
 
 type PersistenceModal =
@@ -482,19 +497,12 @@ type PersistenceModal =
   | { kind: 'delete'; scene: DocumentEnvelope }
   | { kind: 'export' }
   | { kind: 'share' }
+  | { kind: 'publish'; document: DocumentState }
   | { kind: 'account' }
   | null;
 
 async function listAllScenes(repository: SceneRepository | null): Promise<DocumentEnvelope[]> {
-  if (!repository) return [];
-  const items: DocumentEnvelope[] = [];
-  let cursor: string | null = null;
-  do {
-    const page = await repository.listScenes(cursor, 50);
-    items.push(...page.items);
-    cursor = page.cursor;
-  } while (cursor);
-  return items;
+  return repository ? repository.listAllScenes() : [];
 }
 
 export function App(): ReactNode {
@@ -507,18 +515,121 @@ export function App(): ReactNode {
     : 'device';
   // Remount по ключу синхронно переключает всю документную сессию вместе с Auth:
   // reducer прежнего аккаунта не остаётся на экране, пока грузится новый кэш.
-  return <ScopedApp key={scope} auth={auth} scope={scope} />;
+  return <WorkspaceSessions key={scope} auth={auth} scope={scope} />;
 }
 
-function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
-  const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
-  const repository = useMemo(() => createSceneRepository(scope), [scope]);
+const PRACTICE_AUTH: AuthState = { status: 'unavailable', user: null };
+
+/** Detached portal hosts retain work and pending persistence without a second active UI. */
+function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
+  const [active, setActive] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  const [origin, setOrigin] = useState<{ title: string; meaningful: boolean } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [adopted, setAdopted] = useState<DocumentState | null>(null);
+  const [ordinaryHost] = useState(() => document.createElement('div'));
+  const [practiceHost] = useState(() => document.createElement('div'));
+  const mount = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    ordinaryHost.className = practiceHost.className = 'workspace-session';
+    mount.current?.replaceChildren(active ? practiceHost : ordinaryHost);
+  }, [active, ordinaryHost, practiceHost]);
+  useEffect(() => {
+    const returnForLink = () => setActive(false);
+    window.addEventListener('hashchange', returnForLink);
+    return () => window.removeEventListener('hashchange', returnForLink);
+  }, []);
+  const returnToWork = () => {
+    setActive(false);
+  };
+  return <div ref={mount} className="workspace-session">
+    {createPortal(<ScopedApp auth={auth} scope={scope} active={!active}
+      hasPractice={origin !== null} onUnavailable={setUnavailable} adopted={adopted}
+      onStartPractice={(title, meaningful) => { setOrigin({ title, meaningful }); setActive(true); }} />, ordinaryHost)}
+    {origin ? createPortal(<ScopedApp key={generation} auth={PRACTICE_AUTH} scope="device" active={active}
+      practice={{ originalTitle: origin.title, originalMeaningful: origin.meaningful, originalUnavailable: unavailable,
+        onReturn: returnToWork, onRestart: () => setGeneration((value) => value + 1),
+        onAdopt: (state) => { setAdopted(toDocumentState(state)); setOrigin(null); setActive(false); } }} />, practiceHost) : null}
+  </div>;
+}
+
+function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasPractice = false, onUnavailable, adopted }: {
+  auth: AuthState; scope: PersistenceScope; active?: boolean; practice?: PracticeControls;
+  onStartPractice?: (title: string, meaningful: boolean) => void; hasPractice?: boolean;
+  onUnavailable?: (value: boolean) => void; adopted?: DocumentState | null;
+}): ReactNode {
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const appRoot = useRef<HTMLDivElement>(null);
+  const [state, rawDispatch] = useReducer(reducer, undefined, () => {
+    const initial = createInitialState();
+    return practice ? { ...initial, flags: PRACTICE_CLEAN, netLengths: false, projectionLengths: false, projectionHeights: false } : initial;
+  });
+  const [practiceObserved, setPracticeObserved] = useState(0);
+  const [practiceHint, setPracticeHint] = useState<string | null>(null);
+  const lessonStep = practiceStep(state, practiceObserved);
+  useEffect(() => { if (practice) setPracticeObserved(lessonStep); setPracticeHint(null); }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
+  const dispatch: typeof rawDispatch = (action) => {
+    if (!practice || practiceAllows(state, lessonStep, action)) rawDispatch(action);
+  };
+  useEffect(() => {
+    if (!practice || !active) return;
+    const guard = (event: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (event.key === 'F10' || event.key === 'Delete' || ((event.ctrlKey || event.metaKey) && ['s', 'z', 'y'].includes(event.key.toLowerCase()))
+        || (!event.ctrlKey && !event.metaKey && /^[1-9]$/.test(event.key) && !(event.target instanceof HTMLSelectElement))) {
+        event.preventDefault(); event.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', guard, true);
+    return () => window.removeEventListener('keydown', guard, true);
+  }, [Boolean(practice), active]);
+  const repository = useMemo(() => practice ? new MemorySceneRepository() : createSceneRepository(scope), [scope, Boolean(practice)]);
+  const catalog = useCatalogBackend(auth.user?.uid ?? null);
+  const [publicationPreview, setPublicationPreview] = useState<
+    { id: string; detail?: CatalogDetail; error?: string; loading: boolean } | null
+  >(null);
+  const publicationRequest = useRef(0);
+  const publicationApplying = useRef(false);
+  const documentReplacing = useRef(false);
+  const [replacementBusy, setReplacementBusy] = useState(false);
+  const deferredHashChange = useRef(false);
+  const [publicationSource, setPublicationSource] = useState<{ documentId: string; detail: CatalogDetail } | null>(null);
+  useEffect(() => () => { publicationRequest.current++; }, []);
   const deviceRepository = useMemo(() => scope === 'device' ? null : createSceneRepository('device'), [scope]);
-  const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(null);
+  const [taskbookReturn] = useState(() => auth.status === 'signed-in' ? consumeTaskbookReturn() : null);
+  const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => taskbookReturn ? { kind: 'scenes' } : null);
+  const liveWorkspace = useRef({ documentId: state.documentId, revision: state.revision, persistenceModal });
+  liveWorkspace.current = { documentId: state.documentId, revision: state.revision, persistenceModal };
   const [helpOpen, setHelpOpen] = useState(false);
+  const helpSession = useHelpSession();
+  const helpReturnRef = useRef<HTMLButtonElement>(null);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current && !practice) {
+      requestAnimationFrame(() => helpReturnRef.current?.focus());
+    }
+    wasActive.current = active;
+  }, [active, Boolean(practice)]);
+  const [welcomeEligible, setWelcomeEligible] = useState(false);
+  const [welcomeDismissed, dismissWelcome] = useHelpWelcome();
+  // A link or account-return visit has its own purpose, even after its URL is consumed.
+  const [welcomeEntryAllowed] = useState(() => !location.hash && !location.search);
+  const shareAttempt = useRef<ReturnType<typeof shareRecord> | null>(null);
+  useEffect(() => { if (persistenceModal?.kind !== 'share') shareAttempt.current = null; }, [persistenceModal?.kind]);
+  const [tasksView, setTasksView] = useState<TasksViewState | undefined>(() => taskbookReturn
+    ? { ...initialTasksView(false), section: taskbookReturn === 'publications' ? 'publications' : 'library',
+      selectedTask: taskbookReturn === 'publications' ? null : taskbookReturn } : undefined);
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');
   const [quotaWarning, setQuotaWarning] = useState(false);
+  useEffect(() => { onUnavailable?.(saveStatus === 'unavailable'); }, [onUnavailable, saveStatus]);
+  useLayoutEffect(() => {
+    if (!adopted) return;
+    dispatch({ type: 'apply-document', document: adopted });
+    dispatch({ type: 'set-message', message: 'Учебный чертёж стал вашей задачей. Нажмите «Сохранить», чтобы добавить его в библиотеку.' });
+    setNamedRevision(null);
+  }, [adopted]);
   /**
    * Счётчик поводов переписать черновик, у которых нет своей ревизии.
    *
@@ -544,7 +655,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
   const [deviceDraft, setDeviceDraft] = useState<DocumentEnvelope | null>(null);
   const [deviceScenes, setDeviceScenes] = useState<DocumentEnvelope[]>([]);
-  const [sceneCursor, setSceneCursor] = useState<string | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const libraryRequest = useRef(0);
+  useEffect(() => () => { libraryRequest.current++; }, []);
   const [pendingDocument, setPendingDocument] = useState<PendingDocument | null>(null);
   // На компактном рабочем месте колонки — взаимоисключающие створки поверх сцены.
   // Открытыми им стартовать незачем: первым учитель должен увидеть чертёж.
@@ -603,7 +717,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   } | null>(null);
   const sketchSelection = sketchSelections[0] ?? null;
   const focusSketchCanvas = (): void => {
-    requestAnimationFrame(() => document.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus());
+    requestAnimationFrame(() => appRoot.current?.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus());
   };
   const chooseSketchObject = (selection: SketchSelection | null, additive = false): void => {
     setSketchSelections((current) => selectSketchObject(current, selection, additive));
@@ -654,7 +768,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const frame = requestAnimationFrame(() => {
       if (ui.focusAfterClose === 'none') return;
       if (ui.focusAfterClose === 'trigger' && ui.trigger?.isConnected) ui.trigger.focus();
-      else document.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus();
+      else appRoot.current?.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [sketchRelationPick]);
@@ -689,13 +803,13 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
   // не должно успеть затереть намерение открыть входящую ссылку.
-  const incomingShare = useRef(readShare(location.hash));
+  const incomingShare = useRef(practice ? null : readShare(location.hash));
   // Читается один раз при запуске, как и входящая ссылка публикации: адрес после этого
   // меняется нами же, и повторное чтение подставило бы уже стёртый токен.
-  const [resetToken, setResetToken] = useState<string | null>(() => readResetToken(location.hash));
+  const [resetToken, setResetToken] = useState<string | null>(() => practice ? null : readResetToken(location.hash));
   // Чем закончился возврат от провайдера. Читается один раз и тут же стирается из адреса:
   // метка описывает состоявшийся переход, а не страницу, и в закладке ей делать нечего.
-  const [authOutcome, setAuthOutcome] = useState<string | null>(() => readAuthOutcome(location.search));
+  const [authOutcome, setAuthOutcome] = useState<string | null>(() => practice ? null : readAuthOutcome(location.search));
 
   // Неудачный вход обязан быть виден: сам по себе возврат от провайдера выглядит как
   // «ничего не произошло», и учитель нажимает ту же кнопку снова с тем же исходом.
@@ -760,21 +874,25 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   }, []);
 
   const refreshLibrary = useCallback(async () => {
-    const [page, recent, localDeviceScenes, localDeviceDraft] = await Promise.all([
-      repository.listScenes(null, 50),
+    const request = ++libraryRequest.current;
+    setLibraryLoading(true);
+    setLibraryError(null);
+    try {
+    const [all, recent, localDeviceScenes, localDeviceDraft] = await Promise.all([
+      repository.listAllScenes(),
       repository.listRecovery(5),
       listAllScenes(deviceRepository),
       deviceRepository?.getDraft() ?? Promise.resolve(null),
     ]);
-    const durableScenes = await Promise.all(page.items.map(async (item) => {
+    const durableScenes = await Promise.all(all.map(async (item) => {
       const value = await repository.documentDurability('scene', item.documentId, item.revision);
       const sync = value?.location === 'device' ? 'local'
         : value?.location === 'synced' ? 'synced'
           : value?.location === 'failed' ? 'failed' : 'pending';
       return { ...item, sync } as DocumentEnvelope;
     }));
+    if (request !== libraryRequest.current) return;
     setScenes(durableScenes);
-    setSceneCursor(page.cursor);
     setRecovery(recent);
     setDeviceScenes(localDeviceScenes);
     // Сохранение именованной сцены обновляет и черновик того же документа, поэтому
@@ -786,9 +904,56 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       && localDeviceScenes.some((item) => item.documentId === localDeviceDraft.documentId
         && item.revision >= localDeviceDraft.revision);
     setDeviceDraft(coveredByNamed ? null : localDeviceDraft);
+    } catch (error) {
+      if (request === libraryRequest.current) setLibraryError(error instanceof Error ? error.message : 'Не удалось прочитать ваши задачи.');
+    } finally {
+      if (request === libraryRequest.current) setLibraryLoading(false);
+    }
   }, [deviceRepository, repository]);
 
   const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });
+
+  const openPublicationPreview = useCallback(async (id: string) => {
+    if (documentReplacing.current) { deferredHashChange.current = true; return; }
+    const request = ++publicationRequest.current;
+    setPendingDocument((pending) => pending?.publication ? null : pending);
+    setPersistenceModal(null);
+    setPublicationPreview({ id, loading: true });
+    if (!catalog || !cloud.online || !isPublicationId(id)) {
+      setPublicationPreview({ id, loading: false, error: !catalog
+        ? 'Общий задачник доступен в веб-версии площадки. В этой сборке можно открыть встроенные задачи или файл.'
+        : !isPublicationId(id) ? 'Адрес публикации повреждён.' : 'Нет сети. Подключитесь и повторите попытку.' });
+      return;
+    }
+    try {
+      const detail = await catalog.getPublication(id);
+      if (request === publicationRequest.current) setPublicationPreview({ id, detail, loading: false });
+    } catch (error) {
+      if (request === publicationRequest.current) setPublicationPreview({ id, loading: false,
+        error: error instanceof Error ? error.message : 'Не удалось открыть публикацию.' });
+    }
+  }, [catalog, cloud.online]);
+
+  useEffect(() => {
+    if (!hydrated || practice) return;
+    const read = () => {
+      if (documentReplacing.current) { deferredHashChange.current = true; return; }
+      setPendingDocument((pending) => pending?.publication ? null : pending);
+      const match = /^#p=(.*)$/.exec(location.hash);
+      if (match) void openPublicationPreview(match[1]);
+      else { publicationRequest.current++; setPublicationPreview(null); }
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, [hydrated, openPublicationPreview]);
+
+  const closePublicationPreview = () => {
+    publicationRequest.current++;
+    setPublicationPreview(null);
+    if (location.hash.startsWith('#p=')) consumeShareHash();
+  };
+
 
   const listRejectedOperations = useCallback(
     () => repository.listRejectedOperations(),
@@ -816,9 +981,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     const kind = namedRevision === state.revision ? 'scene' : 'draft';
     void (async () => {
       const value = await repository.documentDurability(kind, state.documentId, state.revision);
-      // Очередь спрашиваем только там, где ответ что-то меняет: `queued` — единственное
-      // состояние, у которого «ждёт сеть» и «уже не уедет» выглядят одинаково.
-      const queued = value?.location === 'queued'
+      // Queue membership distinguishes a pending upload from a branch outside the
+      // queue, and a retryable error from a rejected operation in account recovery.
+      const queued = value?.location === 'queued' || value?.location === 'failed'
         ? await isQueuedRevision(repository, kind, state.documentId, state.revision)
         : false;
       if (!active) return;
@@ -836,6 +1001,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Локальный черновик имеет приоритет над hash. Hash остаётся immutable import snapshot.
   useEffect(() => {
     let active = true;
+    // An unavailable draft store must not hide guidance on an otherwise fresh board.
+    let eligibleForWelcome = true;
     void (async () => {
       try {
         // Для account-namespace сначала принимаем облачный кэш и лишь затем выбираем
@@ -845,6 +1012,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         if (!active) return;
         const draft = await repository.getDraft();
         if (!active) return;
+        // Retain known draft eligibility even if a later history or library read fails.
+        eligibleForWelcome = !draft || (!draft.incompatible && !isMeaningfulDocument(draft.payload));
         if (draft?.incompatible) {
           // Черновик прежнего формата не применяем и не стираем: он остаётся в хранилище
           // и доступен для выгрузки, а работа начинается с чистого документа.
@@ -862,7 +1031,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       } catch {
         if (active) setSaveStatus('unavailable');
       } finally {
-        if (active) setHydrated(true);
+        if (active) {
+          setWelcomeEligible(eligibleForWelcome);
+          setHydrated(true);
+        }
       }
     })();
     return () => { active = false; };
@@ -906,7 +1078,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   // Переход на ссылку в уже открытой вкладке меняет только hash и не перезагружает SPA.
   // Такой снимок обрабатываем тем же подтверждаемым импортом, что и входящий URL при старте.
   useEffect(() => {
+    if (practice) return;
     const onHashChange = () => {
+      if (documentReplacing.current) { deferredHashChange.current = true; return; }
       const shared = readShare(location.hash);
       incomingShare.current = shared;
       acceptingShare.current = false;
@@ -926,11 +1100,12 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [openSharedById]);
 
-  // Отмена с клавиатуры. В полях ввода не перехватываем: там нужен родной откат браузера.
+  // Fields keep native undo, and an open dialog never edits the lesson behind it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!activeRef.current) return;
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
-      if (isTyping(event.target)) return;
+      if (isTyping(event.target) || document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       dispatch({ type: event.shiftKey ? 'redo' : 'undo' });
     };
@@ -1021,7 +1196,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   useEffect(() => {
     // Готовая входящая ссылка решается первой. Иначе таймер чистой стартовой сцены,
     // поставленный в тот же commit, мог перезаписать только что принятую копию.
-    if (!hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return undefined;
+    if (practice || !hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return undefined;
     setSaveStatus('saving');
     const timer = setTimeout(() => {
       const document = toDocumentState(state);
@@ -1807,7 +1982,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    */
   const projectionCues = useMemo<Cue[]>(() => {
     // Подсказки идут в сцену — считать их, когда сцены рядом с чертежом нет, незачем.
-    const shown = state.centerView === 'projection' && state.withFigure;
+    // This introduction compares views before teaching projection planes and rays.
+    const shown = !practice && state.centerView === 'projection' && state.withFigure;
     const plane = shown && projectionBase ? projectionPlaneOf(geometry, projectionBase) : null;
     if (!plane) return [];
 
@@ -1823,7 +1999,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       marks.push({ kind: 'point', at: foot, color: 'aux' });
     }
     return marks;
-  }, [geometry, projection, projectionBase, state.centerView, state.withFigure]);
+  }, [geometry, projection, projectionBase, state.centerView, state.withFigure, Boolean(practice)]);
 
   /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
   const sceneCues = useMemo<readonly Cue[]>(
@@ -2204,6 +2380,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     named: boolean,
     preserveCurrent = true,
   ): Promise<boolean> => {
+    if (documentReplacing.current) return false;
+    documentReplacing.current = true;
+    setReplacementBusy(true);
     try {
       if (preserveCurrent) {
         // Meaningful работа сначала доводится до draft, затем атомарно уходит в recovery.
@@ -2233,7 +2412,43 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         message: error instanceof Error ? error.message : 'Не удалось заменить текущую работу',
       });
       return false;
+    } finally {
+      documentReplacing.current = false;
+      setReplacementBusy(false);
+      if (deferredHashChange.current) {
+        deferredHashChange.current = false;
+        // Resume navigation after the caller has acknowledged the committed document.
+        window.setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 0);
+      }
     }
+  };
+
+  const applyPublication = async (publication: CatalogDetail, preserveCurrent: boolean) => {
+    if (publicationApplying.current) return;
+    publicationApplying.current = true;
+    const epoch = publicationRequest.current;
+    const copy = { ...copyDocument(publication.payload, 'share'), scene: { ...publication.payload.scene, title: publication.title } };
+    const applied = await replaceDocument(copy, false, preserveCurrent);
+    publicationApplying.current = false;
+    if (epoch !== publicationRequest.current) return;
+    if (applied) {
+      setPublicationSource({ documentId: copy.documentId, detail: publication });
+      publicationRequest.current++;
+      setPublicationPreview(null);
+      if (location.hash === `#p=${publication.publicationId}`) consumeShareHash();
+      if (catalog) void recordAcceptedPublication(catalog, publication.publicationId);
+    } else {
+      setPublicationPreview({ id: publication.publicationId, detail: publication, loading: false,
+        error: 'Не удалось сохранить копию на устройстве. Повторите открытие; публикация уже загружена.' });
+    }
+  };
+
+  const requestPublication = (publication: CatalogDetail) => {
+    setPersistenceModal(null);
+    setPublicationPreview(null);
+    if (isMeaningfulDocument(toDocumentState(state))) {
+      setPendingDocument({ document: publication.payload, named: false, kind: 'scene', publication });
+    } else void applyPublication(publication, false);
   };
 
   const requestDocument = (
@@ -2245,8 +2460,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     else void replaceDocument(document, named, false);
   };
 
-  const finishIncomingShare = (): void => {
-    consumeShareHash();
+  const finishIncomingShare = (acceptedHash?: string): void => {
+    if (acceptedHash === undefined || location.hash === acceptedHash) consumeShareHash();
     incomingShare.current = null;
     acceptingShare.current = false;
     setIncomingShareState({ kind: 'idle' });
@@ -2258,8 +2473,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     title: string,
     preserveCurrent: boolean,
   ): Promise<void> => {
+    const acceptedHash = location.hash;
     const copy = copyDocument(document, 'share');
-    if (await replaceDocument(copy, false, preserveCurrent)) finishIncomingShare();
+    if (await replaceDocument(copy, false, preserveCurrent)) finishIncomingShare(acceptedHash);
     else {
       acceptingShare.current = false;
       setPendingDocument((current) => current?.kind === 'share' ? null : current);
@@ -2348,10 +2564,11 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       return { ok: false, kind: 'error', message: 'Онлайн-публикация сейчас недоступна. Проверьте вход и сеть.' };
     }
     try {
-      const record = shareRecord(document, sceneDisplayTitle(document.scene));
+      const record = shareAttempt.current ??= shareRecord(document, sceneDisplayTitle(document.scene));
       await cloud.publishShare(record);
       return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
     } catch (error) {
+      if (error instanceof CloudConflictError) shareAttempt.current = null;
       return {
         ok: false,
         kind: 'error',
@@ -2403,6 +2620,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     title: string,
     overwrite?: SceneOverwriteToken,
   ) => {
+    const workspaceAtStart = liveWorkspace.current;
     const cleanedTitle = cleanSceneTitle(title);
     if (!cleanedTitle) return { kind: 'error' as const, message: 'Введите название сцены' };
     const titleChanged = cleanedTitle !== request.document.scene.title;
@@ -2427,16 +2645,20 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       if (navigator.storage?.persist) void navigator.storage.persist();
       await refreshLibrary();
       cloud.refresh();
-      setPersistenceModal(null);
-      if (request.sourceDocumentId === state.documentId) {
-        // Экран сохранение не забирает: `apply-saved` заменит его сохранённой версией,
-        // только если с начала записи там ничего не набрали. Черновик дописывает
-        // автосохранение — тем, что на экране в итоге осталось, и статус зеленеет
-        // после этой записи, а не до неё.
-        dispatch({ type: 'apply-saved', document: saved.payload, base: request.sourceRevision });
+      // Saving may finish after another document or dialog has been opened.
+      if (liveWorkspace.current.documentId !== workspaceAtStart.documentId) return { kind: 'saved' as const };
+      setPersistenceModal((current) => current?.kind === 'save' && current.request === request ? null : current);
+      if (request.sourceDocumentId === liveWorkspace.current.documentId) {
+        // The reducer checks the current document identity after this asynchronous save.
+        // Acknowledgment adopts saved metadata while preserving the live workspace.
+        dispatch({ type: 'apply-saved', document: saved.payload, base: request.sourceRevision,
+          sourceDocumentId: request.sourceDocumentId });
         setNamedRevision(saved.revision);
         setDraftToken((token) => token + 1);
-      } else {
+      } else if (liveWorkspace.current.revision === workspaceAtStart.revision
+        && liveWorkspace.current.persistenceModal?.kind === 'save'
+        && liveWorkspace.current.persistenceModal.request === request) {
+        // Opening a library copy still belongs to the original, unchanged workspace.
         requestDocument(saved.payload, true);
       }
       dispatch({
@@ -2471,6 +2693,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       returnToScenes: false,
     };
     const result = await saveFromDialog(request, request.initialTitle);
+    if (liveWorkspace.current.documentId !== request.sourceDocumentId || liveWorkspace.current.persistenceModal !== null) return;
     if (result.kind === 'conflict') {
       // Обычное обновление остаётся одношаговым; вопрос появляется только при попытке
       // занять имя другой задачи, потому что молча удалить её нельзя.
@@ -2488,6 +2711,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
 
   useEffect(() => {
     const onSaveShortcut = (event: KeyboardEvent) => {
+      if (!activeRef.current || practice) return;
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
       if (!saveShortcut.current.modalOpen) void saveShortcut.current.run();
@@ -2505,20 +2729,6 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     } catch (error) {
       dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось добавить задачу в аккаунт' });
     }
-  };
-
-  const loadMore = async (): Promise<void> => {
-    if (!sceneCursor) return;
-    const page = await repository.listScenes(sceneCursor, 50);
-    const items = await Promise.all(page.items.map(async (item) => {
-      const value = await repository.documentDurability('scene', item.documentId, item.revision);
-      const sync = value?.location === 'device' ? 'local'
-        : value?.location === 'synced' ? 'synced'
-          : value?.location === 'failed' ? 'failed' : 'pending';
-      return { ...item, sync } as DocumentEnvelope;
-    }));
-    setScenes((current) => [...current, ...items]);
-    setSceneCursor(page.cursor);
   };
 
   const exportArchive = async (): Promise<void> => {
@@ -2719,6 +2929,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!activeRef.current) return;
       if (event.key !== 'Escape') return;
       // Открытое меню — верхний слой, и уходит первым. Клавиши возвращаются чертежу:
       // иначе следующее нажатие уходит в никуда, а меню открывалось без мыши.
@@ -2815,6 +3026,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!activeRef.current) return;
       if (event.key !== 'Delete' && event.key !== 'Backspace') return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (presentationMode) return;
@@ -2871,6 +3083,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   useEffect(() => {
     const toolOrder = toolOrderFor(focusView);
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!activeRef.current) return;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const insideRelationPicker = event.target instanceof Element
         && event.target.closest('[data-testid="sketch-relation-picker"]') !== null;
@@ -2900,6 +3113,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
   }, [contextMenu, presentationMode, sceneReport.dragging, focusView, moveDisabled, sketchRelationPick]);
 
   const enterPresentation = (): void => {
+    if (practice) return;
     presentationPreviousMode.current = state.mode;
     dispatch({ type: 'set-mode', mode: 'select' });
     // Ожидание данных задачи — такой же захват экрана, как вставка ссылки в условие, и
@@ -2943,7 +3157,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
   }
   // Две независимые вещи: что сохранено и докуда доехало. Решение — в чистой функции.
-  const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision });
+  const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision, documentId: state.documentId, revision: state.revision, namedRevision });
   const onlineShareAvailable = canPublishOnline(cloud.publishShare !== null, cloud.online);
   const onlineShareUnavailableReason = onlineShareAvailable
     ? null
@@ -2958,8 +3172,19 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
     ? null
     : incomingShareState;
 
+  const showHelpWelcome = !practice && active && !helpOpen && welcomeEligible && welcomeEntryAllowed && !welcomeDismissed && !presentationMode && !persistenceModal
+    && !publicationPreview && !pendingDocument && incomingShareState.kind === 'idle'
+    && focusView === 'figure' && figureRoute === 'overview' && !selectedObject
+    && !isMeaningfulDocument(toDocumentState(state));
+  const startPractice = () => {
+    dismissWelcome(); setHelpOpen(false); setPersistenceModal(null);
+    onStartPractice?.(sceneDisplayTitle(state.scene), isMeaningfulDocument(toDocumentState(state)));
+  };
+  const helpWelcome = showHelpWelcome ? <HelpWelcome onOpen={startPractice}
+    onDismiss={() => { dismissWelcome(); requestAnimationFrame(() => helpReturnRef.current?.focus()); }} /> : null;
+
   return (
-    <div className={`app${presentationMode ? ' app--presentation' : ''}`}>
+    <div ref={appRoot} data-workspace={practice ? 'practice' : 'ordinary'} data-practice-step={practice ? lessonStep : undefined} className={`app${presentationMode ? ' app--presentation' : ''}`}>
       {contextMenu ? (
         <div
           ref={contextMenuRef}
@@ -3040,7 +3265,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onClose={() => setContextRemoval(null)}
         />
       ) : null}
-      {shareStatus ? (
+      {shareStatus && !replacementBusy ? (
         <IncomingShareStatusModal
           state={shareStatus}
           onRetry={() => {
@@ -3055,16 +3280,18 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               void openSharedById(shareStatus.shareId);
             }
           }}
-          onClear={finishIncomingShare}
+          onClear={() => finishIncomingShare()}
         />
       ) : null}
-      {pendingDocument ? (
+      {pendingDocument && !replacementBusy ? (
         <ReplaceDocumentModal
           kind={pendingDocument.kind}
           incomingTitle={pendingDocument.incomingTitle}
           currentTitle={pendingDocument.currentTitle}
           onConfirm={() => {
-            if (pendingDocument.kind === 'share') {
+            if (pendingDocument.publication) {
+              void applyPublication(pendingDocument.publication, true);
+            } else if (pendingDocument.kind === 'share') {
               void acceptIncomingShare(
                 pendingDocument.document,
                 pendingDocument.incomingTitle ?? sceneDisplayTitle(pendingDocument.document.scene),
@@ -3112,6 +3339,31 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
+      {publicationPreview && !replacementBusy ? publicationPreview.detail ? (
+        <PublicationPreviewModal
+          publication={publicationPreview.detail} openError={publicationPreview.error} catalog={catalog} signedIn={auth.status === 'signed-in'} online={cloud.online}
+          onSignIn={() => {
+            history.replaceState(null, '', `${location.pathname}${location.search}#p=${publicationPreview.id}`);
+            publicationRequest.current++;
+            setPublicationPreview(null);
+            setPersistenceModal({ kind: 'account' });
+          }}
+          onOpen={() => requestPublication(publicationPreview.detail!)} onClose={closePublicationPreview}
+        />
+      ) : (
+        <Modal title="Задача из задачника" onClose={closePublicationPreview}>
+          <p role={publicationPreview.error ? 'alert' : 'status'}>{publicationPreview.error ?? 'Загружаем публикацию…'}</p>
+          {!publicationPreview.loading && catalog ? <Button onClick={() => void openPublicationPreview(publicationPreview.id)}>Повторить</Button> : null}
+        </Modal>
+      ) : null}
+      {replacementBusy ? <Modal title="Открываем сцену" onClose={() => undefined} dismissible={false}>
+        <p role="status">Сохраняем текущую работу и открываем выбранную сцену…</p>
+      </Modal> : null}
+      {persistenceModal?.kind === 'publish' && catalog ? (
+        <PublishCatalogModal document={persistenceModal.document} catalog={catalog}
+          onClose={() => setPersistenceModal({ kind: 'scenes' })}
+          onPublished={() => { setTasksView({ ...initialTasksView(true), section: 'publications' }); setPersistenceModal({ kind: 'scenes' }); }} />
+      ) : null}
       {persistenceModal?.kind === 'share' ? (
         <ShareModal
           title={sceneDisplayTitle(state.scene)}
@@ -3137,6 +3389,8 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       {persistenceModal?.kind === 'account' ? (
         <AccountModal
           auth={cloud.auth}
+          catalog={catalog}
+          onPublications={() => { setTasksView({ ...initialTasksView(true), section: 'publications' }); setPersistenceModal({ kind: 'scenes' }); }}
           notice={authOutcome}
           cloudStatus={cloud.status}
           online={cloud.online}
@@ -3151,106 +3405,39 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
         />
       ) : null}
 
-      <header className="topbar">
-        <div className="topbar__document">
-          {/* Видимое название площадки стоит в обзоре левой колонки: см. `AppBrand`. */}
-          <h1 className="sr-only">{`${APP_NAME} — ${APP_TAGLINE}`}</h1>
+      <div className="app-heading">
+      {practice ? <header className="practice-topbar">
+        <div className="practice-topbar__identity"><strong>Учебный пример</strong><span>Хранится до перезагрузки страницы</span></div>
 
-          <div className="topbar__scene">
-            <TextInput
-              value={state.scene.title}
-              onChange={(title) => dispatch({ type: 'set-scene-title', title })}
-              ariaLabel="Название задачи"
-              placeholder={sceneDisplayTitle(state.scene)}
-            />
-          </div>
-          {/* История относится к открытому документу, поэтому стоит рядом с его
-              названием, но остаётся вне обвязки конкретного чертежа. */}
-          <div className="topbar__history">
-            <Button
-              size="sm"
-              onClick={() => dispatch({ type: 'undo' })}
-              disabled={!canUndo(state)}
-              title="Отменить последнее изменение (Ctrl+Z)"
-            >
-              <span className="button-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M7 5H3v-4" />
-                  <path d="M3.5 5a7 7 0 1 1-.2 8.5" />
-                </svg>
-              </span>
-              Отменить
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => dispatch({ type: 'redo' })}
-              disabled={!canRedo(state)}
-              title="Вернуть отменённое (Ctrl+Shift+Z)"
-            >
-              <span className="button-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M13 5h4v-4" />
-                  <path d="M16.5 5a7 7 0 1 0 .2 8.5" />
-                </svg>
-              </span>
-              Вернуть
-            </Button>
-          </div>
+        <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>Справка</Button>
+        <Button onClick={practice.onReturn}>Вернуться к работе</Button>
+      </header> : <Topbar
+        appTitle={`${APP_NAME} — ${APP_TAGLINE}`}
+        title={state.scene.title}
+        placeholder={sceneDisplayTitle(state.scene)}
+        documentId={state.documentId}
+        revision={state.revision}
+        stage={saveStatus}
+        save={saveView}
+        emphasizeSave={isMeaningfulDocument(toDocumentState(state)) && (!saveView.namedSaved || saveView.offerSave)}
+        canUndo={canUndo(state)} canRedo={canRedo(state)} auth={cloud.auth}
+        onTitle={(title) => dispatch({ type: 'set-scene-title', title })}
+        onLibrary={() => { setTasksView(undefined); setPersistenceModal({ kind: 'scenes' }); }}
+        onNew={startNewTask} onSave={() => void saveCurrent()}
+        onShare={() => setPersistenceModal({ kind: 'share' })}
+        onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })}
+        onPresentation={enterPresentation} onHelp={() => setHelpOpen(true)} helpReturnRef={helpReturnRef}
+        onAccount={() => setPersistenceModal({ kind: 'account' })}
+        onExport={() => setPersistenceModal({ kind: 'export' })} onRetry={cloud.refresh}
+      />}
+      {practice?.originalUnavailable ? <div className="practice-storage" role="status">Ваша обычная работа не сохранена: хранилище недоступно. Перезагрузка может удалить изменения. Вернитесь к работе и экспортируйте файл через «Поделиться».</div> : null}
+      </div>
+      {publicationSource?.documentId === state.documentId ? (
+        <div className="catalog-source" role="status">
+          Открыта копия задачи «{publicationSource.detail.title}». Автор: {publicationSource.detail.authorName ?? 'не указан'}.
+          <Button variant="ghost" onClick={() => void openPublicationPreview(publicationSource.detail.publicationId)}>Публикация и обсуждение</Button>
         </div>
-
-        <div className="topbar__actions">
-          <div className="topbar__save">
-            <Button variant="primary" onClick={() => void saveCurrent()}>
-              {namedRevision === null ? 'Добавить в мои задачи' : 'Сохранить изменения'}
-            </Button>
-            <Button onClick={() => setPersistenceModal({ kind: 'share' })} title="Отдать копию сцены ссылкой">
-              Поделиться
-            </Button>
-            {/* Какая версия сейчас на экране и в каком она состоянии. «Сохраняем на
-                устройстве…» говорится о двух разных вещах — идущей записи и версии,
-                которой нет в записанном черновике, — и по одному тексту их не различить
-                ни в отчёте упавшей проверки, ни в чужом CI. */}
-            <span
-              className="save-status"
-              role="status"
-              data-revision={state.revision}
-              data-document={state.documentId}
-              data-stage={saveStatus}
-            >
-              {saveView.retryable ? (
-                <button type="button" className={`save-status__line save-status__retry save-status__line--${saveView.tone}`} onClick={cloud.refresh}>
-                  {saveView.label}
-                </button>
-              ) : <span className={`save-status__line save-status__line--${saveView.tone}`}>{saveView.label}</span>}
-              <span className="save-status__detail">{saveView.detail}</span>
-            </span>
-          </div>
-          <div className="topbar__library">
-            <Button onClick={() => setPersistenceModal({ kind: 'scenes' })}>Задачи</Button>
-            {/* Показ убирает всю обвязку целиком, а не что-то в чертеже, поэтому стоит
-                рядом с остальными действиями над окном, а не в полосе над холстом:
-                там он отнимал у неё ширину и ломал ленту на две строки. Выход из
-                показа остаётся в самом показе — на ленте панелей. */}
-            {presentationMode ? null : (
-              <Button onClick={enterPresentation} title="Оставить максимум места для чертежа">
-                Режим показа
-              </Button>
-            )}
-            {/* Начать заново и спросить справку — не редкие действия «на всякий случай»:
-                за списком «Ещё» их приходилось искать, и одно из них учитель ищет
-                посреди урока. Экспорт остаётся условным и появляется, только когда
-                площадка правда предлагает выгрузку. */}
-            <Button onClick={startNewTask} title="Оставить заготовку, убрать построенное и очистить условие">
-              Новая задача
-            </Button>
-            {saveView.offerExport ? (
-              <Button onClick={() => setPersistenceModal({ kind: 'export' })}>Экспортировать</Button>
-            ) : null}
-            <Button onClick={() => setHelpOpen(true)} title="Как устроена площадка">Справка</Button>
-            <AccountButton auth={cloud.auth} onOpen={() => setPersistenceModal({ kind: 'account' })} />
-          </div>
-        </div>
-      </header>
+      ) : null}
 
       {/*
         The badge at the top speaks about the workspace: a file opened, a scene saved, a
@@ -3265,7 +3452,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       {incompatibleDraft ? (
         <div className="storage-warning" role="status" aria-live="polite">
           Локальный черновик записан в прежнем формате и не открыт. Он сохранён — выгрузить его можно
-          в разделе «Мои задачи».
+          в разделе «Сохранённые сцены».
         </div>
       ) : null}
       {quotaWarning ? (
@@ -3277,6 +3464,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       <main
         className={[
           'workspace',
+          practice ? 'workspace--practice' : '',
           leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
           rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
           presentationMode ? 'workspace--presentation' : '',
@@ -3295,7 +3483,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           >
             Построение
           </Button>
-          <Button
+          {!practice ? <Button
             active={rightOpen}
             disabled={Boolean(sketchRelationPick)}
             onClick={toggleRightPanel}
@@ -3303,7 +3491,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             ariaControls="column-task"
           >
             Задача и решение
-          </Button>
+          </Button> : null}
           {presentationMode ? (
             <span className="workspace__presentation-exit">
               <Button onClick={leavePresentation}>Завершить показ</Button>
@@ -3359,6 +3547,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
               />
             ) : (
               <FigurePanel
+                introduction={null}
                 state={state}
                 resolved={resolved}
                 circles={circles}
@@ -3550,12 +3739,16 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
             <p className="center-views__note">Фигура рядом не помещается — она вернётся на широком экране.</p>
             {withFigure ? (
               <ScenePanel
+                  active={active}
                 controller={sceneController}
                 onReport={setSceneReport}
                 figure={figure}
                 foldPlan={foldPlan}
                 cues={sceneCues}
                 selection={selection}
+                practicePoint={practice && lessonStep === 1 && state.mode === 'draw' ? state.pendingSegmentStart === 'A' ? 'B1' : 'A' : null}
+                allowPracticePick={practice ? (hit) => hit.kind === 'point' && practiceEndpointAllowed(state, lessonStep, hit.id ?? '') : undefined}
+                onPracticeMiss={() => { if (practice && lessonStep === 1 && state.mode === 'draw') setPracticeHint(state.pendingSegmentStart ? `Нажмите ${state.pendingSegmentStart === 'A' ? 'B₁' : 'A'} — второй конец диагонали. Начало можно сбросить кнопкой «Отменить отрезок».` : 'Для этой диагонали выберите A или B₁. Другие нажатия не создают построений.'); }}
                 selectedObject={selectedObject}
                 secondarySelectedObject={secondarySelectedObject}
                 measure={sceneMeasure}
@@ -3638,7 +3831,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 onPickNothing={() => {
                   clearSelectionOnMiss();
                 }}
-                onContextObject={(selection, hit, x, y) => openContextMenu('scene', selection, hit, x, y)}
+                onContextObject={(selection, hit, x, y) => { if (!practice) openContextMenu('scene', selection, hit, x, y); }}
                 segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
                 onPreviewFace={previewFace}
                 onPreviewSegment={previewSegment}
@@ -3682,9 +3875,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 focusedFaceIds={statementFlatFocus.faceIds}
                 focusedBodyId={statementFlatFocus.bodyId}
                 focusFigure={statementFlatFocus.figure}
-                onSelectObject={selectFlatObject}
+                onSelectObject={practice ? () => {} : selectFlatObject}
                 onPickNothing={clearSelectionOnMiss}
-                onContextObject={(selection, x, y, fitView) => openContextMenu('net', selection, null, x, y, fitView)}
+                onContextObject={(selection, x, y, fitView) => { if (!practice) openContextMenu('net', selection, null, x, y, fitView); }}
                 showLabels={state.flags.labels}
                 showLengths={state.netLengths}
                 lengthOf={lengthOf}
@@ -3735,9 +3928,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 }}
                 selectedObject={selectedObject}
                 secondarySelectedObject={secondarySelectedObject}
-                onSelectObject={selectFlatObject}
+                onSelectObject={practice ? () => {} : selectFlatObject}
                 onPickNothing={clearSelectionOnMiss}
-                onContextObject={(selection, x, y, fitView) => openContextMenu('projection', selection, null, x, y, fitView)}
+                onContextObject={(selection, x, y, fitView) => { if (!practice) openContextMenu('projection', selection, null, x, y, fitView); }}
                 showLabels={state.flags.labels}
                 showLengths={state.projectionLengths}
                 showHeights={state.projectionHeights}
@@ -3825,7 +4018,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     {sceneStatus('Перенос', 'Поверните сцену или смените направление: луч скользит вдоль поверхности', 'warning')}
                   </span>
                 ) : (
-                  status
+                  practice ? sceneStatus('Знакомство', 'Учебный чертёж', 'action') : status
                 )}
                 </span>
 
@@ -3874,7 +4067,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                     не имеет к чему относиться — их скрываем, а не показываем всплывающими
                     впустую: подписи, координаты и пунктир плоские чертежи используют
                     независимо от того, стоит ли рядом сцена. */}
-                <Popover label="Оформление ▾" title="Оформление чертежа">
+                <Popover label="Оформление ▾" title="Оформление чертежа" closeRequested={Boolean(practice && lessonStep >= 9)}>
                   <div className="display-settings">
                     {withFigure ? (
                       <div className="display-settings__group">
@@ -3887,6 +4080,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                             return (
                               <Button
                                 key={preset.id}
+                                practiceTarget={preset.id === 'default' ? 'normal' : preset.id}
                                 size="sm"
                                 active={active}
                                 onClick={() => applyDisplayPreset(preset.flags)}
@@ -3981,7 +4175,9 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           </div>
         </section>
 
-        <aside className="column column--right" id="column-task">
+        {practice ? <PracticeGuide state={state} step={lessonStep} active={active} feedback={practiceHint} controls={practice} root={appRoot}
+          revealFigure={(open) => { if (open) setLeftOpen(true); else setFigureRoute('overview'); if (compactShell) { setRightOpen(false); if (!open) setLeftOpen(false); } }}
+          onHelp={(topic) => { if (topic) helpSession.selectTopic(topic); setHelpOpen(true); }} /> : <aside className="column column--right" id="column-task">
             <div className="column__head">
               <span>Задача и решение</span>
               <button type="button" className="column__collapse hit-target" onClick={() => {
@@ -4016,7 +4212,7 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
                 dispatch={dispatch}
               />
             </div>
-        </aside>
+        </aside>}
         <button
           type="button"
           className="column-stub column-stub--right hit-target"
@@ -4040,16 +4236,21 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
       />
 
       {persistenceModal?.kind === 'scenes' ? (
-        <ScenesModal
+        <TasksModal
           current={toDocumentState(state)}
+          catalog={catalog} signedIn={auth.status === 'signed-in'} online={cloud.online}
+          viewState={tasksView} onViewStateChange={setTasksView}
+          loading={libraryLoading} loadError={libraryError} onRetry={() => void refreshLibrary()}
+          onSignIn={() => { rememberTaskbookReturn(tasksView?.selectedTask ?? 'publications'); setPersistenceModal({ kind: 'account' }); }}
+          onPublish={(document) => setPersistenceModal({ kind: 'publish', document: structuredClone(document) })}
+          onOpenPublication={requestPublication}
+          onRestore={(document) => { setPersistenceModal(null); requestDocument(copyDocument(document, 'recovery')); }}
           currentNamed={namedRevision !== null}
-          currentStatus={saveView.label}
+          currentStatus={`${saveView.label} · ${saveView.detail}`}
           scenes={scenes}
           recovery={recovery}
           deviceDraft={deviceDraft}
           deviceScenes={deviceScenes}
-          hasMore={sceneCursor !== null}
-          onLoadMore={() => void loadMore()}
           onClose={() => setPersistenceModal(null)}
           onOpen={(document) => { setPersistenceModal(null); requestDocument(document, true); }}
           onCopy={(document) => void openSaveDialog(document, true, true)}
@@ -4065,7 +4266,10 @@ function ScopedApp({ auth, scope }: { auth: AuthState; scope: PersistenceScope }
           onExport={() => setPersistenceModal({ kind: 'export' })}
         />
       ) : null}
-      {helpOpen ? <HelpModal onClose={() => setHelpOpen(false)} /> : null}
+      {helpWelcome}
+      {helpOpen ? <HelpModal session={helpSession} onClose={() => setHelpOpen(false)}
+        practiceActive={Boolean(practice)} hasPractice={hasPractice}
+        onTry={practice ? () => setHelpOpen(false) : startPractice} /> : null}
     </div>
   );
 }

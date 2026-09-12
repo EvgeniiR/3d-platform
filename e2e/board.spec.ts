@@ -343,3 +343,65 @@ test('пункт меню, выбранный касанием, срабатыв
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
 });
+
+test('Tasks starts with useful content and resumes the whole prepared board after reload', async ({ page }) => {
+  await useCoarsePointer(page);
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await expect(dialog.getByRole('tab', { name: 'Задачник', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await dialog.locator('.library-item').first().tap();
+  await expect(page.getByLabel('Название задачи')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.getByLabel('Название задачи')).not.toHaveValue('');
+  const title = await page.getByLabel('Название задачи').inputValue();
+  await expect.poll(() => page.locator('.save-status').innerText()).not.toContain('сохраняем');
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.getByLabel('Название задачи')).toHaveValue(title);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+  await expect(dialog.getByRole('tab', { name: 'Сохранённые сцены', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.locator('.current-work')).toContainText(title);
+  await dialog.getByRole('button', { name: 'Продолжить работу', exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+});
+
+/** Review the entire initial board, including the optional introduction, before authoring. */
+test('first welcome, skip, and reload leave the whole board neutral', async ({ page }) => {
+  await page.evaluate(() => localStorage.removeItem('stereometry.help-welcome.dismissed'));
+  await page.goto('/');
+  await waitForScene(page, false);
+  const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
+  await expect(welcome).toBeVisible();
+  await welcome.getByRole('button', { name: 'Пропустить', exact: true }).tap();
+  await page.reload();
+  await waitForScene(page, false);
+  await expect(welcome).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+});
+
+ test('blocked preference storage still permits the first welcome to be skipped for the session', async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) { if (key === 'stereometry.help-welcome.dismissed') throw new Error('blocked'); return get.call(this, key); };
+    Storage.prototype.setItem = function (key, value) { if (key === 'stereometry.help-welcome.dismissed') throw new Error('blocked'); set.call(this, key, value); };
+  });
+  await page.goto('/'); await waitForScene(page, false);
+  await page.getByRole('button', { name: 'Пропустить', exact: true }).tap();
+  await page.getByRole('button', { name: 'Справка', exact: true }).tap();
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).tap();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

@@ -1,0 +1,141 @@
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { AuthState } from '../auth/useAuth';
+import type { LocalStage, SaveView } from '../app/saveState';
+import { AccountButton } from './Account';
+import { Button, TextInput } from './atoms';
+
+interface TopbarProps {
+  appTitle: string;
+  title: string;
+  placeholder: string;
+  documentId: string;
+  revision: number;
+  stage: LocalStage;
+  save: SaveView;
+  emphasizeSave: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  auth: AuthState;
+  onTitle: (title: string) => void;
+  onLibrary: () => void;
+  onNew: () => void;
+  onSave: () => void;
+  onShare: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onPresentation: () => void;
+  onHelp: () => void;
+  helpReturnRef?: RefObject<HTMLButtonElement | null>;
+  onAccount: () => void;
+  onExport: () => void;
+  onRetry: () => void;
+}
+
+function Icon({ kind }: { kind: 'library' | 'presentation' | 'undo' | 'redo' }) {
+  const paths = { library: 'M2 3h4v14H2zM8 3h4v14H8zM14 4l2-.5 3 12-2 .5z',
+    presentation: 'M2 3h16v10H2zM10 13v4M6 18l4-1 4 1',
+    undo: 'M7 5H3V1M3.5 5a7 7 0 1 1-.2 8.5',
+    redo: 'M13 5h4V1M16.5 5a7 7 0 1 0 .2 8.5' };
+  return <span className="button-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg></span>;
+}
+
+export function Topbar(props: TopbarProps) {
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 600px)').matches);
+  const [expanded, setExpanded] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const helpTrigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (props.helpReturnRef) props.helpReturnRef.current = narrow ? trigger.current : helpTrigger.current;
+  }, [narrow, props.helpReturnRef]);
+  const disclosure = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  useLayoutEffect(() => {
+    const element = header.current;
+    const app = element?.closest<HTMLElement>('.app');
+    if (!element || !app) return;
+    const update = () => app.style.setProperty('--topbar-height', `${element.getBoundingClientRect().height}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => { observer.disconnect(); app.style.removeProperty('--topbar-height'); };
+  }, []);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 600px)');
+    const resize = () => {
+      const heldFocus = header.current?.contains(document.activeElement);
+      setNarrow(query.matches);
+      setExpanded(false);
+      if (heldFocus) requestAnimationFrame(() => {
+        // The responsive composition replaces controls; never leave focus in a removed node.
+        (query.matches ? trigger.current : header.current?.querySelector<HTMLInputElement>('input'))?.focus();
+      });
+    };
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    if (!expanded) return;
+    const outside = (event: PointerEvent) => {
+      if (!disclosure.current?.contains(event.target as Node)) setExpanded(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [expanded]);
+  const run = (action: () => void) => () => {
+    if (narrow && expanded) {
+      // Modal remembers its opener synchronously. Keep that opener mounted.
+      trigger.current?.focus();
+      setExpanded(false);
+    }
+    action();
+  };
+  const saveButton = <Button variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>Сохранить</Button>;
+  const newButton = <Button onClick={run(props.onNew)} title="Оставить заготовку, убрать построенное и очистить условие">Новая задача</Button>;
+  const library = <Button onClick={run(props.onLibrary)}><Icon kind="library" />Библиотека</Button>;
+  const share = <Button onClick={run(props.onShare)}>Поделиться</Button>;
+  const presentation = <Button onClick={run(props.onPresentation)}><Icon kind="presentation" />Режим показа</Button>;
+  const history = <div className="topbar__history" role="group" aria-label="История изменений">
+    <Button onClick={run(props.onUndo)} disabled={!props.canUndo} title="Отменить последнее изменение (Ctrl+Z)"><Icon kind="undo" />Отменить</Button>
+    <Button onClick={run(props.onRedo)} disabled={!props.canRedo} title="Вернуть отменённое (Ctrl+Shift+Z)"><Icon kind="redo" />Вернуть</Button>
+  </div>;
+  const services = <><Button buttonRef={helpTrigger} onClick={run(props.onHelp)}>Справка</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} /></>;
+  const title = <div className="topbar__scene"><TextInput value={props.title} onChange={props.onTitle} ariaLabel="Название задачи" placeholder={props.placeholder} /></div>;
+  const status = <span className="save-status" role="status" data-revision={props.revision} data-document={props.documentId} data-stage={props.stage}>
+    <span className={`save-status__line save-status__line--${props.save.tone}`}>{props.save.label}</span>
+    <span className="save-status__detail">{props.save.detail}</span>
+  </span>;
+  return <header className={`topbar${narrow ? ' topbar--narrow' : ''}`} ref={header}>
+    <h1 className="sr-only">{props.appTitle}</h1>
+    {narrow ? <>
+      <div className="topbar__document">{title}{status}</div>
+      <div className="topbar__compact-actions">{library}{presentation}
+        <div className="topbar__disclosure" ref={disclosure} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+        }} onKeyDown={(event) => {
+          if (event.key === 'Escape' && expanded) {
+            event.preventDefault(); event.stopPropagation(); setExpanded(false); trigger.current?.focus();
+          }
+        }}>
+          <Button buttonRef={trigger} ariaExpanded={expanded} ariaControls={panelId} onClick={() => setExpanded(!expanded)}>Действия <span aria-hidden="true">{expanded ? '▴' : '▾'}</span></Button>
+          <div id={panelId} className="topbar__panel" hidden={!expanded} role="group" aria-label="Действия с задачей">
+            {newButton}{saveButton}{share}{history}{services}
+          </div>
+        </div>
+      </div>
+    </> : <>
+      <div className="topbar__navigation" role="group" aria-label="Создание и открытие">{library}{newButton}</div>
+      <div className="topbar__document" role="group" aria-label="Текущая задача">{title}<div className="topbar__save">{saveButton}{status}</div></div>
+      {history}
+      <div className="topbar__share">{share}</div>
+      <div className="topbar__workspace" role="group" aria-label="Показ и помощь">{presentation}{services}</div>
+    </>}
+    {props.save.issue && <div className={`topbar__issue save-status__line--${props.save.tone}`} role="status">
+      <span>{props.save.issue}</span>
+      {props.save.offerExport && <Button onClick={run(props.onExport)}>Экспортировать</Button>}
+      {props.save.offerAccount && <Button onClick={run(props.onAccount)}>Открыть аккаунт</Button>}
+      {props.save.offerSave && narrow && saveButton}
+      {props.save.retryable && <Button onClick={run(props.onRetry)}>Повторить отправку</Button>}
+    </div>}
+  </header>;
+}

@@ -6,7 +6,7 @@
  * появлении формы — а значит, щелчок попадает туда, куда целились.
  */
 
-import { type ReactNode, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
+import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import type { FoldPlan } from '../geometry/foldPlan';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
@@ -54,6 +54,10 @@ export interface SceneController {
 }
 
 export interface ScenePanelProps {
+  practicePoint?: string | null;
+  allowPracticePick?: (hit: { kind: string; id?: string }) => boolean;
+  onPracticeMiss?: () => void;
+  active?: boolean;
   /** Через него рельс дотягивается до раскрытия, не поднимая кадры анимации наверх. */
   controller: RefObject<SceneController | null>;
   /** Состояние сцены для общей строки состояния: меняется редко, не покадрово. */
@@ -174,6 +178,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     const host = hostRef.current;
     if (!host) return undefined;
     const viewport = new Viewport(host, {
+      allowPracticePick: (hit) => latest.current.allowPracticePick?.(hit) ?? true,
+      onPracticeMiss: () => latest.current.onPracticeMiss?.(),
       onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
       onPickSegment: (ids, at, additive) => latest.current.onPickSegment(ids, at, additive),
       onPickCircle: (id, additive) => latest.current.onPickCircle(id, additive),
@@ -213,6 +219,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   useEffect(() => {
     viewportRef.current?.setCues(props.cues);
   }, [props.cues]);
+
+  useEffect(() => { viewportRef.current?.setPracticePoint(props.practicePoint ?? null); }, [props.practicePoint]);
 
   const selectionKey = props.selection.join(',');
   useEffect(() => {
@@ -339,6 +347,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 
   // Кнопка раскрытия стоит в рельсе снаружи, а кадры анимации остаются здесь:
   // гонять шестьдесят перерисовок страницы в секунду ради ползунка незачем.
+  useLayoutEffect(() => {
+    viewportRef.current?.setActive(props.active !== false);
+    if (props.active === false) cancelAnimationFrame(foldPlay.current);
+  }, [props.active]);
+
   useImperativeHandle(props.controller, () => ({
     toggleFold: () => {
       foldPlanKey.current = props.foldPlan.key;
@@ -403,6 +416,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                 }}
                 aria-label="Степень раскрытия фигуры"
               />
+            ) : props.awaitingSegmentEnd && props.allowPracticePick ? (
+              <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>Отменить отрезок</Button>
             ) : props.awaitingSegmentEnd ? (
               <SegmentEndForm
                 onSubmit={props.onFinishSegmentAt}
@@ -411,7 +426,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               />
             ) : (
               <>
-                {props.mode === 'select' ? null : (
+                {props.mode === 'select' || props.allowPracticePick ? null : (
                   <Switch
                     checked={props.faceSnap}
                     onChange={props.onFaceSnapChange}

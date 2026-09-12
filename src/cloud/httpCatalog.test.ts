@@ -1,0 +1,118 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { CatalogDetail, TaskbookDiscussion } from '../app/catalog';
+import { createInitialState, toDocumentState } from '../app/store';
+import { subscribeAuthUser } from '../auth/authService';
+import { CatalogError, HttpCatalogBackend } from './httpCatalog';
+
+const publicationId = 'AbCdEfGhIjKlMnOp';
+const target = { source: 'builtin', id: 'cube-angle' } as const;
+
+function publication(): CatalogDetail {
+  const payload = toDocumentState(createInitialState());
+  return {
+    publicationId, title: 'Cube lesson', description: 'A prepared lesson',
+    authorName: 'Teacher One', publishedAt: '2026-09-10T12:00:00.000Z',
+    taskKind: payload.taskKind, templateId: 'cube', views: 0,
+    status: 'published', payload,
+  };
+}
+
+function backend(body: unknown, status = 200) {
+  const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), {
+    status, headers: { 'content-type': 'application/json' },
+  }));
+  return { client: new HttpCatalogBackend(request), request };
+}
+
+function discussion(): TaskbookDiscussion {
+  return { summary: { likes: 2, dislikes: 1, myVote: 0, commentCount: 1 }, comments: [{
+    commentId: publicationId, authorName: 'Teacher One', text: '<b>Plain text</b>',
+    createdAt: '2026-09-10T12:00:00Z', canDelete: false,
+  }], nextCursor: null };
+}
+
+describe('catalog HTTP trust boundary', () => {
+  it('returns only public metadata and parses the independent scene snapshot', async () => {
+    const supplied = { ...publication(), ownerId: 'private-owner', email: 'private@example.test' };
+    const { client } = backend(supplied);
+    const result = await client.getPublication(publicationId);
+    const { ownerId: _ownerId, email: _email, ...expected } = supplied;
+    expect(result).toEqual(expected);
+    expect(result).not.toHaveProperty('ownerId');
+    expect(result).not.toHaveProperty('email');
+  });
+
+  it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1, '3', null])('rejects an invalid public view count %s', async (views) => {
+    const { client } = backend({ ...publication(), views });
+    await expect(client.getPublication(publicationId)).rejects.toBeInstanceOf(CatalogError);
+  });
+
+  it('rejects unsupported snapshots while preserving withdrawn publication reads', async () => {
+    const valid = backend({ ...publication(), status: 'withdrawn' });
+    await expect(valid.client.getPublication(publicationId)).resolves.toHaveProperty('status', 'withdrawn');
+    const invalid = backend({ ...publication(), payload: { format: 'unknown', version: 900 } });
+    await expect(invalid.client.getPublication(publicationId)).rejects.toMatchObject({ code: 'invalid-document' });
+  });
+
+  it('encodes query state without putting the author identity into a public request', async () => {
+    const { client, request } = backend({ publications: [], nextCursor: null });
+    await client.listCatalog({ q: 'A & B', cursor: 'page/+next=', limit: 24 });
+    const url = new URL(String(request.mock.calls[0][0]), 'https://example.test');
+    expect(url.pathname).toBe('/api/catalog');
+    expect(url.searchParams.get('q')).toBe('A & B');
+    expect(url.searchParams.get('cursor')).toBe('page/+next=');
+    expect(request.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store' });
+    expect(request.mock.calls[0][1]?.body).toBeUndefined();
+  });
+
+  it.each([-2, 2, '1', '0', null, true])('rejects a malformed viewer vote %s', async (myVote) => {
+    const response = discussion();
+    const { client } = backend({ ...response, summary: { ...response.summary, myVote } });
+    await expect(client.getDiscussion(target)).rejects.toBeInstanceOf(CatalogError);
+  });
+
+  it('keeps comment text literal and accepts neutral deleted-author attribution', async () => {
+    const response = discussion();
+    response.comments[0].authorName = null;
+    const { client } = backend(response);
+    await expect(client.getDiscussion(target)).resolves.toEqual(response);
+  });
+
+  it('reports view errors without emitting a sign-out event', async () => {
+    const changed = vi.fn();
+    const unsubscribe = subscribeAuthUser(changed);
+    try {
+      const { client } = backend({ error: { code: 'unauthenticated', message: 'Нет сессии' } }, 401);
+      await expect(client.recordView(publicationId, 'QrStUvWxYz012345')).rejects.toMatchObject({
+        status: 401, code: 'unauthenticated', message: 'Нет сессии',
+      });
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('reports expired authentication for a profile write', async () => {
+    const changed = vi.fn();
+    const unsubscribe = subscribeAuthUser(changed);
+    try {
+      const { client } = backend({ error: { code: 'unauthenticated', message: 'Нет сессии' } }, 401);
+      await expect(client.updateProfile('Teacher One')).rejects.toMatchObject({ status: 401 });
+      expect(changed).toHaveBeenCalledOnce();
+      expect(changed).toHaveBeenCalledWith(null);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('sends a stable comment identifier and text on a transient retry', async () => {
+    const response = discussion().comments[0];
+    const { client, request } = backend(response);
+    const input = { commentId: publicationId, text: 'Teacher comment' };
+    await client.addComment(target, input);
+    await client.addComment(target, input);
+    expect(request.mock.calls.map((call) => call[1]?.body)).toEqual([
+      JSON.stringify(input), JSON.stringify(input),
+    ]);
+  });
+});

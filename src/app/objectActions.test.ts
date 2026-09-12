@@ -534,6 +534,7 @@ describe('repeating the last construction', () => {
       type: 'apply-saved',
       document: { ...toDocumentState(remembered), revision: remembered.revision },
       base: remembered.revision,
+      sourceDocumentId: remembered.documentId,
     });
     expect(saved.lastConstruction).toBe('midpoint');
   });

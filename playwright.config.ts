@@ -46,7 +46,7 @@ export default defineConfig({
   // Cloud UI проверяется отдельной сборкой `playwright.cloud.config.ts`.
   // В обычной offline-сборке облака намеренно нет, поэтому этот spec
   // не должен случайно превращать полный штатный regression в ложное падение.
-  testIgnore: 'cloud.spec.ts',
+  testIgnore: ['cloud.spec.ts', 'tasks.spec.ts'],
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

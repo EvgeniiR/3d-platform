@@ -1274,7 +1274,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   // clear the local capture refs so a late pointermove cannot resurrect a cancelled drag.
   useEffect(() => {
     const keyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
+      if (!svgRef.current?.isConnected || event.key !== 'Escape') return;
       if (!objectDrag.current && !transformDrag.current) return;
       event.preventDefault();
       abandonGesture();

@@ -263,12 +263,16 @@ export async function revealMeasures(scope: Locator): Promise<void> {
 }
 
 /** Ждём, пока сцена соберётся: канвас есть и вершины куба посчитаны. */
-export async function waitForScene(page: Page): Promise<void> {
+export async function waitForScene(page: Page, dismissWelcome = true): Promise<void> {
   await expect(canvas(page)).toBeVisible();
   await expect.poll(
     () => page.locator('.viewport-labels .scene-label__name').count(),
     { message: 'the initial figure vertices are rendered' },
   ).toBeGreaterThanOrEqual(8);
+  if (dismissWelcome) {
+    const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+  }
 }
 
 /**
@@ -311,7 +315,7 @@ export async function waitForStoredWork(page: Page): Promise<void> {
   await expect
     .poll(async () => {
       const element = page.locator('.save-status');
-      const status = ((await element.textContent()) ?? '').replace(/\s+/g, ' ');
+      const status = (await element.locator('.save-status__detail').textContent()) ?? '';
       const [revision, documentId, stage] = await Promise.all([
         element.getAttribute('data-revision'),
         element.getAttribute('data-document'),
@@ -322,7 +326,7 @@ export async function waitForStoredWork(page: Page): Promise<void> {
       const sameDocument = documentId !== null && draft.includes(documentId);
       return `экран ${revision}/${stage}, черновик ${stored}${sameDocument ? '' : ' (другой документ)'}: ${status}`;
     }, { message: 'работа записана' })
-    .toContain('Только на устройстве');
+    .toContain(': на устройстве');
 }
 
 /** Перетаскивание по сцене: доли канваса, как и у щелчка. */

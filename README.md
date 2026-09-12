@@ -57,15 +57,35 @@ current argument.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
   while view navigation, drawings, solution steps, and answer reveal remain available.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
-  device. An account, synchronization, and online publication are optional.
+  device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
-- **The built-in help is read one topic at a time.** «Справка» opens on a strip of seven
-  topics; picking one replaces what is on screen instead of adding to a single long
-  scroll, and each topic is laid out as headings, short paragraphs and steps. The task
-  window follows the same idea: until this device holds the teacher's own work, it opens
-  on the ready-made task library rather than on an empty shelf.
+- **The first drawing comes with practical guidance.** Start from the welcome or open
+  «Справка» → «Первый чертёж» whenever you need it. Choose a rectangular parallelepiped,
+  draw a face diagonal, compare the same construction on its net and projection, and
+  try «Каркас», then choose «По умолчанию» for the usual filled view with axes and a grid.
+  The example omits incidental dimension labels. Each step gives one action and explains
+  what the drawing can show a class. A compact progress map and a stable instruction
+  panel keep the current step visible without covering the figure. The actual next control or vertex
+  is highlighted; progress follows your work. Camera gestures, Help and return remain
+  available throughout the introduction.
+  Your ordinary document and undo history stay intact, including pending autosave.
+  Return and resume during the same page session. The practice disappears on reload;
+  ordinary work follows its usual storage status. On a clean start, «Продолжить работу
+  с этим примером» keeps the result as ordinary work; use «Сохранить» to add it to the library.
+- **Help connects the first drawing to lesson preparation.** Its overview offers direct
+  routes to construction, setting and solving a problem, and saving and presenting a
+  lesson. Six reference topics cover input, construction, solving, drawings,
+  saving/presentation, and troubleshooting. Illustrations and switchable examples work
+  offline, including in `dist/app.html`. The independent input practice uses the real
+  exact parser. Visible recipes include roots (`2*sqrt(3)`, `корень(3)`), absolute value
+  (`abs(-3)`), fractions, decimals, arithmetic, parentheses, integer powers and
+  degree-based trigonometry, with each syntax restriction beside its recipe. Closing
+  and reopening help retains its topic and reading position until reload.
+- **The library separates personal work and ready-made tasks.** A clean start opens the
+  task book; existing work opens the personal collection. Publication management stays
+  alongside those collections in the library window.
 
 ![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)
 
@@ -145,6 +165,40 @@ When cloud support is enabled, signing in adds synchronization across devices an
 links to immutable lesson snapshots. A shared lesson is a copy: recipients cannot modify
 the teacher's working document.
 
+Use Save to name a scene the first time and update it on subsequent saves. Save a copy
+creates a separate scene. Autosave continues to protect the current draft.
+
+The top bar centers the editable scene title, Save and the current work state. Library and
+New task open or create work; Undo/Redo remain global, and Presentation sits on the right.
+The status distinguishes a draft, changes to a saved scene, and the revision saved in the
+library, with its device/cloud location underneath. Save is emphasized when meaningful
+work needs an explicit save and becomes neutral after saving. New task retains the current
+figure template and clears constructions and the statement, with confirmation for existing work.
+Notebook windows use two composed rows. At phone widths, title and state stay visible beside
+a compact row with Library, Presentation and an explicit Actions disclosure for the remaining
+commands. Storage errors and their recovery actions always remain visible.
+
+«Библиотека» brings the lesson lifecycle together:
+
+- **Saved scenes:** continue the current draft, search all saved scenes, restore a recently
+  replaced scene, or explicitly copy device work into the signed-in account. Recovery
+  keeps the latest five replacements and opens a separate copy.
+- **Task book:** filter ready-made and teacher-published tasks, read a preview, and then
+  open an independent editable copy. Built-in tasks remain available offline.
+- **My publications:** publish a reviewed snapshot under the public name from your
+  profile, find its address, and inspect its opening count. Removing a publication from
+  discovery keeps its address working; it can later be returned to the task book.
+
+Sharing a scene and publishing to the task book are separate actions. Existing sharing
+links never appear in the public catalog automatically. Profile name changes update all
+public author labels; the account email remains private. Views count successful scene
+openings, once per publication and browser per UTC day, excluding the signed-in author.
+They are not a count of unique people.
+
+Everyone can read task discussions. Signed-in users with a public name can like or dislike
+built-in and published tasks, change or remove their vote, and post comments. Authors can
+remove their own comments. Voting and discussion never change the lesson on the board.
+
 ## Run locally
 
 You need Node.js 22 or newer, npm, and a modern browser with WebGL support.
@@ -174,8 +228,9 @@ VITE_CLOUD_ENABLED=true npm run build
 ```
 
 The same-origin Fastify and PostgreSQL service provides password, Google, and Yandex ID
-authentication; synchronized per-account libraries; immutable online publications; and
-server-side validation, quotas, and conflict protection.
+authentication; synchronized per-account libraries; immutable sharing snapshots; a public
+task book with profiles, opening counts, votes and comments; and server-side validation,
+quotas, and conflict protection.
 
 Read the [backend architecture](docs/backend.md),
 [HTTP contract](docs/backend-api.md), and [deployment guide](infra/README.md) before

@@ -1,81 +1,156 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { waitForScene } from './helpers';
+import { openFigureEditor, useCoarsePointer, waitForScene } from './helpers';
 
-/**
- * Built-in help, read the way a teacher reads it.
- *
- * The dialog used to lay all seven topics out as one scroll — some forty thousand
- * characters — while the chips above it merely scrolled to a heading. What is checked here
- * is the observable property, not the markup: exactly one topic is on screen, a press on a
- * chip replaces it, and the whole strip is reachable without a mouse.
- */
-const TOPICS: readonly { title: string; marker: string }[] = [
-  { title: 'Начало работы', marker: 'Постройте фигуру' },
-  { title: 'Точки и отрезки', marker: 'Добавьте точки построением' },
-  { title: 'Развёртка и проекция', marker: 'Разверните фигуру на плоскость' },
-  { title: 'Набросок', marker: 'Нарисуйте условный чертёж' },
-  { title: 'Оформление', marker: 'Сделайте из фигуры чертёж' },
-  { title: 'История и задача', marker: 'Отменяйте смело' },
-  { title: 'Сохранение', marker: 'Читайте статус текущей задачи' },
+const TOPICS = [
+  { title: 'Первый чертёж', marker: 'Первый чертёж для урока' },
+  { title: 'Как вводить значения', marker: 'Попробуйте запись' },
+  { title: 'Построить и изменить', marker: 'Постройте середину ребра' },
+  { title: 'Задать и решить задачу', marker: 'Заполните данные' },
+  { title: 'Чертёж и набросок', marker: 'Оставить на чертеже главное' },
+  { title: 'Сохранить и показать', marker: 'Сохраните урок под именем' },
+  { title: 'Если не получается', marker: 'Интерактивная доска' },
 ];
+const help = (page: Page) => page.getByRole('dialog', { name: 'Как работать с площадкой' });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await page.getByRole('button', { name: 'Справка' }).click();
-  await expect(page.getByRole('dialog', { name: 'Как работать с площадкой' })).toBeVisible();
+  await page.getByRole('button', { name: 'Справка', exact: true }).click();
+  await expect(help(page)).toBeVisible();
 });
 
-function help(page: import('@playwright/test').Page) {
-  return page.getByRole('dialog', { name: 'Как работать с площадкой' });
-}
-
-test('a chip press swaps the visible topic instead of scrolling past the other six', async ({ page }) => {
-  const dialog = help(page);
-  const panel = dialog.getByRole('tabpanel');
-  await expect(panel).toHaveCount(1);
-
+test('topics replace one another and every workflow has a direct route', async ({ page }) => {
   for (const topic of TOPICS) {
-    await dialog.getByRole('tab', { name: topic.title, exact: true }).click();
-    await expect(panel).toHaveCount(1);
-    await expect(panel).toContainText(topic.marker);
-    for (const other of TOPICS) {
-      if (other === topic) continue;
-      await expect(panel).not.toContainText(other.marker);
-    }
-    // Which topic is open is visible on its own, without a hover: exactly one chip is
-    // marked, and it is the one whose panel is on screen.
-    await expect(dialog.getByRole('tab', { selected: true })).toHaveCount(1);
-    await expect(dialog.getByRole('tab', { selected: true })).toHaveText(topic.title);
+    await help(page).getByRole('tab', { name: topic.title, exact: true }).click();
+    await expect(help(page).getByRole('tabpanel')).toHaveCount(1);
+    await expect(help(page).getByRole('tabpanel')).toContainText(topic.marker);
+    await expect(help(page).getByRole('tab', { selected: true })).toHaveAccessibleName(topic.title);
   }
 });
 
-test('the topic strip is reachable with the keyboard alone', async ({ page }) => {
-  const dialog = help(page);
-  const panel = dialog.getByRole('tabpanel');
-  await dialog.getByRole('tab', { name: TOPICS[0].title, exact: true }).focus();
-
-  await page.keyboard.press('ArrowRight');
-  await expect(panel).toContainText(TOPICS[1].marker);
-  // Focus travels with the selection; without that the next arrow would go nowhere.
-  await expect(dialog.getByRole('tab', { name: TOPICS[1].title, exact: true })).toBeFocused();
-
-  await page.keyboard.press('End');
-  const last = TOPICS[TOPICS.length - 1];
-  await expect(panel).toContainText(last.marker);
-  await expect(dialog.getByRole('tab', { name: last.title, exact: true })).toBeFocused();
-
-  await page.keyboard.press('Home');
-  await expect(panel).toContainText(TOPICS[0].marker);
-
-  // The arrow keys belong to the strip, not to the dialog: Escape still closes it.
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+test('keyboard expressions produce exact values and errors without affecting the real size', async ({ page }) => {
+  await help(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await openFigureEditor(page);
+  await page.getByRole('textbox', { name: 'Длина ребра', exact: true }).fill('6');
+  await page.getByRole('button', { name: 'Справка', exact: true }).click();
+  await help(page).getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
+  const input = help(page).getByRole('textbox', { name: 'Наберите с клавиатуры' });
+  const result = help(page).locator('#help-practice-result');
+  await expect(result).toContainText('Точное значение');
+  for (const [expression, tex] of [['2*sqrt(3)', '2\\sqrt{3}'], ['корень(3)', '\\sqrt{3}'], ['5/2', '\\dfrac{5}{2}']] as const) {
+    await input.fill(expression);
+    await expect(result.locator('annotation')).toHaveText(tex);
+  }
+  for (const title of ['Квадратный корень', 'Модуль', 'Дроби', 'Действия и скобки', 'Степень', 'Тригонометрия']) {
+    await expect(help(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
+  }
+  for (const expression of ['sin(30)', 'cos(60)', 'tg(45)', 'ctg(45)']) {
+    await expect(help(page).getByRole('button', { name: `Попробовать ${expression}`, exact: true })).toBeVisible();
+  }
+  await expect(help(page)).toContainText('tan');
+  await expect(help(page)).toContainText('cot');
+  await expect(help(page)).toContainText('кратный 15');
+  // A lower-card example returns the shared result into view, including on a laptop.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  for (const [expression, tex] of [['abs(-3)', '3'], ['ctg(45)', '1'], ['3^2', '9']] as const) {
+    await help(page).getByRole('button', { name: `Попробовать ${expression}`, exact: true }).click();
+    await expect(input).toHaveValue(expression);
+    await expect(input).toBeFocused();
+    await expect(result.locator('annotation')).toHaveText(tex);
+    await expect(result).toBeInViewport();
+  }
+  await input.fill('2*sqrt(');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(result).toContainText('Проверьте запись');
+  await help(page).getByRole('button', { name: 'Попробовать 2*sqrt(3)', exact: true }).click();
+  await expect(input).toHaveValue('2*sqrt(3)');
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('textbox', { name: 'Длина ребра', exact: true })).toHaveValue('6');
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeEnabled();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.getByRole('button', { name: 'Вернуть', exact: true })).toBeDisabled();
+  await help(page).getByText('Координаты, имена точек, отношения и углы', { exact: true }).click();
+  await expect(help(page)).toContainText('Угол точки на круглом теле');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  await help(page).getByRole('button', { name: 'Скопировать запись', exact: true }).click();
+  await expect(help(page)).toContainText('Запись выделена');
+  await expect(input).toBeFocused();
+  await help(page).getByRole('button', { name: 'Вернуться к работе', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Длина ребра', exact: true })).toHaveValue('6');
+  await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
 });
 
-test('help topic chips stay finger-sized', async ({ page }) => {
-  const heights = await help(page).getByRole('tab')
-    .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
-  expect(heights).toHaveLength(TOPICS.length);
-  expect(heights.every((height) => height >= 40)).toBe(true);
+for (const width of [320, 600, 768, 1024, 1280, 1920, 2560]) {
+  test(`help uses available width with reachable controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1080 });
+    const dialog = help(page);
+    if (width >= 1280) expect((await dialog.boundingBox())!.width).toBeGreaterThan(1000);
+    for (const topic of TOPICS) {
+      const topicsToggle = dialog.getByRole('button', { name: /^Разделы справки/ });
+      if (await topicsToggle.isVisible()) await topicsToggle.click();
+      await dialog.getByRole('tab', { name: topic.title, exact: true }).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const sizes = await dialog.locator('button:visible, input:visible, summary:visible').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
+      expect(sizes.every((height) => height >= 40)).toBe(true);
+      await expect(dialog.getByRole('button', { name: 'Закрыть', exact: true })).toBeVisible();
+    }
+  });
+}
+
+test.describe('board help', () => {
+  test.use({ hasTouch: true });
+  test('coarse pointer keeps instructional text and examples usable without hover', async ({ page }) => {
+  await useCoarsePointer(page);
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+  await help(page).getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
+  await help(page).getByRole('button', { name: 'Попробовать корень(3)', exact: true }).click();
+  await expect(help(page).getByRole('textbox', { name: 'Наберите с клавиатуры' })).toHaveValue('корень(3)');
+  const smallText = await help(page).locator('.help-small, .help-lead, .help-article > p').evaluateAll((items) => items.map((item) => Number.parseFloat(getComputedStyle(item).fontSize)));
+  expect(smallText.every((size) => size >= 14)).toBe(true);
+});
+
+});
+
+test('topics preserve their own disclosures and scroll across closing without leaking into other topics', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const dialog = help(page);
+  await dialog.getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
+  await dialog.getByText('Координаты, имена точек, отношения и углы', { exact: true }).click();
+  const article = dialog.getByRole('tabpanel');
+  await article.evaluate((element) => { element.scrollTop = 600; });
+  await expect.poll(() => article.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+  const scroll = await article.evaluate((element) => element.scrollTop);
+  await dialog.getByRole('tab', { name: 'Построить и изменить', exact: true }).click();
+  for (const summary of await dialog.locator('summary').all()) await summary.click();
+  await dialog.getByRole('tab', { name: 'Задать и решить задачу', exact: true }).click();
+  await expect(dialog.locator('details[open]')).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
+  await expect(dialog.locator('details[open]')).toContainText(['Координаты, имена точек, отношения и углы']);
+  await expect.poll(() => article.evaluate((element) => element.scrollTop)).toBe(scroll);
+  await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await page.getByRole('button', { name: 'Справка', exact: true }).click();
+  await expect.poll(() => article.evaluate((element) => element.scrollTop)).toBe(scroll);
+  await expect(dialog.locator('details[open]')).toContainText(['Координаты, имена точек, отношения и углы']);
+  await page.reload();
+  await waitForScene(page);
+  await page.getByRole('button', { name: 'Справка', exact: true }).click();
+  await expect(dialog).toContainText('Первый чертёж для урока');
+  await dialog.getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
+  await expect(dialog.locator('details[open]')).toHaveCount(0);
+});
+
+
+test('teacher routes open the matching reference and return to the introduction without changing work', async ({ page }) => {
+  for (const title of ['Построить и изменить', 'Задать и решить задачу', 'Сохранить и показать']) {
+    await help(page).getByRole('button', { name: title, exact: true }).click();
+    await expect(help(page).getByRole('tab', { selected: true })).toHaveAccessibleName(title);
+    await help(page).getByRole('button', { name: '← Вернуться к знакомству', exact: true }).click();
+    await expect(help(page).getByRole('tab', { selected: true })).toHaveAccessibleName('Первый чертёж');
+  }
+  await help(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
 });

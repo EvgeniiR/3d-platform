@@ -1,0 +1,37 @@
+import type { Action, AppState } from './store';
+import type { ViewportFlags } from '../scene/viewport';
+
+export const PRACTICE_CLEAN: ViewportFlags = { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false };
+export const PRACTICE_DEFAULT: ViewportFlags = { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true };
+export const PRACTICE_WIREFRAME: ViewportFlags = { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false };
+const sameFlags = (a: ViewportFlags, b: ViewportFlags) => Object.keys(b).every((key) => a[key as keyof ViewportFlags] === b[key as keyof ViewportFlags]);
+export function practiceDiagonal(state: AppState) {
+  return state.scene.segments.find((line) => [line.a, line.b].includes('A') && [line.a, line.b].includes('B1'));
+}
+/** Observed milestones are page-local. A normal initial display cannot complete a wireframe comparison. */
+export function practiceStep(state: AppState, observed: number): number {
+  const reached = [state.templateId === 'box' && !state.figureEdited, Boolean(practiceDiagonal(state)),
+    state.mode === 'select' && state.pendingSegmentStart === null,
+    state.centerView === 'net', state.centerView === 'projection',
+    state.projectionBase?.kind === 'vertex' && state.projectionBase.id === 'A',
+    state.centerView === 'figure', sameFlags(state.flags, PRACTICE_WIREFRAME), sameFlags(state.flags, PRACTICE_DEFAULT)];
+  let step = observed;
+  while (step < reached.length && reached[step]) step++;
+  return step;
+}
+/** The same predicate owns both real canvas taps and their hover promises. */
+export function practiceEndpointAllowed(state: AppState, step: number, id: string): boolean {
+  return step === 1 && state.mode === 'draw' && (id === 'A' || id === 'B1') && id !== state.pendingSegmentStart;
+}
+/** Only this fixed lesson's commands; ordinary document reducers have no tutorial policy. */
+export function practiceAllows(state: AppState, step: number, action: Action): boolean {
+  if (action.type === 'set-message' || action.type === 'sync-step-progress') return true;
+  if (action.type === 'cancel-segment') return true;
+  if (action.type === 'set-template') return step === 0 && action.id === 'box';
+  if (action.type === 'set-mode') return (step === 1 && action.mode === 'draw') || (step === 2 && action.mode === 'select');
+  if (action.type === 'pick-point') return practiceEndpointAllowed(state, step, action.id);
+  if (action.type === 'set-center-view') return (step === 3 && action.view === 'net') || (step === 4 && action.view === 'projection') || (step === 6 && action.view === 'figure');
+  if (action.type === 'set-projection-base') return step === 5 && action.base?.kind === 'vertex' && action.base.id === 'A';
+  if (action.type === 'set-flags') return (step === 7 && sameFlags(action.flags, PRACTICE_WIREFRAME)) || (step === 8 && sameFlags(action.flags, PRACTICE_DEFAULT));
+  return false;
+}

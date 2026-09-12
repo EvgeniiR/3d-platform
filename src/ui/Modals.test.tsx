@@ -7,19 +7,15 @@ import type { DocumentEnvelope, DocumentState } from '../app/document';
 import { createInitialState, toDocumentState } from '../app/store';
 import { HelpModal, ScenesModal } from './Modals';
 
-/**
- * Каждая тема справки узнаётся по одной своей фразе. Утверждения ниже смотрят на то, что
- * учитель видит на экране, а не на разметку: «виден ровно один раздел», «щелчок по чипу
- * сменил раздел», — поэтому проверять надо текст, а не имена классов.
- */
+/** Markers verify each visible workflow, independently of content implementation. */
 const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
-  { title: 'Начало работы', marker: 'Постройте фигуру' },
-  { title: 'Точки и отрезки', marker: 'Добавьте точки построением' },
-  { title: 'Развёртка и проекция', marker: 'Разверните фигуру на плоскость' },
-  { title: 'Набросок', marker: 'Нарисуйте условный чертёж' },
-  { title: 'Оформление', marker: 'Сделайте из фигуры чертёж' },
-  { title: 'История и задача', marker: 'Отменяйте смело' },
-  { title: 'Сохранение', marker: 'Читайте статус текущей задачи' },
+  { title: 'Первый чертёж', marker: 'Первый чертёж для урока' },
+  { title: 'Как вводить значения', marker: 'Попробуйте запись' },
+  { title: 'Построить и изменить', marker: 'Соединить две точки' },
+  { title: 'Задать и решить задачу', marker: 'Заполните данные' },
+  { title: 'Чертёж и набросок', marker: 'Оставить на чертеже главное' },
+  { title: 'Сохранить и показать', marker: 'Сохраните урок под именем' },
+  { title: 'Если не получается', marker: 'Интерактивная доска' },
 ];
 
 const DOM_GLOBALS = [
@@ -107,7 +103,7 @@ describe('HelpModal', () => {
     }
     // The topic strip itself is the whole map of the help: nothing is reachable only by
     // scrolling past it.
-    expect(tabs().map((tab) => tab.textContent)).toEqual(TOPIC_MARKERS.map((item) => item.title));
+    expect(tabs().map((tab) => tab.querySelector('.help-navigation__title')?.textContent)).toEqual(TOPIC_MARKERS.map((item) => item.title));
   });
 
   it('replaces the visible topic when a chip is pressed, one topic at a time', async () => {
@@ -128,7 +124,7 @@ describe('HelpModal', () => {
     await act(async () => { (tabs()[4] as unknown as HTMLElement).click(); });
     const selected = tabs().filter((tab) => tab.getAttribute('aria-selected') === 'true');
     expect(selected).toHaveLength(1);
-    expect(selected[0].textContent).toBe(TOPIC_MARKERS[4].title);
+    expect(selected[0].querySelector('.help-navigation__title')?.textContent).toBe(TOPIC_MARKERS[4].title);
     // The panel names its own tab, so assistive technology reads the pair as one control.
     expect(panels()[0].getAttribute('aria-labelledby')).toBe(selected[0].getAttribute('id'));
     expect(selected[0].getAttribute('aria-controls')).toBe(panels()[0].getAttribute('id'));
@@ -157,14 +153,18 @@ describe('HelpModal', () => {
     expect(visibleText()).toContain(TOPIC_MARKERS[TOPIC_MARKERS.length - 1].marker);
   });
 
-  it('keeps the mouse and board note out of the topics, where it belongs to all of them', async () => {
+  it('returns from a teacher reference to the guide without stranding keyboard focus', async () => {
     await openHelp();
-    for (const [index] of TOPIC_MARKERS.entries()) {
-      await act(async () => { (tabs()[index] as unknown as HTMLElement).click(); });
-      expect(container.textContent).toContain('Кнопки «сверху», «спереди», «сбоку» ставят');
-      expect(visibleText()).not.toContain('Кнопки «сверху», «спереди», «сбоку» ставят');
-    }
+    const link = query('button').find((button) => button.getAttribute('aria-label') === 'Построить и изменить')!;
+    await act(async () => { (link as HTMLElement).click(); });
+    expect(visibleText()).toContain('Постройте середину ребра');
+    expect(testWindow.document.activeElement).toBe(panels()[0]);
+    const back = query('button').find((button) => button.textContent?.includes('Вернуться к знакомству'))!;
+    await act(async () => { (back as HTMLElement).click(); });
+    expect(visibleText()).toContain('Первый чертёж для урока');
+    expect(testWindow.document.activeElement).toBe(panels()[0]);
   });
+
 });
 
 const CURRENT: DocumentState = toDocumentState(createInitialState());
@@ -215,8 +215,8 @@ function scenesMarkup(override: {
 
 /** Какая вкладка встречает учителя: у неё `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
-  const mine = /aria-selected="true"[^>]*>\s*Мои задачи/.test(markup)
-    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Мои задачи/.test(markup);
+  const mine = /aria-selected="true"[^>]*>\s*Сохранённые сцены/.test(markup)
+    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые сцены/.test(markup);
   const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
   if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
   return mine ? 'mine' : 'library';
@@ -236,11 +236,11 @@ describe('ScenesModal', () => {
     ['недавняя замена', { recovery: [envelope('b')] }],
     ['работа на этом устройстве', { deviceScenes: [envelope('c')] }],
     ['черновик на этом устройстве', { deviceDraft: envelope('d') }],
-  ])('opens on «Мои задачи» when there is own work: %s', (_name, override) => {
+  ])('opens Saved scenes when personal work exists: %s', (_name, override) => {
     const markup = scenesMarkup(override);
     expect(openTab(markup)).toBe('mine');
     // The current-work card is the reason that tab exists and must still lead it.
     expect(markup).toContain('Текущая работа');
-    expect(markup).toContain('Добавить в мои задачи');
+    expect(markup).toContain('Сохранить');
   });
 });

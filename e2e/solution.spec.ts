@@ -27,10 +27,12 @@ async function solveAngleLines(page: Page): Promise<void> {
 
 /** Open one fully prepared fixture so the drawing receives its real solution cues. */
 async function openLibraryTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Задачи', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Задачи' });
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека' });
   await dialog.getByRole('tab', { name: 'Задачник' }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   await dialog.locator('.library-item').filter({ hasText: title }).click();
+  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await waitForScene(page);
 }
 

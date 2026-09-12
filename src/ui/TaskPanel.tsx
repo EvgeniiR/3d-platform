@@ -148,6 +148,7 @@ export function TaskPanel({
                 value={state.taskKind}
                 onChange={(event) => chooseKind(event.target.value as TaskKind)}
                 aria-label="Что найти"
+                data-practice-target="task-kind"
               >
                 {TASK_GROUPS.map((group) => (
                   <optgroup key={group.id} label={group.title}>
@@ -186,7 +187,7 @@ export function TaskPanel({
               ) : null}
             </div>
 
-            <div className="task-subsection">
+            <div className="task-subsection" data-practice-target="task-data">
               <div className="task-subsection__head">
                 <div>
                   <h3>Данные задачи</h3>
@@ -339,7 +340,7 @@ export function TaskPanel({
               </div>
             </div>
 
-            <div className="solve-row">
+            <div className="solve-row" data-practice-target="solve">
               <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null}>
                 Решить
               </Button>
@@ -375,7 +376,7 @@ function SolutionView({
     <Section title="Решение">
       <p className="solution__question">{solution.question}</p>
 
-      <div className="answer" aria-live="polite">
+      <div className="answer" aria-live="polite" data-practice-target="answer">
         <span className="answer__label">Ответ</span>
         {state.hideAnswer ? <span className="answer__hidden">скрыт</span> : <span className="answer__value"><Formula tex={solution.answerTex} /></span>}
         {/* Раскрытие ответа перед классом — явное основное действие крупной кнопкой,
@@ -389,7 +390,7 @@ function SolutionView({
         <Callout kind="info">{solution.warnings.map((warning) => <div key={warning}>{warning}</div>)}</Callout>
       ) : null}
 
-      <div className="steps-controls">
+      <div className="steps-controls" data-practice-target="solution-next">
         {revealed < total ? (
           <Button size="sm" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
             {revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
@@ -408,6 +409,7 @@ function SolutionView({
           <li key={step.id}>
             <button
               type="button"
+              data-practice-target={step.id === 'distance' ? 'solution-distance' : undefined}
               className={`step${state.activeStepId === step.id ? ' is-active' : ''}`}
               aria-pressed={state.activeStepId === step.id}
               onClick={() => dispatch({ type: 'set-active-step', id: step.id })}

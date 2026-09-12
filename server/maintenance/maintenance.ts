@@ -23,6 +23,7 @@
  * необработанного отказа в таймере не остаётся — иначе он стал бы `unhandledRejection`.
  */
 
+import { collectViewReceipts } from '../catalog/store';
 import { deleteAbandonedAccounts } from '../auth/accounts';
 import { deleteExpiredSessions } from '../auth/session';
 import type { Database } from '../db/database';
@@ -68,6 +69,7 @@ export interface MaintenanceReport {
   readonly tombstones: TombstoneCollection | null;
   readonly sessions: number | null;
   readonly abandoned: number | null;
+  readonly viewReceipts: number | null;
 }
 
 /** Один прогон обслуживания. Не бросает никогда: обо всём рассказывают журнал и отчёт. */
@@ -101,7 +103,15 @@ export async function runMaintenance(options: MaintenanceOptions): Promise<Maint
     log.error({ err: error }, 'уборка брошенных заготовок не удалась');
   }
 
-  return { tombstones, sessions, abandoned };
+  let viewReceipts: number | null = null;
+  try {
+    viewReceipts = await collectViewReceipts(db);
+    if (viewReceipts > 0) log.info({ viewReceipts }, 'Collected expired publication view receipts');
+  } catch (error) {
+    log.error({ err: error }, 'Publication view receipt collection failed');
+  }
+
+  return { tombstones, sessions, abandoned, viewReceipts };
 }
 
 export interface MaintenanceSchedule {

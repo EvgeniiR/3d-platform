@@ -263,13 +263,13 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const figureDocument = toDocumentState(fresh);
     expect(reducer(reopened, { type: 'apply-document', document: figureDocument }).mode).toBe('select');
 
-    // Acknowledging a save travels the same road but switches no document: a tool the
-    // teacher chose has to survive an autosave.
+    // Acknowledging a save preserves the current document and the chosen tool.
     const working = reducer(reopened, { type: 'set-mode', mode: 'draw' });
     const saved = reducer(working, {
       type: 'apply-saved',
       document: toDocumentState(working),
       base: working.revision,
+      sourceDocumentId: working.documentId,
     });
     expect(saved.mode).toBe('draw');
   });
