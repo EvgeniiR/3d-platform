@@ -598,11 +598,18 @@ export interface SurfaceSegment {
  */
 export function surfaceMarks(
   unfolding: Unfolding,
-  points: readonly { id: string; name: string; role: 'vertex' | 'aux'; at: Vec }[],
+  points: readonly { id: string; name: string; role: 'vertex' | 'aux'; at: Vec; faceIds?: readonly string[] }[],
 ): SurfaceMark[] {
   const marks: SurfaceMark[] = [];
   for (const point of points) {
-    for (const place of placesOf(unfolding, point.at)) {
+    const places = placesOf(unfolding, point.at);
+    const attached = point.faceIds ? unfolding.faces.findIndex((face) =>
+      [...face.ids].sort().join('|') === [...point.faceIds!].sort().join('|')) : -1;
+    if (attached >= 0 && !places.some((place) => place.face === attached)) {
+      const flat = spaceToFlat(unfolding.faces[attached], point.at);
+      if (flat) places.push({ face: attached, flat });
+    }
+    for (const place of places) {
       marks.push({ id: point.id, name: point.name, role: point.role, face: place.face, at: place.flat });
     }
   }
@@ -616,12 +623,23 @@ export function surfaceMarks(
  */
 export function surfaceSegments(
   unfolding: Unfolding,
-  segments: readonly { id: string; a: Vec; b: Vec }[],
+  segments: readonly { id: string; a: Vec; b: Vec; faceIds?: readonly string[] }[],
 ): SurfaceSegment[] {
   const result: SurfaceSegment[] = [];
   for (const segment of segments) {
     const from = placesOf(unfolding, segment.a);
     const to = placesOf(unfolding, segment.b);
+    const attached = segment.faceIds ? unfolding.faces.findIndex((face) =>
+      [...face.ids].sort().join('|') === [...segment.faceIds!].sort().join('|')) : -1;
+    if (attached >= 0) {
+      const face = unfolding.faces[attached];
+      const a = spaceToFlat(face, segment.a);
+      const b = spaceToFlat(face, segment.b);
+      if (a && b) {
+        if (!from.some((place) => place.face === attached)) from.push({ face: attached, flat: a });
+        if (!to.some((place) => place.face === attached)) to.push({ face: attached, flat: b });
+      }
+    }
     for (const start of from) {
       const end = to.find((place) => place.face === start.face);
       if (end) result.push({

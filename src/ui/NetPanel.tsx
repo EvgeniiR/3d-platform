@@ -51,6 +51,9 @@ import { baseSegmentId, FlatSegment, flatStyles, screenSegmentDistance, svgScree
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/scene';
+import { pickCircleOnScreen } from '../scene/circlePicking';
+import { segmentScreenHit } from './flatPicking';
+
 import type { SceneObjectSelection } from '../app/selection';
 
 export interface NetPanelProps {
@@ -106,6 +109,11 @@ export interface NetPanelProps {
    * выродившегося в точку.
    */
   lengthOf: (a: string, b: string) => string | null;
+  onPickCircle: (id: string, at: Vec) => void;
+  onPreviewCircle: (id: string, at: Vec) => { at: Vec; label: string } | null;
+  onPickPoint: (id: string) => void;
+  onPickSegment: (ids: [string, string], at: Vec) => void;
+  onPreviewSegment: (ids: [string, string], at: Vec) => { at: Vec; label: string } | null;
   onPickFace: (ids: string[], at: Vec) => void;
   onPickBody: (id: string, position: NetSurfacePosition) => void;
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
@@ -206,15 +214,33 @@ export function NetPanel(props: NetPanelProps): ReactNode {
    * нет и мерить нечего. Посадку по холсту считает `useFlatView`: она отводит место под
    * плавающие кнопки, а доля от размера листа о них не знает.
    */
-  const content = useMemo<ViewBox | null>(() => {
+  const measuredContent = useMemo<ViewBox | null>(() => {
     if (unfolding.faces.length === 0 && props.solidNets.length === 0) return null;
-    const { min, max } = boundsWithSolids(unfolding, props.solidNets);
+    const bounds = boundsWithSolids(unfolding, props.solidNets);
+    const min = [...bounds.min];
+    const max = [...bounds.max];
+    for (const circle of surfaceCircles(unfolding, figure.circles)) {
+      for (let axis = 0; axis < 2; axis += 1) {
+        min[axis] = Math.min(min[axis], circle.at[axis] - circle.radius);
+        max[axis] = Math.max(max[axis], circle.at[axis] + circle.radius);
+      }
+    }
+    for (const mark of surfaceMarks(unfolding, figure.points.map((point) => ({ ...point, at: point.xyz })))) {
+      for (let axis = 0; axis < 2; axis += 1) {
+        min[axis] = Math.min(min[axis], mark.at[axis]);
+        max[axis] = Math.max(max[axis], mark.at[axis]);
+      }
+    }
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
     const pad = Math.max(w, h) * 0.08;
     // Верх кадра — это максимальный y развёртки, потому что ось перевёрнута.
     return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
-  }, [unfolding, props.solidNets]);
+  }, [unfolding, props.solidNets, figure.circles, figure.points]);
+
+  // A new point or tool may change the render record without changing the sheet's
+  // extent. Keep that case from resetting the teacher's zoom and panning.
+  const content = useMemo(() => measuredContent, [measuredContent?.x, measuredContent?.y, measuredContent?.w, measuredContent?.h]);
 
   // Фигуру поменяли — показываем развёртку целиком. Масштаб, выставленный руками,
   // при этом теряется намеренно: развёртка другая, и старый кадр к ней не относится.
@@ -292,6 +318,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           name: point.name,
           role: point.role,
           at: point.xyz as Vec,
+          faceIds: point.faceIds,
         })),
       ),
     [figure.points, unfolding],
@@ -326,7 +353,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const drawn = useMemo(() => {
     const segments = figure.segments
       .filter((segment) => segment.kind === 'drawn')
-      .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec }));
+      .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec, faceIds: segment.faceIds }));
     return surfaceSegments(unfolding, segments);
   }, [figure.segments, unfolding]);
   const allDrawn = useMemo(() => [...drawn, ...bodyDrawn], [drawn, bodyDrawn]);
@@ -406,12 +433,43 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return index === null ? null : { kind: 'face', refs: [...unfolding.faces[index].ids] };
   };
 
+  const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
+    const svg = svgRef.current;
+    if (!svg || props.taskPickActive || props.referencePickActive) return null;
+    return pickCircleOnScreen(figure.circles, [event.clientX, event.clientY], (point, circle) => {
+      const surface = circles.find((item) => item.id === circle.id);
+      const flat = surface ? spaceToFlat(unfolding.faces[surface.face], point) : null;
+      return flat ? svgScreenPoint(svg, toSvg(flat)) : null;
+    }, pickRadiusPx(event.pointerType));
+  };
+
+  const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>, reference: Extract<StatementReference, { kind: 'line' }>) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const source = figure.segments.find((segment) => (segment.aId === reference.a && segment.bId === reference.b)
+      || (segment.bId === reference.a && segment.aId === reference.b));
+    if (!source) return null;
+    const candidates = unfolding.faces.flatMap((face, faceIndex) => {
+      const a = spaceToFlat(face, source.a);
+      const b = spaceToFlat(face, source.b);
+      return a && b ? [{ a, b, spaceA: source.a, spaceB: source.b, face: faceIndex }] : [];
+    });
+    let nearest: { at: Vec; distance: number; face: number } | null = null;
+    for (const candidate of candidates) {
+      const from = svgScreenPoint(svg, toSvg(candidate.a));
+      const to = svgScreenPoint(svg, toSvg(candidate.b));
+      if (!from || !to) continue;
+      const hit = segmentScreenHit([event.clientX, event.clientY], from, to, candidate.spaceA, candidate.spaceB);
+      if (!nearest || hit.distance < nearest.distance) nearest = { ...hit, face: candidate.face };
+    }
+    return nearest ? { ids: [source.aId, source.bId] as [string, string], at: nearest.at, distance: nearest.distance, face: nearest.face } : null;
+  };
+
   const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
-    const circleId = !props.taskPickActive && event.target instanceof Element
-      ? event.target.closest<SVGCircleElement>('[data-circle-id]')?.dataset.circleId
-      : undefined;
-    if (circleId) return { kind: 'circle', id: circleId };
     const reference = referenceAt(event, !props.taskPickActive);
+    const circle = circleAt(event);
+    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
+    if (circle && reference?.kind !== 'point' && (!line || circle.distance + 0.01 < line.distance)) return { kind: 'circle', id: circle.id };
     if (!reference) return null;
     if (reference.kind === 'point') return { kind: 'point', id: reference.pointId };
     if (reference.kind === 'body') return { kind: 'body', id: reference.bodyId };
@@ -458,6 +516,32 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     }
 
     if (!placing) return;
+    const reference = referenceAt(event, false);
+    const circle = circleAt(event);
+    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
+    if (reference?.kind === 'point') {
+      const distance = (point: Pt2) => {
+        const screen = svgRef.current ? svgScreenPoint(svgRef.current, toSvg(point)) : null;
+        return screen ? Math.hypot(screen[0] - event.clientX, screen[1] - event.clientY) : Infinity;
+      };
+      const mark = allMarks.filter((item) => item.id === reference.pointId)
+        .sort((first, second) => distance(first.at) - distance(second.at))[0];
+      setPreview(mark ? { at: mark.at, label: 'существующая точка' } : null);
+      return;
+    }
+    if (line && (!circle || line.distance <= circle.distance + 0.01)) {
+      const shown = line ? props.onPreviewSegment(line.ids, line.at) : null;
+      const flat = shown ? spaceToFlat(unfolding.faces[line.face], shown.at) : null;
+      setPreview(shown && flat ? { at: flat, label: shown.label } : null);
+      return;
+    }
+    if (circle) {
+      const shown = props.onPreviewCircle(circle.id, circle.at);
+      const surface = circles.find((item) => item.id === circle.id);
+      const flat = shown && surface ? spaceToFlat(unfolding.faces[surface.face], shown.at) : null;
+      setPreview(shown && flat ? { at: flat, label: shown.label } : null);
+      return;
+    }
     const spot = at(event);
     const body = spot ? bodyTargetAt(spot) : null;
     if (body && spot) {
@@ -505,6 +589,16 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       return;
     }
     if (props.mode === 'move') return;
+    if (placing && !props.taskPickActive) {
+      const reference = referenceAt(event, false);
+      if (reference?.kind === 'point') { props.onPickPoint(reference.pointId); return; }
+      const circle = circleAt(event);
+      const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
+      if (line && (!circle || line.distance <= circle.distance + 0.01)) {
+        props.onPickSegment(line.ids, line.at); return;
+      }
+      if (circle) { props.onPickCircle(circle.id, circle.at); return; }
+    }
     const spot = at(event);
     const body = spot ? bodyTargetAt(spot) : null;
     if (body && placing) {

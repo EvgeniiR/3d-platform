@@ -43,6 +43,16 @@ describe('какие точки вообще двигаются', () => {
 });
 
 describe('поверхность, по которой едет точка', () => {
+  it('drags a face-circle point in its supporting plane without replacing its definition', () => {
+    const def: PointDef = { kind: 'on-circle', circleId: 'circle', chart: 'negative', u: '1/4' };
+    expect(isDraggable(def)).toBe(true);
+    expect(dragConstraintFor(def, [1, 1, 0], SQUARE))
+      .toEqual({ kind: 'plane', origin: [0, 0, 0], normal: [0, 0, 16] });
+    expect(dragConstraintFor(def, [1, 1, 0], [])).toBeNull();
+    // The caller must use circleClickToPointDef with the exact circle frame.
+    expect(dragToDef(def, [2, 3, 0], { refs: SQUARE, snap: false })).toBeNull();
+  });
+
   it('свободная точка едет от своего текущего места', () => {
     const def: PointDef = { kind: 'coords', x: '1', y: '2', z: '3' };
     expect(dragConstraintFor(def, [1, 2, 3], [])).toEqual({ kind: 'space', origin: [1, 2, 3] });

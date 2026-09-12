@@ -99,7 +99,7 @@ export interface ScenePanelProps {
   onPickPoint: (id: string, additive: boolean) => void;
   onHoverPoint: (id: string | null) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number], additive: boolean) => void;
-  onPickCircle: (id: string, additive: boolean) => void;
+  onPickCircle: (id: string, at: [number, number, number], additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
   onPickBody: (id: string, hit: BodyPickHit, additive: boolean) => void;
   /** A click that missed everything: no object of the drawing was under the pointer. */
@@ -116,7 +116,9 @@ export interface ScenePanelProps {
   onDragEnd: () => void;
   /** Жест оборван: точка возвращается туда, где её взяли. */
   onDragCancel: () => void;
-  /** Где окажется точка при щелчке по грани — для подсветки под курсором. */
+  /** Exact placement promised by a circle contour click. */
+  onPreviewCircle: (id: string, at: [number, number, number]) => FacePreview | null;
+  /** Exact placement promised by a face click. */
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
   /** То же для отрезка: где и что появится при щелчке по нему. */
   onPreviewSegment: (ids: string[], at: [number, number, number]) => FacePreview | null;
@@ -143,11 +145,10 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   // build on the figure.
   pan: [],
   select: ['point', 'segment', 'circle', 'body', 'face'],
-  // Щелчок по вершине здесь и так разбирается привязкой грани — «уже есть точка A».
-  // Отрезок идёт раньше грани: диагональ, лежащая на грани, важнее самой грани,
-  // а отрезок внутри фигуры иначе не поймать вовсе.
-  points: ['segment', 'face', 'body'],
-  draw: ['point', 'segment', 'face', 'body'],
+  // Existing points and straight lines keep priority at shared locations. A circle
+  // contour precedes the face beneath it, including beyond the face polygon.
+  points: ['point', 'segment', 'circle', 'face', 'body'],
+  draw: ['point', 'segment', 'circle', 'face', 'body'],
   move: ['point'],
   // Only the sketch page's own flat SVG (`SketchPanel.tsx`) ever sees these modes — the
   // 3D scene is never shown while it is open (see `withFigure` in `App.tsx`) — so there is
@@ -182,7 +183,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPracticeMiss: () => latest.current.onPracticeMiss?.(),
       onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
       onPickSegment: (ids, at, additive) => latest.current.onPickSegment(ids, at, additive),
-      onPickCircle: (id, additive) => latest.current.onPickCircle(id, additive),
+      onPickCircle: (id, at, additive) => latest.current.onPickCircle(id, at, additive),
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
       onPickBody: (id, hit, additive) => latest.current.onPickBody(id, hit, additive),
       onPickNothing: () => latest.current.onPickNothing(),
@@ -198,6 +199,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onDragCancel: () => latest.current.onDragCancel(),
       onDragStatus: (status) => setDragFreeze(status),
       onDragActive: (active) => setDragging(active),
+      previewCircle: (id, at) => latest.current.onPreviewCircle(id, at),
       previewFace: (ids, hit) => latest.current.onPreviewFace(ids, hit),
       previewSegment: (ids, at) => latest.current.onPreviewSegment(ids, at),
       previewBody: (id, hit) => latest.current.onPreviewBody(id, hit),

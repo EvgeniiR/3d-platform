@@ -6,6 +6,8 @@ import {
   flatSwitch,
   faceSpot,
   findPointSpot,
+  nextFrames,
+  openCircleForm,
   openObjectCatalog,
   pointDefs,
   svgTouchCancel,
@@ -272,4 +274,48 @@ test('скрытая точка пропадает и с развёртки', as
   await expect(page.getByTestId('net-name').filter({ hasText: new RegExp(`^${name}$`) })).toHaveCount(0);
   // Точка при этом никуда не делась: она в каталоге, с пометкой.
   await expect(page.getByTestId('point-row')).toContainText('не на чертеже');
+});
+
+
+test('a point placed on an outside-face circle chord stays on the unfolded drawing', async ({ page }) => {
+  await openCircleForm(page);
+  await page.getByLabel('Вид окружности').selectOption('face-circumcircle');
+  await page.getByLabel('Грань для окружности').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Построить окружность' }).click();
+  await openObjectCatalog(page);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  for (const degrees of [-30, 30]) {
+    const at = await page.getByTestId('net-circle').evaluate((element, degrees) => {
+      const circle = element as SVGCircleElement;
+      const matrix = circle.getScreenCTM();
+      if (!matrix) throw new Error('The circle has no screen transform');
+      const angle = degrees * Math.PI / 180;
+      const point = new DOMPoint(circle.cx.baseVal.value + circle.r.baseVal.value * Math.cos(angle),
+        circle.cy.baseVal.value + circle.r.baseVal.value * Math.sin(angle)).matrixTransform(matrix);
+      return { x: point.x, y: point.y };
+    }, degrees);
+    await page.mouse.click(at.x, at.y);
+    await nextFrames(page);
+  }
+  await expect(pointDefs(page)).toHaveCount(3);
+  const chord = page.getByTestId('net').locator('line.net-drawn');
+  await expect(chord).toHaveCount(1);
+  const midpoint = await chord.evaluate((element) => {
+    const line = element as SVGLineElement;
+    const matrix = line.getScreenCTM();
+    if (!matrix) throw new Error('The chord has no screen transform');
+    const point = new DOMPoint((line.x1.baseVal.value + line.x2.baseVal.value) / 2,
+      (line.y1.baseVal.value + line.y2.baseVal.value) / 2).matrixTransform(matrix);
+    return { x: point.x, y: point.y };
+  });
+  const oldMarks = await page.getByTestId('net-point').count();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await page.mouse.move(midpoint.x, midpoint.y);
+  await expect(page.getByTestId('net-preview')).toHaveCount(1);
+  await page.mouse.click(midpoint.x, midpoint.y);
+  await nextFrames(page);
+  await expect(pointDefs(page)).toHaveCount(4);
+  await expect(pointDefs(page).last()).toContainText('середина');
+  await expect(page.getByTestId('net-point')).toHaveCount(oldMarks + 1);
 });

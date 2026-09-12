@@ -5,6 +5,7 @@ import {
   displaySwitch,
   findPointSpot,
   nextFrames,
+  openCircleForm,
   openFigureEditor,
   openObjectCatalog,
   pointDefs,
@@ -404,4 +405,51 @@ test('first welcome, skip, and reload leave the whole board neutral', async ({ p
   await page.getByRole('button', { name: 'Справка', exact: true }).tap();
   await page.getByRole('button', { name: 'Закрыть', exact: true }).tap();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+
+test('circle tools are usable by touch and resume without an active construction tool', async ({ page }) => {
+  await openCircleForm(page);
+  await page.getByLabel('Вид окружности').selectOption('face-incircle');
+  await page.getByLabel('Грань для окружности').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Построить окружность', exact: true }).tap();
+  await openObjectCatalog(page);
+  await page.getByTestId('circle-row').tap();
+  const inspector = page.locator('.object-inspector');
+  const contacts = inspector.getByRole('button', { name: 'Построить точки касания', exact: true });
+  const radii = inspector.getByRole('button', { name: 'Провести радиусы к точкам касания', exact: true });
+  for (const control of [contacts, radii]) {
+    const box = await control.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(40);
+    expect(box?.height).toBeGreaterThanOrEqual(40);
+  }
+  await contacts.tap();
+  await radii.tap();
+  await openObjectCatalog(page);
+  await expect(pointDefs(page)).toHaveCount(5);
+  await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).tap();
+  const at = await page.getByTestId('projection-circle').evaluate(element => {
+    const ellipse = element as SVGGraphicsElement;
+    const attr = (name: string) => Number(ellipse.getAttribute(name));
+    const position = new DOMPoint(
+      attr('cx') + attr('rx') * Math.cos(Math.PI / 6),
+      attr('cy') + attr('ry') * Math.sin(Math.PI / 6),
+    ).matrixTransform(ellipse.getScreenCTM()!);
+    return { x: position.x, y: position.y };
+  });
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(pointDefs(page)).toHaveCount(6);
+  await expect(pointDefs(page).last()).toContainText('окружности');
+  await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.getByTestId('projection-circle')).toHaveCount(1);
+  await openObjectCatalog(page);
+  await expect(pointDefs(page)).toHaveCount(6);
+  await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
 });

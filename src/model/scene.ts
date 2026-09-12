@@ -10,6 +10,9 @@ import { footOnLine, footOnPlane, planeFromPoints } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
 import { type BodyGeometry, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
+import { circleGeometry } from './circles';
+import { intersectLineCircle } from './circleIntersection';
+import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { emptySketch } from './sketch';
@@ -79,7 +82,11 @@ export function withCircle(scene: Scene, kind: SceneCircle['kind'], refs: readon
 }
 
 export function withoutCircle(scene: Scene, id: string): Scene {
-  return { ...scene, circles: scene.circles.filter((circle) => circle.id !== id) };
+  let next = { ...scene, circles: scene.circles.filter((circle) => circle.id !== id) };
+  for (const point of scene.points) {
+    if (definitionCircleId(point.def) === id) next = withoutPoint(next, point.id);
+  }
+  return next;
 }
 
 export function updateCircle(scene: Scene, id: string, patch: Partial<SceneCircle>): Scene {
@@ -454,11 +461,12 @@ export function rebuildFromTemplate(
   });
   const bodyCandidates = [...templateBodies, ...scene.bodies.slice(previousTemplateBodies)];
 
-  // Points and bodies form one dependency graph. Iteration keeps every acyclic chain,
+  // Points, circles and bodies form one dependency graph. Iteration keeps every acyclic chain,
   // including a body based on a surface point of another body, while a circular
   // body -> point -> same body definition is dropped instead of becoming stale.
   const alive = new Set(anchors.map((p) => p.id));
   const aliveBodies = new Set<string>();
+  const aliveCircles = new Set<string>();
   const extras: ScenePoint[] = [];
   let grown = true;
   while (grown) {
@@ -470,12 +478,19 @@ export function rebuildFromTemplate(
         grown = true;
       }
     }
+    for (const circle of scene.circles) {
+      if (!aliveCircles.has(circle.id) && circle.refs.every((ref) => alive.has(ref))) {
+        aliveCircles.add(circle.id);
+        grown = true;
+      }
+    }
     for (const point of oldExtras) {
       if (alive.has(point.id)) continue;
       const standsOn = definitionBodyId(point.def);
-      const ready = standsOn !== null
-        ? aliveBodies.has(standsOn)
-        : definitionRefs(point.def).every((ref) => alive.has(ref));
+      const onCircle = definitionCircleId(point.def);
+      const ready = (onCircle === null || aliveCircles.has(onCircle))
+        && (standsOn === null || aliveBodies.has(standsOn))
+        && definitionRefs(point.def).every((ref) => alive.has(ref));
       if (ready) {
         alive.add(point.id);
         extras.push(point);
@@ -656,12 +671,23 @@ export function resolveScene(scene: Scene): ResolvedScene {
           return { position: vCentroid(positions), error: null };
         }
         case 'face-incenter':
+        case 'face-common-circle-center':
         case 'face-circumcenter': {
           const positions: V3[] = [];
           for (const refId of def.refs) {
             const r = dependency(refId);
             if ('error' in r) return { position: null, error: r.error };
             positions.push(r.position);
+          }
+          if (def.kind === 'face-common-circle-center') {
+            const inside = faceIncircle(positions);
+            const around = faceCircumcircle(positions);
+            if (!inside.ok) return { position: null, error: `Вписанная окружность не построена: ${inside.reason}` };
+            if (!around.ok) return { position: null, error: `Описанная окружность не построена: ${around.reason}` };
+            if (!vEq(inside.circle.center, around.circle.center)) {
+              return { position: null, error: 'Центры вписанной и описанной окружностей грани больше не совпадают' };
+            }
+            return { position: inside.circle.center, error: null };
           }
           const inscribed = def.kind === 'face-incenter';
           const outcome = inscribed ? faceIncircle(positions) : faceCircumcircle(positions);
@@ -670,6 +696,41 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (outcome.ok) return { position: outcome.circle.center, error: null };
           const circle = inscribed ? 'Вписанная' : 'Описанная';
           return { position: null, error: `${circle} окружность не построена: ${outcome.reason}` };
+        }
+        case 'cross-circle': {
+          const circle = scene.circles.find((item) => item.id === def.circleId);
+          if (!circle) return { position: null, error: 'Окружность, на которой стояла точка, удалена' };
+          const corners: V3[] = [];
+          for (const ref of circle.refs) {
+            const found = dependency(ref);
+            if ('error' in found) return { position: null, error: found.error };
+            corners.push(found.position);
+          }
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const geometry = circleGeometry(circle, corners);
+          if (typeof geometry === 'string') return { position: null, error: geometry };
+          const outcome = intersectLineCircle(geometry, a.position, b.position);
+          if (!outcome.ok) return { position: null, error: outcome.reason };
+          const intersection = outcome.intersections.find((item) => item.branch === def.branch);
+          return intersection ? { position: intersection.position, error: null }
+            : { position: null, error: def.branch === 'second' ? 'Второй точки пересечения прямой с окружностью нет' : 'Прямая не пересекает окружность' };
+        }
+        case 'on-circle': {
+          const circle = scene.circles.find((item) => item.id === def.circleId);
+          if (!circle) return { position: null, error: 'Окружность, на которой стояла точка, удалена' };
+          const corners: V3[] = [];
+          for (const ref of circle.refs) {
+            const found = dependency(ref);
+            if ('error' in found) return { position: null, error: found.error };
+            corners.push(found.position);
+          }
+          const frame = circlePointFrame(circle, corners);
+          if (typeof frame === 'string') return { position: null, error: frame };
+          const position = pointOnCircle(frame, def);
+          return typeof position === 'string' ? { position: null, error: position } : { position, error: null };
         }
         case 'on-face': {
           if (def.refs.length < 3) return { position: null, error: 'Для точки на грани нужны три вершины' };
@@ -893,6 +954,7 @@ export function withSegment(
 export function withoutPoint(scene: Scene, id: string): Scene {
   const dependants = new Set<string>([id]);
   const removedBodies = new Set<string>();
+  const removedCircles = new Set<string>();
   let grown = true;
   while (grown) {
     grown = false;
@@ -903,11 +965,18 @@ export function withoutPoint(scene: Scene, id: string): Scene {
         grown = true;
       }
     }
+    for (const circle of scene.circles) {
+      if (!removedCircles.has(circle.id) && circle.refs.some((ref) => dependants.has(ref))) {
+        removedCircles.add(circle.id);
+        grown = true;
+      }
+    }
     for (const p of scene.points) {
       if (dependants.has(p.id)) continue;
       const refs = definitionRefs(p.def);
       const standsOn = definitionBodyId(p.def);
-      if (refs.some((ref) => dependants.has(ref)) ||
+      const onCircle = definitionCircleId(p.def);
+      if ((onCircle !== null && removedCircles.has(onCircle)) || refs.some((ref) => dependants.has(ref)) ||
         (standsOn !== null && removedBodies.has(standsOn))) {
         dependants.add(p.id);
         grown = true;
@@ -943,7 +1012,8 @@ export function describeRemoval(scene: Scene, after: Scene, removedId: string): 
   }
   const segments = scene.segments.length - after.segments.length;
   if (segments > 0) parts.push(`${segments} ${segments === 1 ? 'отрезок' : 'отрезка/ов'}`);
-  const circles = scene.circles.length - after.circles.length;
+  const circles = scene.circles.filter((circle) => circle.id !== removedId
+    && !after.circles.some((kept) => kept.id === circle.id)).length;
   if (circles > 0) parts.push(`${circles === 1 ? 'окружность' : `окружностей: ${circles}`}`);
   const bodies = scene.bodies.filter((body) => !after.bodies.some((kept) => kept.id === body.id));
   for (const body of bodies) parts.push(bodyWord(body.kind));
@@ -962,14 +1032,18 @@ export function definitionRefs(def: PointDef): string[] {
       return def.refs;
     case 'face-center':
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
       return def.refs;
     case 'on-face':
       return def.refs;
     case 'on-line':
       return [def.a, def.b];
+    case 'on-circle':
     case 'on-body':
       return [];
+    case 'cross-circle':
+      return [def.a, def.b];
     case 'cross-lines':
       return [def.a, def.b, def.c, def.d];
     case 'cross-plane':
@@ -989,6 +1063,11 @@ export function definitionRefs(def: PointDef): string[] {
   }
 }
 
+/** The authored face circle without which this point does not exist. */
+export function definitionCircleId(def: PointDef): string | null {
+  return def.kind === 'on-circle' || def.kind === 'cross-circle' ? def.circleId : null;
+}
+
 /**
  * The round solid without which this point does not exist.
  *
@@ -1004,12 +1083,15 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'sphere-angle':
     case 'side-angle':
       return def.bodyId;
+    case 'cross-circle':
+    case 'on-circle':
     case 'coords':
     case 'midpoint':
     case 'ratio':
     case 'polyhedron-center':
     case 'face-center':
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'on-face':
     case 'on-line':
@@ -1065,6 +1147,7 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
     case 'face-center':
       return b.kind === 'face-center' && a.definition === b.definition && sameCycle(a.refs, b.refs);
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
       return b.kind === a.kind && sameCycle(a.refs, b.refs);
     case 'on-face':
@@ -1074,6 +1157,10 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
     case 'on-line':
       return b.kind === 'on-line' && a.a === b.a && a.b === b.b && a.t === b.t;
+    case 'cross-circle':
+      return b.kind === 'cross-circle' && a.circleId === b.circleId && a.a === b.a && a.b === b.b && a.branch === b.branch;
+    case 'on-circle':
+      return b.kind === 'on-circle' && a.circleId === b.circleId && a.chart === b.chart && a.u === b.u;
     case 'on-body':
       return b.kind === 'on-body' && a.bodyId === b.bodyId && a.surface === b.surface &&
         a.chart === b.chart && a.u === b.u && a.v === b.v && a.t === b.t;
@@ -1102,6 +1189,13 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
     case 'side-angle':
       return b.kind === 'side-angle' && a.bodyId === b.bodyId && a.angle === b.angle && a.t === b.t;
   }
+}
+
+/** A stored centre assertion that guarantees this circle's centre whenever it resolves. */
+export function faceCircleCenterDefSupports(def: PointDef, circle: SceneCircle): boolean {
+  if (def.kind !== 'face-incenter' && def.kind !== 'face-circumcenter' && def.kind !== 'face-common-circle-center') return false;
+  return sameCycle(def.refs, circle.refs) && (def.kind === 'face-common-circle-center'
+    || (circle.kind === 'face-incircle' ? def.kind === 'face-incenter' : def.kind === 'face-circumcenter'));
 }
 
 function sameRefs(a: readonly string[], b: readonly string[]): boolean {
@@ -1368,6 +1462,8 @@ export function describeDefinition(
       return `центр грани ${faceName(scene, def.refs)}`;
     case 'face-incenter':
       return `центр вписанной окружности грани ${faceName(scene, def.refs)}`;
+    case 'face-common-circle-center':
+      return `общий центр вписанной и описанной окружностей грани ${faceName(scene, def.refs)}`;
     case 'face-circumcenter':
       return `центр описанной окружности грани ${faceName(scene, def.refs)}`;
     case 'on-face': {
@@ -1390,6 +1486,15 @@ export function describeDefinition(
       return subject === null
         ? `на прямой ${line}, ${def.t}·${vector} от ${from}`
         : `на прямой ${line}, ${from}${subject} = ${def.t}·${vector}`;
+    }
+    case 'cross-circle': {
+      const circle = scene.circles.find((item) => item.id === def.circleId);
+      const which = circle ? `${circle.kind === 'face-incircle' ? 'вписанной' : 'описанной'} окружностью грани ${faceName(scene, circle.refs)}` : 'удалённой окружностью';
+      return `пересечение прямой ${lineNameForDisplay(scene, def.a, def.b)} с ${which}`;
+    }
+    case 'on-circle': {
+      const circle = scene.circles.find((item) => item.id === def.circleId);
+      return circle ? `на ${circle.kind === 'face-incircle' ? 'вписанной' : 'описанной'} окружности грани ${faceName(scene, circle.refs)}` : 'на удалённой окружности';
     }
     case 'on-body': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);

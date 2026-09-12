@@ -38,6 +38,9 @@ import { FlatSegment, screenSegmentDistance, svgScreenPoint, type FlatStyle } fr
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/scene';
+import { pickCircleOnScreen } from '../scene/circlePicking';
+import { segmentScreenHit } from './flatPicking';
+import type { RenderFigure } from '../scene/viewport';
 
 /** A solution or statement cue already translated to the drawing. */
 type ProjectionShapeOverlay = {
@@ -61,6 +64,7 @@ export type ProjectionOverlay = ProjectionShapeOverlay | {
 
 export interface ProjectionPanelProps {
   projection: Projection;
+  figure: RenderFigure;
   /** Ключ выбранной базы и все варианты — гранями и вершинами. */
   baseKey: string;
   baseOptions: { value: string; label: string; group?: string }[];
@@ -102,6 +106,11 @@ export interface ProjectionPanelProps {
   lengthOf: (a: string, b: string) => string | null;
   onLengthsChange: (value: boolean) => void;
   onHeightsChange: (value: boolean) => void;
+  onPickCircle: (id: string, at: Vec) => void;
+  onPreviewCircle: (id: string, at: Vec) => { at: Vec; label: string } | null;
+  onPickPoint: (id: string) => void;
+  onPickSegment: (ids: [string, string], at: Vec) => void;
+  onPreviewSegment: (ids: [string, string], at: Vec) => { at: Vec; label: string } | null;
   onPickFace: (ids: string[], at: Vec) => void;
   onPickBody: (id: string, at: Vec) => void;
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
@@ -292,12 +301,38 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     return target ? { kind: 'face', refs: [...target.ids] } : null;
   };
 
+  const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
+    const svg = svgRef.current;
+    if (!svg || props.taskPickActive || props.referencePickActive) return null;
+    return pickCircleOnScreen(props.figure.circles, [event.clientX, event.clientY], (point) => {
+      const flat = spaceToFlat(projection, point);
+      return flat ? svgScreenPoint(svg, toSvg(flat)) : null;
+    }, pickRadiusPx(event.pointerType));
+  };
+
+  const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>, reference: Extract<StatementReference, { kind: 'line' }>) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const source = props.figure.segments.find((segment) => (segment.aId === reference.a && segment.bId === reference.b)
+      || (segment.bId === reference.a && segment.aId === reference.b));
+    if (!source) return null;
+    const candidates = [{ a: spaceToFlat(projection, source.a), b: spaceToFlat(projection, source.b), spaceA: source.a, spaceB: source.b }];
+    let nearest: { at: Vec; distance: number } | null = null;
+    for (const candidate of candidates) {
+      const from = svgScreenPoint(svg, toSvg(candidate.a));
+      const to = svgScreenPoint(svg, toSvg(candidate.b));
+      if (!from || !to) continue;
+      const hit = segmentScreenHit([event.clientX, event.clientY], from, to, candidate.spaceA, candidate.spaceB);
+      if (!nearest || hit.distance < nearest.distance) nearest = hit;
+    }
+    return nearest ? { ids: [source.aId, source.bId] as [string, string], at: nearest.at, distance: nearest.distance } : null;
+  };
+
   const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
-    const circleId = !props.taskPickActive && event.target instanceof Element
-      ? event.target.closest<SVGElement>('[data-circle-id]')?.dataset.circleId
-      : undefined;
-    if (circleId) return { kind: 'circle', id: circleId };
     const reference = referenceAt(event, !props.taskPickActive);
+    const circle = circleAt(event);
+    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
+    if (circle && reference?.kind !== 'point' && (!line || circle.distance + 0.01 < line.distance)) return { kind: 'circle', id: circle.id };
     if (!reference) return null;
     if (reference.kind === 'point') return { kind: 'point', id: reference.pointId };
     if (reference.kind === 'body') return { kind: 'body', id: reference.bodyId };
@@ -336,6 +371,24 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     }
 
     if (!placing) return;
+    const reference = referenceAt(event, false);
+    const circle = circleAt(event);
+    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
+    if (reference?.kind === 'point') {
+      const mark = marks.find((item) => item.pointId === reference.pointId);
+      setPreview(mark ? { at: mark.at, label: 'существующая точка' } : null);
+      return;
+    }
+    if (line && (!circle || line.distance <= circle.distance + 0.01)) {
+      const shown = line ? props.onPreviewSegment(line.ids, line.at) : null;
+      setPreview(shown ? { at: spaceToFlat(projection, shown.at), label: shown.label } : null);
+      return;
+    }
+    if (circle) {
+      const shown = props.onPreviewCircle(circle.id, circle.at);
+      setPreview(shown ? { at: spaceToFlat(projection, shown.at), label: shown.label } : null);
+      return;
+    }
     // Заливки нет — нет и области, в которую ставится точка: призрак ей неоткуда взяться.
     const spot = props.filled ? at(event) : null;
     const target = spot ? hitAt(projection, spot) : null;
@@ -373,6 +426,16 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       return;
     }
     if (props.mode === 'move') return;
+    if (placing && !props.taskPickActive) {
+      const reference = referenceAt(event, false);
+      if (reference?.kind === 'point') { props.onPickPoint(reference.pointId); return; }
+      const circle = circleAt(event);
+      const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
+      if (line && (!circle || line.distance <= circle.distance + 0.01)) {
+        props.onPickSegment(line.ids, line.at); return;
+      }
+      if (circle) { props.onPickCircle(circle.id, circle.at); return; }
+    }
     const spot = props.filled ? at(event) : null;
     const target = spot ? hitAt(projection, spot) : null;
     if (target) {
@@ -611,24 +674,20 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             const center = toSvg(circle.ellipse.center);
             // Ось Y перевёрнута, поэтому вместе с ней переворачивается и наклон.
             const degrees = (-circle.ellipse.angle * 180) / Math.PI;
-            return (
-              <ellipse
-                key={circle.id}
-                className={hidden ? 'proj-hidden' : 'proj-drawn'}
-                data-testid={hidden ? 'projection-circle-hidden' : 'projection-circle'}
-                data-circle-id={circle.id}
-                data-selected={selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id)}
-                cx={0}
-                cy={0}
-                rx={circle.ellipse.rx}
-                ry={circle.ellipse.ry}
-                transform={`translate(${center[0]} ${center[1]}) rotate(${degrees})`}
-                fill="none"
-                stroke={style?.color}
-                strokeWidth={style?.bold ? 4.5 : undefined}
-                vectorEffect="non-scaling-stroke"
-              />
-            );
+            const attributes = {
+              className: hidden ? 'proj-hidden' : 'proj-drawn',
+              'data-testid': hidden ? 'projection-circle-hidden' : 'projection-circle',
+              'data-circle-id': circle.id,
+              'data-selected': selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id),
+              transform: `translate(${center[0]} ${center[1]}) rotate(${degrees})`,
+              fill: 'none', stroke: style?.color, strokeWidth: style?.bold ? 4.5 : undefined,
+              vectorEffect: 'non-scaling-stroke',
+            };
+            // SVG omits an ellipse whose minor radius is zero. Its exact edge-on
+            // projection is a segment, which stays visible but cannot locate one point.
+            return circle.ellipse.ry <= circle.ellipse.rx * 1e-7
+              ? <line key={circle.id} {...attributes} x1={-circle.ellipse.rx} y1={0} x2={circle.ellipse.rx} y2={0} />
+              : <ellipse key={circle.id} {...attributes} cx={0} cy={0} rx={circle.ellipse.rx} ry={circle.ellipse.ry} />;
           })}
         </g>
 

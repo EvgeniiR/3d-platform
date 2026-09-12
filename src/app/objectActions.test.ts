@@ -315,7 +315,7 @@ describe('actions over a circle', () => {
     const state = apply(start, actionOf(objectActions(context(start), face), 'face-incircle'));
     const selection: SceneObjectSelection = { kind: 'circle', id: state.scene.circles[0].id };
     const actions = objectActions(context(state), selection);
-    expect(ids(actions)).toEqual(['circle-centre', 'bold', 'hidden', 'remove-circle']);
+    expect(ids(actions)).toEqual(['circle-centre', 'circle-contacts', 'circle-radii', 'circle-point', 'bold', 'hidden', 'remove-circle']);
     // The centre arrived with the circle, so the entry offers to remove it right away.
     expect(actionOf(actions, 'circle-centre').active).toBe(true);
     expect(actionOf(actions, 'remove-circle').danger).toBe(true);

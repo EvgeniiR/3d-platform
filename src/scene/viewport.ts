@@ -19,6 +19,7 @@ import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type Ges
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import { fitDistance as frameFitDistance, reframeScale } from './frame';
 import { choosePoint, type ScreenCandidate } from './screenPick';
+import { pickCircleOnScreen } from './circlePicking';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
 export type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
 import type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
@@ -61,6 +62,8 @@ import type { SceneObjectSelection } from '../app/selection';
 import { PALETTE } from './palette';
 
 export interface RenderPoint {
+  /** Circle attachment: its supporting face also carries points beyond the polygon. */
+  faceIds?: readonly string[];
   id: string;
   name: string;
   xyz: [number, number, number];
@@ -70,6 +73,8 @@ export interface RenderPoint {
 }
 
 export interface RenderSegment {
+  /** A circle construction may extend beyond its supporting face polygon. */
+  faceIds?: readonly string[];
   id: string;
   /** Идентификаторы концов — по ним щелчок по ребру заполняет условие задачи. */
   aId: string;
@@ -166,6 +171,7 @@ export interface BodyPickHit {
 export type ScenePickHit =
   | ({ kind: 'face'; ids: string[] } & FacePickHit)
   | ({ kind: 'body'; id: string } & BodyPickHit)
+  | { kind: 'circle'; id: string; at: [number, number, number] }
   | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
 
 /** Everything a ray can hit at all: this order answers whether the pointer is over emptiness. */
@@ -197,7 +203,7 @@ export interface ViewportCallbacks {
   onPracticeMiss?: () => void;
   onPickPoint(id: string, additive: boolean): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
-  onPickCircle(id: string, additive: boolean): void;
+  onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
   onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
   /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
   onPickBody(id: string, hit: BodyPickHit, additive: boolean): void;
@@ -240,6 +246,7 @@ export interface ViewportCallbacks {
    * что и сам щелчок, поэтому подсветка не может разойтись с делом.
    */
   previewFace(pointIds: string[], hit: FacePickHit): FacePreview | null;
+  previewCircle(id: string, at: [number, number, number]): FacePreview | null;
   /** То же для отрезка: что и где появится при щелчке по этому месту. */
   previewSegment(pointIds: string[], at: [number, number, number]): FacePreview | null;
   /** The exact snapped point and surface promised by a click on a round solid. */
@@ -2928,7 +2935,7 @@ export class Viewport {
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id, additive);
     else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id, { at: hit.at }, additive);
-    else if (hit.kind === 'circle') this.callbacks.onPickCircle(hit.id, additive);
+    else if (hit.kind === 'circle') this.callbacks.onPickCircle(hit.id, hit.at, additive);
     else if (hit.kind === 'segment') {
       this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at, additive);
     }
@@ -2986,14 +2993,16 @@ export class Viewport {
             : hit.kind === 'body'
               ? { kind: 'body', id: hit.id }
               : { kind: 'face', ids: hit.pointIds };
-    // Место щелчка отдаётся ровно там, где по нему можно построить точку: у грани, у
-    // поверхности круглого тела и вдоль линии. Точка и окружность — сами себе место.
+    // The context action keeps the same location as ordinary placement, including
+    // circle contours outside a supporting face. An existing point needs only its ID.
     const place: ScenePickHit | null = !hit
       ? null
       : hit.kind === 'face'
         ? { kind: 'face', ids: hit.pointIds, corners: hit.corners, at: hit.at }
         : hit.kind === 'body'
           ? { kind: 'body', id: hit.id, at: hit.at }
+          : hit.kind === 'circle'
+            ? { kind: 'circle', id: hit.id, at: hit.at }
           : hit.kind === 'segment'
             ? { kind: 'line', pointIds: hit.pointIds as [string, string], at: hit.at }
             : null;
@@ -3063,6 +3072,8 @@ export class Viewport {
       preview = this.callbacks.previewFace(hit.pointIds, { corners: hit.corners, at: hit.at });
     } else if (hit?.kind === 'segment') {
       preview = this.callbacks.previewSegment(hit.pointIds, hit.at);
+    } else if (hit?.kind === 'circle') {
+      preview = this.callbacks.previewCircle(hit.id, hit.at);
     } else if (hit?.kind === 'point') {
       const position = this.positionOf(hit.id);
       const point = this.figure.points.find((p) => p.id === hit.id);
@@ -3472,7 +3483,7 @@ export class Viewport {
   ):
     | { kind: 'point'; id: string }
     | { kind: 'segment'; pointIds: string[]; segmentId: string; segmentKind: RenderSegment['kind']; at: [number, number, number] }
-    | { kind: 'circle'; id: string }
+    | { kind: 'circle'; id: string; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | { kind: 'body'; id: string; at: [number, number, number] }
     | null {
@@ -3496,6 +3507,15 @@ export class Viewport {
       if (id !== null) return { kind: 'point', id };
     }
 
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const onScreen = (point: Vec): [number, number] | null => {
+      const projected = new THREE.Vector3(...point).project(this.camera);
+      return projected.z > 1 ? null : [rect.left + (projected.x + 1) * rect.width / 2, rect.top + (1 - projected.y) * rect.height / 2];
+    };
+    const circleHit = kinds.includes('circle')
+      ? pickCircleOnScreen(this.figure.circles, [event.clientX, event.clientY], onScreen, pickRadiusPx(event.pointerType))
+      : null;
+
     // Сначала тонкие цели, в порядке видов и на любой глубине: их место на экране —
     // это нарисованная линия, и щелчок по ней однозначен, даже если линия проходит
     // внутри тела или за гранью.
@@ -3504,11 +3524,28 @@ export class Viewport {
         const outline = this.pickBodyOutline(event);
         if (outline) return outline;
       }
+      if (kind === 'circle') {
+        if (circleHit) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
+        continue;
+      }
       if (filledArea(kind)) continue;
       const hit = hits.find((h) => h.object.userData.kind === kind);
       if (!hit) continue;
       if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
-      if (kind === 'circle') return { kind: 'circle', id: hit.object.userData.id as string };
+      if (circleHit) {
+        const segment = this.figure.segments.find((item) => item.id === hit.object.userData.segmentId);
+        const from = segment ? onScreen(segment.a) : null;
+        const to = segment ? onScreen(segment.b) : null;
+        if (from && to) {
+          const dx = to[0] - from[0];
+          const dy = to[1] - from[1];
+          const lengthSq = dx * dx + dy * dy;
+          const rawShare = lengthSq > 1e-12 ? ((event.clientX - from[0]) * dx + (event.clientY - from[1]) * dy) / lengthSq : 0;
+          const share = segment?.extend ? rawShare : Math.max(0, Math.min(1, rawShare));
+          const distance = Math.hypot(from[0] + share * dx - event.clientX, from[1] + share * dy - event.clientY);
+          if (circleHit.distance + 0.01 < distance) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
+        }
+      }
       return {
         kind: 'segment',
         pointIds: hit.object.userData.ids as string[],

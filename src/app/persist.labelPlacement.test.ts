@@ -38,7 +38,7 @@ describe('document v15 anchored label placement', () => {
     const parsed = parseDocument(documentWith(placedSketch()));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.document.version).toBe(15);
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
     expect(parsed.document.scene.sketch.points[0].labelPlacement).toEqual({ offset: [1, 2] });
     expect(parsed.document.scene.sketch.lines[0].labelPlacement).toEqual({ offset: [-1, 0.5], hidden: true });
     expect(parsed.document.scene.sketch.blobs[0].labelPlacement).toEqual({ hidden: true });
@@ -68,14 +68,14 @@ describe('document v15 anchored label placement', () => {
     expect(blurred).toBe(opened);
   });
 
-  it('migrates v14 by identity and rejects documents newer than v15', () => {
+  it('migrates v14 by identity and rejects documents newer than the supported version', () => {
     const current = documentWith(emptySketch());
     const older = { ...current, version: 14 };
     const migrated = parseDocument(older);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) expect(migrated.document.version).toBe(DOCUMENT_VERSION);
 
-    const future = parseDocument({ ...current, version: 16 });
+    const future = parseDocument({ ...current, version: DOCUMENT_VERSION + 1 });
     expect(future.ok).toBe(false);
     if (!future.ok) expect(future.errors[0]).toMatchObject({ path: 'version' });
   });

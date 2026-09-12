@@ -98,6 +98,9 @@ current argument.
 - manually entered closed convex polyhedra;
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
 - dependent points on segments, faces, circles, and round-solid surfaces;
+- face-circle tangency points, radii, diametrically opposite points, and exact
+  intersections with a line; click a circle to place a point or an endpoint of a segment,
+  including outside the face on a circumcircle, and move a free point along its circle;
 - segments, vectors, perpendiculars, projections, symmetries, face circles, and exact
   plane sections;
 - animated unfolding for polyhedra and cones, plus orthographic drawings and exact

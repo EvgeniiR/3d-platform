@@ -121,6 +121,15 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       same: [{ kind: 'face-circumcenter', refs: rotated }, { kind: 'face-circumcenter', refs: reversed }],
       other: [{ kind: 'face-circumcenter', refs: otherFace }],
     },
+    'face-common-circle-center': {
+      base: { kind: 'face-common-circle-center', refs: face },
+      same: [{ kind: 'face-common-circle-center', refs: rotated }, { kind: 'face-common-circle-center', refs: reversed }],
+      other: [
+        { kind: 'face-common-circle-center', refs: otherFace },
+        { kind: 'face-incenter', refs: face },
+        { kind: 'face-circumcenter', refs: face },
+      ],
+    },
     'on-face': {
       // The one face that keeps its traversal: u runs along the edge from the first corner to
       // the second and v to the last, so the same u and v on a rotated face are another place.
@@ -138,6 +147,24 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       base: { kind: 'on-line', a, b, t: '5/4' },
       same: [],
       other: [{ kind: 'on-line', a: b, b: a, t: '5/4' }, { kind: 'on-line', a, b, t: '-1/4' }],
+    },
+    'cross-circle': {
+      base: { kind: 'cross-circle', circleId: 'circle-a', a, b, branch: 'first' },
+      same: [],
+      other: [
+        { kind: 'cross-circle', circleId: 'circle-a', a, b, branch: 'second' },
+        { kind: 'cross-circle', circleId: 'circle-a', a: b, b: a, branch: 'first' },
+        { kind: 'cross-circle', circleId: 'circle-b', a, b, branch: 'first' },
+      ],
+    },
+    'on-circle': {
+      base: { kind: 'on-circle', circleId: 'circle-a', chart: 'positive', u: '1/2' },
+      same: [],
+      other: [
+        { kind: 'on-circle', circleId: 'circle-b', chart: 'positive', u: '1/2' },
+        { kind: 'on-circle', circleId: 'circle-a', chart: 'negative', u: '1/2' },
+        { kind: 'on-circle', circleId: 'circle-a', chart: 'positive', u: '1/4' },
+      ],
     },
     'on-body': {
       base: { kind: 'on-body', bodyId: cylinder, surface: 'base', u: '1/2', v: '0' },

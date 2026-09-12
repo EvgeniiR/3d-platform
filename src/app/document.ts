@@ -6,7 +6,7 @@ import type { ViewportFlags } from '../scene/view';
 import type { TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 15 as const;
+export const DOCUMENT_VERSION = 16 as const;
 
 /**
  * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.

@@ -1,6 +1,11 @@
 /** Состояние площадки и все действия над ним. */
 
 import { capitalize, displayName } from '../math/format';
+import { constructCircle, ensureCircleCenter, type CircleConstruction } from './circleConstructions';
+import { circlePlacement } from './circlePlacement';
+import { constructCircleIntersections } from './circleIntersections';
+import { circleClickToPointDef, circlePointFrame } from '../model/onCircle';
+import type { V3 } from '../math/vec3';
 import type { ProjectionBase } from '../geometry/project';
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
@@ -21,8 +26,10 @@ import {
   addPoint,
   bodyWord,
   definitionBodyId,
+  definitionCircleId,
   definitionRefs,
   describeCircle,
+  describeRemoval,
   emptyScene,
   findPoint,
   findPointAt,
@@ -456,6 +463,10 @@ export type Action =
   | { type: 'prepare-transverse-section'; bodyId: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
+  | { type: 'intersect-circle'; id: string; a: string; b: string }
+  | { type: 'ensure-circle-center'; id: string }
+  | { type: 'construct-circle'; id: string; construction: CircleConstruction; pointId?: string }
+  | { type: 'pick-circle'; id: string; at: [number, number, number] }
   | { type: 'add-body'; body: NewBody }
   | { type: 'remove-body'; id: string }
   | { type: 'set-body-color'; id: string; color: SegmentColor }
@@ -882,6 +893,11 @@ function pointAtHit(
 ): { scene: Scene; id: string; created: boolean } | null {
   const scene = state.scene;
   const snap = { snap: state.faceSnap };
+  if (hit.kind === 'circle') {
+    if (hiddenObjects(state).circles.has(hit.id)) return null;
+    const placement = circlePlacement(scene, hit.id, hit.at, snap, hiddenObjects(state).points);
+    return placement ? pointForSpot(scene, placement.spot, options.origin, { existingChecked: true }) : null;
+  }
   if (hit.kind === 'face') {
     const face = displayFace(scene, hit.ids, hit.corners);
     if (!face) return null;
@@ -1115,6 +1131,7 @@ function validSketchAreaStyle(value: unknown): value is SketchArea['style'] {
 }
 
 function usableScenePickHit(scene: Scene, hit: ScenePickHit): boolean {
+  if (hit.kind === 'circle') return finiteVec3(hit.at) && scene.circles.some((circle) => circle.id === hit.id);
   if (!finiteVec3(hit.at)) return false;
   if (hit.kind === 'line') {
     return hit.pointIds[0] !== hit.pointIds[1] && hasLivePointRefs(scene, hit.pointIds);
@@ -1134,6 +1151,7 @@ function hasLiveDefinitionRefs(scene: Scene, def: PointDef): boolean {
     case 'face-center':
     case 'face-incenter':
     case 'face-circumcenter':
+    case 'face-common-circle-center':
     case 'on-face':
       if (def.refs.length < 3) return false;
       break;
@@ -1150,6 +1168,8 @@ function hasLiveDefinitionRefs(scene: Scene, def: PointDef): boolean {
       break;
   }
   if (!hasLivePointRefs(scene, definitionRefs(def))) return false;
+  const circleId = definitionCircleId(def);
+  if (circleId !== null && !scene.circles.some((circle) => circle.id === circleId)) return false;
   const bodyId = definitionBodyId(def);
   if (bodyId === null) return true;
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
@@ -1789,24 +1809,47 @@ function baseReducer(state: AppState, action: Action): AppState {
       // удаляются они по отдельности.
       const withDrawn = withCircle(state.scene, action.kind, action.refs);
       if (withDrawn === state.scene) return { ...state, message: note('Эта окружность уже построена') };
-      const def: PointDef = {
-        kind: action.kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter',
-        refs: [...action.refs],
-      };
-      const twin = findPointAt(withDrawn, def);
-      const scene = twin
-        ? withDrawn
-        : addPoint(withDrawn, { name: suggestAuxName(withDrawn), role: 'aux', def }).scene;
-      return { ...state, scene, message: null };
+      const circle = withDrawn.circles.find((item) => !state.scene.circles.some((previous) => previous.id === item.id))!;
+      const centered = ensureCircleCenter(withDrawn, circle.id);
+      return { ...state, scene: centered.ok ? centered.scene : withDrawn,
+        message: centered.ok ? null : note(centered.reason) };
+    }
+
+    case 'ensure-circle-center': {
+      const centered = ensureCircleCenter(state.scene, action.id);
+      return centered.ok ? { ...state, scene: centered.scene, message: null }
+        : { ...state, message: note(centered.reason) };
+    }
+
+    case 'intersect-circle': {
+      const outcome = constructCircleIntersections(state.scene, action.id, action.a, action.b);
+      if (!outcome.ok) return { ...state, message: note(outcome.reason) };
+      return { ...state, scene: outcome.scene,
+        message: note(`Точки пересечения: ${outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')}`) };
+    }
+
+    case 'construct-circle': {
+      if (!['contacts', 'radii', 'radius', 'antipode'].includes(action.construction)) return state;
+      const outcome = constructCircle(state.scene, action.id, action.construction, action.pointId);
+      if (!outcome.ok) return { ...state, message: note(outcome.reason) };
+      return outcome.scene === state.scene ? state : { ...state, scene: outcome.scene, message: null };
     }
 
     case 'remove-circle': {
       const circle = state.scene.circles.find((candidate) => candidate.id === action.id);
       if (!circle) return state;
+      const scene = withoutCircle(state.scene, action.id);
+      const slots = dropMissingFromSlots(state, scene);
+      const lost = describeRemoval(state.scene, scene, action.id);
+      const changedTask = Object.entries(state.slots).some(([key, values]) => values.length !== (slots[key] ?? []).length);
       return {
         ...state,
-        scene: withoutCircle(state.scene, action.id),
-        message: undoable(`${capitalize(describeCircle(state.scene, circle))} удалена`),
+        scene,
+        slots,
+        solved: changedTask ? false : state.solved,
+        revealed: changedTask ? 0 : state.revealed,
+        activeStepId: changedTask ? null : state.activeStepId,
+        message: undoable(`${capitalize(describeCircle(state.scene, circle))} удалена${lost ? `; вместе с ней: ${lost}` : ''}`),
       };
     }
 
@@ -1949,6 +1992,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'pick-point': {
       if (!state.scene.points.some((point) => point.id === action.id)) return state;
       if (state.mode === 'draw') return continueSegment(state, state.scene, action.id);
+      if (state.mode === 'points') return { ...state, message: note(`Здесь уже есть точка ${displayName(pointName(state.scene, action.id))}`) };
       if (state.mode !== 'select') return state;
       if (!state.activeSlot) return state;
       return pushIntoSlot(state, state.activeSlot, [action.id]);
@@ -2024,6 +2068,15 @@ function baseReducer(state: AppState, action: Action): AppState {
         { origin: state.mode === 'draw' ? 'segment' : undefined },
       );
       if (!placed) return state;
+      if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
+      return placedPointState(state, placed);
+    }
+
+    case 'pick-circle': {
+      if ((state.mode !== 'points' && state.mode !== 'draw') || !finiteVec3(action.at)) return state;
+      const placed = pointAtHit(state, { kind: 'circle', id: action.id, at: action.at },
+        { origin: state.mode === 'draw' ? 'segment' : undefined });
+      if (!placed) return { ...state, message: note('Точку на этой окружности нельзя задать точно. Измените ракурс или выберите другую проекцию') };
       if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
       return placedPointState(state, placed);
     }
@@ -3048,7 +3101,16 @@ function baseReducer(state: AppState, action: Action): AppState {
         refs.push(vApprox(position));
       }
       let def: PointDef | null;
-      if (isBodySurfaceDef(point.def)) {
+      if (point.def.kind === 'on-circle') {
+        const circleId = point.def.circleId;
+        const circle = state.scene.circles.find((item) => item.id === circleId);
+        if (!circle) return state;
+        const corners = circle.refs.map((id) => resolved.byId.get(id)?.position);
+        if (corners.some((position) => !position)) return state;
+        const frame = circlePointFrame(circle, corners as V3[]);
+        def = typeof frame === 'string' ? null
+          : circleClickToPointDef(circleId, frame, action.at, { snap: state.faceSnap });
+      } else if (isBodySurfaceDef(point.def)) {
         const surfaceDef = point.def;
         const body = resolveBodies(state.scene, resolved).find((item) => item.id === surfaceDef.bodyId);
         def = body?.geometry
@@ -3443,6 +3505,7 @@ function continuesPendingConstruction(state: AppState, action: Action): boolean 
       'pick-segment',
       'pick-face',
       'pick-body-surface',
+      'pick-circle',
       'finish-segment-at',
       'cancel-segment',
     ].includes(action.type)) return false;

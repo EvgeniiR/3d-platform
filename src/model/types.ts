@@ -30,12 +30,16 @@ export type PointDef =
    */
   | { kind: 'face-incenter'; refs: string[] }
   | { kind: 'face-circumcenter'; refs: string[] }
+  /** Both circle-centre properties must remain true after every geometry edit. */
+  | { kind: 'face-common-circle-center'; refs: string[] }
   /**
    * Точка на грани: P = A + u·(B−A) + v·(D−A), где A, B и D — первая, вторая
    * и последняя вершины грани, то есть два ребра, выходящие из одного угла.
    * `refs` — все вершины грани по кругу, как в гранях, найденных оболочкой.
    */
   | { kind: 'on-face'; refs: string[]; u: string; v: string }
+  /** An exact relative point on an authored face circle. */
+  | { kind: 'on-circle'; circleId: string; chart: 'positive' | 'negative'; u: string }
   /**
    * Точка на прямой AB: P = A + t·(B−A). В отличие от 'ratio' коэффициент любой,
    * в том числе больше единицы и отрицательный, — так задаётся точка на продолжении.
@@ -51,6 +55,8 @@ export type PointDef =
       v: string;
       t?: string;
     }
+  /** An exact line-circle intersection, ordered along the directed line A → B. */
+  | { kind: 'cross-circle'; circleId: string; a: string; b: string; branch: 'first' | 'second' }
   /** Точка пересечения прямых AB и CD. */
   | { kind: 'cross-lines'; a: string; b: string; c: string; d: string }
   /**

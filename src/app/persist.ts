@@ -22,7 +22,7 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, idFromName, parseAnglePart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import {
   canonicalSketchAngleDefinition,
@@ -194,6 +194,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       return list ? { kind: 'face-center', refs: list, definition: value.definition } : null;
     }
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter': {
       const list = refs(value.refs, `${path}.refs`, 3);
       return list ? { kind: value.kind, refs: list } : null;
@@ -208,6 +209,22 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (!isString(value.a) || !isString(value.b)) return issues.error(path, 'нужны концы прямой a и b');
       const t = expression(value.t, `${path}.t`, issues);
       return t !== null ? { kind: 'on-line', a: value.a, b: value.b, t } : null;
+    }
+    case 'cross-circle': {
+      if (!isString(value.circleId) || value.circleId === '') return issues.error(`${path}.circleId`, 'нужно имя окружности');
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, 'нужны две точки прямой a и b');
+      if (value.a === value.b) return issues.error(path, 'для прямой нужны две различные точки');
+      if (value.branch !== 'first' && value.branch !== 'second') return issues.error(`${path}.branch`, 'неизвестная точка пересечения');
+      return { kind: 'cross-circle', circleId: value.circleId, a: value.a, b: value.b, branch: value.branch };
+    }
+    case 'on-circle': {
+      if (!isString(value.circleId) || value.circleId === '') return issues.error(`${path}.circleId`, 'нужно имя окружности');
+      if (value.chart !== 'positive' && value.chart !== 'negative') return issues.error(`${path}.chart`, 'неизвестная карта окружности');
+      const u = expression(value.u, `${path}.u`, issues);
+      if (u === null) return null;
+      const rational = parseRationalPart(u);
+      if (!rational.ok) return issues.error(`${path}.u`, rational.error);
+      return { kind: 'on-circle', circleId: value.circleId, chart: value.chart, u };
     }
     case 'on-body': {
       if (!isString(value.bodyId)) return issues.error(path, 'нужно имя круглого тела');
@@ -284,31 +301,6 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     }
     default:
       return issues.error(`${path}.kind`, `неизвестный способ задания точки «${String(value.kind)}»`);
-  }
-}
-
-/** Point dependencies only; round-surface definitions use `definitionBodyId` below. */
-function pointDefRefs(def: PointDef): string[] {
-  switch (def.kind) {
-    case 'coords': return [];
-    case 'midpoint': return [def.a, def.b];
-    case 'ratio': return [def.a, def.b];
-    case 'polyhedron-center': return def.refs;
-    case 'face-center': return def.refs;
-    case 'face-incenter': return def.refs;
-    case 'face-circumcenter': return def.refs;
-    case 'on-face': return def.refs;
-    case 'on-line': return [def.a, def.b];
-    case 'on-body': return [];
-    case 'cross-lines': return [def.a, def.b, def.c, def.d];
-    case 'cross-plane': return [def.a, def.b, ...def.refs];
-    case 'foot-plane': return [def.point, ...def.refs];
-    case 'reflect-plane': return [def.point, ...def.refs];
-    case 'foot-line': return [def.point, def.a, def.b];
-    case 'reflect-point': return [def.point, def.center];
-    case 'rim-angle': return [];
-    case 'sphere-angle': return [];
-    case 'side-angle': return [];
   }
 }
 
@@ -1363,7 +1355,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
 
   const ids = new Set(points.map((point) => point.id));
   for (const point of points) {
-    for (const ref of pointDefRefs(point.def)) {
+    for (const ref of definitionRefs(point.def)) {
       if (!ids.has(ref)) issues.error(`${path} → ${point.name}`, `определение ссылается на несуществующую точку «${ref}»`);
     }
   }
@@ -1375,6 +1367,13 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
+  const circleIds = new Set(circles.map((circle) => circle.id));
+  for (const point of points) {
+    const supportingCircleId = definitionCircleId(point.def);
+    if (supportingCircleId !== null && !circleIds.has(supportingCircleId)) {
+      issues.error(`${path} → ${point.name}`, `определение ссылается на несуществующую окружность «${supportingCircleId}»`);
+    }
+  }
   const bodiesById = new Map(bodies.map((body) => [body.id, body]));
   // Surface definitions depend on a solid rather than on point ids. The solid must exist
   // and provide that surface: a sphere has no cap and a cone has no top cap.
@@ -1741,6 +1740,8 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // identity step establishes a compatibility boundary so a v14 client refuses a v15
   // file instead of opening it and silently dropping authored placement on its next save.
   14: (raw) => ({ ...raw, version: 15 }),
+  // v16 adds face-circle points, line intersections, and common centres; older definitions stay unchanged.
+  15: (raw) => ({ ...raw, version: 16 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1870,6 +1871,8 @@ export function canonicalDocument(document: DocumentState): DocumentState {
         return { ...item, def: { ...def, u: canonicalExpression(def.u), v: canonicalExpression(def.v) } };
       case 'on-line':
         return { ...item, def: { ...def, t: canonicalExpression(def.t) } };
+      case 'on-circle':
+        return { ...item, def: { ...def, u: canonicalExpression(def.u) } };
       case 'on-body':
         return {
           ...item,
@@ -1893,10 +1896,12 @@ export function canonicalDocument(document: DocumentState): DocumentState {
         };
       case 'side-angle':
         return { ...item, def: { ...def, angle: canonicalExpression(def.angle), t: canonicalExpression(def.t) } };
+      case 'cross-circle':
       case 'midpoint':
       case 'polyhedron-center':
       case 'face-center':
       case 'face-incenter':
+      case 'face-common-circle-center':
       case 'face-circumcenter':
       case 'cross-lines':
       case 'cross-plane':

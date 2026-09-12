@@ -39,6 +39,7 @@ import { bodyClickToPointDef, bodyDefChart, bodyNetToPointDef, isBodySurfaceDef 
 import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
+import { circlePointFrame } from '../model/onCircle';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
@@ -178,6 +179,8 @@ import {
 import { selectionContextStatus } from './contextStatus';
 import { hiddenObjects, hideableRef } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
+import { circlePlacement } from './circlePlacement';
+import { circleFaceAttachments } from './circleAttachments';
 import { finishExactDragActions, type PendingExactDrag } from './exactDragFrame';
 
 /**
@@ -1238,6 +1241,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const validIds = new Set(geometry.points.map((p) => p.id));
     const positionById = new Map(geometry.points.map((p) => [p.id, vApprox(p.position)]));
     const at = (id: string) => positionById.get(id) as [number, number, number];
+    const faceIdsForPoint = circleFaceAttachments(state.scene, new Map(geometry.points.map((point) => [point.id, point.position])));
 
     // Единственное место, где имя цвета превращается в число: и сцена, и оба плоских
     // чертежа получают готовое оформление и о палитре не знают.
@@ -1254,6 +1258,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         bId: s.b,
         a: at(s.a),
         b: at(s.b),
+        faceIds: faceIdsForPoint(s.a, s.b),
         extend: s.extend,
         color: segmentColor(s.kind, s.color),
         bold: s.bold,
@@ -1273,6 +1278,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           bId: b,
           a: at(a),
           b: at(b),
+          faceIds: undefined,
           extend: undefined,
           color: segmentColor('edge', style?.color),
           bold: style?.bold,
@@ -1289,6 +1295,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         name: displayName(p.name),
         role: p.role,
         xyz: at(p.id),
+        faceIds: faceIdsForPoint(p.id),
         // Подпись, а не выкладка: нечитаемая точная дробь уступает место приближению.
         coords: pointCoordinateLabel(p.position, state.scale),
       })),
@@ -1468,13 +1475,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           name: point.name,
           role: point.role,
           at: point.xyz as Vec,
+          faceIds: point.faceIds,
         })),
       ),
       segments: surfaceSegments(
         unfolding,
         figure.segments
           .filter((segment) => segment.kind === 'drawn')
-          .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec })),
+          .map((segment) => ({ id: segment.id, a: segment.a as Vec, b: segment.b as Vec, faceIds: segment.faceIds })),
       ),
       circles: surfaceCircles(
         unfolding,
@@ -1612,6 +1620,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     for (const point of state.scene.points) {
       const self = positionOf(point.id);
       if (!self) continue;
+      if (point.def.kind === 'on-circle') {
+        const circleId = point.def.circleId;
+        const circle = state.scene.circles.find((item) => item.id === circleId);
+        if (!circle) continue;
+        const corners = circle.refs.map((id) => resolved.byId.get(id)?.position);
+        if (corners.some((position) => !position)) continue;
+        const frame = circlePointFrame(circle, corners as V3[]);
+        if (typeof frame !== 'string') map.set(point.id, {
+          kind: 'plane', origin: vApprox(frame.center), normal: vApprox(frame.normal),
+        });
+        continue;
+      }
       const refs: Vec[] = [];
       for (const refId of definitionRefs(point.def)) {
         const at = positionOf(refId);
@@ -1622,7 +1642,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       if (constraint) map.set(point.id, constraint);
     }
     return map;
-  }, [state.mode, state.scene.points, resolved]);
+  }, [state.mode, state.scene, resolved]);
 
   // Точки пересечения, к которым притягивается щелчок. Считаются точно и потому только
   // там, где по фигуре щёлкают: в режиме переноса и в выборе объектов они не нужны.
@@ -1681,6 +1701,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     },
     [crossings, resolved, segmentBetween, state.faceSnap, state.scene, topologyEdges],
   );
+
+  const previewCircle = useCallback((id: string, at: Vec): FacePreview | null => {
+    const placement = circlePlacement(state.scene, id, at, { snap: state.faceSnap }, hidden.points);
+    return placement ? { at: vApprox(placement.position), label: 'точка на окружности' } : null;
+  }, [state.scene, state.faceSnap, hidden.points]);
 
   const previewBody = useCallback(
     (id: string, hit: { at: [number, number, number] }): BodyPreview | null => {
@@ -2268,8 +2293,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         'Точка',
         <>
           {state.flags.faces
-            ? 'Щёлкните по грани, по линии или по круглому телу'
-            : 'Каркас: ставьте точки на линии и очерки тел; залитых поверхностей нет'}
+            ? 'Щёлкните по грани, линии, окружности или круглому телу'
+            : 'Каркас: ставьте точки на линиях, окружностях и очерках тел'}
           {state.faceSnap ? '' : ' · привязка выключена'}
         </>,
       );
@@ -3791,8 +3816,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   }
                   dispatch({ type: 'pick-segment', ids, at, crossings: segment ? crossings.get(segment.id) : undefined });
                 }}
-                onPickCircle={(id, additive) => {
-                  if (!taskPickActive) selectObject({ kind: 'circle', id }, true, additive);
+                onPickCircle={(id, at, additive) => {
+                  if (state.mode === 'points' || state.mode === 'draw') dispatch({ type: 'pick-circle', id, at });
+                  else if (!taskPickActive) selectObject({ kind: 'circle', id }, true, additive);
                 }}
                 onPickFace={(ids, hit, additive) => {
                   if (statementPickActive) {
@@ -3834,6 +3860,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onContextObject={(selection, hit, x, y) => { if (!practice) openContextMenu('scene', selection, hit, x, y); }}
                 segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
                 onPreviewFace={previewFace}
+                onPreviewCircle={previewCircle}
                 onPreviewSegment={previewSegment}
                 onPreviewBody={previewBody}
                 onDragStart={handleDragStart}
@@ -3896,6 +3923,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     : null;
                   if (placement) dispatch({ type: 'pick-body-surface', ...placement });
                 }}
+                onPickCircle={(id, at) => dispatch({ type: 'pick-circle', id, at: [...at] })}
+                onPreviewCircle={previewCircle}
+                onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
+                onPickSegment={(ids, at) => dispatch({ type: 'pick-segment', ids, at: [...at], crossings: segmentBetween(ids) ? crossings.get(segmentBetween(ids)!.id) : undefined })}
+                onPreviewSegment={(ids, at) => previewSegment(ids, [...at])}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
                   return corners ? previewFace(ids, { corners, at: [...at] }) : null;
@@ -3906,6 +3938,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
             {flatPanel === 'projection' && (flatAvailable || !withFigure) ? (
               <ProjectionPanel
+                figure={figure}
                 projection={projection}
                 baseKey={baseKey}
                 baseOptions={baseOptions}
@@ -3953,6 +3986,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   const def = geometry ? bodyClickToPointDef(id, geometry, [...at], undefined, { snap: state.faceSnap }) : null;
                   if (def) dispatch({ type: 'pick-body-surface', def, at: [...at] });
                 }}
+                onPickCircle={(id, at) => dispatch({ type: 'pick-circle', id, at: [...at] })}
+                onPreviewCircle={previewCircle}
+                onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
+                onPickSegment={(ids, at) => dispatch({ type: 'pick-segment', ids, at: [...at], crossings: segmentBetween(ids) ? crossings.get(segmentBetween(ids)!.id) : undefined })}
+                onPreviewSegment={(ids, at) => previewSegment(ids, [...at])}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
                   return corners ? previewFace(ids, { corners, at: [...at] }) : null;

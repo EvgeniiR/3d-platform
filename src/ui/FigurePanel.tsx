@@ -12,6 +12,7 @@
  */
 
 import { displayName, plainName } from '../math/format';
+import { constructCircleIntersections } from '../app/circleIntersections';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
@@ -1104,6 +1105,33 @@ function ObjectActionButtons({
   );
 }
 
+function CircleIntersectionForm({ scene, circleId, dispatch }: {
+  scene: Scene; circleId: string; dispatch: (action: Action) => void;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [first, setFirst] = useState('');
+  const [second, setSecond] = useState('');
+  const choices = scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }));
+  const result = open && first && second ? constructCircleIntersections(scene, circleId, first, second) : null;
+  const already = result?.ok && result.scene === scene;
+  return <div className="object-action-entry circle-intersection-form">
+    <Button active={open} onClick={() => setOpen(!open)}>Пересечение с прямой</Button>
+    {open ? <div className="derived-form">
+      <p className="hint hint--tight">Укажите две точки прямой. Построятся все её пересечения с окружностью, в том числе на продолжении отрезка.</p>
+      <Field label="Первая точка прямой"><Select value={first} onChange={setFirst}
+        options={[{ value: '', label: 'Выберите точку' }, ...choices]} ariaLabel="Первая точка прямой для окружности" /></Field>
+      <Field label="Вторая точка прямой"><Select value={second} onChange={setSecond}
+        options={[{ value: '', label: 'Выберите точку' }, ...choices.filter((choice) => choice.value !== first)]}
+        ariaLabel="Вторая точка прямой для окружности" /></Field>
+      {result && !result.ok ? <p className="hint hint--tight">{result.reason}</p> : null}
+      {already ? <p className="hint hint--tight">Все точки пересечения уже отмечены.</p> : null}
+      <Button disabled={!result?.ok || already} onClick={() => dispatch({ type: 'intersect-circle', id: circleId, a: first, b: second })}>
+        Построить точки пересечения
+      </Button>
+    </div> : null}
+  </div>;
+}
+
 function PairInspector(props: FigurePanelProps & {
   selections: readonly [SceneObjectSelection, SceneObjectSelection];
   backLabel: string;
@@ -1335,6 +1363,7 @@ function ObjectInspector(props: FigurePanelProps & {
         {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
         <MeasureReveal measurements={resolved?.geometry ? circleMeasures(resolved.geometry.radiusSq, state.scale) : []} />
         {actionButtons(false)}
+        <CircleIntersectionForm key={circle.id} scene={scene} circleId={circle.id} dispatch={dispatch} />
         {/* Thickness is an action, like the midpoint of an edge: one press with a
             visible result. Only the palette stays here. */}
         <ObjectStyleEditor

@@ -80,6 +80,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
   switch (def.kind) {
     case 'coords':
       return { kind: 'space', origin: at };
+    case 'on-circle':
     case 'on-face': {
       if (refs.length < 3) return null;
       const normal = cross(sub(refs[1], refs[0]), sub(refs[refs.length - 1], refs[0]));
@@ -96,10 +97,12 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'sphere-angle':
     case 'side-angle':
       return { kind: 'space', origin: at };
+    case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
     case 'face-center':
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'cross-lines':
     case 'cross-plane':
@@ -114,6 +117,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
 export function isDraggable(def: PointDef): boolean {
   switch (def.kind) {
     case 'coords':
+    case 'on-circle':
     case 'on-face':
     case 'ratio':
     case 'on-line':
@@ -122,10 +126,12 @@ export function isDraggable(def: PointDef): boolean {
     case 'sphere-angle':
     case 'side-angle':
       return true;
+    case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
     case 'face-center':
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'cross-lines':
     case 'cross-plane':
@@ -200,10 +206,13 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
   }
 
   switch (def.kind) {
+    case 'on-circle':
+    case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
     case 'face-center':
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'on-body':
     case 'cross-lines':

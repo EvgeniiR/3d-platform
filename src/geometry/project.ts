@@ -348,6 +348,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
   });
 
   const bodies = projectBodies(input, center, view, solids, flat);
+  const circles = projectCircles(input, faces, flat);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -362,6 +363,16 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     maxX = Math.max(maxX, at[0]);
     maxY = Math.max(maxY, at[1]);
   }
+  for (const { ellipse } of circles) {
+    const cos = Math.cos(ellipse.angle);
+    const sin = Math.sin(ellipse.angle);
+    const dx = Math.hypot(ellipse.rx * cos, ellipse.ry * sin);
+    const dy = Math.hypot(ellipse.rx * sin, ellipse.ry * cos);
+    minX = Math.min(minX, ellipse.center[0] - dx);
+    maxX = Math.max(maxX, ellipse.center[0] + dx);
+    minY = Math.min(minY, ellipse.center[1] - dy);
+    maxY = Math.max(maxY, ellipse.center[1] + dy);
+  }
   const span = Math.max(maxX - minX, maxY - minY, EPS);
 
   return {
@@ -372,7 +383,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     points,
     edges: projectEdges(input, faces, center, view, solids, flat, span),
     faces,
-    circles: projectCircles(input, faces, flat),
+    circles,
     bodies,
     solids,
     baseFace: setup.baseFace,

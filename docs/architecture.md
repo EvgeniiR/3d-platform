@@ -260,7 +260,7 @@ sketch is drawn by the teacher's own hand and must undo and autosave just like t
 points and segments. Since the history stores the whole `DraftSnapshot.scene`, sketch undo
 and autosave work with no separate code. A version 12 or older document receives an empty `Sketch`
 while migrating; a version 13 document migrates its existing sketch unchanged through
-the v14 and v15 compatibility boundaries. `DOCUMENT_VERSION` is 15.
+the v14 and v15 compatibility boundaries. `DOCUMENT_VERSION` is 16.
 
 An unfinished two-click construction and an active drag are interaction transactions, not
 document states. The persistence boundary projects either one back to its settled origin
@@ -1192,6 +1192,58 @@ viewer is entirely visible. On the net, the circle remains a circle (unfolding a
 rigid motion); on the orthographic drawing it becomes an ellipse — the parallel projection
 of a circle is exactly an ellipse, and `geometry/circle.ts` provides its axes.
 
+Face-circle points use `PointDef.on-circle`: a circle identity plus a rational
+stereographic half-chart (`chart`, `u`). `model/onCircle.ts` seeds the circle frame from a
+face vertex for a circumcircle, or a perpendicular foot on the first side for an incircle.
+The equal-length radial basis does not require extracting the circle radius; normalizing
+the plane normal still requires an exact supported length and otherwise refuses. Numeric
+pointer positions choose chart parameters, while all resolved points satisfy the circle
+plane and radius exactly. Snapping uses a quarter-step rational chart grid; it makes no
+claim about a named angle. Moving the point uses the same conversion in the circle plane.
+
+`app/circlePlacement.ts` is shared by previews, tool clicks, and context placement. A
+visible existing point may be reused at a click; hidden points are not unexpected targets.
+The contour participates in point and segment tools in 3D, the net, and the projection,
+including the part of a circumcircle outside its face. Edge-on views refuse an ambiguous
+placement instead of inventing depth. Circle-supported points and coplanar segments carry
+host-face metadata into unfolding so outside-face constructions follow the same rigid face.
+
+`app/circleConstructions.ts` plans semantic inspector actions atomically: all incircle
+contact points, radii to contacts or circumcircle vertices, a radius to a chosen point,
+and the diametrically opposite point. Contacts reuse `foot-line`, centres the corresponding
+face-centre definition, and antipodes `reflect-point`. A semantically different point at
+the same location blocks a named construction with an explanation: reusing a coincident
+midpoint could lose tangency after resizing, while creating a twin would hide the conflict.
+Existing matching definitions are reused and explicitly requested hidden constructions are
+restored. The incircle's contact with a side and its unique intersection with that side's
+line are also provably the same construction, so either authoring order reuses the point.
+One action produces one undo step, including its supporting points.
+
+When a face's incircle and circumcircle have the same centre, their shared point uses
+`face-common-circle-center`. Creating the second circle can strengthen the existing
+centre definition to this explicit common-centre assertion, preserving its id and name.
+The resolver checks both exact centres every time: a later deformation that separates
+them makes the common centre and its dependants unavailable, rather than moving radii
+from an unrelated centre. A coincident generic face centre can be strengthened only when
+this same exact common-centre assertion holds. The inspector shows and removes the one
+shared point through either circle; deletion names the dependent contacts and radii.
+
+`PointDef.cross-circle` records a circle and two line points plus an ordered intersection
+branch. `model/circleIntersection.ts` handles coplanar secants and tangents as well as a
+noncoplanar line meeting the circle plane. It refuses a required unsupported exact square
+root and treats no intersection separately from an unsupported computation. The first and
+second branches follow the parameter along the named directed pair; a vanished second
+intersection remains visibly unavailable rather than silently jumping to the tangent point.
+The circle inspector's two-point form and the reducer share `app/circleIntersections.ts`:
+all new intersections are one undo step, and a line endpoint already constrained to this
+circle is reused without inventing a duplicate intersection definition.
+
+Circle identities participate in the same dependency graph as bodies and points. Removing
+a circle removes definitions that refer to it and their dependants, with the same named
+confirmation through face and circle actions. Its independently defined centre and
+perpendicular feet survive; hiding the contour preserves all dependent work. Unfinished
+circle endpoints obey the common segment transaction, cancellation, and persistence rules.
+
 A round solid (`Scene.bodies`) is a second kind of body beside the polyhedron, not a
 construction on top of it (D-001). The scene holds its definition: reference points for the
 axis or center, and a radius definition — an expression, the distance between two points,
@@ -1332,7 +1384,7 @@ of one recorded revision (`device / queued / synced / failed`) and is the sole s
 the top-level status and the task badge; the global `CloudStatus` shows only overall
 activity within the account.
 
-Document JSON v12, archives, and shares pass strict validation in `src/app/persist.ts`,
+Document JSON, archives, and shares pass strict validation in `src/app/persist.ts`,
 which **reports the exact problem**: `parseDocument` returns every finding with its path.
 The task is checked as a whole — a duplicate id, a dangling reference in a definition, a
 foreign or overflowing task field, a degenerate face, an unfamiliar task kind, or an
@@ -1351,7 +1403,7 @@ fills everything in when it writes; the short form exists for someone who writes
 document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
-Each step rewrites raw JSON before parsing: v7 introduced scene circles, v8 round solids,
+Each step rewrites raw JSON before parsing: v16 adds dependent face-circle points and line intersections; v7 introduced scene circles, v8 round solids,
 v9 authoritative persisted body ids, v10 the semantic polyhedron-centre definition,
 v11 the hidden flag of a construction, and v12 the named angle definitions for round-solid
 surface points. Versions that predate a feature simply contain none of its objects, an absent

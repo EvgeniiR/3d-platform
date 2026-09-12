@@ -54,11 +54,14 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'side-angle':
       return true;
     case 'coords':
+    case 'on-circle':
+    case 'cross-circle':
     case 'midpoint':
     case 'ratio':
     case 'polyhedron-center':
     case 'face-center':
     case 'face-incenter':
+    case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'on-face':
     case 'on-line':

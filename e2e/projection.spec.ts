@@ -8,6 +8,8 @@ import {
   flatSwitch,
   faceSpot,
   findPointSpot,
+  nextFrames,
+  openCircleForm,
   openFigureEditor,
   openFigureRoute,
   openObjectCatalog,
@@ -640,4 +642,48 @@ test('скрытая точка пропадает и с выносного че
   await page.getByTestId('visibility-toggle').first().click();
   await expect(mark).toHaveCount(0);
   await expect(page.getByTestId('point-row')).toContainText('не на чертеже');
+});
+
+
+test('an edge-on circumcircle remains visible and refuses ambiguous points across face projections', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openCircleForm(page);
+  await page.getByLabel('Вид окружности').selectOption('face-circumcircle');
+  await page.getByLabel('Грань для окружности').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Построить окружность' }).click();
+  await openObjectCatalog(page);
+  await openProjection(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const bases = await basePicker(page).locator('option').evaluateAll((options) =>
+    options.map((option) => (option as HTMLOptionElement).value).filter((value) => value.startsWith('f:')));
+  let collapsed = 0;
+  for (const base of bases) {
+    await basePicker(page).selectOption(base);
+    const contour = page.getByTestId('projection').locator('[data-circle-id]');
+    await expect(contour).toHaveCount(1);
+    if (await contour.evaluate((element) => element.tagName.toLowerCase()) !== 'line') continue;
+    collapsed += 1;
+    const probes = await contour.evaluate((element) => {
+      const line = element as SVGLineElement;
+      const matrix = line.getScreenCTM();
+      if (!matrix) throw new Error('The collapsed circle has no screen transform');
+      return [0.025, 0.975].map((share) => {
+        const x = line.x1.baseVal.value + (line.x2.baseVal.value - line.x1.baseVal.value) * share;
+        const y = line.y1.baseVal.value + (line.y2.baseVal.value - line.y1.baseVal.value) * share;
+        const point = new DOMPoint(x, y).matrixTransform(matrix);
+        return { x: point.x, y: point.y };
+      });
+    });
+    // Both probes lie beyond the square's outline, away from its existing vertices.
+    // A collapsed circle must neither disappear nor invent a depth for a new point.
+    for (const probe of probes) {
+      await page.mouse.move(probe.x, probe.y);
+      await expect(page.getByTestId('projection-preview')).toHaveCount(0);
+      await page.mouse.click(probe.x, probe.y);
+      await nextFrames(page);
+      await expect(page.locator('.toast')).toContainText('Точку на этой окружности нельзя задать точно');
+      await expect(pointDefs(page)).toHaveCount(1);
+    }
+  }
+  expect(collapsed).toBe(4);
 });

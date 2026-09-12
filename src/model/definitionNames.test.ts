@@ -296,8 +296,11 @@ describe('every letter of a definition is a name the figure gave out', () => {
       'face-center': [{ kind: 'face-center', refs: face, definition: 'parallelogram-diagonals' }],
       'face-incenter': [{ kind: 'face-incenter', refs: face }],
       'face-circumcenter': [{ kind: 'face-circumcenter', refs: face }],
+      'face-common-circle-center': [{ kind: 'face-common-circle-center', refs: face }],
       'on-face': [{ kind: 'on-face', refs: face, u: '1/3', v: '1/4' }],
       'on-line': [{ kind: 'on-line', a, b, t: '5/4' }],
+      'cross-circle': [{ kind: 'cross-circle', circleId: '', a, b, branch: 'first' }],
+      'on-circle': [{ kind: 'on-circle', circleId: '', chart: 'positive', u: '1/2' }],
       'on-body': [
         { kind: 'on-body', bodyId: cylinder, surface: 'base', u: '1/2', v: '0' },
         { kind: 'on-body', bodyId: cylinder, surface: 'top', u: '1', v: '0' },

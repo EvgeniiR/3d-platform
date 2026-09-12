@@ -46,14 +46,18 @@ export function resolveCircles(scene: Scene, resolved: ResolvedScene): ResolvedC
       positions.push(point.position);
     }
 
-    const outcome = circle.kind === 'face-incircle' ? faceIncircle(positions) : faceCircumcircle(positions);
-    if (!outcome.ok) return { ...base, geometry: null, error: capitalized(outcome.reason) };
-
-    const normal = vCross(vSub(positions[1], positions[0]), vSub(positions[2], positions[0]));
-    if (vIsZero(normal)) return { ...base, geometry: null, error: 'Грань вырождена' };
-
-    return { ...base, geometry: { center: outcome.circle.center, normal, radiusSq: outcome.circle.radiusSq }, error: null };
+    const geometry = circleGeometry(circle, positions);
+    return typeof geometry === 'string' ? { ...base, geometry: null, error: geometry } : { ...base, geometry, error: null };
   });
+}
+
+/** Resolve a face circle from already resolved corners without normalizing its frame. */
+export function circleGeometry(circle: SceneCircle, positions: readonly V3[]): NonNullable<ResolvedCircle['geometry']> | string {
+  const outcome = circle.kind === 'face-incircle' ? faceIncircle(positions) : faceCircumcircle(positions);
+  if (!outcome.ok) return capitalized(outcome.reason);
+  const normal = vCross(vSub(positions[1], positions[0]), vSub(positions[2], positions[0]));
+  if (vIsZero(normal)) return 'Грань вырождена';
+  return { center: outcome.circle.center, normal, radiusSq: outcome.circle.radiusSq };
 }
 
 function capitalized(reason: string): string {

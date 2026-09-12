@@ -25,6 +25,8 @@
  */
 
 import { capitalize, displayName } from '../math/format';
+import { circlePointFrame } from '../model/onCircle';
+import { constructCircle, ensureCircleCenter, findCircleCenter, pointBelongsToCircle, type CircleConstruction } from './circleConstructions';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceSpotParameters } from '../model/onFace';
 import { isDraggable } from '../model/drag';
@@ -45,8 +47,10 @@ import {
   findPointAt,
   findPointByDefinition,
   pointName,
+  resolveScene,
   segmentId,
   withoutBody,
+  withoutCircle,
   withoutPoint,
 } from '../model/scene';
 import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
@@ -273,7 +277,7 @@ export function objectActions(
       case 'face':
         return faceActions(context, selection.ids, place);
       case 'circle':
-        return circleActions(scene, selection.id);
+        return circleActions(scene, selection.id, place);
       case 'body':
         return bodyActions(state, selection.id, place);
     }
@@ -293,10 +297,11 @@ export function objectActions(
 
 /**
  * What leans on this object — the very list a deletion would take with it, and the list
- * hiding deliberately leaves alone. Nothing leans on a segment or on a circle.
+ * hiding deliberately leaves alone. A segment has no dependent definitions.
  */
 function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'point') return describeRemoval(scene, withoutPoint(scene, ref.id), ref.id);
+  if (ref.kind === 'circle') return describeRemoval(scene, withoutCircle(scene, ref.id), ref.id);
   if (ref.kind === 'body') {
     return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
   }
@@ -439,6 +444,8 @@ function placeOn(hit: ScenePickHit | null, selection: SceneObjectSelection): Sce
   switch (hit.kind) {
     case 'face':
       return selection.kind === 'face' && sameIds(hit.ids, selection.ids) ? hit : null;
+    case 'circle':
+      return selection.kind === 'circle' && hit.id === selection.id ? hit : null;
     case 'body':
       return selection.kind === 'body' && hit.id === selection.id ? hit : null;
     case 'line':
@@ -548,6 +555,14 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
       },
       nextStep: antipode ? undefined : 'построить диаметрально противоположную точку',
     });
+  }
+
+  for (const circle of scene.circles) {
+    if (!pointBelongsToCircle(scene, circle.id, id)) continue;
+    const label = describeCircle(scene, circle);
+    actions.push(circleConstructionAction(scene, circle.id, 'radius', `Провести радиус: ${label}`, id));
+    actions.push(circleConstructionAction(scene, circle.id, 'antipode',
+      `Построить диаметрально противоположную точку: ${label}`, id));
   }
 
   /**
@@ -717,6 +732,7 @@ function faceActions(
         ? { type: 'remove-circle', id: existing.id }
         : { type: 'add-face-circle', kind, refs: [...displayIds] }),
       active: Boolean(existing),
+      confirm: existing ? circleRemovalConfirmation(scene, existing.id) : undefined,
       disabled: !existing && !support.supported,
       hint: !existing && !support.supported ? support.reason : undefined,
       menu: true,
@@ -773,35 +789,75 @@ function faceActions(
 }
 
 
-function circleActions(scene: Scene, id: string): ObjectAction[] {
+function circleConstructionAction(
+  scene: Scene, id: string, construction: CircleConstruction, label: string, pointId?: string,
+): ObjectAction {
+  const outcome = constructCircle(scene, id, construction, pointId);
+  const complete = outcome.ok && outcome.scene === scene;
+  return {
+    id: `circle-${construction}${pointId ? `-${id}` : ''}`,
+    label,
+    effect: dispatch({ type: 'construct-circle', id, construction, pointId }),
+    disabled: !outcome.ok || complete,
+    hint: !outcome.ok ? outcome.reason : complete ? 'Уже построено.' : undefined,
+    menu: true,
+  };
+}
+
+function circleRemovalConfirmation(scene: Scene, id: string): ActionConfirmation | undefined {
+  const lost = describeRemoval(scene, withoutCircle(scene, id), id);
+  return lost ? { title: 'Удалить окружность?', consequence: `Вместе с ней исчезнет: ${lost}.` } : undefined;
+}
+
+function circleActions(scene: Scene, id: string, place: ScenePickHit | null): ObjectAction[] {
   const circle = scene.circles.find((candidate) => candidate.id === id);
   if (!circle) return [];
   /**
    * The centre appears together with the circle but is deleted separately (D-014): the
    * point is wanted on its own, as the foot of a height. So it must be restorable too.
    */
-  const centreDef: PointDef = {
-    kind: circle.kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter',
-    refs: [...circle.refs],
-  };
-  const centrePoint = findPointByDefinition(scene, centreDef);
-  const centreOccupant = centrePoint ? null : findPointAt(scene, centreDef);
+  const centrePoint = findCircleCenter(scene, circle);
+  const centered = ensureCircleCenter(scene, id);
+  const resolved = resolveScene(scene);
+  const corners = circle.refs.map((ref) => resolved.byId.get(ref)?.position);
+  const frame = corners.every((point): point is V3 => Boolean(point))
+    ? circlePointFrame(circle, corners) : 'Опорные точки окружности недоступны';
+
   return [
     {
       id: 'circle-centre',
       label: centrePoint ? `Убрать центр (${displayName(centrePoint.name)})` : 'Добавить центр окружности',
       effect: dispatch(centrePoint
         ? { type: 'remove-point', id: centrePoint.id }
-        : { type: 'add-derived-point', def: centreDef }),
+        : { type: 'ensure-circle-center', id }),
+      confirm: centrePoint && describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)
+        ? { title: `Удалить центр ${displayName(centrePoint.name)}?`,
+          consequence: `Вместе с ним исчезнет: ${describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)}.` }
+        : undefined,
       active: Boolean(centrePoint),
-      disabled: Boolean(centreOccupant),
-      hint: centreOccupant ? `В центре уже стоит точка ${displayName(centreOccupant.name)}.` : undefined,
+      disabled: !centered.ok,
+      hint: !centered.ok ? centered.reason : undefined,
       menu: true,
-      repeatable: centrePoint || centreOccupant
+      repeatable: centrePoint || !centered.ok
         ? undefined
         : { kind: 'circle-center', label: 'центр окружности' },
       nextStep: centrePoint ? undefined : 'построить центр окружности',
     },
+    ...(circle.kind === 'face-incircle'
+      ? [circleConstructionAction(scene, id, 'contacts', 'Построить точки касания')]
+      : []),
+    circleConstructionAction(scene, id, 'radii', circle.kind === 'face-incircle'
+      ? 'Провести радиусы к точкам касания' : 'Провести радиусы к вершинам'),
+    {
+      id: 'circle-point',
+      label: 'Поставить точку на окружности',
+      disabled: typeof frame === 'string' || circle.hidden === true,
+      hint: typeof frame === 'string' ? frame : circle.hidden ? 'Сначала покажите окружность.' : undefined,
+      effect: dispatch({ type: 'set-mode', mode: 'points' },
+        { type: 'set-message', message: 'Нажмите на окружность, чтобы поставить точку на ней.' }),
+      menu: true,
+    },
+    ...(place ? [placeHereAction(place)] : []),
     thicknessAction(
       { one: 'окружность', of: 'окружности', bold: 'жирной' },
       circle.bold,
@@ -811,6 +867,7 @@ function circleActions(scene: Scene, id: string): ObjectAction[] {
       id: 'remove-circle',
       label: 'Удалить окружность',
       effect: dispatch({ type: 'remove-circle', id }),
+      confirm: circleRemovalConfirmation(scene, id),
       danger: true,
       menu: true,
     },
