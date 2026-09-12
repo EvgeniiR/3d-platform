@@ -15,6 +15,7 @@ export function Modal({
   className = '',
   dismissible = true,
   closeText,
+  initialFocus = 'control',
 }: {
   title: string;
   onClose: () => void;
@@ -23,6 +24,7 @@ export function Modal({
   className?: string;
   dismissible?: boolean;
   closeText?: string;
+  initialFocus?: 'control' | 'dialog';
 }): ReactNode {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -71,14 +73,21 @@ export function Modal({
     requestAnimationFrame(() => {
       const dialog = dialogRef.current;
       if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
-      (dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? dialog).focus();
+      // The first control is normally the one to work with. An invitation is the
+      // exception: its first control is the refusal in the header, and a dialog that
+      // opens by itself must not greet the teacher with «Пропустить» highlighted. The
+      // dialog itself is then the focus target — announced as a whole, and Tab still
+      // walks the controls from the start.
+      const target = initialFocus === 'dialog' ? dialog
+        : dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? dialog;
+      target.focus();
     });
     return () => {
       document.removeEventListener('keydown', onKey);
       const target = returnFocusRef.current;
       if (target?.isConnected) requestAnimationFrame(() => target.focus());
     };
-  }, [dismissible]);
+  }, [dismissible, initialFocus]);
 
   return (
     <div className="modal-backdrop" onClick={dismissible ? onClose : undefined} role="presentation">

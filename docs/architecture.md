@@ -1603,8 +1603,14 @@ links open the specific solving and saving/presentation reference topics; they d
 perform those actions or bypass practice isolation.
 
 `HelpWelcome` and the Help overview use the same code-native `IntroDrawing` illustration
-of the taught face diagonal. The invitation names a concrete teaching result without
-showing incidental dimensions or promising a solved problem. The overview has one
+of the taught face diagonal. The card is an invitation and nothing else: it says that the
+introduction walks through the interface, names the concrete teaching result without
+showing incidental dimensions or promising a solved problem, and offers one start action
+and one refusal. The route of steps, the isolation of the practice document and its
+lifetime stay inside the introduction and the overview — the card appears only on an empty
+board, where there is no work to reassure anyone about. It takes focus on the dialog
+itself rather than on the first control, so a card that opens by itself never greets a
+teacher with «Пропустить» highlighted. The overview has one
 start/resume action, a concise explanation of practice isolation and lifetime, and
 three direct reference routes for construction, solving and the lesson lifecycle.
 

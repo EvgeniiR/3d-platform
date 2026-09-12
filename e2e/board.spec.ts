@@ -382,6 +382,8 @@ test('first welcome, skip, and reload leave the whole board neutral', async ({ p
   await waitForScene(page, false);
   const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
   await expect(welcome).toBeVisible();
+  // An invitation nobody asked for must not open with the refusal already highlighted.
+  await expect(welcome).toBeFocused();
   await welcome.getByRole('button', { name: 'Пропустить', exact: true }).tap();
   await page.reload();
   await waitForScene(page, false);
