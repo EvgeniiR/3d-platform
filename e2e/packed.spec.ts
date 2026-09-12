@@ -59,18 +59,23 @@ for (const width of [1366, 1680]) {
         });
       }
       await page.goto(pathToFileURL(PACKED).href);
-      await waitForScene(page);
-      const welcome = page.getByRole('region', { name: 'Знакомство с площадкой' });
+      await waitForScene(page, false);
+      const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
       await expect(welcome).toBeVisible();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
       if (storageBlocked) await expect(page.locator('.save-status__detail')).toHaveText('не записано на устройстве');
-      await welcome.getByRole('button', { name: 'Короткое знакомство', exact: true }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await page.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).click();
-      await page.reload();
-      await waitForScene(page);
+      await welcome.getByRole('button', { name: 'Начать знакомство', exact: true }).click();
+      const guide = page.getByRole('region', { name: 'Практическое знакомство' });
+      await expect(guide).toBeVisible();
+      await expect(guide).toHaveAttribute('data-phase', '0');
       await expect(welcome).toHaveCount(0);
+      await page.getByRole('button', { name: 'Вернуться к работе', exact: true }).click();
+      await expect(guide).toHaveCount(0);
+      await page.reload();
+      await waitForScene(page, false);
+      await expect(welcome).toHaveCount(0);
+      await expect(guide).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
     });
   }
 }
