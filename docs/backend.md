@@ -22,7 +22,7 @@ of, why it is built this way, and where things live.
 | Layer | What |
 |---|---|
 | Host | one VPS in the EU, Docker Compose |
-| TLS and static files | Caddy: `dist/` with compression, `/api/*` to Fastify, a request body limit |
+| TLS and static files | Caddy: `dist/` with compression and revalidation, `/api/*` to Fastify, a request body limit |
 | API | Node 22 + Fastify + TypeScript, a single build file (`tsup`) |
 | Database | PostgreSQL 17, migrations applied on server start |
 | Sign-in | password by email address, Google, or Yandex ID — one account per address |
@@ -33,6 +33,16 @@ The server and the client live in one package and import the same code: `parseDo
 for TypeScript on the server — one document validator for both ends, not two copies that
 drift apart. Workspaces are deliberately not introduced: pulling the core out into a
 separate library is a task of its own, with its own questions about a public API.
+
+**The page is revalidated, never assumed fresh.** The application is one self-contained
+`index.html`, so the whole build is exactly as stale as that one file. Caddy answers it with
+`Cache-Control: no-cache` (`infra/Caddyfile`): store the page, but ask before reusing it.
+With the file server's ETag an unchanged page costs a conditional request and a `304`, and
+the megabytes travel only after a deploy. Without that header a browser is free to invent a
+lifetime from the file's age, and a teacher keeps the build they first opened until a hard
+reload — the service worker does not rescue them, because its own network-first `fetch`
+reads through the same HTTP cache. Opening without a network is unaffected: that copy lives
+in Cache Storage (`public/sw.js`), which no cache header governs.
 
 **Server environment variables.** `DATABASE_URL` and `PUBLIC_ORIGIN` are required; `HOST`
 (default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`. The

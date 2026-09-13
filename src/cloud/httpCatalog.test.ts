@@ -116,3 +116,48 @@ describe('catalog HTTP trust boundary', () => {
     ]);
   });
 });
+
+describe('default sender', () => {
+  // Every other test injects its own sender, so the constructor default — the one the
+  // product actually ships — went unexercised. In a browser `fetch` is a method of the
+  // window and refuses any other receiver; Node's does not check, so the stub checks in
+  // its place and the sweep covers every call the backend can make.
+  const unreachable = 'Не удалось связаться с задачником. Проверьте сеть и повторите попытку.';
+
+  it('calls the global fetch with a receiver a browser accepts', async () => {
+    const seen: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = function(this: unknown, input: unknown) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      seen.push(String(input));
+      return Promise.resolve(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    } as typeof fetch;
+    try {
+      const client = new HttpCatalogBackend();
+      const comment = { commentId: publicationId, text: 'Teacher comment' };
+      const attempts = [
+        client.getProfile(),
+        client.updateProfile('Teacher One'),
+        client.listCatalog(),
+        client.listOwnPublications(),
+        client.publish({ publicationId, title: 'Cube lesson', description: '', payload: toDocumentState(createInitialState()) }),
+        client.getPublication(publicationId),
+        client.setListed(publicationId, true),
+        client.recordView(publicationId, 'QrStUvWxYz012345'),
+        client.getDiscussion(target),
+        client.vote(target, 1),
+        client.addComment(target, comment),
+        client.deleteComment(target, publicationId),
+      ];
+      const results = await Promise.allSettled(attempts);
+      for (const result of results) {
+        if (result.status === 'rejected') expect((result.reason as Error).message).not.toBe(unreachable);
+      }
+      expect(seen).toHaveLength(attempts.length);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

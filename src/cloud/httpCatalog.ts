@@ -97,7 +97,15 @@ function discussionPath(target: TaskbookTarget): string {
 
 /** A separate online boundary: catalog actions never join the document sync outbox. */
 export class HttpCatalogBackend implements CatalogBackend {
-  constructor(private readonly request: typeof fetch = fetch) {}
+  /**
+   * The default sender wraps the global `fetch` rather than storing it. Called back as
+   * `this.request(...)`, the bare native function arrives with the backend as its
+   * receiver, and a browser refuses that: `TypeError: Illegal invocation` — thrown before
+   * a request leaves the page, so the teacher is told the taskbook is unreachable while
+   * the server is healthy. Node's `fetch` does not check the receiver, which is why only
+   * a real browser ever showed it.
+   */
+  constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
 
   private async call(path: string, method = 'GET', body?: unknown): Promise<unknown> {
     let response: Response;

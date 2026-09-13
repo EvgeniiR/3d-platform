@@ -35,6 +35,15 @@
 	# handle_path срезает префикс, поэтому в томе лежит обычная сборка: /srv/index.html.
 	handle_path /stereometry/* {
 		root * /srv
+		# Without an explicit lifetime a browser is free to invent one from the file's age,
+		# and a teacher keeps the build they first opened for hours after a deploy — the
+		# service worker does not save them, because its own network-first `fetch` reads
+		# through that same HTTP cache. `no-cache` means "store it, but ask every time":
+		# with the ETag above, an unchanged page answers 304 and costs a few hundred
+		# bytes, while the 2.7 MB body travels only when it has actually changed. Offline
+		# opening is unaffected: the copy for that is held by the worker (`public/sw.js`),
+		# not by the HTTP cache.
+		header Cache-Control "no-cache"
 		file_server
 		# Приложение односраничное и маршрутизируется хешем, но прямое обращение к
 		# несуществующему файлу должно давать страницу, а не голый 404 от Caddy.
