@@ -92,7 +92,9 @@
   --z-flat-unavailable: 3;
   --z-capture-bar: 4;
   --z-center-status: 5;
+  --center-status-height: calc(var(--target) + 12px);
   --z-drawer: 40;
+  --z-popover: 45;
   --z-toast: 50;
   --z-modal: 100;
   --z-storage-warning: 110;
@@ -457,6 +459,11 @@ kbd {
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: 0 2px 8px rgb(16 24 40 / 0.04);
+}
+
+.overview-card > .btn,
+.object-inspector[data-read-only="true"] .btn {
+  min-height: var(--target);
 }
 
 .overview-card__head {
@@ -2406,11 +2413,13 @@ kbd {
 .center-body {
   flex: 1;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
-/* Холст с обоими чертежами и общей строкой состояния — то, что остаётся от колонки
-   после рельса. Именно его ширина решает, помещаются ли два чертежа рядом. */
+/* The drawing area after the tool rail determines whether two views fit together.
+   The fixed-height status row spans both columns, preserving readable notice width. */
 .center-stage {
   position: relative;
   flex: 1;
@@ -2515,10 +2524,11 @@ kbd {
  * точка уехала бы из-под пальца вместе с кадром камеры.
  */
 .center-status {
+  grid-column: 1 / -1;
   position: relative;
   z-index: var(--z-center-status);
   flex: none;
-  height: calc(var(--target) + 12px);
+  height: var(--center-status-height);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2527,16 +2537,23 @@ kbd {
   background: var(--panel-soft);
 }
 
-/* Подсказка занимает всю строку, кроме кнопки, и обрезается на второй строчке:
-   расти ей нельзя — от этого поехал бы холст, а с ним и прицел щелчка. */
+/* Keep the drawing height stable. Long notices remain scrollable instead of being clipped. */
 .center-status__text {
   flex: 1;
   min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  max-height: 100%;
+  padding-block: 4px;
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-muted) var(--panel);
+  scrollbar-gutter: stable;
 }
+
+.center-status__text::-webkit-scrollbar { width: 7px; height: 7px; }
+.center-status__text::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+.center-status__text::-webkit-scrollbar-track { background: var(--panel); }
 
 .center-status__text > .status,
 .center-status__text > span > .status {
@@ -2821,15 +2838,17 @@ kbd {
   color: var(--accent);
 }
 
-/* Список раскрывается вверх: кнопка стоит в нижней полосе колонки. Число здесь
-   местное — оно ставит список над соседями по той же полосе, а над чертежом его
-   поднимает слой самой полосы (`--z-center-status`). */
+/* The app-level portal clears drawers, stays below modal confirmations, and is sized
+   to the workspace above its trigger. Long settings scroll within that visible area. */
 .popover__panel {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  z-index: 3;
-  min-width: 220px;
+  position: fixed;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  z-index: var(--z-popover);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
@@ -3103,8 +3122,34 @@ kbd {
   display: flex;
 }
 
+.net-control-group {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+.net-control-group .btn {
+  padding-inline: 6px;
+}
+.net-control-group .switch {
+  min-height: var(--target);
+  font-size: 12px;
+  gap: 4px;
+}
+
 .flat-stage .canvas-overlay .btn {
   min-width: 44px;
+}
+
+.flat-stage .net-control-group .btn { min-width: 40px; }
+
+@container centercol (max-width: 500px) {
+  .center-status__text > .status,
+  .center-status__text > span > .status { display: block; }
+  .center-status__text .status__mode {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: baseline;
+  }
 }
 
 .net-svg,
@@ -4067,7 +4112,8 @@ kbd {
 
 .task-subsection__head {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
@@ -4078,7 +4124,7 @@ kbd {
  * is narrow, and a button label has to stay readable in full.
  */
 .task-subsection__actions {
-  flex: none;
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -4092,6 +4138,34 @@ kbd {
  */
 .slots[hidden] {
   display: none;
+}
+
+.solution-method {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.solution-method__reason {
+  margin: 0 0 8px;
+}
+
+.solution-method__options {
+  display: grid;
+  gap: 12px;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.solution-method__options p {
+  margin: 3px 0 0;
+}
+
+.solution-method__available {
+  color: var(--accent);
 }
 
 .method-details {
@@ -4293,6 +4367,7 @@ kbd {
 
 .solve-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 4px;
@@ -4776,7 +4851,7 @@ kbd {
   .column--right {
     position: absolute;
     top: calc(12px + var(--target) + 12px);
-    bottom: 12px;
+    bottom: calc(12px + var(--center-status-height));
     z-index: var(--z-drawer);
     width: var(--drawer-width);
     box-shadow: var(--shadow);
@@ -4826,8 +4901,9 @@ kbd {
 
 }
 
-/* В режиме показа та же модель створок действует при любой ширине: холст занимает
-   рабочую область целиком, а редакторы по запросу приходят поверх него. */
+/* Presentation uses drawers at every width. They overlay the drawing, ending above
+   its fixed footer: complete guidance and unique warnings stay visible without changing
+   the canvas bounds or camera. Compact authoring drawers use the same lower boundary. */
 .app--presentation .topbar {
   display: none;
 }
@@ -4852,7 +4928,7 @@ kbd {
 .workspace--presentation .column--right {
   position: absolute;
   top: calc(12px + var(--target) + 12px);
-  bottom: 12px;
+  bottom: calc(12px + var(--center-status-height));
   z-index: var(--z-drawer);
   width: var(--drawer-width);
   box-shadow: var(--shadow);
@@ -4946,7 +5022,7 @@ kbd {
   .topbar__share { grid-row: 3; grid-column: 2; }
   .topbar__workspace { grid-row: 4; grid-column: 1 / -1; }
 }
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-width: 1000px) and (pointer: coarse) {
   .topbar { display: flex; flex-direction: column; align-items: stretch; padding: 8px; gap: 8px; }
   .topbar__document { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
   .topbar__scene { flex: auto; min-width: 0; max-width: none; }
@@ -5586,3 +5662,8 @@ kbd {
 }
 
 .save-scene__actions .btn { min-height: 44px; }
+
+/* A formula-only task names its argument without offering an empty comparison. */
+.solution-method__name { margin: 4px 0 8px; font-weight: 600; }
+
+.task-data-hint { width: 100%; margin-top: 8px; }

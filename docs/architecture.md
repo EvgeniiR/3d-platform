@@ -44,6 +44,15 @@ A section task has one selected target body and one answer. When the same plane 
 intersects another body, the drawing includes that intersection as context instead of
 hiding part of the geometry.
 
+Polyhedron-plane intersection has an explicit exact dimension: point contact, segment
+contact, or a polygon. Contacts have zero planar area and use point/segment drawing cues;
+only polygons enter triangulation. The coordinate proof checks all vertex half-space
+signs before identifying the contact. Its sign table names actual anchored dot products,
+without a generic point variable that could collide with a scene name. No intersection is
+a separate refusal. School
+section proofs currently require a nondegenerate polygon and explain that limit for contacts.
+Context intersections use the same classification, including when another body is the target.
+
 Non-convex topology, concave faces, multiple section contours, and holes are deliberately
 not modeled.
 
@@ -65,6 +74,24 @@ Radicals are not independent by default (√6 = √2·√3), so the radicands ar
 multiplicatively before the sign patterns are chosen. Beyond four generators the answer
 would run to dozens of terms nobody reads, and the division says it did not compute rather
 than suggesting the number lies outside the set.
+
+Numeric substitutions use `valueInContextTex` with an explicit factor, power-base or
+subtrahend context. Exact radical structure and symbolic display metadata determine the
+necessary grouping; a coefficient times a radical is one power base, while a sum is one
+multiplicative factor. Plain labels use the corresponding shared grouping rule. Scale
+restoration receives completed scalar TeX, so it detects only an outer additive operation
+outside existing braces/parentheses and groups the entire coefficient before appending a.
+This is presentation precedence, not symbolic algebra. Tests independently evaluate the
+arithmetic tree rendered by KaTeX, in addition to checking exact solver results.
+
+`cueFrame.ts` extracts finite points from a prepared explanation, independently of visible
+cues. `ScenePanel` passes these bounds before disclosure. The first preparation can expand
+only an untouched default camera; an OrbitControls gesture, explicit preset or Fit records
+teacher intent. Reveals, method switches and later preparations never refit automatically.
+Explicit Fit includes prepared finite geometry, preserving mathematical endpoints and the
+figure-derived drawing scale. Infinite line/plane backgrounds do not define finite bounds.
+Camera position is transient Viewport state; documents preserve lesson view settings and
+method, not an arbitrary OrbitControls position.
 
 Not all on-screen geometry has to belong to this class of numbers:
 
@@ -1027,7 +1054,11 @@ and differs in exactly two things — a label and whether a normalizing step is 
 
 The power is the same in every case: length is first, area is second, volume is third,
 angles and ratios are dimensionless. A plane's equation is not a length: `symbol` rewrites
-it in normalized coordinates, `unit` labels it with nothing at all.
+it in normalized coordinates, `unit` labels it with nothing at all. Coordinate-equation
+emitters choose their variable symbols structurally through `coordinateSymbols`: X/Y/Z
+in symbolic scale, x/y/z otherwise. This applies equally to plane answers and intermediate
+planes in distance and section proofs. Finished TeX and point names are never rewritten
+with a token-matching regex.
 
 The unit is stored as a code (`cm`), and the label is chosen at output time
 (`src/i18n/locale.ts`) — otherwise a saved scene could not be read in another language. The
@@ -1301,17 +1332,28 @@ saved task and must not create a history step.
 
 ## State and persistence
 
-`DocumentState v12` has two layers. Lesson content contains the UUID, monotonic content
+`DocumentState v17` has two layers. Lesson content contains the UUID, monotonic content
 revision, mathematical scene, structured task fields, statement mode, length scale,
 provenance, and the marker for a manually edited figure. Presentation preparation
 (`PresentationState`) contains the selected drawing, the side-by-side figure choice,
 projection base, scene switches, the selected-object measurement label in the scene, and
-length labels on the flat drawings.
+length labels on the flat drawings. The top-level `solutionMethod` code records the
+prepared explanation (`coordinate`, `synthetic`, or `volume`). It belongs to lesson
+preparation: changing it increments the document revision, while geometric Undo continues
+to restore the mathematical question. Opening a document restores the method but never
+its computed proof, answer visibility, or step progress. Version 16 and earlier documents
+migrate to `coordinate`; unknown method codes are rejected with a `solutionMethod` issue.
+Entering presentation prepares the current available explanation automatically when it has
+not yet been computed in this session. This uses the ordinary `solve` transition, which
+keeps the answer and steps hidden; no proof or solved flag is persisted. Selecting an
+available alternative inside presentation can prepare the same saved task there too.
 
 The boundary is drawn by the intent "continue the lesson," not by reducer convenience.
 Presentation preparation is saved, but is not treated as an edit: it bumps the revision —
 otherwise autosave would not notice it — but it does not lay down a history snapshot and
-does not invalidate a solution (`PRESENTATION_ACTIONS`). The camera, step-reveal progress,
+does not invalidate the mathematical question (`PRESENTATION_ACTIONS`). Method selection
+recomputes a prepared solution synchronously and deliberately clears the answer, revealed
+steps and active cue. Re-selecting the current method is a no-op. The camera, step-reveal progress,
 and answer visibility are deliberately not saved: frame fitting depends on the container's
 aspect ratio, which differs between a laptop and a board, and step reveal belongs to the
 lesson in progress, not to its preparation. Hover, selection, open modals, the current
@@ -1319,7 +1361,19 @@ tool, and the active gesture are, even more so, not saved.
 
 `expected` exists only in a problem-book fixture as the oracle for a solver-matching test.
 It is never copied into `AppState`, `DocumentState`, IndexedDB, an export, or a share-link
-snapshot; the computational contract remains the task's kind and fields (D-012).
+snapshot; the computational contract remains the task's kind and fields, exact scene
+definitions, and selected method (D-012, D-091).
+
+`questionScene.ts` defines the shared semantic scene key for reducer freshness and runtime
+proof caching. Its whitelist includes point names/roles/definitions, template provenance,
+and exact segment/circle/body definitions; it excludes titles, styling, visibility, and
+sketch ink. `taskComputation.ts` retains only the current task's availability and the current
+selected explanation. Task kind and structured slots join the scene key; method, scale,
+and displayed body labels also key the selected proof. Pointer gestures freeze availability
+until commit or cancellation and hide intermediate proofs/cues. Changes to visual scene
+records therefore do not rebuild school arguments, while exact edits cannot reuse stale
+availability. Formula-only body contexts show a static method label; a document with an
+unsupported saved method still offers explicit recovery to the formula method.
 
 Scene-view types (`ViewportFlags` and neighbors) live in `src/scene/view.ts`, not in
 `viewport.ts`: the document reads them, and three.js is not needed in persistence tests.
@@ -1592,8 +1646,10 @@ Both layouts show the complete current instruction without reserving a separate 
 for a floating explanation. A four-chapter progress map supplies orientation; the
 highlighted live control or vertex supplies the action. No explanation is positioned
 over geometry or duplicated in a separate locator strip. The current control describes
-its explanation accessibly. Instruction updates do not move focus; closing the completed
-appearance choice returns focus to its opener when necessary.
+its explanation accessibly. Instruction updates leave valid focus in place. If a guide
+transition disables the focused appearance command, the open Popover moves focus to its
+next available command; closing the completed appearance choice returns focus to its
+opener when necessary.
 
 Endpoint rings, the existing orange segment and brief reduced-motion-aware emphasis of
 the actual net segment/projection label connect explanations to the rendered result.
@@ -1815,7 +1871,54 @@ statement also counts a field as named when the text names the chosen object its
 In linked-statement mode, the «Данные задачи» block collapses once the text already names
 every field: repeated rows would add no actions. Any unnamed field leaves the block open and
 does not let a mismatch be hidden. In plain text the block never collapses, because there is
-nowhere for fields to sit inside the line.
+nowhere for fields to sit inside the line. The heading and wrapping actions occupy their
+own row; the explanatory text uses the entire panel width below it, including when fields
+are expanded.
+
+For a scene consisting of round bodies, generated volume, surface-area, and section
+statements name the selected body through its task-field token exactly once. Changing the
+target therefore changes the subject without leaving a second stale body description.
+`tasks/bodyStatement.ts` shares body wording between linked references, library previews
+and the compact overview of a single round body. The overview uses the current body
+definition rather than the initial template parameter summary; multiple round bodies
+show an object count and remain accessible through the object browser.
+It may include the template's authored height only after matching the native axis references
+and their exact coordinate definitions to that template; it displays the original parameter,
+not a measured axis length. A moved/redefined or independently constructed axis cannot
+inherit that given. `model/roundBodyGivens.ts` shares that premise provenance with formula
+explanations. Explicitly entered axis or radius-point coordinates are copied from their
+point definitions into the body wording, never from resolved coordinates. When a dependent
+axis or base-radius definition needs further givens, untouched generated statements show
+an actionable incomplete-condition notice before and during presentation. Its edit action
+leaves presentation, opens and focuses the existing linked editor, and preserves its tokens.
+The notice remains until the teacher actually authors the condition; authored linked or
+plain wording is not interpreted heuristically. Solver input remains the structured scene,
+so the notice distinguishes complete numerical input from incomplete teaching premises
+without changing D-012's warn-rather-than-parse contract. No new persisted reference kind
+or completeness confirmation flag is needed. Formula solutions separately explain supported
+dimensions from the same explicit coordinate definitions. A missing built-in derivation
+for a dependent construction remains a solution warning even after the teacher edits the
+statement: ordinary prose cannot certify a solver premise. Exact substitution into body
+formulas remains available and is identified as such. `solve/roundDimensions.ts` supplies
+the same evidence to volume, surface-area, circular-section and axial-section consumers.
+Each consumer requests only the dimensions it uses: a transverse cylinder circle and a
+cone base circle need no numerical height, while axial sections and a cone circle above
+the base use height as well as radius. Unused dimensions produce neither derivation steps
+nor dependent-dimension warnings. Section radius evidence precedes its numeric
+substitution, and both circle and polygon branches retain the relevant warnings.
+`model/roundSectionPremises.ts` certifies three distinct cylinder-generator points at a
+common fraction against their semantic definitions and current geometry. Both the generated
+condition and `solve/roundSectionProof.ts` consume that certificate: a level section needs
+no numerical axis height, while missing radius givens remain visible. This shared model
+rule does not depend on UI or solver output. Its scene-based condition adapter retains only the last body/point selection per immutable scene in a WeakMap, so hover and disclosure do not repeat exact scene resolution; new scenes or changed selections invalidate that entry. `solve/roundSectionDerivation.ts` explains
+other existing round sections: coordinate planes use the common coordinate directly,
+general planes show their normal and equation, cone circles use axial-triangle similarity,
+and sphere circles use the perpendicular distance and Pythagoras. Axial polygons show the two axis endpoints for plane-membership verification, then identify
+the diameter and perpendicular height before the rectangle or triangle area formula. They
+do not introduce an unused list of section-vertex names.
+Computed section centres use the full scene namespace and appear only with their proof
+steps. No new round shape, approximate intersection or independent symbolic parameter is
+introduced.
 
 Solvers in both modes read only `taskKind` and the task fields. They never parse Russian
 text and never get values from statement tokens. Hover, focus, highlighting, and the
@@ -1890,6 +1993,64 @@ is checked by the corpus in `src/solve/solvers.test.ts`, which must reach both b
 diverging solvers. The dimension layer (`src/solve/dimensions.ts`) knows nothing about its
 own points: the normalizing step takes the drawing of the solution's first step — the
 coordinates it is actually talking about — and the scale-restoring step takes the final one.
+
+`src/solve/methods.ts` is the shared registry for method labels, explanations and exact
+availability. App memoizes one `SolveInput` containing the structured fields, resolved
+points, faces, bodies and original `Scene`; the same input serves availability and the
+chosen solver. Legacy round-solid solvers keep the `coordinate` document code but display
+«По формулам тела» through the same context-aware registry; their formulas do not become a
+new vector argument. Labels and availability are never inferred from a library title or prose.
+The original scene supplies proof premises: a template's current verified geometry and
+semantic dependent-point definitions. The renderer does not decide which theorem applies.
+
+School-method generators build a justified chain from those premises. Coordinate arithmetic
+may certify constructions and compare exact answers internally, but a displayed geometric
+proof must derive its lengths and perpendiculars through school theorems. The volume method
+must obtain its volume independently of the distance it subsequently computes. An input
+outside a method's certified support returns an explanation, never a relabelled coordinate
+proof or a silent fallback (D-091).
+
+Coordinate line and plane angles choose a non-obtuse pair of directions in the solver,
+using the opposite second vector/normal when the exact dot product is negative. The
+explanation and vector label identify that reversal before drawing the angle; the renderer
+does not fold oriented angles. A perpendicular line has a point projection, so its right
+angle is drawn with a nonzero in-plane direction at the foot rather than a zero ray.
+
+`SchoolProof` first restricts premises to native vertices and the transitive definition
+closure of the selected task points. A second, broader candidate search is permitted only
+when that isolated proof is unsupported. Thus an unrelated construction cannot invalidate
+an already justified argument. A separate full-scene namespace reserves all existing point
+names and identifiers before any auxiliary allocation, including names outside the metric
+dependency closure. Coincident-point reuse chooses a proved semantic alias,
+not the first point at the same coordinates; dependency resolution is independent of point
+storage order. Reused perpendicular feet carry both their length derivation and the
+independent position identity needed to identify the same foot in another triangle.
+
+Directed position and metric length are separate proof quantities: a projection certificate
+uses a signed parameter `t`, then states the ordinary length ratio as `|t|` and identifies
+which extension contains the foot. Coordinate coincidence alone cannot collapse a
+midpoint, ratio or reflection into a proved alias. Endpoint equalities and the definitions
+of constructed endpoints are emitted before dependent equalities, including nested
+wrappers. Proved aliases also propagate through the defining
+points of selected lines and planes, with their equality premises retained. Incidence from
+a stored construction can establish plane membership without first computing unnecessary
+lengths. Native bases, given perpendicular heights, parallel-plane distances and the
+converse Pythagorean theorem take precedence over general projection/Heron constructions.
+
+Plane angles choose actual rays for the non-obtuse angle; oriented dihedral angles retain
+the selected half-planes. If an opposite ray is needed, its construction and the supplementary
+angle relation are explicit. Angle steps and final cues use those same rays and label their
+constructed vertices. Formula rendering and cue labels are verified alongside exact
+answers; disclosure state controls the complete cue set, including auxiliary labels.
+
+`TaskPanel` has one «Метод решения» control both during preparation and in the presentation
+drawer. A formula-only body task shows a static method name and description instead; an
+unsupported saved method exposes an explicit recovery action. Its description and «Выбрать и сравнить методы» disclosure explain the available
+approaches without opening another editor. The disclosure also provides full-size method
+buttons for a touch-only comparison without a keyboard or native-select automation. An unavailable selection remains visible with
+its reason and an explicit action to choose an available method; «Решить» stays disabled.
+The teacher can compare arguments by changing the method while retaining the same statement,
+construction and camera. Every change restarts the deliberate reveal flow.
 
 A new task kind typically requires a specification in `src/solve/types.ts`, a solver in
 `src/solve/solvers.ts`, and exact-result tests. The renderer must never re-solve the
@@ -2295,10 +2456,35 @@ available during presentation because it does not author the lesson. Presentatio
 closes both editors and transient capture — the statement pick and the armed task-data slot
 alike, because neither can be answered by a click the mode itself refuses — then restores the
 previous interaction mode on
-exit. The left drawer is forced to its read-only overview and the right drawer to a
-statement-and-data summary plus the prepared solution. UI controls and the figure-dispatch
-boundary both reject authoring while active; solution reveal and drawing navigation remain
-available.
+exit. The left drawer starts at its overview and permits read-only catalogue navigation
+and object inspection. Its dedicated read-only inspector displays definitions and explicit
+measurement reveal without mounting editors, construction actions, visibility mutations,
+or delete controls. The right drawer presents a statement-and-data summary plus the
+prepared solution. UI controls and the figure-dispatch
+boundary both reject geometry and task-data authoring while active; solution reveal,
+method selection and drawing navigation remain available. Selecting another explanation is
+an explicit lesson-navigation action: it saves the selected method code and hides the answer
+and steps without changing the question or camera.
+
+The net's zoom, fit and length switch share one wrapping control group, so opposing
+floating rows cannot overlap when an open compact Actions panel reduces drawing height.
+Task guidance uses the actual open/collapsed panel state. A closed wide column is reached
+through its visible Task stub; a drawer is reached through the Task and solution ribbon
+button. Only an exposed wide column is called the right column. The same destination
+contract serves Solve, method availability and solution disclosure. The
+status strip spans the drawing and tool-rail columns, retaining the same fixed height
+during dragging. This gives narrow-screen guidance room beside Appearance without taking
+more drawing height. Longer notices can be scrolled by touch or keyboard instead of being
+silently clamped. The Appearance menu portals within the app, above drawers and below
+modal confirmations. It is positioned above its footer trigger inside the current workspace
+bounds, and longer content scrolls there. Pointer dismissal recognizes both the trigger
+and the portaled panel; Escape closes it and restores trigger focus. The portal remains
+inside the app so guided target discovery and theme inheritance continue to work.
+
+A contextual Start segment here action records transient single-action ownership. Finishing
+or cancelling it returns to Select, whereas a deliberately selected persistent Draw tool
+continues to own subsequent clicks. This ownership never enters documents, and replacing
+the document or abandoning the construction clears it with the pending endpoint.
 
 The status strip under the drawing changes with it. Every authoring prompt names something
 presentation has taken off the screen — a column, a rail tool, «Решить» — so one branch
@@ -2318,14 +2504,13 @@ Targets are at least 40 px on desktop and 48 px with a coarse pointer. Save keep
 and position: meaningful work awaiting an explicit save gets the accent, and a confirmed
 current named save is neutral. No other global command inherits that accent.
 
-At widths up to 600 px, the title and work state stay visible, followed by Library,
+At widths up to 600 px, or up to 1000 px with a coarse pointer, the title and work state stay visible, followed by Library,
 Presentation and the labeled «Действия» disclosure. Remaining commands are ordinary buttons
 in that panel, reachable with Tab and touch. Escape closes it and restores focus; outside
 interaction/focus departure closes it. Modal commands first focus the persistent disclosure
 trigger so modal focus restoration has a live destination. Crossing the breakpoint resets
-the disclosure and restores header focus if a replaced control held it. This narrow-only
-exception keeps direct actions on desktop and interactive boards without changing the editor's
-interaction model. Storage/cloud errors use a separate wrapping row with complete explanation
+the disclosure and restores header focus if a replaced control held it. The same compact layout preserves drawing space on a narrow interactive board while wider
+boards and desktop windows keep direct actions. It does not change the editor's interaction model. Storage/cloud errors use a separate wrapping row with complete explanation
 and recovery actions; no actionable text is clamped or hidden. The header reports its measured height through a
 CSS variable so transient document notices appear below it instead of covering the work state. The visible product name
 remains in the construction overview and the header retains an accessible `h1`.
@@ -2464,7 +2649,10 @@ separate layout for every combination of collapsed columns. Below 1400 px, the c
 in place and is seen first, and the side columns become mutually exclusive slide-out
 panels: they slide past the edge but remain in the tree — their scroll position, focus, and
 mounted WebGL-context scene stay alive. A tab strip opens them, and the panel sits under it
-without covering its own button. «Режим показа» (presentation mode) is turned on with a
+without covering its own button. Its lower edge ends above the fixed status strip, using
+the same `--center-status-height` as that strip. Both compact authoring and presentation
+therefore preserve complete guidance and unique warnings below either drawer. Only the
+overlay changes height: the canvas bounds and camera do not change. «Режим показа» (presentation mode) is turned on with a
 button in the top bar, applies the same model at any width, hides the global top bar, and
 leaves an explicit exit above the scene. This is transient UI state: it does not enter the
 document, the history, or autosave.
@@ -2489,7 +2677,16 @@ for a companion drawing only when the document has a figure to place beside it. 
 centre-container width of 840 px the selected tab visually continues into the drawing
 surface; in a narrower column it remains an ordinary tab because the strip may wrap.
 The bottom strip carries the current mode, exactly the next action, and the «Оформление»
-menu with its toggles and quick views. Snapping, the drag direction, the second endpoint's
+menu with its toggles and quick views. Its portal preserves a logical keyboard route:
+keyboard activation focuses the first enabled, visible control, skipping hidden, disabled
+and inert targets. Changes to those controls revalidate focus while it belongs to the
+open panel, including a browser blur caused by hiding or disabling its current command.
+The container is a fallback when none are available. Shift-Tab from
+the first control closes the panel and returns to its trigger; Tab after the final control
+closes it and resumes the document's native order after that trigger. Escape returns to
+the trigger. Pointer opening leaves focus alone, and the next forward Tab from the trigger
+enters the settings. An outside pointer or focus move dismisses the panel without stealing
+focus. This is a non-modal disclosure, not a focus trap.  Snapping, the drag direction, the second endpoint's
 coordinates, and expansion sit as overlays above the canvas and therefore do not change its
 size.
 
@@ -2514,7 +2711,8 @@ The invariant is pinned by exhaustive sweep in `src/app/solutionFreshness.test.t
 
 The header uses explicit layout tiers rather than allowing unrelated command groups to
 wrap opportunistically: a single row above 1700 px; two rows through 1001–1700 px;
-a stacked adaptation through 601–1000 px; and the narrow disclosure at 600 px or below.
+a stacked adaptation through 601–1000 px with a fine pointer; and the narrow disclosure at
+600 px or below, extended through 1000 px for coarse pointers.
 The primary work state and secondary location remain readable throughout. A solid accent
 belongs to the active tool and meaningful work awaiting explicit Save; tabs and global
 commands use shape without competing for that color.
@@ -2530,7 +2728,10 @@ have priority over auxiliary points, the size of the selected object comes next,
 labels move around all of them, and axis letters yield to everything. When room is tight, a coordinate row disappears before a point name.
 An off-camera geometric anchor does not take a cue label with it: the label is clamped to
 the visible canvas before axis letters are placed. The origin label `O` is not drawn
-separately when a named point already occupies the origin.
+separately when a named point already occupies the origin. Crowded mathematical labels
+search complete rings around their projected anchors. A still-valid offset is retained
+through small camera movements; larger displacements receive a thin leader back to the
+anchor. This also separates height cues from nearly coincident round-body centres.
 
 The size of the selected object hangs in the same group as the vertex names, so it obeys
 the «Названия вершин» switch and the same layout. Its own place is decided across the
@@ -2595,7 +2796,13 @@ different numbers would leave a gap in which the gesture means neither one nor t
 
 ## Solution steps
 
-Every step has a stable `id` (`src/solve/types.ts`), and reveal state is tracked by step
+`Solution.warnings` contains only always-visible computation limits and omitted context.
+Task-specific conclusions (section type, contact with a face/edge, zero distance, collinearity
+or coplanarity) belong to the corresponding revealed proof step. Collapsing steps hides
+those conclusions again; answer disclosure stays separate. Missing derivations of dependent
+round-body dimensions remain visible warnings, and unsupported operations still return errors.
+
+Each method owns its own proof and cues. Every step has a stable `id` (`src/solve/types.ts`), and reveal state is tracked by step
 names, not by their numbers. Recomputing the solution carries what was shown over to the new
 list via `reconcileProgress` (`src/solve/steps.ts`): a revealed step is not closed back up,
 and a scale-normalizing step inserted at the front simply shifts the counter.

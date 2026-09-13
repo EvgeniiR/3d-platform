@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { nextFrames, useCoarsePointer, waitForScene, waitForSavedDraft, waitForStoredWork, canvas, touchDrag } from './helpers';
 import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const guide = (page: Page) => page.getByRole('region', { name: 'Практическое знакомство' });
@@ -39,6 +40,59 @@ async function finishPractice(page: Page, touch = false) {
   await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
   await expect(page.locator('.scene-readout__name')).toHaveCount(0);
 }
+for (const width of [1280, 1920]) test(`guided appearance keeps keyboard focus on the enabled command at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1080 });
+  await start(page); await drawDiagonal(page);
+  await page.locator('.tool[aria-label^="Выбрать —"]').click();
+  await click(page, 'Развёртка'); await click(page, 'Проекция');
+  await page.getByLabel('Относительно чего строить чертёж').selectOption('v:A');
+  await click(page, 'Фигура'); await expect(guide(page)).toHaveAttribute('data-phase', '7');
+  const trigger = page.locator('.center-status .popover__button');
+  const menu = page.locator('.popover__panel');
+  const wireframe = menu.locator('[data-practice-target="wireframe"]');
+  const normal = menu.locator('[data-practice-target="normal"]');
+  // Reach the opener through native Tab from the just-used Figure tab.
+  for (let count = 0; count < 30 && !(await trigger.evaluate((node) => node === document.activeElement)); count++) await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Tab');
+  const successor = await page.locator(':focus').elementHandle();
+  await page.keyboard.press('Shift+Tab'); await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(normal).toHaveAttribute('inert', ''); await expect(wireframe).toBeFocused();
+  const evidence = 'walkthrough/2026-09-13-school-methods-ui/popover-focus-recovery';
+  mkdirSync(evidence, { recursive: true });
+  await page.waitForSelector('.viewport canvas'); await nextFrames(page);
+  await page.screenshot({ path: `${evidence}/guide-${width}-wireframe-focused.png` });
+  await page.keyboard.press('Shift+Tab'); await expect(menu).toBeHidden(); await expect(trigger).toBeFocused();
+  await page.keyboard.press('Space'); await expect(wireframe).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(menu).toBeHidden();
+  expect(await page.evaluate((node) => node === document.activeElement, successor)).toBe(true);
+  await page.keyboard.press('Shift+Tab'); await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(wireframe).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(guide(page)).toHaveAttribute('data-phase', '8');
+  await expect(wireframe).toHaveAttribute('inert', ''); await expect(normal).toBeFocused();
+  await nextFrames(page);
+  await page.screenshot({ path: `${evidence}/guide-${width}-normal-focused.png` });
+  await page.keyboard.press('Escape'); await expect(menu).toBeHidden(); await expect(trigger).toBeFocused();
+  await page.keyboard.press('Space'); await expect(normal).toBeFocused();
+  // An intentional move to Help must win over the panel's pending focus repair.
+  await click(page, 'Справка'); await expect(menu).toBeHidden();
+  const dialog = page.getByRole('dialog'); await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape'); await expect(dialog).toBeHidden();
+  for (let count = 0; count < 30 && !(await trigger.evaluate((node) => node === document.activeElement)); count++) await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused(); await page.keyboard.press('Enter'); await expect(normal).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
+  await expect(menu).toBeHidden(); await expect(trigger).toBeFocused();
+  await nextFrames(page);
+  await page.screenshot({ path: `${evidence}/guide-${width}-complete.png` });
+  writeFileSync(`${evidence}/guide-${width}.json`, JSON.stringify({
+    profile: await page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio, coarse: matchMedia('(pointer: coarse)').matches, noHover: matchMedia('(hover: none)').matches, touchPoints: navigator.maxTouchPoints })),
+    nativeEntryAndExit: true, initialGatedFocus: 'Каркас', advancedGatedFocus: 'По умолчанию', helpFocusRetained: true, completionTriggerFocus: true,
+  }, null, 2));
+});
 for (const width of [1280, 1920]) {
   test(`interface practice retains a real scene diagonal and observed views at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1080 }); await start(page); const height = (await guide(page).boundingBox())!.height;

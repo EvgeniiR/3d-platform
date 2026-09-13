@@ -47,7 +47,11 @@ export interface SolutionStep {
   cues: Cue[];
 }
 
+export type SolutionMethod = 'coordinate' | 'synthetic' | 'volume';
+
 export interface Solution {
+  /** Stable preparation choice; display names are localized by the method registry. */
+  method?: SolutionMethod;
   /** Что именно найдено — заголовок над решением. */
   question: string;
   steps: SolutionStep[];
@@ -55,6 +59,7 @@ export interface Solution {
   answerTex: string;
   /** Подсветка итогового кадра. */
   cues: Cue[];
+  /** Always-visible limits or omitted context; task conclusions belong to revealed steps. */
   warnings: string[];
 }
 

@@ -96,7 +96,7 @@ test('round-solid vertices start a separate polyhedron explicitly', async ({ pag
 
   await expect(page.getByRole('heading', { name: 'Параметры круглого тела' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Вершины отдельного многогранника' })).toBeVisible();
-  await expect(page.getByText('У круглого тела нет вершин.')).toBeVisible();
+  await expect(page.getByText(/Вершины в этой таблице относятся к отдельному многограннику/)).toBeVisible();
   await expect(page.getByRole('button', { name: '+ вершина многогранника' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Начать отдельный многогранник' }).click();

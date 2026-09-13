@@ -6,8 +6,10 @@ import {
   type StatementState,
 } from '../app/document';
 import type { AppState } from '../app/store';
+import { roundBodyGivens, statementBodyText } from './bodyStatement';
 import { displayName } from '../math/format';
 import { faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
+import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
 import { getTemplate } from '../model/templates';
 import type { CueColor, TaskKind } from '../solve/types';
 import { getTaskSpec } from '../solve/types';
@@ -139,20 +141,7 @@ export function resolveStatementReference(
           type: reference.kind,
         };
       }
-      const at = (id: string) => displayName(byId.get(id)?.name ?? '?');
-      const radius = (() => {
-        switch (body.radius.kind) {
-          case 'expr': return body.radius.value;
-          case 'to-point': return `${at(body.radius.from)}${at(body.radius.to)}`;
-          case 'face-incircle': return `вписанной окружности ${body.radius.refs.map(at).join('')}`;
-          case 'face-circumcircle': return `описанной окружности ${body.radius.refs.map(at).join('')}`;
-        }
-      })();
-      const text = body.kind === 'cylinder'
-        ? `цилиндр ${at(body.base)}${at(body.top)} радиуса ${radius}`
-        : body.kind === 'cone'
-          ? `конус с вершиной ${at(body.apex)}, центром основания ${at(body.base)} и радиусом ${radius}`
-          : `шар с центром ${at(body.center)} и радиусом ${radius}`;
+      const text = statementBodyText(state.scene, body);
       const anchors = body.kind === 'sphere'
         ? [body.center]
         : body.kind === 'cylinder'
@@ -306,6 +295,16 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
   // it would be a permanent, self-contradicting claim (see `docs/architecture.md`,
   // «Набросок»). The statement starts at the task's own clause instead.
   const figureless = !hasVertices && !solid;
+  // The subject is the live target field itself. Repeating a separate body reference
+  // would duplicate its dimensions and become misleading after selecting another body.
+  if (solid && (kind === 'solid-volume' || kind === 'solid-surface-area')) {
+    return nodesFromChunks(['Дан ', { kind: 'taskField', key: 'body' },
+      kind === 'solid-volume' ? ', найдите его объём.' : ', найдите площадь его полной поверхности.']);
+  }
+  if (solid && kind === 'section') {
+    return nodesFromChunks(['Дан ', { kind: 'taskField', key: 'target' },
+      '. Постройте сечение плоскостью через точки ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.']);
+  }
   const chunks: TemplateChunk[] = figureless
     ? []
     : solid
@@ -432,4 +431,32 @@ export function statementWithoutFigureReference(statement: StatementState): Stat
   if (nodes.length === 0 || nodes[0].kind === 'reference') nodes.unshift(statementTextNode(''));
   if (nodes.at(-1)?.kind === 'reference') nodes.push(statementTextNode(''));
   return { ...statement, nodes };
+}
+
+/** Generated wording has a bounded givens contract; authored text is never guessed from prose. */
+export function generatedStatementWarning(state: AppState): string | null {
+  if (state.statement.mode !== 'scene' || state.statement.edited) return null;
+  const key = state.taskKind === 'section' ? 'target'
+    : state.taskKind === 'solid-volume' || state.taskKind === 'solid-surface-area' ? 'body' : null;
+  if (key === null) return null;
+  const body = state.scene.bodies.find((candidate) => candidate.id === state.slots[key]?.[0]);
+  if (!body) return null;
+  let { missing } = roundBodyGivens(state.scene, body);
+  if (state.taskKind === 'section' && body.kind === 'cylinder' && missing.includes('axis')) {
+    // Equal generator fractions suffice independently of the actual axis height.
+    if (sceneCylinderSectionLevel(state.scene, body.id, state.slots.plane ?? []) !== null) {
+      missing = missing.filter(kind => kind !== 'axis');
+    }
+  }
+  const at = (id: string) => displayName(state.scene.points.find((point) => point.id === id)?.name ?? '?');
+  const descriptions = missing.map((kind) => {
+    if (kind === 'axis' && body.kind !== 'sphere') return body.kind === 'cylinder'
+      ? `положение центров оснований ${at(body.base)} и ${at(body.top)}`
+      : `положение вершины ${at(body.apex)} относительно центра основания ${at(body.base)}`;
+    return body.radius.kind === 'to-point' ? `длину радиуса ${at(body.radius.from)}${at(body.radius.to)}`
+      : body.radius.kind === 'face-incircle' || body.radius.kind === 'face-circumcircle'
+        ? `размеры грани ${body.radius.refs.map(at).join('')}, определяющей радиус` : 'радиус';
+  });
+  return descriptions.length === 0 ? null
+    : `Автоматическое условие не задаёт ${descriptions.join('; ')}. Допишите исходные размеры или определения нужных точек. Вычисляемое решение использует построенную фигуру.`;
 }

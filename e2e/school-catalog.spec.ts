@@ -1,0 +1,134 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
+import { waitForScene } from './helpers';
+
+async function openSchoolBook(page: Page) {
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  return dialog;
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+});
+
+test('a teacher finds an advanced volume exercise and opens that method with the answer hidden', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const dialog = await openSchoolBook(page);
+  await dialog.getByLabel('Тип задачи', { exact: true }).selectOption('distance-point-plane');
+  await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('triangular-prism');
+  await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('volume');
+  await dialog.getByLabel('Уровень в задачнике', { exact: true }).selectOption('exam');
+  await expect(dialog.locator('.library-item')).toHaveCount(1);
+  await expect(dialog.locator('.library-item')).toContainText('Треугольная призма: расстояние до наклонной плоскости');
+  await dialog.locator('.library-item').click();
+  const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
+  await expect(preview).toContainText('Метод объёмов');
+  await expect(preview).not.toContainText('24√273');
+  await expect(preview.getByRole('button', { name: 'Открыть задачу', exact: true })).toBeInViewport({ ratio: 1 });
+  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveValue('volume');
+  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Показать ответ', exact: true })).toBeVisible();
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+});
+
+test('combined filters survive a closed catalogue and reset together after an empty result', async ({ page }) => {
+  let dialog = await openSchoolBook(page);
+  await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('octahedron');
+  await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('volume');
+  await expect(dialog.locator('.library-item')).toHaveCount(0);
+  await expect(dialog.getByText('Готовых задач по этому запросу нет. Измените запрос или фильтры.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  dialog = await openSchoolBook(page);
+  await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('octahedron');
+  await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveValue('volume');
+  await dialog.getByRole('button', { name: 'Сбросить поиск', exact: true }).click();
+  await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('');
+  await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveValue('');
+  await expect(dialog.locator('.library-item')).toHaveCount(24);
+  await dialog.getByRole('button', { name: 'Показать ещё готовые задачи', exact: true }).click();
+  await expect(dialog.locator('.library-item')).toHaveCount(48);
+});
+
+for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 }, { width: 900, height: 700 }, { width: 390, height: 844 }]) {
+  test(`school filters stay readable and operable at ${size.width} by ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const dialog = await openSchoolBook(page);
+    await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('synthetic');
+    for (const name of ['Фигура в задачнике', 'Способ решения в задачнике', 'Уровень в задачнике']) {
+      const control = dialog.getByLabel(name, { exact: true });
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(40);
+      expect(box?.x).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(size.width);
+    }
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    await expect(dialog.locator('.library-item').first()).toContainText('Геометрический');
+    await dialog.locator('.library-item').first().click();
+    const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
+    const open = preview.getByRole('button', { name: 'Открыть задачу', exact: true });
+    await expect(open).toBeInViewport({ ratio: 1 });
+    const before = await open.boundingBox();
+    expect(before?.height).toBeGreaterThanOrEqual(40);
+    const content = preview.locator('.school-task-preview');
+    expect((await content.boundingBox())?.height).toBeGreaterThan(40);
+    await content.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(open).toBeInViewport({ ratio: 1 });
+    expect((await open.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 1);
+  });
+}
+
+for (const exercise of [
+  { title: 'Цилиндр: объём по радиусу и высоте', height: '5' },
+  { title: 'Конус: площадь полной поверхности', height: '4' },
+  { title: 'Цилиндр: поперечное сечение', height: '5', construction: 'середины трёх различных образующих' },
+]) {
+  test(`a complete round-solid condition survives preview and opening: ${exercise.title}`, async ({ page }) => {
+    const dialog = await openSchoolBook(page);
+    await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(exercise.title);
+    await expect(dialog.locator('.library-item')).toHaveCount(1);
+    await dialog.locator('.library-item').click();
+    const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
+    await expect(preview.locator('.catalog-statement')).toContainText(`высота равна ${exercise.height}`);
+    if (exercise.construction) await expect(preview.locator('.catalog-statement')).toContainText(exercise.construction);
+    await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+    const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+    if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.locator('.statement-editor__surface')).toContainText(`высота равна ${exercise.height}`);
+    if (exercise.construction) await expect(page.locator('.statement-editor__surface')).toContainText(exercise.construction);
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+    if (exercise.construction) {
+      await page.getByRole('button', { name: 'Решить', exact: true }).click();
+      await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+      await expect(page.locator('.step__title')).toHaveText([
+        'Одинаковая высота над основанием', 'Плоскость, параллельная основаниям', 'Сечение — круг', 'Площадь сечения',
+      ]);
+      await expect(page.locator('.steps')).not.toContainText('Координаты точек');
+      await expect(page.locator('.steps')).toContainText('O₂ — точка пересечения оси цилиндра');
+      const parallelStep = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Плоскость, параллельная основаниям' }) });
+      await parallelStep.click();
+      await expect(parallelStep).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^α$/ })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^\(MNK\)$/ })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: 'O₂' })).toHaveCount(0);
+      await expect(page.locator('.answer__value')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
+      await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('.viewport canvas')).toBeVisible();
+      await expect(page.locator('.statement-editor__surface')).toContainText(exercise.construction);
+      await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+      await expect(page.locator('.answer__value')).toHaveCount(0);
+    }
+  });
+}

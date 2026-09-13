@@ -1,0 +1,100 @@
+import { displayName, escapeName, radToTex, rootValue } from '../math/format';
+import { parseExact } from '../math/parse';
+import { radIsZero, radSub } from '../math/rad';
+import { vEq, vLenSq, vSub } from '../math/vec3';
+import type { BodyGeometry } from '../model/bodies';
+import { givenRoundBodyHeight, roundBodyGivens } from '../model/roundBodyGivens';
+import type { Scene, SceneBody } from '../model/types';
+import { coordsTex, factorTex } from './helpers';
+import type { Cue, Pt, SolutionStep } from './types';
+
+export interface RoundDimensionEvidence {
+  steps: SolutionStep[];
+  radiusDerived: boolean;
+  heightDerived: boolean;
+  notes: string[];
+  warnings: string[];
+  error?: string;
+}
+
+export interface RoundDimensionNeeds {
+  radius?: boolean;
+  height?: boolean;
+}
+
+/** Authored coordinates justify only the dimensions consumed by the selected formula. */
+export function roundDimensionEvidence(scene: Scene, body: SceneBody, geometry: BodyGeometry, needs: RoundDimensionNeeds = {}): RoundDimensionEvidence {
+  const radiusNeeded = needs.radius !== false;
+  const heightNeeded = needs.height !== false && body.kind !== 'sphere';
+  const requiredPoints = new Set<string>();
+  if (radiusNeeded && body.radius.kind === 'to-point') {
+    requiredPoints.add(body.radius.from);
+    requiredPoints.add(body.radius.to);
+  }
+  if (heightNeeded) {
+    requiredPoints.add(body.base);
+    requiredPoints.add(body.kind === 'cylinder' ? body.top : body.apex);
+  }
+  const givens = roundBodyGivens(scene, body);
+  const points = new Map<string, Pt>();
+  for (const point of givens.coordinatePoints) {
+    if (!requiredPoints.has(point.id) || point.def.kind !== 'coords') continue;
+    try {
+      points.set(point.id, { id: point.id, name: point.name, position: {
+        x: parseExact(point.def.x), y: parseExact(point.def.y), z: parseExact(point.def.z),
+      } });
+    } catch {
+      return { steps: [], radiusDerived: false, heightDerived: false, notes: [], warnings: [], error: 'Допишите заданные координаты точек, определяющих размеры тела.' };
+    }
+  }
+  const pointCues = (items: Pt[]): Cue[] => items.map(point => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
+  const result: RoundDimensionEvidence = { steps: [], radiusDerived: false, heightDerived: false, notes: [], warnings: [] };
+  if (points.size > 0) {
+    result.steps.push({
+      id: 'solid-coordinate-givens', title: 'Заданные координаты', lines: [...points.values()].map(coordsTex),
+      note: 'Координаты этих точек заданы в прямоугольной системе координат.', cues: pointCues([...points.values()]),
+    });
+  }
+  const distance = (symbol: 'r' | 'h', from: Pt, to: Pt, note: string): SolutionStep => {
+    const square = vLenSq(vSub(to.position, from.position));
+    const substitution = (['x', 'y', 'z'] as const).map(axis => `\\left(${factorTex(to.position[axis])}-${factorTex(from.position[axis])}\\right)^2`).join('+');
+    return {
+      id: `solid-${symbol}-coordinate-distance`, title: symbol === 'h' ? 'Высота по координатам' : 'Радиус по координатам',
+      lines: [`${symbol}=${escapeName(from.name)}${escapeName(to.name)}`, `${symbol}^2=${substitution}`, `${symbol}^2=${radToTex(square)},\\qquad ${symbol}=${rootValue(square).tex}`],
+      note: `${note} Квадрат расстояния между двумя точками равен сумме квадратов разностей их одноимённых координат.`,
+      cues: [...pointCues([from, to]), { kind: 'segment', from: from.position, to: to.position, color: 'aux', label: symbol }],
+    };
+  };
+  if (radiusNeeded && body.radius.kind === 'to-point') {
+    const from = points.get(body.radius.from), to = points.get(body.radius.to);
+    if (from && to) {
+      if (!radIsZero(radSub(vLenSq(vSub(to.position, from.position)), geometry.radiusSq))) result.error = 'Заданные концы радиуса не соответствуют выбранному телу.';
+      else {
+        result.radiusDerived = true;
+        result.steps.push(distance('r', from, to, 'Радиус задан длиной указанного отрезка.'));
+      }
+    }
+  } else if (radiusNeeded && body.radius.kind === 'expr') result.notes.push('Радиус задан в условии.');
+  if (heightNeeded && geometry.kind !== 'sphere') {
+    if (givenRoundBodyHeight(scene, body) !== null) result.notes.push('Высота задана в условии.');
+    else {
+      const from = points.get(body.base), to = points.get(body.kind === 'cylinder' ? body.top : body.apex);
+      const far = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+      if (from && to) {
+        if (!vEq(from.position, geometry.base) || !vEq(to.position, far)) result.error = 'Заданные точки оси не соответствуют выбранному телу.';
+        else {
+          result.heightDerived = true;
+          result.steps.push(distance('h', from, to, body.kind === 'cylinder'
+            ? 'Высота прямого кругового цилиндра равна расстоянию между центрами оснований.'
+            : 'Высота прямого кругового конуса равна расстоянию от вершины до центра основания.'));
+        }
+      }
+    }
+  }
+  const missing = givens.missing.filter(kind => kind === 'axis' ? heightNeeded : radiusNeeded);
+  if (missing.length > 0) {
+    const dimensions = missing.map(kind => kind === 'axis' ? 'высоты' : 'радиуса').join(' и ');
+    result.warnings.push(`Вычисление ${dimensions} из зависимого построения здесь не расписано. Для полного решения задачи обоснуйте эти размеры по условию; ниже приведена их точная подстановка в формулы тела.`);
+  }
+  return result;
+}

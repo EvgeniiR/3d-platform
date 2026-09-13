@@ -1,0 +1,14 @@
+/* A displaced mathematical label keeps a visible connection to its 3D anchor. */
+.scene-label--displaced::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--label-leader-x));
+  top: calc(50% + var(--label-leader-y));
+  width: var(--label-leader-length);
+  height: 1px;
+  background: currentColor;
+  opacity: 0.5;
+  transform: rotate(var(--label-leader-angle));
+  transform-origin: left center;
+  pointer-events: none;
+}

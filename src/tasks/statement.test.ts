@@ -116,7 +116,7 @@ describe('условие сцены с круглым телом', () => {
     expect(text).toMatch(/^Дан шар/);
     expect(text).not.toContain('Радиус = ');
     expect(text).not.toMatch(/,\s*[А-ЯA-Z][а-яa-z]+ = /);
-    expect(text).toContain(', найдите объём');
+    expect(text).toContain(', найдите его объём');
     // И единственное тело сцены уже подставлено в поле задачи.
     expect(text).not.toContain('тело не выбрано');
   });

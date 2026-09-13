@@ -141,7 +141,8 @@ describe('плоскости, площади, объёмы', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.solution.answerTex).toBe('V = 0');
-      expect(result.solution.warnings.join(' ')).toContain('одной плоскости');
+      expect(result.solution.warnings).toEqual([]);
+      expect(result.solution.steps.find(step => step.id === 'triple-product')?.note).toContain('одной плоскости');
     }
   });
 });
@@ -302,7 +303,8 @@ describe('сечения', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.solution.answerTex).toBe('S = 8\\sqrt{3} \\approx 13,8564');
-    expect(result.solution.warnings[0]).toContain('треугольник');
+    expect(result.solution.warnings).toEqual([]);
+    expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('треугольник');
   });
 
   it('сечение куба через середины рёбер — правильный шестиугольник', () => {
@@ -316,7 +318,8 @@ describe('сечения', () => {
     const result = solve('section', { slots: { plane: [m, n, k] }, faces, allPoints: points });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.solution.warnings[0]).toContain('шестиугольник');
+    expect(result.solution.warnings).toEqual([]);
+    expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('шестиугольник');
     expect(result.solution.answerTex).toBe('S = 12\\sqrt{3} \\approx 20,7846');
   });
 
@@ -329,7 +332,8 @@ describe('сечения', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.solution.answerTex).toBe('S = 16');
-    expect(result.solution.warnings[0]).toContain('четырёхугольник');
+    expect(result.solution.warnings).toEqual([]);
+    expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('четырёхугольник');
   });
 
   it('сообщает, если плоскость не пересекает фигуру', () => {
@@ -443,7 +447,7 @@ describe('сечение круглого тела', () => {
     if (!result.ok) return;
 
     expect(result.solution.steps.find((step) => step.id === 'body-section-circle')?.lines.join('\n'))
-      .toContain('R = \\sqrt{2}');
+      .toContain('R = r = \\sqrt{2}');
     expect(result.solution.steps.find((step) => step.id === 'body-section-area')?.lines.join('\n'))
       .toContain('S = \\pi R^2 = 2\\pi');
   });

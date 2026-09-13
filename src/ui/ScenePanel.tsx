@@ -66,6 +66,8 @@ export interface ScenePanelProps {
   /** Every developable component that moves under the one fold control. */
   foldPlan: FoldPlan;
   cues: readonly Cue[];
+  /** Non-disclosing extents of the prepared explanation. */
+  framingCues: readonly Cue[];
   selection: readonly string[];
   selectedObject: SceneObjectSelection | null;
   secondarySelectedObject?: SceneObjectSelection | null;
@@ -217,6 +219,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     lastRefit.current = props.refitToken;
     viewportRef.current?.setFigure(props.figure, { refit });
   }, [props.figure, props.refitToken]);
+
+  useEffect(() => {
+    viewportRef.current?.setFramingCues(props.framingCues);
+  }, [props.framingCues, props.refitToken]);
 
   useEffect(() => {
     viewportRef.current?.setCues(props.cues);

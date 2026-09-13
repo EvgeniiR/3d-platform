@@ -1,0 +1,61 @@
+.school-catalog-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr);
+  gap: 12px;
+  min-width: 0;
+  margin: 0 0 18px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.school-catalog-filters legend { padding: 0 6px; font-weight: 650; }
+.school-catalog-filters label { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
+.school-catalog-filters select { width: 100%; min-height: 42px; }
+.school-task-meta { display: grid; gap: 4px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.school-task-meta > :first-child, .school-task-level { font-weight: 650; color: var(--text); }
+.school-task-details { padding: 12px 0; border-top: 1px solid var(--border); }
+.school-task-details p { margin: 8px 0; font-size: 13px; line-height: 1.55; }
+@media (max-width: 720px) {
+  .school-catalog-filters { grid-template-columns: 1fr; }
+}
+
+.tasks-detail.tasks-detail--school {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+.tasks-detail--school > .btn { flex-shrink: 0; margin: 0; }
+.school-task-preview { flex: 1; min-height: 0; overflow-y: auto; }
+.school-task-preview__actions {
+  flex-shrink: 0;
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.school-task-preview__actions > .btn { min-height: 44px; width: 100%; }
+.school-task-preview__actions > .hint { margin: 0; }
+
+@media (max-height: 900px), (max-width: 850px) {
+  .tasks-workspace:has(.tasks-detail--school) > .tasks-lead,
+  .tasks-workspace:has(.tasks-detail--school) > [role="tabpanel"] > .tasks-toolbar,
+  .tasks-workspace:has(.tasks-detail--school) > [role="tabpanel"] > .tasks-source-filters,
+  .tasks-workspace:has(.tasks-detail--school) .school-catalog-filters {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .tasks-workspace > [role="tabpanel"]:has(.school-catalog-filters):not(:has(.tasks-detail--school)) {
+    display: block;
+    overflow-y: auto;
+  }
+  .tasks-workspace:has(.school-catalog-filters) .tasks-browser:not(.has-selection) {
+    display: block;
+    overflow: visible;
+  }
+  .tasks-workspace:has(.school-catalog-filters) .tasks-browser:not(.has-selection) .tasks-browser__list {
+    overflow: visible;
+  }
+}

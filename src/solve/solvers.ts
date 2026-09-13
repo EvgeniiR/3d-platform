@@ -12,15 +12,17 @@
  * в разных видах задач не мешают: шаги сопоставляются только внутри одного решения.
  */
 
-import { crossSection, footOnPlane, planeFromPoints, polygonArea, type Plane } from '../geometry/section';
+import { crossSection, footOnPlane, planeFromPoints, polygonArea, type Plane, type SectionResult } from '../geometry/section';
 import type { BodyGeometry } from '../model/bodies';
 import { solidSection } from '../model/solidSection';
 import { measuresOfSolid } from '../model/solidMeasures';
+import { roundDimensionEvidence } from './roundDimensions';
 import { type Rad, radAbs, radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
 import {
   planeEquationTex,
   radToTex,
   rootValue,
+  valueInContextTex,
   simplifyDirection,
   toSmallestIntegers,
   vecToTex,
@@ -42,7 +44,7 @@ import {
   crossDeterminantTex,
   divideByRoot,
   divideRoots,
-  dotSubstitutionTex,
+  dotCalculationTex,
   factorTex,
   lengthDerivation,
   productOfLengths,
@@ -52,10 +54,19 @@ import {
   vectorTex,
 } from './helpers';
 import { FIGURE_TARGET, getTaskSpec, type Cue, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { solveSchool } from './school';
+import { solutionQuestion } from './question';
+import { cylinderLevelSectionPremises, sectionCenterName } from './roundSectionProof';
+import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionPlaneStep } from './roundSectionDerivation';
+import type { Scene } from '../model/types';
+import type { SolutionMethod } from './types';
 import type { MeasureScale } from '../math/dimension';
-import { applyMeasureScale } from './dimensions';
+import { applyMeasureScale, coordinateSymbols } from './dimensions';
 
 export interface SolveInput {
+  method?: SolutionMethod;
+  /** Semantic definitions and template parameters used as school-proof premises. */
+  scene?: Scene;
   slots: Record<string, Pt[]>;
   /** Грани фигуры в порядке обхода — нужны для сечения. */
   faces?: V3[][];
@@ -85,9 +96,23 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     if (ids.size !== chosen.length) {
       return { ok: false, error: `${slot.label}: точки не должны повторяться` };
     }
+    // A line or plane must exist geometrically, even when coincident points have
+    // different ids. Every method receives the same validated mathematical domain.
+    if (slot.count === 2 && vEq(chosen[0].position, chosen[1].position)) {
+      return { ok: false, error: `${slot.label}: точки прямой совпадают` };
+    }
+    if (slot.plane && !planeFromPoints(chosen[0].position, chosen[1].position, chosen[2].position)) {
+      return { ok: false, error: `${slot.label}: три точки лежат на одной прямой и не задают плоскость` };
+    }
   }
 
   let outcome: SolveOutcome;
+  if (input.method && input.method !== 'coordinate') {
+    outcome = solveSchool(kind, input, input.method);
+    if (!outcome.ok) return outcome;
+    const solution = { ...outcome.solution, question: solutionQuestion(kind,input,outcome.solution.question), method: input.method };
+    return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
+  }
   switch (kind) {
     case 'angle-lines':
       outcome = solveAngleLines(input);
@@ -131,8 +156,9 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     default:
       return { ok: false, error: 'Этот тип задачи пока не поддерживается' };
   }
-  if (!outcome.ok || !input.scale) return outcome;
-  return { ok: true, solution: applyMeasureScale(outcome.solution, kind, input.scale) };
+  if (!outcome.ok) return outcome;
+  const solution = { ...outcome.solution, question: solutionQuestion(kind,input,outcome.solution.question), method: 'coordinate' as const };
+  return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
 }
 
 // ───────────────────────── round-solid measurements ─────────────────────────
@@ -152,17 +178,20 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
   const { body } = selected;
   const measures = measuresOfSolid(body.geometry);
   const radius = rootValue(measures.radiusSq);
+  const definition = input.scene?.bodies.find(candidate => candidate.id === body.id);
+  const evidence = input.scene && definition ? roundDimensionEvidence(input.scene, definition, body.geometry) : null;
+  if (evidence?.error) return { ok: false, error: evidence.error };
   const far = body.geometry.kind === 'sphere'
     ? null
     : body.geometry.kind === 'cylinder'
       ? body.geometry.top
       : body.geometry.apex;
   const base = body.geometry.kind === 'sphere' ? null : body.geometry.base;
-  const dimensionLines = ['r^2=' + radToTex(measures.radiusSq) + ',\\qquad r=' + radius.tex];
-  if (measures.heightSq) {
+  const dimensionLines = evidence?.radiusDerived ? [] : ['r^2=' + radToTex(measures.radiusSq) + ',\\qquad r=' + radius.tex];
+  if (measures.heightSq && !evidence?.heightDerived) {
     dimensionLines.push('h^2=' + radToTex(measures.heightSq) + ',\\qquad h=' + rootValue(measures.heightSq).tex);
   }
-  if (measures.slantSq) {
+  if (measures.slantSq && requested === 'surface') {
     dimensionLines.push('l^2=r^2+h^2=' + radToTex(measures.slantSq) + ',\\qquad l=' + rootValue(measures.slantSq).tex);
   }
   const dimensionCues: Cue[] = [
@@ -173,9 +202,10 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
     id: 'solid-dimensions-' + body.geometry.kind,
     title: body.geometry.kind === 'sphere' ? 'Радиус шара' : 'Размеры тела',
     lines: dimensionLines,
-    note: measures.slantSq
-      ? 'Образующая конуса — гипотенуза прямоугольного треугольника с катетами r и h.'
-      : 'Все размеры получены из точного определения тела в сцене.',
+    note: [...(evidence?.notes ?? ['Размеры вычислены из точного определения тела.']),
+      ...(measures.slantSq && requested === 'surface'
+        ? ['Образующая конуса — гипотенуза прямоугольного треугольника с катетами r и h.'] : []),
+    ].join(' '),
     cues: dimensionCues,
   };
 
@@ -199,7 +229,7 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
     lines: [formula],
     note: requested === 'surface'
       ? 'Полная поверхность включает боковую поверхность и все основания тела.'
-      : 'Подставляем точные радиус и высоту; π остаётся в ответе.',
+      : kind === 'sphere' ? 'Подставляем радиус шара; π остаётся в ответе.' : 'Подставляем радиус и высоту; π остаётся в ответе.',
     cues: dimensionCues,
   };
 
@@ -207,10 +237,10 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
     ok: true,
     solution: {
       question: (requested === 'volume' ? 'Объём' : 'Площадь полной поверхности') + ': ' + body.label,
-      steps: [dimensions, calculation],
+      steps: [...(evidence?.steps ?? []), ...(dimensionLines.length > 0 ? [dimensions] : []), calculation],
       answerTex: (requested === 'volume' ? 'V' : 'S') + ' = ' + piAnswer(value),
       cues: dimensionCues,
-      warnings: [],
+      warnings: evidence?.warnings ?? [],
     },
   };
 }
@@ -261,27 +291,38 @@ function vectorLine(from: Pt, to: Pt, value: V3): string {
   return `${vectorTex(from, to)} = ${vecToTex(value)}`;
 }
 
-/** Нормаль к плоскости через векторное произведение с попыткой сократить координаты. */
+/** Keep the computed cross product distinct from the chosen proportional normal. */
 function normalOfPlane(
   p: Pt,
   q: Pt,
   r: Pt,
-  nameTex: string,
+  name: 'n' | 'n_1' | 'n_2',
 ): { normal: V3; lines: string[]; note: string | null } | null {
   const u = vSub(q.position, p.position);
   const v = vSub(r.position, p.position);
   const raw = vCross(u, v);
   if (vIsZero(raw)) return null;
-  const lines = [
-    `${nameTex} = ${vectorTex(p, q)} \\times ${vectorTex(p, r)} = ${crossDeterminantTex(u, v)} = ${vecToTex(raw)}`,
-  ];
   const { vector, changed } = simplifyDirection(raw);
+  const nameTex = `\\vec{${name}}`;
+  const productName = changed ? name.replace('n', 'w') : name;
+  const productTex = `\\vec{${productName}}`;
+  const lines = [
+    `${productTex} = ${vectorTex(p, q)} \\times ${vectorTex(p, r)}`,
+    `${productTex} = ${crossDeterminantTex(u, v)}`,
+    `${productTex} = ${vecToTex(raw)}`,
+  ];
   if (changed) {
-    lines.push(`${nameTex} = ${vecToTex(vector)}`);
+    const axis = (['x', 'y', 'z'] as const).find(axis => !radIsZero(raw[axis]))!;
+    // A changed simplifyDirection result has rational components; the chosen divisor is nonzero.
+    const factor = radDiv(vector[axis], raw[axis])!;
+    lines.push(
+      `${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`,
+      `${nameTex} = ${vecToTex(vector)}`,
+    );
     return {
       normal: vector,
       lines,
-      note: 'Нормаль можно сократить: пропорциональный вектор задаёт ту же плоскость, а числа становятся меньше.',
+      note: `Векторное произведение обозначено ${displayName(productName.replace('_', ''))}. Для дальнейших вычислений выбираем нормаль ${displayName(name.replace('_', ''))}, умножив его на указанный ненулевой коэффициент. Пропорциональный вектор также перпендикулярен плоскости.`,
     };
   }
   return { normal: vector, lines, note: null };
@@ -299,6 +340,12 @@ function planeOutline(p: Pt, q: Pt, r: Pt): V3[] {
 }
 
 // ─────────────────────────────── углы ───────────────────────────────
+
+/** A line/plane angle uses non-obtuse directions; an oriented dihedral does not. */
+function nonObtuseDirection(first: V3, second: V3): { direction: V3; reversed: boolean } {
+  const reversed = radSign(vDot(first, second)) < 0;
+  return { direction: reversed ? vScale(second, radFromRat(rat(-1n))) : second, reversed };
+}
 
 function solveAngleLines(input: SolveInput): SolveOutcome {
   const [a1, a2] = input.slots.l1;
@@ -334,7 +381,8 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
     id: 'dot-product',
     title: 'Скалярное произведение',
     lines: [
-      `${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)} = ${dotSubstitutionTex(a, b)} = ${radToTex(dot)}`,
+      dotCalculationTex(a, b, dot),
+      `${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)} = ${radToTex(dot)}`,
     ],
     note: radIsZero(dot) ? 'Скалярное произведение равно нулю — значит, прямые перпендикулярны.' : undefined,
     cues: directionCues,
@@ -345,7 +393,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
   steps.push({
     id: 'lengths',
     title: 'Длины векторов',
-    lines: [lengthA.tex, lengthB.tex],
+    lines: [...lengthA.lines, ...lengthB.lines],
     cues: directionCues,
   });
 
@@ -353,10 +401,14 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
   const cos = divideByRoot(radAbs(dot), denominator);
   const productTex =
     lengthA.value.exact && lengthB.value.exact
-      ? `${lengthA.value.tex}\\cdot${lengthB.value.tex}`
+      ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthB.value, 'factor')}`
       : denominator.tex;
 
-  const translated = vAdd(a1.position, b);
+  const chosen = nonObtuseDirection(a, b);
+  const translated = vAdd(a1.position, chosen.direction);
+  const transferredName = chosen.reversed
+    ? `${displayName(b2.name)}${displayName(b1.name)}`
+    : `${displayName(b1.name)}${displayName(b2.name)}`;
   steps.push({
     id: 'cos-angle',
     title: 'Косинус угла',
@@ -368,11 +420,12 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
     ],
     note:
       'Модуль в числителе нужен потому, что угол между прямыми не превышает 90°. ' +
-      'Второй вектор мысленно переносим к началу первого: на чертеже перенесённый подписан ' +
-      '«перенос», а его исходное положение показано пунктиром.',
+      (chosen.reversed
+        ? `Скалярное произведение отрицательно: берём противоположный вектор ${transferredName} той же прямой и той же длины. Его переносим к началу первого, чтобы отметить угол φ, не превышающий 90°.`
+        : `Вектор ${transferredName} переносим к началу первого. Его направление сохраняется, а исходная прямая показана пунктиром.`),
     cues: [
       { kind: 'vector', from: a1.position, to: a2.position, color: 'a' },
-      { kind: 'vector', from: a1.position, to: translated, color: 'b', label: 'перенос' },
+      { kind: 'vector', from: a1.position, to: translated, color: 'b', label: transferredName },
       { kind: 'segment', from: b1.position, to: b2.position, color: 'b', dashed: true },
       { kind: 'angle', at: a1.position, toward1: a2.position, toward2: translated, color: 'result', label: 'φ' },
     ],
@@ -388,7 +441,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
       cues: [
         { kind: 'segment', from: a1.position, to: a2.position, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
         { kind: 'segment', from: b1.position, to: b2.position, color: 'b', label: `${displayName(b1.name)}${displayName(b2.name)}` },
-        { kind: 'vector', from: a1.position, to: translated, color: 'b' },
+        { kind: 'vector', from: a1.position, to: translated, color: 'b', label: transferredName },
         { kind: 'angle', at: a1.position, toward1: a2.position, toward2: translated, color: 'result', label: 'φ' },
       ],
       warnings: [],
@@ -401,7 +454,7 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const [p, q, r] = input.slots.plane;
   const a = vSub(a2.position, a1.position);
   if (vIsZero(a)) return { ok: false, error: 'Точки прямой совпадают' };
-  const normal = normalOfPlane(p, q, r, '\\vec{n}');
+  const normal = normalOfPlane(p, q, r, 'n');
   if (!normal) return { ok: false, error: 'Три точки плоскости лежат на одной прямой' };
 
   const plane: Plane = { point: p.position, normal: normal.normal };
@@ -447,9 +500,10 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
     id: 'dot-and-lengths',
     title: 'Скалярное произведение и длины',
     lines: [
-      `${vectorTex(a1, a2)} \\cdot \\vec{n} = ${dotSubstitutionTex(a, normal.normal)} = ${radToTex(dot)}`,
-      lengthA.tex,
-      lengthN.tex,
+      dotCalculationTex(a, normal.normal, dot),
+      `${vectorTex(a1, a2)} \\cdot \\vec{n} = ${radToTex(dot)}`,
+      ...lengthA.lines,
+      ...lengthN.lines,
     ],
     // Перемножаются направляющий вектор и нормаль — оба и стоят на чертеже: шаг
     // арифметический, но говорит он ровно про эти два вектора.
@@ -459,18 +513,27 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const denominator = productOfLengths(lengthA.lengthSquared, lengthN.lengthSquared);
   const sin = divideByRoot(radAbs(dot), denominator);
   const productTex =
-    lengthA.value.exact && lengthN.value.exact ? `${lengthA.value.tex}\\cdot${lengthN.value.tex}` : denominator.tex;
+    lengthA.value.exact && lengthN.value.exact ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthN.value, 'factor')}` : denominator.tex;
 
   const footB = footOnPlane(a2.position, plane);
   const footA = footOnPlane(a1.position, plane);
   const projectionCues: Cue[] = [];
   if (footA && footB) {
-    const projected = vAdd(a1.position, vSub(footB, footA));
-    projectionCues.push(
-      { kind: 'segment', from: a2.position, to: footB, color: 'aux', dashed: true },
-      { kind: 'vector', from: a1.position, to: projected, color: 'aux', label: 'проекция' },
-      { kind: 'angle', at: a1.position, toward1: a2.position, toward2: projected, color: 'result', label: 'φ' },
-    );
+    const projection = vSub(footB, footA);
+    if (vIsZero(projection)) {
+      projectionCues.push(
+        { kind: 'vector', from: footA, to: vAdd(footA, a), color: 'a' },
+        { kind: 'vector', from: footA, to: vAdd(footA, vSub(q.position, p.position)), color: 'aux', label: `${displayName(p.name)}${displayName(q.name)}` },
+        { kind: 'angle', at: footA, toward1: vAdd(footA, a), toward2: vAdd(footA, vSub(q.position, p.position)), color: 'result', label: 'φ' },
+      );
+    } else {
+      const projected = vAdd(a1.position, projection);
+      projectionCues.push(
+        { kind: 'segment', from: a2.position, to: footB, color: 'aux', dashed: true },
+        { kind: 'vector', from: a1.position, to: projected, color: 'aux', label: 'проекция' },
+        { kind: 'angle', at: a1.position, toward1: a2.position, toward2: projected, color: 'result', label: 'φ' },
+      );
+    }
   }
 
   steps.push({
@@ -480,11 +543,14 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
       `\\sin\\varphi = \\dfrac{\\left|${vectorTex(a1, a2)} \\cdot \\vec{n}\\right|}{\\left|${vectorTex(
         a1,
         a2,
-      )}\\right| \\cdot \\left|\\vec{n}\\right|} = \\dfrac{${absTex(dot)}}{${productTex}} = ${sin.tex}`,
+      )}\\right| \\cdot \\left|\\vec{n}\\right|}`,
+      `\\sin\\varphi = \\dfrac{${absTex(dot)}}{${productTex}} = ${sin.tex}`,
     ],
     note:
-      'Нормаль перпендикулярна плоскости, поэтому угол между прямой и нормалью дополняет искомый до 90° — ' +
-      'в формуле появляется синус, а не косинус.',
+      'Нормаль перпендикулярна плоскости, поэтому угол между прямой и нормалью, взятый от 0° до 90°, дополняет искомый до 90°. ' +
+      (footA && footB && vEq(footA, footB)
+        ? `Проекция прямой — одна точка: прямая перпендикулярна плоскости. В этой точке переносим направление ${displayName(p.name)}${displayName(q.name)} внутри плоскости и отмечаем прямой угол φ.`
+        : 'На чертеже φ — угол между направляющим вектором и его ненулевой проекцией на плоскость.'),
     cues: [
       { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'b' },
       { kind: 'segment', from: a1.position, to: a2.position, color: 'a' },
@@ -512,8 +578,8 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
 function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const [p1, q1, r1] = input.slots.plane1;
   const [p2, q2, r2] = input.slots.plane2;
-  const first = normalOfPlane(p1, q1, r1, '\\vec{n_1}');
-  const second = normalOfPlane(p2, q2, r2, '\\vec{n_2}');
+  const first = normalOfPlane(p1, q1, r1, 'n_1');
+  const second = normalOfPlane(p2, q2, r2, 'n_2');
   if (!first) return { ok: false, error: 'Точки первой плоскости лежат на одной прямой' };
   if (!second) return { ok: false, error: 'Точки второй плоскости лежат на одной прямой' };
 
@@ -561,9 +627,10 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
     id: 'dot-and-lengths',
     title: 'Скалярное произведение и длины нормалей',
     lines: [
-      `\\vec{n_1} \\cdot \\vec{n_2} = ${dotSubstitutionTex(first.normal, second.normal)} = ${radToTex(dot)}`,
-      lengthA.tex,
-      lengthB.tex,
+      dotCalculationTex(first.normal, second.normal, dot),
+      `\\vec{n_1} \\cdot \\vec{n_2} = ${radToTex(dot)}`,
+      ...lengthA.lines,
+      ...lengthB.lines,
     ],
     // Обе нормали разом: именно их координаты перемножаются в этой строке.
     cues: [...firstCues, ...secondCues],
@@ -572,11 +639,13 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const denominator = productOfLengths(lengthA.lengthSquared, lengthB.lengthSquared);
   const cos = divideByRoot(radAbs(dot), denominator);
   const productTex =
-    lengthA.value.exact && lengthB.value.exact ? `${lengthA.value.tex}\\cdot${lengthB.value.tex}` : denominator.tex;
+    lengthA.value.exact && lengthB.value.exact ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthB.value, 'factor')}` : denominator.tex;
 
   const anchor = vCentroid([p1.position, q1.position, r1.position]);
   const tip1 = vAdd(anchor, first.normal);
-  const tip2 = vAdd(anchor, second.normal);
+  const chosen = nonObtuseDirection(first.normal, second.normal);
+  const tip2 = vAdd(anchor, chosen.direction);
+  const secondNormalLabel = chosen.reversed ? '−n₂' : 'n₂';
   steps.push({
     id: 'cos-planes',
     title: 'Косинус угла между плоскостями',
@@ -586,13 +655,15 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
       )}}{${productTex}} = ${cos.tex}`,
     ],
     note:
-      'Модуль даёт острый угол между плоскостями. Если по условию нужен тупой двугранный угол, ' +
-      'выбирайте задачу «Двугранный угол при ребре».',
+      'Угол между плоскостями лежит от 0° до 90°. ' +
+      (chosen.reversed
+        ? 'Скалярное произведение отрицательно: вместо n₂ выбираем противоположную нормаль −n₂. Она перпендикулярна той же плоскости и имеет ту же длину; показанный угол φ между n₁ и −n₂ соответствует модулю в формуле.'
+        : 'Нормали переносим к общему началу, сохраняя их направления. Показанный угол φ совпадает с углом между плоскостями.'),
     cues: [
       { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
       { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
       { kind: 'vector', from: anchor, to: tip1, color: 'a', label: 'n₁' },
-      { kind: 'vector', from: anchor, to: tip2, color: 'b', label: 'n₂' },
+      { kind: 'vector', from: anchor, to: tip2, color: 'b', label: secondNormalLabel },
       { kind: 'angle', at: anchor, toward1: tip1, toward2: tip2, color: 'result', label: 'φ' },
     ],
   });
@@ -608,7 +679,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
         { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
         { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
         { kind: 'vector', from: anchor, to: tip1, color: 'a', label: 'n₁' },
-        { kind: 'vector', from: anchor, to: tip2, color: 'b', label: 'n₂' },
+        { kind: 'vector', from: anchor, to: tip2, color: 'b', label: secondNormalLabel },
         { kind: 'angle', at: anchor, toward1: tip1, toward2: tip2, color: 'result', label: 'φ' },
       ],
       warnings: [],
@@ -667,11 +738,13 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
       `\\vec{u} = ${vectorTex(m, first)} - \\dfrac{${vectorTex(m, first)} \\cdot ${vectorTex(m, n)}}{\\left|${vectorTex(
         m,
         n,
-      )}\\right|^2}\\cdot${vectorTex(m, n)} = ${vecToTex(u.vector)}`,
+      )}\\right|^2}\\cdot${vectorTex(m, n)}`,
+      `\\vec{u} = ${vecToTex(u.vector)}`,
       `\\vec{v} = ${vectorTex(m, second)} - \\dfrac{${vectorTex(m, second)} \\cdot ${vectorTex(
         m,
         n,
-      )}}{\\left|${vectorTex(m, n)}\\right|^2}\\cdot${vectorTex(m, n)} = ${vecToTex(v.vector)}`,
+      )}}{\\left|${vectorTex(m, n)}\\right|^2}\\cdot${vectorTex(m, n)}`,
+      `\\vec{v} = ${vecToTex(v.vector)}`,
     );
   } else {
     perpendicularLines.push(`\\vec{u} = ${vecToTex(u.vector)}`, `\\vec{v} = ${vecToTex(v.vector)}`);
@@ -701,22 +774,23 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const denominator = productOfLengths(lengthU.lengthSquared, lengthV.lengthSquared);
   const cos = divideByRoot(dot, denominator);
   const productTex =
-    lengthU.value.exact && lengthV.value.exact ? `${lengthU.value.tex}\\cdot${lengthV.value.tex}` : denominator.tex;
+    lengthU.value.exact && lengthV.value.exact ? `${valueInContextTex(lengthU.value, 'factor')}\\cdot${valueInContextTex(lengthV.value, 'factor')}` : denominator.tex;
 
   steps.push({
     id: 'cos-dihedral',
     title: 'Косинус двугранного угла',
     lines: [
-      `\\vec{u} \\cdot \\vec{v} = ${dotSubstitutionTex(u.vector, v.vector)} = ${radToTex(dot)}`,
-      lengthU.tex,
-      lengthV.tex,
+      dotCalculationTex(u.vector, v.vector, dot),
+      `\\vec{u} \\cdot \\vec{v} = ${radToTex(dot)}`,
+      ...lengthU.lines,
+      ...lengthV.lines,
       `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = \\dfrac{${radToTex(
         dot,
       )}}{${productTex}} = ${cos.tex}`,
     ],
     note:
       'Здесь модуль не ставим: знак косинуса и должен показать, тупой угол или острый. ' +
-      (radSign(dot) < 0 ? 'Косинус отрицательный — двугранный угол тупой.' : 'Косинус положительный — угол острый.'),
+      (radIsZero(dot) ? 'Косинус равен нулю — двугранный угол прямой.' : radSign(dot) < 0 ? 'Косинус отрицательный — двугранный угол тупой.' : 'Косинус положительный — угол острый.'),
     cues: [
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
@@ -749,7 +823,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
 function solveDistancePointPlane(input: SolveInput): SolveOutcome {
   const [m] = input.slots.point;
   const [p, q, r] = input.slots.plane;
-  const normal = normalOfPlane(p, q, r, '\\vec{n}');
+  const normal = normalOfPlane(p, q, r, 'n');
   if (!normal) return { ok: false, error: 'Три точки плоскости лежат на одной прямой' };
 
   const plane: Plane = { point: p.position, normal: normal.normal };
@@ -798,7 +872,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
       id: 'plane-equation',
       title: 'Уравнение плоскости',
       lines: [
-        `${planeEquationTex(A, B, C, D)}`,
+        `${planeEquationTex(A, B, C, D, coordinateSymbols(input.scale))}`,
       ],
       note: 'Коэффициенты A, B, C — это координаты нормали, а D находится подстановкой любой точки плоскости.',
       cues: [{ kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' }],
@@ -806,8 +880,9 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
     steps.push({
       id: 'substitute-distance',
       title: 'Подстановка точки в формулу расстояния',
+      note: radIsZero(numerator) ? 'Точка лежит в этой плоскости, расстояние равно нулю.' : undefined,
       lines: [
-        `d = \\dfrac{\\left|A x_0 + B y_0 + C z_0 + D\\right|}{\\sqrt{A^2+B^2+C^2}}`,
+        `d = \\dfrac{\\left|A ${coordinateSymbols(input.scale)[0]}_0 + B ${coordinateSymbols(input.scale)[1]}_0 + C ${coordinateSymbols(input.scale)[2]}_0 + D\\right|}{\\sqrt{A^2+B^2+C^2}}`,
         `d = \\dfrac{\\left|${substituteEquation(A, B, C, D, m.position)}\\right|}{\\sqrt{${squaresOfIntegersTex([
           A,
           B,
@@ -822,13 +897,13 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
       title: 'Расстояние через проекцию на нормаль',
       lines: [
         `d = \\dfrac{\\left|${vectorTex(p, m)} \\cdot \\vec{n}\\right|}{\\left|\\vec{n}\\right|}`,
-        `${vectorTex(p, m)} \\cdot \\vec{n} = ${dotSubstitutionTex(vSub(m.position, p.position), normal.normal)} = ${radToTex(
-          numerator,
-        )}`,
-        lengthN.tex,
+        dotCalculationTex(vSub(m.position, p.position), normal.normal, numerator),
+        `${vectorTex(p, m)} \\cdot \\vec{n} = ${radToTex(numerator)}`,
+        ...lengthN.lines,
         `d = \\dfrac{${absTex(numerator)}}{${lengthN.value.tex}} = ${distance.tex}`,
       ],
-      note: 'Координаты нормали иррациональны, поэтому удобнее считать напрямую по определению.',
+      note: 'Координаты нормали иррациональны, поэтому удобнее считать напрямую по определению.'
+        + (radIsZero(numerator) ? ' Точка лежит в этой плоскости, расстояние равно нулю.' : ''),
       cues: resultCues,
     });
   }
@@ -840,7 +915,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
       steps,
       answerTex: `d = ${valueAnswerTex(distance)}`,
       cues: resultCues,
-      warnings: radIsZero(numerator) ? ['Точка лежит в этой плоскости, расстояние равно нулю.'] : [],
+      warnings: [],
     },
   };
 }
@@ -906,15 +981,17 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
     cues: setupCues,
   });
 
-  const lengthCross = lengthDerivation(`\\left|${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}\\right|`, cross);
+  const lengthCross = lengthDerivation('\\vec{w}', cross);
   const lengthDirection = lengthDerivation(vectorTex(a1, a2), direction);
   steps.push({
     id: 'cross-product',
     title: 'Векторное произведение',
     lines: [
-      `${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)} = ${crossDeterminantTex(am, direction)} = ${vecToTex(cross)}`,
-      lengthCross.tex,
-      lengthDirection.tex,
+      `\\vec{w} = ${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}`,
+      `\\vec{w} = ${crossDeterminantTex(am, direction)}`,
+      `\\vec{w} = ${vecToTex(cross)}`,
+      ...lengthCross.lines,
+      ...lengthDirection.lines,
     ],
     note: 'Длина векторного произведения — площадь параллелограмма; разделив её на основание, получаем высоту.',
     cues: setupCues,
@@ -975,13 +1052,15 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
     ],
   });
 
-  const lengthNormal = lengthDerivation(`\\left|\\vec{a} \\times \\vec{b}\\right|`, normal);
+  const lengthNormal = lengthDerivation('\\vec{n}', normal);
   steps.push({
     id: 'common-perpendicular',
     title: 'Общий перпендикуляр',
     lines: [
-      `\\vec{a} \\times \\vec{b} = ${crossDeterminantTex(a, b)} = ${vecToTex(normal)}`,
-      lengthNormal.tex,
+      `\\vec{n} = \\vec{a} \\times \\vec{b}`,
+      `\\vec{n} = ${crossDeterminantTex(a, b)}`,
+      `\\vec{n} = ${vecToTex(normal)}`,
+      ...lengthNormal.lines,
     ],
     note: 'Векторное произведение направляющих векторов перпендикулярно обеим прямым — это направление общего перпендикуляра.',
     cues: [{ kind: 'vector', from: a1.position, to: vAdd(a1.position, normal), color: 'aux', label: 'a×b' }],
@@ -1005,7 +1084,8 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
     title: 'Расстояние',
     lines: [
       `d = \\dfrac{\\left|\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right)\\right|}{\\left|\\vec{a} \\times \\vec{b}\\right|}`,
-      `\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right) = ${tripleDeterminantTex(ac, a, b)} = ${radToTex(triple)}`,
+      `\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right) = ${tripleDeterminantTex(ac, a, b)}`,
+      `\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right) = ${radToTex(triple)}`,
       `d = \\dfrac{${absTex(triple)}}{${lengthNormal.value.tex}} = ${distance.tex}`,
     ],
     note: radIsZero(triple)
@@ -1021,7 +1101,7 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
       steps,
       answerTex: `d = ${valueAnswerTex(distance)}`,
       cues: resultCues,
-      warnings: radIsZero(triple) ? ['Прямые пересекаются, расстояние равно нулю.'] : [],
+      warnings: [],
     },
   };
 }
@@ -1046,7 +1126,7 @@ function commonPerpendicular(p1: V3, d1: V3, p2: V3, d2: V3): [V3, V3] | null {
 
 function solvePlaneEquation(input: SolveInput): SolveOutcome {
   const [p, q, r] = input.slots.plane;
-  const normal = normalOfPlane(p, q, r, '\\vec{n}');
+  const normal = normalOfPlane(p, q, r, 'n');
   if (!normal) return { ok: false, error: 'Три точки лежат на одной прямой — плоскость не определена' };
 
   const plane: Plane = { point: p.position, normal: normal.normal };
@@ -1085,9 +1165,9 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
       title: 'Свободный член',
       lines: [
         `D = -\\vec{n} \\cdot \\overrightarrow{O${escapeName(p.name)}} = ${radToTex(dValue)}`,
-        planeEquationTex(A, B, C, D),
+        planeEquationTex(A, B, C, D, coordinateSymbols(input.scale)),
       ],
-      note: 'D находим подстановкой координат любой точки плоскости в уравнение Ax + By + Cz + D = 0.',
+      note: `D находим подстановкой координат любой точки плоскости в уравнение A${coordinateSymbols(input.scale)[0]} + B${coordinateSymbols(input.scale)[1]} + C${coordinateSymbols(input.scale)[2]} + D = 0.`,
       // Подставляется именно эта точка — она и выделена среди трёх.
       cues: [...planeCues, pointCue(p)],
     });
@@ -1100,10 +1180,11 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
       note: 'Подставляем каждую из трёх точек — все они должны обращать уравнение в верное равенство.',
       cues: [...planeCues, pointCue(p), pointCue(q), pointCue(r)],
     });
-    answerTex = planeEquationTex(A, B, C, D);
+    answerTex = planeEquationTex(A, B, C, D, coordinateSymbols(input.scale));
   } else {
     const n = normal.normal;
-    answerTex = `${radToTex(n.x)}x + ${radToTex(n.y)}y + ${radToTex(n.z)}z + ${radToTex(dValue)} = 0`;
+    const [x, y, z] = coordinateSymbols(input.scale);
+    answerTex = `${factorTex(n.x)}${x} + ${factorTex(n.y)}${y} + ${factorTex(n.z)}${z} + ${factorTex(dValue)} = 0`;
     steps.push({
       id: 'plane-equation',
       title: 'Уравнение плоскости',
@@ -1174,12 +1255,12 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
         ],
         answerTex: 'S = 0',
         cues: collinearCues,
-        warnings: ['Точки лежат на одной прямой.'],
+        warnings: [],
       },
     };
   }
 
-  const lengthCross = lengthDerivation(`\\left|${vectorTex(a, b)} \\times ${vectorTex(a, c)}\\right|`, cross);
+  const lengthCross = lengthDerivation('\\vec{w}', cross);
   // S = ½|AB × AC|, поэтому под корнем берём четверть квадрата длины.
   const area = rootValue(radMul(lengthCross.lengthSquared, radFromRat(rat(1n, 4n))));
 
@@ -1187,8 +1268,10 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
     id: 'cross-product',
     title: 'Векторное произведение',
     lines: [
-      `${vectorTex(a, b)} \\times ${vectorTex(a, c)} = ${crossDeterminantTex(ab, ac)} = ${vecToTex(cross)}`,
-      lengthCross.tex,
+      `\\vec{w} = ${vectorTex(a, b)} \\times ${vectorTex(a, c)}`,
+      `\\vec{w} = ${crossDeterminantTex(ab, ac)}`,
+      `\\vec{w} = ${vecToTex(cross)}`,
+      ...lengthCross.lines,
     ],
     note: 'Длина векторного произведения равна площади параллелограмма на этих векторах.',
     cues: sideCues,
@@ -1199,7 +1282,7 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
     title: 'Площадь',
     lines: [
       `S = \\dfrac{1}{2}\\left|${vectorTex(a, b)} \\times ${vectorTex(a, c)}\\right| = \\dfrac{1}{2}\\cdot${
-        lengthCross.value.tex
+        valueInContextTex(lengthCross.value, 'factor')
       } = ${area.tex}`,
     ],
     cues: [{ kind: 'polygon', points: [a.position, b.position, c.position], color: 'result', filled: true }],
@@ -1255,7 +1338,8 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
         ab,
         ac,
         ad,
-      )} = ${radToTex(triple)}`,
+      )}`,
+      `\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right) = ${radToTex(triple)}`,
     ],
     note: radIsZero(triple)
       ? 'Смешанное произведение равно нулю — четыре точки лежат в одной плоскости, объём нулевой.'
@@ -1268,7 +1352,8 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
     id: 'volume',
     title: 'Объём',
     lines: [
-      `V = \\dfrac{1}{6}\\left|\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right)\\right| = \\dfrac{${absTex(
+      `V = \\dfrac{1}{6}\\left|\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right)\\right|`,
+      `V = \\dfrac{${absTex(
         triple,
       )}}{6} = ${volume.tex}`,
     ],
@@ -1283,7 +1368,7 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
       steps,
       answerTex: `V = ${valueAnswerTex(volume)}`,
       cues: faces,
-      warnings: radIsZero(triple) ? ['Точки лежат в одной плоскости.'] : [],
+      warnings: [],
     },
   };
 }
@@ -1309,9 +1394,10 @@ function solveSection(input: SolveInput): SolveOutcome {
 
   const outcome = crossSection(input.faces, plane);
   if (!outcome.ok) return { ok: false, error: outcome.error };
-  const { polygon, area, warning } = outcome.section;
+  const section = outcome.section;
+  const { area } = section;
 
-  const normal = normalOfPlane(p, q, r, '\\vec{n}');
+  const normal = normalOfPlane(p, q, r, 'n');
   const steps: SolutionStep[] = [coordsStep([p, q, r])];
   if (normal) {
     const dValue = radNeg(vDot(normal.normal, p.position));
@@ -1321,21 +1407,62 @@ function solveSection(input: SolveInput): SolveOutcome {
       title: 'Секущая плоскость',
       lines: [
         ...normal.lines,
-        ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3])] : []),
+        ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(input.scale))] : []),
       ],
       note: 'Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.',
       cues: [{ kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' }],
     });
   }
 
+  const context = otherSections(input, plane, null);
+  if (section.kind !== 'polygon') {
+    const contact = section.kind === 'point' ? [section.point] : section.endpoints;
+    const vertices = input.faces.flat().filter((point, index, all) => all.findIndex(other => vEq(point, other)) === index);
+    const vertexLabels = labelPolygon(vertices, input.allPoints);
+    const labels = contact.map(point => vertexLabels[vertices.findIndex(vertex => vEq(vertex, point))]);
+    const contactCues: Cue[] = [
+      ...(section.kind === 'segment' ? [{ kind: 'segment' as const, from: section.endpoints[0], to: section.endpoints[1], color: 'result' as const }] : []),
+      ...contact.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+    ];
+    const contactName = labels.map(label => label.display).join('');
+    steps[0] = coordsStep([p, q, r, ...vertices.map((position, index) =>
+      input.allPoints?.find(point => vEq(point.position, position)) ?? {
+        id: `section-vertex-${index}`, name: vertexLabels[index].display, position,
+      })]);
+    steps.push({
+      id: 'section-contact',
+      title: section.kind === 'point' ? 'Касание в вершине' : 'Касание по ребру',
+      lines: [
+        ...vertices.map((vertex, index) => `\\vec n\\cdot\\overrightarrow{${escapeName(p.name)}${vertexLabels[index].tex}}=${radToTex(vDot(normal!.normal, vSub(vertex, p.position)))}`),
+        `\\alpha\\cap\\mathcal P=${section.kind === 'point' ? `\\{${labels[0].tex}\\}` : labels.map(label => label.tex).join('')}`,
+      ],
+      note: `Скалярное произведение нормали и вектора от точки ${displayName(p.name)} до вершины равно нулю ровно для вершин в плоскости. Все найденные значения имеют один знак или равны нулю. Выпуклый многогранник целиком лежит в соответствующем полупространстве; в плоскости остаётся только ${section.kind === 'point' ? `вершина ${contactName}` : `ребро ${contactName}, соединяющее вершины с нулевыми значениями`}.`,
+      cues: contactCues,
+    }, {
+      id: 'section-contact-area',
+      title: 'Площадь пересечения',
+      lines: ['S = 0'],
+      note: `${section.kind === 'point' ? 'Точка' : 'Отрезок'} не образует невырожденного многоугольника и имеет нулевую площадь в плоскости.`,
+      cues: contactCues,
+    });
+    return { ok: true, solution: {
+      question: `Сечение плоскостью ${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`,
+      steps, answerTex: 'S = 0',
+      cues: [{ kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' }, ...context.cues, ...contactCues],
+      warnings: context.warnings,
+    } };
+  }
+  const { polygon } = section;
   const labels = labelPolygon(polygon, input.allPoints);
+  const kindName = polygonName(polygon.length);
   steps.push({
     id: 'section-polygon',
     title: 'Вершины сечения',
     lines: polygon.map((point, index) => `${labels[index].tex}${vecToTex(point)}`),
     note:
       'На каждом ребре многогранника ищем точку, где меняется знак подстановки в уравнение плоскости — ' +
-      'это и есть вершина сечения. Затем точки соединяются по грани.',
+      'это и есть вершина сечения. Затем точки соединяются по грани. ' +
+      `Сечение — ${kindName} (вершин: ${polygon.length}).` + (section.coincidesWithFace ? ' Секущая плоскость совпадает с плоскостью грани.' : ''),
     cues: [
       { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ...polygon.map((point, index) => ({ kind: 'point', at: point, label: labels[index].display, color: 'result' }) as Cue),
@@ -1351,8 +1478,6 @@ function solveSection(input: SolveInput): SolveOutcome {
     cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });
 
-  const kindName = polygonName(polygon.length);
-  const context = otherSections(input, plane, null);
   return {
     ok: true,
     solution: {
@@ -1364,13 +1489,20 @@ function solveSection(input: SolveInput): SolveOutcome {
         ...context.cues,
         { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ],
-      warnings: [
-        `Сечение — ${kindName} (вершин: ${polygon.length}).`,
-        ...(warning ? [warning] : []),
-        ...context.warnings,
-      ],
+      warnings: context.warnings,
     },
   };
+}
+
+/** Match the renderer's primitive to the exact intersection dimension. */
+function polyhedronSectionCues(section: SectionResult, color: 'result' | 'aux', all?: Pt[]): Cue[] {
+  if (section.kind === 'polygon') return [{ kind: 'polygon', points: section.polygon, color }];
+  const points = section.kind === 'point' ? [section.point] : section.endpoints;
+  const labels = labelPolygon(points, all);
+  return [
+    ...(section.kind === 'segment' ? [{ kind: 'segment' as const, from: section.endpoints[0], to: section.endpoints[1], color }] : []),
+    ...points.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color })),
+  ];
 }
 
 function nameForPoint(point: V3, all: Pt[] | undefined): PolygonLabel | null {
@@ -1396,9 +1528,7 @@ function otherSections(
 
   if (exceptId !== null && input.faces && input.faces.length > 0) {
     const outcome = crossSection(input.faces, plane);
-    if (outcome.ok && outcome.section.polygon.length >= 3) {
-      cues.push({ kind: 'polygon', points: outcome.section.polygon, color: 'aux' });
-    }
+    if (outcome.ok) cues.push(...polyhedronSectionCues(outcome.section, 'aux', input.allPoints));
   }
 
   for (const body of input.bodies ?? []) {
@@ -1423,13 +1553,7 @@ function otherSections(
   return { cues, warnings };
 }
 
-/**
- * Сечение круглого тела.
- *
- * Разбор случаев целиком лежит в модели (`solidSection`): здесь остаётся объяснить
- * ученику, что получилось, и записать площадь. У круга она приходит с π, у осевого
- * сечения — обычным точным числом.
- */
+/** Explain exact round-body sections, preferring available geometric premises. */
 function solveBodySection(
   input: SolveInput,
   body: { id: string; label: string; geometry: BodyGeometry },
@@ -1441,20 +1565,36 @@ function solveBodySection(
   const cut = solidSection(body.geometry, plane);
   if (!cut.ok) return { ok: false, error: `Сечение не построено: ${cut.reason}` };
 
-  const steps: SolutionStep[] = [coordsStep([p, q, r])];
+  const definition = input.scene?.bodies.find(candidate => candidate.id === body.id);
+  // A transverse cylinder section uses its radius, independently of the axis length.
+  // Axial sections and non-base cone circles also consume the body's height.
+  const needsHeight = body.geometry.kind !== 'sphere' && (cut.section.kind === 'polygon'
+    || (body.geometry.kind === 'cone' && !vEq(cut.section.center, body.geometry.base)));
+  const evidence = input.scene && definition
+    ? roundDimensionEvidence(input.scene, definition, body.geometry, { height: needsHeight })
+    : null;
+  if (evidence?.error) return { ok: false, error: evidence.error };
+  const levelPremises = cylinderLevelSectionPremises(input.scene, body, [p, q, r]);
+  const steps: SolutionStep[] = [...(evidence?.steps ?? []), ...(levelPremises ?? [coordsStep([p, q, r]), roundSectionPlaneStep(plane, [p, q, r], input.scale)])];
   const planeCue: Cue = { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' };
 
   if (cut.section.kind === 'circle') {
     const { center, normal, radiusSq } = cut.section;
     const radius = rootValue(radiusSq);
     const area = piValue(exactValue(radiusSq));
-    steps.push({
-      id: 'body-section-circle',
-      title: 'Сечение — круг',
-      lines: [`O${vecToTex(center)}`, `R = ${lengthAnswer(radius)}`],
-      note: cut.note,
-      cues: [planeCue, { kind: 'point', at: center, label: 'O', color: 'result' }],
+    const centerName = sectionCenterName(input.allPoints ?? [p, q, r], input.scene);
+    if (levelPremises) steps.push({
+      id: 'body-section-circle', title: 'Сечение — круг',
+      lines: [`R = r = ${lengthAnswer(radius)}`],
+      note: `${displayName(centerName)} — точка пересечения оси цилиндра с плоскостью сечения. Сечение, параллельное основаниям или совпадающее с основанием, — равный основанию круг с центром в этой точке.`,
+      cues: [planeCue, { kind: 'point', at: center, label: displayName(centerName), color: 'result' }],
     });
+    else {
+      const radiusSteps = roundCircleRadiusSteps(body.geometry, plane, center, centerName, radiusSq, input.scale);
+      if (!radiusSteps) return { ok: false, error: 'Положение сечения на оси не выражается точно.' };
+      steps.push(...radiusSteps.map((step, index) => index === radiusSteps.length - 1
+        ? { ...step, note: `${cut.note} ${step.note ?? ''}`.trim() } : step));
+    }
     steps.push({
       id: 'body-section-area',
       title: 'Площадь сечения',
@@ -1474,26 +1614,29 @@ function solveBodySection(
           ...context.cues,
           { kind: 'circle', center, normal, radiusSq, color: 'result' },
         ],
-        warnings: [cut.note, ...context.warnings],
+        warnings: [...(evidence?.warnings ?? []), ...context.warnings],
       },
     };
   }
 
   const polygon: V3[] = cut.section.polygon;
   const area = polygonArea(polygon);
-  const labels = labelPolygon(polygon, input.allPoints);
+  if (body.geometry.kind === 'sphere') return { ok: false, error: 'Сечение шара должно быть кругом.' };
+  const far = body.geometry.kind === 'cylinder' ? body.geometry.top : body.geometry.apex;
   steps.push({
     id: 'body-section-polygon',
-    title: 'Вершины сечения',
-    lines: polygon.map((point, index) => `${labels[index].tex}${vecToTex(point)}`),
-    note: cut.note,
+    title: 'Осевое сечение',
+    lines: [`\\vec b=${vecToTex(body.geometry.base)}`, `\\vec f=${vecToTex(far)}`, 'd=2r'],
+    note: `Здесь b — радиус-вектор центра нижнего основания, f — ${body.geometry.kind === 'cone' ? 'вершины' : 'центра верхнего основания'}, а d — диаметр основания. Оба конца оси удовлетворяют найденному уравнению α, значит ось лежит в плоскости сечения. ${cut.note} Ось прямого кругового тела перпендикулярна основанию, значит перпендикулярна и его диаметру в этой плоскости.`,
     cues: [planeCue, { kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });
   steps.push({
     id: 'body-section-area',
     title: 'Площадь сечения',
-    lines: [`S = ${area.tex}`],
-    note: 'Площадь считается тем же разбиением на треугольники, что и у сечения многогранника.',
+    lines: roundAxialAreaLines(body.geometry, area.tex),
+    note: body.geometry.kind === 'cylinder'
+      ? 'Осевое сечение — прямоугольник со сторонами 2r и h: диаметр основания и образующая цилиндра. Его площадь равна произведению этих сторон.'
+      : 'Осевое сечение — равнобедренный треугольник с основанием 2r. Ось конуса перпендикулярна диаметру основания и является высотой этого треугольника, равной h. Применяем формулу половины произведения основания и высоты.',
     cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });
   const context = otherSections(input, plane, body.id);
@@ -1508,7 +1651,7 @@ function solveBodySection(
         ...context.cues,
         { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ],
-      warnings: [cut.note, ...context.warnings],
+      warnings: [...(evidence?.warnings ?? []), ...context.warnings],
     },
   };
 }

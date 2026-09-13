@@ -1,0 +1,164 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import katex from 'katex';
+import { test, expect } from './fixtures';
+import { nextFrames, useCoarsePointer, waitForScene } from './helpers';
+import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
+import { addPoint, resolveScene } from '../src/model/scene';
+import { computeFigure, slotsToPoints, toSolvePoints } from '../src/model/figure';
+import { LIBRARY, loadLibraryTask } from '../src/tasks/library';
+import { solve } from '../src/solve/solvers';
+import type { TaskKind } from '../src/solve/types';
+
+const evidence = 'walkthrough/2026-09-13-school-methods-ui/solution-readout-recovery';
+const normalIds = ['cube-planes-angle', 'cube-line-plane', 'cube-distance-point-plane', 'cube-plane-equation', 'cube-section-triangle'];
+const normalKinds = ['angle-planes', 'angle-line-plane', 'distance-point-plane', 'plane-equation', 'section'];
+const normalFormulas = LIBRARY.filter(task => normalKinds.includes(task.kind) && !['cylinder', 'cone', 'sphere'].includes(task.template.id)).flatMap(task => {
+  const loaded = loadLibraryTask(task); if (!loaded.ok) throw new Error(task.id);
+  const scene = loaded.loaded.scene, resolved = resolveScene(scene), figure = computeFigure(scene, resolved), points = toSolvePoints(figure);
+  const { slots } = slotsToPoints(loaded.loaded.slots, points);
+  const result = solve(task.kind, { slots, allPoints: points, faces: figure.faces.map(face => face.positions) });
+  if (!result.ok) throw new Error(`${task.id}: ${result.error}`);
+  return result.solution.steps.filter(step => step.lines.some(line => /^\\vec\{[nw]/.test(line)))
+    .flatMap(step => step.lines.map(tex => ({ id: task.id, kind: task.kind, step: step.title, tex, html: katex.renderToString(tex, { displayMode: true, throwOnError: true, strict: false }) })));
+});
+async function importState(page: Page, state: AppState, name: string) {
+  const title = `Readout: ${name}`;
+  state = { ...state, scene: { ...state.scene, title } };
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  const chooser = page.waitForEvent('filechooser');
+  await library.getByRole('button', { name: 'Открыть файл', exact: true }).click();
+  await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
+  const confirm = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
+  await expect(library).toBeHidden();
+  const currentTitle = page.getByRole('textbox', { name: 'Название задачи', exact: true });
+  await expect.poll(async () => await confirm.isVisible() || await currentTitle.inputValue() === title).toBe(true);
+  if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(currentTitle).toHaveValue(title);
+  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true });
+  if (await drawer.isVisible() && await drawer.getAttribute('aria-expanded') !== 'true') await drawer.click();
+  await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
+}
+async function shot(page: Page, name: string) {
+  mkdirSync(evidence, { recursive: true });
+  await page.waitForSelector('.viewport canvas'); await nextFrames(page);
+  await page.screenshot({ path: `${evidence}/${name}.png` });
+}
+for (const profile of [
+  { id: 'desktop', width: 1920, height: 1080, coarse: false, dpr: 1, content: 380 },
+  { id: 'board', width: 1920, height: 1080, coarse: true, dpr: 2, content: 380 },
+  { id: 'compact-board', width: 900, height: 900, coarse: true, dpr: 1, content: 410 },
+  { id: 'narrow-touch', width: 390, height: 844, coarse: true, dpr: 1, content: 309 },
+]) test.describe(`normal readout ${profile.id}`, () => {
+  test.use({ viewport: profile, hasTouch: profile.coarse, deviceScaleFactor: profile.dpr });
+  test('computed products, chosen normals and downstream cards fit the actual font-loaded panel', async ({ page }) => {
+    test.setTimeout(90_000);
+    if (profile.coarse) await useCoarsePointer(page);
+    await page.goto('/'); await waitForScene(page);
+    const runtime = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio, coarse: matchMedia('(pointer: coarse)').matches, noHover: matchMedia('(hover: none)').matches, touchPoints: navigator.maxTouchPoints }));
+    expect(runtime.coarse).toBe(profile.coarse); expect(runtime.noHover).toBe(profile.coarse); expect(runtime.touchPoints > 0).toBe(profile.coarse); expect(runtime.dpr).toBe(profile.dpr);
+    const measured: { id: string; width: number; fontSize: string; lines: string[] }[] = [];
+    for (const id of normalIds) {
+      let state = reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find(task => task.id === id)! });
+      state = { ...state, solutionMethod: 'coordinate' };
+      await importState(page, state, id);
+      await page.getByRole('button', { name: 'Решить', exact: true }).click();
+      await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+      const cards = page.locator('.step').filter({ has: page.locator('annotation').filter({ hasText: /^\\vec\{w/ }) });
+      await expect(cards.first()).toBeVisible();
+      const card = cards.last(); await card.click();
+      await page.evaluate(async () => { await document.fonts.ready; });
+      const lines = await card.locator('annotation').allTextContents();
+      expect(lines.some(line => /^\\vec\{w/.test(line))).toBe(true);
+      expect(lines.some(line => /^\\vec\{n/.test(line) && line.includes('\\cdot \\vec{w'))).toBe(true);
+      const dimensions = await card.locator('.formula--block').first().evaluate(element => ({ width: element.clientWidth, fontSize: getComputedStyle(element).fontSize }));
+      expect(dimensions.width).toBe(profile.content);
+      measured.push({ id, ...dimensions, lines });
+      expect(await page.locator('.step .formula--block').evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent))).toEqual([]);
+      if (profile.id === 'desktop' || profile.id === 'narrow-touch' || id === normalIds[0]) {
+        mkdirSync(evidence, { recursive: true });
+        await card.screenshot({ path: `${evidence}/${profile.id}-${id}-normal.png` });
+      }
+      if (id === normalIds[0]) {
+        if (profile.id === 'desktop') await shot(page, 'desktop-normal-overview');
+        const norms = page.locator('.step').filter({ has: page.locator('.step__title').filter({ hasText: 'Скалярное произведение и длины' }) });
+        await norms.click();
+        await norms.screenshot({ path: `${evidence}/${profile.id}-normal-norms.png` });
+      }
+    }
+    const failures = await page.evaluate(async ({ formulas, width }) => {
+      const host = document.createElement('div'); host.className = 'formula formula--block'; host.style.cssText = `position:fixed;left:-10000px;visibility:hidden;width:${width}px`;
+      document.body.append(host); host.innerHTML = formulas.map(formula => formula.html).join('');
+      void host.offsetHeight; await document.fonts.ready;
+      const failures: { id: string; kind: string; tex: string; actual: number }[] = [];
+      for (const formula of formulas) { host.innerHTML = formula.html; if (host.scrollWidth > width + 1) failures.push({ id: formula.id, kind: formula.kind, tex: formula.tex, actual: host.scrollWidth }); }
+      host.remove(); return failures;
+    }, { formulas: normalFormulas, width: profile.content });
+    writeFileSync(`${evidence}/${profile.id}-width.json`, JSON.stringify({ runtime, measured, formulas: normalFormulas.length, failures }, null, 2));
+    expect(failures).toEqual([]);
+  });
+});
+
+function roundState(body: 'cone' | 'cylinder' | 'sphere', axial = false): AppState {
+  let state = reducer(createInitialState(), { type: 'set-template', id: body });
+  state = reducer(state, { type: 'set-template-param', key: 'r', value: '3' });
+  if (body !== 'sphere') state = reducer(state, { type: 'set-template-param', key: 'h', value: '6' });
+  state = reducer(state, { type: 'set-task-kind', kind: 'section' });
+  let scene = state.scene;
+  const coordinates = axial ? [['0', '0', '0'], ['1', '0', '0'], ['0', '0', '1']] : [['0', '0', '2'], ['1', '0', '2'], ['0', '1', '2']];
+  for (const [index, [x, y, z]] of coordinates.entries()) scene = addPoint(scene, { name: ['P', 'Q', 'R'][index], role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
+  return { ...state, scene, slots: { ...state.slots, plane: ['P', 'Q', 'R'] } };
+}
+const disclosureCases: { id: string; state: AppState; conclusion: RegExp }[] = [
+  ...(['cone', 'cylinder', 'sphere'] as const).map(body => ({ id: `${body}-circle`, state: roundState(body), conclusion: /круг|основани/ })),
+  ...(['cone', 'cylinder'] as const).map(body => ({ id: `${body}-axial`, state: roundState(body, true), conclusion: body === 'cone' ? /треугольник/ : /прямоугольник/ })),
+  { id: 'polyhedron-triangle', state: reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find(task => task.id === 'cube-section-triangle')! }), conclusion: /Сечение — треугольник/ },
+  ...([
+    ['distance-point-plane', { point: ['D'], plane: ['A', 'B', 'C'] }, /расстояние равно нулю/],
+    ['distance-skew-lines', { l1: ['A', 'C'], l2: ['B', 'D'] }, /пересекаются/],
+    ['triangle-area', { tri: ['A', 'M', 'B'] }, /одной прямой/],
+    ['tetrahedron-volume', { tetra: ['A', 'B', 'C', 'D'] }, /одной плоскости/],
+  ] as [TaskKind, Record<string, string[]>, RegExp][]).map(([kind, slots, conclusion]) => {
+    let state = reducer(createInitialState(), { type: 'set-task-kind', kind });
+    if (kind === 'triangle-area') state = { ...state, scene: addPoint(state.scene, { name: 'M', role: 'aux', def: { kind: 'coords', x: '2', y: '0', z: '0' } }).scene };
+    return { id: kind, state: { ...state, slots, solutionMethod: 'coordinate' as const }, conclusion };
+  }),
+];
+test.describe('solution conclusion disclosure', () => {
+  test.use({ viewport: { width: 1920, height: 1080 } });
+  for (const example of disclosureCases) test(`${example.id} keeps its conclusion behind step disclosure`, async ({ page }) => {
+    await page.goto('/'); await waitForScene(page); await importState(page, example.state, example.id);
+    await page.getByRole('button', { name: 'Решить', exact: true }).click();
+    const solution = page.getByRole('region', { name: 'Решение', exact: true });
+    await expect(solution.locator('.answer__value')).toHaveCount(0); await expect(solution.locator('.step')).toHaveCount(0);
+    await expect(solution.locator('.callout')).toHaveCount(0); await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+    if (example.id === 'cone-circle') { await solution.scrollIntoViewIfNeeded(); await shot(page, 'cone-concealed'); }
+    await solution.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+    await expect(solution.locator('.answer__value')).toBeVisible(); await expect(solution.locator('.step')).toHaveCount(0); await expect(solution.locator('.callout')).toHaveCount(0);
+    await solution.getByRole('button', { name: 'Скрыть ответ', exact: true }).click();
+    await solution.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+    await expect(solution.locator('.step__note').filter({ hasText: example.conclusion }).first()).toBeVisible();
+    if (example.id === 'cone-circle') {
+      const radius = solution.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Радиус сечения из подобия' }) });
+      await radius.click(); await radius.screenshot({ path: `${evidence}/cone-revealed-conclusion.png` });
+    }
+    await solution.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
+    await expect(solution.locator('.step')).toHaveCount(0); await expect(solution.locator('.callout')).toHaveCount(0); await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+    if (example.id === 'cone-circle') await shot(page, 'cone-collapsed');
+  });
+  test('dependent round dimension limitations remain visible before any result is disclosed', async ({ page }) => {
+    let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+    let scene = addPoint(state.scene, { name: 'T', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '10' } }).scene;
+    scene = { ...scene, points: scene.points.map(point => point.id === 'O1' ? { ...point, def: { kind: 'midpoint', a: 'O', b: 'T' } } : point) };
+    state = { ...state, scene };
+    await page.goto('/'); await waitForScene(page); await importState(page, state, 'dependent-height');
+    await page.getByRole('button', { name: 'Решить', exact: true }).click();
+    const solution = page.getByRole('region', { name: 'Решение', exact: true });
+    await expect(solution.locator('.callout')).toContainText('из зависимого построения здесь не расписано');
+    await expect(solution.locator('.step')).toHaveCount(0); await expect(solution.locator('.answer__value')).toHaveCount(0);
+    await solution.scrollIntoViewIfNeeded(); await shot(page, 'dependent-limit-concealed');
+  });
+});

@@ -19,14 +19,12 @@ export interface Plane {
   normal: V3;
 }
 
-export interface SectionResult {
-  /** Вершины сечения в порядке обхода. */
-  polygon: V3[];
-  /** Площадь сечения. */
-  area: RootValue;
-  /** Пояснение, если сечение вырожденное. */
-  warning: string | null;
-}
+/** Exact intersection dimension; a contact is never represented as a polygon. */
+export type SectionResult = { area: RootValue } & (
+  | { kind: 'point'; point: V3 }
+  | { kind: 'segment'; endpoints: [V3, V3] }
+  | { kind: 'polygon'; polygon: V3[]; coincidesWithFace: boolean }
+);
 
 export function planeFromPoints(a: V3, b: V3, c: V3): Plane | null {
   const normal = vCross(vSub(b, a), vSub(c, a));
@@ -74,35 +72,35 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   // Если плоскость совпадает с плоскостью грани, сечение — сама эта грань.
   for (const face of faces) {
     if (face.length >= 3 && face.every((v) => radIsZero(sideValue(plane, v)))) {
-      return { ok: true, section: { polygon: [...face], area: polygonArea(face), warning: 'Секущая плоскость совпадает с плоскостью грани' } };
+      return { ok: true, section: { kind: 'polygon', polygon: [...face], area: polygonArea(face), coincidesWithFace: true } };
     }
   }
 
   const segments: [V3, V3][] = [];
+  const contacts = new Map<string, V3>();
   for (const face of faces) {
     const crossings = faceCrossings(face, plane);
     if (crossings === null) {
       return { ok: false, error: 'Сечение не удаётся вычислить точно для этих координат' };
     }
+    for (const point of crossings) contacts.set(pointKey(point), point);
     if (crossings.length === 2) segments.push([crossings[0], crossings[1]]);
   }
 
-  if (segments.length === 0) {
+  if (contacts.size === 0) {
     return { ok: false, error: 'Плоскость не пересекает фигуру' };
   }
+
+  const area = rootValue(radFromRat(rat(0n)));
+  const points = [...contacts.values()];
+  if (points.length === 1) return { ok: true, section: { kind: 'point', point: points[0], area } };
+  if (points.length === 2) return { ok: true, section: { kind: 'segment', endpoints: [points[0], points[1]], area } };
 
   const polygon = chainSegments(segments);
   if (polygon === null) {
     return { ok: false, error: 'Не удалось замкнуть многоугольник сечения' };
   }
-  if (polygon.length < 3) {
-    return {
-      ok: true,
-      section: { polygon, area: rootValue(radFromRat(rat(0n))), warning: 'Плоскость касается фигуры по точке или ребру' },
-    };
-  }
-
-  return { ok: true, section: { polygon, area: polygonArea(polygon), warning: null } };
+  return { ok: true, section: { kind: 'polygon', polygon, area: polygonArea(polygon), coincidesWithFace: false } };
 }
 
 /** Точки, в которых плоскость пересекает границу одной грани. null — если точно не получается. */

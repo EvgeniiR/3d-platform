@@ -79,20 +79,40 @@ describe('крестик у плейсхолдера поля задачи', () 
 });
 
 describe('условие и данные задачи как два вида одного состояния', () => {
-  it('поле названо и тогда, когда условие называет сам выбранный объект', () => {
+  it('recognizes an authored object reference only while that object is the selected target', () => {
     const cylinder = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!cylinder.ok) throw new Error(cylinder.error);
-    const state = run(
+    const generated = run(
       { ...createInitialState(), scene: cylinder.scene },
       { type: 'set-task-kind', kind: 'section' },
     );
-    // «Дан цилиндр OO₁ …» — плейсхолдера «что сечём» в тексте нет, но сечём именно его.
+    if (generated.statement.mode !== 'scene') throw new Error('Expected a linked statement');
+    // An authored reference names a fixed body, unlike the live target placeholder.
+    const state = run(generated, {
+      type: 'set-scene-statement',
+      nodes: generated.statement.nodes.map((node) => node.kind === 'reference'
+        && node.reference.kind === 'taskField' && node.reference.key === 'target'
+        ? { ...node, reference: { kind: 'body', bodyId: cylinder.scene.bodies[0].id } }
+        : node),
+    });
     expect(statementNamesTaskField(state, 'target')).toBe(true);
     expect(taskFieldsMissingFromStatement(state)).toEqual([]);
 
-    // А вот многогранник, которого текст не называет, — уже расхождение.
+    // Clearing the selection restores the polyhedron target, which this body reference does not name.
     const other = { ...state, slots: { ...state.slots, target: [] } };
     expect(statementNamesTaskField(other, 'target')).toBe(false);
+  });
+
+  it('keeps the generated target placeholder when its selection is cleared without keeping stale body givens', () => {
+    let state = run(createInitialState(), { type: 'set-template', id: 'cylinder' },
+      { type: 'set-task-kind', kind: 'section' });
+    expect(statementText(state)).toContain('высота равна 5');
+    const slot = referencedSlot(state, FIELD('target'));
+    if (!slot) throw new Error('Expected the section target');
+    state = run(state, { type: 'restart-slot', key: slot.key });
+    expect(statementNamesTaskField(state, 'target')).toBe(true);
+    expect(statementText(state)).not.toContain('цилиндр');
+    expect(statementText(state)).not.toContain('высота равна');
   });
 
   it('стартовое условие называет каждое поле задачи', () => {

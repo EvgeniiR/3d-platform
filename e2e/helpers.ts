@@ -650,39 +650,60 @@ export async function findPointSpot(
     .boundingBox();
   if (!box || !label) throw new Error(`Не найдена подпись точки ${name}`);
 
-  const toX = box.x + box.width / 2 - (label.x + label.width / 2);
-  const toY = box.y + box.height / 2 - (label.y + label.height / 2);
+  const center = { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+  const toX = box.x + box.width / 2 - center.x;
+  const toY = box.y + box.height / 2 - center.y;
   const length = Math.hypot(toX, toY) || 1;
+  const normalized = ({ x, y }: { x: number; y: number }): [number, number] => [(x - box.x) / box.width, (y - box.y) / box.height];
+  const matches = async (x: number, y: number): Promise<boolean> => {
+    if (x <= box.x || x >= box.x + box.width || y <= box.y || y >= box.y + box.height) return false;
+    await page.mouse.move(x, y);
+    // Read the native hover result after its frame in one browser round trip. A
+    // separate locator lookup for every probe adds no useful wait and is expensive.
+    return page.evaluate((expected) => new Promise<boolean>((resolve) => requestAnimationFrame(() => {
+      resolve(document.querySelector<HTMLCanvasElement>('.viewport canvas')?.style.cursor === 'grab'
+        && document.querySelector('.scene-readout__name')?.textContent === expected);
+    })), shown);
+  };
 
+  // The inward ray is a cheap first probe for the ordinary label layout.
   const hits: { x: number; y: number }[] = [];
   for (let shift = 0; shift <= 60; shift += 4) {
-    const x = label.x + label.width / 2 + (toX / length) * shift;
-    const y = label.y + label.height / 2 + (toY / length) * shift;
-    await page.mouse.move(x, y);
-    await nextFrames(page, 1);
-    if ((await canvas(page).evaluate((el) => el.style.cursor)) !== 'grab') {
-      if (hits.length > 0) break;
-      continue;
-    }
-    // Курсора мало: рядом может оказаться соседняя вершина, и тогда щелчок уйдёт не туда.
-    // Кто именно под указателем, сцена говорит сама — именем в углу.
-    const readout = page.locator('.scene-readout__name');
-    if ((await readout.count()) > 0 && (await readout.first().textContent()) === shown) {
-      if (!options.preferInterior) return [(x - box.x) / box.width, (y - box.y) / box.height];
+    const x = center.x + (toX / length) * shift;
+    const y = center.y + (toY / length) * shift;
+    if (await matches(x, y)) {
+      if (!options.preferInterior) return normalized({ x, y });
       hits.push({ x, y });
-    } else if (hits.length > 0) {
-      break;
-    }
+    } else if (hits.length > 0) break;
   }
   if (hits.length > 0) {
-    // Some callers reuse the spot after switching modes. For those, the first matching
-    // probe is too close to the edge of the screen-space hit circle: use the middle of the
-    // matching run so subpixel rounding cannot hand the click to the face behind the point.
-    const first = hits[0];
-    const last = hits[hits.length - 1];
-    const x = (first.x + last.x) / 2;
-    const y = (first.y + last.y) / 2;
-    return [(x - box.x) / box.width, (y - box.y) / box.height];
+    const first = hits[0], last = hits[hits.length - 1];
+    return normalized({ x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 });
+  }
+
+  // Collision avoidance may place a stable label above, below or beside its point.
+  // Search the bounded two-dimensional neighbourhood instead of assuming that every
+  // valid placement still intersects the inward ray. Nearer probes come first.
+  const offsets: { x: number; y: number }[] = [];
+  for (let y = -64; y <= 64; y += 8) for (let x = -64; x <= 64; x += 8) offsets.push({ x, y });
+  offsets.sort((a, b) => a.x * a.x + a.y * a.y - b.x * b.x - b.y * b.y);
+  for (const offset of offsets) {
+    const seed = { x: center.x + offset.x, y: center.y + offset.y };
+    if (!(await matches(seed.x, seed.y))) continue;
+    if (!options.preferInterior) return normalized(seed);
+    const interior = { ...seed };
+    // Centre the contiguous hit interval on both axes; a border hit can otherwise
+    // become a face pick when a caller changes tools before starting the drag.
+    for (const axis of ['x', 'y'] as const) {
+      let low = 0, high = 0;
+      for (const sign of [-1, 1]) for (let distance = 4; distance <= 24; distance += 4) {
+        const point = { ...interior, [axis]: interior[axis] + sign * distance };
+        if (!(await matches(point.x, point.y))) break;
+        if (sign < 0) low = -distance; else high = distance;
+      }
+      interior[axis] += (low + high) / 2;
+    }
+    return normalized(await matches(interior.x, interior.y) ? interior : seed);
   }
   throw new Error(`Точку ${name} не удалось поймать под курсором`);
 }

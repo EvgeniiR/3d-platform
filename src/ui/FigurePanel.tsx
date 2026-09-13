@@ -12,6 +12,7 @@
  */
 
 import { displayName, plainName } from '../math/format';
+import { statementBodyText } from '../tasks/bodyStatement';
 import { constructCircleIntersections } from '../app/circleIntersections';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
@@ -166,12 +167,13 @@ function selectionKey(selection: SceneObjectSelection): string {
 export function FigurePanel(props: FigurePanelProps): ReactNode {
   const { selection, secondarySelection, onSelect, route, onRoute: setRoute } = props;
 
-  // Presentation is a separate product mode, not merely a disabled tool rail. Keeping
-  // inspectors and hidden routes mounted here made it possible to edit the document
-  // through a side drawer even though the central tools looked locked.
-  if (props.authoringDisabled) {
-    return <FigureOverview {...props} selection={null} />;
+  // Navigation remains available in class. A separate read-only inspector never mounts
+  // authoring controls; the parent also rejects all document mutation dispatches.
+  if (props.authoringDisabled && selection) {
+    return <ReadOnlyObjectInspector {...props} key={selectionKey(selection)} selection={selection}
+      backLabel={ROUTE_BACK_LABEL[route]} onBack={() => onSelect(null)} />;
   }
+  if (props.authoringDisabled && route !== 'catalog') return <FigureOverview {...props} selection={null} />;
 
   // Выделение перекрывает маршрут, но не заменяет его: «Назад» из инспектора называет
   // то место, откуда объект был выбран, и возвращает именно туда.
@@ -222,7 +224,7 @@ export function FigurePanel(props: FigurePanelProps): ReactNode {
       <div className="context-panel" data-figure-route="catalog">
         <ContextPanelHeader title="Объекты сцены" backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.catalog]} onBack={() => setRoute('overview')} />
         <ObjectCatalog {...props} />
-        <div className="context-panel__footer">
+        {!props.authoringDisabled ? <div className="context-panel__footer">
           {/* Разовая уборка всего проведённого: отрезки и созданные вместе с ними точки. */}
           {props.state.scene.segments.some((segment) => segment.kind === 'drawn') ? (
             <Button
@@ -234,7 +236,7 @@ export function FigurePanel(props: FigurePanelProps): ReactNode {
             </Button>
           ) : null}
           <Button variant="primary" onClick={() => setRoute('add')}>+ Добавить объект</Button>
-        </div>
+        </div> : null}
       </div>
     );
   }
@@ -291,6 +293,11 @@ function FigureOverview({
   const auxPoints = scene.points.filter((point) => point.role === 'aux').length;
   const drawnSegments = scene.segments.filter((segment) => segment.kind === 'drawn').length;
   const constructed = drawnSegments + scene.circles.length + scene.bodies.length + auxPoints;
+  const roundOverview = vertices === 0 && scene.bodies.length > 0;
+  const onlyBody = roundOverview && scene.bodies.length === 1 ? scene.bodies[0] : null;
+  const overviewTitle = roundOverview
+    ? onlyBody ? `${bodyWord(onlyBody.kind).charAt(0).toUpperCase()}${bodyWord(onlyBody.kind).slice(1)}` : 'Круглые тела'
+    : template?.title ?? 'Ручной многогранник';
   const parameterSummary = template?.params
     .map((parameter) => {
       const value = state.templateParams[parameter.key] ?? parameter.default;
@@ -317,15 +324,14 @@ function FigureOverview({
         <div className="overview-card__head">
           <div>
             <span className="overview-card__eyebrow">Фигура</span>
-            <h3 id="figure-overview-heading">{template?.title ?? 'Ручной многогранник'}</h3>
+            <h3 id="figure-overview-heading">{overviewTitle}</h3>
           </div>
           <Button practiceTarget="figure-editor" size="sm" disabled={authoringDisabled} onClick={() => onRoute('editor')}>Изменить</Button>
         </div>
         <p className="overview-card__summary">
-          {parameterSummary ? `${parameterSummary} · ` : ''}
-          {vertices === 0 && bodies.length > 0
-            ? 'круглое тело без вершин'
-            : `вершины: ${vertices}${faces.length > 0 ? ` · грани: ${faces.length}` : ''}`}
+          {roundOverview
+            ? onlyBody ? statementBodyText(scene, onlyBody) : `Круглые тела: ${scene.bodies.length}`
+            : `${parameterSummary ? `${parameterSummary} · ` : ''}вершины: ${vertices}${faces.length > 0 ? ` · грани: ${faces.length}` : ''}`}
         </p>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {state.figureEdited && scene.template && !authoringDisabled ? <FigureEditedCallout dispatch={dispatch} /> : null}
@@ -352,16 +358,18 @@ function FigureOverview({
           <Callout kind="warning">
             Не удалось построить: {broken.join(', ')}.
             <div className="callout__action">
-              <Button size="sm" disabled={authoringDisabled} onClick={() => onRoute('catalog')}>Открыть список</Button>
+              <Button size="sm" onClick={() => onRoute('catalog')}>Открыть список</Button>
             </div>
           </Callout>
         ) : null}
         <p className="hint">
-          {constructed > 0
+          {authoringDisabled
+            ? 'Откройте список, чтобы посмотреть определения объектов. Размеры раскрываются отдельной кнопкой.'
+            : constructed > 0
             ? 'Выберите объект на чертеже или откройте список, чтобы посмотреть его размеры и оформление.'
             : 'Выберите вершину, ребро или грань на чертеже либо добавьте новое построение.'}
         </p>
-        <Button disabled={authoringDisabled} onClick={() => onRoute('catalog')}>Все объекты</Button>
+        <Button onClick={() => onRoute('catalog')}>Все объекты</Button>
       </section>
 
       {/* Карточка и её список названы по-разному нарочно: одинаковое имя у области и у
@@ -604,12 +612,10 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: F
           ? 'Эти вершины построят отдельный многогранник рядом с круглым телом и не изменят его. Обычную точку добавляйте через «+ Добавить».'
           : 'Координаты можно править прямо в таблице — фигура перестроится сразу.'}
       >
-        {/* A sphere, cylinder, or cone has no vertices. Adding one here explicitly
-            starts a separate polyhedron beside the solid instead of mutating it. */}
+        {/* Round-body anchors belong to their bodies; this table starts a separate polyhedron. */}
         {vertices.length === 0 && roundTemplate ? (
           <Callout kind="info">
-            У круглого тела нет вершин. Начните здесь, только если нужен отдельный
-            многогранник в той же сцене; для его граней нужны не менее четырёх вершин.
+            Вершины в этой таблице относятся к отдельному многограннику. Начните здесь, только если он нужен рядом с круглым телом; для его граней нужны не менее четырёх вершин.
             <div className="callout__action">
               <Button size="sm" onClick={() => dispatch({ type: 'add-vertex' })}>
                 Начать отдельный многогранник
@@ -744,7 +750,7 @@ interface CatalogGroup {
  * разложены по группам со счётчиками, группы фигуры свёрнуты, а поиск раскрывает те,
  * в которых что-то нашлось.
  */
-function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatch, onSelect, onHover }: FigurePanelProps): ReactNode {
+function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatch, onSelect, onHover, authoringDisabled }: FigurePanelProps): ReactNode {
   const [origin, setOrigin] = useState<CatalogOrigin | 'all'>('all');
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
@@ -952,7 +958,7 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>
-                      {visibility ? (
+                      {visibility && !authoringDisabled ? (
                         <button
                           type="button"
                           className="object-row__eye hit-target"
@@ -1194,6 +1200,58 @@ function PairInspector(props: FigurePanelProps & {
       </div>
     </div>
   );
+}
+
+/** Inspecting a prepared construction must not expose editing or reveal measurements implicitly. */
+function ReadOnlyObjectInspector(props: FigurePanelProps & {
+  selection: SceneObjectSelection; backLabel: string; onBack: () => void;
+}): ReactNode {
+  const { state, selection, backLabel, onBack, resolved } = props;
+  const { scene } = state;
+  const positionOf = (id: string) => resolved.byId.get(id)?.position ?? null;
+  const title = describeSelection(scene, props.faces, selection) ?? 'Объект';
+  let description: string | null = null;
+  let error: string | null = null;
+  let measurements: readonly Measurement[] = [];
+  if (selection.kind === 'point') {
+    const point = scene.points.find((candidate) => candidate.id === selection.id);
+    if (point) {
+      description = describeDefinition(scene, props.edges, point.def, point.id);
+      const item = resolved.byId.get(point.id);
+      error = item?.error ?? null;
+      if (item?.position) measurements = pointMeasures(item.position, state.scale);
+    }
+  } else if (selection.kind === 'edge' || selection.kind === 'segment') {
+    const segment = selection.kind === 'segment' ? scene.segments.find((candidate) => candidate.id === selection.id) : null;
+    const refs = segment ? [segment.a, segment.b] : selection.pointIds;
+    const from = positionOf(refs[0]);
+    const to = positionOf(refs[1]);
+    if (from && to) measurements = segmentMeasures(from, to, state.scale);
+    description = selection.kind === 'edge' ? 'Ребро многогранника.' : 'Отрезок, построенный между указанными точками.';
+  } else if (selection.kind === 'face') {
+    const face = props.faces.find((candidate) => [...candidate.ids].sort().join('|') === [...selection.ids].sort().join('|'));
+    if (face) measurements = faceMeasures(face.positions, state.scale);
+    description = 'Грань многогранника.';
+  } else if (selection.kind === 'circle') {
+    const circle = props.circles.find((candidate) => candidate.id === selection.id);
+    error = circle?.error ?? null;
+    if (circle?.geometry) measurements = circleMeasures(circle.geometry.radiusSq, state.scale);
+  } else {
+    const body = scene.bodies.find((candidate) => candidate.id === selection.id);
+    const item = props.bodies.find((candidate) => candidate.id === selection.id);
+    description = body ? describeBody(scene, body) : null;
+    error = item?.error ?? null;
+    if (item?.geometry) measurements = bodyMeasures(item.geometry, state.scale);
+  }
+  return <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind} data-read-only="true">
+    <ContextPanelHeader title={title} backLabel={backLabel} onBack={onBack} focusTitle />
+    <div className="object-inspector__body">
+      {description ? <p className="definition-card">{description}</p> : null}
+      {error ? <Callout kind="error">{error}</Callout> : null}
+      <MeasureReveal measurements={measurements} />
+      <p className="hint">Просмотр построения. Чтобы изменить его, завершите показ.</p>
+    </div>
+  </div>;
 }
 
 function ObjectInspector(props: FigurePanelProps & {

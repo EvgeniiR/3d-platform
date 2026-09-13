@@ -93,6 +93,14 @@ Only constructive actions may opt into repeat. Repeat remembers a semantic const
 kind and resolves a fresh ordinary action for the new target; it never stores a target,
 label, effect, or closure.
 
+The compact header also applies to coarse-pointer workspaces up to 1000 CSS px wide.
+It keeps Library and Presentation directly visible and places the other global commands
+in the existing labeled Actions disclosure, preserving drawing space without reducing targets.
+
+Starting one segment from an object's contextual action is transient work, not a persistent
+tool preference. Completion or cancellation returns to selection unless the teacher had
+explicitly chosen the standing Draw tool. Document changes clear unfinished ownership.
+
 ## D-073. Picking matches the rendered drawing
 
 An object absent from the rendered drawing cannot be picked, highlighted, or remain as an
@@ -156,7 +164,10 @@ representation is documented in `architecture.md`.
 ## D-004. There is one positive symbolic scale, `a`
 
 A document may use ordinary numbers, one positive common scale `a`, or a conventional
-unit of length. It does not support several independent symbolic parameters.
+unit of length. It does not support several independent symbolic parameters. Equations
+in common-scale mode use normalized coordinates X = x/a, Y = y/a, Z = z/a consistently,
+including intermediate equations; physical coordinates must not enter a dimensionless
+numeric plane equation.
 
 With one positive scale, signs of predicates remain decidable and dimension restoration
 produces `a`, `a²`, and `a³`. With independent parameters such as `a` and `b`, even the
@@ -430,11 +441,47 @@ never enter public discovery automatically.
 A statement may be plain text or linked text, but solvers read only the task kind and its
 structured fields. They do not parse Russian prose.
 
+Generated round-body statements name the current target once. A template's declared height
+may be repeated as a given only while the body's original axis references and exact
+coordinate definitions still match that template. A measured height of an arbitrary
+constructed body is not silently promoted into the problem's givens. Explicitly authored
+axis/radius coordinates may instead be stated as givens. If a dependent construction needs
+premises beyond this bounded generator, the untouched generated condition explicitly asks
+for them and offers its linked editor. Authoring the condition transfers responsibility for
+its prose to the teacher; the solver never guesses completeness from Russian text. Formula
+solutions retain their own notice when they lack a built-in derivation of a dependent
+body dimension. Editing prose does not remove that distinct proof limitation.
+
 The rejected alternative is pasting a problem from a book and silently inferring the
 mathematical task. Natural-language parsing can solve a different problem without making
 the error visible. The teacher instead fills fields that show exactly what will be solved;
 a broken statement reference therefore needs repair but does not invalidate otherwise
 complete solver input.
+
+## D-091. A solution method is a complete mathematical argument
+
+The teacher chooses the argument used to explain a task: school geometry, volumes, or
+coordinates and vectors. A geometric or volume solution must justify every derived quantity
+from the structured premises and established school theorems. Coordinates may certify exact
+geometry internally; they do not replace missing steps in the displayed argument. A volume
+used to find a height must have been obtained independently of that height.
+
+The rejected alternative wraps a universal coordinate calculation in a different title or
+final formula. Such an answer can be numerically exact while teaching an incomplete or
+circular proof. We accept that each method supports a bounded set of actual configurations,
+checked again when the figure or task data change, and that some tasks offer only one method.
+An unsupported method explains its limit and requires the teacher to choose an alternative.
+No method parses the statement's prose or claims to solve arbitrary multipart exam proofs.
+
+The selected method is lesson preparation (D-016); switching it is also available during a
+presentation so the teacher can compare arguments for the same problem. The construction,
+statement and camera stay in place, while answer and step reveal restart deliberately
+(D-024). A saved lesson carries its method code, never its running reveal state. On entry
+into presentation, the application prepares an available explanation from the saved exact
+data automatically; the teacher can reveal its steps immediately without leaving the
+classroom view. This requires no persisted proof or solved flag. Incomplete data still need
+authoring, and unsupported methods still require an explicit alternative. Formula-only
+body tasks show the applicable method as text instead of offering an empty comparison.
 
 ## D-014. A linked statement is a sequence of typed tokens
 
@@ -473,7 +520,10 @@ measurements only after a deliberate action.
 The rejected automatic reveal turns an ordinary click at the board into disclosure of the
 answer. Coordinates and an object's defining description remain visible because they are
 input, not computed results. A measurement deliberately placed on the drawing is saved as
-presentation preparation, while an inspector reveal is transient (D-016).
+presentation preparation, while an inspector reveal is transient (D-016). Presentation
+keeps the object catalogue and a dedicated read-only inspector reachable. Browsing an object
+is navigation; construction, styling, visibility changes, and deletion remain authoring.
+The read-only inspector offers an explicit measurement reveal and never mounts edit controls.
 
 ## D-060. Every solution step names its own drawing cues
 

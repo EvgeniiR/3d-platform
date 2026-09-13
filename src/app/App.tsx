@@ -60,9 +60,10 @@ import type { PointDef, Scene } from '../model/types';
 import { bodyColor, cssColor, PALETTE, segmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
 import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, ScenePickHit } from '../scene/viewport';
-import { solve } from '../solve/solvers';
+import { solve, type SolveInput } from '../solve/solvers';
+import { getMethodOptions } from '../solve/methods';
 import { reconcileProgress } from '../solve/steps';
-import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue, type SolveOutcome } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
@@ -181,6 +182,8 @@ import { hiddenObjects, hideableRef } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { circlePlacement } from './circlePlacement';
 import { circleFaceAttachments } from './circleAttachments';
+import { questionScene } from './questionScene';
+import { createTaskComputationCache } from './taskComputation';
 import { finishExactDragActions, type PendingExactDrag } from './exactDragFrame';
 
 /**
@@ -1780,30 +1783,48 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     });
   };
 
-  // Пока точку тащат, решение не пересчитываем: решатели тяжёлые, а подсказки
-  // всё равно относятся к прежнему положению.
-  const lastOutcome = useRef<SolveOutcome | null>(null);
-  const outcome = useMemo<SolveOutcome | null>(() => {
-    if (!state.solved) return null;
-    if (state.dragging) return lastOutcome.current;
+  // Capability discovery and the selected explanation receive the same exact task.
+  // Scene definitions supply the provenance needed for school-theorem proofs.
+  const solveInput = useMemo<SolveInput>(() => {
     const { slots } = slotsToPoints(state.slots, points);
     const targets: Record<string, string> = {};
     for (const slot of getTaskSpec(state.taskKind).slots) {
       if (slot.target) targets[state.taskKind] = (state.slots[slot.key] ?? [])[0] ?? FIGURE_TARGET;
     }
-    return solve(state.taskKind, {
+    return {
       slots,
       targets,
       bodies: solveBodies,
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
       allPoints: points,
-      scale: state.scale,
-    });
-  }, [state.solved, state.dragging, state.slots, state.taskKind, state.scale, points, geometry, sectionBlocked, solveBodies]);
-  lastOutcome.current = outcome;
+      scene: state.scene,
+    };
+  }, [state.slots, state.taskKind, state.scene, points, geometry, sectionBlocked, solveBodies]);
+  // Solver identity follows exact premises, not scene object identity. Styling,
+  // visibility, titles, and sketch ink cannot rebuild three complete school proofs.
+  const taskKey = useMemo(() => JSON.stringify([state.taskKind, state.slots, questionScene(state.scene)]),
+    [state.taskKind, state.slots, state.scene]);
+  const computations = useRef(createTaskComputationCache());
+  const methodOptions = computations.current.methods(taskKey,
+    () => getMethodOptions(state.taskKind, solveInput), state.dragging);
+  const explanationKey = JSON.stringify([taskKey, state.solutionMethod, state.scale, solveBodies.map((body) => body.label)]);
+  const outcome = computations.current.explanation(explanationKey,
+    () => solve(state.taskKind, { ...solveInput, method: state.solutionMethod, scale: state.scale }), state.solved, state.dragging);
+
+  // Opening a lesson intentionally forgets reveal progress. Presentation can prepare
+  // its saved exact task without sending a teacher back through the authoring screen.
+  useEffect(() => {
+    if (presentationMode && !state.solved && !state.dragging
+      && methodOptions.some((option) => option.method === state.solutionMethod && option.available)) {
+      dispatch({ type: 'solve' });
+    }
+  }, [presentationMode, state.solved, state.dragging, state.solutionMethod, methodOptions]);
 
   const solution = outcome?.ok ? outcome.solution : null;
+
+  const framingCues = useMemo<readonly Cue[]>(() => solution
+    ? [...solution.cues, ...solution.steps.flatMap(step => step.cues)] : [], [solution]);
 
   const cues = useMemo<readonly Cue[]>(() => {
     if (!solution) return [];
@@ -2100,6 +2121,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const allSlotsFilled = spec.slots.every(
     (slot) => slot.target === 'figure-or-body' || slotFilled(slot, state.slots[slot.key]),
   );
+  const selectedMethodUnavailable = allSlotsFilled
+    && methodOptions.some((option) => option.method === state.solutionMethod && !option.available);
   const nameOf = (id: string) => displayName(points.find((p) => p.id === id)?.name ?? '?');
 
   /**
@@ -2144,39 +2167,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     ? state.message
     : null;
 
-  /**
-   * What the strip can honestly say while the lesson is on the screen.
-   *
-   * Presentation takes the whole authoring frame away: both columns are collapsed into
-   * drawers, the rail keeps only the tools that build nothing and every construction
-   * dispatch is refused. Every prompt written for the desk therefore turns into a lie at
-   * the board at once — «фигуру слева», «нажмите „Решить“ в правой колонке», «шаги и
-   * ответ открываются в правой колонке» all point the class at controls that are not on
-   * the screen. So the strip names what presentation really has: the drawing itself, the
-   * camera views above it and the «Задача и решение» drawer that holds the statement and
-   * the solution.
-   */
-  const presentationStatus: ReactNode = state.solved
-    ? sceneStatus(
-      null,
-      // `solved` and `solutionStale` never hold together: the edit that makes an answer
-      // stale is exactly the edit that drops `solved` (see `store.ts` — every place that
-      // raises `solutionStale` lowers `solved` in the same object, and a loaded document
-      // arrives with both clear). A shown answer therefore always belongs to the figure
-      // under it; a stale one is announced by «Задача изменилась — решите заново» in the
-      // «Задача и решение» panel, which presentation opens from the ribbon above.
-      'Задача решена — условие, шаги и ответ открывает «Задача и решение» над чертежом',
-    )
-    : sceneStatus(
-      'Показ',
-      // Повернуть перетаскиванием можно объёмный чертёж, и только когда он и есть
-      // главный: на плоской странице то же движение по листу принадлежит «Обзору», а
-      // фигура рядом — соседний чертёж, а не тот, о котором говорит полоса.
-      state.centerView === 'figure'
-        ? 'Тащите чертёж, чтобы повернуть, виды камеры — в строке над ним; условие и решение открывает «Задача и решение»'
-        : 'Условие и решение открывает «Задача и решение» над чертежом; строить во время показа нечем',
-      'action',
-    );
+  // Navigation follows the current visible entry, not just the window breakpoint.
+  // Drawers and wide collapsed columns have different opening controls.
+  const taskPanelOverlay = compactShell || presentationMode;
+  const taskPanelEntry = taskPanelOverlay ? 'Задача и решение' : 'Задача';
+  const taskPanelHint = (action: string): string => rightOpen
+    ? `${action} ${taskPanelOverlay ? 'в панели «Задача и решение»' : 'в правой колонке'}`
+    : `«${taskPanelEntry}» → ${action}`;
+  const presentationStatus: ReactNode = selectedMethodUnavailable
+    ? sceneStatus('Метод решения', taskPanelHint('Выберите доступный метод'), 'warning')
+    : solution
+      ? sceneStatus(null, `Задача решена — ${taskPanelHint('шаги и ответ')}`)
+      : sceneStatus(
+        'Показ',
+        state.centerView === 'figure'
+          ? `Тащите чертёж, чтобы повернуть; ${taskPanelHint('условие и решение')}`
+          : taskPanelHint('условие и решение'),
+        'action',
+      );
 
   const status: ReactNode = (() => {
     if (resolved.errors.length > 0) {
@@ -2350,16 +2358,19 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       if (contextual) return sceneStatus(contextual.mode, contextual.message, 'action');
     }
     if (allSlotsFilled) {
+      if (selectedMethodUnavailable) {
+        return sceneStatus(null, taskPanelHint('Выберите доступный метод'), 'warning');
+      }
       // Задача уже решена — звать нажать «Решить» нечестно, в том числе на экране урока.
       // A stale answer does not come through here: the edit that made it stale cleared
       // `solved` with it, so the strip falls to the «нажмите „Решить"» line below and the
       // right column adds «Задача изменилась — решите заново» beside the button it names.
-      if (state.solved) {
-        return sceneStatus(null, 'Задача решена — шаги и ответ открываются в правой колонке');
+      if (solution) {
+        return sceneStatus(null, `Задача решена — ${taskPanelHint('шаги и ответ')}`);
       }
-      return sceneStatus(null, 'Условие заполнено — нажмите «Решить» в правой колонке');
+      return sceneStatus(null, taskPanelHint('«Решить»'));
     }
-    return sceneStatus(null, 'Выберите, что хотите построить или найти — фигуру слева или задачу справа');
+    return sceneStatus(null, !taskPanelOverlay && leftOpen && rightOpen ? 'Выберите, что хотите построить или найти — фигуру слева или задачу справа' : 'Выберите задачу или построение');
   })();
 
   const captureRequest: { title: string; message: string; progress?: string } | null = (() => {
@@ -2422,6 +2433,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }
       await repository.saveDraftHistory(emptyDraftHistoryRecord(document));
       dispatch({ type: 'apply-document', document });
+      // Reopening the same library preserves its search. A new working lesson starts
+      // from the collection appropriate to that document, rather than an old preview.
+      if (document.documentId !== state.documentId) setTasksView(undefined);
       setSelectedObjects([]);
       setSecondSelectionArmed(false);
       setContextMenu(null);
@@ -2778,7 +2792,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     requestDocument(toDocumentState(fresh), false, 'new-task');
   };
 
-  const isolatedPanels = compactShell || presentationMode;
+  const isolatedPanels = taskPanelOverlay;
   /**
    * Show the column that holds the sketch inspector.
    *
@@ -2808,11 +2822,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     additive = false,
   ): void => {
     if (presentationMode) {
-      setSelectedObjects([]);
+      setSelectedObjects(selection ? [selection] : []);
       setSecondSelectionArmed(false);
-      return;
-    }
-    if (!selection) {
+    } else if (!selection) {
       setSelectedObjects([]);
       setSecondSelectionArmed(false);
     } else if (secondSelectionArmed) {
@@ -3447,7 +3459,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         emphasizeSave={isMeaningfulDocument(toDocumentState(state)) && (!saveView.namedSaved || saveView.offerSave)}
         canUndo={canUndo(state)} canRedo={canRedo(state)} auth={cloud.auth}
         onTitle={(title) => dispatch({ type: 'set-scene-title', title })}
-        onLibrary={() => { setTasksView(undefined); setPersistenceModal({ kind: 'scenes' }); }}
+        onLibrary={() => setPersistenceModal({ kind: 'scenes' })}
         onNew={startNewTask} onSave={() => void saveCurrent()}
         onShare={() => setPersistenceModal({ kind: 'share' })}
         onUndo={() => dispatch({ type: 'undo' })} onRedo={() => dispatch({ type: 'redo' })}
@@ -3770,6 +3782,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 figure={figure}
                 foldPlan={foldPlan}
                 cues={sceneCues}
+                framingCues={framingCues}
                 selection={selection}
                 practicePoint={practice && lessonStep === 1 && state.mode === 'draw' ? state.pendingSegmentStart === 'A' ? 'B1' : 'A' : null}
                 allowPracticePick={practice ? (hit) => hit.kind === 'point' && practiceEndpointAllowed(state, lessonStep, hit.id ?? '') : undefined}
@@ -4026,6 +4039,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               />
             ) : null}
           </div>
+            </div>
 
               {/*
                 Единственная полоса, которой досталось постоянное место под чертежом:
@@ -4034,7 +4048,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 посреди перетаскивания, сдвинуло бы холст, и точка уехала бы из-под пальца.
               */}
               <div className="center-status">
-                <span className="center-status__text">
+                <span className="center-status__text" tabIndex={0} aria-label="Подсказка для чертежа">
                 {removalNotice ? (
                   <span
                     data-testid="removal-notice"
@@ -4209,7 +4223,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   </div>
                 </Popover>
               </div>
-            </div>
           </div>
         </section>
 
@@ -4232,6 +4245,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 state={state}
                 points={points}
                 outcome={outcome}
+                methodOptions={methodOptions}
                 solveBlocked={state.taskKind === 'section' && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
                 bodies={solveBodies}
@@ -4247,6 +4261,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   cancelStatementScenePick();
                 }}
                 readOnly={presentationMode}
+                onEditStatement={() => {
+                  setPresentationMode(false);
+                  setRightOpen(true);
+                  if (isolatedPanels) setLeftOpen(false);
+                }}
                 dispatch={dispatch}
               />
             </div>

@@ -1,18 +1,18 @@
+import { statementBodyText } from './bodyStatement';
 /**
- * Задачник: готовые задачи в стиле задания №14 ЕГЭ.
- *
- * Каждая запись полностью описывает состояние площадки: какой многогранник
- * построить, какие вспомогательные точки добавить, какие отрезки провести
- * и что именно найти. Один щелчок — и на экране готовая задача с чертежом.
+ * Original school practice: each task declares its mathematical givens, construction,
+ * selected objects, and question. Official source context is documented separately;
+ * these exercises are not reproduced official examination problems.
  */
 
 import { displayName } from '../math/format';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
-import { addPoint, describeBody, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
+import { addPoint, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import type { Scene } from '../model/types';
-import type { TaskKind } from '../solve/types';
+import type { SolutionMethod, TaskKind } from '../solve/types';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
+import { SCHOOL_CORPUS } from './schoolCorpus';
 
 export interface LibraryExtraPoint {
   name: string;
@@ -46,6 +46,16 @@ export interface LibraryTask {
   slots: Record<string, string[]>;
   /** Oracle fixture: используется только тестом соответствия задач решателю. */
   expected?: string;
+  /** Preferred classroom method; advertised alternatives are covered by corpus checks. */
+  method?: SolutionMethod;
+  methods?: SolutionMethod[];
+  level?: 'foundation' | 'standard' | 'exam';
+  topic?: 'right-triangles' | 'cosine-rule' | 'projections' | 'linear-angle' | 'areas' | 'volumes' | 'similarity' | 'sections' | 'coordinates' | 'round-solids';
+  /** A learning objective, shown without disclosing the answer. */
+  focus?: string;
+  sourceFamily?: 'platform-school';
+  /** Independent mathematical reason for the fixture, never displayed as a solution. */
+  oracleReason?: string;
 }
 
 const RAW_LIBRARY: LibraryTask[] = [
@@ -123,7 +133,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     id: 'cube-dihedral-abc1',
     title: 'Куб: двугранный угол при ребре AB',
     statement:
-      'В кубе {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge} между плоскостью основания и плоскостью ABС₁.',
+      'В кубе {figure} с ребром {param:a} найдите двугранный угол с ребром {field:edge}, грани которого содержат точки {field:p1} и {field:p2}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'C1'],
@@ -176,7 +186,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     id: 'cube-plane-equation',
     title: 'Куб: уравнение плоскости BDC₁',
     statement:
-      'Введите систему координат с началом в вершине {point:A} куба {figure} с ребром {param:a} и составьте уравнение плоскости {field:plane}.',
+      'В кубе {figure} с ребром {param:a} введите прямоугольную систему координат с началом в вершине {point:A}. Положительные полуоси x, y, z направьте вдоль рёбер {line:A,B}, {line:A,D}, {line:A,A1} соответственно. Составьте уравнение плоскости {field:plane}.',
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -326,7 +336,7 @@ const RAW_LIBRARY: LibraryTask[] = [
   {
     id: 'cylinder-transverse-section',
     title: 'Цилиндр: поперечное сечение',
-    statement: 'Дан {body:body-1}. Постройте сечение через точки {field:plane} и найдите его площадь.',
+    statement: 'Дан {body:body-1}. Точки {point:M}, {point:N}, {point:K} — середины трёх различных образующих цилиндра. Постройте сечение плоскостью {field:plane} и найдите его площадь.',
     template: { id: 'cylinder', params: { r: '2', h: '5' } },
     extras: [
       { name: 'M', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' } },
@@ -339,19 +349,39 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
 ];
 
-export const LIBRARY: LibraryTask[] = RAW_LIBRARY;
+// Keep the established opening method while making verified school alternatives discoverable.
+const EXISTING_SCHOOL_METHODS = new Set([
+  'cube-diagonals-perpendicular', 'cube-face-diagonals', 'cube-midpoint-angle',
+  'cube-line-plane', 'cube-planes-angle', 'cube-dihedral-abc1',
+  'cube-distance-point-plane', 'cube-distance-point-line', 'cube-distance-skew',
+  'cube-tetra-volume', 'cube-section-triangle', 'cube-section-hexagon', 'pyramid-dihedral-base',
+  'pyramid-lateral-edge-angle', 'prism6-diagonals', 'prism6-distance-plane',
+  'tetrahedron-dihedral', 'triangle-area-section',
+]);
+const EXISTING_VOLUME_METHODS = new Set(['cube-distance-point-plane', 'cube-distance-skew', 'prism6-distance-plane']);
+export const LIBRARY: LibraryTask[] = [
+  ...RAW_LIBRARY.map((task): LibraryTask => ({
+    ...task,
+    method: 'coordinate',
+    methods: EXISTING_SCHOOL_METHODS.has(task.id)
+      ? EXISTING_VOLUME_METHODS.has(task.id) ? ['coordinate', 'synthetic', 'volume'] : ['coordinate', 'synthetic']
+      : ['coordinate'],
+  })),
+  ...SCHOOL_CORPUS,
+];
 
 /** Плоский текст нужен карточкам задачника; рабочий документ получает структурированные узлы. */
 export function libraryStatementText(task: LibraryTask): string {
-  const loaded = loadLibraryTask(task);
-  const figure = loaded.ok
-    ? loaded.loaded.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
+  // Preview text needs names, not a resolved hull or lesson constructions.
+  const built = sceneFromTemplate(task.template.id, task.template.params);
+  const figure = built.ok
+    ? built.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
     : 'фигура';
   return task.statement.replace(/\{(figure|body|field|param|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
     if (kind === 'figure') return figure;
-    if (kind === 'body' && loaded.ok) {
-      const body = loaded.loaded.scene.bodies.find((candidate) => candidate.id === raw);
-      return body ? describeBody(loaded.loaded.scene, body) : 'тело';
+    if (kind === 'body' && built.ok) {
+      const body = built.scene.bodies.find((candidate) => candidate.id === raw);
+      return body ? statementBodyText(built.scene, body) : 'тело';
     }
     if (kind === 'field') return (task.slots[raw] ?? []).map(displayName).join('');
     if (kind === 'param') return task.template.params[raw] ?? '?';
@@ -363,6 +393,7 @@ export function libraryStatementText(task: LibraryTask): string {
 
 export interface LoadedTask {
   scene: Scene;
+  method: SolutionMethod;
   /** Слоты задачи, заполненные идентификаторами точек. */
   slots: Record<string, string[]>;
   statement: StatementNode[];
@@ -433,7 +464,7 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
   const statement = compileStatementTemplate(task.statement, (name) => idByName.get(name) ?? null);
   if (!statement.ok) return { ok: false, error: `Условие задачи из задачника: ${statement.error}` };
 
-  return { ok: true, loaded: { scene, slots, statement: statement.nodes } };
+  return { ok: true, loaded: { scene, method: task.method ?? 'coordinate', slots, statement: statement.nodes } };
 }
 
 export function findLibraryTask(id: string): LibraryTask | undefined {

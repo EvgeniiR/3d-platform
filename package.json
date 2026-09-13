@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Интерактивная площадка для решения стереометрических задач координатно-векторным методом (профильная математика, ЕГЭ, 10–11 класс)",
+  "description": "Interactive stereometry workspace for school geometry, volume and coordinate-vector explanations in grades 10–11",
   "type": "module",
   "scripts": {
     "dev": "node scripts/gen-katex-css.mjs && vite",

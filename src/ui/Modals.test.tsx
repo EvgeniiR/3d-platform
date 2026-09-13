@@ -226,7 +226,7 @@ describe('ScenesModal', () => {
   it('opens on the task library while the teacher has saved nothing', () => {
     const markup = scenesMarkup({});
     expect(openTab(markup)).toBe('library');
-    expect(markup).toContain('Задачи неизменяемы');
+    expect(markup).toContain('Открытие создаёт вашу копию; ответ остаётся скрытым.');
     // The empty shelf is not what greets a new teacher any more.
     expect(markup).not.toContain('Сохранённых задач нет.');
   });

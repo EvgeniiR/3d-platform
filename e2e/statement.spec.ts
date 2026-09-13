@@ -117,8 +117,9 @@ test('смена режима и отредактированного типа �
   await expect(page.getByLabel('Что найти')).toHaveValue('distance-point-plane');
   await expect(page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first()).toBeVisible();
 
-  await page.getByText('Формула и метод').click();
-  await expect(page.locator('.task-formula')).toBeVisible();
+  await expect(page.getByLabel('Метод решения', { exact: true })).toBeVisible();
+  await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+  await expect(page.locator('.solution-method__options')).toContainText('Метод объёмов');
 });
 
 test('объект можно вставить непосредственным выбором на фигуре', async ({ page }) => {

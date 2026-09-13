@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import './labels.css';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
@@ -18,6 +19,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import { fitDistance as frameFitDistance, reframeScale } from './frame';
+import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
@@ -490,6 +492,17 @@ export class Viewport {
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
   private sceneRadius = 5;
+  private framingPoints: ReturnType<typeof cueFramePoints> = [];
+  private readonly framePreparation = new CueFramePreparation();
+  private cameraGesture: {position: THREE.Vector3; target: THREE.Vector3} | null = null;
+  private readonly beginCameraGesture = () => {
+    this.cameraGesture = {position: this.camera.position.clone(), target: this.controls.target.clone()};
+  };
+  private readonly trackCameraGesture = () => {
+    if (this.cameraGesture && (this.camera.position.distanceToSquared(this.cameraGesture.position) > 1e-16
+      || this.controls.target.distanceToSquared(this.cameraGesture.target) > 1e-16)) this.framePreparation.chooseView();
+  };
+  private readonly endCameraGesture = () => { this.trackCameraGesture(); this.cameraGesture = null; };
   private sceneCentre = new THREE.Vector3();
   /** Клетка и масштаб, под которые построены сетка с осями. */
   private gridSpan = 0;
@@ -501,6 +514,8 @@ export class Viewport {
   private originLabel: CSS2DObject | null = null;
   /** Раскладка DOM-подписей нужна после движения камеры или геометрии, но не каждый кадр. */
   private labelsDirty = true;
+  /** Retaining a valid offset prevents labels jumping during small camera moves. */
+  private readonly labelOffsets = new WeakMap<HTMLElement,[number,number]>();
   /** Размер сцены на момент последней подгонки камеры. */
   private fittedRadius = 0;
   /** Буферы складывания: живут, пока фигура и её развёртка не сменились. */
@@ -543,6 +558,9 @@ export class Viewport {
     this.controls.dampingFactor = 0.08;
     this.controls.rotateSpeed = 0.75;
     this.controls.addEventListener('change', this.markLabelsDirty);
+    this.controls.addEventListener('start', this.beginCameraGesture);
+    this.controls.addEventListener('change', this.trackCameraGesture);
+    this.controls.addEventListener('end', this.endCameraGesture);
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c4d4, 1.2));
     const keyLight = new THREE.DirectionalLight(0xffffff, 0.5);
@@ -643,7 +661,15 @@ export class Viewport {
       this.pendingRefit = true;
       return;
     }
+    this.framingPoints = [];
+    this.framePreparation.reset();
     this.resetView();
+  }
+
+  /** Prepare an untouched default view once, before any step is revealed. */
+  setFramingCues(cues: readonly Cue[]): void {
+    this.framingPoints = cueFramePoints(cues);
+    if (!this.fold && this.framePreparation.prepare(this.framingPoints.length > 0)) this.resetView();
   }
 
   setCues(cues: readonly Cue[]): void {
@@ -699,6 +725,7 @@ export class Viewport {
   fitView(): void {
     if (this.fold) this.fitFoldView();
     else this.resetView();
+    this.framePreparation.chooseView();
   }
 
   /**
@@ -773,16 +800,20 @@ export class Viewport {
   }
 
   resetView(): void {
-    const radius = Math.max(this.sceneRadius, 1);
+    const radius = Math.max(this.framingRadius(), 1);
     this.camera.near = Math.max(0.02, radius / 200);
     this.camera.far = radius * 60;
     this.camera.updateProjectionMatrix();
     this.fittedRadius = this.sceneRadius;
-    this.setStandardView('iso');
+    this.setStandardView('iso', true);
   }
 
   /** Расстояние, при котором фигура целиком помещается в кадр с небольшим полем. */
-  private fitDistance(radius = this.sceneRadius): number {
+  private framingRadius(): number {
+    return cueFrameRadius(toTriple(this.sceneCentre), this.sceneRadius, this.framingPoints);
+  }
+
+  private fitDistance(radius = this.framingRadius()): number {
     return frameFitDistance(radius, this.camera.fov, this.camera.aspect);
   }
 
@@ -796,7 +827,8 @@ export class Viewport {
    * it decides the rotation: the bottom view comes out an exact mirror of the top one
    * instead of a random turn of it.
    */
-  setStandardView(view: StandardView): void {
+  setStandardView(view: StandardView, automatic = false): void {
+    if (!automatic) this.framePreparation.chooseView();
     const distance = this.fitDistance();
     const directions: Record<StandardView, THREE.Vector3> = {
       iso: new THREE.Vector3(0.95, -1.35, 0.85).normalize(),
@@ -2657,8 +2689,7 @@ export class Viewport {
       .filter((entry): entry is { point: RenderPoint; label: CSS2DObject } => entry.label !== undefined)
       .sort((a, b) => Number(a.point.role !== 'vertex') - Number(b.point.role !== 'vertex'));
 
-    // Просвет между подписями: вплотную поставленные буквы с задней парты сливаются
-    // в одно слово, поэтому «не пересекаются» здесь означает «не ближе шести пикселей».
+    // Leave a six-pixel reading gap, including around point names under step cues.
     const overlaps = (box: DOMRect): boolean => occupied.some((other) => (
       box.left < other.right + 6
       && box.right + 6 > other.left
@@ -2683,11 +2714,32 @@ export class Viewport {
         [dx * 24, dy * 18],
       ];
     };
+    const extendedOffsets: [number,number][] = [];
+    // Search complete concentric rings: looking nearly along a height can project
+    // its midpoint and both endpoints into the same small screen region.
+    for(const radius of [28,40,52,64,80])for(let i=0;i<16;i++){
+      const angle=i*Math.PI/8;extendedOffsets.push([Math.round(radius*Math.cos(angle)),Math.round(radius*Math.sin(angle))]);
+    }
+    const remember = (element:HTMLElement,offset:[number,number],box:DOMRect):void => {
+      this.labelOffsets.set(element,offset);
+      const [x,y]=offset,distance=Math.hypot(x,y);
+      element.classList.toggle('scene-label--displaced',distance>28);
+      if(distance<=28)return;
+      const ux=-x/distance,uy=-y/distance;
+      const edge=Math.min(Math.abs(ux)>1e-6?box.width/2/Math.abs(ux):Infinity,Math.abs(uy)>1e-6?box.height/2/Math.abs(uy):Infinity)+2;
+      element.style.setProperty('--label-leader-x',`${ux*edge}px`);
+      element.style.setProperty('--label-leader-y',`${uy*edge}px`);
+      element.style.setProperty('--label-leader-length',`${Math.max(0,distance-edge)}px`);
+      element.style.setProperty('--label-leader-angle',`${Math.atan2(uy,ux)}rad`);
+    };
+    const previous = (element:HTMLElement):[number,number][] => {
+      const offset=this.labelOffsets.get(element);return offset?[offset]:[];
+    };
     const tryPlace = (element: HTMLElement, offsets: readonly [number, number][]): DOMRect | null => {
       for (const [x, y] of offsets) {
         element.style.translate = `${x}px ${y}px`;
         const box = element.getBoundingClientRect();
-        if (inside(box) && !overlaps(box)) return box;
+        if (inside(box) && !overlaps(box)) {remember(element,[x,y],box);return box;}
       }
       return null;
     };
@@ -2708,16 +2760,18 @@ export class Viewport {
       element.style.visibility = '';
       element.style.translate = '';
       element.classList.remove('scene-label--compact');
-      let placed = tryPlace(element, candidates(element));
+      let placed = tryPlace(element, [...previous(element),...candidates(element)]);
       const coords = element.querySelector<HTMLElement>('.scene-label__coords');
       if (!placed && coords && !coords.hidden) {
         element.classList.add('scene-label--compact');
         placed = tryPlace(element, candidates(element));
       }
+      if(!placed)placed=tryPlace(element,extendedOffsets);
       if (!placed) {
         const fallback = candidates(element).at(-1) ?? [0, 0];
         element.style.translate = `${fallback[0]}px ${fallback[1]}px`;
         placed = element.getBoundingClientRect();
+        remember(element,fallback,placed);
       }
       occupied.push(placed);
     }
@@ -2733,8 +2787,10 @@ export class Viewport {
       const nearby = candidates(element);
       const clamped = clampedOffset(element);
       const placed = tryPlace(element, [
+        ...previous(element),
         ...preferred,
         ...nearby,
+        ...extendedOffsets,
         clamped,
         [clamped[0] - 18, clamped[1]],
         [clamped[0] + 18, clamped[1]],
@@ -2746,7 +2802,7 @@ export class Viewport {
         return;
       }
       element.style.translate = `${clamped[0]}px ${clamped[1]}px`;
-      occupied.push(element.getBoundingClientRect());
+      const box=element.getBoundingClientRect();remember(element,clamped,box);occupied.push(box);
     };
 
     // The size of the selected object goes before the solution cues: it is written

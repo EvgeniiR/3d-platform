@@ -179,6 +179,60 @@ export interface DisplayValue {
   approx: number;
   /** Multiplication needs parentheses because the value is a top-level sum. */
   sum?: boolean;
+  /** Outermost operation of a symbolic value that has no finite Rad expansion. */
+  form?: 'atom' | 'product' | 'sum' | 'signed';
+}
+
+type ValueContext = 'factor' | 'power-base' | 'subtrahend';
+
+/** Group an already generated scalar expression without interpreting its algebra. */
+function expressionNeedsGrouping(text: string, context: ValueContext): boolean {
+  let depth = 0, sum = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if ('{(['.includes(char)) depth++;
+    else if ('})]'.includes(char)) depth--;
+    else if (depth === 0 && i > 0 && '+-−'.includes(char)) sum = true;
+  }
+  return sum || text.startsWith('-') || text.startsWith('−') || (context === 'power-base' && !/^\d+$/.test(text));
+}
+
+/** Plain measurement labels obey the same outer-expression grouping as TeX. */
+export function valueInContextPlain(value: string, context: ValueContext): string {
+  const text = value.trim();
+  return expressionNeedsGrouping(text, context) || text.includes('/') ? `(${text})` : text;
+}
+
+/** Mathematical grouping is context dependent: (3√3)² but 3√3 · 2. */
+export function valueInContextTex(
+  value: string | Rad | Pick<DisplayValue, 'exact' | 'tex' | 'sum' | 'form'>,
+  context: ValueContext,
+): string {
+  if (typeof value === 'string') {
+    const tex = value.trim();
+    // This branch receives a complete generated scalar expression (e.g. an answer
+    // coefficient). Braces and parentheses already bind their contents. Only an
+    // outer sum or unary minus needs grouping as a factor or subtrahend; unknown
+    // power bases are grouped conservatively, without interpreting any algebra.
+    const group = expressionNeedsGrouping(tex, context);
+    return group ? `\\left(${tex}\\right)` : tex;
+  }
+  const exact = 'terms' in value ? value : value.exact;
+  const tex = 'terms' in value ? radToTex(value) : value.tex;
+  let grouped: boolean;
+  if (exact) {
+    const term = exact.terms[0];
+    const fraction = exact.terms.some((entry) => entry.c.d !== 1n);
+    const sum = exact.terms.length > 1 && !fraction;
+    const coefficientProduct = exact.terms.length === 1 && term.r !== 1n && bigAbs(term.c.n) !== 1n;
+    grouped = radSign(exact) < 0 || sum || (context === 'power-base' && (fraction || coefficientProduct));
+  } else {
+    const symbolic = value as Pick<DisplayValue, 'tex' | 'sum' | 'form'>;
+    // Unknown symbolic structure is grouped conservatively. Known producers declare it.
+    grouped = symbolic.sum === true || symbolic.form === 'sum' || symbolic.form === 'signed' || !symbolic.form
+      || (context === 'power-base' && symbolic.form === 'product');
+  }
+  return grouped ? `\\left(${tex}\\right)` : tex;
 }
 
 export interface RootValue extends DisplayValue {
@@ -188,13 +242,14 @@ export interface RootValue extends DisplayValue {
 
 export function rootValue(underRoot: Rad): RootValue {
   const exact = radSqrt(underRoot);
-  if (exact) return { exact, tex: radToTex(exact), plain: radToPlain(exact), approx: radToNumber(exact), underRoot };
+  if (exact) return { exact, tex: radToTex(exact), plain: radToPlain(exact), approx: radToNumber(exact), underRoot, sum: exact.terms.length > 1 && toCommonForm(exact).denominator === 1n };
   return {
     exact: null,
     tex: `\\sqrt{${radToTex(underRoot)}}`,
     plain: `√(${radToPlain(underRoot)})`,
     approx: Math.sqrt(Math.max(0, radToNumber(underRoot))),
     underRoot,
+    form: 'atom',
   };
 }
 
@@ -245,10 +300,11 @@ export function rootSumValue(terms: readonly RootSumTerm[]): DisplayValue {
       tex: radToTex(exact),
       plain: radToPlain(exact),
       approx: radToNumber(exact),
-      sum: exact.terms.length > 1,
+      sum: exact.terms.length > 1 && toCommonForm(exact).denominator === 1n,
     };
   }
-  return { exact: null, tex: tex.join('+'), plain: plain.join('+'), approx, sum: terms.length > 1 };
+  return { exact: null, tex: tex.join('+'), plain: plain.join('+'), approx, sum: terms.length > 1,
+    form: terms.length > 1 ? 'sum' : (terms[0]?.coefficient.n ?? 0n) < 0n ? 'signed' : terms[0]?.coefficient.d === 1n && terms[0]?.coefficient.n !== 1n ? 'product' : 'atom' };
 }
 
 /** Градусы и минуты: 61,8788° → 61°53′. */
@@ -362,6 +418,7 @@ export function exactValue(value: Rad): RootValue {
     plain: radToPlain(value),
     approx: radToNumber(value),
     underRoot: radMul(value, value),
+    sum: value.terms.length > 1 && toCommonForm(value).denominator === 1n,
   };
 }
 
@@ -386,7 +443,7 @@ export function piValuePlain(value: PiValue): string {
   if (value.factor.exact && radIsOne(value.factor.exact)) return 'π';
   if (value.factor.sum) return `(${value.factor.plain})π`;
   // Дробный множитель: «20/3π» читается как 20/(3π), а это другое число.
-  const fraction = /^(−?\d+(?:√\d+)?)\/(\d+)$/.exec(value.factor.plain);
+  const fraction = /^(.+)\/(\d+)$/.exec(value.factor.plain);
   return fraction ? `${fraction[1]}π/${fraction[2]}` : `${value.factor.plain}π`;
 }
 
@@ -450,7 +507,9 @@ export function radAbsTex(x: Rad): string {
 }
 
 /** Уравнение плоскости Ax + By + Cz + D = 0 в аккуратной записи. */
-export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint): string {
+export type CoordinateSymbols = readonly [string, string, string];
+
+export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint, variables: CoordinateSymbols = ['x', 'y', 'z']): string {
   const parts: string[] = [];
   const push = (coefficient: bigint, variable: string) => {
     if (coefficient === 0n) return;
@@ -459,9 +518,9 @@ export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint): st
     const shown = abs === 1n && variable !== '' ? '' : abs.toString();
     parts.push(`${sign}${shown}${variable}`);
   };
-  push(a, 'x');
-  push(b, 'y');
-  push(c, 'z');
+  push(a, variables[0]);
+  push(b, variables[1]);
+  push(c, variables[2]);
   push(d, '');
   return `${parts.join('') || '0'} = 0`;
 }

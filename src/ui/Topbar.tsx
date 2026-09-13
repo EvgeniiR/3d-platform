@@ -31,6 +31,8 @@ interface TopbarProps {
   onRetry: () => void;
 }
 
+const COMPACT_TOOLBAR_QUERY = '(max-width: 600px), (max-width: 1000px) and (pointer: coarse)';
+
 function Icon({ kind }: { kind: 'library' | 'presentation' | 'undo' | 'redo' }) {
   const paths = { library: 'M2 3h4v14H2zM8 3h4v14H8zM14 4l2-.5 3 12-2 .5z',
     presentation: 'M2 3h16v10H2zM10 13v4M6 18l4-1 4 1',
@@ -40,7 +42,7 @@ function Icon({ kind }: { kind: 'library' | 'presentation' | 'undo' | 'redo' }) 
 }
 
 export function Topbar(props: TopbarProps) {
-  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 600px)').matches);
+  const [narrow, setNarrow] = useState(() => window.matchMedia(COMPACT_TOOLBAR_QUERY).matches);
   const [expanded, setExpanded] = useState(false);
   const header = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -61,7 +63,7 @@ export function Topbar(props: TopbarProps) {
     return () => { observer.disconnect(); app.style.removeProperty('--topbar-height'); };
   }, []);
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 600px)');
+    const query = window.matchMedia(COMPACT_TOOLBAR_QUERY);
     const resize = () => {
       const heldFocus = header.current?.contains(document.activeElement);
       setNarrow(query.matches);

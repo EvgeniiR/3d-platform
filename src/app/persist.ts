@@ -36,7 +36,7 @@ import { getTemplate } from '../model/templates';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import type { ViewportFlags } from '../scene/view';
-import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type TaskKind } from '../solve/types';
+import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type SolutionMethod, type TaskKind } from '../solve/types';
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
@@ -1742,6 +1742,9 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   14: (raw) => ({ ...raw, version: 15 }),
   // v16 adds face-circle points, line intersections, and common centres; older definitions stay unchanged.
   15: (raw) => ({ ...raw, version: 16 }),
+  // v17 saves the chosen explanation. Earlier lessons retain their coordinate method.
+  // The version boundary prevents an older client from silently discarding that choice.
+  16: (raw) => ({ ...raw, version: 17, solutionMethod: 'coordinate' }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1782,6 +1785,10 @@ export function parseDocument(input: unknown): ParseOutcome {
     return { ok: false, errors: issues.errors };
   }
   const taskKind = raw.taskKind as TaskKind;
+  const solutionMethod = raw.solutionMethod === undefined ? 'coordinate' : raw.solutionMethod;
+  if (solutionMethod !== 'coordinate' && solutionMethod !== 'synthetic' && solutionMethod !== 'volume') {
+    issues.error('solutionMethod', `неизвестный метод решения «${String(solutionMethod)}»`);
+  }
 
   const bodyIds = new Set(scene.bodies.map((body) => body.id));
   const slots = parseSlots(raw.slots, 'slots', taskKind, ids, bodyIds, issues);
@@ -1836,6 +1843,7 @@ export function parseDocument(input: unknown): ParseOutcome {
       revision,
       scene,
       taskKind,
+      solutionMethod: solutionMethod as SolutionMethod,
       slots,
       statement,
       scale,

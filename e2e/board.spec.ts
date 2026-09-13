@@ -16,6 +16,7 @@ import {
   useCoarsePointer,
   vertexInputs,
   waitForScene,
+  waitForStoredWork,
 } from './helpers';
 
 /**
@@ -210,6 +211,9 @@ test('первое открытие и перезагрузка дают ней�
       .toHaveAttribute('data-figure-route', 'overview');
     // И решение не показано до того, как его попросят.
     await expect(page.locator('.answer__value'), stage).toHaveCount(0);
+    await expect(page.getByLabel('Метод решения', { exact: true }), stage).toHaveValue('coordinate');
+    await expect(page.locator('.step'), stage).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Решить', exact: true }), stage).toBeDisabled();
   }
 });
 
@@ -454,4 +458,49 @@ test('circle tools are usable by touch and resume without an active construction
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(6);
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
+});
+
+
+test('the classroom board switches prepared methods with visible controls and reloads the chosen explanation', async ({ page }) => {
+  await useCoarsePointer(page);
+  await page.goto('/');
+  await waitForScene(page);
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await library.getByRole('tab', { name: 'Задачник', exact: true }).tap();
+  await library.getByRole('button', { name: 'Готовые задачи', exact: true }).tap();
+  await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
+  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Куб: расстояние от A до плоскости BDC₁');
+  await page.getByLabel('Метод решения', { exact: true }).selectOption('volume');
+  await page.getByRole('button', { name: 'Решить', exact: true }).tap();
+  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveValue('volume');
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveValue('volume');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  // A reopened lesson enters teaching directly; presentation prepares the hidden proof.
+  await page.getByRole('button', { name: 'Режим показа', exact: true }).tap();
+  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).tap();
+  await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
+  await page.getByRole('button', { name: 'Показать ответ', exact: true }).tap();
+  const selector = page.getByLabel('Метод решения', { exact: true });
+  expect((await selector.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await page.getByText('Выбрать и сравнить методы', { exact: true }).tap();
+  await page.locator('.solution-method__options').getByRole('button', { name: 'Координатно-векторный', exact: true }).tap();
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.locator('.step')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
+  await expect(page.locator('.step')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Завершить показ', exact: true }).tap();
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await expect(selector).toHaveValue('coordinate');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(page.locator('.step')).toHaveCount(0);
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
 });

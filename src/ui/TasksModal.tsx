@@ -6,6 +6,8 @@ import { downloadJson } from '../app/persist';
 import { sceneDisplayTitle } from '../model/scene';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { getTaskSpec, TASK_SPECS, type TaskKind } from '../solve/types';
+import { LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS, libraryLevelLabel, libraryMethods, libraryMethodCode, libraryMethodLabel, matchesLibraryFilters, type LibraryFigure, type LibraryLevel, type LibraryMethodFilter } from '../tasks/catalogMetadata';
+import './schoolCatalog.css';
 import { Button } from './atoms';
 import { Modal } from './Modals';
 import { catalogDate, catalogError, CopyPublicationLink, PublicationDetails, TaskDiscussion } from './Catalog';
@@ -19,12 +21,15 @@ export interface TasksViewState {
   libraryQuery: string;
   publicationsQuery: string;
   taskKind: TaskKind | '';
+  libraryFigure: LibraryFigure | '';
+  libraryMethod: LibraryMethodFilter | '';
+  libraryLevel: LibraryLevel | '';
   sort: 'newest' | 'title';
   selectedTask: string | null;
 }
 
 export function initialTasksView(hasOwnWork: boolean): TasksViewState {
-  return { section: hasOwnWork ? 'mine' : 'library', mine: 'saved', source: 'all', mineQuery: '', libraryQuery: '', publicationsQuery: '', taskKind: '', sort: 'newest', selectedTask: null };
+  return { section: hasOwnWork ? 'mine' : 'library', mine: 'saved', source: 'all', mineQuery: '', libraryQuery: '', publicationsQuery: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', sort: 'newest', selectedTask: null };
 }
 
 export interface TasksModalProps {
@@ -109,7 +114,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const previewKey = useRef<string | null>(null);
   const query = view.section === 'mine' ? view.mineQuery : view.section === 'library' ? view.libraryQuery : view.publicationsQuery;
   const queryField = view.section === 'mine' ? 'mineQuery' : view.section === 'library' ? 'libraryQuery' : 'publicationsQuery';
-  useEffect(() => { setShown(24); }, [query, view.mine, view.sort]);
+  useEffect(() => { setShown(24); }, [query, view.mine, view.sort, view.taskKind, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
   useEffect(() => {
     const epoch = ++requestEpoch.current;
     const key = `${view.section}:${view.source}:${view.taskKind}:${query}:${signedIn}`;
@@ -142,7 +147,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       .finally(() => { if (epoch === previewEpoch.current) setPreviewLoading(false); });
     return () => { previewEpoch.current += 1; };
   }, [view.selectedTask, catalog, online, refresh]);
-  const library = useMemo(() => LIBRARY.filter((task) => (!view.taskKind || task.kind === view.taskKind) && (!searchKey(view.libraryQuery) || searchKey(`${task.title} ${libraryStatementText(task)}`).includes(searchKey(view.libraryQuery)))), [view.taskKind, view.libraryQuery]);
+  const library = useMemo(() => LIBRARY.filter((task) => matchesLibraryFilters(task, { kind: view.taskKind, figure: view.libraryFigure, method: view.libraryMethod, level: view.libraryLevel }) && (!searchKey(view.libraryQuery) || searchKey(`${task.title} ${libraryStatementText(task)} ${task.focus ?? ''}`).includes(searchKey(view.libraryQuery)))), [view.taskKind, view.libraryQuery, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
   const ownItems = view.mine === 'recovery' ? recovery : view.mine === 'device' ? (deviceDraft ? [deviceDraft, ...deviceScenes] : deviceScenes) : scenes;
   const filteredOwn = useMemo(() => filterSceneCollection(ownItems, view.mineQuery, view.sort), [ownItems, view.mineQuery, view.sort]);
   const builtin = view.selectedTask?.startsWith('builtin:') ? LIBRARY.find((task) => task.id === view.selectedTask?.slice('builtin:'.length)) : null;
@@ -180,9 +185,26 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       {own ? <div className="tasks-card-secondary"><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? 'Вернуть в задачник' : 'Убрать из задачника'}</Button></div> : null}
     </li>)}
   </ul>;
-  const detail = <aside className="tasks-detail" aria-label="Просмотр задачи">
+  const detail = <aside className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`} aria-label="Просмотр задачи">
     {view.selectedTask ? <Button onClick={() => change({ selectedTask: null })}>Назад к списку</Button> : null}
-    {builtin ? <article className="catalog-detail"><div className="tasks-eyebrow">Готовая задача · {getTaskSpec(builtin.kind).title}</div><h3>{builtin.title}</h3><p className="catalog-statement">{libraryStatementText(builtin)}</p><Button variant="primary" onClick={() => props.onPickTask(builtin)}>Открыть задачу</Button><p className="hint">Откроется ваша независимая копия. Ответ можно раскрыть на доске.</p><TaskDiscussion key={`builtin:${builtin.id}`} target={{ source: 'builtin', id: builtin.id }} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} /></article>
+    {builtin ? <>
+      <article className="catalog-detail school-task-preview">
+        <div className="tasks-eyebrow">Готовая задача · {getTaskSpec(builtin.kind).title}</div>
+        <h3>{builtin.title}</h3>
+        <p className="catalog-statement">{libraryStatementText(builtin)}</p>
+        <div className="school-task-details">
+          <span className="school-task-level">{libraryLevelLabel(builtin)}</span>
+          {builtin.focus ? <p>{builtin.focus}</p> : null}
+          <p><strong>Способы решения:</strong> {libraryMethods(builtin).map((method) => libraryMethodLabel(builtin, method)).join(' · ')}.</p>
+          {view.libraryMethod ? <p>На доске будет выбран способ «{libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))}».</p> : null}
+        </div>
+        <TaskDiscussion key={`builtin:${builtin.id}`} target={{ source: 'builtin', id: builtin.id }} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} />
+      </article>
+      <div className="school-task-preview__actions">
+        <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(builtin).includes(libraryMethodCode(view.libraryMethod)) ? { ...builtin, method: libraryMethodCode(view.libraryMethod) } : builtin)}>Открыть задачу</Button>
+        <p className="hint">Откроется ваша независимая копия. Ответ можно раскрыть на доске.</p>
+      </div>
+    </>
       : selectedPublication ? <PublicationDetails publication={selectedPublication} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} onOpen={() => props.onOpenPublication?.(selectedPublication)} />
         : view.selectedTask?.startsWith('publication:') && !online ? <p className="catalog-callout">Нет сети. Подключитесь, чтобы загрузить эту задачу.</p> : previewLoading ? <p role="status">Загружаем задачу…</p> : previewError ? <div role="alert"><p>{previewError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить</Button></div>
           : <div className="tasks-preview-empty"><span aria-hidden="true">◇</span><h3>Сначала познакомьтесь с задачей</h3><p>Выберите карточку, чтобы прочитать условие и обсуждение. Сцена на доске останется на месте.</p></div>}
@@ -198,7 +220,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
         </> : null}
         <div className="tasks-toolbar">
           <label className="tasks-search"><span className="sr-only">{view.section === 'mine' ? 'Поиск по сохранённым сценам' : view.section === 'library' ? 'Поиск по задачнику' : 'Поиск по публикациям'}</span><input className="text-input" aria-label={view.section === 'mine' ? 'Поиск по сохранённым сценам' : view.section === 'library' ? 'Поиск по задачнику' : 'Поиск по публикациям'} placeholder="Название, условие или автор…" value={query} onChange={(event) => change({ [queryField]: event.target.value, selectedTask: null })} /></label>
-          {query || (view.section === 'library' && view.taskKind) ? <Button onClick={() => change({ [queryField]: '', taskKind: '', selectedTask: null })}>Сбросить поиск</Button> : null}
+          {query || (view.section === 'library' && (view.taskKind || view.libraryFigure || view.libraryMethod || view.libraryLevel)) ? <Button onClick={() => change({ [queryField]: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', selectedTask: null })}>Сбросить поиск</Button> : null}
           {view.section === 'mine' ? <label className="tasks-sort"><span className="sr-only">Порядок сцен</span><select className="text-input" aria-label="Порядок сцен" value={view.sort} onChange={(event) => change({ sort: event.target.value as 'newest' | 'title' })}><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label> : null}
           {view.section === 'library' ? <select className="text-input tasks-kind" aria-label="Тип задачи" value={view.taskKind} onChange={(event) => change({ taskKind: event.target.value as TaskKind | '', selectedTask: null })}><option value="">Все типы задач</option>{TASK_SPECS.map((spec) => <option key={spec.kind} value={spec.kind}>{spec.title}</option>)}</select> : null}
         </div>
@@ -210,9 +232,10 @@ export function TasksModal(props: TasksModalProps): ReactNode {
           {filteredOwn.length > shown ? <Button onClick={() => setShown(shown + 24)}>Показать ещё</Button> : props.hasMore ? <Button onClick={props.onLoadMore}>Искать в остальных задачах</Button> : null}
         </section> : <>
           {view.section === 'library' ? <div className="tasks-source-filters" aria-label="Источник задач">{([{ value: 'all', label: 'Все' }, { value: 'builtin', label: 'Готовые задачи' }, { value: 'community', label: 'Задачи учителей' }] as const).map((source) => <Button key={source.value} active={view.source === source.value} onClick={() => change({ source: source.value, selectedTask: null })}>{source.label}</Button>)}</div> : <div className="tasks-publications-heading"><p>Ваши задачи в общем задачнике. Ссылки, созданные через «Поделиться сценой», хранятся отдельно в аккаунте.</p>{signedIn ? <Button variant="primary" disabled={!catalog || !online} onClick={() => props.onPublish?.(current)}>Опубликовать текущую сцену</Button> : <Button disabled={!catalog} onClick={onSignIn}>Войти для публикации</Button>}</div>}
+          {view.section === 'library' && view.source !== 'community' ? <fieldset className="school-catalog-filters"><legend>Подбор готовых задач</legend><label><span>Фигура</span><select className="text-input" aria-label="Фигура в задачнике" value={view.libraryFigure} onChange={(event) => change({ libraryFigure: event.target.value as LibraryFigure | '', source: 'builtin', selectedTask: null })}><option value="">Все фигуры</option>{LIBRARY_FIGURES.map((figure) => <option key={figure.id} value={figure.id}>{figure.label}</option>)}</select></label><label><span>Способ решения</span><select className="text-input" aria-label="Способ решения в задачнике" value={view.libraryMethod} onChange={(event) => change({ libraryMethod: event.target.value as LibraryMethodFilter | '', source: 'builtin', selectedTask: null })}><option value="">Все способы</option>{LIBRARY_METHODS.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}</select></label><label><span>Уровень</span><select className="text-input" aria-label="Уровень в задачнике" value={view.libraryLevel} onChange={(event) => change({ libraryLevel: event.target.value as LibraryLevel | '', source: 'builtin', selectedTask: null })}><option value="">Все уровни</option>{LIBRARY_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select></label></fieldset> : null}
           <div className={`tasks-browser${view.selectedTask ? ' has-selection' : ''}`}>
             <div className="tasks-browser__list">
-              {view.section === 'library' && view.source !== 'community' ? <section aria-label="Готовые задачи"><div className="tasks-section-heading"><h3>Готовые задачи</h3><span>{library.length}</span></div><p className="hint">Задачи неизменяемы; открытие создаёт вашу независимую копию.</p>{library.length ? <ul className="tasks-results library-list">{(view.source === 'all' ? library.slice(0, 2) : library).map((task) => <li key={task.id}><button type="button" className="tasks-result library-item" aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}><span className="tasks-eyebrow">{getTaskSpec(task.kind).title}</span><strong className="library-item__title">{task.title}</strong><span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span><span className="tasks-result__action">Посмотреть задачу →</span></button></li>)}</ul> : <p className="tasks-empty">Готовых задач по этому запросу нет. Измените запрос или тип задачи.</p>}{view.source === 'all' && library.length > 2 ? <Button onClick={() => change({ source: 'builtin', selectedTask: null })}>Все готовые задачи · {library.length}</Button> : null}</section> : null}
+              {view.section === 'library' && view.source !== 'community' ? <section aria-label="Готовые задачи"><div className="tasks-section-heading"><h3>Готовые задачи</h3><span role="status" aria-label="Найдено готовых задач">{library.length}</span></div><p className="hint">Авторские упражнения для уроков и подготовки к ЕГЭ. Открытие создаёт вашу копию; ответ остаётся скрытым.</p>{library.length ? <ul className="tasks-results library-list">{(view.source === 'all' ? library.slice(0, 2) : library.slice(0, shown)).map((task) => <li key={task.id}><button type="button" className="tasks-result library-item" aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}><span className="tasks-eyebrow">{getTaskSpec(task.kind).title}</span><strong className="library-item__title">{task.title}</strong><span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span><span className="school-task-meta"><span>{libraryLevelLabel(task)}</span><span>{libraryMethods(task).map((method) => libraryMethodLabel(task, method)).join(' · ')}</span></span><span className="tasks-result__action">Посмотреть задачу →</span></button></li>)}</ul> : <p className="tasks-empty">Готовых задач по этому запросу нет. Измените запрос или фильтры.</p>}{view.source === 'all' && library.length > 2 ? <Button onClick={() => change({ source: 'builtin', selectedTask: null })}>Все готовые задачи · {library.length}</Button> : view.source === 'builtin' && library.length > shown ? <Button onClick={() => setShown(shown + 24)}>Показать ещё готовые задачи</Button> : null}</section> : null}
               {(view.section === 'publications' || view.source !== 'builtin') ? <section aria-label={view.section === 'publications' ? 'Мои публикации' : 'Задачи учителей'}><h3>{view.section === 'publications' ? 'Мои публикации' : 'Задачи учителей'}</h3>{!catalog ? <p className="catalog-callout">Задачи учителей и публикация доступны на сайте с подключённым задачником. Готовые задачи работают в этой сборке.</p> : !online ? <p className="catalog-callout">Нет сети. Подключитесь, чтобы загрузить задачи учителей и свои публикации.</p> : view.section === 'publications' && !signedIn ? <p className="catalog-callout">Войдите, чтобы опубликовать свою сцену и управлять её появлением в задачнике.</p> : <>
                 {publicCards(view.section === 'publications')}
                 {publicLoading ? <p role="status">Загружаем задачи…</p> : !publications.length && !publicError ? <p className="tasks-empty">{query ? 'По этому запросу публикаций нет.' : view.section === 'publications' ? 'Вы ещё не публиковали задачи. Начните с текущей сцены.' : 'Задач учителей пока нет. Можно стать первым автором.'}</p> : null}

@@ -943,7 +943,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
         <div className="canvas-overlay canvas-overlay--top">
           <div className="overlay-group overlay-group--plain" />
-          <div className="overlay-group">
+          <div className="overlay-group net-control-group">
             <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить развёртку" title="Приблизить">
               +
             </Button>
@@ -953,12 +953,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             <Button size="sm" onClick={fit} title="Показать развёртку целиком">
               вписать
             </Button>
-          </div>
-        </div>
-
-        <div className="canvas-overlay canvas-overlay--bottom">
-          <div className="overlay-group overlay-group--plain" />
-          <div className="overlay-group overlay-group--flags">
             <Switch
               checked={props.showLengths}
               onChange={props.onLengthsChange}

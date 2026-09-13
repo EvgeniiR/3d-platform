@@ -509,7 +509,7 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
     {
       id: 'start-segment',
       label: 'Начать отрезок отсюда',
-      effect: dispatch({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id }),
+      effect: dispatch({ type: 'begin-segment-from-point', id }),
       menu: true,
       nextStep: 'начать отрезок отсюда',
     },

@@ -3,10 +3,10 @@ import type { MeasureScale } from '../math/dimension';
 import { PLAIN_SCALE } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { ViewportFlags } from '../scene/view';
-import type { TaskKind } from '../solve/types';
+import type { SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 16 as const;
+export const DOCUMENT_VERSION = 17 as const;
 
 /**
  * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.
@@ -128,6 +128,8 @@ export interface DocumentState {
   revision: number;
   scene: Scene;
   taskKind: TaskKind;
+  /** The prepared explanation; answer visibility and step progress remain transient. */
+  solutionMethod: SolutionMethod;
   slots: Record<string, string[]>;
   statement: StatementState;
   /** Величина, в которой записаны все длины сцены. */

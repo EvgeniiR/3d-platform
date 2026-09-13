@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialState, reducer } from '../app/store';
+import { givenRoundBodyHeight } from './bodyStatement';
+import { generatedStatementWarning, statementParts, statementText } from './statement';
+
+for (const template of ['cylinder', 'cone', 'sphere'] as const) {
+  describe(`generated ${template} task givens`, () => {
+    for (const kind of ['solid-volume', 'solid-surface-area', 'section'] as const) {
+      it(`names its live target once and preserves declared dimensions for ${kind}`, () => {
+        for (const r of ['1/3', '√2', '7']) for (const h of ['1/2', '√3', '11']) {
+          let state = reducer(createInitialState(), { type: 'set-template', id: template });
+          state = reducer(state, { type: 'set-template-param', key: 'r', value: r });
+          if (template !== 'sphere') state = reducer(state, { type: 'set-template-param', key: 'h', value: h });
+          state = reducer(state, { type: 'set-task-kind', kind });
+          const text = statementText(state);
+          const noun = template === 'cylinder' ? 'цилиндр' : template === 'cone' ? 'конус' : 'шар';
+          expect(text.split(noun).length - 1).toBe(1);
+          expect(text).toContain(r);
+          if (template !== 'sphere') expect(text).toContain(`высота равна ${h}`);
+          expect(statementParts(state).some((part) => part.kind === 'reference' && part.reference.kind === 'taskField')).toBe(true);
+          expect(text).not.toMatch(/объём равен|площадь равна|Ответ/);
+        }
+      });
+    }
+  });
+}
+
+it('does not turn a redefined or moved axis height into an authored given', () => {
+  let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+  state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+  const body = state.scene.bodies[0];
+  expect(givenRoundBodyHeight(state.scene, body)).toBe('5');
+  state = reducer(state, { type: 'set-point-coord', id: 'O1', axis: 'z', value: '7' });
+  expect(givenRoundBodyHeight(state.scene, state.scene.bodies[0])).toBeNull();
+  expect(statementText(state)).not.toContain('высота равна');
+  expect(statementText(state)).toContain('O₁(0; 0; 7)');
+  expect(generatedStatementWarning(state)).toBeNull();
+});
+
+it('keeps the given height through a renamed axis and switches the stated target coherently', () => {
+  let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+  state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+  state = reducer(state, { type: 'rename-point', id: 'O1', name: 'T' });
+  expect(statementText(state)).toContain('цилиндр OT');
+  expect(statementText(state)).toContain('высота равна 5');
+  const scene = { ...state.scene, bodies: [...state.scene.bodies, { id: 'other', kind: 'sphere' as const, center: 'O', radius: { kind: 'expr' as const, value: '3' } }] };
+  state = { ...state, scene };
+  state = reducer(state, { type: 'set-slot-target', key: 'body', value: 'other' });
+  expect(statementText(state)).toContain('шар с центром O');
+  expect(statementText(state)).not.toContain('цилиндр');
+  expect(statementText(state)).not.toContain('высота');
+});
+
+for (const template of ['cylinder', 'cone'] as const) {
+  it(`states authored axis coordinates instead of an inferred height for a moved ${template}`, () => {
+    for (const x of ['0', '3', '1/2']) for (const y of ['0', '-2']) for (const z of ['4', '√3']) {
+      let state = reducer(createInitialState(), { type: 'set-template', id: template });
+      state = reducer(state, { type: 'set-task-kind', kind: 'solid-surface-area' });
+      const body = state.scene.bodies[0];
+      const id = body.kind === 'cylinder' ? body.top : body.kind === 'cone' ? body.apex : '';
+      for (const [axis, value] of [['x', x], ['y', y], ['z', z]] as const) {
+        state = reducer(state, { type: 'set-point-coord', id, axis, value });
+      }
+      expect(statementText(state)).toContain(`(${x}; ${y}; ${z})`);
+      expect(statementText(state)).toContain('O(0; 0; 0)');
+      expect(statementText(state)).not.toContain('высота равна');
+      expect(generatedStatementWarning(state)).toBeNull();
+    }
+  });
+}
+
+it('requires authored givens for dependent axes without promoting their resolved coordinates', () => {
+  let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+  state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+  state = { ...state, scene: { ...state.scene, points: [
+    ...state.scene.points.filter((point) => point.id !== 'O1'),
+    { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '6', y: '0', z: '8' } },
+    { id: 'O1', name: 'O1', role: 'aux', def: { kind: 'midpoint', a: 'O', b: 'T' } },
+  ] } };
+  expect(statementText(state)).not.toContain('O₁(3; 0; 4)');
+  expect(generatedStatementWarning(state)).toContain('положение центров оснований O и O₁');
+  if (state.statement.mode !== 'scene') throw new Error('Expected linked wording');
+  const authored = reducer(state, { type: 'set-scene-statement', nodes: [
+    ...state.statement.nodes, { id: 'given-axis', kind: 'text', text: ' OT = 10, O₁ — середина OT.' },
+  ] });
+  expect(generatedStatementWarning(authored)).toBeNull();
+  const plain = reducer(state, { type: 'set-statement-mode', mode: 'plain' });
+  expect(generatedStatementWarning(plain)).toBeNull();
+});
+
+it('covers radius definitions for a sphere independently of its irrelevant centre position', () => {
+  let state = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
+  state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+  state = { ...state, scene: { ...state.scene,
+    points: [...state.scene.points,
+      { id: 'P', name: 'P', role: 'aux', def: { kind: 'coords', x: '3', y: '4', z: '0' } }],
+    bodies: state.scene.bodies.map((body) => ({ ...body, radius: { kind: 'to-point', from: 'O', to: 'P' } })),
+  } };
+  expect(statementText(state)).toContain('O(0; 0; 0), P(3; 4; 0)');
+  expect(generatedStatementWarning(state)).toBeNull();
+  state = { ...state, scene: { ...state.scene, bodies: state.scene.bodies.map((body) => ({
+    ...body, radius: { kind: 'face-incircle', refs: ['A', 'B', 'C'] },
+  })) } };
+  expect(generatedStatementWarning(state)).toContain('определяющей радиус');
+});
+
+it('asks only for necessary givens when a cylinder section is fixed by generator fractions', async () => {
+  const { LIBRARY } = await import('./library');
+  const task = LIBRARY.find(candidate => candidate.id === 'cylinder-transverse-section')!;
+  for (const share of ['0', '1/3', '1/2', '1']) {
+    let state = reducer(createInitialState(), { type: 'load-library-task', task });
+    state = { ...state, scene: { ...state.scene, points: [
+      ...state.scene.points.map(point => point.id === 'O1'
+        ? { ...point, def: { kind: 'midpoint' as const, a: 'O', b: 'T' } }
+        : point.def.kind === 'side-angle' || point.def.kind === 'on-body' ? { ...point, def: { ...point.def, t: share } } : point),
+      { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '3', y: '0', z: '10' } },
+    ] } };
+    expect(generatedStatementWarning(state)).toBeNull();
+    const volume = { ...state, taskKind: 'solid-volume' as const, slots: { body: [state.scene.bodies[0].id] } };
+    expect(generatedStatementWarning(volume)).toContain('положение центров');
+    const missingRadius = { ...state, scene: { ...state.scene, bodies: state.scene.bodies.map(body => ({ ...body, radius: { kind: 'to-point' as const, from: 'O', to: 'O1' } })) } };
+    expect(generatedStatementWarning(missingRadius)).toContain('длину радиуса');
+    const undefinedPlane = { ...state, slots: { ...state.slots, plane: state.slots.plane.slice(0, 2) } };
+    expect(generatedStatementWarning(undefinedPlane)).toContain('положение центров');
+  }
+});
+
+it('refreshes the bounded level-certificate notice after target, plane or definition changes', async () => {
+  const { LIBRARY } = await import('./library');
+  let state = reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find(task => task.id === 'cylinder-transverse-section')! });
+  const body = state.scene.bodies[0];
+  state = { ...state, scene: { ...state.scene, bodies: [...state.scene.bodies, { ...body, id: 'second-cylinder' }], points: [
+    ...state.scene.points.map(point => point.id === 'O1' ? { ...point, def: { kind: 'midpoint' as const, a: 'O', b: 'T' } } : point),
+    { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '10' } },
+  ] } };
+  const warmed = generatedStatementWarning(state);
+  expect(warmed).toBeNull();
+  expect(generatedStatementWarning({ ...state, slots: { ...state.slots, target: ['second-cylinder'] } })).toContain('положение центров');
+  expect(generatedStatementWarning(state)).toBeNull();
+  expect(generatedStatementWarning({ ...state, slots: { ...state.slots, plane: ['M', 'M', 'K'] } })).toContain('положение центров');
+  expect(generatedStatementWarning(state)).toBeNull();
+  const renamed = { ...state, scene: { ...state.scene, points: state.scene.points.map(point => ({ ...point, name: `X${point.name}` })) } };
+  expect(generatedStatementWarning(renamed)).toBeNull();
+  const changed = { ...state, scene: { ...state.scene, points: state.scene.points.map(point => point.id === 'M' && (point.def.kind === 'on-body' || point.def.kind === 'side-angle')
+    ? { ...point, def: { ...point.def, t: '1/3' } } : point) } };
+  expect(generatedStatementWarning(changed)).toContain('положение центров');
+  expect(generatedStatementWarning(state)).toBeNull();
+});

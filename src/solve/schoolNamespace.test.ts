@@ -1,0 +1,43 @@
+/** Scoped metric provenance must not shrink the namespace of the visible drawing. */
+import {expect,it} from 'vitest';
+import {displayName,plainName} from '../math/format';
+import {parseExact} from '../math/parse';
+import {vEq} from '../math/vec3';
+import {resolveScene,sceneFromTemplate} from '../model/scene';
+import {computeFigure,slotsToPoints,toSolvePoints} from '../model/figure';
+import type {Scene} from '../model/types';
+import {LIBRARY,loadLibraryTask} from '../tasks/library';
+import {SchoolProof} from './schoolProof';
+import {solve,type SolveInput} from './solvers';
+function input(scene:Scene,slots:Record<string,string[]>):SolveInput{const resolved=resolveScene(scene);expect(resolved.errors).toEqual([]);const f=computeFigure(scene,resolved),points=toSolvePoints(f);return {scene,allPoints:points,slots:slotsToPoints(slots,points).slots,faces:f.faces.map(face=>face.positions)};}
+function occupy(scene:Scene,reversed=false):Scene{
+  const occupied=new Set(scene.points.map(p=>plainName(p.name)));
+  const additions=['H','H1','H₂','O','O1','M','M1','P','K','N'].filter(name=>!occupied.has(plainName(name))).map((name,i)=>({id:`school-point-${i+1}`,name,role:'aux' as const,def:{kind:'coords' as const,x:'1/3',y:'2/3',z:'1/2'}}));
+  const points=[...scene.points,...additions];return {...scene,points:reversed?points.reverse():points};
+}
+it('allocates auxiliary point names and ids globally while keeping unrelated points outside metric premises',()=>{
+  const built=sceneFromTemplate('cube',{a:'4'});if(!built.ok)throw Error(built.error);
+  const scene=occupy(built.scene),proof=new SchoolProof(scene,input(scene,{}).allPoints,new Set(['A']));
+  expect(proof.points.some(point=>point.name==='H')).toBe(false);
+  const ids=new Set(scene.points.map(p=>p.id)),names=new Set(scene.points.map(p=>plainName(p.name)));
+  for(const preferred of ['H','O','M','K'])for(let i=0;i<5;i++){
+    const point=proof.addPoint({x:parseExact('2'),y:parseExact('2'),z:parseExact('0')},preferred);
+    expect(names.has(plainName(point.name))).toBe(false);expect(ids.has(point.id)).toBe(false);names.add(plainName(point.name));ids.add(point.id);
+  }
+});
+it('keeps all advertised school proofs available and gives each visible point label one exact position',()=>{
+  for(const task of LIBRARY)for(const method of task.methods??[]){
+    if(method==='coordinate')continue;const loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
+    const original=solve(task.kind,{...input(loaded.loaded.scene,loaded.loaded.slots),method});expect(original.ok).toBe(true);if(!original.ok)throw Error(original.error);
+    for(const reversed of [false,true]){
+      const scene=occupy(loaded.loaded.scene,reversed),data=input(scene,loaded.loaded.slots),result=solve(task.kind,{...data,method});
+      expect(result.ok,`${task.id}/${method}: ${result.ok?'':result.error}`).toBe(true);if(!result.ok)throw Error(result.error);
+      expect(result.solution.answerTex).toBe(original.solution.answerTex);
+      const positions=new Map(data.allPoints!.map(p=>[displayName(p.name),p.position]));
+      for(const cue of [...result.solution.cues,...result.solution.steps.flatMap(s=>s.cues)]){
+        if(cue.kind!=='point'||!cue.label)continue;const previous=positions.get(cue.label);
+        if(previous)expect(vEq(previous,cue.at),`${task.id}: ${cue.label} identifies two positions`).toBe(true);else positions.set(cue.label,cue.at);
+      }
+    }
+  }
+},30000);

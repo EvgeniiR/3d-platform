@@ -6,7 +6,7 @@ radicals, and symbolic `π` stay exact from construction through solution — no
 approximation, no plausible-looking wrong answer. A decimal appears only where it is
 explicitly marked as one.
 
-It keeps the construction, problem statement, exact coordinate-vector solution, and
+It keeps the construction, problem statement, exact solutions using school geometry, volumes or coordinates and vectors, and
 classroom presentation in one document. A teacher can prepare a figure, connect the
 statement to its objects, and then reveal the answer and each explained step in front of
 the class.
@@ -28,12 +28,19 @@ English.
    objects they name.
 4. **Choose the target.** The solver reads structured task fields rather than trying to
    infer mathematics from prose.
-5. **Present the solution.** Reveal the exact answer and the annotated derivation one
-   step at a time.
+5. **Choose an explanation.** Select «Метод решения». Available methods provide a complete
+   derivation for the current data; an unavailable method explains the missing support.
+6. **Present the solution.** Reveal the exact answer and the annotated derivation one
+   step at a time. Switch methods to discuss another argument for the same task.
 
 The drawing is part of the explanation, not a decorative preview. Solution steps can
 highlight the points, vectors, planes, angles, perpendiculars, and sections used in the
-current argument.
+current argument. The hint below the drawing names the currently visible route to the
+task: the collapsed «Задача» tab or the «Задача и решение» drawer button. Drawers leave
+this fixed hint and warning row unobstructed, including during presentation. Appearance
+settings open above the panels and scroll within the available workspace. Keyboard opening
+focuses the first available setting; Tab moves through the settings and back into the
+workspace, while Escape returns to the opening button.
 
 ## Designed for teaching
 
@@ -53,9 +60,14 @@ current argument.
 - **Relationships survive edits.** A midpoint, projection, point on a surface, section,
   or inscribed body is stored by its definition instead of frozen screen coordinates.
 - **Answers appear deliberately.** Computed measurements, solution steps, and the final
-  answer remain hidden until the teacher reveals them.
+  answer remain hidden until the teacher reveals them. Task-specific conclusions, such as
+  the shape of a section or a zero distance, appear inside the revealed steps; method
+  limitations remain visible before disclosure.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
-  while view navigation, drawings, solution steps, and answer reveal remain available.
+  while view navigation, drawings, method selection, solution steps, and answer reveal remain available.
+  Entering presentation prepares a reopened lesson from its saved data; its answer and
+  steps remain hidden until requested. The construction drawer keeps a read-only object
+  catalogue available; measurements open only when the teacher asks for them.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
   device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
@@ -69,7 +81,8 @@ current argument.
   what the drawing can show a class. A compact progress map and a stable instruction
   panel keep the current step visible without covering the figure. The actual next control or vertex
   is highlighted; progress follows your work. Camera gestures, Help and return remain
-  available throughout the introduction.
+  available throughout the introduction. Keyboard focus follows the available appearance
+  command when the guide advances from «Каркас» to «По умолчанию».
   Your ordinary document and undo history stay intact, including pending autosave.
   Return and resume during the same page session. The practice disappears on reload;
   ordinary work follows its usual storage status. On a clean start, «Продолжить работу
@@ -122,10 +135,42 @@ current argument.
 - distances from a point to a line or plane, and between skew lines;
 - plane equations;
 - triangle areas and tetrahedron volumes;
-- plane sections and their areas;
+- plane sections and their areas, with point and edge contacts identified separately and assigned zero planar area;
 - volumes and total surface areas of cylinders, cones, and spheres.
 
-The built-in task library provides ready-to-open school and Unified State Exam examples.
+The built-in task library provides original training tasks covering school geometry and
+computational components of Unified State Exam problems. Search and filters help choose a
+figure, topic, learning level and supported solution method. Previewing a task leaves the
+working lesson intact and keeps the answer hidden. Worked substitutions group compound
+values correctly when multiplying, squaring or restoring the common scale a. In this scale, every displayed coordinate equation uses X = x/a, Y = y/a and Z = z/a, including intermediate planes. On the first
+solution, an untouched default camera reserves room for finite auxiliary constructions.
+Revealing steps and switching methods preserve the camera; Fit includes the prepared
+construction. An earlier orbit, zoom, pan or camera preset prevents automatic reframing.
+
+Geometric explanations use certified school-theorem arguments; volume explanations compute
+an independent volume before changing the base. The coordinate and vector method remains
+available for broader exact inputs. Auxiliary construction names remain distinct from all
+existing scene points. For line and plane angles, the coordinate explanation explicitly
+chooses directions that show the requested angle between 0° and 90°; an oriented dihedral
+keeps its acute, right or obtuse angle. Round-body template tasks state their declared radius and height once, with live body
+references. After editing coordinate-defined axis or radius points, the condition supplies those
+authored coordinates. Dependent constructions that need additional givens show a visible
+request to complete the condition and a direct editing action. A constructed body never
+receives an inferred measurement as a given. The compact round-body overview uses the
+same live definition, so an edited body cannot keep displaying an old template radius. Volume, surface-area, and section formula steps derive the dimensions they use from
+explicit coordinate givens. A transverse cylinder section needs its radius, not a numerical
+height: three distinct generator points at one common fraction determine a plane parallel to the bases, or the corresponding base plane at an endpoint. Cone circle radii follow from axial-triangle similarity; sphere circle radii follow from the perpendicular distance and Pythagoras. Axial cylinder and cone sections use the explicit rectangle and triangle area formulas. When a dependent construction has no built-in dimension
+derivation, the exact calculation states that limitation and asks the teacher to justify
+the dimension from the construction.
+Existing round-solid tasks use their school formulas
+and display «По формулам тела». Coordinates explain a needed dimension or section position when those data are given. Availability is checked against the actual figure and
+structured task data, including changes made after opening a library task. Choosing a method
+never silently substitutes another argument. The prepared method is saved with the lesson;
+switching methods hides the answer and steps while preserving the construction and camera.
+
+The library does not reproduce official exam papers or claim to generate proofs for arbitrary
+multipart exam questions. Its curricular scope and source references are described in
+[the school-methods research notes](docs/school-methods-research.md).
 
 ## Deliberate limits
 
@@ -177,7 +222,9 @@ The status distinguishes a draft, changes to a saved scene, and the revision sav
 library, with its device/cloud location underneath. Save is emphasized when meaningful
 work needs an explicit save and becomes neutral after saving. New task retains the current
 figure template and clears constructions and the statement, with confirmation for existing work.
-Notebook windows use two composed rows. At phone widths, title and state stay visible beside
+A segment started from a point action returns to selection when completed or cancelled;
+the explicitly selected drawing tool remains active for repeated construction.
+Notebook windows use two composed rows. At phone widths and on narrow touch boards, title and state stay visible beside
 a compact row with Library, Presentation and an explicit Actions disclosure for the remaining
 commands. Storage errors and their recovery actions always remain visible.
 

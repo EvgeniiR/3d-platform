@@ -1,15 +1,16 @@
 /** Правая колонка: единая постановка задачи и управляемое раскрытие решения. */
 
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import { cssColor, PALETTE } from '../scene/palette';
-import type { Pt, Solution, SolveOutcome, TaskKind } from '../solve/types';
+import type { Pt, Solution, SolutionMethod, SolveOutcome, TaskKind } from '../solve/types';
+import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled } from '../solve/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
-import { statementParts } from '../tasks/statement';
+import { generatedStatementWarning, statementParts } from '../tasks/statement';
 import { Button, Callout, Chip, Field, Formula, Section, Select } from './atoms';
 import { ConfirmModal } from './Modals';
 import { StatementEditor, StatementView } from './StatementEditor';
@@ -18,6 +19,7 @@ export interface TaskPanelProps {
   state: AppState;
   points: readonly Pt[];
   outcome: SolveOutcome | null;
+  methodOptions: readonly SolutionMethodOption[];
   solveBlocked: string | null;
   faces: readonly { ids: readonly string[] }[];
   /** Круглые тела сцены — из них выбирается предмет сечения. */
@@ -30,6 +32,7 @@ export interface TaskPanelProps {
   onCancelStatementPick: () => void;
   /** Presentation exposes the prepared statement and solution, never its authoring form. */
   readOnly?: boolean;
+  onEditStatement?: () => void;
   dispatch: (action: Action) => void;
 }
 
@@ -37,6 +40,7 @@ export function TaskPanel({
   state,
   points,
   outcome,
+  methodOptions,
   solveBlocked,
   faces,
   bodies,
@@ -47,14 +51,19 @@ export function TaskPanel({
   onStartStatementPick,
   onCancelStatementPick,
   readOnly = false,
+  onEditStatement,
   dispatch,
 }: TaskPanelProps): ReactNode {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const statementWarning = generatedStatementWarning(state);
   const spec = getTaskSpec(state.taskKind);
   const nameOf = (id: string) => displayName(points.find((point) => point.id === id)?.name ?? '?');
   const ready = spec.slots.every(
     (field) => field.target === 'figure-or-body' || slotFilled(field, state.slots[field.key]),
   );
   const solution = outcome?.ok ? outcome.solution : null;
+  const selectedMethod = methodOptions.find((option) => option.method === state.solutionMethod);
+  const methodBlocked = ready && selectedMethod?.available === false ? selectedMethod.reason ?? 'Этот метод недоступен для выбранных данных.' : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
   const hasTaskData = Object.values(state.slots).some((ids) => ids.length > 0);
   const [editing, setEditing] = useState(true);
@@ -117,7 +126,7 @@ export function TaskPanel({
   }).join('; ');
 
   return (
-    <div className="panel task-panel">
+    <div className="panel task-panel" ref={panelRef}>
       {pendingKind ? (
         <ConfirmModal
           title={taskReplacementConfirmation(state, pendingKind)?.title ?? 'Изменить тип задачи?'}
@@ -137,7 +146,7 @@ export function TaskPanel({
             <span className="task-summary__kind">{spec.title}</span>
             <StatementView parts={visibleParts} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} />
             {dataSummary ? <p className="task-summary__data">{dataSummary}</p> : null}
-            {readOnly && !state.solved ? <Callout kind="info">Решение ещё не подготовлено. Завершите показ, чтобы изменить задачу и решить её.</Callout> : null}
+            {readOnly && !ready ? <Callout kind="info">Данные задачи ещё не заполнены. Завершите показ, чтобы указать их.</Callout> : null}
           </div>
         ) : (
           <div className="task-setup">
@@ -159,12 +168,6 @@ export function TaskPanel({
                 ))}
               </select>
             </label>
-
-            <details className="method-details">
-              <summary>Формула и метод</summary>
-              <p className="hint">{spec.method}</p>
-              <div className="task-formula"><Formula tex={spec.formulaTex} block /></div>
-            </details>
 
             <div className="task-subsection">
               <h3>Условие</h3>
@@ -189,14 +192,7 @@ export function TaskPanel({
 
             <div className="task-subsection" data-practice-target="task-data">
               <div className="task-subsection__head">
-                <div>
-                  <h3>Данные задачи</h3>
-                  <p className="hint hint--tight">
-                    {dataShown
-                      ? 'По этим полям строится решение. Это те же поля, что стоят в условии: щёлкните поле здесь или его место в тексте — и укажите объект на чертеже.'
-                      : 'Все поля задачи стоят в условии: щёлкните поле прямо в тексте — и укажите объект на чертеже.'}
-                  </p>
-                </div>
+                <h3>Данные задачи</h3>
                 <div className="task-subsection__actions">
                   {/*
                     «Очистить данные» clears every field at once, so it belongs to the rows
@@ -220,6 +216,11 @@ export function TaskPanel({
                   ) : null}
                 </div>
               </div>
+              <p className="hint hint--tight task-data-hint">
+                {dataShown
+                  ? 'Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.'
+                  : 'Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.'}
+              </p>
               <div className="slots" id="task-data-slots" hidden={!dataShown}>
                 {spec.slots.map((field) => {
                   const named = statementNamesTaskField(state, field.key);
@@ -340,23 +341,104 @@ export function TaskPanel({
               </div>
             </div>
 
-            <div className="solve-row" data-practice-target="solve">
-              <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null}>
-                Решить
-              </Button>
-              {!ready ? <span className="hint hint--tight">Заполните все данные задачи.</span> : null}
-              {ready && solveBlocked ? <span className="hint hint--tight">{solveBlocked}</span> : null}
-            </div>
           </div>
         )}
+        {statementWarning ? <Callout kind="info" live="polite">
+          <strong>Условие нужно дополнить</strong>
+          <p>{statementWarning}</p>
+          <Button onClick={() => {
+            onEditStatement?.();
+            setEditing(true);
+            requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('[aria-label="Условие, связанное с фигурой"]')?.focus());
+          }}>Дополнить условие</Button>
+        </Callout> : null}
+        <MethodChooser
+          method={state.solutionMethod}
+          options={methodOptions}
+          ready={ready}
+          formulaOnly={state.taskKind === 'solid-volume' || state.taskKind === 'solid-surface-area' || (state.taskKind === 'section' && (state.slots.target?.[0] ?? FIGURE_TARGET) !== FIGURE_TARGET)}
+          reason={methodBlocked}
+          onChange={(method) => dispatch({ type: 'set-solution-method', method })}
+        />
+        {!readOnly && (!state.solved || editing) ? (
+          <div className="solve-row" data-practice-target="solve">
+            <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null || methodBlocked !== null}>
+              Решить
+            </Button>
+            {!ready ? <span className="hint hint--tight">Заполните все данные задачи.</span> : null}
+            {ready && solveBlocked ? <span className="hint hint--tight">{solveBlocked}</span> : null}
+          </div>
+        ) : null}
       </Section>
 
       {state.solutionStale ? <Callout kind="info" live="polite">Задача изменилась — решите заново.</Callout> : null}
-      {outcome && !outcome.ok ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
+      {outcome && !outcome.ok && !methodBlocked ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
       {solution ? <SolutionView state={state} solution={solution} dispatch={dispatch} /> : null}
     </div>
   );
 }
+/** Method switching is lesson navigation, available during classroom presentation too. */
+function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }: {
+  method: SolutionMethod;
+  options: readonly SolutionMethodOption[];
+  ready: boolean;
+  formulaOnly: boolean;
+  reason: string | null;
+  onChange: (method: SolutionMethod) => void;
+}): ReactNode {
+  const [comparing, setComparing] = useState(false);
+  const selected = options.find((option) => option.method === method);
+  const alternative = options.find((option) => option.available && option.method !== method);
+  if (formulaOnly) {
+    const formula = options.find((option) => option.method === 'coordinate');
+    return <div className="solution-method" data-practice-target="solution-method">
+      <span className="field__label">Метод решения</span>
+      <p className="solution-method__name">{formula?.label}</p>
+      <p className="hint hint--tight">{formula?.description}</p>
+      {reason ? <Callout kind="info" live="polite">
+        <p className="solution-method__reason">{reason}</p>
+        {method !== 'coordinate' && formula?.available
+          ? <Button onClick={() => onChange('coordinate')}>Выбрать: {formula.label}</Button> : null}
+      </Callout> : null}
+    </div>;
+  }
+  return (
+    <div className="solution-method" data-practice-target="solution-method">
+      <label className="field">
+        <span className="field__label">Метод решения</span>
+        <select className="select select--wide" aria-label="Метод решения" value={method}
+          onChange={(event) => onChange(event.target.value as SolutionMethod)}>
+          {options.map((option) => <option key={option.method} value={option.method}>
+            {option.label}{ready && !option.available ? ' — недоступен' : ''}
+          </option>)}
+        </select>
+      </label>
+      <p className="hint hint--tight">{selected?.description}</p>
+      {reason ? (
+        <Callout kind="info" live="polite">
+          <p className="solution-method__reason">{reason}</p>
+          {alternative ? <Button onClick={() => onChange(alternative.method)}>Выбрать: {alternative.label}</Button> : null}
+        </Callout>
+      ) : null}
+      <details className="method-details" open={comparing} onToggle={(event) => setComparing(event.currentTarget.open)}>
+        <summary>Выбрать и сравнить методы</summary>
+        <p className="hint">Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.</p>
+        <ul className="solution-method__options">
+          {options.map((option) => <li key={option.method}>
+            <Button active={method === option.method} onClick={() => { onChange(option.method); setComparing(false); }}>
+              {option.label}
+            </Button>
+            <p>{option.description}</p>
+            {ready ? <p className={option.available ? 'solution-method__available' : undefined}>
+              {option.available ? 'Доступен для этой задачи.' : option.reason}
+            </p> : null}
+          </li>)}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 function SolutionView({
   state,
   solution,

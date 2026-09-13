@@ -1,5 +1,6 @@
 /** Состояние площадки и все действия над ним. */
 
+import { questionScene } from './questionScene';
 import { capitalize, displayName } from '../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from './circleConstructions';
 import { circlePlacement } from './circlePlacement';
@@ -126,7 +127,6 @@ import type {
   NewBody,
   PointDef,
   Scene,
-  SceneBody,
   SceneCircle,
   Segment,
   Sketch,
@@ -141,6 +141,7 @@ import {
   slotFilled,
   slotTakes,
   type StatementRole,
+  type SolutionMethod,
   type TaskKind,
 } from '../solve/types';
 import { collectCrossings } from '../model/crossings';
@@ -331,6 +332,8 @@ export interface AppState {
   pendingSegmentStart: string | null;
   /** Новые точки незавершённого отрезка; после завершения владение перейдёт к нему. */
   pendingSegmentPointIds: string[];
+  /** A contextual segment is a single action, not a persistent drawing-tool choice. */
+  segmentFromContext?: true;
   /** То же для наброска: первая точка незавершённой линии наброска. */
   pendingSketchLineStart: string | null;
   /**
@@ -345,6 +348,7 @@ export interface AppState {
   /** Sticky type for every subsequently constructed sketch line; workspace-only. */
   sketchDrawKind: NonNullable<SketchLine['kind']>;
   taskKind: TaskKind;
+  solutionMethod: SolutionMethod;
   slots: Record<string, string[]>;
   activeSlot: string | null;
   statement: StatementState;
@@ -502,6 +506,7 @@ export type Action =
   | { type: 'place-point-at'; hit: ScenePickHit }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'cancel-segment' }
+  | { type: 'begin-segment-from-point'; id: string }
   | { type: 'add-segment'; a: string; b: string }
   | { type: 'remove-segment'; id: string }
   | { type: 'remove-drawn-segments' }
@@ -587,6 +592,7 @@ export type Action =
   | { type: 'sketch-drag-end' }
   | { type: 'sketch-drag-cancel' }
   | { type: 'set-task-kind'; kind: TaskKind }
+  | { type: 'set-solution-method'; method: SolutionMethod }
   /** Build a supported task directly from the two transiently selected objects. */
   | { type: 'set-task-from-selection'; selections: SceneObjectSelections }
   | { type: 'set-active-slot'; key: string | null }
@@ -753,12 +759,14 @@ export function createInitialState(): AppState {
     templateError: built.ok ? null : built.error,
     mode: defaultModeFor(DEFAULT_PRESENTATION.centerView),
     pendingSegmentStart: null,
+    segmentFromContext: undefined,
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
     sketchDrawKind: 'segment',
     pendingSketchAnglePointIds: [],
     taskKind: kind,
+    solutionMethod: 'coordinate',
     slots: emptySlots(kind),
     // Нейтральный старт: слот активируется явным действием пользователя (выбор
     // типа задачи, клик по строке слота), а не сразу при первом открытии площадки.
@@ -1251,7 +1259,9 @@ function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
   return {
     ...state,
     scene: withoutPoints(scene, state.pendingSegmentPointIds),
+    mode: state.segmentFromContext ? 'select' : state.mode,
     pendingSegmentStart: null,
+    segmentFromContext: undefined,
     pendingSegmentPointIds: [],
     message: null,
   };
@@ -1337,6 +1347,7 @@ function continueSegment(state: AppState, scene: Scene, id: string, created = fa
       ...state,
       scene,
       pendingSegmentStart: id,
+      segmentFromContext: undefined,
       pendingSegmentPointIds: createdNow,
       message: null,
     };
@@ -1345,7 +1356,9 @@ function continueSegment(state: AppState, scene: Scene, id: string, created = fa
   return {
     ...state,
     scene: withSegment(scene, edgesOf(scene), state.pendingSegmentStart, id, 'drawn'),
+    mode: state.segmentFromContext ? 'select' : state.mode,
     pendingSegmentStart: null,
+    segmentFromContext: undefined,
     pendingSegmentPointIds: [],
     message: null,
   };
@@ -1520,6 +1533,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     libraryTaskId: keepWork ? state.libraryTaskId : null,
     provenance: keepWork ? state.provenance : { source: 'new', templateId: state.templateId, libraryTaskId: null },
     pendingSegmentStart: null,
+    segmentFromContext: undefined,
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
@@ -2139,9 +2153,26 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: withSegment(target.scene, edgesOf(target.scene), state.pendingSegmentStart, target.id, 'drawn'),
+        mode: state.segmentFromContext ? 'select' : state.mode,
         pendingSegmentStart: null,
+        segmentFromContext: undefined,
         pendingSegmentPointIds: [],
         message: existing ? note(`Отрезок проведён к точке ${displayName(existing.name)}`) : null,
+      };
+    }
+
+    case 'begin-segment-from-point': {
+      if (!state.scene.points.some((point) => point.id === action.id)) return state;
+      const singleAction = state.segmentFromContext || state.mode !== 'draw';
+      const clean = cancelPendingConstructions(state);
+      return {
+        ...clean,
+        mode: 'draw',
+        activeSlot: null,
+        pendingSegmentStart: action.id,
+        pendingSegmentPointIds: [],
+        segmentFromContext: singleAction ? true : undefined,
+        message: null,
       };
     }
 
@@ -2706,6 +2737,17 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: { ...state.scene, sketch: emptySketch() }, message: undoable('Набросок очищен') };
     }
 
+    case 'set-solution-method':
+      if (action.method === state.solutionMethod) return state;
+      return {
+        ...state,
+        solutionMethod: action.method,
+        revealed: 0,
+        activeStepId: null,
+        hideAnswer: true,
+        activeSlot: null,
+      };
+
     case 'set-task-kind': {
       const next = armSlot({
         ...state,
@@ -2943,6 +2985,7 @@ function baseReducer(state: AppState, action: Action): AppState {
           : { ...action.task.template.params },
         templateError: null,
         taskKind: action.task.kind,
+        solutionMethod: loaded.loaded.method,
         slots,
         activeSlot: firstIncompleteSlot(action.task.kind, slots),
         statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
@@ -2956,6 +2999,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         hideAnswer: true,
         mode: defaultModeFor(state.centerView),
         pendingSegmentStart: null,
+        segmentFromContext: undefined,
         pendingSegmentPointIds: [],
         pendingSketchLineStart: null,
         pendingSketchLinePointIds: [],
@@ -2976,6 +3020,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         documentId: createDocumentId(),
         revision: 1,
         scene,
+        solutionMethod: 'coordinate',
         slots: emptySlots(state.taskKind),
         activeSlot: null,
         templateId: scene.template?.id ?? state.templateId,
@@ -2989,6 +3034,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         provenance: { source: 'import', templateId: scene.template?.id ?? null, libraryTaskId: null },
         libraryTaskId: null,
         pendingSegmentStart: null,
+        segmentFromContext: undefined,
         pendingSegmentPointIds: [],
         pendingSketchLineStart: null,
         pendingSketchLinePointIds: [],
@@ -3241,6 +3287,7 @@ function editKey(action: Action): string | null {
 
 /** Presentation edits are saved, but do not create undo entries or invalidate a solution. */
 const PRESENTATION_ACTIONS = new Set<Action['type']>([
+  'set-solution-method',
   'set-flag',
   'set-flags',
   'set-center-view',
@@ -3252,40 +3299,9 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-heights',
 ]);
 
-/** Only the definition of a solid reaches geometry and the solvers. */
-function questionBody(body: SceneBody): object {
-  switch (body.kind) {
-    case 'cylinder':
-      return { id: body.id, kind: body.kind, base: body.base, top: body.top, radius: body.radius };
-    case 'cone':
-      return { id: body.id, kind: body.kind, base: body.base, apex: body.apex, radius: body.radius };
-    case 'sphere':
-      return { id: body.id, kind: body.kind, center: body.center, radius: body.radius };
-  }
-}
-
-/**
- * Explicit projection of the exact scene data that can change solver input.
- *
- * This is intentionally a whitelist rather than a JSON replacer blacklist. New visual
- * fields must not start invalidating a prepared solution merely because their names were
- * not added to a growing exception list. Conversely, every structural definition is
- * copied here visibly: points drive resolution and the hull, while exact constructions
- * and bodies remain part of the mathematical document. Title, template provenance,
- * hidden flags, sketch ink, edge styling, colours, weight, arrowheads and line extension
- * never reach `solve`, so they are absent by construction.
- */
-function questionScene(scene: Scene): string {
-  return JSON.stringify({
-    points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def })),
-    segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
-    circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
-    bodies: scene.bodies.map(questionBody),
-  });
-}
-
 function presentationChanged(one: AppState, two: AppState): boolean {
-  return one.centerView !== two.centerView
+  return one.solutionMethod !== two.solutionMethod
+    || one.centerView !== two.centerView
     || one.withFigure !== two.withFigure
     || one.sceneMeasures !== two.sceneMeasures
     || one.netLengths !== two.netLengths
@@ -3595,6 +3611,8 @@ function editStatementBelowProvisionalLine(state: AppState, action: Action): App
     figureEdited: state.figureEdited,
     pendingSegmentStart: state.pendingSegmentStart,
     pendingSegmentPointIds: state.pendingSegmentPointIds,
+    segmentFromContext: state.segmentFromContext,
+    mode: state.mode,
     pendingSketchLineStart: state.pendingSketchLineStart,
     pendingSketchLinePointIds: state.pendingSketchLinePointIds,
     pendingSketchAnglePointIds: state.pendingSketchAnglePointIds,
@@ -3893,6 +3911,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     dragging: false,
     dragTransaction: null,
     pendingSegmentStart: null,
+    segmentFromContext: undefined,
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
@@ -3993,6 +4012,7 @@ export function toDocumentState(state: AppState): DocumentState {
     revision: settled.revision,
     scene: settled.scene,
     taskKind: settled.taskKind,
+    solutionMethod: settled.solutionMethod,
     slots: settled.slots,
     statement: settled.statement,
     scale: settled.scale,
@@ -4027,6 +4047,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     templateId: document.scene.template?.id ?? state.templateId,
     templateParams: document.scene.template?.params ?? state.templateParams,
     taskKind: kind,
+    solutionMethod: document.solutionMethod,
     slots,
     /**
      * Открытый документ не включает выбор данных задачи.
@@ -4047,6 +4068,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     activeStepId: null,
     hideAnswer: true,
     pendingSegmentStart: null,
+    segmentFromContext: undefined,
     pendingSegmentPointIds: [],
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],

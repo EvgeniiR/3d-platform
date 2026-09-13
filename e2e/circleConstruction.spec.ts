@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
+import { chooseCameraView, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
 
 async function buildCircle(page: Page, kind: 'face-incircle' | 'face-circumcircle'): Promise<void> {
   await openCircleForm(page);
@@ -168,7 +168,7 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
 });
 
 
-test('dragging a circle point in 3D keeps exact membership and each gesture is undoable', async ({ page }) => {
+for (const camera of ['default', 'top', 'oblique'] as const) test(`dragging a circle point in 3D keeps exact membership and each gesture is undoable (${camera})`, async ({ page }) => {
   test.setTimeout(60_000);
   await buildCircle(page, 'face-circumcircle');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
@@ -178,14 +178,18 @@ test('dragging a circle point in 3D keeps exact membership and each gesture is u
   await expect(pointDefs(page)).toHaveCount(2);
   const name = (await page.getByTestId('point-row').last().locator('strong').textContent())!;
   await page.getByRole('group', { name: 'Какой чертёж показывать' }).getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.locator('.toolrail').getByRole('button', { name: /^Выбрать —/ }).click();
+  if (camera === 'top') await chooseCameraView(page, 'сверху');
+  if (camera === 'oblique') await dragScene(page, [.5, .3], [.63, .37]);
   await page.getByTestId('point-row').last().click();
   const coordinates = page.getByTestId('measure-row');
   const original = await coordinates.allTextContents();
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   await sceneSwitch(page, 'К характерным точкам').click();
   let changedDirections = 0;
-  // A radial screen drag may leave the point unchanged. Sweep independent directions
-  // and require several actual moves while checking membership after every gesture.
+  // Sweep actual directions and camera views. Returning to the same exact position
+  // can retain a different collision-avoiding label placement after the drag.
+  // A radial screen drag may leave the point unchanged, so require several real moves.
   for (const [dx, dy] of [[.12, 0], [0, .12], [-.12, 0], [0, -.12], [.09, .09], [-.09, .09], [-.09, -.09], [.09, -.09]]) {
     const start = await findPointSpot(page, name, { preferInterior: true });
     await dragScene(page, start, [start[0] + dx, start[1] + dy]);

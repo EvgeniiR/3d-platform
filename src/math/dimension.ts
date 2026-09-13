@@ -17,6 +17,7 @@
  * В документе хранится код единицы (`cm`), а не подпись: см. `src/i18n/locale.ts`.
  */
 
+import { valueInContextPlain, valueInContextTex } from './format';
 import { unitLabel, type LengthUnit } from '../i18n/locale';
 
 export type DimensionPower = 0 | 1 | 2 | 3;
@@ -94,14 +95,16 @@ export function dimensionalPlain(value: string, power: DimensionPower, scale: Me
   const label = scaleLabelPlain(scale, power);
   const gap = plainGap(scale);
   if (value.startsWith('≈ ')) return `≈ ${value.slice(2)}${gap}${label}`;
-  return value === '1' ? label : `${value}${gap}${label}`;
+  const coefficient = scale.kind === 'unit' && /^-?\d+\/\d+$/.test(value)
+    ? value : valueInContextPlain(value, 'factor');
+  return value === '1' ? label : `${coefficient}${gap}${label}`;
 }
 
 function dimensionalTermTex(value: string, power: DimensionPower, scale: MeasureScale): string {
   const trimmed = value.trim();
   if (power === 0 || !hasLabel(scale) || trimmed === '0') return trimmed;
   const label = scaleLabelTex(scale, power);
-  return trimmed === '1' ? label : `${trimmed}\\,${label}`;
+  return trimmed === '1' ? label : `${valueInContextTex(trimmed, 'factor')}\\,${label}`;
 }
 
 /**

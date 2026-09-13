@@ -1,7 +1,8 @@
 /** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
 
 import katex from 'katex';
-import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
   const html = useMemo(() => {
@@ -384,13 +385,18 @@ export function ToolButton({
   );
 }
 
-/**
- * Кнопка со списком настроек. Нужна тому, что настраивают раз в урок: шесть
- * переключателей показа занимали под сценой постоянную полосу, хотя трогают их реже,
- * чем что-либо ещё на площадке.
- *
- * Список раскрывается вверх, поверх чертежа, и размеров сцены не меняет.
- */
+/** Sequential controls for a non-modal settings panel; hidden and gated targets are skipped. */
+function popoverTabStops(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>(
+    'button, input:not([type="hidden"]), select, textarea, a[href], summary, [contenteditable="true"], [tabindex]',
+  )].filter((element) => element.tabIndex >= 0
+    && !element.matches(':disabled, [aria-disabled="true"]')
+    && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+    && !['hidden', 'collapse'].includes(window.getComputedStyle(element).visibility)
+    && element.getClientRects().length > 0);
+}
+
+/** Settings open above the drawing without changing its size or trapping keyboard focus. */
 export function Popover({
   label,
   title,
@@ -404,31 +410,131 @@ export function Popover({
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const keyboardEntry = useRef(false);
+  const id = useId();
+
+  // The menu belongs above drawers but below confirmations. Keeping its portal within
+  // the app also preserves the guided workspace's target discovery and inherited theme.
+  useLayoutEffect(() => {
+    if (!open || !host.current || !panel.current) return undefined;
+    const owner = host.current;
+    const menu = panel.current;
+    const workspace = owner.closest('.workspace');
+    const position = () => {
+      const anchor = owner.getBoundingClientRect();
+      const area = workspace?.getBoundingClientRect();
+      const ribbon = workspace?.querySelector('.workspace__tabs')?.getBoundingClientRect();
+      const left = Math.max(8, (area?.left ?? 0) + 8);
+      const right = Math.min(window.innerWidth - 8, (area?.right ?? window.innerWidth) - 8);
+      const top = Math.max(8, area?.top ?? 0, ribbon?.height ? ribbon.bottom + 8 : 0);
+      menu.style.width = `${Math.max(0, Math.min(360, right - left))}px`;
+      menu.style.maxHeight = `${Math.max(40, anchor.top - top - 8)}px`;
+      const size = menu.getBoundingClientRect();
+      menu.style.left = `${Math.max(left, Math.min(anchor.right - size.width, right - size.width))}px`;
+      menu.style.top = `${Math.max(top, anchor.top - size.height - 8)}px`;
+      menu.style.visibility = 'visible';
+    };
+    position();
+    if (keyboardEntry.current) {
+      keyboardEntry.current = false;
+      (popoverTabStops(menu)[0] ?? menu).focus({ preventScroll: true });
+    }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position);
+    observer?.observe(owner);
+    observer?.observe(menu);
+    if (workspace) observer?.observe(workspace);
+    window.addEventListener('resize', position);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', position); };
+  }, [open]);
 
   useEffect(() => {
     if (!closeRequested) return;
-    if (host.current?.contains(document.activeElement)) host.current.querySelector<HTMLButtonElement>('.popover__button')?.focus();
+    if (host.current?.contains(document.activeElement) || panel.current?.contains(document.activeElement)) host.current?.querySelector<HTMLButtonElement>('.popover__button')?.focus();
     setOpen(false);
   }, [closeRequested]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return undefined;
+    const menu = panel.current;
+    if (!menu) return undefined;
+    let lastMenuFocus = menu.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const repairFocus = () => {
+      if (!host.current?.isConnected || !menu.isConnected) return;
+      const active = document.activeElement;
+      const controls = popoverTabStops(menu);
+      // A browser may retain an invalidated control or blur it to the body. Recover
+      // only focus owned by this panel; an outside focus/pointer move relinquishes it.
+      const ownsFocus = menu.contains(active)
+        || (active === document.body && lastMenuFocus !== null && lastMenuFocus !== menu && !controls.includes(lastMenuFocus));
+      if (ownsFocus && !controls.includes(active as HTMLElement)) {
+        const next = controls[0] ?? menu;
+        if (active !== next) next.focus({ preventScroll: true });
+        lastMenuFocus = next;
+      }
+    };
     const onPointerDown = (event: PointerEvent) => {
       if (!host.current?.isConnected) return;
-      if (!host.current?.contains(event.target as Node)) setOpen(false);
+      if (!host.current?.contains(event.target as Node) && !menu.contains(event.target as Node)) {
+        lastMenuFocus = null;
+        setOpen(false);
+      }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!host.current?.isConnected || event.key !== 'Escape') return;
-      // Esc закрывает список и дальше не идёт: иначе он заодно обрывал бы
-      // начатый отрезок или выбор объекта для условия.
-      event.stopPropagation();
-      setOpen(false);
+      const trigger = host.current?.querySelector<HTMLButtonElement>('.popover__button');
+      const menu = panel.current;
+      if (!trigger?.isConnected || !menu) return;
+      if (event.key === 'Escape') {
+        // Close only this layer; the same key must not cancel a construction beneath it.
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      // Attribute gating can happen before its observer callback. Revalidate before
+      // interpreting first/last boundaries as well as after the mutation settles.
+      repairFocus();
+      const active = document.activeElement;
+      const controls = popoverTabStops(menu);
+      if (active === trigger) {
+        if (event.shiftKey) setOpen(false);
+        else {
+          event.preventDefault();
+          (controls[0] ?? menu).focus({ preventScroll: true });
+        }
+      } else if (menu.contains(active)) {
+        if (event.shiftKey && (active === controls[0] || active === menu)) {
+          event.preventDefault();
+          setOpen(false);
+          trigger.focus({ preventScroll: true });
+        } else if (!event.shiftKey && (active === controls.at(-1) || controls.length === 0)) {
+          // Restore the trigger's place in the document before the browser's native
+          // forward Tab. The portal's physical position must not determine the exit.
+          setOpen(false);
+          trigger.focus({ preventScroll: true });
+        }
+      }
     };
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement;
+      lastMenuFocus = menu.contains(target) ? target : null;
+      if (!host.current?.contains(target) && !menu.contains(target)) setOpen(false);
+    };
+    const availability = new MutationObserver(repairFocus);
+    availability.observe(menu, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['disabled', 'aria-disabled', 'hidden', 'aria-hidden', 'inert', 'tabindex', 'class', 'style'],
+    });
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('focusin', onFocusIn);
     return () => {
+      availability.disconnect();
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('focusin', onFocusIn);
     };
   }, [open]);
 
@@ -437,13 +543,18 @@ export function Popover({
       <button
         type="button"
         className={`btn hit-target btn--sm popover__button${open ? ' is-active' : ''}`}
-        onClick={() => setOpen(!open)}
+        onClick={(event) => {
+          keyboardEntry.current = !open && event.detail === 0;
+          setOpen(!open);
+        }}
         title={title}
+        id={`${id}-trigger`}
+        aria-controls={open ? `${id}-panel` : undefined}
         aria-expanded={open}
       >
         {label}
       </button>
-      {open ? <div className="popover__panel">{children}</div> : null}
+      {open ? createPortal(<div className="popover__panel" ref={panel} id={`${id}-panel`} role="group" aria-labelledby={`${id}-trigger`} tabIndex={-1}>{children}</div>, host.current?.closest('.app') ?? document.body) : null}
     </div>
   );
 }

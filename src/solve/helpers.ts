@@ -24,6 +24,7 @@ import {
   radToTex,
   rootValue,
   vecToTex,
+  valueInContextTex,
 } from '../math/format';
 import { type V3, vLenSq } from '../math/vec3';
 import type { Pt } from './types';
@@ -36,11 +37,9 @@ export interface ExactOrApprox {
   approx: number;
 }
 
-/** В скобки берём отрицательные числа и суммы — как при подстановке в формулу. */
+/** Compatibility name for multiplicative substitutions; powers use their own context. */
 export function factorTex(x: Rad): string {
-  const needsBrackets = radSign(x) < 0 || x.terms.length > 1 || (x.terms.length === 1 && x.terms[0].c.d !== 1n);
-  const body = radToTex(x);
-  return needsBrackets ? `\\left(${body}\\right)` : body;
+  return valueInContextTex(x, 'factor');
 }
 
 export function coordsTex(p: Pt): string {
@@ -61,9 +60,15 @@ export function dotSubstitutionTex(u: V3, v: V3): string {
   return parts.join('+');
 }
 
+/** A scalar-product substitution split only between complete additive terms. */
+export function dotCalculationTex(u: V3, v: V3, result: Rad): string {
+  const parts = [[u.x,v.x],[u.y,v.y],[u.z,v.z]].map(([a,b])=>`${factorTex(a)}\\cdot${factorTex(b)}`);
+  return `\\begin{aligned}&${parts[0]}+${parts[1]}\\\\&{}+${parts[2]}=${radToTex(result)}\\end{aligned}`;
+}
+
 /** Подстановка в квадрат длины: 4²+4²+6² */
 export function squaresSubstitutionTex(v: V3): string {
-  return [v.x, v.y, v.z].map((c) => `${factorTex(c)}^2`).join('+');
+  return [v.x, v.y, v.z].map((c) => `${valueInContextTex(c, 'power-base')}^2`).join('+');
 }
 
 /** Векторное произведение в виде определителя. */
@@ -90,8 +95,8 @@ export function tripleDeterminantTex(a: V3, b: V3, c: V3): string {
 
 /** Длина вектора: √(4²+4²+6²) = √68 = 2√17 — со всеми промежуточными равенствами. */
 export interface LengthDerivation {
-  /** Готовая строка «|AB| = √(…) = √68 = 2√17». */
-  tex: string;
+  /** Squared components and the resulting positive norm, on separate complete lines. */
+  lines: string[];
   value: RootValue;
   lengthSquared: Rad;
 }
@@ -99,11 +104,13 @@ export interface LengthDerivation {
 export function lengthDerivation(nameTex: string, v: V3): LengthDerivation {
   const lengthSquared = vLenSq(v);
   const value = rootValue(lengthSquared);
-  const pieces = [`\\left|${nameTex}\\right|`, `\\sqrt{${squaresSubstitutionTex(v)}}`];
+  const norm = `\\left|${nameTex}\\right|`;
   const underRootTex = `\\sqrt{${radToTex(lengthSquared)}}`;
-  if (pieces[1] !== underRootTex) pieces.push(underRootTex);
-  if (value.exact) pieces.push(radToTex(value.exact));
-  return { tex: pieces.join(' = '), value, lengthSquared };
+  const result = value.exact ? radToTex(value.exact) : underRootTex;
+  return {lines: [
+    `\\begin{aligned}${norm}^{2}&=${valueInContextTex(v.x, 'power-base')}^2+${valueInContextTex(v.y, 'power-base')}^2\\\\&{}+${valueInContextTex(v.z, 'power-base')}^2\\end{aligned}`,
+    `${norm}=${underRootTex}${result===underRootTex?'':`=${result}`}`,
+  ], value, lengthSquared};
 }
 
 /** Произведение двух длин: |a|·|b| = √(|a|²·|b|²). */
@@ -130,6 +137,10 @@ export function divideByRoot(numerator: Rad, denominator: RootValue): ExactOrApp
       const signed = radSign(numerator) < 0 ? radNeg(root.exact) : root.exact;
       return { exact: signed, tex: radToTex(signed), approx: radToNumber(signed) };
     }
+    // A square-root ratio is exact even when it has no finite radical expansion.
+    // Use the same canonical form as divideRoots, independently of the proof method.
+    const negative = radSign(numerator) < 0;
+    return { exact: null, tex: `${negative ? '-' : ''}${root.tex}`, approx: (negative ? -1 : 1) * root.approx };
   }
   return {
     exact: null,

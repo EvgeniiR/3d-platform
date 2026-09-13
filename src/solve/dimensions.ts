@@ -8,6 +8,7 @@ import {
   type DimensionPower,
   type MeasureScale,
 } from '../math/dimension';
+import type { CoordinateSymbols } from '../math/format';
 import type { Solution, SolutionStep, TaskKind } from './types';
 
 const RESULT_DIMENSION: Partial<Record<TaskKind, DimensionPower>> = {
@@ -32,8 +33,9 @@ const RESULT_NAME: Partial<Record<TaskKind, string>> = {
   section: 'S',
 };
 
-function normalizedVariables(tex: string): string {
-  return tex.replace(/\bx\b/g, 'X').replace(/\by\b/g, 'Y').replace(/\bz\b/g, 'Z');
+/** Equation emitters choose variables before TeX is assembled; point names stay intact. */
+export function coordinateSymbols(scale?: MeasureScale | null): CoordinateSymbols {
+  return scale?.kind === 'symbol' ? ['X', 'Y', 'Z'] : ['x', 'y', 'z'];
 }
 
 /**
@@ -63,10 +65,13 @@ export function applyMeasureScale(
   const normalization: SolutionStep = {
     id: 'scale-normalization',
     title: 'Нормировка масштаба',
-    lines: [
-      `${symbol}>0,\\qquad X=\\dfrac{x}{${symbol}},\\quad Y=\\dfrac{y}{${symbol}},\\quad Z=\\dfrac{z}{${symbol}}`,
+    lines: [solution.method && solution.method !== 'coordinate'
+      ? `${symbol}>0,\\qquad \\ell_0=\\dfrac{\\ell}{${symbol}}`
+      : `${symbol}>0,\\qquad X=\\dfrac{x}{${symbol}},\\quad Y=\\dfrac{y}{${symbol}},\\quad Z=\\dfrac{z}{${symbol}}`,
     ],
-    note: `Все координаты и промежуточные длины ниже записаны в единицах ${symbol}. Геометрия считается по их точным безразмерным коэффициентам.`,
+    note: solution.method && solution.method !== 'coordinate'
+      ? `Все промежуточные длины ниже записаны в единицах ${symbol}: работаем с коэффициентами при общем положительном масштабе. В конце возвращаем нужную степень масштаба.`
+      : `Все координаты и промежуточные длины ниже записаны в единицах ${symbol}. Геометрия считается по их точным безразмерным коэффициентам.`,
     /*
      * Нормировка говорит о координатах, которые перечисляет первый шаг решения, — его
      * чертёж и берётся. Итоговый набор сюда не годится: шагом номер один он показал бы
@@ -77,14 +82,10 @@ export function applyMeasureScale(
   };
 
   if (kind === 'plane-equation') {
-    const steps = solution.steps.map((step) => ({
-      ...step,
-      lines: step.lines.map(normalizedVariables),
-    }));
     return {
       ...solution,
-      steps: [normalization, ...steps],
-      answerTex: `${normalizedVariables(solution.answerTex)},\\quad X=\\dfrac{x}{${symbol}},\\ Y=\\dfrac{y}{${symbol}},\\ Z=\\dfrac{z}{${symbol}}`,
+      steps: [normalization, ...solution.steps],
+      answerTex: `${solution.answerTex},\\quad X=\\dfrac{x}{${symbol}},\\ Y=\\dfrac{y}{${symbol}},\\ Z=\\dfrac{z}{${symbol}}`,
     };
   }
 

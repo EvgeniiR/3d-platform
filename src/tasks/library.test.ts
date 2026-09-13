@@ -6,14 +6,14 @@ import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
 import { LIBRARY, loadLibraryTask } from './library';
 
-describe('задачник', () => {
-  it('содержит задачи с уникальными идентификаторами', () => {
+describe('authored task collection', () => {
+  it('keeps stable unique identifiers', () => {
     const ids = LIBRARY.map((task) => task.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(LIBRARY.length).toBeGreaterThanOrEqual(15);
   });
 
-  it.each(LIBRARY.map((task) => [task.id, task] as const))('решается: %s', (_id, task) => {
+  it.each(LIBRARY.flatMap((task) => (task.methods ?? ['coordinate'] as const).map((method) => [`${task.id} / ${method}`, task, method] as const)))('solves the independent fixture: %s', (_id, task, method) => {
     const loaded = loadLibraryTask(task);
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
@@ -42,6 +42,8 @@ describe('задачник', () => {
 
     const result = solve(task.kind, {
       slots,
+      scene: loaded.loaded.scene,
+      method,
       faces: geometry.faces.map((face) => face.positions),
       allPoints: points,
       targets,

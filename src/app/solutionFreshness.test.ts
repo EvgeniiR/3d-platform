@@ -72,6 +72,8 @@ function corpusFor(state: AppState): Action[] {
     // Edits that leave the question alone — the preserving half. The invariant has to
     // survive these too, and they are what makes an intermediate solved state to walk on.
     { type: 'solve' },
+    { type: 'set-solution-method', method: 'synthetic' },
+    { type: 'set-solution-method', method: 'volume' },
     { type: 'reveal-all', stepIds: ['coords'] },
     { type: 'collapse-steps' },
     { type: 'toggle-hide-answer' },
