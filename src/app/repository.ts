@@ -289,6 +289,44 @@ function fromStoredRecovery(recovery: StoredRecovery): DocumentEnvelope {
   return envelope;
 }
 
+/**
+ * Whether this snapshot is the one its work should keep — see `shelveRecovery`.
+ *
+ * A shelf entry made later than the arriving snapshot already describes that work better,
+ * so the arrival is dropped instead of taking a second slot beside it.
+ */
+function supersedesShelved(envelope: DocumentEnvelope, shelved: readonly DocumentEnvelope[]): boolean {
+  return !shelved.some((item) => item.documentId === envelope.documentId && item.updatedAt.localeCompare(envelope.updatedAt) > 0);
+}
+
+function recoveryKey(envelope: DocumentEnvelope): string {
+  return `${envelope.updatedAt}:${envelope.documentId}:${envelope.revision}`;
+}
+
+/**
+ * Five recovery slots hold five different works, not five snapshots of one.
+ *
+ * Every replacement stamps a fresh `updatedAt`, so moving between two scenes used to shelve
+ * the same two documents again and again under new keys: the list offered one scene several
+ * times in an identical state and evicted the works that really had nowhere else to live.
+ * A document now occupies a single slot holding its latest shelved state — the same rule
+ * for a draft put aside on open and for a remote branch preserved by cloud exchange.
+ */
+async function shelveRecovery(
+  store: IDBObjectStore, scope: PersistenceScope, envelope: DocumentEnvelope,
+): Promise<void> {
+  const scoped = (await request(store.getAll() as IDBRequest<StoredRecovery[]>)).filter((item) => item.scope === scope);
+  if (!supersedesShelved(envelope, scoped)) return;
+  for (const stale of scoped.filter((item) => item.documentId === envelope.documentId)) {
+    store.delete([scope, stale.recoveryId]);
+  }
+  const saved: StoredRecovery = { ...envelope, scope, source: 'recovery', recoveryId: recoveryKey(envelope) };
+  store.put(saved);
+  const kept = [...scoped.filter((item) => item.documentId !== envelope.documentId), saved]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  for (const extra of kept.slice(5)) store.delete([scope, extra.recoveryId]);
+}
+
 function request<T>(value: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     value.onsuccess = () => resolve(value.result);
@@ -451,18 +489,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const drafts = tx.objectStore('draft');
     const recovery = tx.objectStore('recovery');
     const current = await request(drafts.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
-    if (current) {
-      const saved: StoredRecovery = {
-        ...current.value,
-        scope: this.scope,
-        recoveryId: `${current.value.updatedAt}:${current.value.documentId}:${current.value.revision}`,
-        source: 'recovery',
-      };
-      recovery.put(saved);
-      const all = await request(recovery.getAll() as IDBRequest<StoredRecovery[]>);
-      const scoped = all.filter((item) => item.scope === this.scope).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      for (const extra of scoped.slice(5)) recovery.delete([this.scope, extra.recoveryId]);
-    }
+    if (current) await shelveRecovery(recovery, this.scope, current.value);
     const envelope = envelopeDocument(document);
     // Подтверждённая точка принадлежит **строке** облачного draft, а не документу в ней:
     // открытие другого документа заменяет содержимое той же строки одной записью с одним
@@ -660,12 +687,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
   private async preserveRecovery(envelope: DocumentEnvelope): Promise<void> {
     const db = await this.open();
     const { tx, done } = openTransaction(db, 'recovery', 'readwrite');
-    const store = tx.objectStore('recovery');
-    store.put({ ...envelope, scope: this.scope, source: 'recovery', recoveryId: `${envelope.updatedAt}:${envelope.documentId}:${envelope.revision}` } satisfies StoredRecovery);
-    const all = (await request(store.getAll() as IDBRequest<StoredRecovery[]>))
-      .filter((item) => item.scope === this.scope)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    for (const extra of all.slice(5)) store.delete([this.scope, extra.recoveryId]);
+    await shelveRecovery(tx.objectStore('recovery'), this.scope, envelope);
     await done;
   }
 
@@ -852,7 +874,7 @@ export class MemorySceneRepository implements SceneRepository {
   }
   async replaceDraft(document: DocumentState): Promise<DocumentEnvelope> {
     this.writable();
-    if (this.data.draft) this.data.recovery = [{ ...this.data.draft, source: 'recovery' as const }, ...this.data.recovery].slice(0, 5);
+    if (this.data.draft) this.shelve(this.data.draft);
     this.data.draft = envelopeDocument(document);
     // `draftSynced` описывает строку облачного draft, а её замена содержимым другого
     // документа — обычная запись в ту же строку; сбрасывать подтверждение нечему.
@@ -980,8 +1002,14 @@ export class MemorySceneRepository implements SceneRepository {
     this.data.draftSynced = { documentId: envelope.documentId, revision: envelope.revision, seq };
   }
   async preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void> {
-    const duplicate = this.data.recovery.some((item) => item.documentId === envelope.documentId && item.revision === envelope.revision && item.updatedAt === envelope.updatedAt);
-    if (!duplicate) this.data.recovery = [{ ...envelope, source: 'recovery' as const }, ...this.data.recovery].slice(0, 5);
+    this.shelve(envelope);
+  }
+  private shelve(envelope: DocumentEnvelope): void {
+    if (!supersedesShelved(envelope, this.data.recovery)) return;
+    this.data.recovery = [
+      { ...envelope, source: 'recovery' as const },
+      ...this.data.recovery.filter((item) => item.documentId !== envelope.documentId),
+    ].slice(0, 5);
   }
   async preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void> {
     await this.preserveDraftRecovery(envelope);
@@ -1034,7 +1062,12 @@ export class MemorySceneRepository implements SceneRepository {
     return { items, cursor: start + items.length < all.length ? items.at(-1)?.documentId ?? null : null };
   }
   async listRecovery(limit = 5): Promise<DocumentEnvelope[]> {
-    return this.data.recovery.slice(0, Math.min(5, limit)).map((item) => checkFormat(item)!);
+    // The browser store is read back in `updatedAt` order; a stable sort keeps entries
+    // shelved within the same millisecond in the order they arrived, newest first.
+    return [...this.data.recovery]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, Math.min(5, limit))
+      .map((item) => checkFormat(item)!);
   }
   async storageUsage(): Promise<StorageUsage | null> {
     const quota = this.options.quota ?? 0;

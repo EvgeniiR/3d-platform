@@ -53,6 +53,28 @@ describe('SceneRepository lifecycle', () => {
     expect((await repository.getDraft())?.title).toBe('Работа 6');
   });
 
+  it('gives each replaced work one recovery slot holding its latest state', async () => {
+    const repository = new MemorySceneRepository();
+    const first = copyDocument(named('Первый урок'));
+    const second = copyDocument(named('Второй урок'));
+    await repository.saveDraft(first);
+    // Moving back and forth between two lessons is ordinary classroom work; it must not
+    // spend all five slots on two documents and push genuinely lost work off the shelf.
+    for (const opened of [second, first, second, first, second]) {
+      await repository.saveDraft(opened.documentId === first.documentId ? second : first);
+      await repository.replaceDraft(opened);
+    }
+    expect((await repository.listRecovery()).map((item) => item.title)).toEqual(['Первый урок', 'Второй урок']);
+
+    // The slot follows the work, so an edited lesson is shelved at the state it reached.
+    const edited = { ...first, revision: first.revision + 1, scene: { ...first.scene, title: 'Первый урок после правки' } };
+    await repository.saveDraft(edited);
+    await repository.replaceDraft(second);
+    const shelved = await repository.listRecovery();
+    expect(shelved.map((item) => item.title)).toEqual(['Первый урок после правки', 'Второй урок']);
+    expect(shelved.filter((item) => item.documentId === first.documentId)).toHaveLength(1);
+  });
+
   it('сообщает о квоте, ошибке записи и optimistic revision conflict', async () => {
     const full = new MemorySceneRepository({ usage: 81, quota: 100 });
     expect((await full.storageUsage())?.warning).toBe(true);

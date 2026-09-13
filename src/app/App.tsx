@@ -625,6 +625,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useEffect(() => { if (persistenceModal?.kind !== 'share') shareAttempt.current = null; }, [persistenceModal?.kind]);
   const [tasksView, setTasksView] = useState<TasksViewState | undefined>(() => taskbookReturn
     ? { ...initialTasksView(false), section: taskbookReturn === 'publications' ? 'publications' : 'library',
+      // A teacher who signed in from a published task returns to the collection it lives in.
+      source: taskbookReturn.startsWith('publication:') ? 'community' : 'builtin',
       selectedTask: taskbookReturn === 'publications' ? null : taskbookReturn } : undefined);
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');

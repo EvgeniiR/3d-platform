@@ -53,8 +53,41 @@ test('combined filters survive a closed catalogue and reset together after an em
   await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('');
   await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveValue('');
   await expect(dialog.locator('.library-item')).toHaveCount(24);
-  await dialog.getByRole('button', { name: 'Показать ещё готовые задачи', exact: true }).click();
-  await expect(dialog.locator('.library-item')).toHaveCount(48);
+});
+
+/**
+ * Picking an exercise is the taskbook's whole purpose, so the list has to answer the
+ * gesture a teacher already makes — scrolling — rather than a button between every screen
+ * and a half of results.
+ */
+test('the ready-made list keeps growing as the teacher scrolls to its end', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dialog = await openSchoolBook(page);
+  const cards = dialog.locator('.library-item');
+  await expect(cards).toHaveCount(24);
+  // Four screens of exercises are legible at once, not one and a half.
+  const list = dialog.locator('.tasks-browser__list');
+  const box = await list.boundingBox();
+  const visible = await cards.evaluateAll((elements, bounds) => elements.filter((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.top >= bounds.y - 1 && rect.bottom <= bounds.y + bounds.height + 1;
+  }).length, box!);
+  expect(visible, 'ready-made tasks legible without scrolling').toBeGreaterThanOrEqual(4);
+  await expect(dialog.getByRole('button', { name: /Показать ещё/ })).toHaveCount(0);
+
+  // How much one reveal adds is the page size, and how many reveals one scroll chains is
+  // the machine's business. The property is the one a teacher relies on: reaching the end
+  // always brings more exercises, until the whole collection is there.
+  const total = Number((await dialog.locator('.tasks-count').innerText()).replace(/\D+/gu, ''));
+  expect(total).toBeGreaterThan(48);
+  for (let reach = 0; reach < 12; reach += 1) {
+    const before = await cards.count();
+    if (before >= total) break;
+    await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect.poll(() => cards.count(), { message: `scrolling past ${before} exercises reveals more` }).toBeGreaterThan(before);
+  }
+  await expect(cards).toHaveCount(total);
+  await expect(dialog.locator('.tasks-more')).toHaveCount(0);
 });
 
 for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 }, { width: 900, height: 700 }, { width: 390, height: 844 }]) {

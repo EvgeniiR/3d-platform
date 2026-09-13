@@ -1402,10 +1402,16 @@ slate.
 `SceneRepository` is the asynchronous storage boundary. Each instance is bound to a
 `device` or `account:<uid>` namespace. Within each, a draft, an unbounded number of named
 scenes, five recovery slots, an outbox, and confirmed revisions each live separately.
-Replacing the document in one transaction moves the previous draft into recovery. Envelope
-(`documentId`, revision, timestamps, source, payload) also serves the cloud; an optimistic
-conflict creates a copy. Autosaving the draft never changes a named scene and is explicitly
-shown as a local draft.
+Replacing the document in one transaction moves the previous draft into recovery. The five
+slots hold five different works: a document occupies one slot with its latest shelved state,
+so shelving it again replaces that slot instead of spending another, and a snapshot older
+than the one already shelved for that document is ignored. The same rule covers a remote
+branch preserved by cloud exchange. Without it, every replacement stamped a fresh
+`updatedAt` and keyed a new slot, so moving between two scenes filled the shelf with copies
+of the same two documents in an identical state and evicted work that had nowhere else to
+live. Envelope (`documentId`, revision, timestamps, source, payload) also serves the cloud;
+an optimistic conflict creates a copy. Autosaving the draft never changes a named scene and
+is explicitly shown as a local draft.
 
 The draft is written from one place — autosave in `App`. A named save is acknowledged by
 `apply-saved`, which first checks the request's `sourceDocumentId` against the current
@@ -1556,10 +1562,24 @@ decided by the pure function `describeSaveState` (`src/app/saveState.ts`).
 The primary action is always labeled Save. The first invocation asks for a scene title in
 the Save scene dialog and adds work to the Saved scenes collection; subsequent saves update
 that scene, while autosave remains a separate draft. `TasksModal` (`src/ui/TasksModal.tsx`)
-is titled Library and provides Saved scenes, Task book, and Publications destinations. Saved scenes explicitly
-separates saved scenes, recovery, and device originals. Meaningful current work selects Saved scenes on
-entry; a clean first use selects the task book. Search and filters persist through
-subordinate dialogs as transient `TasksViewState`, outside the document and undo history.
+is titled Library and leads with the Task book, followed by Saved scenes and Publications.
+Every section is one column: the rails above — destinations, then source and search, then
+filters — are single rows of fixed height, and the collection below them takes the whole
+remaining height and scrolls on its own. Cards are laid out as a grid, so a wide column
+carries a row of exercises rather than one. Saved scenes explicitly separates saved scenes,
+recovery, and device originals. Meaningful current work selects Saved scenes on entry; a
+clean first use selects the task book. File actions stay in the window footer, reachable
+from every section. Search and filters persist through subordinate dialogs as transient
+`TasksViewState`, outside the document and undo history.
+
+Collections answer scrolling rather than a button. A sentinel at the end of the rendered
+rows reveals the next page as it approaches the visible area, and it is re-armed whenever
+more rows appear, so a page too short to fill the column is followed immediately by the
+next one. Locally held collections — ready-made exercises and saved scenes — page through
+what is already in memory; the shared task book and own publications ask the server for the
+next cursor and arm the sentinel again only once that request has finished, so scrolling
+cannot issue the same page twice. Exactly one collection is on screen at a time, so one
+sentinel serves them all.
 
 `SceneRepository.listAllScenes` returns a complete scoped snapshot in one read. IndexedDB
 reads only the current namespace's compound-key range, rather than re-reading every
@@ -1568,10 +1588,14 @@ usable results on failure. The UI searches the full snapshot and limits rendered
 Recovery opens a new independent document with `source: recovery`; it never marks a
 recovered snapshot as a named saved scene. Incompatible records remain exportable.
 
-The built-in and community task-book sources are visibly distinct. A preview and discussion
-leave the board untouched; only the explicit open action passes through replacement and
-recovery. Built-in task types filter locally; public query/pagination executes on the
-server. Expected fixture answers never enter previews.
+The built-in and community task-book sources are visibly distinct: they are the two states
+of one control beside the search field, and the collection under it is always the whole of
+the chosen source. A preview and discussion leave the board untouched; only the explicit
+open action passes through replacement and recovery. Built-in task types filter locally;
+public query/pagination executes on the server. Expected fixture answers never enter
+previews. On a narrow screen the window shows either the collection or the task chosen from
+it: with the list hidden, the search and filters that steer it are hidden too, and the
+statement, its discussion and the open action keep the full height.
 
 ## Built-in help and practical introduction
 

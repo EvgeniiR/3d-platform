@@ -494,6 +494,52 @@ test('meaningful работа остаётся до решения, подтве
   await expect(page.getByRole('tabpanel', { name: /Восстановление/ })).toContainText('Текущая подготовка');
 });
 
+/**
+ * The shelf holds five different works, so moving between two lessons cannot bury the rest.
+ *
+ * Every replacement stamps a fresh time on the draft it puts aside, and the browser store
+ * keyed the slot by that time: going back and forth between two scenes filled all five
+ * slots with copies of the same two documents, in an identical state, and pushed out the
+ * work that really had nowhere else to live.
+ */
+test('switching between two saved lessons leaves one recovery slot per lesson', async ({ page }) => {
+  const library = () => page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  const openSaved = async (title: string) => {
+    await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+    await library().getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+    await library().getByRole('tab', { name: /^Сохранённые · / }).click();
+    await library().locator('.scene-card').filter({ hasText: title }).getByRole('button', { name: 'Открыть', exact: true }).click();
+    const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+    if (await replace.isVisible()) await replace.getByRole('button', { name: /^Открыть/ }).first().click();
+    await expect(page.getByLabel('Название задачи')).toHaveValue(title);
+  };
+
+  await page.getByLabel('Название задачи').fill('Первый урок');
+  await waitForSavedDraft(page, 'Первый урок');
+  await saveCurrent(page, 'Первый урок');
+  await waitForStoredWork(page);
+  await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Начать новую задачу?' });
+  if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Начать новую задачу' }).click();
+  await page.getByLabel('Название задачи').fill('Второй урок');
+  await waitForSavedDraft(page, 'Второй урок');
+  await saveCurrent(page, 'Второй урок');
+  await waitForStoredWork(page);
+
+  for (const title of ['Первый урок', 'Второй урок', 'Первый урок', 'Второй урок', 'Первый урок']) {
+    await openSaved(title);
+  }
+
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await library().getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+  await library().getByRole('tab', { name: /Восстановление/ }).click();
+  const shelved = library().getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
+  await expect(shelved).toHaveCount(2);
+  await expect(shelved.filter({ hasText: 'Первый урок' })).toHaveCount(1);
+  await expect(shelved.filter({ hasText: 'Второй урок' })).toHaveCount(1);
+  await expect(library().getByRole('tab', { name: 'Восстановление · 2' })).toBeVisible();
+});
+
 test('осознанное «Оставить текущую» сохраняет работу и потребляет hash', async ({ page }) => {
   const url = await embeddedLink(page, 'Ненужная ссылка');
   await page.getByLabel('Название задачи').fill('Оставленная работа');

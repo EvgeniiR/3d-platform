@@ -198,8 +198,6 @@ function scenesMarkup(override: {
       recovery={override.recovery ?? []}
       deviceDraft={override.deviceDraft ?? null}
       deviceScenes={override.deviceScenes ?? []}
-      hasMore={false}
-      onLoadMore={() => undefined}
       onClose={() => undefined}
       onOpen={() => undefined}
       onCopy={() => undefined}
@@ -226,7 +224,8 @@ describe('ScenesModal', () => {
   it('opens on the task library while the teacher has saved nothing', () => {
     const markup = scenesMarkup({});
     expect(openTab(markup)).toBe('library');
-    expect(markup).toContain('Открытие создаёт вашу копию; ответ остаётся скрытым.');
+    expect(markup).toContain('создаёт вашу независимую копию');
+    expect(markup).toContain('ответ — скрытым');
     // The empty shelf is not what greets a new teacher any more.
     expect(markup).not.toContain('Сохранённых задач нет.');
   });

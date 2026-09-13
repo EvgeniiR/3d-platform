@@ -1507,30 +1507,6 @@ kbd {
   align-items: center;
 }
 
-.library-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.library-tabs button {
-  min-height: var(--target);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.library-tabs button.is-active {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  box-shadow: inset 0 -3px 0 var(--accent);
-}
-
 .device-library {
   margin-top: 24px;
   padding-top: 12px;
@@ -4716,58 +4692,14 @@ kbd {
   font-weight: 650;
 }
 
-.library-group h3 {
-  margin: 16px 0 8px;
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-decorative);
-}
-
-.library-group:first-of-type h3 {
-  margin-top: 0;
-}
-
-.library-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.library-item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 100%;
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  padding: 9px 11px;
-  cursor: pointer;
-}
-
-.library-item:hover {
-  border-color: var(--accent);
-  background: #fbfdff;
-}
-
-.library-list .is-current .library-item {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
 .library-item__title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 650;
+  line-height: 1.35;
 }
 
 .library-item__statement {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -5054,22 +4986,38 @@ kbd {
   }
 }
 
-/* The Tasks workspace has its own reading width and list/detail hierarchy. */
+/*
+ * The Library window: the collection is the window, everything above it is a thin rail.
+ *
+ * Picking an exercise is the reason a teacher opens this dialog, so the vertical budget
+ * belongs to the list. Destinations, then source and search, then filters — three single
+ * rows of the smallest height a touch target allows; the browser takes everything left and
+ * scrolls on its own, and cards are laid out as a grid so a wide column carries a row of
+ * exercises rather than one.
+ */
 .modal:has(.tasks-workspace) {
   width: min(1220px, 100%);
-  height: min(890px, 100%);
+  height: min(920px, 100%);
 }
 .modal:has(.tasks-workspace) .modal__header {
-  padding: 18px 24px;
+  padding: 14px 24px;
 }
 .modal:has(.tasks-workspace) .modal__header h2 {
-  font-size: 22px;
+  font-size: 21px;
 }
 .modal:has(.tasks-workspace) .modal__body {
-  padding: 0 24px 18px;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 24px 16px;
 }
 .tasks-workspace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   min-width: 0;
+  min-height: 0;
   font-size: 14px;
 }
 .tasks-workspace button,
@@ -5079,24 +5027,40 @@ kbd {
 .catalog-publish-success button {
   min-height: 44px;
 }
-.tasks-lead {
-  color: var(--text-secondary);
-  line-height: 1.55;
-  margin: 16px 0;
+.tasks-workspace > .tasks-tabs,
+.tasks-workspace > .tasks-footer {
+  flex-shrink: 0;
+}
+/* Every section is a column: rails on top, one scrolling collection underneath. */
+.tasks-workspace > [role="tabpanel"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.tasks-workspace > [role="tabpanel"] > .tasks-toolbar,
+.tasks-workspace > [role="tabpanel"] > .tasks-filters,
+.tasks-workspace > [role="tabpanel"] > .tasks-tabs,
+.tasks-workspace > [role="tabpanel"] > .tasks-current,
+.tasks-workspace > [role="tabpanel"] > .tasks-publications-heading {
+  flex-shrink: 0;
 }
 .tasks-tabs {
   display: flex;
-  gap: 6px;
-  padding: 5px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  margin: 0 0 18px;
+  border-radius: 11px;
+  margin: 12px 0 10px;
 }
 .tasks-tabs > button {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 10px 14px;
+  min-height: 40px;
+  padding: 8px 16px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -5112,7 +5076,7 @@ kbd {
   box-shadow: 0 2px 6px rgb(20 40 70 / 7%);
 }
 .tasks-toolbar,
-.tasks-source-filters,
+.tasks-filters,
 .tasks-publications-heading,
 .catalog-open-actions,
 .catalog-profile__form,
@@ -5121,21 +5085,45 @@ kbd {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 .tasks-toolbar {
-  margin: 0 0 14px;
+  margin: 0 0 8px;
+}
+.tasks-filters {
+  margin: 0 0 12px;
+}
+.tasks-filters > select {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+/* Source is a choice between two collections, not a third row of equal blocks. */
+.tasks-segmented {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.tasks-segmented .btn {
+  min-height: 40px;
+  border-color: transparent;
+  background: transparent;
+}
+.tasks-segmented .btn.is-active {
+  background: var(--panel);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 .tasks-search {
-  flex: 1 1 220px;
+  flex: 1 1 240px;
   min-width: 0;
 }
 .tasks-search input {
   width: 100%;
 }
-.tasks-kind {
-  max-width: 310px;
-}
+.tasks-kind,
 .tasks-sort {
   max-width: 100%;
 }
@@ -5148,82 +5136,105 @@ kbd {
   min-height: 44px;
   font-size: 14px;
 }
-.tasks-source-filters {
-  margin-bottom: 20px;
-}
-.tasks-source-filters .btn.is-active,
-.task-votes .btn.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent);
-}
 .tasks-browser {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(350px, 1.08fr);
-  gap: 24px;
-  align-items: start;
+  grid-template-columns: minmax(280px, 1.2fr) minmax(330px, 1fr);
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  overflow: hidden;
 }
 .tasks-browser__list,
-.tasks-detail {
+.tasks-detail,
+.scenes-section {
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.tasks-browser__list,
+.scenes-section {
+  padding-right: 4px;
+}
+.scenes-section {
+  flex: 1;
 }
 .tasks-detail {
-  position: sticky;
-  top: 0;
-  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--panel);
 }
 .tasks-detail > .btn {
-  margin-bottom: 18px;
+  align-self: flex-start;
+}
+.tasks-detail > .btn {
+  margin-bottom: 14px;
 }
 .tasks-preview-empty {
-  padding: 42px 15px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+  padding: 24px 14px;
   text-align: center;
   color: var(--text-secondary);
   line-height: 1.6;
 }
-.tasks-preview-empty > span {
-  display: block;
-  font-size: 64px;
-  line-height: 1.2;
-  color: var(--accent);
-}
 .tasks-preview-empty h3 {
-  font-size: 18px;
+  font-size: 17px;
   color: var(--text);
+  margin-top: 0;
 }
-.tasks-section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+/* The size of a collection is a caption over it, never a row of its own. */
+.scenes-section > .catalog-callout:first-child,
+.tasks-browser__list > section > .catalog-callout:first-child {
+  margin-top: 0;
 }
-.tasks-section-heading h3,
-.tasks-browser__list section > h3 {
-  font-size: 15px;
-  margin: 0 0 10px;
-}
-.tasks-section-heading > span {
+.tasks-count {
+  margin: 0 0 8px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.tasks-more {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+.tasks-sentinel {
+  height: 1px;
 }
 .tasks-results {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  align-items: stretch;
   gap: 10px;
   padding: 0;
-  margin: 12px 0 24px;
+  margin: 0;
   list-style: none;
+}
+.tasks-results > li {
+  display: flex;
+  min-width: 0;
+}
+.tasks-publication-card {
+  flex-direction: column;
+  gap: 8px;
 }
 .tasks-result.library-item,
 .tasks-result {
+  position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: flex-start;
-  gap: 9px;
+  gap: 5px;
   width: 100%;
-  padding: 16px;
+  padding: 13px 34px 13px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
@@ -5233,6 +5244,19 @@ kbd {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+/* The whole card opens the preview, so the affordance is a mark, not a line of text. */
+.tasks-result::after {
+  content: "";
+  position: absolute;
+  right: 15px;
+  top: 17px;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--accent);
+  border-left: 0;
+  border-bottom: 0;
+  transform: rotate(45deg);
+}
 .tasks-result:hover,
 .tasks-result[aria-pressed="true"] {
   border-color: var(--accent-border);
@@ -5240,28 +5264,23 @@ kbd {
 }
 .tasks-result strong {
   font-size: 15px;
-  line-height: 1.45;
+  line-height: 1.35;
 }
 .tasks-eyebrow {
   color: var(--text-secondary);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
   font-weight: 600;
 }
 .tasks-excerpt {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--text-secondary);
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
   margin: 0;
-}
-.tasks-result__action {
-  color: var(--accent);
-  font-weight: 650;
-  font-size: 13px;
 }
 .tasks-card-meta {
   display: flex;
@@ -5272,14 +5291,14 @@ kbd {
   line-height: 1.5;
 }
 .tasks-current.current-work {
-  padding: 18px;
-  margin-bottom: 20px;
+  padding: 14px;
+  margin: 0 0 10px;
   border-color: var(--accent-border);
   background: var(--accent-soft);
   align-items: start;
 }
 .tasks-current strong {
-  font-size: 17px;
+  font-size: 16px;
   overflow-wrap: anywhere;
 }
 .tasks-current .scene-card__actions {
@@ -5290,16 +5309,25 @@ kbd {
 .tasks-current > div:first-child {
   flex: 1;
   min-width: 0;
-  gap: 7px;
+  gap: 5px;
+}
+.scene-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  align-items: start;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .tasks-scene-card.scene-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  padding: 17px;
+  padding: 14px;
   align-items: start;
 }
 .tasks-scene-card .scene-card__body {
-  gap: 8px;
+  gap: 6px;
   overflow-wrap: anywhere;
 }
 .tasks-scene-card strong {
@@ -5310,10 +5338,7 @@ kbd {
   padding-top: 10px;
 }
 .tasks-publication-card > .tasks-card-secondary {
-  padding: 8px 0;
-}
-.tasks-workspace .scenes-section {
-  margin-top: 12px;
+  padding: 0;
 }
 .tasks-workspace .device-library {
   border-top: 0;
@@ -5322,7 +5347,7 @@ kbd {
 .tasks-empty {
   border: 1px dashed var(--border-strong);
   border-radius: 12px;
-  padding: 24px;
+  padding: 20px;
   line-height: 1.6;
   color: var(--text-secondary);
 }
@@ -5338,8 +5363,8 @@ kbd {
   align-items: center;
   flex-wrap: wrap;
   border-top: 1px solid var(--border);
-  margin-top: 24px;
-  padding-top: 16px;
+  margin-top: 10px;
+  padding-top: 10px;
 }
 .tasks-footer > div {
   display: flex;
@@ -5352,7 +5377,7 @@ kbd {
 }
 .tasks-publications-heading {
   justify-content: space-between;
-  margin-bottom: 18px;
+  margin: 12px 0;
 }
 .tasks-publications-heading p {
   flex: 1 1 200px;
@@ -5515,8 +5540,15 @@ kbd {
   .tasks-browser.has-selection .tasks-browser__list {
     display: none;
   }
-  .tasks-detail {
-    position: static;
+  /*
+   * One narrow screen shows one thing: the collection, or the task chosen from it.
+   * With the list gone the search and filters steer nothing, and the statement, its
+   * discussion and «Открыть задачу» need every pixel they were taking.
+   */
+  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-toolbar,
+  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-filters,
+  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-publications-heading {
+    display: none;
   }
   .tasks-current.current-work {
     flex-direction: column;
@@ -5526,15 +5558,20 @@ kbd {
     justify-content: flex-start;
   }
   .tasks-tabs > button {
-    padding: 9px 7px;
+    padding: 8px 10px;
     font-size: 13px;
+  }
+  .tasks-segmented,
+  .tasks-segmented .btn {
+    flex: 1 1 auto;
   }
   .tasks-scene-card.scene-card {
     grid-template-columns: minmax(0, 1fr);
   }
-  .tasks-kind {
-    width: 100%;
-    max-width: none;
+}
+@media (max-width: 560px) {
+  .tasks-filters > select {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 480px) {
@@ -5552,7 +5589,7 @@ kbd {
   }
   .tasks-result.library-item,
   .tasks-result {
-    padding: 13px;
+    padding: 13px 30px 13px 13px;
   }
 }
 
@@ -5573,37 +5610,6 @@ kbd {
 }
 .catalog-source .btn {
   min-height: 40px;
-}
-
-/* Keep file actions and primary destinations visible while either collection scrolls. */
-.modal:has(.tasks-workspace) .modal__body {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.tasks-workspace {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-height: 0;
-}
-.tasks-workspace > [role="tabpanel"] {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 5px;
-}
-.tasks-workspace > .tasks-tabs,
-.tasks-workspace > .tasks-footer,
-.tasks-workspace > .tasks-lead {
-  flex-shrink: 0;
-}
-.tasks-footer {
-  margin-top: 14px;
-}
-.tasks-browser__list > section + section {
-  margin-top: 24px;
 }
 
 .modal__body .catalog-detail > h3 {
@@ -5628,34 +5634,6 @@ kbd {
 /* Direct account navigation is also a primary touch action. */
 .account > .btn { min-height: 44px; }
 
-/* A long discussion must not scroll the selected task out of its neighboring list. */
-.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) > .tasks-toolbar,
-.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) > .tasks-source-filters,
-.tasks-workspace > [role="tabpanel"]:has(.tasks-browser) > .tasks-publications-heading {
-  flex-shrink: 0;
-}
-.tasks-browser {
-  flex: 1;
-  min-height: 0;
-  align-items: stretch;
-  overflow: hidden;
-}
-.tasks-browser__list,
-.tasks-detail {
-  min-height: 0;
-  overflow-y: auto;
-}
-.tasks-browser__list {
-  padding-right: 4px;
-}
-.tasks-detail {
-  position: static;
-}
 .catalog-publish-form textarea,
 .task-comment-form textarea {
   font: inherit;

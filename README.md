@@ -228,13 +228,18 @@ Notebook windows use two composed rows. At phone widths and on narrow touch boar
 a compact row with Library, Presentation and an explicit Actions disclosure for the remaining
 commands. Storage errors and their recovery actions always remain visible.
 
-«Библиотека» brings the lesson lifecycle together:
+«Библиотека» brings the lesson lifecycle together. The window leads with the task book,
+because choosing an exercise is what it is opened for: one row of destinations, one row of
+source and search, one row of filters, and then the collection itself, which fills the rest
+of the window and reveals the next exercises as it is scrolled.
 
+- **Task book:** choose between ready-made exercises and teacher-published tasks, narrow
+  them by task type, figure, solution method and level, read a preview, and then open an
+  independent editable copy. Built-in tasks remain available offline.
 - **Saved scenes:** continue the current draft, search all saved scenes, restore a recently
-  replaced scene, or explicitly copy device work into the signed-in account. Recovery
-  keeps the latest five replacements and opens a separate copy.
-- **Task book:** filter ready-made and teacher-published tasks, read a preview, and then
-  open an independent editable copy. Built-in tasks remain available offline.
+  replaced scene, or explicitly copy device work into the signed-in account. Recovery keeps
+  the five most recently replaced works, one slot per work holding its latest state, and
+  opens a separate copy.
 - **My publications:** publish a reviewed snapshot under the public name from your
   profile, find its address, and inspect its opening count. Removing a publication from
   discovery keeps its address working; it can later be returned to the task book.

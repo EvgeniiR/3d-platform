@@ -645,7 +645,9 @@ describe('account draft', () => {
     // Один повтор израсходован, второй 409 остался неразрешённым: очередь ждёт следующего
     // повода, а не крутится в цикле.
     expect(first.state).toBe('error');
-    expect((await repository.listRecovery()).map((item) => item.title)).toContain('Там 1');
+    // One work keeps one recovery slot: the second branch of the same draft row supersedes
+    // the first instead of spending another of the five on the same document.
+    expect((await repository.listRecovery()).map((item) => item.title)).toEqual(['Там 2']);
     expect((await repository.getDraft())?.title).toBe('Здесь');
 
     const second = await engine.run();
