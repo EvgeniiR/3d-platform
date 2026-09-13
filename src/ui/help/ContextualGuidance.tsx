@@ -27,3 +27,19 @@ export function ContextualGuidance({ root, step, target, first, feedback, active
     {copy.tip ? <p className="practice-callout__tip">{copy.tip}</p> : null}
   </div>;
 }
+
+/**
+ * The taskbook window covers the coach card, so the current instruction travels into it.
+ *
+ * The same copy source as the card: a teacher who opens the collection keeps reading the
+ * sentence they were reading a moment ago, where the action now happens.
+ */
+export function PracticeWindowNote({ step, target }: { step: number; target: string }) {
+  const copy = guidanceCopy(step, target, null);
+  return <div className="practice-window-note" role="note" aria-live="polite" aria-atomic="true" data-subaction={`${step}:${target}`}>
+    <strong>{copy.title}</strong>
+    <p className="practice-callout__instruction">{copy.instruction}</p>
+    <p className="practice-callout__purpose">{copy.purpose}</p>
+    {copy.tip ? <p className="practice-window-note__tip">{copy.tip}</p> : null}
+  </div>;
+}

@@ -27,7 +27,24 @@ async function drawDiagonal(page: Page, touch = false) {
   await targetPoint(page, touch); await expect(page.locator('.practice-callout')).toContainText('Первый конец отмечен');
   await targetPoint(page, touch); await expect(guide(page)).toHaveAttribute('data-phase', '2');
 }
-async function finishPractice(page: Page, touch = false) {
+const library = (page: Page) => page.getByRole('dialog', { name: 'Библиотека' });
+/** The closing chapter: the collection, one exercise of the teacher's choosing, the board. */
+async function openLibraryTask(page: Page, touch = false): Promise<{ title: string; kind: string }> {
+  await click(page, 'Библиотека', touch);
+  await expect(library(page).locator('.practice-window-note')).toContainText('Нажмите любую карточку');
+  const card = library(page).locator('.tasks-results .library-item').first();
+  const title = (await card.locator('.library-item__title').innerText()).trim();
+  const kind = (await card.locator('.tasks-eyebrow').innerText()).split('·')[0].trim();
+  if (touch) await card.tap(); else await card.click();
+  await expect(library(page).locator('.practice-window-note')).toContainText('Нажмите «Открыть задачу»');
+  // One cue at a time: the marked cards give way to the ring on the action.
+  await expect(library(page).locator('.tasks-browser__list')).not.toHaveClass(/practice-region/);
+  await click(page, 'Открыть задачу', touch);
+  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
+  await expect(guide(page)).toContainText(title);
+  return { title, kind };
+}
+async function finishViews(page: Page, touch = false) {
   const select = page.locator('.tool[aria-label^="Выбрать —"]'); if(touch) await select.tap(); else await select.click();
   await click(page, 'Развёртка', touch); await expect(guide(page)).toHaveAttribute('data-phase', '4');
   await click(page, 'Проекция', touch);
@@ -37,8 +54,13 @@ async function finishPractice(page: Page, touch = false) {
   await click(page, 'Каркас', touch); await expect(guide(page)).toHaveAttribute('data-phase', '8');
   if (touch) { await click(page, 'Оформление ▾', touch); await expect(page.locator('.display-settings')).toHaveCount(0); await click(page, 'Оформление ▾', touch); }
   await click(page, 'По умолчанию', touch);
-  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
+  await expect(guide(page)).toHaveAttribute('data-phase', '9');
+}
+async function finishPractice(page: Page, touch = false): Promise<{ title: string; kind: string }> {
+  await finishViews(page, touch);
+  const chosen = await openLibraryTask(page, touch);
   await expect(page.locator('.scene-readout__name')).toHaveCount(0);
+  return chosen;
 }
 for (const width of [1280, 1920]) test(`guided appearance keeps keyboard focus on the enabled command at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1080 });
@@ -84,25 +106,28 @@ for (const width of [1280, 1920]) test(`guided appearance keeps keyboard focus o
   for (let count = 0; count < 30 && !(await trigger.evaluate((node) => node === document.activeElement)); count++) await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused(); await page.keyboard.press('Enter'); await expect(normal).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
-  await expect(menu).toBeHidden(); await expect(trigger).toBeFocused();
+  await expect(guide(page)).toHaveAttribute('data-phase', '9');
+  // The finished chapter takes its own opener with it, so the keyboard moves to the next one.
+  await expect(menu).toBeHidden();
+  await expect(page.locator('.practice-topbar [data-practice-target="library"]')).toBeFocused();
   await nextFrames(page);
-  await page.screenshot({ path: `${evidence}/guide-${width}-complete.png` });
+  await page.screenshot({ path: `${evidence}/guide-${width}-appearance-done.png` });
   writeFileSync(`${evidence}/guide-${width}.json`, JSON.stringify({
     profile: await page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio, coarse: matchMedia('(pointer: coarse)').matches, noHover: matchMedia('(hover: none)').matches, touchPoints: navigator.maxTouchPoints })),
-    nativeEntryAndExit: true, initialGatedFocus: 'Каркас', advancedGatedFocus: 'По умолчанию', helpFocusRetained: true, completionTriggerFocus: true,
+    nativeEntryAndExit: true, initialGatedFocus: 'Каркас', advancedGatedFocus: 'По умолчанию', helpFocusRetained: true, chapterEndTriggerFocus: true,
   }, null, 2));
 });
 for (const width of [1280, 1920]) {
-  test(`interface practice retains a real scene diagonal and observed views at ${width}px`, async ({ page }) => {
+  test(`interface practice carries the chosen exercise and observed views at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1080 }); await start(page); const height = (await guide(page).boundingBox())!.height;
-    await drawDiagonal(page); await finishPractice(page);
+    await drawDiagonal(page); const chosen = await finishPractice(page);
     expect(height).toBeLessThan(width <= 1400 ? 180 : 1100);
-    await click(page, 'Продолжить работу с этим примером');
+    await click(page, 'Продолжить работу с этой задачей');
     await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
     await waitForStoredWork(page); await page.reload(); await waitForScene(page, false);
-    await expect(guide(page)).toHaveCount(0); await expect(page.locator('.practice-target,.practice-unavailable,.practice-point-target')).toHaveCount(0); await expect(page.locator('.column--right')).toHaveCount(1); await expect(page.locator('.column--left')).toContainText('отрезки: 1');
-    await expect(page.locator('.column--left')).toContainText('Прямоугольный параллелепипед');
+    await expect(guide(page)).toHaveCount(0); await expect(page.locator('.practice-target,.practice-unavailable,.practice-point-target')).toHaveCount(0); await expect(page.locator('.column--right')).toHaveCount(1);
+    await expect(page.getByLabel('Название задачи')).toHaveValue(chosen.title);
+    await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
     await click(page, 'Оформление ▾');
     await expect(page.getByRole('button', { name: 'По умолчанию', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Чистый чертёж', exact: true })).toHaveAttribute('aria-pressed', 'false');
@@ -138,9 +163,107 @@ test('the coach replaces unrelated task controls and keeps the actual drawing ac
   await targetPoint(page); await expect(page.locator('.practice-callout')).toContainText('Первый конец отмечен');
   await click(page, 'Справка'); await expect(page.getByRole('dialog', { name: 'Как работать с площадкой' })).toBeVisible();
 });
+const libraryButton = (page: Page, bar: string) => page.locator(bar).getByRole('button', { name: 'Библиотека', exact: true })
+  .evaluate((el) => { const box = el.getBoundingClientRect();
+    return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height), icon: Boolean(el.querySelector('.button-icon')) }; });
+test('the lesson keeps the taskbook button where the ordinary top bar has it', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/'); await waitForScene(page, false);
+  const ordinary = await libraryButton(page, '.topbar');
+  expect(ordinary.icon).toBe(true);
+  await click(page, 'Начать знакомство'); await expect(guide(page)).toBeVisible();
+  expect(await libraryButton(page, '.practice-topbar')).toEqual(ordinary);
+});
+test('a step offering a list marks the one option it accepts and clears the mark afterwards', async ({ page }) => {
+  await start(page);
+  const template = page.getByLabel('Шаблон многогранника');
+  await click(page, 'Изменить');
+  await expect(template.locator('option[data-practice-wanted]')).toHaveText('Прямоугольный параллелепипед');
+  await expect(template.locator('option[data-practice-wanted]')).toHaveCSS('font-weight', '700');
+  expect(await template.locator('option[data-practice-wanted]').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await template.selectOption('box');
+  await expect(page.locator('option[data-practice-wanted]')).toHaveCount(0);
+  const draw = page.locator('.tool[aria-label^="Построить отрезок"]'); await draw.click();
+  await targetPoint(page); await targetPoint(page);
+  await page.locator('.tool[aria-label^="Выбрать —"]').click();
+  await click(page, 'Развёртка'); await click(page, 'Проекция');
+  const base = page.getByLabel('Относительно чего строить чертёж');
+  await expect(base.locator('option[data-practice-wanted]')).toHaveText('A');
+  const options = await base.evaluate((element: HTMLSelectElement) => [...element.options]
+    .map((option) => ({ text: option.text, wanted: option.dataset.practiceWanted === 'true', enabled: !option.disabled, chosen: option.value === element.value })));
+  expect(options.filter((option) => option.wanted).map((option) => option.text)).toEqual(['A']);
+  // Only the taught choice and the current one answer; the marked one is not merely enabled.
+  expect(options.filter((option) => option.enabled && !option.wanted && !option.chosen)).toEqual([]);
+  expect(options.filter((option) => !option.enabled).length).toBeGreaterThan(0);
+  await base.selectOption('v:A');
+  await expect(guide(page)).toHaveAttribute('data-phase', '6');
+  await expect(page.locator('option[data-practice-wanted]')).toHaveCount(0);
+});
+test('the taskbook chapter opens ready exercises and keeps its detours closed', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await start(page);
+  const opener = page.locator('.practice-topbar [data-practice-target="library"]');
+  await expect(opener).toHaveAttribute('inert', '');
+  await drawDiagonal(page); await finishViews(page);
+  await expect(opener).not.toHaveAttribute('inert', '');
+  await expect(opener).toHaveClass(/practice-target/);
+  await click(page, 'Библиотека');
+  // Choosing has no single next control, so the cards to choose from carry the mark.
+  await expect(library(page).locator('.tasks-browser__list')).toHaveClass(/practice-region/);
+  // The window owns the step while it is open; the card behind it does not repeat it.
+  await expect(page.locator('.practice-callout')).toHaveCount(0);
+  await expect(page.locator('.practice-window-note')).toHaveCount(1);
+  await expect(library(page).locator('.tasks-tabs > button[aria-selected="true"]')).toHaveText('Задачник');
+  await expect(library(page).locator('.tasks-segmented button[aria-pressed="true"]')).toHaveText('Готовые задачи');
+  await expect(library(page).locator('.tasks-tabs > button[aria-selected="true"]')).not.toHaveAttribute('inert', '');
+  for (const away of ['.tasks-tabs > button[aria-selected="false"]', '.tasks-segmented button[aria-pressed="false"]', '.tasks-footer button']) {
+    const closed = library(page).locator(away);
+    expect(await closed.count()).toBeGreaterThan(0);
+    for (const control of await closed.all()) await expect(control).toHaveAttribute('inert', '');
+  }
+  // Closing the collection without a choice returns the chapter to its own opening action.
+  await library(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await expect(page.locator('.practice-callout')).toHaveAttribute('data-subaction', '10:library:');
+  await expect(page.locator('.practice-callout')).toContainText('Нажмите «Библиотека»');
+  await expect(opener).toHaveClass(/practice-target/);
+  const chosen = await openLibraryTask(page);
+  await expect(page.locator('.practice-region')).toHaveCount(0);
+  // The lesson has no task column, so the statement travels with the completion card.
+  await expect(page.locator('.column--right')).toHaveCount(0);
+  await expect(guide(page).locator('.practice-guide__statement p')).not.toBeEmpty();
+  await click(page, 'Продолжить работу с этой задачей');
+  await expect(page.getByLabel('Название задачи')).toHaveValue(chosen.title);
+  await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
+});
+test('a teacher with work of their own can take the chosen exercise through the ordinary question', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/'); await waitForScene(page);
+  await page.getByLabel('Название задачи').fill('Урок до знакомства');
+  await waitForSavedDraft(page, 'Урок до знакомства');
+  await click(page, 'Справка'); await click(page, 'Начать знакомство');
+  await drawDiagonal(page); const chosen = await finishPractice(page);
+  await expect(guide(page)).toContainText('осталась на месте');
+  // Stepping back from the question keeps both the teacher's work and the finished lesson,
+  // so the exercise they chose is not lost with the answer they did not give.
+  await click(page, 'Взять эту задачу в работу');
+  await page.getByRole('dialog', { name: 'Открыть другую сцену?' }).getByRole('button', { name: 'Оставить текущую работу', exact: true }).click();
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Урок до знакомства');
+  await click(page, 'Справка'); await click(page, 'Продолжить знакомство');
+  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
+  await click(page, 'Взять эту задачу в работу');
+  await page.getByRole('dialog', { name: 'Открыть другую сцену?' }).getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  await expect(page.getByLabel('Название задачи')).toHaveValue(chosen.title);
+  await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
+  // The replaced lesson waits where the platform's own dialog promised it would.
+  await click(page, 'Библиотека');
+  const library = page.getByRole('dialog', { name: 'Библиотека' });
+  await library.getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+  await library.getByRole('tab', { name: /Восстановление/ }).click();
+  await expect(library.locator('.scenes-section')).toContainText('Урок до знакомства');
+});
 test('completion action keeps every word inside its compact button', async ({ page }) => {
   await start(page); await drawDiagonal(page); await finishPractice(page);
-  const action = page.getByRole('button', { name: 'Продолжить работу с этим примером', exact: true });
+  const action = page.getByRole('button', { name: 'Продолжить работу с этой задачей', exact: true });
   for (const width of [768, 900, 1024, 1280, 1399, 1920]) {
     await page.setViewportSize({ width, height: width <= 1024 ? 768 : 1080 }); await nextFrames(page, 2);
     await expect(action).toBeVisible();
@@ -173,9 +296,16 @@ test('undismissed meaningful restored work and incoming copies suppress automati
 });
 test.describe('coarse touch interface practice', () => {
   test.use({ hasTouch: true });
+  test('the taskbook button keeps the ordinary top bar geometry on a board', async ({ page }) => {
+    await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/'); await waitForScene(page, false);
+    const ordinary = await libraryButton(page, '.topbar');
+    await click(page, 'Начать знакомство', true); await expect(guide(page)).toBeVisible();
+    expect(await libraryButton(page, '.practice-topbar')).toEqual(ordinary);
+  });
   test('all scene and view actions use touch; native select choices have an explicit automation boundary', async ({ page }) => {
     await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 }); await start(page); await drawDiagonal(page, true); await finishPractice(page, true);
-    const heights = await guide(page).locator('button').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height)); expect(heights.every((height) => height >= 48)).toBe(true);
+    const heights = await guide(page).locator('button:visible').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height)); expect(heights.every((height) => height >= 48)).toBe(true);
   });
   test('wrong taps and hover make no construction promise; camera drags work before and after a pending endpoint', async ({ page }) => {
     await useCoarsePointer(page); await start(page); await chooseFigure(page, true);
@@ -255,7 +385,7 @@ test('completion reference routes keep the finished example ready for ordinary w
   await page.setViewportSize({ width: 1280, height: 800 });
   await start(page); await drawDiagonal(page); await finishPractice(page);
   await expect(page.locator('.display-settings')).toHaveCount(0);
-  await expect(guide(page)).toContainText('нажмите «Сохранить»');
+  await expect(guide(page)).toContainText('Нажмите «Сохранить»');
   for (const [link, topic] of [['Как задать и решить задачу →', 'Задать и решить задачу'], ['Как сохранить и показать →', 'Сохранить и показать']]) {
     await guide(page).getByRole('button', { name: link, exact: true }).click();
     const help = page.getByRole('dialog', { name: 'Как работать с площадкой' });
@@ -263,7 +393,7 @@ test('completion reference routes keep the finished example ready for ordinary w
     await help.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
   }
-  await click(page, 'Продолжить работу с этим примером');
+  await click(page, 'Продолжить работу с этой задачей');
   await expect(page.locator('.practice-target,.practice-unavailable')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Задача и решение', exact: true })).toBeEnabled();
 });

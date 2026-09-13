@@ -1616,8 +1616,13 @@ container. Detached dialogs also ignore document-level keyboard/focus work.
 The ordinary session remains mounted and owns its original repository, draft debounce,
 in-flight writes, save acknowledgement guards, document, history, panel routes and selections.
 Starting practice does not cancel or redirect any ordinary persistence. Practice has a
-memory repository, unavailable authentication, no autosave and no URL imports. Its top bar
-exposes return and help; guided work does not expose unrestricted Undo/Redo. An ordinary storage error remains visible in practice
+memory repository, unavailable authentication, no autosave and no URL imports. Its top
+bar exposes return, help and the Library, which waits for the chapter that needs it;
+guided work does not expose unrestricted Undo/Redo. The Library button is the ordinary
+one: the same icon, the same first place in the bar, and the same button metrics, which
+the two bars share in one rule rather than keep in two — the control the lesson teaches
+has to be the control the teacher reaches for afterwards, and a test compares the two
+rectangles. An ordinary storage error remains visible in practice
 and directs the teacher back to export the actual work. Account-scope changes dispose the
 scoped sessions; a hash navigation returns to the ordinary session and is handled there once.
 
@@ -1625,15 +1630,27 @@ Return detaches practice without discarding it, and Help resumes it during the s
 Restart confirms loss of the practice only. Reload restores the ordinary draft; practice
 is intentionally temporary, explained before entry and in its visible identity. On a clean
 original, the primary completion action explicitly adopts the practice document through
-`apply-document` and points to ordinary Save. Adoption does not transfer solution reveal
-or temporary guidance into the document. With meaningful ordinary work, completion returns
-to that work; it never adopts the example over it.
+`apply-document` and points to ordinary Save. A freshly opened exercise starts at the
+first revision — the number the receiving workspace already shows — so adoption also
+bumps the draft token: the draft is rewritten because the document changed, not because
+its revision grew. Adoption does not transfer solution reveal or temporary guidance into
+the document. With meaningful ordinary work the primary completion action returns to
+that work, and a second, secondary action takes the chosen exercise into it — never
+silently: it goes through the same `requestDocument` route as any other replacement, so
+the platform asks and the displaced lesson lands in «Восстановление». The practice is
+not discarded until that question is answered; a teacher who steps back from the dialog
+still has the exercise they picked.
 
 `practiceStep` observes a bounded sequence of real states: box template, teacher-created
-AB₁ diagonal, leaving the drawing tool, net, projection, vertex-A projection basis, figure,
-wireframe flags, and «По умолчанию» flags. Practice starts with a clean display: axes,
-coordinates and the grid are hidden. The final preset shows filled faces, axes and the
-grid; coordinate labels remain hidden. Net and projection dimension/height
+AB₁ diagonal, leaving the drawing tool, net, projection, vertex-A projection basis,
+figure, wireframe flags, «По умолчанию» flags, the open taskbook window, and a ready
+exercise on the board. The open window is the one milestone the document cannot report
+on its own, so `ScopedApp` passes it in; every other milestone is read from the
+document. The lesson does not prescribe which exercise: `practiceAllows` only says when
+`load-library-task` is the step, and the teacher chooses the problem. A window closed
+without a choice returns the chapter to its opening action rather than stranding it.
+Practice starts with a clean display: axes, coordinates and the grid are hidden. The
+final preset shows filled faces, axes and the grid; coordinate labels remain hidden. Net and projection dimension/height
 labels are also off in the temporary lesson, so incidental lengths do not compete with
 the taught construction. Practice also omits the 3D projection-plane and ray decoration;
 the actual projection and chosen direction remain unchanged. Ordinary document display defaults remain independent. The
@@ -1647,7 +1664,23 @@ advances the lesson.
 nonparticipating controls inert, highlights the exact live target, and exposes compact
 panels only when needed. The appearance popover is bounded to the remaining workspace.
 Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
-remain reachable. Native selects retain their actual options and taught/current choices.
+remain reachable. A step whose answer is a choice marks what there is to choose from
+rather than one control: every exercise card carries the mark until a task is chosen, and
+then it steps aside for the solid ring on «Открыть задачу», so only one cue speaks at a
+time. The mark is not a frame around the list — a scrolling list would cut its own frame
+in half. A native option list cannot be marked from the page except through the option
+elements themselves, so the taught choice is coloured and the rest are disabled; the
+colouring reaches the browser's own popup on the platforms that honour option colours.
+The collection window also drops the discussion section for the temporary session, which
+cannot sign in to use it and has no room to show it. The collection window lends
+the closing chapter its own browsing — the
+exercises, their search and filters, the statement and «Открыть задачу» — and withholds
+what leads out of the lesson: the other destinations, teacher publications, file actions
+and the discussion behind a sign-in. The destination already open stays lit, because it
+says where the teacher is and pressing it changes nothing. Practice loads the exercise
+through the reducer rather than through `replaceDocument`: the temporary example has no
+recovery slot to promise, and a dialog offering one would say something untrue. Native
+selects retain their actual options and taught/current choices.
 Practice omits the inactive task tab, coordinate editor, shared-unit controls and quick-start
 card. Selecting the requested box returns its editor to the figure overview. Completing
 the final display comparison closes the appearance popover so the result is visible.
@@ -1667,13 +1700,25 @@ an instruction card in place of the otherwise inactive task column; the card siz
 its content. At widths up to 1400 px, compact layouts put it above the workspace in a
 bounded instruction row, with more room for the completion actions and saving note.
 Both layouts show the complete current instruction without reserving a separate slot
-for a floating explanation. A four-chapter progress map supplies orientation; the
-highlighted live control or vertex supplies the action. No explanation is positioned
-over geometry or duplicated in a separate locator strip. The current control describes
+for a floating explanation. A five-chapter progress map supplies orientation; the
+highlighted live control or vertex supplies the action. While the collection window is
+open the step belongs to `PracticeWindowNote` inside it, and the card drops its callout
+rather than print the same sentence a second time three pixels away — on a wide screen
+the window does not cover the card. Both render from the same copy source, and
+`TasksModal` shows the note as an ordinary slot, knowing nothing about the lesson. On a
+screen too short for both the instruction and the statement it promises, the note keeps
+only its action sentence. The completion card names the opened exercise and shows its
+statement, because the guide itself occupies the column where «Задача и решение» would
+otherwise stand; on a board the compact row does not grow for it, since the drawing would
+leave the screen, and the two reference routes step aside as they already do on a narrow
+screen. No explanation is positioned over geometry or duplicated in a separate locator
+strip. The current control describes
 its explanation accessibly. Instruction updates leave valid focus in place. If a guide
 transition disables the focused appearance command, the open Popover moves focus to its
 next available command; closing the completed appearance choice returns focus to its
-opener when necessary.
+opener when necessary. Focus that a step has stranded — left on a gated control or dropped
+to the page after its holder disappeared — is handed on to the highlighted control, so the
+appearance opener ending with its chapter does not end the keyboard route.
 
 Endpoint rings, the existing orange segment and brief reduced-motion-aware emphasis of
 the actual net segment/projection label connect explanations to the rendered result.

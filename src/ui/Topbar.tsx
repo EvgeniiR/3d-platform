@@ -33,7 +33,8 @@ interface TopbarProps {
 
 const COMPACT_TOOLBAR_QUERY = '(max-width: 600px), (max-width: 1000px) and (pointer: coarse)';
 
-function Icon({ kind }: { kind: 'library' | 'presentation' | 'undo' | 'redo' }) {
+/** The guided lesson shows the same taskbook button, so its icon is shared, not copied. */
+export function Icon({ kind }: { kind: 'library' | 'presentation' | 'undo' | 'redo' }) {
   const paths = { library: 'M2 3h4v14H2zM8 3h4v14H8zM14 4l2-.5 3 12-2 .5z',
     presentation: 'M2 3h16v10H2zM10 13v4M6 18l4-1 4 1',
     undo: 'M7 5H3V1M3.5 5a7 7 0 1 1-.2 8.5',

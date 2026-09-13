@@ -77,16 +77,26 @@ workspace, while Escape returns to the opening button.
   «Справка» → «Первый чертёж» whenever you need it. Choose a rectangular parallelepiped,
   draw a face diagonal, compare the same construction on its net and projection, and
   try «Каркас», then choose «По умолчанию» for the usual filled view with axes and a grid.
-  The example omits incidental dimension labels. Each step gives one action and explains
-  what the drawing can show a class. A compact progress map and a stable instruction
-  panel keep the current step visible without covering the figure. The actual next control or vertex
-  is highlighted; progress follows your work. Camera gestures, Help and return remain
+  The example omits incidental dimension labels. The closing chapter opens «Библиотека»
+  on «Задачник» and puts a ready exercise of your own choosing on the board — figure,
+  statement and task data together. Each step gives one action and explains what the
+  drawing can show a class. A compact progress map and a stable instruction panel keep
+  the current step visible without covering the figure; while the collection window is
+  open the instruction moves into it. The actual next control or vertex is highlighted,
+  the single option a list step accepts is coloured inside that list, and a step that
+  offers a choice marks every card you may pick until you pick one. The taskbook opens
+  from the same button, in the same place and with the same icon as in ordinary work.
+  Progress follows your work. Camera gestures, Help and return remain
   available throughout the introduction. Keyboard focus follows the available appearance
-  command when the guide advances from «Каркас» to «По умолчанию».
+  command when the guide advances from «Каркас» to «По умолчанию», and moves on to the
+  taskbook when that chapter closes.
   Your ordinary document and undo history stay intact, including pending autosave.
   Return and resume during the same page session. The practice disappears on reload;
   ordinary work follows its usual storage status. On a clean start, «Продолжить работу
-  с этим примером» keeps the result as ordinary work; use «Сохранить» to add it to the library.
+  с этой задачей» keeps the opened exercise as ordinary work, and «Сохранить» brings it
+  back at the next lesson. If you already had a lesson of your own, the introduction
+  returns you to it, and «Взять эту задачу в работу» offers the exercise through the usual
+  question — the replaced lesson waits in «Восстановление».
 - **Help connects the first drawing to lesson preparation.** Its overview offers direct
   routes to construction, setting and solving a problem, and saving and presenting a
   lesson. Six reference topics cover input, construction, solving, drawings,

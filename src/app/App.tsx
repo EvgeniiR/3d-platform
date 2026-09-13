@@ -1,8 +1,9 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
 import { createPortal } from 'react-dom';
-import { practiceAllows, practiceEndpointAllowed, practiceStep, PRACTICE_CLEAN } from './practice';
+import { practiceAllows, practiceEndpointAllowed, practiceStep, PRACTICE_CLEAN, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
+import { PracticeWindowNote } from '../ui/help/ContextualGuidance';
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { displayName, radIsSimpleRational, radToLabel, rootSumValue, rootValue, vecToLabel } from '../math/format';
 import { dimensionalPlain, hasLabel, type MeasureScale } from '../math/dimension';
@@ -130,7 +131,7 @@ import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigat
 import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
 import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState, type LocalStage } from './saveState';
-import { Topbar } from '../ui/Topbar';
+import { Icon, Topbar } from '../ui/Topbar';
 import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
@@ -526,13 +527,16 @@ export function App(): ReactNode {
 
 const PRACTICE_AUTH: AuthState = { status: 'unavailable', user: null };
 
+/** A finished lesson handed to the ordinary session, and whether it displaces work there. */
+interface AdoptedDocument { document: DocumentState; replacing: boolean }
+
 /** Detached portal hosts retain work and pending persistence without a second active UI. */
 function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
   const [active, setActive] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [origin, setOrigin] = useState<{ title: string; meaningful: boolean } | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const [adopted, setAdopted] = useState<DocumentState | null>(null);
+  const [adopted, setAdopted] = useState<AdoptedDocument | null>(null);
   const [ordinaryHost] = useState(() => document.createElement('div'));
   const [practiceHost] = useState(() => document.createElement('div'));
   const mount = useRef<HTMLDivElement>(null);
@@ -555,14 +559,25 @@ function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: Persistenc
     {origin ? createPortal(<ScopedApp key={generation} auth={PRACTICE_AUTH} scope="device" active={active}
       practice={{ originalTitle: origin.title, originalMeaningful: origin.meaningful, originalUnavailable: unavailable,
         onReturn: returnToWork, onRestart: () => setGeneration((value) => value + 1),
-        onAdopt: (state) => { setAdopted(toDocumentState(state)); setOrigin(null); setActive(false); } }} />, practiceHost) : null}
+        /**
+         * The finished example becomes the teacher's work. On a clean board it simply takes
+         * the board. Over work of their own it goes through the platform's own question, so
+         * the previous lesson lands in «Восстановление» like any other replacement — and the
+         * practice is kept until that question is answered: a teacher who steps back from the
+         * dialog must still have the exercise they chose.
+         */
+        onAdopt: (state, replacing = false) => {
+          setAdopted({ document: toDocumentState(state), replacing });
+          if (!replacing) setOrigin(null);
+          setActive(false);
+        } }} />, practiceHost) : null}
   </div>;
 }
 
 function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasPractice = false, onUnavailable, adopted }: {
   auth: AuthState; scope: PersistenceScope; active?: boolean; practice?: PracticeControls;
   onStartPractice?: (title: string, meaningful: boolean) => void; hasPractice?: boolean;
-  onUnavailable?: (value: boolean) => void; adopted?: DocumentState | null;
+  onUnavailable?: (value: boolean) => void; adopted?: AdoptedDocument | null;
 }): ReactNode {
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -571,13 +586,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const initial = createInitialState();
     return practice ? { ...initial, flags: PRACTICE_CLEAN, netLengths: false, projectionLengths: false, projectionHeights: false } : initial;
   });
-  const [practiceObserved, setPracticeObserved] = useState(0);
-  const [practiceHint, setPracticeHint] = useState<string | null>(null);
-  const lessonStep = practiceStep(state, practiceObserved);
-  useEffect(() => { if (practice) setPracticeObserved(lessonStep); setPracticeHint(null); }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
-  const dispatch: typeof rawDispatch = (action) => {
-    if (!practice || practiceAllows(state, lessonStep, action)) rawDispatch(action);
-  };
   useEffect(() => {
     if (!practice || !active) return;
     const guard = (event: KeyboardEvent) => {
@@ -605,6 +613,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const deviceRepository = useMemo(() => scope === 'device' ? null : createSceneRepository('device'), [scope]);
   const [taskbookReturn] = useState(() => auth.status === 'signed-in' ? consumeTaskbookReturn() : null);
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => taskbookReturn ? { kind: 'scenes' } : null);
+  const [practiceObserved, setPracticeObserved] = useState(0);
+  const [practiceHint, setPracticeHint] = useState<string | null>(null);
+  const lessonStep = practiceStep(state, practiceObserved, persistenceModal?.kind === 'scenes');
+  useEffect(() => { if (practice) setPracticeObserved(lessonStep); setPracticeHint(null); }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
+  const dispatch: typeof rawDispatch = (action) => {
+    if (!practice || practiceAllows(state, lessonStep, action)) rawDispatch(action);
+  };
   const liveWorkspace = useRef({ documentId: state.documentId, revision: state.revision, persistenceModal });
   liveWorkspace.current = { documentId: state.documentId, revision: state.revision, persistenceModal };
   const [helpOpen, setHelpOpen] = useState(false);
@@ -634,9 +649,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useEffect(() => { onUnavailable?.(saveStatus === 'unavailable'); }, [onUnavailable, saveStatus]);
   useLayoutEffect(() => {
     if (!adopted) return;
-    dispatch({ type: 'apply-document', document: adopted });
-    dispatch({ type: 'set-message', message: 'Учебный чертёж стал вашей задачей. Нажмите «Сохранить», чтобы добавить его в библиотеку.' });
+    // Displacing the teacher's own work is their decision, asked and answered by the ordinary
+    // replacement route, which also preserves what leaves the board.
+    if (adopted.replacing) { requestDocument(adopted.document); return; }
+    dispatch({ type: 'apply-document', document: adopted.document });
+    dispatch({ type: 'set-message', message: 'Задача из знакомства стала вашей рабочей сценой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.' });
     setNamedRevision(null);
+    // An adopted document carries its own revision, and a freshly opened exercise starts
+    // from the first one — the same number this workspace is already showing. The draft is
+    // rewritten because the document changed, not because its revision grew.
+    setDraftToken((token) => token + 1);
   }, [adopted]);
   /**
    * Счётчик поводов переписать черновик, у которых нет своей ревизии.
@@ -3446,8 +3468,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
       <div className="app-heading">
       {practice ? <header className="practice-topbar">
+        {/* The lesson ends in the collection, and the button it teaches is the button the
+            teacher will look for afterwards: same icon, same size, same first place in the
+            bar. The window opens on the taskbook, ready to be browsed. */}
+        <Button practiceTarget="library" onClick={() => { setTasksView(initialTasksView(false)); setPersistenceModal({ kind: 'scenes' }); }}><Icon kind="library" />Библиотека</Button>
         <div className="practice-topbar__identity"><strong>Учебный пример</strong><span>Хранится до перезагрузки страницы</span></div>
-
         <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>Справка</Button>
         <Button onClick={practice.onReturn}>Вернуться к работе</Button>
       </header> : <Topbar
@@ -4316,10 +4341,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           onSaveCurrent={() => { setPersistenceModal(null); void saveCurrent(); }}
           onAddDevice={(envelope) => void addDeviceToAccount(envelope)}
           onDelete={(scene) => setPersistenceModal({ kind: 'delete', scene })}
+          guidance={practice && lessonStep >= PRACTICE_TASKBOOK && lessonStep < PRACTICE_STEPS ? <PracticeWindowNote step={lessonStep}
+            target={tasksView?.selectedTask?.startsWith('builtin:') ? 'library-open' : 'library-list'} /> : undefined}
           onPickTask={(task) => {
+            setPersistenceModal(null);
+            // The temporary example has no recovery slot to promise, so the guided lesson
+            // dispatches `load-library-task` itself instead of going through `requestDocument`.
+            if (practice) { dispatch({ type: 'load-library-task', task }); return; }
             const next = reducer(state, { type: 'load-library-task', task });
             requestDocument(toDocumentState(next));
-            setPersistenceModal(null);
           }}
           onImport={() => fileInputRef.current?.click()}
           onExport={() => setPersistenceModal({ kind: 'export' })}

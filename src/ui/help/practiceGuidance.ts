@@ -1,3 +1,5 @@
+import { PRACTICE_TASKBOOK } from '../../app/practice';
+
 /** Teacher-facing copy for the fixed lesson; progress comes from real workspace actions. */
 export interface GuidanceCopy {
   title: string; instruction: string; purpose: string; tip?: string;
@@ -19,7 +21,10 @@ export function guidanceCopy(step: number, target: string, first: string | null)
   if (step === 7) return target === 'appearance'
     ? { title: 'Подготовьте вид для объяснения', instruction: 'Откройте «Оформление» под чертежом.', purpose: 'Здесь можно убрать заливку и сосредоточить внимание на рёбрах.' }
     : { title: 'Покажите только линии', instruction: 'В разделе «Быстрый вид» нажмите «Каркас».', purpose: 'Рёбра и ваша диагональ будут видны без заливки граней.' };
-  return target === 'appearance'
+  if (step < PRACTICE_TASKBOOK) return target === 'appearance'
     ? { title: 'Верните заливку граней', instruction: 'Откройте «Оформление» и нажмите «По умолчанию».', purpose: 'Фигура и построения сохраняются при смене оформления.' }
     : { title: 'Каркас включён', instruction: 'Рассмотрите диагональ, затем нажмите «По умолчанию».', purpose: 'Вернётся обычный вид с заливкой граней, осями и сеткой.' };
+  if (target === 'library') return { title: 'Откройте задачник', instruction: 'Нажмите «Библиотека» в верхней строке.', purpose: 'Библиотека откроется на разделе «Задачник»: в нём готовые задачи площадки — по ним можно вести урок, не строя чертёж заново.' };
+  if (target === 'library-open') return { title: 'Перенесите задачу на доску', instruction: 'Нажмите «Открыть задачу».', purpose: 'На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами.', tip: 'Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Восстановление».' };
+  return { title: 'Выберите готовую задачу', instruction: 'Нажмите любую карточку в списке «Готовые задачи».', purpose: 'Откроется условие — по нему видно, подходит ли задача для урока.', tip: 'Сузить список помогают поиск и отбор по типу задачи, фигуре, способу решения и уровню.' };
 }

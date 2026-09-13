@@ -80,7 +80,7 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
                 <div className="help-start__copy">
                   <p className="help-start__eyebrow">Попробуйте вместе с подсказками</p>
                   <h3>Первый чертёж для урока</h3>
-                  <p className="help-lead">Проведите диагональ грани, рассмотрите её на развёртке и выберите вид, удобный для объяснения классу.</p>
+                  <p className="help-lead">Проведите диагональ грани, рассмотрите её на развёртке и выберите вид, удобный для объяснения классу. В конце откройте готовую задачу из задачника.</p>
                   <p className="help-start__meta">Около 5 минут · Мышь или касание</p>
                   {onTry ? <button type="button" className="help-button help-button--primary" onClick={onTry}>{practiceActive || hasPractice ? 'Продолжить знакомство' : 'Начать знакомство'}</button> : null}
                   <p className="help-start__safety">{practiceActive || hasPractice

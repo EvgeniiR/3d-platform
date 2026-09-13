@@ -47,6 +47,8 @@ export interface TasksModalProps {
   catalog?: CatalogBackend | null; signedIn?: boolean; online?: boolean; onSignIn?: () => void;
   onPublish?: (document: DocumentState) => void; onOpenPublication?: (detail: CatalogDetail) => void;
   viewState?: TasksViewState; onViewStateChange?: (state: TasksViewState) => void;
+  /** The guided introduction repeats its current step here: the window covers its card. */
+  guidance?: ReactNode;
 }
 
 const syncLabels: Record<SceneSyncState, string> = {
@@ -296,6 +298,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   </div>;
   return <Modal title="Библиотека" onClose={props.onClose} wide>
     <div className="tasks-workspace">
+      {props.guidance}
       <Tabs id={`${id}-main`} label="Раздел библиотеки" value={view.section} items={[{ value: 'library', label: 'Задачник' }, { value: 'mine', label: 'Сохранённые сцены' }, { value: 'publications', label: 'Мои публикации' }]} onChange={(section) => change({ section, selectedTask: null })} />
       <section role="tabpanel" id={`${id}-main-panel`} aria-labelledby={`${id}-main-${view.section}`}>
         {view.section === 'library' ? <>

@@ -1,7 +1,9 @@
 .workspace-session { height: 100%; }
 .workspace-session[hidden] { display: none; }
+/* The same metrics as `.topbar`: the taskbook button the lesson teaches has to sit where
+   the teacher will later reach for it, not merely somewhere in a similar bar. */
 .practice-topbar {
-  min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 8px 20px;
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
   background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap;
 }
 .practice-topbar__identity { margin-right: auto; display: flex; gap: 14px; align-items: baseline; }
@@ -37,15 +39,51 @@
 .practice-guide__footer .help-link { color: #63788b; font-size: 13px; text-decoration: none; }
 .practice-guide__footer .help-link:hover { color: var(--accent); text-decoration: underline; }
 .practice-guide__success { display: grid; place-items: center; width: 42px; height: 42px; background: #dfefe9; color: #347568; font-size: 24px; border-radius: 50%; margin-bottom: 16px; }
-.practice-guide .btn, .practice-topbar .btn, .practice-guide button { min-height: var(--target); }
+.practice-guide .btn, .practice-guide button { min-height: var(--target); }
+.practice-guide__actions { display: grid; gap: 8px; }
 .practice-guide__completion .btn { width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .practice-guide .practice-guide__save-note { color: #63788b; font-size: 13px; margin: 12px 0 20px; }
+.practice-guide__statement { border-left: 3px solid #d7e0ea; padding-left: 14px; }
+.practice-guide__statement > span { display: block; margin-bottom: 4px; color: #7a8b9b; font-size: 12px; }
+.practice-guide .practice-guide__statement p { color: #3c5468; font-size: 14px; }
+/* The collection window covers the coach card, so the current step is repeated inside it.
+   The step reads across the band rather than down it: the vertical budget of this window
+   belongs to the exercises, and an instruction that pushed them off the screen would be
+   arguing with the very list it asks the teacher to look at. */
+.practice-window-note {
+  flex-shrink: 0; display: grid; grid-template-columns: 190px minmax(0, 1fr);
+  column-gap: 20px; row-gap: 4px; align-items: center; margin: 12px 0 0; padding: 13px 16px;
+  background: #f8fafc; border: 1px solid #dce4ed; border-radius: 12px;
+}
+.practice-window-note > strong { grid-column: 1; grid-row: 1 / -1; color: #16324a; font-size: 17px; line-height: 1.25; }
+.practice-window-note > p { grid-column: 2; margin: 0; font-size: 14px; line-height: 1.5; }
+.practice-window-note__tip { color: #63788b; font-size: 13px; }
+@media (max-width: 700px) {
+  .practice-window-note { grid-template-columns: minmax(0, 1fr); }
+  .practice-window-note > strong, .practice-window-note > p { grid-column: 1; grid-row: auto; }
+}
+/* A short screen has no spare height to lend: the collection and the statement it promises
+   come first, so the step keeps its name and its action and gives up the second layer. */
+@media (max-height: 900px) {
+  .practice-window-note { grid-template-columns: minmax(0, 1fr); padding: 9px 16px; margin-top: 10px; }
+  .practice-window-note > strong, .practice-window-note > .practice-callout__purpose, .practice-window-note__tip { display: none; }
+  .practice-window-note > p { grid-column: 1; }
+}
+[data-workspace="practice"] .task-discussion { display: none; }
 .practice-guide__next { display: grid; gap: 2px; border-top: 1px solid #dee6ec; padding-top: 18px; }
 .practice-guide__next > span { color: #63788b; font-size: 13px; }
 .practice-guide__next .help-link { font-size: 14px; text-decoration: none; padding-block: 8px; }
 [data-practice-target] { scroll-margin: 14px; }
-.practice-target { outline: 3px solid #db9c27 !important; outline-offset: 4px; box-shadow: 0 0 0 7px #fff3ce !important; scroll-margin: 14px; position: relative; z-index: 1; }
-.practice-unavailable { opacity: .48 !important; cursor: default !important; }
+.practice-target { outline: 3px solid #db9c27 !important; outline-offset: 4px; box-shadow: 0 0 0 7px #fff3cecc !important; scroll-margin: 14px; position: relative; z-index: 1; }
+/* A step whose answer is a choice marks the area to choose in, not one control inside it:
+   dashed, so it never pretends to be the single next button. */
+/* Specificity to match `.tasks-result.library-item`, whose own border would otherwise win. */
+.practice-region .tasks-result.library-item {
+  border-color: #d9a443; background: #fffdf5; box-shadow: 0 0 0 2px #fbe7ba;
+}
+.practice-region .tasks-result.library-item:hover { border-color: #c98f28; }
+option[data-practice-wanted] { background-color: #fff3ce; color: #6b4300; font-weight: 700; }
+.practice-unavailable { opacity: .48 !important; cursor: not-allowed !important; }
 .object-action-entry { display: contents; }
 .practice-point-target { position: absolute; width: 36px; height: 36px; border: 3px solid #c37d00; border-radius: 50%; background: #ffcf4b30; box-shadow: 0 0 0 4px #fff9; transform: translate(-50%, -50%); pointer-events: none; box-sizing: border-box; }
 .practice-point-target[hidden] { display: none; }
@@ -54,6 +92,8 @@
 @media (prefers-reduced-motion: reduce) { [data-practice-result] .net-drawn, [data-practice-result] .proj-panel g { animation: none; } }
 @media (pointer: coarse) {
   .practice-point-target { width: 48px; height: 48px; }
+  .practice-window-note p { font-size: 16px; }
+  .practice-window-note__tip { font-size: 14px; }
   .practice-guide p { font-size: 17px; }
   .practice-guide__eyebrow, .practice-guide .practice-callout__tip, .practice-guide__footer > span, .practice-guide__footer .help-link, .practice-guide .practice-guide__save-note, .practice-guide__next > span { font-size: 15px; }
   .practice-guide__chapters li { font-size: 13px; }
@@ -79,8 +119,8 @@
   .practice-guide__success { display: none; }
   .practice-guide__completion { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .8fr); gap: 6px 18px; }
   .practice-guide__completion h2, .practice-guide__completion > p { grid-column: 1; }
-  .practice-guide__completion > .btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
-  .practice-guide__completion .practice-guide__save-note { display: none; }
+  .practice-guide__completion > .practice-guide__actions { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  .practice-guide__completion .practice-guide__save-note, .practice-guide__statement { display: none; }
   .practice-guide__next { grid-column: 1 / -1; display: flex; gap: 12px; padding-top: 0; border: 0; }
   .practice-guide__next > span { display: none; }
   .practice-guide__next .help-link { font-size: 13px; padding-block: 4px; }
@@ -98,7 +138,7 @@
   .practice-guide h2 { font-size: 18px; }
   .practice-guide__completion { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .practice-guide__completion > p, .practice-guide__next { display: none; }
-  .practice-guide__completion > .btn { grid-column: 1; grid-row: auto; }
+  .practice-guide__completion > .practice-guide__actions { grid-column: 1; grid-row: auto; }
   .practice-topbar__identity { display: block; }
   .practice-topbar__identity span { display: block; }
 }
@@ -159,4 +199,10 @@
 @media (max-width: 600px) {
   .practice-guide { grid-template-rows: 1fr; }
   .practice-callout, .practice-guide__completion { grid-row: 1; }
+}
+/* A finished lesson says more than a step does, and a board says it in larger type. The row
+   does not grow for it: the drawing would leave the screen. The reference routes step aside
+   instead — «Справка» in the top bar leads to the same two topics. */
+@media (pointer: coarse) and (max-width: 1400px) {
+  .practice-guide__completion .practice-guide__next { display: none; }
 }

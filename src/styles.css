@@ -260,7 +260,8 @@ kbd {
   height: 100%;
 }
 
-.topbar .btn {
+.topbar .btn,
+.practice-topbar .btn {
   min-height: 40px;
   display: inline-flex;
   align-items: center;
@@ -4975,8 +4976,8 @@ kbd {
   .topbar__panel .topbar__history { width: 100%; }
 }
 @media (pointer: coarse) {
-  .topbar .btn, .topbar__scene .text-input { min-height: 48px; }
-  .topbar { gap: 12px; }
+  .topbar .btn, .practice-topbar .btn, .topbar__scene .text-input { min-height: 48px; }
+  .topbar, .practice-topbar { gap: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
