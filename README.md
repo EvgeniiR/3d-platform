@@ -206,7 +206,7 @@ system.
   classroom workspace. Mobile authoring is not a target workflow.
 
 The reasoning behind these boundaries is recorded in the
-[product and technical decisions](docs/decisions.md).
+[architecture decision record](docs/adr.md).
 
 ## Documents, sharing, and offline use
 
@@ -340,7 +340,7 @@ property-based coverage rules. Visible UI or geometry changes should also go thr
 New to the code? `src/math/rad.ts` and `src/math/rational.ts` are the exact arithmetic the
 rest of the model builds on, and `src/geometry/visible.ts` is where that arithmetic decides
 what a viewer actually sees. Start with the [architecture](docs/architecture.md) for the
-current data flow and model boundaries, then use the [decision log](docs/decisions.md) for
+current data flow and model boundaries, then use the [decision record](docs/adr.md) for
 the rationale behind stable product and technical constraints. The
 [contribution rules](AGENTS.md) define repository language, UX constraints, and required
 verification.

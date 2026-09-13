@@ -2,7 +2,7 @@
 
 This document records the current boundaries between the exact mathematical model,
 numeric visualization, application state, and the interface. The reasons behind product
-boundaries are collected separately in [decisions.md](decisions.md).
+boundaries are collected separately in [adr.md](adr.md).
 
 ## Data flow
 

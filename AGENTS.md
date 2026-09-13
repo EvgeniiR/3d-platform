@@ -1,10 +1,16 @@
 # Rules for working on this project
 
 Before making changes, read [the architecture](docs/architecture.md) and
-[the accepted decisions](docs/decisions.md). The README describes the product for the user
-and is not a complete internal specification. For tasks involving account sign-in, cloud
-saves, and hosting, read [the backend](docs/backend.md) — its design, environment, and file
-map; request shapes and response codes are in [the contract](docs/backend-api.md).
+[the decision record](docs/adr.md). It is the project's ADR: the stable choices that would
+otherwise look like unfinished implementation, each entry keeping the choice, its reason,
+and the cost accepted for it. D-numbers are permanent identities — the code refers to
+them, and a retired number stays reserved and is never reused. The file's own admission
+test decides what may be added, and most feature work adds nothing to it: current behavior
+belongs in the architecture document, server structure in the backend one. The README
+describes the product for the user and is not a complete internal specification. For tasks
+involving account sign-in, cloud saves, and hosting, read [the backend](docs/backend.md) —
+its design, environment, and file map; request shapes and response codes are in
+[the contract](docs/backend-api.md).
 
 ## Language
 

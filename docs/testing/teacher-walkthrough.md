@@ -67,7 +67,7 @@ as passed.
 
 ## Run preparation
 
-1. Read `README.md`, `docs/architecture.md`, and `docs/decisions.md` to learn the current
+1. Read `README.md`, `docs/architecture.md`, and `docs/adr.md` to learn the current
    product promises and intentional limitations.
 2. Run the relevant automated checks before the walkthrough. A manual review is not useful
    evidence for a known failing build.

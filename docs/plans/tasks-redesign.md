@@ -6,7 +6,7 @@ Status: implemented after iterative planning and implementation review; see [pla
 
 A teacher should be able to resume the right lesson, recover replaced work, browse curated and teacher-published exercises, inspect an exercise before opening it, publish their own scene to the task book, and see who created a public scene and how often it was opened.
 
-Read before proposing changes: `docs/architecture.md`, `docs/decisions.md`, `docs/backend.md`, `docs/backend-api.md`, and `docs/testing/teacher-walkthrough.md`. Current implementation inspected: `ScenesModal` and `ShareModal` in `src/ui/Modals.tsx`; `PublishedSharesPanel` in `src/ui/Account.tsx`; library refresh/replacement/publication handlers in `src/app/App.tsx`; document/share types; task-book definitions; HTTP and memory backends; server share routes/store/session/schema. Existing `e2e/documents.spec.ts`, `e2e/cloud.spec.ts`, and modal tests define useful preserved behavior.
+Read before proposing changes: `docs/architecture.md`, `docs/adr.md`, `docs/backend.md`, `docs/backend-api.md`, and `docs/testing/teacher-walkthrough.md`. Current implementation inspected: `ScenesModal` and `ShareModal` in `src/ui/Modals.tsx`; `PublishedSharesPanel` in `src/ui/Account.tsx`; library refresh/replacement/publication handlers in `src/app/App.tsx`; document/share types; task-book definitions; HTTP and memory backends; server share routes/store/session/schema. Existing `e2e/documents.spec.ts`, `e2e/cloud.spec.ts`, and modal tests define useful preserved behavior.
 
 Observed problems:
 

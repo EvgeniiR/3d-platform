@@ -96,7 +96,7 @@ export, and undo.
 
 ## How to continue safely in another session
 
-1. Read `AGENTS.md`, `docs/architecture.md`, and `docs/decisions.md` before changing the tree.
+1. Read `AGENTS.md`, `docs/architecture.md`, and `docs/adr.md` before changing the tree.
 2. Preserve the current dirty working tree. Do not reset or discard files: it contains the whole contextual-UI redesign, not isolated F11–F14 patches.
 3. Review this handoff and the teacher report, then ask the owner which product follow-up, if any, should enter scope.
 4. If the goal is release preparation rather than more product work, review the complete diff and split or commit it only with the owner's explicit commit strategy.
