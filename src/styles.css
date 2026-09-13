@@ -27,6 +27,9 @@
   --danger-soft: #fdecec;
   --warn: #b45309;
   --warn-soft: #fdf4e7;
+  /* Личная отметка в задачнике: не предупреждение и не цвет построения. */
+  --mark: #c2610a;
+  --mark-border: #e7c79a;
   --ok: #15803d;
   --drawn: #e07b1a;
   /* Тот же цвет, что и `PALETTE.cue.focus` в сцене: подсветка наведённого объекта
@@ -5296,6 +5299,47 @@ kbd {
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.5;
+}
+/* Заголовок группы внутри списка: граница «избранное — остальные» в перетекающей сетке. */
+.tasks-group {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.tasks-group:first-child {
+  margin-top: 0;
+}
+.tasks-mark {
+  color: var(--mark);
+  font-size: 15px;
+  line-height: 1;
+}
+/* В кнопке значок и подпись разводит её собственный gap, в надзаголовке — это поле. */
+.tasks-eyebrow > .tasks-mark {
+  margin-right: 5px;
+}
+/*
+ * Отмеченную карточку видно и от доски, и на проекторе: значок несёт смысл сам, полоса
+ * слева лишь усиливает его. Цветом одним отметка не держится.
+ */
+.tasks-result.is-favorite {
+  border-color: var(--mark-border);
+  box-shadow: inset 3px 0 0 var(--mark);
+}
+.tasks-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tasks-transfer strong,
+.tasks-transfer p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.tasks-transfer .btn + .btn {
+  margin-left: 0;
 }
 .tasks-current.current-work {
   padding: 14px;

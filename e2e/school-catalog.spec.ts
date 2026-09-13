@@ -49,7 +49,7 @@ test('combined filters survive a closed catalogue and reset together after an em
   dialog = await openSchoolBook(page);
   await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('octahedron');
   await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveValue('volume');
-  await dialog.getByRole('button', { name: 'Сбросить поиск', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Сбросить отбор', exact: true }).click();
   await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('');
   await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveValue('');
   await expect(dialog.locator('.library-item')).toHaveCount(24);

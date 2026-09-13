@@ -186,9 +186,11 @@ export function TaskDiscussion({ target, catalog, signedIn, online, onSignIn }: 
   </section>;
 }
 
-export function PublicationDetails({ publication, catalog, signedIn, online, onSignIn, onOpen }: {
+export function PublicationDetails({ publication, catalog, signedIn, online, onSignIn, onOpen, favorite }: {
   publication: CatalogDetail; catalog: CatalogBackend | null; signedIn: boolean; online: boolean;
   onSignIn: () => void; onOpen: () => void;
+  /** The private mark on this task, supplied by the window that owns the teacher's list. */
+  favorite?: ReactNode;
 }): ReactNode {
   return <article className="catalog-detail">
     <div className="tasks-eyebrow">Задача учителя · {getTaskSpec(publication.taskKind).title}</div>
@@ -197,7 +199,7 @@ export function PublicationDetails({ publication, catalog, signedIn, online, onS
     {publication.status === 'withdrawn' ? <p className="catalog-callout">Снята с публикации в задачнике. По этой ссылке задача по-прежнему доступна.</p> : null}
     <p className="catalog-statement">{publication.description || 'Сцена откроется как отдельная копия.'}</p>
     {documentStatement(publication.payload).trim() && documentStatement(publication.payload).trim() !== publication.description.trim() ? <div className="catalog-condition"><h4>Условие на доске</h4><p className="catalog-statement">{documentStatement(publication.payload)}</p></div> : null}
-    <div className="catalog-open-actions"><Button variant="primary" onClick={onOpen}>Открыть копию</Button><CopyPublicationLink publicationId={publication.publicationId} /></div>
+    <div className="catalog-open-actions"><Button variant="primary" onClick={onOpen}>Открыть копию</Button>{favorite}<CopyPublicationLink publicationId={publication.publicationId} /></div>
     <p className="hint">Правки в вашей копии не меняют задачу автора.</p>
     <p className="catalog-views">Просмотры: {publication.views.toLocaleString('ru-RU')}<span>Открытия сцены; повторные открытия в одном браузере за день не добавляются.</span></p>
     <TaskDiscussion key={`publication:${publication.publicationId}`} target={{ source: 'publication', id: publication.publicationId }} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} />

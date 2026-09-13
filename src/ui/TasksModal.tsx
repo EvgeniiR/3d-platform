@@ -1,6 +1,8 @@
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
-import type { CatalogBackend, CatalogDetail, CatalogPublication } from '../app/catalog';
+import type { CatalogBackend, CatalogDetail, CatalogPublication, TaskbookTarget } from '../app/catalog';
+import { partitionByFavorite } from '../app/favorites';
+import type { FavoritesController } from '../app/useFavorites';
 import { isMeaningfulDocument } from '../app/share';
 import { downloadJson } from '../app/persist';
 import { sceneDisplayTitle } from '../model/scene';
@@ -20,6 +22,8 @@ export interface TasksViewState {
   section: 'mine' | 'library' | 'publications';
   mine: 'saved' | 'recovery' | 'device';
   source: 'builtin' | 'community';
+  /** A filter beside the others: it narrows the current list instead of replacing it. */
+  favoritesOnly: boolean;
   mineQuery: string;
   libraryQuery: string;
   publicationsQuery: string;
@@ -32,7 +36,7 @@ export interface TasksViewState {
 }
 
 export function initialTasksView(hasOwnWork: boolean): TasksViewState {
-  return { section: hasOwnWork ? 'mine' : 'library', mine: 'saved', source: 'builtin', mineQuery: '', libraryQuery: '', publicationsQuery: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', sort: 'newest', selectedTask: null };
+  return { section: hasOwnWork ? 'mine' : 'library', mine: 'saved', source: 'builtin', favoritesOnly: false, mineQuery: '', libraryQuery: '', publicationsQuery: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', sort: 'newest', selectedTask: null };
 }
 
 export interface TasksModalProps {
@@ -45,6 +49,7 @@ export interface TasksModalProps {
   onDelete: (envelope: DocumentEnvelope) => void; onPickTask: (task: LibraryTask) => void;
   onImport: () => void; onExport: () => void;
   catalog?: CatalogBackend | null; signedIn?: boolean; online?: boolean; onSignIn?: () => void;
+  favorites: FavoritesController;
   onPublish?: (document: DocumentState) => void; onOpenPublication?: (detail: CatalogDetail) => void;
   viewState?: TasksViewState; onViewStateChange?: (state: TasksViewState) => void;
   /** The guided introduction repeats its current step here: the window covers its card. */
@@ -96,6 +101,19 @@ function Tabs<T extends string>({ label, value, items, onChange, id }: {
   </div>;
 }
 
+/**
+ * The mark is a control of its own, beside the card rather than inside it: the whole card
+ * is already one button, and a second button within it would be invalid markup and an
+ * unexpected active area. It never hides behind hover either — on an interactive board
+ * there is nothing to hover with.
+ */
+function FavoriteButton({ target, favorites }: { target: TaskbookTarget; favorites: FavoritesController }): ReactNode {
+  const marked = favorites.isFavorite(target);
+  return <Button active={marked} onClick={() => favorites.toggle(target)}>
+    <span className="tasks-mark" aria-hidden="true">{marked ? '★' : '☆'}</span>Избранное
+  </Button>;
+}
+
 function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: 'saved' | 'recovery' | 'device' | 'draft'; props: TasksModalProps }): ReactNode {
   const [actions, setActions] = useState(false);
   const device = kind === 'device' || kind === 'draft';
@@ -140,6 +158,11 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [listingBusy, setListingBusy] = useState(false);
   const [listingConfirm, setListingConfirm] = useState<CatalogPublication | null>(null);
+  const [favoriteRows, setFavoriteRows] = useState<CatalogPublication[]>([]);
+  const [favoriteCursor, setFavoriteCursor] = useState<string | null>(null);
+  const [favoriteLoading, setFavoriteLoading] = useState(false);
+  const [favoriteError, setFavoriteError] = useState<string | null>(null);
+  const favoriteEpoch = useRef(0);
   const requestEpoch = useRef(0);
   const collectionKey = useRef('');
   const previewEpoch = useRef(0);
@@ -147,14 +170,15 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const listRef = useRef<HTMLDivElement | null>(null);
   const query = view.section === 'mine' ? view.mineQuery : view.section === 'library' ? view.libraryQuery : view.publicationsQuery;
   const queryField = view.section === 'mine' ? 'mineQuery' : view.section === 'library' ? 'libraryQuery' : 'publicationsQuery';
-  useEffect(() => { setShown(PAGE); }, [query, view.section, view.source, view.mine, view.sort, view.taskKind, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
+  useEffect(() => { setShown(PAGE); }, [query, view.section, view.source, view.mine, view.sort, view.favoritesOnly, view.taskKind, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
   useEffect(() => {
     const epoch = ++requestEpoch.current;
-    const key = `${view.section}:${view.source}:${view.taskKind}:${query}:${signedIn}`;
+    const key = `${view.section}:${view.source}:${view.favoritesOnly}:${view.taskKind}:${query}:${signedIn}`;
     if (collectionKey.current !== key) { setPublications([]); setCursor(null); }
     collectionKey.current = key;
     setPublicError(null); setPublicLoading(false); setListingConfirm(null); setListingBusy(false);
-    const needed = view.section === 'publications' || (view.section === 'library' && view.source === 'community');
+    const needed = view.section === 'publications'
+      || (view.section === 'library' && view.source === 'community' && !view.favoritesOnly);
     if (!needed || !catalog || !online || (view.section === 'publications' && !signedIn)) return;
     setPublicLoading(true);
     const run = async () => {
@@ -166,7 +190,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     };
     const timer = window.setTimeout(() => void run(), query ? 180 : 0);
     return () => { window.clearTimeout(timer); requestEpoch.current += 1; };
-  }, [catalog, online, signedIn, view.section, view.source, view.taskKind, query, refresh]);
+  }, [catalog, online, signedIn, view.section, view.source, view.favoritesOnly, view.taskKind, query, refresh]);
   useEffect(() => {
     const epoch = ++previewEpoch.current;
     if (previewKey.current !== view.selectedTask) setSelectedPublication(null);
@@ -181,8 +205,40 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     return () => { previewEpoch.current += 1; };
   }, [view.selectedTask, catalog, online, refresh]);
   const library = useMemo(() => LIBRARY.filter((task) => matchesLibraryFilters(task, { kind: view.taskKind, figure: view.libraryFigure, method: view.libraryMethod, level: view.libraryLevel }) && (!searchKey(view.libraryQuery) || searchKey(`${task.title} ${libraryStatementText(task)} ${task.focus ?? ''}`).includes(searchKey(view.libraryQuery)))), [view.taskKind, view.libraryQuery, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
+  // Which rows lead the list is decided when the list is built, not while it is on screen:
+  // a card that jumped to the top under the teacher's finger would take the row they were
+  // about to read with it. The star answers the tap; the order answers the next opening.
+  const liveFavorites = useRef(props.favorites.state);
+  liveFavorites.current = props.favorites.state;
+  const listKey = `${view.section}:${view.source}:${view.favoritesOnly}:${view.taskKind}:${view.libraryFigure}:${view.libraryMethod}:${view.libraryLevel}:${query}`;
+  const [order, setOrder] = useState(props.favorites.state);
+  useEffect(() => { setOrder(liveFavorites.current); }, [listKey, props.favorites.remoteRevision]);
+  const builtinGroups = useMemo(
+    () => partitionByFavorite(library, order, (task) => ({ source: 'builtin' as const, id: task.id })),
+    [library, order],
+  );
+  const builtinMarked = view.favoritesOnly ? 0 : builtinGroups.favorites.length;
+  const builtinList = view.favoritesOnly ? builtinGroups.favorites : [...builtinGroups.favorites, ...builtinGroups.rest];
+  const markedPublications = useMemo(() => order.entries.filter((entry) => entry.source === 'publication').length, [order]);
   const ownItems = view.mine === 'recovery' ? recovery : view.mine === 'device' ? (deviceDraft ? [deviceDraft, ...deviceScenes] : deviceScenes) : scenes;
   const filteredOwn = useMemo(() => filterSceneCollection(ownItems, view.mineQuery, view.sort), [ownItems, view.mineQuery, view.sort]);
+  const communityList = view.section === 'library' && view.source === 'community';
+  const favoritesFetched = communityList && Boolean(catalog) && online && signedIn && markedPublications > 0;
+  useEffect(() => {
+    const epoch = ++favoriteEpoch.current;
+    setFavoriteRows([]); setFavoriteCursor(null); setFavoriteError(null); setFavoriteLoading(false);
+    if (!favoritesFetched || !catalog) return;
+    setFavoriteLoading(true);
+    const run = async () => {
+      try {
+        const loaded = await catalog.listFavoritePublications({ q: query, taskKind: view.taskKind || undefined });
+        if (epoch === favoriteEpoch.current) { setFavoriteRows(loaded.publications); setFavoriteCursor(loaded.nextCursor); }
+      } catch (failure) { if (epoch === favoriteEpoch.current) setFavoriteError(catalogError(failure)); }
+      finally { if (epoch === favoriteEpoch.current) setFavoriteLoading(false); }
+    };
+    const timer = window.setTimeout(() => void run(), query ? 180 : 0);
+    return () => { window.clearTimeout(timer); favoriteEpoch.current += 1; };
+  }, [catalog, favoritesFetched, query, view.taskKind, refresh]);
   const builtin = view.selectedTask?.startsWith('builtin:') ? LIBRARY.find((task) => task.id === view.selectedTask?.slice('builtin:'.length)) : null;
   const select = (selectedTask: string) => change({ selectedTask });
   const loadMore = async () => {
@@ -194,6 +250,19 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       if (epoch === requestEpoch.current) { setPublications((old) => [...old, ...next.publications.filter((item) => !old.some((prior) => prior.publicationId === item.publicationId))]); setCursor(next.nextCursor); }
     } catch (failure) { if (epoch === requestEpoch.current) setPublicError(catalogError(failure)); }
     finally { if (epoch === requestEpoch.current) setPublicLoading(false); }
+  };
+  const loadMoreFavorites = async () => {
+    if (!catalog || !favoriteCursor || favoriteLoading) return;
+    const epoch = favoriteEpoch.current;
+    setFavoriteLoading(true); setFavoriteError(null);
+    try {
+      const next = await catalog.listFavoritePublications({ q: query, taskKind: view.taskKind || undefined, cursor: favoriteCursor });
+      if (epoch === favoriteEpoch.current) {
+        setFavoriteRows((old) => [...old, ...next.publications.filter((item) => !old.some((prior) => prior.publicationId === item.publicationId))]);
+        setFavoriteCursor(next.nextCursor);
+      }
+    } catch (failure) { if (epoch === favoriteEpoch.current) setFavoriteError(catalogError(failure)); }
+    finally { if (epoch === favoriteEpoch.current) setFavoriteLoading(false); }
   };
   const listing = async (item: CatalogPublication, listed: boolean) => {
     if (!catalog) return;
@@ -211,63 +280,115 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   // Exactly one collection is on screen at a time, so a single sentinel serves them all:
   // the two local lists page through what is already in memory, the shared taskbook and
   // own publications ask the server for the next cursor.
-  const serverPaged = view.section === 'publications' || (view.section === 'library' && view.source === 'community');
-  const localTotal = view.section === 'mine' ? filteredOwn.length : view.section === 'library' && view.source === 'builtin' ? library.length : 0;
+  const favoritesPaged = communityList && view.favoritesOnly;
+  const serverPaged = view.section === 'publications' || (communityList && !view.favoritesOnly);
+  const localTotal = view.section === 'mine' ? filteredOwn.length : view.section === 'library' && view.source === 'builtin' ? builtinList.length : 0;
   const sentinel = useEndlessList(
     listRef,
-    serverPaged ? Boolean(cursor) && !publicLoading : shown < localTotal,
-    serverPaged ? publications.length : shown,
-    () => { if (serverPaged) void loadMore(); else setShown((value) => value + PAGE); },
+    favoritesPaged ? Boolean(favoriteCursor) && !favoriteLoading : serverPaged ? Boolean(cursor) && !publicLoading : shown < localTotal,
+    favoritesPaged ? favoriteRows.length : serverPaged ? publications.length : shown,
+    () => { if (favoritesPaged) void loadMoreFavorites(); else if (serverPaged) void loadMore(); else setShown((value) => value + PAGE); },
   );
   const more = <>
     <div ref={sentinel} className="tasks-sentinel" aria-hidden="true" />
-    {serverPaged ? (publicLoading ? <p className="tasks-more" role="status">Загружаем задачи…</p> : null)
-      : shown < localTotal ? <p className="tasks-more">Показано {shown} из {localTotal}</p> : null}
+    {favoritesPaged ? (favoriteLoading ? <p className="tasks-more" role="status">Загружаем задачи…</p> : null)
+      : serverPaged ? (publicLoading ? <p className="tasks-more" role="status">Загружаем задачи…</p> : null)
+        : shown < localTotal ? <p className="tasks-more">Показано {shown} из {localTotal}</p> : null}
   </>;
   const searchLabel = view.section === 'mine' ? 'Поиск по сохранённым сценам' : view.section === 'library' ? 'Поиск по задачнику' : 'Поиск по публикациям';
-  const filtersUsed = view.section === 'library' && Boolean(view.taskKind || view.libraryFigure || view.libraryMethod || view.libraryLevel);
+  const filtersUsed = view.section === 'library' && Boolean(view.taskKind || view.libraryFigure || view.libraryMethod || view.libraryLevel || view.favoritesOnly);
   const toolbar = <div className="tasks-toolbar">
     {view.section === 'library' ? <div className="tasks-segmented" role="group" aria-label="Источник задач">
       {([{ value: 'builtin', label: 'Готовые задачи' }, { value: 'community', label: 'Задачи учителей' }] as const).map((source) =>
         <Button key={source.value} active={view.source === source.value} onClick={() => change({ source: source.value, selectedTask: null })}>{source.label}</Button>)}
     </div> : null}
+    {view.section === 'library' ? <Button active={view.favoritesOnly} onClick={() => change({ favoritesOnly: !view.favoritesOnly, selectedTask: null })}>
+      <span className="tasks-mark" aria-hidden="true">{view.favoritesOnly ? '★' : '☆'}</span>Только избранные
+    </Button> : null}
     <label className="tasks-search"><span className="sr-only">{searchLabel}</span><input className="text-input" aria-label={searchLabel} placeholder="Название, условие или автор…" value={query} onChange={(event) => change({ [queryField]: event.target.value, selectedTask: null })} /></label>
-    {query || filtersUsed ? <Button onClick={() => change({ [queryField]: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', selectedTask: null })}>Сбросить поиск</Button> : null}
+    {query || filtersUsed ? <Button onClick={() => change({ [queryField]: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', favoritesOnly: false, selectedTask: null })}>Сбросить отбор</Button> : null}
     {view.section === 'mine' ? <label className="tasks-sort"><span className="sr-only">Порядок сцен</span><select className="text-input" aria-label="Порядок сцен" value={view.sort} onChange={(event) => change({ sort: event.target.value as 'newest' | 'title' })}><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label> : null}
   </div>;
-  const publicCards = (own: boolean) => <ul className="tasks-results">
-    {publications.map((item) => <li className="tasks-publication-card" key={item.publicationId}>
-      <button type="button" className="tasks-result" aria-pressed={view.selectedTask === `publication:${item.publicationId}`} onClick={() => select(`publication:${item.publicationId}`)}>
-        <span className="tasks-eyebrow">{getTaskSpec(item.taskKind).title} · Задача учителя</span><strong>{item.title}</strong><span className="tasks-excerpt">{item.description}</span>
-        <span className="tasks-card-meta">{item.authorName ?? 'Автор не указан'} · {catalogDate(item.publishedAt)} · Просмотры: {item.views.toLocaleString('ru-RU')}</span>
-        {item.status === 'withdrawn' ? <span className="tasks-status">Снята с публикации</span> : null}
-      </button>
-      {own ? <div className="tasks-card-secondary"><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? 'Вернуть в задачник' : 'Убрать из задачника'}</Button></div> : null}
-    </li>)}
+  const publicCards = (own: boolean, rows: readonly CatalogPublication[]) => <ul className="tasks-results">
+    {rows.map((item) => {
+      const target = { source: 'publication' as const, id: item.publicationId };
+      const marked = props.favorites.isFavorite(target);
+      return <li className="tasks-publication-card" key={item.publicationId}>
+        <button type="button" className={`tasks-result${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `publication:${item.publicationId}`} onClick={() => select(`publication:${item.publicationId}`)}>
+          <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">В избранном. </span></> : null}{getTaskSpec(item.taskKind).title} · Задача учителя</span><strong>{item.title}</strong><span className="tasks-excerpt">{item.description}</span>
+          <span className="tasks-card-meta">{item.authorName ?? 'Автор не указан'} · {catalogDate(item.publishedAt)} · Просмотры: {item.views.toLocaleString('ru-RU')}</span>
+          {item.status === 'withdrawn' ? <span className="tasks-status">Снята с публикации</span> : null}
+        </button>
+        {/* An author's own list is about publishing, not about what they teach from. */}
+        <div className="tasks-card-secondary">{own
+          ? <><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? 'Вернуть в задачник' : 'Убрать из задачника'}</Button></>
+          : <FavoriteButton target={target} favorites={props.favorites} />}</div>
+      </li>;
+    })}
   </ul>;
+  /** An empty list has to teach the mark: nobody discovers a filter by finding nothing. */
+  const favoritesEmpty = <div className="tasks-empty">
+    <h3>Избранных задач здесь нет</h3>
+    <p>Отметьте задачу кнопкой «Избранное» на карточке или в её описании — она встанет в начало списка и найдётся по этому отбору.</p>
+    <Button onClick={() => change({ favoritesOnly: false, selectedTask: null })}>Показать все задачи</Button>
+  </div>;
+  // The marked publications are their own page from the server, so a card left far down
+  // the shared list still leads it. The pages below drop what the group already shows.
+  const restPublications = favoriteRows.length
+    ? publications.filter((item) => !favoriteRows.some((row) => row.publicationId === item.publicationId))
+    : publications;
   /** Teacher-published tasks: the shared taskbook and the author's own list read alike. */
   const publicSection = <section aria-label={view.section === 'publications' ? 'Мои публикации' : 'Задачи учителей'}>
     {!catalog ? <p className="catalog-callout">Задачи учителей и публикация доступны на сайте с подключённым задачником. Готовые задачи работают в этой сборке.</p>
       : !online ? <p className="catalog-callout">Нет сети. Подключитесь, чтобы загрузить задачи учителей и свои публикации.</p>
-        : view.section === 'publications' && !signedIn ? <p className="catalog-callout">Войдите, чтобы опубликовать свою сцену и управлять её появлением в задачнике.</p> : <>
-          {publications.length ? <p className="tasks-count" role="status">{view.section === 'publications' ? 'Ваших публикаций' : 'Задач учителей'}: {publications.length}{cursor ? ' и далее' : ''}</p> : null}
-          {publicCards(view.section === 'publications')}
-          {publicLoading && !publications.length ? <p role="status">Загружаем задачи…</p> : !publications.length && !publicError && !publicLoading ? <p className="tasks-empty">{query ? 'По этому запросу публикаций нет.' : view.section === 'publications' ? 'Вы ещё не публиковали задачи. Начните с текущей сцены.' : 'Задач учителей пока нет. Можно стать первым автором.'}</p> : null}
-          {publicError ? <div role="alert"><p>{publicError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</Button></div> : null}
-          {more}
-          {listingConfirm ? <div className="catalog-callout" role="alert"><strong>Убрать «{listingConfirm.title}» из задачника?</strong><p>Задача исчезнет из поиска, но уже выданная ссылка продолжит работать. Вы сможете вернуть её в список.</p><Button variant="danger" disabled={listingBusy} onClick={() => void listing(listingConfirm, false)}>Убрать из общего списка</Button><Button disabled={listingBusy} onClick={() => setListingConfirm(null)}>Отмена</Button></div> : null}
-        </>}
+        : view.section === 'publications' && !signedIn ? <p className="catalog-callout">Войдите, чтобы опубликовать свою сцену и управлять её появлением в задачнике.</p>
+          : favoritesPaged && !signedIn ? <div className="catalog-callout"><p>Отмеченные задачи учителей хранятся в аккаунте. Войдите, чтобы увидеть их здесь: отметки, сделанные сейчас, останутся на устройстве, и их можно будет перенести.</p><Button onClick={onSignIn}>Войти в аккаунт</Button></div>
+            : favoritesPaged ? <>
+              {favoriteRows.length ? <p className="tasks-count" role="status">Избранных задач учителей: {favoriteRows.length}{favoriteCursor ? ' и далее' : ''}</p> : null}
+              {publicCards(false, favoriteRows)}
+              {favoriteLoading && !favoriteRows.length ? <p role="status">Загружаем задачи…</p>
+                : !favoriteRows.length && !favoriteError && !favoriteLoading ? favoritesEmpty : null}
+              {favoriteError ? <div role="alert"><p>{favoriteError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</Button></div> : null}
+              {more}
+            </> : <>
+              {favoriteRows.length ? <>
+                <h4 className="tasks-group">Избранное · {favoriteRows.length}{favoriteCursor ? ' и далее' : ''}</h4>
+                {publicCards(false, favoriteRows)}
+                {restPublications.length ? <h4 className="tasks-group">Остальные задачи</h4> : null}
+              </> : null}
+              {restPublications.length ? <p className="tasks-count" role="status">{view.section === 'publications' ? 'Ваших публикаций' : 'Задач учителей'}: {restPublications.length}{cursor ? ' и далее' : ''}</p> : null}
+              {publicCards(view.section === 'publications', restPublications)}
+              {publicLoading && !publications.length ? <p role="status">Загружаем задачи…</p> : !publications.length && !publicError && !publicLoading && !favoriteRows.length ? <p className="tasks-empty">{query ? 'По этому запросу публикаций нет.' : view.section === 'publications' ? 'Вы ещё не публиковали задачи. Начните с текущей сцены.' : 'Задач учителей пока нет. Можно стать первым автором.'}</p> : null}
+              {publicError ? <div role="alert"><p>{publicError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</Button></div> : null}
+              {more}
+              {listingConfirm ? <div className="catalog-callout" role="alert"><strong>Убрать «{listingConfirm.title}» из задачника?</strong><p>Задача исчезнет из поиска, но уже выданная ссылка продолжит работать. Вы сможете вернуть её в список.</p><Button variant="danger" disabled={listingBusy} onClick={() => void listing(listingConfirm, false)}>Убрать из общего списка</Button><Button disabled={listingBusy} onClick={() => setListingConfirm(null)}>Отмена</Button></div> : null}
+            </>}
   </section>;
-  const builtinSection = <section aria-label="Готовые задачи">
-    <p className="tasks-count" role="status">Готовых задач: {library.length}</p>
-    {library.length ? <><ul className="tasks-results">{library.slice(0, shown).map((task) => <li key={task.id}>
-      <button type="button" className="tasks-result library-item" aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}>
-        <span className="tasks-eyebrow">{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}</span>
+  const builtinCard = (task: LibraryTask) => {
+    const target = { source: 'builtin' as const, id: task.id };
+    const marked = props.favorites.isFavorite(target);
+    return <li key={task.id} className="tasks-publication-card">
+      <button type="button" className={`tasks-result library-item${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}>
+        <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">В избранном. </span></> : null}{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}</span>
         <strong className="library-item__title">{task.title}</strong>
         <span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span>
         <span className="school-task-meta">{libraryMethods(task).map((method) => libraryMethodLabel(task, method)).join(' · ')}</span>
       </button>
-    </li>)}</ul>{more}</> : <p className="tasks-empty">Готовых задач по этому запросу нет. Измените запрос или фильтры.</p>}
+      <div className="tasks-card-secondary"><FavoriteButton target={target} favorites={props.favorites} /></div>
+    </li>;
+  };
+  const builtinRest = builtinList.slice(builtinMarked, shown);
+  const builtinSection = <section aria-label="Готовые задачи">
+    <p className="tasks-count" role="status">{view.favoritesOnly ? 'Избранных готовых задач' : 'Готовых задач'}: {builtinList.length}</p>
+    {builtinList.length ? <>
+      {builtinMarked ? <>
+        <h4 className="tasks-group">Избранное · {builtinMarked}</h4>
+        <ul className="tasks-results">{builtinList.slice(0, Math.min(shown, builtinMarked)).map(builtinCard)}</ul>
+        {builtinRest.length ? <h4 className="tasks-group">Остальные задачи</h4> : null}
+      </> : null}
+      {builtinRest.length ? <ul className="tasks-results">{builtinRest.map(builtinCard)}</ul> : null}
+      {more}
+    </> : view.favoritesOnly ? favoritesEmpty : <p className="tasks-empty">Готовых задач по этому запросу нет. Измените запрос или фильтры.</p>}
   </section>;
   const detail = <aside className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`} aria-label="Просмотр задачи">
     {view.selectedTask ? <Button onClick={() => change({ selectedTask: null })}>Назад к списку</Button> : null}
@@ -285,11 +406,17 @@ export function TasksModal(props: TasksModalProps): ReactNode {
         <TaskDiscussion key={`builtin:${builtin.id}`} target={{ source: 'builtin', id: builtin.id }} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} />
       </article>
       <div className="school-task-preview__actions">
-        <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(builtin).includes(libraryMethodCode(view.libraryMethod)) ? { ...builtin, method: libraryMethodCode(view.libraryMethod) } : builtin)}>Открыть задачу</Button>
+        {/* One row, not one column: a second full-width button ate the whole statement
+            above it on a 700-pixel-tall screen. */}
+        <div className="school-task-preview__row">
+          <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(builtin).includes(libraryMethodCode(view.libraryMethod)) ? { ...builtin, method: libraryMethodCode(view.libraryMethod) } : builtin)}>Открыть задачу</Button>
+          <FavoriteButton target={{ source: 'builtin', id: builtin.id }} favorites={props.favorites} />
+        </div>
         <p className="hint">Откроется ваша независимая копия. Ответ можно раскрыть на доске.</p>
       </div>
     </>
-      : selectedPublication ? <PublicationDetails publication={selectedPublication} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} onOpen={() => props.onOpenPublication?.(selectedPublication)} />
+      : selectedPublication ? <PublicationDetails publication={selectedPublication} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} onOpen={() => props.onOpenPublication?.(selectedPublication)}
+        favorite={<FavoriteButton target={{ source: 'publication', id: selectedPublication.publicationId }} favorites={props.favorites} />} />
         : view.selectedTask?.startsWith('publication:') && !online ? <p className="catalog-callout">Нет сети. Подключитесь, чтобы загрузить эту задачу.</p> : previewLoading ? <p role="status">Загружаем задачу…</p> : previewError ? <div role="alert"><p>{previewError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить</Button></div>
           : <div className="tasks-preview-empty"><h3>Сначала познакомьтесь с задачей</h3><p>Выберите карточку, чтобы прочитать условие и обсуждение. «Открыть задачу» создаёт вашу независимую копию: сцена на доске останется на месте, а ответ — скрытым.</p></div>}
   </aside>;
@@ -311,6 +438,13 @@ export function TasksModal(props: TasksModalProps): ReactNode {
               <select className="text-input" aria-label="Уровень в задачнике" value={view.libraryLevel} onChange={(event) => change({ libraryLevel: event.target.value as LibraryLevel | '', selectedTask: null })}><option value="">Все уровни</option>{LIBRARY_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
             </> : null}
           </div>
+          {props.favorites.deviceOffer.length ? <div className="catalog-callout tasks-transfer">
+            <strong>Перенести избранное с этого устройства?</strong>
+            <p>До входа в аккаунт здесь отмечено задач: {props.favorites.deviceOffer.length}. Отметки останутся на устройстве; в аккаунте они появятся только после переноса.</p>
+            <Button variant="primary" onClick={props.favorites.transferDevice}>Перенести в аккаунт</Button>
+            <Button onClick={props.favorites.dismissDeviceOffer}>Не переносить</Button>
+          </div> : null}
+          {props.favorites.error ? <p className="field-error" role="alert">{props.favorites.error}</p> : null}
           {browser(view.source === 'builtin' ? builtinSection : publicSection)}
         </> : view.section === 'publications' ? <>
           <div className="tasks-publications-heading"><p>Ваши задачи в общем задачнике. Ссылки, созданные через «Поделиться сценой», хранятся отдельно в аккаунте.</p>{signedIn ? <Button variant="primary" disabled={!catalog || !online} onClick={() => props.onPublish?.(current)}>Опубликовать текущую сцену</Button> : <Button disabled={!catalog} onClick={onSignIn}>Войти для публикации</Button>}</div>

@@ -78,6 +78,11 @@ export interface CatalogBackend {
   getPublication(id: string): Promise<CatalogDetail>;
   setListed(id: string, listed: boolean): Promise<CatalogDetail>;
   recordView(id: string, token: string): Promise<CatalogViewResult>;
+  /** The whole personal list at once: every card in the taskbook needs to know its mark. */
+  listFavorites(): Promise<FavoriteEntry[]>;
+  setFavorite(target: TaskbookTarget, favorite: boolean): Promise<void>;
+  /** Marked publications, ordered by the mark — the built-in list needs no server. */
+  listFavoritePublications(query?: CatalogQuery): Promise<CatalogPage>;
   getDiscussion(target: TaskbookTarget, cursor?: string): Promise<TaskbookDiscussion>;
   vote(target: TaskbookTarget, value: TaskbookVote): Promise<SocialSummary>;
   addComment(target: TaskbookTarget, input: { commentId: string; text: string }): Promise<TaskbookComment>;
@@ -85,6 +90,12 @@ export interface CatalogBackend {
 }
 
 export type TaskbookTarget = { source: 'builtin' | 'publication'; id: string };
+/** One private mark on a taskbook address; the model around it lives in `favorites.ts`. */
+export interface FavoriteEntry {
+  source: TaskbookTarget['source'];
+  id: string;
+  addedAt: string;
+}
 export type TaskbookVote = -1 | 0 | 1;
 export interface SocialSummary {
   likes: number;

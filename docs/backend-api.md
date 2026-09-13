@@ -671,6 +671,46 @@ updates all comment bylines immediately.
 Catalog and discussion mutations are direct user actions. They never enter the document
 sync outbox and cannot block scene saving or become a queued offline publication.
 
+## Taskbook favourites
+
+A favourite is a private mark on a taskbook address, with the same target rules as a
+discussion: an existing built-in `LIBRARY` task or a known catalog publication, withdrawn
+ones included. It needs a session but no public name, and every response here is
+`Cache-Control: private, no-store`.
+
+| Route | Access and body | Success |
+|---|---|---|
+| `GET /api/favorites` | Session | `200 { favorites: FavoriteEntry[] }` |
+| `PUT /api/favorites/:source/:id` | Session; no body | `200 FavoriteEntry` |
+| `DELETE /api/favorites/:source/:id` | Session; no body | `200 { deleted: true }` |
+| `GET /api/catalog/favorites` | Session; `q`, `taskKind`, `templateId`, `limit`, `cursor` | `200 CatalogPage` |
+
+`FavoriteEntry` is `{ source: 'builtin' | 'publication', id, addedAt }`. `GET /api/favorites`
+answers with the whole set, newest mark first, bounded by `FAVORITES_LIMIT`
+(`src/app/favorites.ts`); it is not paged, because the browser needs every address at once
+to draw a mark anywhere in the taskbook.
+
+`PUT` is idempotent: repeating a mark returns the original `addedAt`, does not move the row,
+and does not count against the limit. A new mark beyond the limit gives `409
+favorites-limit` with a message naming what to unmark. An address that is not a taskbook
+target gives `404 not-found`.
+
+`DELETE` is idempotent and checks only the shape of the address — `source` must be
+`builtin` or `publication` and `id` at most 128 characters, otherwise `400
+invalid-discussion`. It deliberately accepts an address this release no longer knows, so a
+mark left behind by a renamed exercise can always be cleared; deleting an address that was
+never marked also gives `200`.
+
+`GET /api/catalog/favorites` is the catalog listing of marked publications: the same
+metadata, search and filters as `GET /api/catalog`, ordered by the mark rather than the
+publication date, including publications the author has since withdrawn. Its cursor is
+bound to that ordering as well as to the query, so a cursor from another list gives `400
+invalid-cursor`.
+
+Marking is a direct call, like a vote or a comment: it never enters the document sync
+outbox and cannot block scene saving. Signed-out marks never reach the server at all — the
+browser keeps them on the device until the teacher transfers them into an account.
+
 ## Response codes and the client's required action
 
 Below, "enter `pending`" means: the operation stays in the outbox, `push` throws, `exchange`
@@ -707,7 +747,7 @@ changes the behavior.
 | `403` | `quota-scenes`, `quota-bytes` | document writes (queue only) | **Permanent failure → remove permanently.** The operation is deleted from the queue, the work stays on disk, a row appears in the «не отправлено» list with text about the exhausted quota and what exactly to delete. There is no auto-retry and there cannot be one: until the teacher clears out their library, a retry would give the same response, and a stuck operation would block the queue for every other scene. After freeing up space, the teacher sends the work again from the same list. |
 | `403` | `forbidden-origin` | any mutating request | **Permanent failure.** **Queue operation** → remove permanently; **direct call** → shown immediately, no retry button. A correctly working client never receives this code: it means a malfunction or a forged request, and a retry will not fix it. |
 | `404` | `not-found` | share/catalog reads, unknown discussion targets, foreign catalog/comment mutations, an unknown path | For reading a link: `ShareFetchOutcome.not-found` — no such snapshot exists. There is no `404` on document paths. |
-| `409` | `conflict`, `share-exists`, `publication-exists`, `comment-exists`, `profile-required` | conditional document writes and direct sharing/catalog/discussion mutations | Per the matrix below. |
+| `409` | `conflict`, `share-exists`, `publication-exists`, `comment-exists`, `profile-required`, `favorites-limit` | conditional document writes and direct sharing/catalog/discussion mutations | Per the matrix below. |
 | `413` | `payload-too-large`, `title-too-large`, `body-too-large` | writes | **Permanent failure**, like `400`. **Queue operation** → remove permanently: deleted from the queue, the revision is marked `failed`, a row appears in the «не отправлено» list, the text explains that the work is saved locally and needs to be shrunk. **Direct call** (publishing a large scene) → the same text is shown to the person immediately. The client also produces the same text on its own before sending (`checkedCloudPayload`); the server's `413` is the authoritative check. |
 | `429` | `rate-limited` | any group | **Temporary.** The `Retry-After` header (in seconds) is folded into the message in both cases. **Queue operation** → stays in the queue, the exchange stops, state `error`, the retry will happen on its own at the next occasion for an exchange. **Direct call** → the failure is shown to the person immediately along with the time from `Retry-After`, the retry button stays available, and the person performs the retry. Direct calls have no automatic retry: nobody is responsible for them except whoever called them. |
 | `500` | `internal` | any | **Temporary.** The message is neutral. **Queue operation** → stays in the queue, state `error`, text «не удалось связаться с облаком, работа сохранена локально» (could not reach the cloud, the work is saved locally); the retry will happen on its own. **Direct call** → the failure is shown immediately, the retry button is available, the person performs the retry; for reading a snapshot this is `temporary-error`, which has a «повторить» button by construction. The same handling applies to `502`/`503`/`504` from Caddy and to a dropped connection. |
@@ -738,6 +778,7 @@ never touch the queue in any case.
 | `POST /api/catalog` | `publicationId` belongs to another owner or different canonical content | Preserve the input; creating a different publication requires a new id. Retry unchanged input with the same id after temporary transport failures. |
 | `POST …/comments` | `commentId` belongs to another owner, target, or text | Preserve the text and use a new id for a new comment. Retry unchanged input with the same id after temporary transport failures. |
 | Catalog creation, votes, comment creation | `profile-required`: no chosen public name | Open profile editing, retain the pending form, and allow retry after saving the name. |
+| `PUT /api/favorites/:source/:id` | `favorites-limit`: the account already holds the largest list it may | Show the server's text beside the list and keep the mark on the device; the teacher unmarks something and the next mark goes through. Retrying the same request unchanged is pointless. |
 
 Both deletion rows follow one rule: **an explicit confirmed deletion is the teacher's
 decision, an edit is not.** So deletion wins in both directions: whether it arrives from the
@@ -959,4 +1000,6 @@ Test names are given as they appear in the files; the path for `documents.test.t
 | Concurrent view deduplication, owner exclusion, expiry and safe aggregate ceiling | `server/routes/catalog.test.ts` |
 | Real task targets, one replaceable vote, concurrent retries and account deletion | `server/routes/discussion.test.ts` |
 | Comment idempotency, own deletion, no resurrection, live byline and target-bound pages | `server/routes/discussion.test.ts` |
+| Private marks: no public name required, account isolation, idempotent marking and clearing | `server/routes/favorites.test.ts` |
+| The bound on one list, room freed by unmarking, and mark-ordered publication pages | `server/routes/favorites.test.ts` |
 | Browser fixture parity, including removed cursor boundaries and Unicode normalization | `src/testing/memoryCatalog.test.ts` |

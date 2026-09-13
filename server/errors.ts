@@ -14,6 +14,7 @@ export type ApiErrorCode =
   | 'profile-required'
   | 'publication-exists'
   | 'invalid-discussion'
+  | 'favorites-limit'
   | 'comment-exists'
   | 'invalid-json'
   | 'unsupported-content-type'

@@ -23,7 +23,8 @@ export async function checkedTarget(db: Queryable, source: string, id: string): 
   throw discussionNotFound();
 }
 
-async function ensureTarget(tx: Queryable, target: TaskbookTarget): Promise<void> {
+/** A taskbook address becomes a stored row the first time anything is written about it. */
+export async function ensureTarget(tx: Queryable, target: TaskbookTarget): Promise<void> {
   await tx.query('insert into taskbook_targets (source, target_id, publication_id) values ($1, $2, $3) on conflict do nothing',
     [target.source, target.id, target.source === 'publication' ? target.id : null]);
 }

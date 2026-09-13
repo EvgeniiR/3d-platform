@@ -7,20 +7,34 @@
 .school-task-details { padding: 10px 0; border-top: 1px solid var(--border); }
 .school-task-details p { margin: 8px 0; font-size: 13px; line-height: 1.55; }
 
+/*
+ * The column scrolls as a whole, and the actions stay pinned to its bottom edge.
+ *
+ * It used to be a fixed box with the statement scrolling inside it, which held only while
+ * everything above the list stayed one row high: on a 900 by 700 screen with a filter set,
+ * the reserved action block took the column and the statement collapsed to a clipped line.
+ * A teacher cannot choose an exercise they cannot read, so the text keeps its height and
+ * the column scrolls — while «Открыть задачу» stays visible where it always was.
+ */
 .tasks-detail.tasks-detail--school {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow: hidden;
+  overflow-y: auto;
 }
 .tasks-detail--school > .btn { flex-shrink: 0; margin: 0; }
-.school-task-preview { flex: 1; min-height: 0; overflow-y: auto; }
+.school-task-preview { flex: 0 0 auto; min-height: 0; }
 .school-task-preview__actions {
+  position: sticky;
+  bottom: 0;
   flex-shrink: 0;
   display: grid;
   gap: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+  background: var(--panel);
 }
 .school-task-preview__actions > .btn { min-height: 44px; width: 100%; }
+.school-task-preview__row { display: flex; flex-wrap: wrap; gap: 8px; }
+.school-task-preview__row > .btn { flex: 1 1 150px; min-height: 44px; }
 .school-task-preview__actions > .hint { margin: 0; }

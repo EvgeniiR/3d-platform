@@ -4,8 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DocumentEnvelope, DocumentState } from '../app/document';
+import type { FavoriteEntry, TaskbookTarget } from '../app/catalog';
+import type { FavoritesController } from '../app/useFavorites';
 import { createInitialState, toDocumentState } from '../app/store';
+import { LIBRARY } from '../tasks/library';
 import { HelpModal, ScenesModal } from './Modals';
+import { initialTasksView, type TasksViewState } from './TasksModal';
 
 /** Markers verify each visible workflow, independently of content implementation. */
 const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
@@ -183,11 +187,30 @@ function envelope(documentId: string): DocumentEnvelope {
   };
 }
 
+/** A list of marks with no account behind it: enough for what the window renders. */
+function favoritesStub(entries: FavoriteEntry[] = []): FavoritesController {
+  return {
+    state: { entries, pending: [] },
+    isFavorite: (target: TaskbookTarget) => entries.some((entry) => entry.source === target.source && entry.id === target.id),
+    toggle: () => undefined,
+    count: entries.length,
+    remoteRevision: 0,
+    error: null,
+    deviceOffer: [],
+    transferDevice: () => undefined,
+    dismissDeviceOffer: () => undefined,
+  };
+}
+const marks = (...tasks: string[]): FavoriteEntry[] =>
+  tasks.map((id, index) => ({ source: 'builtin' as const, id, addedAt: `2026-09-1${index + 1}T10:00:00.000Z` }));
+
 function scenesMarkup(override: {
   scenes?: DocumentEnvelope[];
   recovery?: DocumentEnvelope[];
   deviceDraft?: DocumentEnvelope | null;
   deviceScenes?: DocumentEnvelope[];
+  favorites?: FavoritesController;
+  viewState?: TasksViewState;
 }): string {
   return renderToStaticMarkup(
     <ScenesModal
@@ -198,6 +221,8 @@ function scenesMarkup(override: {
       recovery={override.recovery ?? []}
       deviceDraft={override.deviceDraft ?? null}
       deviceScenes={override.deviceScenes ?? []}
+      favorites={override.favorites ?? favoritesStub()}
+      viewState={override.viewState}
       onClose={() => undefined}
       onOpen={() => undefined}
       onCopy={() => undefined}
@@ -241,5 +266,28 @@ describe('ScenesModal', () => {
     // The current-work card is the reason that tab exists and must still lead it.
     expect(markup).toContain('Текущая работа');
     expect(markup).toContain('Сохранить');
+  });
+
+  it('leads the taskbook with the marked exercises, newest mark first', () => {
+    const [older, newer] = [LIBRARY[4], LIBRARY[9]];
+    const markup = scenesMarkup({ favorites: favoritesStub(marks(older.id, newer.id)) });
+    expect(markup).toContain('Избранное · 2');
+    const boundary = markup.indexOf('Остальные задачи');
+    expect(markup.indexOf(newer.title)).toBeLessThan(markup.indexOf(older.title));
+    expect(markup.indexOf(older.title)).toBeLessThan(boundary);
+    expect(markup.indexOf(LIBRARY[0].title)).toBeGreaterThan(boundary);
+  });
+
+  it('shows no group heading until something is marked', () => {
+    const markup = scenesMarkup({});
+    expect(markup).not.toContain('Остальные задачи');
+    expect(markup).toContain('Только избранные');
+  });
+
+  it('teaches the mark when the filter finds nothing', () => {
+    const markup = scenesMarkup({ viewState: { ...initialTasksView(false), favoritesOnly: true } });
+    expect(markup).toContain('Избранных задач здесь нет');
+    expect(markup).toContain('Показать все задачи');
+    expect(markup).toContain('Избранных готовых задач: 0');
   });
 });

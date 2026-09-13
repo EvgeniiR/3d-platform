@@ -61,7 +61,7 @@ export async function listPublications(db: Queryable, query: ParsedCatalogQuery,
        and ($4::text is null or c.template_id = $4)
        and ($5::timestamptz is null or (c.published_at, c.publication_id) < ($5, $6::text))
      order by c.published_at desc, c.publication_id desc limit $7`,
-    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.publishedAt ?? null,
+    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null,
       query.cursor?.publicationId ?? null, query.limit + 1],
   );
   const publications = result.rows.slice(0, query.limit).map(metadata);
@@ -69,6 +69,36 @@ export async function listPublications(db: Queryable, query: ParsedCatalogQuery,
   const nextCursor = result.rows.length > query.limit && last
     ? Buffer.from(JSON.stringify([last.publishedAt, last.publicationId, query.fingerprint])).toString('base64url') : null;
   return { publications, nextCursor };
+}
+
+/**
+ * The teacher's own marked publications, ordered by the mark rather than by the date the
+ * author published them: the list answers "what did I put aside", and its first row must
+ * be the one just marked.
+ *
+ * A withdrawn publication stays in the list. Its known address keeps working, and a mark
+ * is a known address; the card says it left the shared taskbook instead of vanishing from
+ * a list the teacher assembled by hand.
+ */
+export async function listFavoritePublications(db: Queryable, query: ParsedCatalogQuery, ownerId: string): Promise<CatalogPage> {
+  const result = await db.query<PublicationRow & { added_at: Date }>(
+    `select ${COLUMNS}, f.added_at from catalog_publications c
+     left join users u on u.id = c.owner_id
+     join taskbook_favorites f
+       on f.user_id = $1 and f.source = 'publication' and f.target_id = c.publication_id
+     where ($2::text = '' or position(lower($2) in lower(c.title || ' ' || c.description || ' ' || coalesce(u.public_name, ''))) > 0)
+       and ($3::text is null or c.task_kind = $3)
+       and ($4::text is null or c.template_id = $4)
+       and ($5::timestamptz is null or (f.added_at, c.publication_id) < ($5, $6::text))
+     order by f.added_at desc, c.publication_id desc limit $7`,
+    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null,
+      query.cursor?.publicationId ?? null, query.limit + 1],
+  );
+  const rows = result.rows.slice(0, query.limit);
+  const last = rows.at(-1);
+  const nextCursor = result.rows.length > query.limit && last
+    ? Buffer.from(JSON.stringify([last.added_at.toISOString(), last.publication_id, query.fingerprint])).toString('base64url') : null;
+  return { publications: rows.map(metadata), nextCursor };
 }
 
 export async function publishCatalog(db: Database, ownerId: string, publication: ParsedCatalogSubmission): Promise<CatalogDetail> {

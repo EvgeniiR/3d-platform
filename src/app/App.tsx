@@ -125,6 +125,7 @@ import {
 import { useCloud } from './useCloud';
 import { CloudConflictError } from './cloud';
 import { useCatalogBackend } from './useCatalog';
+import { useFavorites } from './useFavorites';
 import { isPublicationId, type CatalogDetail } from './catalog';
 import { recordAcceptedPublication } from './catalogViews';
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
@@ -942,6 +943,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [deviceRepository, repository]);
 
   const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });
+  // The taskbook window is what reads the marks, so it is what turns their account
+  // exchange on: a lesson that never opens the library asks the account for nothing.
+  const favorites = useFavorites(scope, catalog, auth.status === 'signed-in', cloud.online, persistenceModal?.kind === 'scenes');
 
   const openPublicationPreview = useCallback(async (id: string) => {
     if (documentReplacing.current) { deferredHashChange.current = true; return; }
@@ -4323,6 +4327,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         <TasksModal
           current={toDocumentState(state)}
           catalog={catalog} signedIn={auth.status === 'signed-in'} online={cloud.online}
+          favorites={favorites}
           viewState={tasksView} onViewStateChange={setTasksView}
           loading={libraryLoading} loadError={libraryError} onRetry={() => void refreshLibrary()}
           onSignIn={() => { rememberTaskbookReturn(tasksView?.selectedTask ?? 'publications'); setPersistenceModal({ kind: 'account' }); }}

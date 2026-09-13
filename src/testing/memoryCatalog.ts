@@ -1,8 +1,9 @@
 import type {
-  CatalogBackend, CatalogDetail, CatalogPage, CatalogQuery, CatalogSubmission,
-  CatalogViewResult, PublicProfile, SocialSummary, TaskbookComment, TaskbookDiscussion,
-  TaskbookTarget, TaskbookVote,
+  CatalogBackend, CatalogDetail, CatalogPage, CatalogPublication, CatalogQuery,
+  CatalogSubmission, CatalogViewResult, FavoriteEntry, PublicProfile, SocialSummary,
+  TaskbookComment, TaskbookDiscussion, TaskbookTarget, TaskbookVote,
 } from '../app/catalog';
+import { FAVORITES_LIMIT } from '../app/favorites';
 import {
   CATALOG_PAGE_MAX_SIZE, CATALOG_PAGE_SIZE, CATALOG_TITLE_MAX_LENGTH,
   CATALOG_DESCRIPTION_MAX_LENGTH, TASKBOOK_COMMENT_MAX_LENGTH, TASKBOOK_COMMENTS_PAGE_SIZE,
@@ -22,9 +23,11 @@ export interface MemoryCatalogState {
   votes: Record<string, Record<string, TaskbookVote>>;
   comments: Record<string, StoredComment>;
   views: Record<string, true>;
+  /** Owner, then taskbook address, then the moment of the mark. Private to that owner. */
+  favorites: Record<string, Record<string, string>>;
 }
 export function emptyMemoryCatalog(): MemoryCatalogState {
-  return { profiles: {}, publications: {}, votes: {}, comments: {}, views: {} };
+  return { profiles: {}, publications: {}, votes: {}, comments: {}, views: {}, favorites: {} };
 }
 
 const invalidCursor = () => new CatalogError('Параметры списка изменились. Откройте его заново.', 400, 'invalid-cursor');
@@ -92,25 +95,31 @@ export class MemoryCatalogBackend implements CatalogBackend {
     this.changed();
     return { publicName };
   }
-  private list(query: CatalogQuery, own: boolean): CatalogPage {
-    this.before();
-    const owner = own ? this.owner() : null;
+  /** One contract for every list: the shared taskbook, an author's own, and the marked. */
+  private checkedQuery(query: CatalogQuery): string {
     if (!query || typeof query !== 'object' || Array.isArray(query)
       || (query.q !== undefined && (typeof query.q !== 'string' || [...query.q].length > 200 || /[\p{Cc}]/u.test(query.q)))
       || (query.taskKind !== undefined && !TASK_SPECS.some((spec) => spec.kind === query.taskKind))
       || (query.templateId !== undefined && (typeof query.templateId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(query.templateId)))
       || (query.limit !== undefined && (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > CATALOG_PAGE_MAX_SIZE))) throw invalidCursor();
-    const q = query.q?.trim().normalize('NFC') ?? '';
+    return query.q?.trim().normalize('NFC') ?? '';
+  }
+  private matches(item: CatalogPublication, query: CatalogQuery, search: string): boolean {
+    return (!query.taskKind || item.taskKind === query.taskKind)
+      && (!query.templateId || item.templateId === query.templateId)
+      && (!search || `${item.title} ${item.description} ${item.authorName ?? ''}`.toLowerCase().includes(search));
+  }
+  private list(query: CatalogQuery, own: boolean): CatalogPage {
+    this.before();
+    const owner = own ? this.owner() : null;
+    const q = this.checkedQuery(query);
     const binding = JSON.stringify(['catalog', q, query.taskKind ?? null, query.templateId ?? null, owner]);
     const cursor = decodeCursor(query.cursor, binding);
     const search = q.toLowerCase();
     const values = Object.values(this.state.publications)
       .filter((stored) => own ? stored.owner === owner : stored.value.status === 'published')
       .map((stored) => this.detail(stored))
-      .filter((item) => (!query.taskKind || item.taskKind === query.taskKind)
-        && (!query.templateId || item.templateId === query.templateId)
-        && (!search || `${item.title} ${item.description} ${item.authorName ?? ''}`.toLowerCase().includes(search))
-        && afterCursor(item.publishedAt, item.publicationId, cursor))
+      .filter((item) => this.matches(item, query, search) && afterCursor(item.publishedAt, item.publicationId, cursor))
       .sort((a, b) => compare(b.publishedAt, a.publishedAt) || compare(b.publicationId, a.publicationId));
     const limit = query.limit ?? CATALOG_PAGE_SIZE;
     const items = values.slice(0, limit);
@@ -173,6 +182,53 @@ export class MemoryCatalogBackend implements CatalogBackend {
       this.changed();
     }
     return { counted, views: stored.value.views };
+  }
+  private marks(owner: string): Record<string, string> {
+    return this.state.favorites[owner] ??= {};
+  }
+  async listFavorites(): Promise<FavoriteEntry[]> {
+    const owner = this.owner();
+    return Object.entries(this.marks(owner))
+      .map(([key, addedAt]) => ({ source: key.slice(0, key.indexOf(':')) as FavoriteEntry['source'], id: key.slice(key.indexOf(':') + 1), addedAt }))
+      .sort((a, b) => compare(b.addedAt, a.addedAt) || compare(b.id, a.id)).slice(0, FAVORITES_LIMIT);
+  }
+  async setFavorite(target: TaskbookTarget, marked: boolean): Promise<void> {
+    const owner = this.owner();
+    const marks = this.marks(owner);
+    if (!marked) {
+      // Removal accepts an address this build no longer knows, as the server does.
+      this.before();
+      if (!target || (target.source !== 'builtin' && target.source !== 'publication')
+        || typeof target.id !== 'string' || !target.id || target.id.length > 128) throw invalidDiscussion();
+      delete marks[`${target.source}:${target.id}`];
+      this.changed();
+      return;
+    }
+    const key = this.target(target);
+    if (marks[key]) return;
+    if (Object.keys(marks).length >= FAVORITES_LIMIT) {
+      throw new CatalogError(`В избранном уже ${FAVORITES_LIMIT} задач. Снимите отметку с ненужных, чтобы добавить новые.`, 409, 'favorites-limit');
+    }
+    marks[key] = this.now().toISOString();
+    this.changed();
+  }
+  async listFavoritePublications(query: CatalogQuery = {}): Promise<CatalogPage> {
+    const owner = this.owner();
+    const q = this.checkedQuery(query);
+    const binding = JSON.stringify(['favorites', q, query.taskKind ?? null, query.templateId ?? null, owner]);
+    const cursor = decodeCursor(query.cursor, binding);
+    const search = q.toLowerCase();
+    const marks = this.marks(owner);
+    const values = Object.values(this.state.publications)
+      .map((stored) => ({ item: this.detail(stored), addedAt: marks[`publication:${stored.value.publicationId}`] }))
+      .filter(({ item, addedAt }) => addedAt !== undefined && this.matches(item, query, search)
+        && afterCursor(addedAt, item.publicationId, cursor))
+      .sort((a, b) => compare(b.addedAt, a.addedAt) || compare(b.item.publicationId, a.item.publicationId));
+    const limit = query.limit ?? CATALOG_PAGE_SIZE;
+    const rows = values.slice(0, limit);
+    const last = rows.at(-1);
+    return { publications: rows.map(({ item: { payload: _payload, ...item } }) => item),
+      nextCursor: values.length > limit && last ? encodeCursor(last.addedAt, last.item.publicationId, binding) : null };
   }
   private target(target: TaskbookTarget): string {
     this.before();

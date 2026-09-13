@@ -1,6 +1,6 @@
 import type {
   CatalogBackend, CatalogDetail, CatalogPage, CatalogPublication, CatalogQuery,
-  CatalogSubmission, CatalogViewResult, PublicProfile,
+  CatalogSubmission, CatalogViewResult, FavoriteEntry, PublicProfile,
   TaskbookTarget, TaskbookVote, SocialSummary, TaskbookComment, TaskbookDiscussion,
 } from '../app/catalog';
 import { isPublicationId, normalizePublicName } from '../app/catalog';
@@ -91,6 +91,20 @@ function comment(raw: unknown): TaskbookComment {
     authorName: value.authorName as string | null, canDelete: value.canDelete };
 }
 
+function favorite(raw: unknown): FavoriteEntry {
+  const value = object(raw);
+  if ((value.source !== 'builtin' && value.source !== 'publication')
+    || typeof value.id !== 'string' || !value.id || value.id.length > 128
+    || typeof value.addedAt !== 'string' || !Number.isFinite(Date.parse(value.addedAt))) {
+    throw new CatalogError('Не удалось прочитать избранное. Повторите попытку.');
+  }
+  return { source: value.source, id: value.id, addedAt: value.addedAt };
+}
+
+function favoritePath(target: TaskbookTarget): string {
+  return `/favorites/${target.source}/${encodeURIComponent(target.id)}`;
+}
+
 function discussionPath(target: TaskbookTarget): string {
   return `/discussion/${target.source}/${encodeURIComponent(target.id)}`;
 }
@@ -122,6 +136,7 @@ export class HttpCatalogBackend implements CatalogBackend {
     const raw: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const authenticated = path.startsWith('/profile') || path.startsWith('/catalog/mine')
+        || path.startsWith('/favorites') || path.startsWith('/catalog/favorites')
         || (method !== 'GET' && !path.endsWith('/views'));
       if (response.status === 401 && authenticated) reportSignedOut();
       const error = raw && typeof raw === 'object' && 'error' in raw ? object(raw.error) : {};
@@ -150,6 +165,17 @@ export class HttpCatalogBackend implements CatalogBackend {
       throw new CatalogError('Не удалось обновить число просмотров.');
     }
     return { counted: raw.counted, views: Number(raw.views) };
+  }
+  async listFavorites(): Promise<FavoriteEntry[]> {
+    const raw = object(await this.call('/favorites'));
+    if (!Array.isArray(raw.favorites)) throw new CatalogError('Не удалось прочитать избранное. Повторите попытку.');
+    return raw.favorites.map(favorite);
+  }
+  async setFavorite(target: TaskbookTarget, marked: boolean): Promise<void> {
+    await this.call(favoritePath(target), marked ? 'PUT' : 'DELETE');
+  }
+  async listFavoritePublications(query?: CatalogQuery): Promise<CatalogPage> {
+    return page(await this.call(`/catalog/favorites${queryString(query)}`));
   }
   async getDiscussion(target: TaskbookTarget, cursor?: string): Promise<TaskbookDiscussion> {
     const raw = object(await this.call(`${discussionPath(target)}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`));

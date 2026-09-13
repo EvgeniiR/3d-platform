@@ -105,6 +105,45 @@ describe('catalog HTTP trust boundary', () => {
     }
   });
 
+  it('marks and clears one address through its own idempotent routes', async () => {
+    const entry = { source: 'builtin' as const, id: 'cube-angle', addedAt: '2026-09-13T10:00:00.000Z' };
+    const marking = backend(entry);
+    await expect(marking.client.setFavorite(target, true)).resolves.toBeUndefined();
+    expect(String(marking.request.mock.calls[0][0])).toMatch(/\/favorites\/builtin\/cube-angle$/);
+    expect(marking.request.mock.calls[0][1]?.method).toBe('PUT');
+    const clearing = backend({ deleted: true });
+    await clearing.client.setFavorite({ source: 'publication', id: publicationId }, false);
+    expect(String(clearing.request.mock.calls[0][0])).toMatch(new RegExp(`/favorites/publication/${publicationId}$`));
+    expect(clearing.request.mock.calls[0][1]?.method).toBe('DELETE');
+  });
+
+  it('reads the whole marked set and refuses an entry it cannot trust', async () => {
+    const entry = { source: 'builtin' as const, id: 'cube-angle', addedAt: '2026-09-13T10:00:00.000Z' };
+    const { client, request } = backend({ favorites: [entry] });
+    await expect(client.listFavorites()).resolves.toEqual([entry]);
+    expect(String(request.mock.calls[0][0])).toMatch(/\/favorites$/);
+    for (const broken of [{ ...entry, source: 'scene' }, { ...entry, id: '' },
+      { ...entry, addedAt: 'вчера' }, { ...entry, id: 'x'.repeat(129) }]) {
+      await expect(backend({ favorites: [broken] }).client.listFavorites()).rejects.toBeInstanceOf(CatalogError);
+    }
+    await expect(backend({ favorites: 'нет' }).client.listFavorites()).rejects.toBeInstanceOf(CatalogError);
+  });
+
+  it('asks for marked publications on their own list and reports an expired session', async () => {
+    const { client, request } = backend({ publications: [], nextCursor: null });
+    await expect(client.listFavoritePublications({ q: 'куб' })).resolves.toEqual({ publications: [], nextCursor: null });
+    expect(String(request.mock.calls[0][0])).toContain('/catalog/favorites?q=');
+    const changed = vi.fn();
+    const unsubscribe = subscribeAuthUser(changed);
+    try {
+      const expired = backend({ error: { code: 'unauthenticated', message: 'Нет сессии' } }, 401);
+      await expect(expired.client.listFavorites()).rejects.toMatchObject({ status: 401 });
+      expect(changed).toHaveBeenCalledWith(null);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('sends a stable comment identifier and text on a transient retry', async () => {
     const response = discussion().comments[0];
     const { client, request } = backend(response);

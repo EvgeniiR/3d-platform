@@ -366,6 +366,32 @@ ordinary share links. They protect snapshot growth, comment volume, and public r
 leaving the teacher's local work available. The precise shapes, limits, and failure actions
 are in [the contract](backend-api.md#public-profile).
 
+### Private favourites
+
+Migration `0007_taskbook_favorites.sql` adds `taskbook_favorites`, keyed by account and
+taskbook address with a foreign key to `taskbook_targets`: the same registry decides what
+may be marked, so a private scene id is refused here exactly as it is for a vote. The row
+carries only the moment of the mark.
+
+The list is private. It requires a session but no public name — nothing in it is signed in
+front of another teacher — and every favourite response is `private, no-store`. No public
+count, ordering, or metric exposes how many people marked a task.
+
+`GET /api/favorites` returns the whole set in one answer rather than a page: the browser
+needs every address at once to tell a marked card from an unmarked one anywhere in the
+taskbook, and a few hundred short identifiers are smaller than one page of the metadata
+they decorate. `PUT` and `DELETE` on one address are idempotent; repeating a mark neither
+moves it nor counts against the limit. Removal accepts an address this release no longer
+knows, so a mark left by a renamed exercise can always be cleared. The bound is
+`FAVORITES_LIMIT` from `src/app/favorites.ts`, enforced inside the transaction that locks
+the account row, and exceeding it gives `409 favorites-limit`.
+
+`GET /api/catalog/favorites` is an ordinary catalog listing joined to the marks: the same
+search, task and template filters, the same cursor shape bound to the query, ordered by the
+mark instead of the publication date. A withdrawn publication the teacher marked stays in
+that list, with its listing status, because a mark is a known address and known addresses
+keep working.
+
 ## Limits, quotas, and rate
 
 Byte limits live in one module, `src/app/cloudLimits.ts`, imported from there by the client,
@@ -472,9 +498,13 @@ to wait for all of it.
 | `server/routes/shares.ts` | share-link creation, public reading, the owner's private list |
 | `server/routes/catalog.ts` | public profile, catalog discovery, publication, listing status, views |
 | `server/routes/discussion.ts` | public taskbook discussions and authenticated contributions |
+| `server/routes/favorites.ts` | the account's private marks: the whole set, one address at a time |
 | `server/catalog/record.ts` | catalog metadata/payload validation and query-bound cursors |
 | `server/catalog/store.ts` | profiles, immutable catalog snapshots, listing state, transactional view receipts and collection |
 | `server/catalog/discussion.ts` | allowed targets, votes, comment pages, idempotent creation and deletion |
+| `server/catalog/favorites.ts` | the private marked set, its bound, and idempotent marking |
+| `src/app/favorites.ts` | the mark model shared by both sides: set, pending changes, ordering, bound |
+| `src/app/useFavorites.ts` | the scope's list, its account exchange, and the device transfer offer |
 | `src/app/catalog.ts` | shared catalog/profile/discussion contract and limits |
 | `src/cloud/httpCatalog.ts` | direct catalog HTTP client, response validation and failures |
 | `server/documents/record.ts` | parsing a document write and cross-checking the envelope against the content |
@@ -486,7 +516,7 @@ to wait for all of it.
 | `server/maintenance/maintenance.ts` | the maintenance schedule inside the server process |
 | `server/maintenance/tombstones.ts` | tombstone collection and marking the horizon |
 | `server/db/migrate.ts` | numbered `.sql` files and a minimal idempotent runner |
-| `server/db/migrations/*.sql` | the account/document/share schema, catalog publications and receipts, taskbook targets/votes/comments |
+| `server/db/migrations/*.sql` | the account/document/share schema, catalog publications and receipts, taskbook targets/votes/comments, private favourites |
 | `server/db/pgDatabase.ts` | the production `Database` implementation over `pg` |
 | `server/testing/pgliteDatabase.ts` | the same `Database` over PGlite for tests |
 | `server/testing/harness.ts` | a database with migrations and an app instance for integration tests |

@@ -46,11 +46,21 @@ export interface ParsedCatalogQuery {
   taskKind: string | null;
   templateId: string | null;
   limit: number;
-  cursor: { publishedAt: string; publicationId: string } | null;
+  /**
+   * Where the previous page stopped. `at` is the moment the list is ordered by — the
+   * publication date in the shared taskbook and in the author's own list, the moment of
+   * the mark in a list of favourites — so one cursor shape serves every ordering.
+   */
+  cursor: { at: string; publicationId: string } | null;
   fingerprint: string;
 }
 
-export function parseCatalogQuery(raw: unknown, ownerId: string | null): ParsedCatalogQuery {
+/**
+ * `scope` joins the fingerprint so a cursor cannot be carried from one list into another:
+ * the same query ordered by publication date and by mark date would otherwise hand out
+ * positions that mean different things.
+ */
+export function parseCatalogQuery(raw: unknown, ownerId: string | null, scope: 'catalog' | 'favorites' = 'catalog'): ParsedCatalogQuery {
   const query = (raw ?? {}) as Record<keyof CatalogQuery, unknown>;
   const bad = () => new ApiError(400, 'invalid-cursor', 'Параметры списка изменились. Откройте его заново.');
   if (typeof query !== 'object' || Array.isArray(query)) throw bad();
@@ -63,7 +73,7 @@ export function parseCatalogQuery(raw: unknown, ownerId: string | null): ParsedC
   if (limit < 1 || limit > CATALOG_PAGE_MAX_SIZE) throw bad();
   const taskKind = query.taskKind as string | undefined ?? null;
   const templateId = query.templateId as string | undefined ?? null;
-  const fingerprint = sha256(JSON.stringify([q, taskKind, templateId, ownerId])).toString('hex');
+  const fingerprint = sha256(JSON.stringify([scope, q, taskKind, templateId, ownerId])).toString('hex');
   let cursor: ParsedCatalogQuery['cursor'] = null;
   if (query.cursor !== undefined) {
     if (typeof query.cursor !== 'string' || query.cursor.length > 500 || !/^[A-Za-z0-9_-]+$/.test(query.cursor)) throw bad();
@@ -73,7 +83,7 @@ export function parseCatalogQuery(raw: unknown, ownerId: string | null): ParsedC
         || typeof decoded[0] !== 'string' || !Number.isFinite(Date.parse(decoded[0]))
         || new Date(decoded[0]).toISOString() !== decoded[0]
         || !isPublicationId(decoded[1]) || decoded[2] !== fingerprint) throw bad();
-      cursor = { publishedAt: decoded[0], publicationId: decoded[1] };
+      cursor = { at: decoded[0], publicationId: decoded[1] };
     } catch { throw bad(); }
   }
   return { q, taskKind, templateId, limit, cursor, fingerprint };

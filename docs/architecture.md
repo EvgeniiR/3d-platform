@@ -2043,6 +2043,43 @@ have client-generated retry-stable ids, bounded plain text, live attribution, an
 own-comment removal action. Profile, vote, and comment writes are online-only and use the
 server's session, origin, validation, and rate-limit rules. They do not edit the lesson.
 
+### Private marks in the taskbook
+
+A favourite is one teacher's private mark on a taskbook address — the same `TaskbookTarget`
+that carries votes and comments, so a built-in exercise and a published task are marked
+alike and the taskbook needs no second identity for a row. It is not document state: it
+never enters `DocumentState`, the undo history, a snapshot or a share, and unlike a vote it
+joins no public count and reorders nobody else's list.
+
+`src/app/favorites.ts` holds the model — the marked set, the changes still owed to the
+account, the ordering and the grouping — and `useFavorites` binds it to one persistence
+scope: the device list without an account, the account list with one. The taskbook window
+is what turns the account exchange on, so a lesson that never opens the library asks the
+account for nothing. Marks made before signing in are never adopted silently (D-077): the
+account list opens with an explicit offer to transfer what the device holds, and that
+question is answered once per browser and account.
+
+The list decides its order when it is built, not while it is on screen. Marking a card
+changes its star at once and its place only at the next opening, so the row a teacher was
+about to read does not move under their hand; within the marked group the newest mark
+leads. Marks obey the search and the filters instead of overriding them — «Только
+избранные» stands beside figure, method and level, and one reset clears them together.
+
+Built-in exercises are grouped in the browser, where the whole collection already lives.
+Published tasks are paged by the server: `GET /api/catalog/favorites` returns the marked
+publications ordered by the mark, drawn as the group above the shared list, and the ordinary
+pages drop what that group already shows — otherwise a task marked on the seventh page
+would never reach the top of the first. A withdrawn publication stays in the list and says
+so. A mark whose exercise this build does not know is skipped when the list is drawn and is
+never quietly deleted.
+
+What has not reached the account is kept per address as the last action on it, not as a
+history of taps, so a teacher who marks and unmarks the same task offline owes the account
+one write. The answer that arrives never overwrites a change made while it was in flight. A
+refusal the account will repeat — an unknown address, the list limit — drops that one change
+instead of holding every later mark behind it; a mark made without an account queues
+nothing at all.
+
 ## Solvers and visualization
 
 Solvers in `src/solve/` do not depend on Three.js. They return steps, formulas, and

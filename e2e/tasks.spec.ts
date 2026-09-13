@@ -110,7 +110,7 @@ test('task previews and combined filters preserve the working board', async ({ p
   }
   await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill('No matching lesson anywhere');
   await expect(dialog.getByText('Готовых задач по этому запросу нет.', { exact: false })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Сбросить поиск' }).click();
+  await dialog.getByRole('button', { name: 'Сбросить отбор' }).click();
   expect(await dialog.locator('.library-item').count()).toBeGreaterThan(3);
   const ownTab = dialog.getByRole('tab', { name: 'Сохранённые сцены', exact: true });
   await ownTab.focus();
@@ -232,6 +232,40 @@ for (const source of ['builtin', 'publication'] as const) {
   await expect(preview(page).getByRole('button', { name: 'Удалить свой комментарий', exact: true })).toHaveCount(0);
 });
 }
+
+/**
+ * A mark made without an account is a note on this device; the account adopts it only when
+ * the teacher says so (D-077). The taskbook is where both halves of that meet.
+ */
+test('a task marked before signing in is offered to the account and then leads its list', async ({ page }) => {
+  await signIn(page, 'author@example.test');
+  await setProfile(page, 'Автор задач');
+  await publish(page, 'Сечение куба для урока');
+  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await signOut(page);
+
+  const dialog = await openTasks(page);
+  await dialog.getByRole('button', { name: 'Задачи учителей', exact: true }).click();
+  const shared = dialog.locator('.tasks-publication-card').filter({ hasText: 'Сечение куба для урока' });
+  await expect(shared).toBeVisible();
+  await shared.getByRole('button', { name: 'Избранное', exact: true }).click();
+  await expect(shared.locator('.tasks-result')).toHaveClass(/is-favorite/);
+  await dialog.getByRole('button', { name: 'Только избранные', exact: true }).click();
+  await expect(dialog.getByText('Отмеченные задачи учителей хранятся в аккаунте.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  await signIn(page, 'teacher@example.test');
+  await openTasks(page);
+  const offer = tasks(page).locator('.tasks-transfer');
+  await expect(offer).toContainText('До входа в аккаунт здесь отмечено задач: 1');
+  await offer.getByRole('button', { name: 'Перенести в аккаунт', exact: true }).click();
+  await expect(offer).toHaveCount(0);
+  await tasks(page).getByRole('button', { name: 'Задачи учителей', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'Только избранные', exact: true }).click();
+  await expect(tasks(page).getByText('Избранных задач учителей: 1', { exact: true })).toBeVisible();
+  await expect(tasks(page).locator('.tasks-publication-card')).toHaveCount(1);
+  await expect(tasks(page).locator('.tasks-result')).toContainText('Сечение куба для урока');
+});
 
 test('a delayed accepted open finishes before a newer publication hash is previewed', async ({ page }) => {
   await signIn(page, 'navigation-author@example.test');

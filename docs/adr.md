@@ -1,8 +1,8 @@
-# Product and technical decisions
+# Architecture decision record
 
-This record contains stable choices that can otherwise look like unfinished
-implementation. Current structure and behavior belong in
-[architecture.md](architecture.md); server structure belongs in
+This is the project's architecture decision record: the stable product and technical
+choices that can otherwise look like unfinished implementation. Current structure and
+behavior belong in [architecture.md](architecture.md); server structure belongs in
 [backend.md](backend.md).
 
 A decision belongs here only when all three conditions hold:

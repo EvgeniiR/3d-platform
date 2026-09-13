@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { isPublicationId, normalizePublicName } from '../../src/app/catalog';
 import { readSession, requireSession } from '../auth/session';
 import { checkedPublicationId, invalidPublication, parseCatalogQuery, parseCatalogSubmission } from '../catalog/record';
-import { listPublications, publishCatalog, readProfile, readPublication, recordPublicationView, setPublicationListed } from '../catalog/store';
+import { listFavoritePublications, listPublications, publishCatalog, readProfile, readPublication, recordPublicationView, setPublicationListed } from '../catalog/store';
 import { ApiError } from '../errors';
 import { ownerRateKey } from '../rateLimit';
 
@@ -33,6 +33,12 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
     const ownerId = await requireSession(app.db, request);
     reply.header('cache-control', 'private, no-store');
     return listPublications(app.db, parseCatalogQuery(request.query, ownerId), ownerId);
+  });
+  // A static segment outranks `/:id`, so a publication can never be addressed as this list.
+  app.get('/favorites', { config: { rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: byOwner } } }, async (request, reply) => {
+    const ownerId = await requireSession(app.db, request);
+    reply.header('cache-control', 'private, no-store');
+    return listFavoritePublications(app.db, parseCatalogQuery(request.query, ownerId, 'favorites'), ownerId);
   });
   app.post('/', {
     config: { rateLimit: { max: 10, timeWindow: '1 hour', keyGenerator: byOwner } },

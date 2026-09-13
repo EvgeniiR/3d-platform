@@ -246,7 +246,11 @@ of the window and reveals the next exercises as it is scrolled.
 
 - **Task book:** choose between ready-made exercises and teacher-published tasks, narrow
   them by task type, figure, solution method and level, read a preview, and then open an
-  independent editable copy. Built-in tasks remain available offline.
+  independent editable copy. Built-in tasks remain available offline. «Избранное» on a card
+  or in its preview marks an exercise you teach from: marked tasks are starred, lead the
+  list the next time it opens, and have a filter of their own beside the other filters.
+  Without an account the marks stay on the device; signing in offers to carry them into the
+  account, where they follow you from the desk you prepare at to the board you teach at.
 - **Saved scenes:** continue the current draft, search all saved scenes, restore a recently
   replaced scene, or explicitly copy device work into the signed-in account. Recovery keeps
   the five most recently replaced works, one slot per work holding its latest state, and
