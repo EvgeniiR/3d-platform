@@ -25,7 +25,8 @@ async function clearLabels(page:Page){await expect.poll(async()=>{
 async function orbit(page:Page,dx:number,dy:number,touch=false){if(touch)await touchDrag(page,{x:960,y:550},dx,dy,4);else{await page.mouse.move(960,550);await page.mouse.down();await page.mouse.move(960+dx,550+dy,{steps:4});await page.mouse.up();}await nextFrames(page,4);}
 for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()=>{
   test.use({viewport:{width:1920,height:1080},hasTouch:profile==='touch-board',deviceScaleFactor:profile==='touch-board'?2:1});
-  test('height and centre labels remain separate, anchored and stable across axial camera directions',async({page})=>{
+  for (const [direction, view] of [['top', 'сверху'], ['bottom', 'снизу']] as const) {
+  test(`height and centre labels remain separate, anchored and stable around the ${direction} view`,async({page})=>{
     test.setTimeout(90000);if(profile==='touch-board')await useCoarsePointer(page);
     await page.goto('/');await waitForScene(page);await openTask(page,'Цилиндр: объём по радиусу и высоте');
     await openObjectCatalog(page);await page.getByTestId('body-row').click();
@@ -37,7 +38,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     await page.locator('.step').last().click();
     await expect(page.locator('.scene-label--cue').filter({hasText:/^h$/})).toBeVisible();
     const rows=[];
-    for(const view of ['сверху','снизу'])for(const dx of [-35,0,35])for(const dy of [-40,0,40]){
+    for(const dx of [-35,0,35])for(const dy of [-40,0,40]){
       await chooseCameraView(page,view);await nextFrames(page,4);if(dx||dy)await orbit(page,dx,dy,profile==='touch-board');
       await clearLabels(page);const before=await labels(page);
       for(const label of before){const [x,y]=label.offset.split(' ').map(parseFloat);expect(Math.hypot(x||0,y||0)).toBeLessThanOrEqual(81);if(Math.hypot(x||0,y||0)>28)expect(label.leader).toBe(true);}
@@ -49,13 +50,14 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       expect(changed).toBeLessThanOrEqual(2);rows.push({view,dx,dy,before,after});
     }
     for(const view of ['спереди','сбоку','изометрия']){await chooseCameraView(page,view);await nextFrames(page,4);await clearLabels(page);}
-    await chooseCameraView(page,'сверху');await nextFrames(page,4);await orbit(page,35,40,profile==='touch-board');await clearLabels(page);
-    mkdirSync(evidence,{recursive:true});writeFileSync(`${evidence}/${profile}-label-camera-sweep.json`,JSON.stringify(rows,null,2));
-    await page.waitForSelector('.viewport canvas');await page.screenshot({path:`${evidence}/${profile}-cylinder-near-axial-hidden-answer.png`});
+    await chooseCameraView(page,view);await nextFrames(page,4);await orbit(page,35,40,profile==='touch-board');await clearLabels(page);
+    mkdirSync(evidence,{recursive:true});writeFileSync(`${evidence}/${profile}-${direction}-label-camera-sweep.json`,JSON.stringify(rows,null,2));
+    await page.waitForSelector('.viewport canvas');await page.screenshot({path:`${evidence}/${profile}-${direction}-cylinder-near-axial-hidden-answer.png`});
     await page.getByRole('button',{name:'Показать ответ',exact:true}).click();await clearLabels(page);
-    await page.screenshot({path:`${evidence}/${profile}-cylinder-near-axial-answer.png`});
+    await page.screenshot({path:`${evidence}/${profile}-${direction}-cylinder-near-axial-answer.png`});
     await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();await expect(page.locator('.scene-label--cue')).toHaveCount(0);
   });
+  }
   test('tetrahedron proofs show the bisector and the base centre with readable formulas and step cues',async({page})=>{
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
     for(const [title,stepTitle,label] of [['Тетраэдр: медиана грани и её сторона','Медиана, высота и биссектриса','median-bisector'],['Тетраэдр: высота правильного тетраэдра','Радиус основания по медиане','base-centre']]){

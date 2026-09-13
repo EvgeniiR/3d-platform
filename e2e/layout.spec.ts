@@ -2,12 +2,12 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   canvas,
-  clickScene,
   nextFrames,
   openFigureEditor,
   sceneSwitch,
   waitForScene,
   openTaskFields,
+  pointLabelAnchors,
 } from './helpers';
 
 /**
@@ -119,7 +119,9 @@ for (const storage of ['available', 'blocked'] as const) {
         await page.setViewportSize({ width, height: 1080 });
         await nextFrames(page);
         expect(await horizontalOverflow(page), `${width}px page overflow, wide text ${wideText}`).toBe(0);
-        if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+        const actions = topbar.getByRole('button', { name: 'Действия', exact: true });
+        const compact = await actions.isVisible();
+        if (compact) await actions.click();
         for (const command of commands) await expect(topbar.getByRole('button', { name: command, exact: true })).toBeVisible();
         await expect(topbar.locator('.save-status__line')).toHaveText('Черновик');
         const items = await topbar.locator('button:visible, input:visible, .save-status:visible').evaluateAll((nodes) => nodes.map((node) => {
@@ -135,7 +137,7 @@ for (const storage of ['available', 'blocked'] as const) {
             expect(overlap, `${width}px ${item.text} overlaps ${other.text}`).toBe(false);
           }
         }
-        if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+        if (compact) await actions.click();
         if (storage === 'blocked') {
           const issue = topbar.locator('.topbar__issue');
           await expect(issue).toContainText('Экспортируйте задачу файлом');
@@ -223,7 +225,7 @@ test('на компактном рабочем месте открыта тол�
   await expect(page.locator('.column--right')).toBeInViewport();
 });
 
-test('режим показа отдаёт рабочую область сцене и оставляет явный выход', async ({ page }) => {
+test('presentation gives the scene the workspace and keeps read-only inspection and an explicit exit', async ({ page }) => {
   await open(page, 1680, 1000);
   await page.getByRole('button', { name: 'Режим показа' }).click();
 
@@ -251,10 +253,21 @@ test('режим показа отдаёт рабочую область сце�
   await expect(overview).toBeVisible();
   await expect(overview.getByRole('button', { name: 'Изменить' })).toBeDisabled();
   await expect(overview.getByRole('button', { name: '+ Добавить', exact: true })).toBeDisabled();
-  await expect(overview.getByRole('button', { name: 'Все объекты' })).toBeDisabled();
+  await expect(overview.getByRole('button', { name: 'Все объекты' })).toBeEnabled();
   await expect(overview.getByLabel('Единица длины')).toBeDisabled();
-  await clickScene(page, [0.5, 0.5]);
-  await expect(page.locator('.column--left .object-inspector')).toHaveCount(0);
+  await overview.getByRole('button', { name: 'Все объекты' }).click();
+  const catalog = page.locator('[data-figure-route="catalog"]');
+  await expect(catalog).toBeVisible();
+  await expect(catalog.getByTestId('visibility-toggle')).toHaveCount(0);
+  const vertices = catalog.locator('[data-catalog-group="vertices"]');
+  await vertices.locator('.catalog-group__toggle').click();
+  await vertices.locator('.object-row').first().click();
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-read-only', 'true');
+  await expect(inspector.locator('input, select, textarea')).toHaveCount(0);
+  await expect(inspector.getByRole('button', { name: 'Выбрать второй объект' })).toHaveCount(0);
+  await inspector.getByRole('button', { name: 'Показать размеры' }).click();
+  await expect(inspector.getByRole('button', { name: 'Скрыть размеры' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Задача и решение', exact: true }).click();
 
@@ -416,7 +429,7 @@ test('presentation task drawer keeps camera and drawing fit controls in the visi
       `${width}px net control`,
     );
     await expectOutsideDrawer(
-      '.net-panel .canvas-overlay--bottom .overlay-group:last-child .switch',
+      '.net-panel .net-control-group .switch',
       drawer!,
       `${width}px net length control`,
     );
@@ -843,17 +856,13 @@ async function namesOutsideCanvas(page: Page): Promise<string[]> {
   });
 }
 
-/** How wide the figure stands on screen, measured between the names at its ends. */
+/** Figure extent uses stable point-label anchors, independently of screen-space offsets. */
 async function figureSpread(page: Page): Promise<number> {
-  return await page.evaluate(() => {
-    const boxes = [...document.querySelectorAll<HTMLElement>('.viewport-labels [data-point-label]')]
-      .map((label) => label.getBoundingClientRect())
-      .filter((box) => box.width > 0);
-    if (boxes.length < 2) return 0;
-    const xs = boxes.map((box) => box.left + box.width / 2);
-    const ys = boxes.map((box) => box.top + box.height / 2);
-    return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  });
+  const points = await pointLabelAnchors(page);
+  if (points.length < 2) return 0;
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 }
 
 /**
@@ -972,5 +981,29 @@ test('every camera command stays whole in the form the width chooses', async ({ 
     expect(heights.every((height) => height >= 40), `button heights: ${heights.join(', ')}`).toBe(true);
   } else {
     await expect(page.getByRole('combobox', { name: 'Вид камеры' }).locator('option')).toHaveCount(7);
+  }
+});
+
+
+test('solve stays visible while task fields and method comparisons scroll', async ({ page }) => {
+  await open(page, 1680, 1000);
+  await openFigureEditor(page);
+  const solve = page.getByRole('button', { name: 'Решить', exact: true });
+  for (const height of [720, 900, 1080]) {
+    await page.setViewportSize({ width: 1680, height });
+    await nextFrames(page);
+    await expect(solve).toBeInViewport({ ratio: 1 });
+    await openTaskFields(page);
+    await expect(solve).toBeInViewport({ ratio: 1 });
+    await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+    const methods = page.locator('.solution-method__options button');
+    for (const method of await methods.all()) {
+      await method.scrollIntoViewIfNeeded();
+      await expect(method).toBeInViewport({ ratio: 1 });
+      await expect(solve).toBeInViewport({ ratio: 1 });
+      await method.click({ trial: true });
+    }
+    await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+    await page.getByRole('button', { name: 'Скрыть поля', exact: true }).click();
   }
 });

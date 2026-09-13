@@ -106,6 +106,19 @@ export async function nextFrames(page: Page, count = 2): Promise<void> {
   );
 }
 
+/** Projected point-label anchors, before screen-space collision avoidance. */
+export async function pointLabelAnchors(page: Page): Promise<{ id: string; x: number; y: number }[]> {
+  return page.locator('.viewport-labels [data-point-label]').evaluateAll((elements) =>
+    elements.map((element) => {
+      const label = element as HTMLElement;
+      const coordinates = [...label.style.transform.matchAll(/(-?[\d.]+)px/g)]
+        .map((match) => Number(match[1]));
+      if (coordinates.length !== 2) throw new Error(`Point ${label.dataset.pointLabel} has no rendered projection`);
+      return { id: label.dataset.pointLabel!, x: coordinates[0], y: coordinates[1] };
+    }),
+  );
+}
+
 /** Размеры холста — по ним доли превращаются в экранные точки. */
 async function canvasBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await canvas(page).boundingBox();

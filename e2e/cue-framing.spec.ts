@@ -84,18 +84,33 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     }
 
   });
-  test('explicit preset and orbit before solving preserve teacher camera intent',async({page})=>{
-    if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
-    for(const action of ['preset','orbit','zoom','pan'])await test.step(action,async()=>{
-      await openTask(page,title,'prism');await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');
-      if(action==='preset')await chooseCameraView(page,'спереди');
-      else{const box=await page.locator('.viewport canvas').boundingBox();const x=box!.x+box!.width*.88,y=box!.y+box!.height*.18;
-        await page.mouse.move(x,y);
-        if(action==='zoom')await page.mouse.wheel(0,100);
-        else{await page.mouse.down({button:action==='pan'?'right':'left'});await page.mouse.move(x+38,y+25,{steps:8});await page.mouse.up({button:action==='pan'?'right':'left'});}
+  for (const action of ['preset', 'orbit', 'zoom', 'pan'] as const) {
+    test(`explicit ${action} before solving preserves teacher camera intent`, async ({ page }) => {
+      if (profile === 'touch-board') await useCoarsePointer(page);
+      await page.goto('/');
+      await waitForScene(page);
+      await openTask(page, title, 'prism');
+      await page.getByLabel('Метод решения', { exact: true }).selectOption('coordinate');
+      if (action === 'preset') {
+        await chooseCameraView(page, 'спереди');
+      } else {
+        const box = (await page.locator('.viewport canvas').boundingBox())!;
+        const x = box.x + box.width * .88, y = box.y + box.height * .18;
+        await page.mouse.move(x, y);
+        if (action === 'zoom') await page.mouse.wheel(0, 100);
+        else {
+          const button = action === 'pan' ? 'right' : 'left';
+          await page.mouse.down({ button });
+          await page.mouse.move(x + 38, y + 25, { steps: 8 });
+          await page.mouse.up({ button });
+        }
       }
-      await nextFrames(page,60);const chosen=await anchors(page);await page.getByRole('button',{name:'Решить',exact:true}).click();expectSameCamera(await anchors(page),chosen);
-      await angleStep(page);expectSameCamera(await anchors(page),chosen);
+      await nextFrames(page, 60);
+      const chosen = await anchors(page);
+      await page.getByRole('button', { name: 'Решить', exact: true }).click();
+      expectSameCamera(await anchors(page), chosen);
+      await angleStep(page);
+      expectSameCamera(await anchors(page), chosen);
     });
-  });
+  }
 });

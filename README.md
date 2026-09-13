@@ -30,6 +30,7 @@ English.
    infer mathematics from prose.
 5. **Choose an explanation.** Select «Метод решения». Available methods provide a complete
    derivation for the current data; an unavailable method explains the missing support.
+   The «Решить» button stays at the bottom of the task panel while its contents scroll.
 6. **Present the solution.** Reveal the exact answer and the annotated derivation one
    step at a time. Switch methods to discuss another argument for the same task.
 

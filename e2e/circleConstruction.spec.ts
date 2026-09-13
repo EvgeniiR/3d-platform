@@ -69,7 +69,7 @@ test('incircle contact points and radii are exact constructions with one-step un
 
 for (const [tab, circleId] of [['Развёртка', 'net-circle'], ['Проекция', 'projection-circle']] as const) {
   test(`a circumcircle accepts points outside its square face throughout the contour on ${tab}`, async ({ page }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(Math.max(test.info().timeout, 60_000));
     await buildCircle(page, 'face-circumcircle');
     await page.getByRole('button', { name: tab, exact: true }).click();
     await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
@@ -169,7 +169,7 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
 
 
 for (const camera of ['default', 'top', 'oblique'] as const) test(`dragging a circle point in 3D keeps exact membership and each gesture is undoable (${camera})`, async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(Math.max(test.info().timeout, 60_000));
   await buildCircle(page, 'face-circumcircle');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();

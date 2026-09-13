@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { FOLD_VIEW_MIN_NORMAL_SHARE } from '../src/geometry/foldView';
-import { SPOT, canvas, clickScene, chooseCameraView, nextFrames, openFigureEditor, openObjectCatalog, pointDefs, waitForScene } from './helpers';
+import { SPOT, canvas, clickScene, chooseCameraView, nextFrames, openFigureEditor, openObjectCatalog, pointDefs, pointLabelAnchors, waitForScene } from './helpers';
 
 /**
  * Складывание фигуры в развёртку. Проверяется то, чего не видно модулю: что сцена
@@ -84,8 +84,12 @@ test('на середине раскрытия грани держатся др�
 
 test('the complete net is framed and folding restores the previous camera', async ({ page }) => {
   const viewport = page.locator('.viewport');
-  const original = await page.locator('[data-point-label="A"]').boundingBox();
-  if (!original) throw new Error('Vertex A is not visible before unfolding');
+  // CSS2D transforms locate stable anchors attached to the vertices. Collision avoidance may keep a
+  // different label offset after unfolding, independently of the restored camera.
+  const anchors = () => pointLabelAnchors(page);
+  await nextFrames(page);
+  const original = await anchors();
+  expect(original).toHaveLength(8);
 
   await openFold(page);
   await slider(page).fill('100');
@@ -104,16 +108,7 @@ test('the complete net is framed and folding restores the previous camera', asyn
     && y >= viewportBox.y && y <= viewportBox.y + viewportBox.height)).toBe(true);
 
   await slider(page).fill('0');
-  await expect.poll(async () => {
-    const restored = await page.locator('[data-point-label="A"]').boundingBox();
-    if (!restored) return Number.POSITIVE_INFINITY;
-    return Math.max(
-      Math.abs(restored.x - original.x),
-      Math.abs(restored.y - original.y),
-      Math.abs(restored.width - original.width),
-      Math.abs(restored.height - original.height),
-    );
-  }).toBeLessThan(1);
+  await expect.poll(anchors).toEqual(original);
 });
 
 test('a cone unfolds through intermediate states into its existing net', async ({ page }) => {

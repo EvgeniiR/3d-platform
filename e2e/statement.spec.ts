@@ -325,7 +325,7 @@ test('task data stays folded while the statement names every field', async ({ pa
   // The statement block mentions the task data too, so the block is taken by its own
   // heading rather than by the words it contains.
   const data = page.locator('.task-subsection').filter({ has: page.getByRole('heading', { name: 'Данные задачи' }) });
-  await expect(data).toContainText('Все поля задачи стоят в условии');
+  await expect(data).toContainText('Все поля есть в условии.');
   await expect(page.locator('.slot').first()).toBeHidden();
   // The main action of the product is visible without scrolling the right column.
   await expect(page.getByRole('button', { name: 'Решить' })).toBeInViewport({ ratio: 1 });

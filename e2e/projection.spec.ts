@@ -646,7 +646,7 @@ test('скрытая точка пропадает и с выносного че
 
 
 test('an edge-on circumcircle remains visible and refuses ambiguous points across face projections', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(Math.max(test.info().timeout, 60_000));
   await openCircleForm(page);
   await page.getByLabel('Вид окружности').selectOption('face-circumcircle');
   await page.getByLabel('Грань для окружности').selectOption({ index: 1 });

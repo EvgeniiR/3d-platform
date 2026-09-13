@@ -2112,6 +2112,10 @@ angle relation are explicit. Angle steps and final cues use those same rays and 
 constructed vertices. Formula rendering and cue labels are verified alongside exact
 answers; disclosure state controls the complete cue set, including auxiliary labels.
 
+The authoring «Решить» row sticks to the bottom of the task section within its scroll
+container. Long statements and method comparisons cannot push the primary action out
+of view; the row retains its own layout space so every field remains reachable by scrolling.
+
 `TaskPanel` has one «Метод решения» control both during preparation and in the presentation
 drawer. A formula-only body task shows a static method name and description instead; an
 unsupported saved method exposes an explicit recovery action. Its description and «Выбрать и сравнить методы» disclosure explain the available

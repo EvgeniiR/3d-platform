@@ -212,15 +212,15 @@ test('шар внутри куба закрыт им и на сцене, и на
   await expect(page.getByTestId('projection-body-arc')).toHaveCount(0);
 });
 
-test('выносной чертёж строится по самому телу: поперёк оси и вдоль неё', async ({ page }) => {
+test('a round body supplies transverse and axial projection bases with its complete givens', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
 
   // База у тела своя: грани и вершины у него нет, а два вида — есть.
   const base = page.locator('.proj-panel select').first();
   await expect(base.locator('option')).toHaveText([
-    'цилиндр OO₁ радиуса 2: поперёк оси',
-    'цилиндр OO₁ радиуса 2: вдоль оси',
+    'цилиндр OO₁ радиуса 2, высота равна 5: поперёк оси',
+    'цилиндр OO₁ радиуса 2, высота равна 5: вдоль оси',
   ]);
   // Поперёк оси цилиндр — прямоугольник: две образующие и два основания с ребра.
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
@@ -421,20 +421,23 @@ test('щелчок по телу вставляет его в условие', a
   await expect(statement).toContainText('шар с центром M');
 });
 
-test('сечение цилиндра плоскостью даёт круг с π в ответе', async ({ page }) => {
+test('a transverse cylinder section produces a circle with pi in its exact area', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
   await page.getByRole('button', { name: 'Подготовить поперечное сечение' }).click();
 
-  await expect(page.getByLabel('Что сечём')).toHaveValue('body-1');
+  await expect(page.getByLabel('Что сечём', { exact: true })).toHaveValue('body-1');
   await expect(page.locator('.slot').filter({ hasText: 'Секущая плоскость' }).locator('.slot__count')).toHaveText('3/3');
   await page.getByRole('button', { name: 'Решить' }).click();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
 
-  // Круг радиуса 2: πR² = 4π. π остаётся в ответе, десятичное приближение — рядом.
+  // Radius 2 gives area 4π; retain the exact value beside its decimal approximation.
   await expect(page.locator('.answer__value')).toContainText('12,5664');
-  await expect(page.locator('.column--right')).toContainText('Сечение цилиндра перпендикулярно оси');
+  // The geometric explanation belongs to the revealed steps, separate from the answer.
+  await page.getByRole('button', { name: 'Показать все шаги' }).click();
+  await expect(page.locator('.column--right')).toContainText('Плоскость, параллельная основаниям');
+  await expect(page.locator('.column--right')).toContainText('Сечение — круг');
 });
 
 test('catalogue body hover highlights the body on the projection', async ({ page }) => {

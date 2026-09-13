@@ -208,7 +208,7 @@ test('«пунктир» включён сразу и по-прежнему вы
   await expect(toggle.locator('input')).toBeChecked();
 });
 
-test('пресеты оформления переключают согласованный набор элементов', async ({ page }) => {
+test('appearance presets switch a coherent set of drawing flags', async ({ page }) => {
   await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
   const menu = page.locator('.display-settings');
 
@@ -232,7 +232,7 @@ test('пресеты оформления переключают согласо�
 
   await menu.getByRole('button', { name: 'Каркас', exact: true }).click();
   await expect(menu.getByText('Заливка поверхностей', { exact: true }).locator('..').locator('input')).not.toBeChecked();
-  await expect(page.locator('.center-status')).toContainText('Каркас');
+  await expect(menu.getByRole('button', { name: 'Каркас', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('начало координат не дублирует имя вершины', async ({ page }) => {
@@ -242,7 +242,7 @@ test('начало координат не дублирует имя верши�
   await expect(origin).toBeHidden();
 });
 
-test('осмысленный текст читается с учебной дистанции', async ({ page }) => {
+test('secondary text remains readable at classroom distance', async ({ page }) => {
   // Заполним условие, чтобы на экране оказались и счётчик шага, и статус решения.
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
@@ -252,7 +252,7 @@ test('осмысленный текст читается с учебной ди�
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await expect(page.locator('.center-status')).toContainText('Условие заполнено');
+  await expect(page.locator('.center-status')).toContainText('«Решить» в правой колонке');
   await expect(page.locator('.center-status .status__mode')).toHaveCount(0);
   await page.getByRole('button', { name: 'Решить' }).click();
 

@@ -22,6 +22,12 @@ by a retry still fails the build through `failOnFlakyTests`. Slow execution is u
 evidence: it exposes a different set of races, including persistence races that can be rare
 on a development workstation.
 
+A long scenario's local timeout is a minimum: it must preserve a larger budget supplied
+by the runner configuration or command line. Use `Math.max(test.info().timeout, minimum)`
+when extending an individual test so a local allowance cannot shorten the CI budget.
+Independent gestures or camera families use separate parameterized tests, retaining every
+probe while giving each scenario its own setup and execution budget.
+
 ## Assert properties over the parameter that carries the defect
 
 When behaviour varies continuously or across a value domain, test a grid rather than an
@@ -45,6 +51,11 @@ because two individually large targets can still steal presses from each other.
 Solver-cue tests cover every task kind and both branches of solvers whose output shape can
 diverge. The corpus asserts its own coverage so adding a task cannot leave the check green
 by omission.
+
+Camera restoration and zoom checks compare the projected anchors attached to point labels.
+Their screen-space collision offsets may legitimately remain different after a view change;
+a label rectangle therefore cannot prove whether the camera returned. Label clipping and
+collision checks continue to inspect the actual displayed rectangles.
 
 ## Manual review remains separate
 

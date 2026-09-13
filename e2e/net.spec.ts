@@ -10,6 +10,7 @@ import {
   openCircleForm,
   openObjectCatalog,
   pointDefs,
+  sceneSwitch,
   svgTouchCancel,
   svgTouchDrag,
   svgTouchJitterAtPolygon,
@@ -284,6 +285,11 @@ test('a point placed on an outside-face circle chord stays on the unfolded drawi
   await page.getByRole('button', { name: 'Построить окружность' }).click();
   await openObjectCatalog(page);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  // In the stacked board layout the tiny circle falls inside existing vertices'
+  // touch targets. Enlarge the drawing so this scenario really creates circle points.
+  await sceneSwitch(page, 'фигура рядом').click();
+  await page.locator('.net-panel').getByRole('button', { name: 'вписать', exact: true }).click();
+  await page.locator('.net-panel').getByRole('button', { name: 'Приблизить развёртку', exact: true }).click();
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   for (const degrees of [-30, 30]) {
     const at = await page.getByTestId('net-circle').evaluate((element, degrees) => {
@@ -295,6 +301,8 @@ test('a point placed on an outside-face circle chord stays on the unfolded drawi
         circle.cy.baseVal.value + circle.r.baseVal.value * Math.sin(angle)).matrixTransform(matrix);
       return { x: point.x, y: point.y };
     }, degrees);
+    await page.mouse.move(at.x, at.y);
+    await expect(page.getByTestId('net-preview')).toContainText('окружности');
     await page.mouse.click(at.x, at.y);
     await nextFrames(page);
   }
