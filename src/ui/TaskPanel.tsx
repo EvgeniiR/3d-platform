@@ -8,7 +8,7 @@ import { displayName } from '../math/format';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolutionMethod, SolveOutcome, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
-import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled } from '../solve/types';
+import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
 import { Button, Callout, Chip, Field, Formula, Section, Select } from './atoms';
@@ -58,8 +58,20 @@ export function TaskPanel({
   const statementWarning = generatedStatementWarning(state);
   const spec = getTaskSpec(state.taskKind);
   const nameOf = (id: string) => displayName(points.find((point) => point.id === id)?.name ?? '?');
+  /*
+   * What a body field holds right now, read once for the whole panel.
+   *
+   * An empty field means the polyhedron — but only on a scene that has one. On a scene of
+   * round bodies alone there is nothing for that default to point at, the reducer refuses
+   * `figure` there, and the field must ask for a body instead of offering an object the
+   * scene does not contain.
+   */
+  const hasFigure = state.scene.points.some((point) => point.role === 'vertex');
+  /** Only a field that takes an object at all; a point field holds point ids. */
+  const targetValue = (field: SlotSpec): string => (field.target === undefined ? '' :
+    (state.slots[field.key] ?? [])[0] ?? (field.target === 'figure-or-body' && hasFigure ? FIGURE_TARGET : ''));
   const ready = spec.slots.every(
-    (field) => field.target === 'figure-or-body' || slotFilled(field, state.slots[field.key]),
+    (field) => (field.target ? targetValue(field) !== '' : slotFilled(field, state.slots[field.key])),
   );
   const solution = outcome?.ok ? outcome.solution : null;
   const selectedMethod = methodOptions.find((option) => option.method === state.solutionMethod);
@@ -116,8 +128,7 @@ export function TaskPanel({
   const dataShown = !dataFoldable || dataOpen;
   const dataSummary = summarySlots.map((field) => {
     if (field.target) {
-      const value = (state.slots[field.key] ?? [])[0]
-        ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
+      const value = targetValue(field);
       const body = bodies.find((item) => item.id === value);
       return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? 'многогранник' : 'не выбрано');
     }
@@ -243,17 +254,16 @@ export function TaskPanel({
                     onMouseLeave: () => onStatementReferenceFocus(null),
                   };
                   if (field.target) {
-                    const value = (state.slots[field.key] ?? [])[0]
-                      ?? (field.target === 'figure-or-body' ? FIGURE_TARGET : '');
-                    const options = field.target === 'figure-or-body'
-                      ? [
-                          { value: FIGURE_TARGET, label: 'многогранник' },
-                          ...bodies.map((body) => ({ value: body.id, label: body.label })),
-                        ]
-                      : [
-                          { value: '', label: bodies.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' },
-                          ...bodies.map((body) => ({ value: body.id, label: body.label })),
-                        ];
+                    const value = targetValue(field);
+                    // «многогранник» is offered only where there is one: on a scene of
+                    // round bodies the reducer refuses that value, and a list has no
+                    // business showing a choice that cannot be made.
+                    const figureOption = field.target === 'figure-or-body' && hasFigure;
+                    const options = [
+                      ...(figureOption ? [{ value: FIGURE_TARGET, label: 'многогранник' }] : []),
+                      ...(figureOption ? [] : [{ value: '', label: bodies.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' }]),
+                      ...bodies.map((body) => ({ value: body.id, label: body.label })),
+                    ];
                     return (
                       <div className={'slot' + (value ? ' is-full' : '')} key={field.key} {...focusField}>
                         <Field label={field.label}>
@@ -356,7 +366,10 @@ export function TaskPanel({
           method={state.solutionMethod}
           options={methodOptions}
           ready={ready}
-          formulaOnly={state.taskKind === 'solid-volume' || state.taskKind === 'solid-surface-area' || (state.taskKind === 'section' && (state.slots.target?.[0] ?? FIGURE_TARGET) !== FIGURE_TARGET)}
+          /* D-091: only a body task answered by the body's own formula has nothing to
+             compare. Over the polyhedron these same kinds are ordinary figure tasks and
+             keep the method list, unavailable methods included with their reason. */
+          formulaOnly={spec.slots.some((field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetValue(field)))}
           reason={methodBlocked}
           onChange={(method) => dispatch({ type: 'set-solution-method', method })}
         />

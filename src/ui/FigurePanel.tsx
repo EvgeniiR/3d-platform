@@ -29,7 +29,7 @@ import { recognizeFaceCenter } from '../model/faceCenter';
 import { recognizePolyhedronCenter } from '../model/polyhedronCenter';
 import { axialSectionPlan } from '../model/axialSection';
 import { FACE_KINDS, faceSupport, type FaceKind } from '../model/faceCircles';
-import { bodyMeasures, circleMeasures, faceMeasures, pointMeasures, segmentMeasures, type Measurement } from '../model/measures';
+import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
@@ -294,6 +294,19 @@ function FigureOverview({
   const drawnSegments = scene.segments.filter((segment) => segment.kind === 'drawn').length;
   const constructed = drawnSegments + scene.circles.length + scene.bodies.length + auxPoints;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
+  /*
+   * Объём и полная поверхность самой фигуры — там же, где её вершины и грани, и под той
+   * же кнопкой «Показать размеры», что у грани, ребра и тела: это, как правило, и есть
+   * ответ задачи, а карточку видит весь класс.
+   *
+   * Пустой список означает «нечего измерять», а не ноль: у сцены из одних круглых тел
+   * многогранника нет, а у фигуры со сломанной оболочкой нет поверхности — и причину
+   * уже называет `FigureIssueList` ниже.
+   */
+  const figureSize = useMemo(
+    () => (roundOverview ? [] : figureMeasures(faces.map((face) => face.positions), state.scale)),
+    [roundOverview, faces, state.scale],
+  );
   const onlyBody = roundOverview && scene.bodies.length === 1 ? scene.bodies[0] : null;
   const overviewTitle = roundOverview
     ? onlyBody ? `${bodyWord(onlyBody.kind).charAt(0).toUpperCase()}${bodyWord(onlyBody.kind).slice(1)}` : 'Круглые тела'
@@ -336,6 +349,7 @@ function FigureOverview({
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {state.figureEdited && scene.template && !authoringDisabled ? <FigureEditedCallout dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} disabled={authoringDisabled} />
+        <MeasureReveal measurements={figureSize} />
       </section>
 
       <section className="overview-card" aria-labelledby="objects-overview-heading">

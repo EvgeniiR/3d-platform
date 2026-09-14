@@ -568,10 +568,21 @@ describe('round-solid measurements', () => {
     expect(surface.ok && surface.solution.answerTex).toBe('S = 28\\pi\\,a^{2} \\approx 87,9646\\,a^{2}');
   });
 
-  it('requires a selected, resolved round solid', () => {
-    const missing = solve('solid-volume', { slots: { body: [] }, bodies });
+  it('refuses a round solid the scene no longer has', () => {
+    const missing = solve('solid-volume', { slots: { body: [] }, targets: { 'solid-volume': 'gone' }, bodies });
     expect(missing.ok).toBe(false);
-    if (!missing.ok) expect(missing.error).toContain('Выберите');
+    if (!missing.ok) expect(missing.error).toContain('больше не существует');
+  });
+
+  it('measures the polyhedron when no body is chosen, and refuses when there is no surface', () => {
+    // An empty body field means the figure, and an empty scene has no figure either:
+    // the refusal has to name what is missing rather than answer with a zero (D-069).
+    const nothing = solve('solid-volume', { slots: { body: [] }, bodies });
+    expect(nothing.ok).toBe(false);
+    if (!nothing.ok) expect(nothing.error).toContain('выпуклая фигура');
+    const blocked = solve('solid-surface-area', { slots: { body: [] }, bodies, surfaceError: 'Операция недоступна: вершин мало' });
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) expect(blocked.error).toBe('Операция недоступна: вершин мало');
   });
 });
 

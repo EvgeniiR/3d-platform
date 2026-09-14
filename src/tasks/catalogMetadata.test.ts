@@ -21,7 +21,11 @@ describe('school catalogue filters', () => {
     for (const level of LIBRARY_LEVELS) expect(LIBRARY.some((task) => libraryLevel(task) === level.id), level.label).toBe(true);
   });
   it('separates body formula exercises from coordinate and vector arguments', () => {
-    const formulas = LIBRARY.filter((task) => task.kind === 'solid-volume' || task.kind === 'solid-surface-area' || (task.kind === 'section' && ['cylinder', 'cone', 'sphere'].includes(task.template.id)));
+    // The three kinds that accept either object are sorted by the object they actually
+    // hold, not by their kind: a round-solid scene has no polyhedron to measure or cut,
+    // so every such exercise there is answered by the body's own formula.
+    const measuring = ['solid-volume', 'solid-surface-area', 'section'];
+    const formulas = LIBRARY.filter((task) => measuring.includes(task.kind) && ['cylinder', 'cone', 'sphere'].includes(task.template.id));
     expect(formulas.length).toBeGreaterThan(0);
     for (const task of formulas) {
       expect(matchesLibraryFilters(task, { method: 'formula' })).toBe(true);
@@ -29,6 +33,17 @@ describe('school catalogue filters', () => {
       expect(libraryMethodLabel(task, 'coordinate')).toBe('По формулам тела');
     }
     expect(LIBRARY.filter((task) => matchesLibraryFilters(task, { method: 'formula' }))).toEqual(formulas);
+  });
+
+  it('keeps a volume or surface exercise on a polyhedron among the coordinate arguments', () => {
+    const onFigure = LIBRARY.filter((task) => (task.kind === 'solid-volume' || task.kind === 'solid-surface-area')
+      && libraryFigure(task) !== 'round');
+    expect(onFigure.map((task) => task.kind)).toEqual(expect.arrayContaining(['solid-volume', 'solid-surface-area']));
+    for (const task of onFigure) {
+      expect(matchesLibraryFilters(task, { method: 'formula' }), task.id).toBe(false);
+      expect(matchesLibraryFilters(task, { method: 'coordinate' }), task.id).toBe(true);
+      expect(libraryMethodLabel(task, 'coordinate')).toBe('Координатно-векторный');
+    }
   });
   it('makes method preferences explicit and keeps independently authored answers in fixtures only', () => {
     for (const task of LIBRARY.filter((entry) => entry.sourceFamily === 'platform-school')) {

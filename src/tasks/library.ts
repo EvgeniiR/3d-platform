@@ -307,6 +307,45 @@ const RAW_LIBRARY: LibraryTask[] = [
     expected: 'S = 8\\sqrt{3} \\approx 13,8564',
   },
   {
+    id: 'pyramid4-volume',
+    title: 'Правильная четырёхугольная пирамида: объём',
+    statement:
+      'В правильной пирамиде {figure} сторона основания равна {param:a}, а высота равна {param:h}. Найдите объём пирамиды.',
+    template: { id: 'pyramid', params: { n: '4', a: '6', h: '4' } },
+    kind: 'solid-volume',
+    slots: {},
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
+    level: 'foundation',
+    expected: 'V = 48',
+  },
+  {
+    id: 'prism6-volume',
+    title: 'Правильная шестиугольная призма: объём',
+    statement:
+      'В правильной шестиугольной призме {figure} сторона основания равна {param:a}, а боковое ребро равно {param:h}. Найдите объём призмы.',
+    template: { id: 'prism', params: { n: '6', a: '3', h: '4' } },
+    kind: 'solid-volume',
+    slots: {},
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
+    level: 'standard',
+    expected: 'V = 54\\sqrt{3} \\approx 93,5307',
+  },
+  {
+    id: 'prism6-surface-area',
+    title: 'Правильная шестиугольная призма: полная поверхность',
+    statement:
+      'В правильной шестиугольной призме {figure} сторона основания равна {param:a}, а боковое ребро равно {param:h}. Найдите площадь полной поверхности призмы.',
+    template: { id: 'prism', params: { n: '6', a: '2', h: '5' } },
+    kind: 'solid-surface-area',
+    slots: {},
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
+    level: 'standard',
+    expected: 'S = 60+12\\sqrt{3} \\approx 80,7846',
+  },
+  {
     id: 'cylinder-volume',
     title: 'Цилиндр: объём по радиусу и высоте',
     statement: 'Дан {body:body-1}. Найдите его объём.',
@@ -360,12 +399,15 @@ const EXISTING_SCHOOL_METHODS = new Set([
 ]);
 const EXISTING_VOLUME_METHODS = new Set(['cube-distance-point-plane', 'cube-distance-skew', 'prism6-distance-plane']);
 export const LIBRARY: LibraryTask[] = [
+  // The two sets above are a legacy default for entries that say nothing about methods.
+  // An entry that declares its own keeps them: that is how a task states which argument a
+  // teacher opens it with, and the older list must not quietly overwrite the statement.
   ...RAW_LIBRARY.map((task): LibraryTask => ({
     ...task,
-    method: 'coordinate',
-    methods: EXISTING_SCHOOL_METHODS.has(task.id)
+    method: task.method ?? 'coordinate',
+    methods: task.methods ?? (EXISTING_SCHOOL_METHODS.has(task.id)
       ? EXISTING_VOLUME_METHODS.has(task.id) ? ['coordinate', 'synthetic', 'volume'] : ['coordinate', 'synthetic']
-      : ['coordinate'],
+      : ['coordinate']),
   })),
   ...SCHOOL_CORPUS,
 ];

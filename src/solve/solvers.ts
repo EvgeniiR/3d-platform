@@ -16,6 +16,8 @@ import { crossSection, footOnPlane, planeFromPoints, polygonArea, type Plane, ty
 import type { BodyGeometry } from '../model/bodies';
 import { solidSection } from '../model/solidSection';
 import { measuresOfSolid } from '../model/solidMeasures';
+import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
+import { faceRefsForDisplay } from '../model/scene';
 import { roundDimensionEvidence } from './roundDimensions';
 import { type Rad, radAbs, radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
 import {
@@ -38,6 +40,7 @@ import {
 import { rat } from '../math/rational';
 import { type V3, vAdd, vCross, vDot, vIsZero, vScale, vSub, vTriple, vCentroid, vEq } from '../math/vec3';
 import {
+  abbreviatedName,
   absTex,
   angleFromValue,
   coordsTex,
@@ -49,11 +52,12 @@ import {
   lengthDerivation,
   productOfLengths,
   scaleExact,
+  sumOfPieces,
   tripleDeterminantTex,
   valueAnswerTex,
   vectorTex,
 } from './helpers';
-import { FIGURE_TARGET, getTaskSpec, type Cue, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { FIGURE_TARGET, getTaskSpec, type Cue, type CueColor, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 import { solveSchool } from './school';
 import { solutionQuestion } from './question';
 import { cylinderLevelSectionPremises, sectionCenterName } from './roundSectionProof';
@@ -161,21 +165,17 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
   return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
 }
 
-// ───────────────────────── round-solid measurements ─────────────────────────
-
-function selectedBody(input: SolveInput, task: 'solid-volume' | 'solid-surface-area') {
-  const target = input.targets?.[task];
-  if (!target) return { ok: false as const, error: 'Выберите круглое тело' };
-  const body = input.bodies?.find((candidate) => candidate.id === target);
-  if (!body) return { ok: false as const, error: 'Выбранное тело больше не существует или не вычисляется' };
-  return { ok: true as const, body };
-}
+// ───────────────── volume and total surface area of the chosen solid ─────────────────
 
 function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): SolveOutcome {
   const task = requested === 'volume' ? 'solid-volume' : 'solid-surface-area';
-  const selected = selectedBody(input, task);
-  if (!selected.ok) return selected;
-  const { body } = selected;
+  // The same two task kinds measure either the polyhedron or a round body. The field
+  // holds `figure` for the polyhedron, exactly as the section task's target does, and an
+  // empty field means the polyhedron too — that is what a figure scene starts with.
+  const target = input.targets?.[task] ?? FIGURE_TARGET;
+  if (target === FIGURE_TARGET) return solvePolyhedronMeasure(input, requested);
+  const body = input.bodies?.find((candidate) => candidate.id === target);
+  if (!body) return { ok: false, error: 'Выбранное тело больше не существует или не вычисляется' };
   const measures = measuresOfSolid(body.geometry);
   const radius = rootValue(measures.radiusSq);
   const definition = input.scene?.bodies.find(candidate => candidate.id === body.id);
@@ -241,6 +241,184 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
       answerTex: (requested === 'volume' ? 'V' : 'S') + ' = ' + piAnswer(value),
       cues: dimensionCues,
       warnings: evidence?.warnings ?? [],
+    },
+  };
+}
+
+/* ─────────────────────── polyhedron volume and surface ─────────────────────── */
+
+/**
+ * Distinct vertices of the hull, with one label apiece.
+ *
+ * `labelPolygon` numbers its unnamed points from one, so it must see every vertex of the
+ * figure at once: called face by face it would hand out `P₁` twice over and the steps
+ * would name two different corners the same way.
+ */
+function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefined): {
+  positions: V3[];
+  points: Pt[];
+  labelAt: (position: V3) => PolygonLabel;
+} {
+  const positions: V3[] = [];
+  for (const face of faces) {
+    for (const corner of face) if (!positions.some((seen) => vEq(seen, corner))) positions.push(corner);
+  }
+  // The figure is read out in the order the scene lists its points — A, B, C, D, A₁ … —
+  // and not in the order the hull happened to report its faces. The rest keep the order
+  // they were found in; `sort` is stable, so that order survives.
+  if (known) {
+    const rank = (position: V3) => {
+      const index = known.findIndex((point) => vEq(point.position, position));
+      return index === -1 ? known.length : index;
+    };
+    positions.sort((one, other) => rank(one) - rank(other));
+  }
+  const labels = labelPolygon(positions, known);
+  const points = positions.map((position, index) =>
+    known?.find((point) => vEq(point.position, position))
+      ?? { id: `figure-vertex-${index}`, name: labels[index].display, position });
+  return {
+    positions,
+    points,
+    labelAt: (position) => labels[positions.findIndex((seen) => vEq(seen, position))],
+  };
+}
+
+/** Cue set naming the whole surface: every face of the figure, in one colour. */
+function polyhedronFaceCues(faces: readonly V3[][], color: CueColor): Cue[] {
+  return faces.map((face) => ({ kind: 'polygon', points: [...face], color }));
+}
+
+/**
+ * Volume and total surface area of the figure itself.
+ *
+ * Both are read off `measuresOfPolyhedron`, the same exact core the «Фигура» card writes
+ * its numbers from, so the panel and the class see one computation. What the solver adds
+ * is the argument: which faces, which tetrahedra, and the sum.
+ */
+function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surface'): SolveOutcome {
+  const faces = input.faces ?? [];
+  const order = polyhedronVertices(faces, input.allPoints);
+  const measures = faces.length === 0 ? null : measuresOfPolyhedron(faces, order.positions[0]);
+  if (!measures) {
+    // A scene of round bodies alone has no polyhedron to measure, and «операция доступна
+    // только для многогранника» would be an odd thing to say with a cone on screen: the
+    // field is what needs filling in, and the refusal says so.
+    const hasFigure = input.scene?.points.some((point) => point.role === 'vertex') ?? true;
+    if (!hasFigure && (input.bodies?.length ?? 0) > 0) {
+      return { ok: false, error: 'В сцене нет многогранника — выберите круглое тело в поле задачи' };
+    }
+    return {
+      ok: false,
+      error: input.surfaceError
+        ?? 'Для объёма и площади поверхности нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин',
+    };
+  }
+
+  const { positions, points, labelAt } = order;
+  /*
+   * A face is named the way the rest of the platform names it — the canonical traversal
+   * `faceRefsForDisplay` chooses — so the face the inspector calls ABCD is not called
+   * DCBA in the solution. The hull's contour order is kept only when a corner of the face
+   * is not a point of the scene, which that rule has no names for.
+   */
+  const faceName = (face: readonly V3[]) => {
+    const ids = face.map((corner) => input.allPoints?.find((point) => vEq(point.position, corner)));
+    const ordered = input.scene && ids.every((point) => point !== undefined)
+      ? (() => {
+        const byId = new Map(ids.map((point) => [point.id, point]));
+        return faceRefsForDisplay(input.scene, ids.map((point) => point.id))
+          .map((id) => (byId.get(id) as Pt).position);
+      })()
+      : face;
+    return abbreviatedName(ordered.map((corner) => labelAt(corner).tex));
+  };
+  // The figure is named the way the statement names it — by its vertices in scene order —
+  // and only when every corner of the hull really is a named point of the scene. A hull
+  // vertex with no point behind it would turn the question into «многогранник ABP₁».
+  const named = (input.allPoints ?? []).filter((point, index, all) =>
+    positions.some((position) => vEq(position, point.position))
+    && all.findIndex((other) => vEq(other.position, point.position)) === index);
+  const figureName = named.length === positions.length
+    ? named.map((point) => displayName(point.name)).join('')
+    : '';
+  const surfaceCues = polyhedronFaceCues(faces, 'result');
+  const steps: SolutionStep[] = [coordsStep(points)];
+
+  if (requested === 'surface') {
+    steps.push({
+      id: 'polyhedron-face-areas',
+      title: 'Площади граней',
+      lines: measures.faces.map((face) => `S_{${faceName(face.polygon)}} = ${face.area.tex}`),
+      note:
+        'Грани построены как выпуклая оболочка вершин. Каждая грань разбивается на треугольники '
+        + 'с общей вершиной; сумма их векторных произведений даёт удвоенную площадь грани.',
+      cues: polyhedronFaceCues(faces, 'a'),
+    });
+    steps.push({
+      id: 'polyhedron-surface',
+      title: 'Полная поверхность',
+      lines: sumOfPieces('S', measures.faces.map((face) => face.area), measures.surface.tex),
+      note: 'Полная поверхность многогранника — сумма площадей всех его граней; равные грани собраны в кратные.',
+      cues: surfaceCues,
+    });
+    return {
+      ok: true,
+      solution: {
+        question: `Площадь полной поверхности многогранника${figureName ? ` ${figureName}` : ''}`,
+        steps,
+        answerTex: `S = ${lengthAnswer(measures.surface)}`,
+        cues: surfaceCues,
+        warnings: [],
+      },
+    };
+  }
+
+  const apex = labelAt(measures.apex);
+  const decompositionCues: Cue[] = [
+    { kind: 'point', at: measures.apex, label: apex.display, color: 'b' },
+    ...polyhedronFaceCues(measures.pyramids.map((piece) => [...piece.face.polygon]), 'a'),
+    ...measures.pyramids
+      .flatMap((piece) => piece.face.polygon)
+      .filter((corner, index, all) => all.findIndex((other) => vEq(other, corner)) === index)
+      .map((corner): Cue => ({ kind: 'segment', from: measures.apex, to: corner, color: 'aux' })),
+  ];
+  steps.push({
+    id: 'polyhedron-pyramids',
+    title: 'Разбиение на пирамиды',
+    /*
+     * One line per piece of the figure — per pyramid, not per triangle of its fan. The
+     * rule those lines follow lives in the note rather than in a formula of its own:
+     * three `\overrightarrow` arrows are more than twice the width of the explanation
+     * column, and repeating them for every triangle of every face turns an ordinary
+     * hexagonal prism into a dozen lines nobody reads.
+     */
+    lines: measures.pyramids.map((piece) =>
+      `V_{${apex.tex}${faceName(piece.face.polygon)}} = `
+      + `\\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`),
+    note:
+      `Берём вершину ${apex.display}. Каждая грань, которой она не принадлежит, вместе с ней даёт пирамиду; `
+      + 'из этих пирамид выпуклый многогранник складывается без наложений и пропусков. '
+      + `Грань разбивается на треугольники с общей вершиной; треугольник PQR вместе с ${apex.display} `
+      + `даёт тетраэдр объёмом ⅙·|(${apex.display}P, ${apex.display}Q, ${apex.display}R)| — шестой частью модуля `
+      + 'смешанного произведения его рёбер. Объём пирамиды над гранью — сумма объёмов её тетраэдров.',
+    cues: decompositionCues,
+  });
+  steps.push({
+    id: 'polyhedron-volume',
+    title: 'Объём',
+    lines: sumOfPieces('V', measures.pyramids.map((piece) => exactValue(piece.volume)), radToTex(measures.volume)),
+    note: 'Складываем объёмы пирамид разбиения; равные пирамиды собраны в кратные.',
+    cues: surfaceCues,
+  });
+  return {
+    ok: true,
+    solution: {
+      question: `Объём многогранника${figureName ? ` ${figureName}` : ''}`,
+      steps,
+      answerTex: `V = ${lengthAnswer(exactValue(measures.volume))}`,
+      cues: surfaceCues,
+      warnings: [],
     },
   };
 }

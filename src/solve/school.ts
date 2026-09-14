@@ -1,13 +1,14 @@
 /** Independent school solutions, with coordinates used only to certify constructions. */
-import { crossSection, footOnLine, footOnPlane, planeFromPoints, type Plane } from '../geometry/section';
-import { displayName, lengthAnswer, radToTex, rootValue, valueInContextTex } from '../math/format';
+import { crossSection, footOnLine, footOnPlane, planeFromPoints, polygonArea, type Plane } from '../geometry/section';
+import { displayName, exactValue, lengthAnswer, radToTex, rootSumValue, rootValue, valueInContextTex, type RootSumTerm } from '../math/format';
 import { type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radMulRat, radSign, radSqrt, radSub } from '../math/rad';
-import { rat } from '../math/rational';
+import { rat, ratCmp } from '../math/rational';
+import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { vAdd, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
-import { angleFromValue, divideByRoot, divideRoots } from './helpers';
+import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, relationChain, sumLines, sumOfPieces } from './helpers';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, texPoint, texSegment, type LengthFact } from './schoolProof';
 import type { SolveInput } from './solvers';
-import { getTaskSpec, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { FIGURE_TARGET, getTaskSpec, usesBodyFormulas, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 
 const ZERO = radFromInt(0), TWO = radFromInt(2);
 const square = (x: Rad): Rad => radMul(x, x);
@@ -214,7 +215,7 @@ function projection(proof: SchoolProof,point: Pt,planePoints: Pt[]): Projection 
     const isBase=(proof.templateId==='prism'||proof.templateId==='pyramid')&&axis==='z';
     if(axis&&(isBox||isBase)&&proof.isNative(point)) {
       const height=proof.length(point,candidate);
-      const step=proof.step('Высота к основанию',[`${texSegment(point,candidate)}\\perp (${planePoints.map(texPoint).join('')}),\\qquad h=${rootValue(height.sq).tex}`],isBox?'В прямоугольном параллелепипеде рёбра, выходящие из вершины, попарно перпендикулярны. Ребро, не лежащее в грани, перпендикулярно двум её пересекающимся рёбрам и всей плоскости грани.':'Боковые рёбра правильной призмы и высота правильной пирамиды перпендикулярны плоскости основания по определению фигуры.',[planeCue(planePoints),segmentCue(point,candidate,'result')]);
+      const step=proof.step('Высота к основанию',[`${texSegment(point,candidate)}\\perp (${planePoints.map(texPoint).join('')}),\\qquad h=${rootValue(height.sq).tex}`],isBox?'В прямоугольном параллелепипеде рёбра, выходящие из вершины, попарно перпендикулярны. Ребро, не лежащее в грани, перпендикулярно двум её пересекающимся рёбрам и всей плоскости грани.':proof.templateId==='pyramid'?'Высота правильной пирамиды перпендикулярна плоскости основания и проходит через его центр по определению фигуры.':'Боковые рёбра правильной призмы перпендикулярны плоскости основания по определению фигуры.',[planeCue(planePoints),segmentCue(point,candidate,'result')]);
       return {point:candidate,height,steps:combineSteps(height.steps,[step])};
     }
   }
@@ -597,6 +598,30 @@ function polygonByTriangles(proof:SchoolProof,points:Pt[],center?:Pt):{value:Rad
     return {value,steps:combineSteps(base.steps,side.steps,[step]),cues:step.cues};
   }
   const quadrilateral=quadrilateralArea(proof,points);if(quadrilateral)return quadrilateral;
+  /*
+   * A regular polygon of more than four sides: the radii cut it into equal isosceles
+   * triangles and the apothem is their height.
+   *
+   * The triangle, the quadrilateral and the regular hexagon already have shorter school
+   * arguments above, so this branch only takes what is left — an octagon or a twelve-gon,
+   * where the fan of diagonals below would cost ten Heron derivations and a sum ten
+   * summands wide. The perpendicular from the centre to a side is not assumed: `footLine`
+   * proves it, and over two equal radii it is the isosceles-triangle altitude.
+   */
+  if(base&&points.length>4&&points.length===base.vertices.length&&points.every(p=>base.vertices.some(q=>q.id===p.id))) {
+    const n=points.length;
+    const radius=proof.length(base.center,points[0]),side=proof.length(points[0],points[1]);
+    const apothem=proof.footLine(base.center,points[0],points[1]);
+    const sq=radMulRat(radMul(side.sq,apothem.height.sq),rat(BigInt(n*n),4n)),value=radSqrt(sq);
+    if(value) {
+      const step=proof.step('Правильный многоугольник по радиусам',[
+        `S=${n}\\cdot\\dfrac12\\,${texSegment(points[0],points[1])}\\cdot ${texSegment(base.center,apothem.foot)}`,
+        `S=${n}\\cdot\\dfrac12\\cdot ${valueInContextTex(rootValue(side.sq),'factor')}\\cdot ${valueInContextTex(rootValue(apothem.height.sq),'factor')}=${radToTex(value)}`,
+      ],`Радиусы к вершинам делят правильный ${n}-угольник на ${n} треугольников без наложений. Их боковые стороны — равные радиусы описанной окружности, основания — равные стороны многоугольника, поэтому треугольники равны по трём сторонам. Апофема ${displayName(base.center.name)}${displayName(apothem.foot.name)} — высота такого треугольника, а его площадь равна половине произведения стороны на апофему.`,
+        [{kind:'polygon',points:points.map(p=>p.position),color:'result'},...points.map(p=>segmentCue(base.center,p)),segmentCue(base.center,apothem.foot,'a')]);
+      return {value,steps:combineSteps(base.steps,radius.steps,side.steps,apothem.steps,[step]),cues:step.cues};
+    }
+  }
   if(center) {
     const pairs:[Pt,Pt][]=[...points.map((p):[Pt,Pt]=>[center,p]),...points.map((p,i):[Pt,Pt]=>[p,points[(i+1)%points.length]])];
     const witnesses=pairs.map(([a,b])=>proof.similarityOf(a,b));
@@ -743,16 +768,191 @@ function sectionSolution(proof:SchoolProof,input:SolveInput):Solution {
   return solution(getTaskSpec('section').title,combineSteps(construction,[trace],area.steps),`S = ${lengthAnswer(rootValue(square(area.value)))}`,area.cues);
 }
 
+/* ─────────────── volume and total surface of the figure itself ─────────────── */
+
+/**
+ * The figure read as a prism or as a pyramid, with its base already chosen.
+ *
+ * Reading the figure is part of the argument, not a precondition the solver may assume:
+ * the document stores vertices, and «this is a prism» is a claim about them that the
+ * steps have to make. `SchoolProof` has already certified that the vertices are exactly
+ * the template's, so what the recognition rests on is the figure's own definition — two
+ * equal parallel bases joined by equal parallel lateral edges, or a face and one vertex
+ * off its plane — and never the coordinates of the moment. A figure whose vertices were
+ * moved by hand never reaches here: the proof refuses it at construction, so an oblique
+ * prism can never be answered with its lateral edge in place of its height.
+ *
+ * Which face is the base is decided here too, once and deterministically. A box has three
+ * candidate pairs and a teacher says out loud which one the lesson takes; the camera never
+ * enters into it.
+ *
+ * `purpose` is why the figure is being read, and it decides which premises the recognition
+ * is allowed to bring with it. A prism's equal parallel lateral edges are its definition
+ * and its height at once, so they belong to both arguments. A regular pyramid's equal
+ * lateral edges are neither: the height is perpendicular to the base through its centre by
+ * the figure's own definition, not because the edges are equal. That equality earns its
+ * place only where the equal lateral faces rest on it, so it travels with the face groups
+ * rather than opening a volume that never uses it.
+ */
+interface FaceGroup {
+  /** Faces the figure's own premises prove equal. The first of them is the one measured. */
+  members: Pt[][];
+  /** Why they are equal, in the words the step will use. */
+  reason: string;
+}
+interface SolidReading {
+  kind: 'prism' | 'pyramid';
+  base: Pt[];
+  /** The second base of a prism, vertex for corresponding vertex. A pyramid has none. */
+  top: Pt[] | null;
+  /** The vertex the height is dropped from: a pyramid's apex, a prism's opposite corner. */
+  apex: Pt;
+  groups: FaceGroup[];
+  steps: SolutionStep[];
+  /** A premise the equal-face claim rests on, shown in that step rather than before it. */
+  equalFaces: { lines: string[]; steps: SolutionStep[] };
+}
+
+const polygonName=(points:Pt[]):string=>abbreviatedName(points.map(texPoint));
+const polygonPlain=(points:Pt[]):string=>points.map(p=>displayName(p.name)).join('');
+const polygonCue=(points:Pt[],color:Cue['color']='a'):Cue=>({kind:'polygon',points:points.map(p=>p.position),color});
+const faceCount=(shape:SolidReading):number=>shape.groups.reduce((count,group)=>count+group.members.length,0);
+
+function readSolid(proof:SchoolProof,purpose:'volume'|'surface'):SolidReading {
+  const v=proof.vertices as Pt[];
+  const box=proof.templateId==='cube'||proof.templateId==='box',cube=proof.templateId==='cube';
+  if(box||proof.templateId==='prism') {
+    const n=box?4:v.length/2;
+    const base=v.slice(0,n),top=v.slice(n);
+    const edges=base.map((p,i)=>texSegment(p,top[i]));
+    const lateral=proof.length(base[0],top[0]);
+    const recognition=proof.step('Фигура — призма',[
+      `(${polygonName(base)})\\parallel (${polygonName(top)})`,
+      relationChain(edges,'\\parallel '),
+      `${relationChain(edges,'=')}=${rootValue(lateral.sq).tex}`,
+    ],`${box?'Противоположные грани прямоугольного параллелепипеда равны и лежат в параллельных плоскостях':'Основания правильной призмы — равные правильные многоугольники в параллельных плоскостях'}, а соответственные вершины соединены равными параллельными боковыми рёбрами: по определению это призма. За основание берём ${polygonPlain(base)}${box?cube?'; у куба все грани — равные квадраты, поэтому годится любая пара противоположных граней':'; у прямоугольного параллелепипеда три пары противоположных граней, и любая из них годится за основания':''}.`,
+      [polygonCue(base,'a'),polygonCue(top,'b'),...base.map((p,i)=>segmentCue(p,top[i]))]);
+    const faces=(indices:number[][]):Pt[][]=>indices.map(face=>face.map(i=>v[i]));
+    const groups:FaceGroup[]=cube
+      ?[{members:faces([[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]),
+        reason:'Все шесть граней куба — квадраты со стороной, равной ребру, поэтому они равны.'}]
+      :box
+        ?[{members:faces([[0,1,2,3],[4,5,6,7]]),reason:'Основания — равные прямоугольники.'},
+          {members:faces([[0,1,5,4],[3,2,6,7]]),reason:'Противоположные боковые грани прямоугольного параллелепипеда равны.'},
+          {members:faces([[1,2,6,5],[0,3,7,4]]),reason:'Вторая пара противоположных боковых граней равна по той же причине.'}]
+        :[{members:[base,top],reason:'Основания призмы равны.'},
+          {members:base.map((p,i)=>[p,base[(i+1)%n],top[(i+1)%n],top[i]]),
+            reason:'Боковые грани прямой призмы — прямоугольники со стороной основания и боковым ребром; у правильной призмы все стороны основания равны, поэтому эти прямоугольники равны.'}];
+    return {kind:'prism',base,top,apex:top[0],groups,steps:combineSteps(lateral.steps,[recognition]),equalFaces:{lines:[],steps:[]}};
+  }
+  if(proof.templateId==='pyramid'||proof.templateId==='tetrahedron') {
+    const tetrahedron=proof.templateId==='tetrahedron';
+    const n=tetrahedron?3:v.length-1;
+    const base=v.slice(0,n),apex=v[n];
+    const recognition=proof.step('Фигура — пирамида',[
+      `${texPoint(apex)}\\notin (${polygonName(base)})`,
+    ],`Вершины ${polygonPlain(base)} лежат в одной плоскости, а вершина ${displayName(apex.name)} ей не принадлежит: фигура — пирамида с основанием ${polygonPlain(base)} и вершиной ${displayName(apex.name)}.${tetrahedron?' Все четыре грани правильного тетраэдра — равные равносторонние треугольники, поэтому за основание годится любая из них.':''}`,
+      [polygonCue(base,'a'),{kind:'point',at:apex.position,label:displayName(apex.name),color:'b'},...base.map(p=>segmentCue(apex,p))]);
+    // The equal lateral edges belong to the equal-face claim, not to the recognition: the
+    // height of a regular pyramid does not rest on them, so a volume never has to see them.
+    const lateral=purpose==='surface'&&!tetrahedron?proof.length(apex,base[0]):null;
+    const groups:FaceGroup[]=tetrahedron
+      ?[{members:[[0,1,2],[0,1,3],[1,2,3],[2,0,3]].map(face=>face.map(i=>v[i])),
+        reason:'Все четыре грани правильного тетраэдра — равносторонние треугольники с тем же ребром, поэтому они равны.'}]
+      :[{members:[base],reason:''},
+        {members:base.map((p,i)=>[p,base[(i+1)%n],apex]),
+          reason:'Боковые грани правильной пирамиды — треугольники, стороны которых равны боковым рёбрам и сторонам основания, поэтому все они равны по трём сторонам.'}];
+    return {kind:'pyramid',base,top:null,apex,groups,steps:[recognition],
+      equalFaces:lateral?{lines:[`${relationChain(base.map(p=>texSegment(apex,p)),'=')}=${rootValue(lateral.sq).tex}`],steps:lateral.steps}:{lines:[],steps:[]}};
+  }
+  throw new SchoolProofError('Правильный октаэдр не призма и не пирамида: у него нет ни двух параллельных оснований с боковыми рёбрами между ними, ни вершины вне плоскости остальных. Школьные формулы V = S·h и V = ⅓S·h к нему неприменимы — выберите координатно-векторный метод.');
+}
+
+/** One face's area, by the same school machinery a section's area uses. */
+function faceArea(proof:SchoolProof,points:Pt[]):{sq:Rad;value:Rad|null;steps:SolutionStep[];cues:Cue[]} {
+  const area=points.length===3?triangleArea(proof,points):null;
+  const polygon=area?null:polygonByTriangles(proof,points);
+  const sq=area?area.sq:radMul(polygon!.value,polygon!.value);
+  // Coordinates certify a school derivation here as everywhere; they never replace it.
+  if(!radEq(polygonArea(points.map(p=>p.position)).underRoot,sq))throw new SchoolProofError('Школьный вывод площади грани не подтвердился в точной модели.');
+  return {sq,value:radSqrt(sq),steps:(area??polygon!).steps,cues:(area??polygon!).cues};
+}
+
+/** No school number may disagree with the exact model the other method reads (D-069). */
+function certifySolid(input:SolveInput,faces:number,volume:Rad|null,terms:RootSumTerm[]|null):void {
+  const hull=input.faces;
+  if(!hull||hull.length===0)return;
+  if(hull.length!==faces)throw new SchoolProofError('Число граней фигуры не совпадает с числом граней призмы или пирамиды. Выберите координатно-векторный метод.');
+  const measures=measuresOfPolyhedron(hull);
+  if(!measures)return;
+  if(volume&&!radEq(volume,measures.volume))throw new SchoolProofError('Школьный вывод объёма не совпал с точной моделью.');
+  if(terms&&!(terms.length===measures.surfaceTerms.length&&terms.every(term=>measures.surfaceTerms.some(
+    other=>ratCmp(term.coefficient,other.coefficient)===0&&radEq(term.radicand,other.radicand)))))
+    throw new SchoolProofError('Школьный вывод площади полной поверхности не совпал с точной моделью.');
+}
+
+function solidVolumeSolution(proof:SchoolProof,input:SolveInput):Solution {
+  const shape=readSolid(proof,'volume');
+  const base=faceArea(proof,shape.base);
+  if(!base.value)throw new SchoolProofError('Площадь основания не выражается в поддерживаемых точных числах, поэтому формулу V = S·h здесь не записать. Выберите координатно-векторный метод.');
+  const height=projection(proof,shape.apex,shape.base.slice(0,3));
+  const exact=radSqrt(height.height.sq);
+  if(!exact||radIsZero(height.height.sq))throw new SchoolProofError('Высота фигуры не выражается в поддерживаемых точных числах, поэтому формулу объёма здесь не записать. Выберите координатно-векторный метод.');
+  const prism=shape.kind==='prism';
+  const value=prism?radMul(base.value,exact):radMulRat(radMul(base.value,exact),rat(1n,3n));
+  certifySolid(input,faceCount(shape),value,null);
+  const name=polygonName(shape.base),segment=texSegment(shape.apex,height.point);
+  const cues:Cue[]=[polygonCue(shape.base,'a'),segmentCue(shape.apex,height.point,'result')];
+  const heightStep=prism?[proof.step('Высота призмы',[
+    `(${polygonName(shape.top!)})\\parallel (${name})`,
+    `h=${segment}=${rootValue(height.height.sq).tex}`,
+  ],`Высота призмы — расстояние между плоскостями её оснований. Доказанный перпендикуляр опущен из вершины ${displayName(shape.apex.name)} второго основания на плоскость первого, поэтому его длина и есть это расстояние. У наклонной призмы боковое ребро высотой не было бы; здесь перпендикулярность доказана, а не взята с чертежа.`,cues)]:[];
+  const step=proof.step(prism?'Объём призмы':'Объём пирамиды',[
+    `V=${prism?'':'\\dfrac13\\,'}S_{${name}}\\cdot ${segment}`,
+    `V=${prism?'':'\\dfrac13\\cdot '}${valueInContextTex(exactValue(base.value),'factor')}\\cdot ${valueInContextTex(rootValue(height.height.sq),'factor')}=${radToTex(value)}`,
+  ],prism?'Объём призмы равен произведению площади основания на высоту.':'Объём пирамиды равен трети произведения площади основания на высоту.',cues);
+  return solution(`Объём многогранника ${polygonPlain(proof.vertices as Pt[])}`,
+    combineSteps(shape.steps,base.steps,height.steps,heightStep,[step]),`V = ${lengthAnswer(exactValue(value))}`,cues);
+}
+
+function solidSurfaceSolution(proof:SchoolProof,input:SolveInput):Solution {
+  const shape=readSolid(proof,'surface');
+  const measured=shape.groups.map(group=>({group,area:faceArea(proof,group.members[0])}));
+  for(const {group,area} of measured)for(const face of group.members.slice(1)) {
+    if(!radEq(polygonArea(face.map(p=>p.position)).underRoot,area.sq))throw new SchoolProofError('Грани, равные по свойствам фигуры, разошлись по площади в точной модели.');
+  }
+  const terms:RootSumTerm[]=measured.map(({group,area})=>({coefficient:rat(BigInt(group.members.length)),radicand:area.sq}));
+  const total=rootSumValue(terms);
+  certifySolid(input,faceCount(shape),null,terms);
+  const cues:Cue[]=shape.groups.flatMap(group=>group.members.map(face=>polygonCue(face,'result')));
+  const named=measured.map(({group})=>(group.members.length===1?'':String(group.members.length))+`S_{${polygonName(group.members[0])}}`);
+  const equalities=measured.filter(({group})=>group.members.length>1)
+    .map(({group})=>relationChain(group.members.map(face=>`S_{${polygonName(face)}}`),'='));
+  const equal=proof.step('Равные грани',[...shape.equalFaces.lines,...equalities],
+    `Полная поверхность многогранника — сумма площадей всех его граней. ${measured.map(({group})=>group.reason).filter(Boolean).join(' ')} Поэтому достаточно найти площадь одной грани каждого вида.`,cues);
+  const step=proof.step('Полная поверхность',[
+    ...sumLines('S',named,null),
+    ...sumOfPieces('S',measured.flatMap(({group,area})=>group.members.map(()=>rootValue(area.sq))),total.tex),
+  ],'Складываем площади всех граней; равные грани собраны в кратные.',cues);
+  return solution(`Площадь полной поверхности многогранника ${polygonPlain(proof.vertices as Pt[])}`,
+    combineSteps(shape.steps,shape.equalFaces.steps,[equal],...measured.map(({area})=>area.steps),[step]),`S = ${lengthAnswer(total)}`,cues);
+}
+
 function solution(question:string,steps:SolutionStep[],answerTex:string,cues:Cue[]):Solution {
   return {question,steps,answerTex,cues,warnings:[]};
 }
 
 function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>,allCandidates=false):Solution {
   if(kind==='plane-equation')throw new SchoolProofError('Уравнение плоскости записывается в системе координат. Для этой задачи выберите координатно-векторный метод.');
-  if(kind==='solid-volume'||kind==='solid-surface-area')throw new SchoolProofError('Для круглого тела используется его формула объёма или площади поверхности. Выберите доступный метод в списке.');
+  // A round body wears the same task kind and is answered by its own formula: there is
+  // nothing for a school proof to add, and saying so is not the polyhedron's limit (D-069).
+  if((kind==='solid-volume'||kind==='solid-surface-area')&&usesBodyFormulas(kind,input.targets?.[kind]??FIGURE_TARGET))
+    throw new SchoolProofError('Для круглого тела используется его формула объёма или площади поверхности. Выберите доступный метод в списке.');
   if(method==='volume'&&!['distance-point-plane','distance-skew-lines'].includes(kind))throw new SchoolProofError('Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. Для этой задачи выберите геометрический или координатно-векторный метод.');
   const proof=new SchoolProof(input.scene,input.allPoints,allCandidates?undefined:new Set(Object.values(input.slots).flat().map(p=>p.id)));
   const s=input.slots;
+  if(kind==='solid-volume')return solidVolumeSolution(proof,input);
+  if(kind==='solid-surface-area')return solidSurfaceSolution(proof,input);
   if(kind==='angle-lines') {
     const result=lineAngle(proof,s.l1,s.l2);
     return solution(getTaskSpec(kind).title,result.steps,result.answer,result.cues);

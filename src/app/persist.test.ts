@@ -152,10 +152,17 @@ describe('короткая запись документа', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.document.slots.body).toEqual([bodyId]);
 
+    // The same field also measures the polyhedron, so `figure` is a valid stored value
+    // here exactly as it is for a section. A body that the scene does not contain is not.
     expect(errorPaths(authored({
       scene,
       taskKind: 'solid-volume',
       slots: { body: ['figure'] },
+    }))).toEqual([]);
+    expect(errorPaths(authored({
+      scene,
+      taskKind: 'solid-volume',
+      slots: { body: ['b:sphere:missing'] },
     }))).toEqual(['slots.body']);
   });
 

@@ -80,7 +80,7 @@ export type TaskKind =
   | 'solid-surface-area'
   | 'section';
 
-export type TaskGroup = 'angles' | 'distances' | 'planes' | 'solids' | 'sections';
+export type TaskGroup = 'angles' | 'distances' | 'planes' | 'measures' | 'sections';
 
 /** Значение слота выбора тела, означающее сам многогранник. */
 export const FIGURE_TARGET = 'figure';
@@ -117,11 +117,23 @@ export interface TaskSpec {
   method: string;
 }
 
+/*
+ * The list a teacher reads down when choosing what to find.
+ *
+ * Areas and volumes are one entry, not two: «Площадь треугольника», «Объём тетраэдра»,
+ * «Объём тела» and «Площадь полной поверхности» all answer the same kind of question, and
+ * split across «Плоскости» and a solids group a teacher looking for «объём» had to guess
+ * which half held it. «Плоскости» keeps one task of its own — writing the equation of a
+ * plane is not a measurement and belongs with neither the areas nor the angles.
+ *
+ * The identifiers are display-only: nothing stores a group, and `TaskSpec.group` is read
+ * solely to build this list. The stored codes are the task kinds, and those are unchanged.
+ */
 export const TASK_GROUPS: { id: TaskGroup; title: string }[] = [
   { id: 'angles', title: 'Углы' },
   { id: 'distances', title: 'Расстояния' },
-  { id: 'planes', title: 'Плоскости, площади, объёмы' },
-  { id: 'solids', title: 'Круглые тела' },
+  { id: 'planes', title: 'Плоскости' },
+  { id: 'measures', title: 'Площади и объёмы' },
   { id: 'sections', title: 'Сечения' },
 ];
 
@@ -214,7 +226,7 @@ export const TASK_SPECS: TaskSpec[] = [
   {
     kind: 'triangle-area',
     title: 'Площадь треугольника',
-    group: 'planes',
+    group: 'measures',
     method: 'Через векторное произведение.',
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\overrightarrow{AB}\\times\\overrightarrow{AC}\\right|',
     slots: [{ key: 'tri', label: 'Вершины треугольника', count: 3 }],
@@ -222,7 +234,7 @@ export const TASK_SPECS: TaskSpec[] = [
   {
     kind: 'tetrahedron-volume',
     title: 'Объём тетраэдра',
-    group: 'planes',
+    group: 'measures',
     method: 'Через смешанное произведение.',
     formulaTex:
       'V=\\dfrac{1}{6}\\left|\\left(\\overrightarrow{AB},\\overrightarrow{AC},\\overrightarrow{AD}\\right)\\right|',
@@ -230,19 +242,19 @@ export const TASK_SPECS: TaskSpec[] = [
   },
   {
     kind: 'solid-volume',
-    title: 'Объём круглого тела',
-    group: 'solids',
-    method: 'По радиусу и высоте выбранного цилиндра, конуса или шара.',
-    formulaTex: 'V_{\\text{цил}}=\\pi r^2h,\\quad V_{\\text{кон}}=\\dfrac{1}{3}\\pi r^2h,\\quad V_{\\text{шара}}=\\dfrac{4}{3}\\pi r^3',
-    slots: [{ key: 'body', label: 'Круглое тело', count: 1, target: 'body' }],
+    title: 'Объём тела',
+    group: 'measures',
+    method: 'У круглого тела — по радиусу и высоте; у многогранника — разбиением на тетраэдры.',
+    formulaTex: 'V_{\\text{цил}}=\\pi r^2h,\\quad V_{\\text{кон}}=\\dfrac{1}{3}\\pi r^2h,\\quad V_{\\text{шара}}=\\dfrac{4}{3}\\pi r^3,\\quad V=\\sum V_{\\text{тетр}}',
+    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'figure-or-body', hint: 'многогранник или круглое тело' }],
   },
   {
     kind: 'solid-surface-area',
-    title: 'Площадь полной поверхности круглого тела',
-    group: 'solids',
-    method: 'Складываем площади основания и боковой поверхности; для конуса сначала находим образующую.',
-    formulaTex: 'S_{\\text{цил}}=2\\pi r(r+h),\\quad S_{\\text{кон}}=\\pi r(r+l),\\quad S_{\\text{шара}}=4\\pi r^2',
-    slots: [{ key: 'body', label: 'Круглое тело', count: 1, target: 'body' }],
+    title: 'Площадь полной поверхности',
+    group: 'measures',
+    method: 'У круглого тела — основание и боковая поверхность; у многогранника — сумма площадей граней.',
+    formulaTex: 'S_{\\text{цил}}=2\\pi r(r+h),\\quad S_{\\text{кон}}=\\pi r(r+l),\\quad S_{\\text{шара}}=4\\pi r^2,\\quad S=\\sum S_{\\text{грани}}',
+    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'figure-or-body', hint: 'многогранник или круглое тело' }],
   },
   {
     kind: 'section',
@@ -261,6 +273,34 @@ export function getTaskSpec(kind: TaskKind): TaskSpec {
   const spec = TASK_SPECS.find((s) => s.kind === kind);
   if (!spec) throw new Error(`Неизвестный тип задачи: ${kind}`);
   return spec;
+}
+
+/**
+ * What the task measures or cuts, read off its own field: `FIGURE_TARGET` for the
+ * polyhedron, a body id for a round body, `null` for a task that has no such field.
+ *
+ * An empty `figure-or-body` field means the polyhedron — that is the state a figure scene
+ * starts in, and every reader of the field spells the default the same way here.
+ */
+export function taskTarget(kind: TaskKind, slots: Record<string, readonly string[]>): string | null {
+  const spec = getTaskSpec(kind).slots.find((slot) => slot.target);
+  if (!spec) return null;
+  return slots[spec.key]?.[0] ?? (spec.target === 'figure-or-body' ? FIGURE_TARGET : null);
+}
+
+/**
+ * The answer comes from a round body's own formula rather than from a vector argument on
+ * the figure.
+ *
+ * Three task kinds accept either object. With a cylinder, cone or sphere chosen the
+ * coordinate code runs the school formulas of that body (D-091: the displayed argument is
+ * the one actually used, so it is labelled «По формулам тела» and offers no comparison).
+ * With the polyhedron chosen the very same kinds are ordinary figure tasks and keep the
+ * ordinary method list.
+ */
+export function usesBodyFormulas(kind: TaskKind, target: string | null): boolean {
+  if (!target || target === FIGURE_TARGET) return false;
+  return kind === 'solid-volume' || kind === 'solid-surface-area' || kind === 'section';
 }
 
 /**

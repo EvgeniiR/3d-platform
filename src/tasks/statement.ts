@@ -12,7 +12,7 @@ import { faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
 import { getTemplate } from '../model/templates';
 import type { CueColor, TaskKind } from '../solve/types';
-import { getTaskSpec } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, taskTarget } from '../solve/types';
 
 export interface ResolvedStatementReference {
   text: string;
@@ -74,8 +74,19 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   section: { plane: 'a' },
 };
 
-/** The accent declared for this field of this task, if its object has one of its own. */
-export function taskFieldAccent(kind: TaskKind, key: string): FieldAccent | undefined {
+/**
+ * The accent declared for this field of this task, if its object has one of its own.
+ *
+ * `target` is what the field currently holds, and it matters for the one field that
+ * accepts two different objects. A round body is the answer and is drawn crimson
+ * throughout, so «Объём тела» promises `result`; the polyhedron in the same field is
+ * drawn face by face — blue while the faces are being measured, crimson in the answer —
+ * and therefore has no single colour to promise, exactly like the triangle of «площадь
+ * треугольника». Omit `target` to ask what the table declares for the field itself.
+ */
+export function taskFieldAccent(kind: TaskKind, key: string, target?: string | null): FieldAccent | undefined {
+  const field = getTaskSpec(kind).slots.find((slot) => slot.key === key);
+  if (field?.target && target === FIGURE_TARGET) return undefined;
   return FIELD_ACCENT[kind][key];
 }
 
@@ -91,7 +102,7 @@ export function taskFieldAccent(kind: TaskKind, key: string): FieldAccent | unde
  */
 function accentOf(state: AppState, key: string): FieldAccent | undefined {
   if (!state.solved || state.revealed === 0) return undefined;
-  return taskFieldAccent(state.taskKind, key);
+  return taskFieldAccent(state.taskKind, key, taskTarget(state.taskKind, state.slots));
 }
 
 export type StatementPart =
@@ -271,8 +282,15 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
   'plane-equation': [' составьте уравнение плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
   'triangle-area': [' найдите площадь треугольника ', { kind: 'taskField', key: 'tri' }, '.'],
   'tetrahedron-volume': [' найдите объём тетраэдра ', { kind: 'taskField', key: 'tetra' }, '.'],
-  'solid-volume': [' найдите объём указанного круглого тела: ', { kind: 'taskField', key: 'body' }, '.'],
-  'solid-surface-area': [' найдите площадь полной поверхности указанного круглого тела: ', { kind: 'taskField', key: 'body' }, '.'],
+  /*
+   * These two are the wording of last resort, for a scene with nothing to name at all
+   * («Пустая сцена»). Everywhere else `measuredSolidNodes` builds the sentence, because
+   * the object being measured is a live choice: fixed words would go on saying «объём
+   * многогранника» after the teacher switched the field to a cone standing in the same
+   * scene, and that is not a stale hint but a false statement.
+   */
+  'solid-volume': [' найдите объём тела.'],
+  'solid-surface-area': [' найдите площадь полной поверхности тела.'],
   section: [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.'],
 };
 
@@ -280,6 +298,48 @@ function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
   return chunks.map((chunk) =>
     typeof chunk === 'string' ? statementTextNode(chunk) : statementReferenceNode(chunk),
   );
+}
+
+/** The template's own sizes, as the sentence lists them: «Длина ребра = 4, Высота = 5». */
+function templateParameterChunks(state: AppState): TemplateChunk[] {
+  const parameters = getTemplate(state.scene.template?.id ?? '')?.params.filter(
+    (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
+  ) ?? [];
+  return parameters.flatMap((parameter, index): TemplateChunk[] => [
+    `${parameter.label} = `,
+    { kind: 'parameter', key: parameter.key },
+    ...(index < parameters.length - 1 ? [', '] : []),
+  ]);
+}
+
+/**
+ * «Объём тела» and «Площадь полной поверхности» over a scene that has a polyhedron.
+ *
+ * The measured object is the field, so the field stands in the sentence: switching it
+ * from the polyhedron to a cone in the same scene rewrites the words with it, and there
+ * is no way for the text to assert one object while the solution measures another.
+ *
+ * That is also why the figure is *not* named a second time before the question. The
+ * field resolves to the vertex list, so «Для фигуры ABCDA₁B₁C₁D₁ … найдите объём тела
+ * ABCDA₁B₁C₁D₁» would say the name twice. The template's sizes — the one given the field
+ * cannot carry — therefore go into a sentence of their own, and the question is a second
+ * sentence naming its object once:
+ *
+ *     Дана фигура с параметрами Длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.
+ *
+ * A figure with no template sizes has no first sentence to write, and the question stands
+ * alone: «Найдите объём тела: ABCD.»
+ */
+function measuredSolidNodes(state: AppState, kind: 'solid-volume' | 'solid-surface-area'): StatementNode[] {
+  const parameters = templateParameterChunks(state);
+  const ask = kind === 'solid-volume'
+    ? 'Найдите объём тела: '
+    : 'Найдите площадь полной поверхности тела: ';
+  return nodesFromChunks([
+    ...(parameters.length > 0 ? ['Дана фигура с параметрами ', ...parameters, `. ${ask}`] : [ask]),
+    { kind: 'taskField', key: 'body' },
+    '.',
+  ]);
 }
 
 /** Стартовая формулировка — редактируемое условие, а не отдельный автоматический режим. */
@@ -305,6 +365,11 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
     return nodesFromChunks(['Дан ', { kind: 'taskField', key: 'target' },
       '. Постройте сечение плоскостью через точки ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.']);
   }
+  // A scene with a polyhedron, with or without round bodies beside it: the field names
+  // the object, so the sentence follows whichever one the teacher measures.
+  if (hasVertices && (kind === 'solid-volume' || kind === 'solid-surface-area')) {
+    return measuredSolidNodes(state, kind);
+  }
   const chunks: TemplateChunk[] = figureless
     ? []
     : solid
@@ -312,18 +377,8 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
       : ['Для фигуры ', { kind: 'figure' }];
   // У тела размеры уже названы в нём самом — «шар с центром O и радиусом 5»; повторять их
   // отдельным списком значит писать радиус дважды и разрывать фразу на «, Радиус = 5 найдите».
-  const parameters = solid || figureless
-    ? []
-    : getTemplate(state.scene.template?.id ?? '')?.params.filter(
-      (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
-    ) ?? [];
-  if (parameters.length > 0) {
-    chunks.push(' с параметрами ');
-    parameters.forEach((parameter, index) => {
-      chunks.push(`${parameter.label} = `, { kind: 'parameter', key: parameter.key });
-      if (index < parameters.length - 1) chunks.push(', ');
-    });
-  }
+  const parameters = solid || figureless ? [] : templateParameterChunks(state);
+  if (parameters.length > 0) chunks.push(' с параметрами ', ...parameters);
   if (solid) chunks.push(',');
   const clause = [...TASK_CLAUSES[kind]];
   // Every clause opens with a lowercase verb after the space that used to follow «Для
@@ -436,10 +491,11 @@ export function statementWithoutFigureReference(statement: StatementState): Stat
 /** Generated wording has a bounded givens contract; authored text is never guessed from prose. */
 export function generatedStatementWarning(state: AppState): string | null {
   if (state.statement.mode !== 'scene' || state.statement.edited) return null;
-  const key = state.taskKind === 'section' ? 'target'
-    : state.taskKind === 'solid-volume' || state.taskKind === 'solid-surface-area' ? 'body' : null;
-  if (key === null) return null;
-  const body = state.scene.bodies.find((candidate) => candidate.id === state.slots[key]?.[0]);
+  // Only a round body has declared givens to check. The polyhedron — the default of the
+  // same field — is measured from its own vertices, and there is nothing to ask for.
+  const target = taskTarget(state.taskKind, state.slots);
+  if (target === null || target === FIGURE_TARGET) return null;
+  const body = state.scene.bodies.find((candidate) => candidate.id === target);
   if (!body) return null;
   let { missing } = roundBodyGivens(state.scene, body);
   if (state.taskKind === 'section' && body.kind === 'cylinder' && missing.includes('axis')) {

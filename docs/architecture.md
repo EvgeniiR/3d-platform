@@ -2106,6 +2106,9 @@ points, faces, bodies and original `Scene`; the same input serves availability a
 chosen solver. Legacy round-solid solvers keep the `coordinate` document code but display
 «По формулам тела» through the same context-aware registry; their formulas do not become a
 new vector argument. Labels and availability are never inferred from a library title or prose.
+A task-book entry states the argument it opens with and the ones it advertises (`method`,
+`methods` in `src/tasks/library.ts`); the older per-id allow-list beside them is only the
+default for an entry that says nothing, and never overwrites an entry that does.
 The original scene supplies proof premises: a template's current verified geometry and
 semantic dependent-point definitions. The renderer does not decide which theorem applies.
 
@@ -2154,7 +2157,8 @@ container. Long statements and method comparisons cannot push the primary action
 of view; the row retains its own layout space so every field remains reachable by scrolling.
 
 `TaskPanel` has one «Метод решения» control both during preparation and in the presentation
-drawer. A formula-only body task shows a static method name and description instead; an
+drawer. A task whose field names a round body is formula-only and shows a static method
+name and description instead — the same kind of task over the polyhedron is not; an
 unsupported saved method exposes an explicit recovery action. Its description and «Выбрать и сравнить методы» disclosure explain the available
 approaches without opening another editor. The disclosure also provides full-size method
 buttons for a touch-only comparison without a keyboard or native-select automation. An unavailable selection remains visible with
@@ -2171,8 +2175,77 @@ consumer. `src/model/solidMeasures.ts` represents the factor before pi as a sum 
 positive rational multiples of square roots of exact `Rad` values. This covers cylinder,
 cone and sphere volume and total surface area even when a slant cannot be unnested into
 `Rad`; formatting may keep a nested square root, but it never substitutes an approximate
-measurement. The two task kinds select an existing body, so the same solver covers a
+measurement. When the field of the two measurement task kinds names a body, the same solver covers a
 free, inscribed or circumscribed body according to its stored relative definition.
+
+Polyhedron measurements are shared the same way. `src/model/polyhedronMeasures.ts` takes
+the hull's faces and returns the exact volume, the exact area of each face, and their sum;
+`src/model/measures.ts` writes those numbers into the «Фигура» overview card behind the
+same «Показать размеры» disclosure every other object uses, and the solver builds its
+displayed argument from the same result. The volume is a signed triple-product sum over a
+triangle fan of every face, taken about one vertex of the figure. `convexHullFaces` walks
+every contour counter-clockwise as seen from outside, so with the apex on the surface each
+tetrahedron carries the same orientation: the displayed decomposition is a sum of genuine
+volumes rather than a cancellation of larger signed ones, and it is also the school
+picture of the solid cut into pyramids over the faces the apex misses. The pyramid over a
+whole face, not its fan triangle, is the unit the core returns and the step lists — a
+regular hexagonal prism is five pieces, not twelve. Faces through the apex contribute
+exactly zero and are left out of the listing. A total surface is a sum of `polygonArea`
+values combined by `rootSumValue`, so radicals that do not collapse into one `Rad` still
+add up honestly; equal faces enter that sum as one term with a multiple, which is both how
+a teacher writes 2S_осн + S_бок and what keeps the written total finite when the faces'
+areas are nested roots that cannot be added into a single `Rad`.
+
+Generated formulas are bounded by construction rather than trimmed afterwards, because the
+explanation column is about 309 px wide on a phone and a formula the class can only read
+by scrolling it sideways is not readable. Equal summands are collected into multiples, at
+most two summands stand on one line and the result moves to a line of its own, and a
+polygon of more than six vertices is named with an ellipsis — «A₁B₁…N₁», the notation a
+textbook uses, with the face itself highlighted on the drawing beside the step. A chain of
+one relation between many objects is shortened the same way: «AA₁ ∥ BB₁ ∥ … ∥ NN₁». These
+generators live in `src/solve/helpers.ts` (`abbreviatedName`, `relationChain`, `sumLines`,
+`sumOfPieces`) so that the coordinate and the school argument write one sum one way.
+`e2e/corpus-formula-width.spec.ts` is the gate: it renders every line of every library
+task by every method at four screen profiles. It is a property test over the contents of
+the task book, so it is affected by any change to a library entry or to how a step's lines
+are generated, whatever files those live in.
+
+The two measurement task kinds take a `figure-or-body` field, exactly as the section task
+does, and their stored kind codes are unchanged. Their generated statement names the
+measured object through that field rather than in fixed words, so switching the field on a
+scene that holds both a polyhedron and a round body rewrites the sentence instead of
+leaving it asserting the wrong object. The figure is therefore not named a second time
+before the question: the template's sizes take a sentence of their own — «Дана фигура с
+параметрами Длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.» — and a figure without
+template sizes leaves the question standing alone. A scene with nothing to name at all
+falls back to «Найдите объём тела.» `taskTarget` and `usesBodyFormulas`
+(`src/solve/types.ts`) resolve that field once for every reader: the solver branch, the
+method label and the formula-only method display (D-091), the library's method filter, the
+statement's accent, and the check for missing round-body givens. An empty field means the
+polyhedron.
+
+Over the polyhedron both arguments exist. The geometric one (`solidVolumeSolution` and
+`solidSurfaceSolution` in `src/solve/school.ts`) is what a teacher teaches: V = S·h for a
+prism, V = ⅓S·h for a pyramid, S = 2S_осн + S_бок and S = S_осн + ΣS_бок. Reading the
+figure is part of that argument rather than a precondition behind it — `readSolid` states
+«two equal parallel bases joined by equal parallel lateral edges» or «a face and one
+vertex off its plane» as a step, and says which face it took as the base and why, because
+a box has three candidate pairs and the choice must not come from the camera. The height
+is proved by the same `projection` machinery every distance task uses, so a prism's height
+is the perpendicular between the base planes and not its lateral edge; the base area comes
+from `polygonByTriangles`, which now also knows a regular polygon of more than four sides
+as its centre's isosceles triangles on the apothem `footLine` proves. Equal faces are
+grouped by the figure's own premises and measured once, so a twelve-gonal prism is two
+areas rather than fourteen. Every face area and the total are checked against
+`polygonArea` and `measuresOfPolyhedron` before they are shown: the geometric method never
+returns a number the coordinate method would not agree with.
+
+A regular octahedron is neither a prism nor a pyramid, and the geometric method refuses it
+by name and points at the coordinate one (D-069); `getMethodOptions` shows that sentence as
+the greyed-out method's reason. A figure whose vertices were moved by hand is refused
+earlier still, by `SchoolProof` itself, so an oblique prism can never be answered with its
+lateral edge in place of its height. «Метод объёмов» keeps its own refusal here: it
+recovers a height from a known volume and has no measurement task to do.
 
 The net uses the same measurements for labels. Its geometry remains numeric layout, while
 labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l = √29`).

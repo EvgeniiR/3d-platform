@@ -1,12 +1,14 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseScale, nextFrames, waitForScene, waitForStoredWork } from './helpers';
+import { chooseScale, nextFrames, openFigureEditor, waitForScene, waitForStoredWork } from './helpers';
 
 async function openTask(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await library.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  // The collection is paged: found by name rather than by being near the top of it.
+  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
@@ -119,6 +121,48 @@ test('an unavailable reopened lesson can recover its explanation inside presenta
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(page.locator('.step')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Завершить показ', exact: true })).toBeVisible();
+});
+
+/*
+ * The same two task kinds over a polyhedron are not formula-only (D-091): the class can
+ * be shown V = S·h or the coordinate decomposition, so the ordinary control and its
+ * comparison must be on screen — and the two arguments must reach the same answer.
+ */
+for (const title of ['Правильная четырёхугольная пирамида: объём', 'Правильная шестиугольная призма: полная поверхность']) {
+  test(`a polyhedron volume or surface task compares both arguments: ${title}`, async ({ page }) => {
+    await openTask(page, title);
+    await expect(page.locator('.solution-method__name')).toHaveCount(0);
+    // The task book prepares the argument a teacher teaches from.
+    await expect(method(page)).toHaveValue('synthetic');
+    await expect(method(page).locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
+    await showSolution(page);
+    const geometric = await page.locator('.answer__value').textContent();
+    expect(geometric).toBeTruthy();
+    await expect(page.locator('.step').first()).toContainText(/призм|пирамид/);
+
+    await method(page).selectOption('coordinate');
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+    await showSolution(page);
+    expect(await page.locator('.answer__value').textContent()).toBe(geometric);
+  });
+}
+
+/*
+ * An octahedron is neither a prism nor a pyramid. The geometric method stays visible and
+ * greyed out with the reason, and the coordinate one still answers (D-069).
+ */
+test('an octahedron measurement explains why the geometric argument is unavailable', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByLabel('Шаблон многогранника').selectOption('octahedron');
+  await page.getByLabel('Что найти').selectOption('solid-volume');
+  await method(page).selectOption('coordinate');
+  await expect(method(page).locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
+  await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+  // «Метод объёмов» also names the geometric one in its own reason, so anchor the match.
+  await expect(page.locator('.solution-method__options li').filter({ hasText: /^Геометрический/ }))
+    .toContainText('не призма и не пирамида');
+  await showSolution(page);
+  await expect(page.locator('.answer__value')).toBeVisible();
 });
 
 for (const title of ['Цилиндр: объём по радиусу и высоте', 'Конус: площадь полной поверхности', 'Шар: объём по радиусу', 'Цилиндр: поперечное сечение']) {

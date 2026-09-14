@@ -351,7 +351,7 @@ test('volume and total surface area solve the selected round solid', async ({ pa
   await page.getByLabel('Что найти').selectOption('solid-volume');
   // The row of the round-solid field is folded while the statement names it.
   await openTaskFields(page);
-  await page.getByLabel('Круглое тело', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Тело', { exact: true }).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Решить' }).click();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('20,944');
@@ -361,7 +361,7 @@ test('volume and total surface area solve the selected round solid', async ({ pa
   const confirm = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
   await confirm.getByRole('button', { name: 'Создать новый шаблон' }).click();
   await openTaskFields(page);
-  await page.getByLabel('Круглое тело', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Тело', { exact: true }).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Решить' }).click();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('46,4024');
@@ -376,7 +376,7 @@ test('replacing a sole round-solid template keeps its volume task ready', async 
       await page.getByLabel('Шаблон многогранника').selectOption(templateId);
     }
 
-    await expect(page.getByLabel('Круглое тело', { exact: true })).toHaveValue(/^body-/);
+    await expect(page.getByLabel('Тело', { exact: true })).toHaveValue(/^body-/);
     await expect(page.getByRole('button', { name: 'Решить' })).toBeEnabled();
     await expect(page.locator('.capture-bar')).toHaveCount(0);
     await expect(page.locator('.statement-editor')).toContainText(bodyWord);

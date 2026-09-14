@@ -147,7 +147,8 @@ workspace, while Escape returns to the opening button.
 - plane equations;
 - triangle areas and tetrahedron volumes;
 - plane sections and their areas, with point and edge contacts identified separately and assigned zero planar area;
-- volumes and total surface areas of cylinders, cones, and spheres.
+- volumes and total surface areas: of a polyhedron — prism, pyramid, parallelepiped — and
+  of cylinders, cones, and spheres.
 
 The built-in task library provides original training tasks covering school geometry and
 computational components of Unified State Exam problems. Search and filters help choose a
@@ -173,7 +174,19 @@ explicit coordinate givens. A transverse cylinder section needs its radius, not 
 height: three distinct generator points at one common fraction determine a plane parallel to the bases, or the corresponding base plane at an endpoint. Cone circle radii follow from axial-triangle similarity; sphere circle radii follow from the perpendicular distance and Pythagoras. Axial cylinder and cone sections use the explicit rectangle and triangle area formulas. When a dependent construction has no built-in dimension
 derivation, the exact calculation states that limitation and asks the teacher to justify
 the dimension from the construction.
-Existing round-solid tasks use their school formulas
+«Объём тела» and «Площадь полной поверхности» measure whichever object their field
+holds, and over a polyhedron they offer both arguments. The geometric one is the lesson:
+the platform shows that the figure is a prism or a pyramid, says which face it takes as
+the base, proves the height as a perpendicular, and writes V = S·h, V = ⅓S·h,
+S = 2S_осн + S_бок or S = S_осн + ΣS_бок; a regular hexagonal prism reads
+`S = 2·6√3 + 6·10`. It refuses a figure that is neither — a regular octahedron, or a
+figure whose vertices were moved by hand — naming what is missing instead of answering.
+The coordinate one always works: the total surface is the faces and their exact areas
+added up, and the volume is the solid split into pyramids on one of its own vertices, one
+per face that vertex misses, each measured by mixed products. Equal faces and equal
+pyramids are collected into multiples. Both give the same exact answer, and the same
+numbers are available before the task is posed, under «Показать размеры» on the figure
+card. Over a round body the same two kinds use their school formulas
 and display «По формулам тела». Coordinates explain a needed dimension or section position when those data are given. Availability is checked against the actual figure and
 structured task data, including changes made after opening a library task. Choosing a method
 never silently substitutes another argument. The prepared method is saved with the lesson;

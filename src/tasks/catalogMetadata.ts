@@ -1,4 +1,5 @@
 import { getSolutionMethodSpec } from '../solve/methods';
+import { taskTarget, usesBodyFormulas } from '../solve/types';
 import type { SolutionMethod, TaskKind } from '../solve/types';
 import type { LibraryTask } from './library';
 
@@ -12,7 +13,7 @@ export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
 ];
 export const LIBRARY_METHODS: { id: LibraryMethodFilter; label: string }[] = [
   ...(['synthetic', 'volume', 'coordinate'] as const).map((id) => ({ id, label: getSolutionMethodSpec(id).label })),
-  { id: 'formula', label: getSolutionMethodSpec('coordinate', 'solid-volume').label },
+  { id: 'formula', label: getSolutionMethodSpec('coordinate', 'solid-volume', true).label },
 ];
 export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
   { id: 'cube', label: 'Куб' },
@@ -36,12 +37,18 @@ export function libraryFigure(task: LibraryTask): LibraryFigure {
 export function libraryMethods(task: LibraryTask): readonly SolutionMethod[] {
   return task.methods ?? ['coordinate'];
 }
+/**
+ * The exercise is answered by a round body's own formula.
+ *
+ * Read from the task's own field rather than from its kind: «Объём тела» and «Площадь
+ * полной поверхности» now also measure a polyhedron, and those exercises belong with the
+ * coordinate arguments, not with the body formulas.
+ */
 export function libraryUsesBodyFormulas(task: LibraryTask): boolean {
-  return task.kind === 'solid-volume' || task.kind === 'solid-surface-area'
-    || (task.kind === 'section' && libraryFigure(task) === 'round');
+  return usesBodyFormulas(task.kind, taskTarget(task.kind, task.slots));
 }
 export function libraryMethodLabel(task: LibraryTask, method: SolutionMethod): string {
-  return getSolutionMethodSpec(method, task.kind, task.kind === 'section' && libraryFigure(task) === 'round').label;
+  return getSolutionMethodSpec(method, task.kind, libraryUsesBodyFormulas(task)).label;
 }
 export function libraryMethodCode(filter: LibraryMethodFilter): SolutionMethod {
   return filter === 'formula' ? 'coordinate' : filter;
@@ -52,7 +59,7 @@ export function libraryMatchesMethod(task: LibraryTask, filter: LibraryMethodFil
   return libraryMethods(task).includes(filter);
 }
 export function libraryLevel(task: LibraryTask): LibraryLevel {
-  return task.level ?? (task.kind === 'solid-volume' || task.kind === 'solid-surface-area' ? 'foundation' : 'standard');
+  return task.level ?? (libraryUsesBodyFormulas(task) ? 'foundation' : 'standard');
 }
 export function libraryLevelLabel(task: LibraryTask): string {
   return LIBRARY_LEVELS.find((level) => level.id === libraryLevel(task))!.label;

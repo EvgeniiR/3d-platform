@@ -25,6 +25,47 @@ describe('условие документа', () => {
     expect(statementParts(state).some((part) => part.kind === 'reference')).toBe(true);
   });
 
+  it('«Объём тела» называет измеряемое тело полем задачи, и слова идут за выбором', () => {
+    const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
+    const text = statementText(state);
+    // Размеры заготовки — отдельным предложением, само тело — полем: имя фигуры не
+    // повторяется дважды, и вопрос начинается с прописной буквы.
+    expect(text).toBe('Дана фигура с параметрами Длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
+    expect(text).not.toContain('круглого тела');
+    expect(text).not.toMatch(/\s\./);
+
+    const surface = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-surface-area' });
+    expect(statementText(surface))
+      .toBe('Дана фигура с параметрами Длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
+  });
+
+  it('на сцене с многогранником и круглым телом условие следует за выбранным телом', () => {
+    let state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
+    state = reducer(state, { type: 'add-body', body: { kind: 'sphere', center: 'A', radius: { kind: 'expr', value: '1' } } });
+    expect(statementText(state)).toContain('Найдите объём тела: ABCDA₁B₁C₁D₁');
+    const body = state.scene.bodies[0];
+    state = reducer(state, { type: 'set-slot-target', key: 'body', value: body.id });
+    // Текст не остаётся при многограннике, когда решается шар.
+    const switched = statementText(state);
+    expect(switched).not.toContain('ABCDA₁B₁C₁D₁.');
+    expect(switched).toContain('шар');
+  });
+
+  it('на пустой сцене условие не называет несуществующую фигуру', () => {
+    const empty = reducer(createInitialState(), { type: 'set-template', id: 'empty' });
+    const state = reducer(empty, { type: 'set-task-kind', kind: 'solid-volume' });
+    expect(statementText(state)).toBe('Найдите объём тела.');
+  });
+
+  it('на сцене из одного круглого тела то же поле называет само тело', () => {
+    const empty = reducer(createInitialState(), { type: 'set-template', id: 'cone' });
+    const state = reducer(empty, { type: 'set-task-kind', kind: 'solid-volume' });
+    const text = statementText(state);
+    expect(text.startsWith('Дан конус')).toBe(true);
+    expect(text).toContain('найдите его объём');
+    expect(text).not.toContain('многогранника');
+  });
+
   it('обычный текст принадлежит учителю и не меняется вместе с фигурой', () => {
     const initial = reducer(createInitialState(), { type: 'set-statement-mode', mode: 'plain' });
     const written = reducer(initial, { type: 'set-plain-statement', text: 'Моё условие' });

@@ -4,6 +4,7 @@ import {
   type Rad,
   RAD_ZERO,
   radAbs,
+  radEq,
   radDiv,
   radIsZero,
   radMul,
@@ -15,6 +16,7 @@ import {
 import type { Rat } from '../math/rational';
 import {
   type AngleFunction,
+  type DisplayValue,
   type RootValue,
   angleAnswer,
   degMinTex,
@@ -195,4 +197,93 @@ export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: 
 /** Модуль числа с оформлением: |x| = значение. */
 export function absTex(x: Rad): string {
   return radToTex(radAbs(x));
+}
+
+/** Beyond this many vertices a polygon is named with an ellipsis rather than in full. */
+const NAMED_CORNERS = 6;
+
+/**
+ * A polygon's name, shortened the way a textbook shortens it.
+ *
+ * A regular 12-gonal prism has faces of twelve vertices, and `A₁B₁C₁D₁E₁F₁G₁H₁K₁L₁M₁N₁`
+ * alone is wider than the whole explanation column. «A₁B₁…N₁» is the ordinary notation
+ * for that polygon, and the face it names is highlighted on the drawing beside the step.
+ */
+export function abbreviatedName(corners: readonly string[]): string {
+  if (corners.length <= NAMED_CORNERS) return corners.join('');
+  return `${corners[0]}${corners[1]}\\ldots ${corners[corners.length - 1]}`;
+}
+
+/**
+ * A chain of one relation between many objects, shortened the same way.
+ *
+ * «AA₁ ∥ BB₁ ∥ … ∥ NN₁» is how a textbook states that all twelve lateral edges of a
+ * prism are parallel; writing the twelve out is the same sentence three columns wide.
+ */
+export function relationChain(parts: readonly string[], relation: string): string {
+  if (parts.length <= 3) return parts.join(relation);
+  return [parts[0], parts[1], '\\ldots', parts[parts.length - 1]].join(relation);
+}
+
+/**
+ * At most this many summands on one line of a generated sum.
+ *
+ * Two, because a summand here can be a fraction over a sum of radicals, and `(40+20√3)/3`
+ * fills a third of the explanation column by itself. The bound is on the line, not on the
+ * figure: a solid with more distinct pieces gets more lines, never a wider one.
+ */
+const SUMMANDS_PER_LINE = 2;
+
+/**
+ * Lay a sum out over as many lines as it needs, never over one wide one.
+ *
+ * The terms are already whatever the caller writes — a number, or a named area with a
+ * multiple before it. A `total` of `null` writes the sum alone, which is what the
+ * symbolic line of a total surface does: `S = 2S_{ABCD}+4S_{ABB₁A₁}` carries no value yet.
+ */
+export function sumLines(name: string, terms: readonly string[], total: string | null): string[] {
+  const tail = total === null ? [] : [`${name} = ${total}`];
+  if (terms.length === 1) return [total === null ? `${name} = ${terms[0]}` : `${name} = ${terms[0]} = ${total}`];
+  const chunks: string[][] = [];
+  for (let at = 0; at < terms.length; at += SUMMANDS_PER_LINE) {
+    chunks.push(terms.slice(at, at + SUMMANDS_PER_LINE));
+  }
+  return [
+    `${name} = ${chunks[0].join('+')}`,
+    ...chunks.slice(1).map((chunk) => `\\qquad{}+ ${chunk.join('+')}`),
+    ...tail,
+  ];
+}
+
+/** Equal summands collected into one multiple, in order of first appearance. */
+export function collectEqual(pieces: readonly DisplayValue[]): { count: number; value: DisplayValue }[] {
+  const groups: { count: number; value: DisplayValue }[] = [];
+  for (const value of pieces) {
+    const same = groups.find((group) => (group.value.exact !== null && value.exact !== null
+      ? radEq(group.value.exact, value.exact) : group.value.tex === value.tex));
+    if (same) same.count += 1;
+    else groups.push({ count: 1, value });
+  }
+  return groups;
+}
+
+/** One multiple of a repeated summand: `6·10`, and `10` when it stands alone. */
+export function multipleTex(count: number, value: DisplayValue): string {
+  // A lone summand needs no parentheses; only a factor of a product does.
+  return count === 1 ? value.tex : `${count}\\cdot ${valueInContextTex(value, 'factor')}`;
+}
+
+/**
+ * The line (or lines) that add a figure's pieces up.
+ *
+ * Two rules keep the sum readable from the back row of a classroom rather than merely
+ * correct. Equal summands are collected into a multiple — a regular prism's six identical
+ * lateral faces are written `6·10`, the way a teacher writes S = 2S_осн + S_бок, not as
+ * six copies of the same number. And the number of terms on one line is bounded by
+ * construction, the result moving to a line of its own as soon as there is a sum to carry
+ * out: a formula the class can only read by scrolling it sideways is not readable.
+ */
+export function sumOfPieces(name: string, pieces: readonly DisplayValue[], total: string): string[] {
+  if (pieces.length < 2) return [`${name} = ${total}`];
+  return sumLines(name, collectEqual(pieces).map(({ count, value }) => multipleTex(count, value)), total);
 }

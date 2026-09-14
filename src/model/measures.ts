@@ -30,6 +30,7 @@ import { dimensionalPlain, hasLabel, type DimensionPower, type MeasureScale } fr
 import { unitLabel } from '../i18n/locale';
 import { polygonArea } from '../geometry/section';
 import { measuresOfSolid } from './solidMeasures';
+import { measuresOfPolyhedron } from './polyhedronMeasures';
 import type { BodyGeometry } from './bodies';
 
 export interface Measurement {
@@ -153,6 +154,22 @@ export function circleMeasures(radiusSq: Rad, scale: MeasureScale): Measurement[
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: radiusSq }])), 1, scale),
     },
     { label: 'Площадь круга', value: piText(piValue(exactValue(radiusSq)), 2, scale) },
+  ];
+}
+
+/**
+ * Объём и полная поверхность многогранника — тем же ядром, что и у решателя.
+ *
+ * Грани приходят готовыми: их строит выпуклая оболочка, и она же решает, есть ли у
+ * фигуры поверхность вообще. Пустой список означает «измерять нечего» — карточка тогда
+ * не пишет ни нуля, ни прочерка, а показывает причину, которая у неё уже есть.
+ */
+export function figureMeasures(faces: readonly (readonly V3[])[], scale: MeasureScale): Measurement[] {
+  const measures = measuresOfPolyhedron(faces);
+  if (!measures) return [];
+  return [
+    { label: 'Объём', value: measureText(exactValue(measures.volume), 3, scale) },
+    { label: 'Полная поверхность', value: measureText(measures.surface, 2, scale) },
   ];
 }
 
