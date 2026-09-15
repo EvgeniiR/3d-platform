@@ -28,6 +28,16 @@ export function practiceStep(state: AppState, observed: number, taskbookOpen: bo
   while (step < reached.length && reached[step]) step++;
   return step;
 }
+/**
+ * The two steps whose answer is a value in a list, and the value they teach. The lesson
+ * marks that value and the list itself offers it; both need the same source, so neither
+ * the mark nor the guided list can drift from what `practiceAllows` will accept.
+ */
+export function practiceListChoice(step: number): { control: 'template' | 'projection-base'; value: string } | null {
+  if (step === 0) return { control: 'template', value: 'box' };
+  if (step === 5) return { control: 'projection-base', value: 'v:A' };
+  return null;
+}
 /** The same predicate owns both real canvas taps and their hover promises. */
 export function practiceEndpointAllowed(state: AppState, step: number, id: string): boolean {
   return step === 1 && state.mode === 'draw' && (id === 'A' || id === 'B1') && id !== state.pendingSegmentStart;

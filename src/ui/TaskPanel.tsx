@@ -1,6 +1,6 @@
 /** Правая колонка: единая постановка задачи и управляемое раскрытие решения. */
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
@@ -466,6 +466,47 @@ function SolutionView({
   // Раскрытие считается по устойчивым именам шагов: после пересчёта решения показанное
   // остаётся показанным, даже если список сдвинулся на шаг масштаба.
   const stepIds = solution.steps.map((step) => step.id);
+  const listRef = useRef<HTMLOListElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const openedBefore = useRef(revealed);
+
+  /*
+   * The step that was just opened comes to the teacher, instead of being scrolled to.
+   *
+   * The controls are pinned to the bottom of the column, so the press always happens in
+   * the same place; but what the press adds lands below the fold on any solution taller
+   * than the column. So the first step this press opened is brought into view — as little
+   * as it takes (`nearest`) and clear of the pinned row, whose height is measured right
+   * here because a narrow column wraps it onto a second line.
+   *
+   * Only a longer list of open steps scrolls the column, and it lands in the same place
+   * whichever made it longer. A press brings the step it opened into view; a recompute
+   * that inserts the scale-normalizing step at the front — `sync-step-progress` shifting
+   * the counter by one — brings back the step the class was reading, which the taller
+   * list had just pushed down by that step's own height. A recompute that leaves the
+   * count alone scrolls nothing at all.
+   */
+  useLayoutEffect(() => {
+    const opened = openedBefore.current;
+    openedBefore.current = revealed;
+    const list = listRef.current;
+    const first = list?.children[opened];
+    if (revealed <= opened || !list || !(first instanceof HTMLElement)) return;
+    const controls = controlsRef.current;
+    if (controls) list.style.setProperty('--steps-controls-height', `${controls.offsetHeight}px`);
+    first.scrollIntoView({ block: 'nearest' });
+
+    /*
+     * The last press takes its own button away, and a keyboard standing on it falls to the
+     * page — from where the whole application has to be tabbed through to come back. The
+     * step that press opened takes the keyboard over instead; pressing it only re-selects
+     * the step it is already on. Focus that went anywhere else is the teacher's own and is
+     * left alone, which is why this asks whether it was dropped rather than moving it.
+     */
+    if (revealed === total && document.activeElement === document.body) {
+      list.children[revealed - 1]?.querySelector('button')?.focus({ preventScroll: true });
+    }
+  }, [revealed, total]);
 
   return (
     <Section title="Решение">
@@ -485,21 +526,7 @@ function SolutionView({
         <Callout kind="info">{solution.warnings.map((warning) => <div key={warning}>{warning}</div>)}</Callout>
       ) : null}
 
-      <div className="steps-controls" data-practice-target="solution-next">
-        {revealed < total ? (
-          <Button size="sm" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
-            {revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
-          </Button>
-        ) : null}
-        {revealed < total ? (
-          <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>Показать все шаги</Button>
-        ) : (
-          <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>Свернуть шаги</Button>
-        )}
-        <span className="steps-controls__counter" role="status" aria-live="polite">шаг {revealed} из {total}</span>
-      </div>
-
-      <ol className="steps">
+      <ol className="steps" ref={listRef}>
         {solution.steps.slice(0, revealed).map((step, index) => (
           <li key={step.id}>
             <button
@@ -529,6 +556,37 @@ function SolutionView({
           </span>
         </div>
       ) : null}
+
+      {/*
+        Steps open downwards, so the control that opens them stands below the list and
+        holds on to the bottom edge of the column: the next step appears right where the
+        teacher has just read the previous one, with no scrolling down after the step and
+        back up after the button.
+
+        The places in the row belong to roles, not to whichever button exists now. On the
+        left is the one action that shows more; on the right the jump to the whole
+        solution — «Показать все шаги» while something is still closed, «Свернуть шаги»
+        once everything is open. On the last step the left place holds a caption instead
+        of a button: a teacher presses «Следующий шаг» over and over, and «Свернуть шаги»
+        moving under that press would close the whole solution in front of the class.
+      */}
+      <div className="steps-controls" data-practice-target="solution-next" ref={controlsRef}>
+        {revealed < total ? (
+          <Button size="sm" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
+            {revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
+          </Button>
+        ) : (
+          <span className="steps-controls__done">Все шаги показаны</span>
+        )}
+        <span className="steps-controls__counter" role="status" aria-live="polite">шаг {revealed} из {total}</span>
+        <span className="steps-controls__jump">
+          {revealed < total ? (
+            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>Показать все шаги</Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>Свернуть шаги</Button>
+          )}
+        </span>
+      </div>
     </Section>
   );
 }

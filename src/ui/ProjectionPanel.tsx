@@ -68,6 +68,11 @@ export interface ProjectionPanelProps {
   /** Ключ выбранной базы и все варианты — гранями и вершинами. */
   baseKey: string;
   baseOptions: { value: string; label: string; group?: string }[];
+  /**
+   * The basis a guided lesson teaches, while that step lasts: the list has to show the
+   * mark itself where the system draws the list and carries no mark of ours.
+   */
+  taughtBase?: string;
   onBaseChange: (value: string) => void;
   labels: ProjectionLabels | null;
   /** Оформление отрезков — то же, что в сцене и на развёртке. */
@@ -496,6 +501,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             onChange={props.onBaseChange}
             options={props.baseOptions}
             ariaLabel="Относительно чего строить чертёж"
+            taught={props.taughtBase}
           />
         </div>
         <div className="overlay-group">

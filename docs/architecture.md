@@ -1668,9 +1668,18 @@ remain reachable. A step whose answer is a choice marks what there is to choose 
 rather than one control: every exercise card carries the mark until a task is chosen, and
 then it steps aside for the solid ring on «Открыть задачу», so only one cue speaks at a
 time. The mark is not a frame around the list — a scrolling list would cut its own frame
-in half. A native option list cannot be marked from the page except through the option
-elements themselves, so the taught choice is coloured and the rest are disabled; the
-colouring reaches the browser's own popup on the platforms that honour option colours.
+in half. A step whose answer is a value in a list — the template in step 0, the drawing basis in
+step 5 — has one source for that value, `practiceListChoice`, which the mark and the field
+both read, so neither can drift from what `practiceAllows` accepts. Where the browser
+draws the list, the taught option is coloured and the rest are disabled. Where the pointer
+is coarse the list is drawn by the system instead, and nothing the page says about an
+option arrives there: not its colour, not legibly its refusal. So on a coarse pointer the
+field itself draws the list (`Select`'s `taught` prop, `TaughtSelect`): the same values in
+the same groups, the taught one carrying the same colour, the rows the step does not
+accept dimmed and inert by the ordinary gating above, and the list opened on the taught
+row, which can sit far down a long one. Both lists keep every value the field has; the
+lesson withholds a value by refusing it visibly, never by hiding it. A mouse keeps the
+native list everywhere, in the lesson as in ordinary work.
 The collection window also drops the discussion section for the temporary session, which
 cannot sign in to use it and has no room to show it. The collection window lends
 the closing chapter its own browsing — the
@@ -1679,8 +1688,8 @@ what leads out of the lesson: the other destinations, teacher publications, file
 and the discussion behind a sign-in. The destination already open stays lit, because it
 says where the teacher is and pressing it changes nothing. Practice loads the exercise
 through the reducer rather than through `replaceDocument`: the temporary example has no
-recovery slot to promise, and a dialog offering one would say something untrue. Native
-selects retain their actual options and taught/current choices.
+recovery slot to promise, and a dialog offering one would say something untrue. Both lists retain the
+field's actual options and its taught and current choices.
 Practice omits the inactive task tab, coordinate editor, shared-unit controls and quick-start
 card. Selecting the requested box returns its editor to the figure overview. Completing
 the final display comparison closes the appearance popover so the result is visible.
@@ -2100,6 +2109,14 @@ diverging solvers. The dimension layer (`src/solve/dimensions.ts`) knows nothing
 own points: the normalizing step takes the drawing of the solution's first step — the
 coordinates it is actually talking about — and the scale-restoring step takes the final one.
 
+A step's title says what its lines actually hold. The coordinate argument for skew lines
+writes three vectors — a direction vector of each line, and the vector joining a point
+taken on one to a point taken on the other — so it is titled by both roles instead of by
+the direction vectors alone, and its own cues draw that joining vector beside the two
+lines. A title naming only the direction vectors sends the class looking for a third line,
+while the vector is needed exactly where it is not a direction vector at all — in the
+mixed product.
+
 `src/solve/methods.ts` is the shared registry for method labels, explanations and exact
 availability. App memoizes one `SolveInput` containing the structured fields, resolved
 points, faces, bodies and original `Scene`; the same input serves availability and the
@@ -2119,11 +2136,77 @@ must obtain its volume independently of the distance it subsequently computes. A
 outside a method's certified support returns an explanation, never a relabelled coordinate
 proof or a silent fallback (D-091).
 
+Over skew lines the volume method states `6V = AB·CD·d·sinφ` as a chain of steps rather than
+as one sentence about a construction nobody drew. The second line is carried to a vertex of
+the first, so `AK ∥ CD` and `AK = CD` make `AKDC` a parallelogram and `KD ∥ AC`: the apexes
+`K` and `D` stand at one height over the base `ABC`, and the tetrahedron `ABCK` carries the
+volume already obtained from a base of the figure. The plane `ABK` then runs through the
+first line parallel to the second, so every point of `CD` is the sought distance away from
+it; the perpendicular dropped from `C` is named (`P`) like every other auxiliary point, and
+its length is what `d` measures. The base area is `½·AB·CD·sinφ` off the angle the argument
+has already derived, and `d = 3V/S` closes the identity instead of opening with it. Each of
+the four claims is a step with cues of its own — the parallelogram and the common base, the
+plane and the perpendicular, the triangle and its angle, the base exchanged — because a
+method whose whole value is the school derivation may not ask the class to take a
+construction on trust; a plane-membership step draws the plane it names for the same reason.
+`src/solve/skewVolume.test.ts` checks both properties over the task book and over a grid of
+figures, scales and pairs of lines: no explanation outgrows the column it is read in, and
+every object a step names — a point, a side, a whole polygon — is drawn by that step's cues.
+
 Coordinate line and plane angles choose a non-obtuse pair of directions in the solver,
 using the opposite second vector/normal when the exact dot product is negative. The
 explanation and vector label identify that reversal before drawing the angle; the renderer
 does not fold oriented angles. A perpendicular line has a point projection, so its right
 angle is drawn with a nonzero in-plane direction at the foot rather than a zero ray.
+
+Every step of every advertised solution carries a non-empty `note`, and it explains the
+mathematics of that step rather than the branch the solver took. In presentation mode the
+step counter is the class's only navigation, so a step is a screen of formulas and one
+sentence under them; without that sentence the teacher supplies the reason from memory
+while the class watches coordinates appear. The rule binds hardest on the plane normal,
+the one substantive moment of the coordinate argument: why the cross product of two
+vectors of the plane is perpendicular to the whole plane is said whether or not the
+product happened to need reducing by a common factor. Where the solver really does choose
+between routes — a plane whose normal has no integral coordinates gets no written
+equation — the choice stays a closing subordinate clause after the geometry, never the
+whole of what the step says.
+
+The note is also bounded, by `NOTE_BUDGET` beside `SolutionStep.note`. The explanation
+column is about 309 px wide on a phone, so a sentence is what fits under a screen of
+formulas and a five-sentence paragraph is a screen of prose above one line of algebra.
+What comes out under that bound is the step's own formulas said again in words — «считаем
+его определителем третьего порядка» over the determinant, «векторное произведение
+обозначено w, выбираем нормаль n, умножив его на коэффициент» over `w⃗ = …` and
+`n⃗ = ¼·w⃗` — never the mathematics, and never the reason a reduction or a substitution is
+allowed. `src/solve/skewVolume.test.ts` holds the volume method's decomposition to the
+same number.
+
+A note describes the solution the class is looking at, not the construction in general.
+The linear angle of a dihedral angle is the case that costs most: the two perpendiculars
+to the common edge usually already meet it at one point, and a sentence about carrying one
+across by a parallel translation then names a step no one drew — the note says it only
+when `translationStep` produced one. The closing sentence divides the same way. An angle
+between planes is the non-obtuse one of two supplementary linear angles, and the solver
+really does take the supplement; a dihedral angle at an edge keeps the angle of the
+half-planes it was given, obtuse included, so there the note says that instead of
+instructing the class to do the opposite of the answer printed underneath.
+`src/solve/explainedSteps.test.ts` checks all of these over the task book, and the
+linear-angle pair over a grid of figures and plane pairs, because the task book happens to
+hold only solutions whose perpendiculars already share a foot.
+
+A polygon's area is derived in the step that prints it, not asserted. «S = ½|Σ …| = 12√3»
+is a correct sentence and a closed box: the class sees the definition and the result with
+nothing between them to follow. `polygonAreaVector` (`src/geometry/section.ts`) is
+therefore the one place the fan of cross products is summed — `polygonArea` takes its
+length, and `polygonAreaLines` (`src/solve/helpers.ts`) writes that same sum out for the
+class: each triangle's cross product as a named vector, their sum, its length, and the
+half. `areaFromVectorLines` is that closing half, shared by both: the vector, its length
+through `lengthDerivation`, then the substitution and the result on lines of their own,
+because a polygon's name can be twelve subscripted letters and its area a nested radical.
+A face of a measured polyhedron is exactly that closing half without the summands, and
+faces whose areas coincide are measured once and named by their ends — a twelve-gonal
+prism has fourteen faces and two areas, and the multiplicity is carried by the total.
+Sections of round bodies substitute the radius into πR² for the same reason.
 
 `SchoolProof` first restricts premises to native vertices and the transitive definition
 closure of the selected task points. A second, broader candidate search is permitted only
@@ -2134,6 +2217,168 @@ dependency closure. Coincident-point reuse chooses a proved semantic alias,
 not the first point at the same coordinates; dependency resolution is independent of point
 storage order. Reused perpendicular feet carry both their length derivation and the
 independent position identity needed to identify the same foot in another triangle.
+
+A length the figure's own definition gives enters the proof as a step of its own, titled by
+what it measures — «Сторона основания», «Боковое ребро», «Диагональ грани», «Высота
+пирамиды» — beside a language-independent group code. A base diagonal is named by the
+vertices it skips, because an eight- or twelve-sided base has several classes of them. These
+steps are seeded lazily, each arriving where the reasoning first needs it, so one argument
+can state the same kind of dimension at four separate points; `compactSchoolSteps`
+(`src/solve/school.ts`) keeps one step per code, in the place of its first use and under its
+identifier, taking the plural title once it holds more than one segment. Equal lengths are
+then written as a single chain, grouped by value, four names to a line. In presentation mode
+the step counter is the class's only navigation, so no two steps of one solution measure the
+same thing under the same title. A perpendicular the figure's own definition gives states
+its length in the same line as the right angle, and the seeded dimension behind it is then
+not a step of its own; a derived length keeps its derivation.
+
+The same rule governs every step, not only the dimensions. A step that measures one polygon
+names it — «Площадь прямоугольника ABB₁A₁», «Площадь треугольника BDA₁ по формуле Герона» —
+and writes its area as `S_{ABB₁A₁}`, the name the total then adds up; the cosine theorem
+names its triangle and a parallelism given by the figure states the pair it is about. One
+area machinery serves a section, a face and a base, so the caller says which of the three it
+is measuring and the explanation uses that word instead of calling the base of a pyramid a
+section. What is left after that is caught generically in `solveSchool`: a step whose title,
+formulas and explanation repeat an earlier one is dropped — two branches of one argument can
+each derive the same base area — and a title that still stands twice takes the name of the
+object its own result cue highlights. The property is checked over the whole task book in
+`src/solve/printedProof.test.ts`.
+
+A step that builds a point says which point it built and what kind of point it is.
+`divisionTitle` (`src/solve/schoolProof.ts`) writes that title once, out of the segment and
+the directed share the division already holds — «Середина отрезка AC₁», «Точка на отрезке
+SB», «Точка на продолжении HM за M» — and a point the statement gives keeps that provenance
+with « по условию». A construction with a name of its own passes it instead: the centre of a
+regular base, the intersection of medians, the point symmetric about a centre, the foot of a
+perpendicular the figure itself defines. Nothing is titled by the machinery that produced
+it: «Вспомогательное построение» stood over every one of them, and in presentation mode,
+where the step counter is the class's only navigation, three steps of one construction then
+read alike. A theorem is named by what the class has been taught — the length of a segment
+from a vertex to a point of a line is «Длина A₁K через теорему косинусов», with Stewart's
+name left inside the explanation, because the theorem is not in the grade 10-11 programme.
+
+A point is defined before the class first reads its name. Premises enter lazily, so the step
+that says where a point lies is written when the point is built and pulled into the solution
+by the first length or membership that happens to need it — which is not where the name is
+first read. `defineBeforeUse` (`src/solve/school.ts`) orders the finished list instead of
+patching any one construction: a step declares the point it builds in `SolutionStep.defines`
+and draws the points it is about, so emitting a step means emitting those definitions first.
+Where a step states the same position while doing something else — the altitude of an
+isosceles triangle states that its foot is the midpoint of the base, the step that derives
+the directed share states where the foot is, the centre of symmetry states that it halves
+the diagonal — that step becomes the definition and the bare construction step is dropped
+rather than repeated under a second title.
+
+The vertices of a section are named by one rule for both arguments, `labelPolygon`
+(`src/solve/helpers.ts`). A corner that is already a point of the scene keeps the teacher's
+name for it, and the rest are numbered `P₁, P₂, …` along the traversal of the polygon — the
+order a textbook writes the section in. Numbering runs over the unnamed corners rather than
+over places in the traversal, so a corner coinciding with `M` does not take an index with
+it, and an index the scene already uses is skipped. The rule is shared because the teacher
+switches the method to compare two explanations of one task on one drawing: two independent
+numberings gave one corner two names and gave `P₁` to two different corners at once.
+`src/solve/explainedSteps.test.ts` checks the three properties over the task book — a
+definition never later than the first mention, one set of letters per section across
+methods, no title made of service words — and sweeps the directed share to require that the
+four kinds of position get four different titles.
+
+A right angle the figure's own definition gives is a premise, not something to rediscover.
+`SchoolProof.templateRightNote` decides whether two segments out of one vertex are
+perpendicular because of what the figure is, and returns the one sentence that says why:
+edges of a cube or a rectangular box out of one vertex and any line of the face plane an
+edge does not lie in, a right prism's lateral edge against every line of the base plane, and
+the square base of a regular quadrilateral prism or pyramid. Test and reason are decided
+together, so the two cannot disagree, and the answer reads the same wherever it is asked
+from — as a step of its own, «BA ⊥ BB₁ по определению фигуры», where the right angle is a
+premise, and as the opening sentence of a step that measures with it. Every caller asks
+before it would need a metric route to the same fact: `footLine` asks before deriving the
+second distance, so the face or space diagonal that the converse Pythagorean theorem would
+need is never built; the parallelogram branch of `quadrilateralArea` asks instead of calling
+`lineAngle`, so a face carries neither a base diagonal nor a cosine rule that ends at
+`cos φ = 0`. A right angle that is genuinely derived — an octahedron is not one of the
+covered templates — keeps its metric derivation.
+
+The three-perpendiculars theorem speaks about a line of the base plane, so both arguments
+that invoke it establish that membership before they conclude anything: the distance to a
+line asks it of the line it measures to, and the angle between two lines through one vertex
+asks it of the second line. The premise that a lateral edge is perpendicular to a base line
+is a fact about the projection and says nothing about the oblique line that projects onto
+it — over `AA₁` and `AB₁` of a cube the angle is 45°, not the right angle the theorem would
+hand back. Which pair of lines is asked about is what carries a defect of that shape, so
+`src/solve/school.test.ts` sweeps every pair of vertices over a grid of figures and holds
+the geometric answer to the coordinate one, instead of the pairs the task book happens to
+contain.
+
+A whole face the definition gives is handed over the same way, by
+`SchoolProof.templateRectangleNote`: a face of a cube or a rectangular box, the square base
+of a regular quadrilateral prism or pyramid, and a lateral face of a right prism are
+rectangles because of what the figure is, and `quadrilateralArea` asks that before anything
+else. One premise step — «ABB₁A₁ — прямоугольник по определению фигуры» — then stands in
+place of the chain that used to assemble the same face out of proved parallelism, a matching
+second pair of sides and a proved corner. Exactly those four cases: a diagonal section, a
+base of three, six, eight or twelve sides and every constructed quadrilateral fall through
+to the parallelogram and trapezoid branches, where `nativeParallel` and the equal opposite
+sides are the actual argument rather than a detour around a premise.
+
+A quadrilateral of four equal sides with that right angle is named a square and its area is
+written `S = AB²`; «Площадь прямоугольника» stays with the rectangle that is not one. A
+triangle with two equal sides goes through the median to the base, which is its altitude:
+`h² = a² − b²/4` and `S = bh/2`, two lines naming the side taken as the base. Heron's
+formula is what is left for a triangle with no two equal sides, and a lateral face of a
+regular pyramid — isosceles always — therefore never reaches it. A seeded dimension states
+what it rests on before it substitutes it, so a lateral edge of a pyramid opens with `R²`
+rather than closing with it; and a square base says `R² = a²/2` off its own diagonal instead
+of the central-angle form `a² = 2R²(1 − cos 90°)`, which every other base keeps because
+there it is the school argument. `src/solve/school.test.ts` checks the properties over the
+task book and over a grid of bare templates at once: no metric right-angle step may stand on
+a pair `isTemplateRight` accepts, no step may relate two sides of a face the definition
+already gives unless it is measuring one of them, a step named after a rectangle may not
+measure a polygon whose four sides are equal, and a Heron step may not measure a triangle
+with two equal sides — each read from the step's own drawing cues rather than from a chosen
+example.
+
+A school formula is stated in letters, substituted, and only then answered. Fifteen
+generators used to print the rule and the result with nothing between them —
+«cos φ = (AB₁² + AD₁² − B₁D₁²)/(2·AB₁·AD₁)» and then «cos φ = ½», «S = ½·CA·h» and then
+«S = √3», «t = BA²/AC₁²» and then «t = ⅓» — while the neighbouring steps of the same
+solution substituted their numbers. The quantities a formula names were derived several
+steps earlier and stand nowhere near it, so without that line the class is shown a rule and
+an answer and cannot check the step between them; in `cube-planes-angle` it saw both
+conventions one after the other. The substitution is one more line of the same step and
+never a step of its own: in presentation mode the counter is the class's only navigation,
+and a step of four lines is already a screenful.
+
+`substitutionLines`, `alignedSumTex`, `quotientSubstitutionTex`, `productSubstitutionTex`,
+`signedSumTex` and `substitutedTerm` (`src/solve/helpers.ts`) write those lines, under the
+same bound every generated sum obeys — two summands to a line, the result on its own line as
+soon as there are more, and the sign of a term carried out of the term and into the chain so
+that no number stands next to another with nothing between them. Factors are joined by an
+explicit `·` for the same reason: `360` and `4` side by side once printed as `3604`. The
+symbolic line and the substituted one under it come out of one generator wherever both are
+sums, so they break in the same place, and a formula too wide to carry its substitution
+inline states the rule on one line and substitutes on the next.
+
+Heron's four factors are multiplied out in pairs, because `p(p−a)` and `(p−b)(p−c)` are
+`(2bc ± (b²+c²−a²))/4` and follow from the three squared sides and one product of two of
+them; writing the factors themselves would spread three half-sums of radicals across the
+column and give the class nothing to check. A triangle whose sides have no exact pairwise
+product prints no such pair, and its semiperimeter is written as the number it is whenever
+the three sides have one — `p = 6`, not `(3+4+5)/2`. A quotient of two quantities needs no
+line of its own: substituting into `sin φ = B₁H₁/BB₁` yields a number outright, and it is
+written in the same chain where the letters stood — unless a length of its own is a
+fraction, which would stack one bar over another.
+
+`src/solve/substitutedSteps.test.ts` checks the property over the task book and over a grid
+of figures, dimensions, constructed points and pairs of lines, and it selects steps by what
+they print rather than by a list of titles, so a generator written next is judged the same
+way. A clause is one side of one equality; it is a formula when it does not evaluate, names
+quantities and carries an operation, a value when it is a number in the form `radToTex`
+prints one, and a calculation when it evaluates and is not already such a number — which is
+what tells `32 − ¼·32`, `16/48` and `36 − 12` from `2√6` and `½`, since the first three
+could not have come out of `radToTex` at all. A step derives when one of its formulas is
+answered by a value, in its own chain or in another chain of the step starting from the same
+left-hand side; a step that derives must calculate, and the number its calculation comes out
+at must be one the step prints.
 
 Directed position and metric length are separate proof quantities: a projection certificate
 uses a signed parameter `t`, then states the ordinary length ratio as `|t|` and identifies
@@ -2155,6 +2400,18 @@ answers; disclosure state controls the complete cue set, including auxiliary lab
 The authoring «Решить» row sticks to the bottom of the task section within its scroll
 container. Long statements and method comparisons cannot push the primary action out
 of view; the row retains its own layout space so every field remains reachable by scrolling.
+
+The step controls of a prepared solution stick to the bottom of the solution section the
+same way, and stand below the steps rather than above them: steps open downwards, so the
+control that opens them keeps one place on screen for the whole solution, and the step a
+press opened is scrolled into view just far enough to clear that row — measured from the
+row itself, which a narrow column wraps onto a second line. Only growth scrolls the
+column: a recomputed solution carries the same progress over and must not move the page
+under a teacher who is reading. Places in the row belong to roles, not to whichever button
+exists at the moment: the reveal action on the left, the jump to the whole solution on the
+right («Показать все шаги» while something is still closed, «Свернуть шаги» once
+everything is open). With everything open the left place holds a caption instead of a
+button, so the press a teacher repeats cannot land on collapsing the lesson.
 
 `TaskPanel` has one «Метод решения» control both during preparation and in the presentation
 drawer. A task whose field names a round body is formula-only and shows a static method
@@ -2196,6 +2453,131 @@ add up honestly; equal faces enter that sum as one term with a multiple, which i
 a teacher writes 2S_осн + S_бок and what keeps the written total finite when the faces'
 areas are nested roots that cannot be added into a single `Rad`.
 
+An arrow that shows a direction is drawn at a share of the figure, not at the length its
+coordinates happen to have. A normal and a cross product are defined up to a positive
+factor, so their magnitude is not a claim the drawing makes; and because the camera reaches
+far enough to frame every cue, a normal that `simplifyDirection` could not reduce to
+integers arrived as an arrow seven times the width of the prism and left the figure on
+screen as a blob with its six vertex labels stacked on one another. `arrowTip`
+(`src/solve/solvers.ts`) halves or doubles the vector until it lies between a quarter and a
+half of the figure's widest extent — exact arithmetic, the factor a power of two, the
+direction untouched — so the same picture comes out whether or not the reduction succeeded.
+`src/solve/printedNormal.test.ts` therefore checks that the arrow points along the vector
+the step selected, the reversal included, rather than that it equals it. A perpendicular the
+figure actually contains keeps its own length: only a free direction is scaled.
+
+A step that measures several polygons tells them apart on the drawing. Painting every face
+of the figure one colour is the same as painting none of them: a step naming `S_{ABCDEF}`
+and `S_{AA₁B₁B}` used to highlight all fourteen faces of a prism alike, with nothing on the
+screen saying which symbol meant which face. Faces of one area share a colour, because they
+are one line of the step, neighbouring groups alternate so a base is never the colour of the
+side beside it, and the face a line is written for carries the name it is written under —
+`Cue`'s polygon label, which no solver used to set. The total keeps the whole surface in the
+answer's colour: there the figure is the answer. A polygon whose area a step answers is
+filled in both arguments, so switching the method does not change the section from a filled
+region to an outline on the same drawing.
+
+A face is named by one rule for both arguments, the canonical traversal `faceRefsForDisplay`
+chooses, which is also the name the object inspector shows. `SchoolProof.displayCycle` is
+where the geometric argument asks for it: `S_{ABB₁A₁}` against `S_{AA₁B₁B}` is one face
+under two names, and a teacher who switches the method to compare two explanations is
+looking at one drawing. Which corner of a given rectangle the area is measured from is a
+separate question, and `templateRectangleArea` tries all four: two adjacent corners share a
+side, so only the opposite pair can differ in both lengths, and the cheapest pair keeps a
+lateral face on the base side and the edge the figure has already stated instead of dragging
+in the equality of the two bases. The faces themselves are listed in the figure's own
+order — ranked by their vertices as the scene numbers them — so the chain
+`S_{AA₁B₁B} = … = S_{AA₁F₁F}` closes on the last side of the prism rather than on
+whichever facet the hull happened to report last.
+
+The volume of a polyhedron derives the number it divides by six. One line per pyramid used
+to read `V_{ABCS} = 144/6 = 24`, where 144 is the modulus of a mixed product written
+nowhere, named nowhere and occurring nowhere else in the solution; and twelve determinants —
+a hexagonal prism's fan — are wider than the explanation column and would not be read. The
+face's own area vector answers both: `u⃗` is the sum of the fan's cross products, so
+`u⃗ · AP⃗` over any corner `P` of the face telescopes into exactly that mixed-product sum,
+`|u⃗|` is twice the area and `|u⃗ · AP⃗|/|u⃗|` the height, and the identity is `⅓S·h` written
+in coordinates. It is the same `u⃗` the total surface derives face by face, one narrow line
+apiece, and every number in it can be checked against the coordinates of the first step.
+
+A body's formula is stated in letters, substituted, and only then answered, like every other
+formula in the platform. `V = πr²h = 20π` printed the rule and the result with nothing
+between them while the dimension step directly above it substituted honestly and the round
+section below it did too. The radius enters as `r²`, the value the model holds and the step
+above introduces (D-003); squaring a radical back out of `r` would be a calculation the
+class has to trust. The dimension step draws what it states: the radius along the meridian
+the axial section and «точка на окружности основания» already use, the height, and — for a
+cone — the slant, so the right triangle the sentence calls it the hypotenuse of is on the
+screen. A sphere has no meridian to choose (D-083) and its radius goes up its distinguished
+axis. The body stays the crimson answer «Объём тела» promises (`taskFieldAccent`), but only
+in the step that measures it; while the lengths are being read it is the ground they are
+read on. The solution's heading names the body — «Площадь полной поверхности конуса с
+вершиной S» — instead of splicing the whole description, sizes included, above every step of
+a solution whose statement stands three lines higher.
+
+Four rules govern how a printed number and a printed substitution read.
+
+A positive number is not written starting with a minus. Exact terms are held in canonical
+order, by radicand, so the rational part of `6√170 − 72` leads and it printed as
+`−72 + 6√170` — under a square root, in Heron's formula, a class reads that as a wrong
+number before it reads the value. `positiveTermFirst` (`src/math/format.ts`) puts the
+positive summands first when the leading term is negative and the value is not; a number
+that really is negative keeps the minus it opens with.
+
+A substitution carries the name it is the value of. The length lines of a step have always
+written `|n₁|² = 0²+0²+1²`, while the scalar product beside them printed a chain of products
+with nothing on its left and then asserted the result on a line of its own.
+`dotSubstitutionLines` writes both under one name, in `substitutionLines`' layout.
+
+A quotient does not stack one bar over another. The lengths a school argument divides really
+do come out as fractions, and `(6√2·12√17/17)/(15√34/17)` is three storeys of fraction in a
+309 px column. `ratioSubstitutionTex` writes such a division with a colon instead — the sign
+a Russian textbook divides with — and brackets the divisor whatever shape it has, because
+`a·b : 4√2` otherwise divides by four and multiplies by the root, to a reader and to the
+arithmetic oracle alike.
+
+A directed share is substituted where it stands rather than computed on the way in. With
+`t = 2` the weights of `(1−t)AH² + tAM² − t(1−t)HM²` are `−1` and `2`, and the substituted
+line read `−73 + 2·25 + 2·25`: a minus where the formula wrote a factor and a plus where it
+wrote a minus, both in one unwritten step, in the hardest line of the solution. The share
+goes in first and the arithmetic follows, so the class checks one move at a time.
+
+A triangle is not a sum of triangles. The fan of `polygonByTriangles` leaves one piece when
+the polygon has three corners, and the closing step then printed `S_{DBA₁} = 6√26 = 6√26`
+under a sentence about diagonals cutting the figure up — a decomposition that did not
+happen, a sum of one summand, an equality between a number and itself. The triangle's own
+step has measured it under its own name and nothing is left to add. A section whose corners
+are all vertices the plane was given through says so too: «соединяем две найденные точки»
+opened a solution in which nothing had been found, and a sentence naming steps that do not
+exist is worse than none, because the class looks back for them.
+
+The step whose whole content is a construction draws that construction.
+`SchoolProof.translationStep` argues that two diagonals cut each other in half, so the
+quadrilateral is a parallelogram and its opposite sides are equal and parallel — and it used
+to draw two segments lying apart in space, with neither diagonal, neither remaining side and
+not the common midpoint on the screen. The class was asked to take the figure on trust in
+the one step whose value is that it does not have to. The same lettering is used in the step
+that argues from the parallelogram afterwards.
+
+A premise states the one reason that applies to it. `templateRightNote` printed both of its
+sentences together, so a step about two edges out of a vertex carried a sentence about a
+face plane it never used, and a step about a face diagonal opened with a claim about edges
+the diagonal is not one of. A title names its objects for the same reason: «Длина части
+отрезка» and «Объём через известную высоту» stood over steps a solution can hold two of.
+
+The auxiliary points are numbered by the ones the class actually sees. A name is reserved
+when a point is built and a construction the proof abandons keeps its reservation, so a
+solution introducing one auxiliary point called it `H₃` and one showing `M`, `M₂` and `M₃`
+never showed an `M₁`; in presentation mode a hole in the numbering reads as a step somebody
+skipped. `closeNameGaps` (`src/solve/school.ts`) renumbers the finished steps rather than
+asking the allocator to guess which branch will survive: only an indexed name is searched
+for, so a bare letter of the figure and a TeX command containing one are never touched, a
+bare survivor keeps its name, and an index the scene itself uses is skipped. Only an index
+the allocator chose is its own to renumber — a caller asking for `P₁` is naming the corners
+of a section by the rule both arguments share, and closing a gap there would give one corner
+two names across the two methods. `src/solve/explainedSteps.test.ts` sweeps the task book
+for a gap in any other family.
+
 Generated formulas are bounded by construction rather than trimmed afterwards, because the
 explanation column is about 309 px wide on a phone and a formula the class can only read
 by scrolling it sideways is not readable. Equal summands are collected into multiples, at
@@ -2209,6 +2591,14 @@ generators live in `src/solve/helpers.ts` (`abbreviatedName`, `relationChain`, `
 task by every method at four screen profiles. It is a property test over the contents of
 the task book, so it is affected by any change to a library entry or to how a step's lines
 are generated, whatever files those live in.
+
+Neither width nor rendering sees one class of defect: a TeX command that lost its
+backslash. A command needs `\\dfrac` inside a TypeScript string; the single-backslash
+`\dfrac` is the escape sequence for `d`, so the line carries the bare word `dfrac`, which
+KaTeX renders as upright letters without an error. `src/solve/printedProof.test.ts` closes
+that gap over the same corpus and its advertised answers: a word used as a command anywhere
+must not appear bare anywhere, and the vocabulary is collected from the corpus itself
+rather than listed by hand.
 
 The two measurement task kinds take a `figure-or-body` field, exactly as the section task
 does, and their stored kind codes are unchanged. Their generated statement names the
@@ -2240,12 +2630,29 @@ areas rather than fourteen. Every face area and the total are checked against
 `polygonArea` and `measuresOfPolyhedron` before they are shown: the geometric method never
 returns a number the coordinate method would not agree with.
 
-A regular octahedron is neither a prism nor a pyramid, and the geometric method refuses it
-by name and points at the coordinate one (D-069); `getMethodOptions` shows that sentence as
-the greyed-out method's reason. A figure whose vertices were moved by hand is refused
+A regular octahedron is neither a prism nor a pyramid, so the geometric method refuses its
+volume by name and points at the coordinate one (D-069); `getMethodOptions` shows that
+sentence as the greyed-out method's reason. The refusal is about the volume and says so:
+`V = S·h` and `V = ⅓S·h` are what need the reading, and a total surface is a sum of face
+areas that needs neither two parallel bases nor a vertex off a plane. `readSolidFaces` is
+therefore the narrower entry the surface uses — faces grouped by the equalities the figure
+proves, without a base or an apex — and it sends the octahedron to `readOctahedron`, where
+twelve equal edges are the figure's own definition, the eight faces are equilateral
+triangles on that edge and equal by three sides, and `certifySolid` checks the count and
+the total against `measuresOfPolyhedron` as everywhere else. Refusing the surface in the
+volume's words would name a limit that is not there, which is the failure D-069 guards
+against from the other side. A figure whose vertices were moved by hand is refused
 earlier still, by `SchoolProof` itself, so an oblique prism can never be answered with its
 lateral edge in place of its height. «Метод объёмов» keeps its own refusal here: it
 recovers a height from a known volume and has no measurement task to do.
+
+A round body wearing one of the three task kinds that accept one is refused before the
+proof is built, in `schoolSolution`, for the volume, the total surface and the section
+alike. `SchoolProof` admits six polyhedron templates and nothing else, so a cylinder that
+reached its constructor was refused for lacking a cube, box, prism, pyramid, tetrahedron
+or octahedron — a figure the statement never mentioned — while the accurate sentence
+written for a round section was never reached. One gate answers all three kinds, and the
+section's own wording sends the teacher to the body's formulas.
 
 The net uses the same measurements for labels. Its geometry remains numeric layout, while
 labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l = √29`).
@@ -2764,11 +3171,33 @@ orthographic marks are all built from that list.
 Inside a KaTeX formula a Unicode subscript is not an index but a letter of its own, set at
 full height, so a formula takes `escapeName` (`A1` → `A_{1}`) instead. Where one name is
 read in both places at once — the vertices of a section, named in a step line and labelled
-on the drawing — both forms are produced from one traversal (`labelPolygon`), so the
-numbering cannot part ways.
+on the drawing — both forms are produced from one name by `labelPolygon`
+(`src/solve/helpers.ts`), which the coordinate and the geometric argument both call, so
+neither the two forms nor the two arguments can part ways.
 
 Search reads a name back with `plainName`: the catalogue matches over whole sentences, and
 a teacher types the query as «A1» whatever the row shows.
+
+### The sign of an exact number
+
+A negative value is written with the minus in front of the fraction bar — «−⅓», the way a
+school answer writes it. `\dfrac{-1}{3}` is the division of −1 by 3, an unfinished
+calculation rather than the number the step arrived at, and the answer to the obtuse
+dihedral angle of an octahedron is read aloud as «arccos of minus one third». `radToTex`
+(`src/math/format.ts`) therefore takes the sign out of the numerator, and `rootSumValue`
+does the same for a multiple it cannot flatten into a single `Rad`. The sign may only
+leave the numerator when every summand carries it: −1 + √3 is not −(1 + √3), so a
+numerator of mixed signs keeps them where they are. Without a bar there is nothing to move
+the minus in front of, and `-3-\sqrt{3}` already reads as the number it is.
+
+A minus in front binds looser than a product or a power, so the same value needs brackets
+wherever it stands as a factor, a subtrahend or a power base: `a\cdot-\dfrac13` is no
+longer a formula. That is what `valueInContextTex` is for, and it already groups by the
+sign of the exact value rather than by the shape of the printed string, so the two rules
+cannot disagree. `src/math/precedence.test.ts` sweeps a grid of numerators, denominators
+and radicands rather than confirming a chosen example, and evaluates every printed record
+back through KaTeX (`printedArithmetic`) to check that the notation still denotes the
+number it was built from.
 
 ## Layout
 

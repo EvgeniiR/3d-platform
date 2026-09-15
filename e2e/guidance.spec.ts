@@ -1,13 +1,13 @@
 import { type Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { nextFrames, waitForScene, useCoarsePointer, touchDrag } from './helpers';
+import { chooseTaughtValue, nextFrames, waitForScene, useCoarsePointer, touchDrag } from './helpers';
 
 const cue = (page: Page) => page.locator('.practice-callout');
 async function begin(page: Page) {
   await page.goto('/'); await waitForScene(page, false);
   await page.getByRole('button', { name: 'Начать знакомство', exact: true }).click();
   await page.getByRole('button', { name: 'Изменить', exact: true }).click();
-  await page.getByLabel('Шаблон многогранника').selectOption('box');
+  await chooseTaughtValue(page, 'Шаблон многогранника', 'box');
   await page.locator('.tool[aria-label^="Построить отрезок"]').click();
   await expect(cue(page)).toHaveAttribute('data-subaction', '1:endpoint:');
 }
@@ -73,7 +73,7 @@ test.describe('coarse guidance layout', () => {
       expect((await page.locator('.viewport canvas').boundingBox())!.height).toBe(height);
     }
     await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
-    await page.getByLabel('Относительно чего строить чертёж').selectOption('v:A');
+    await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'v:A');
     await expect(cue(page)).toContainText('Проекции A и C₁ совпали'); await safe(page);
     await page.getByRole('button', { name: 'Приблизить чертёж', exact: true }).tap();
     await expect(cue(page)).toHaveAttribute('data-subaction', '6:figure-tab:');

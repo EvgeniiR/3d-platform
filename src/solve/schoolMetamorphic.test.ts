@@ -106,7 +106,7 @@ describe('elementary strategies and valid theorem domains',()=>{
   ])('teaches the actual advertised objective for %s',(id,title)=>{
     const task=LIBRARY.find(t=>t.id===id)!,loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
     const result=get(task.kind,data(loaded.loaded.scene,loaded.loaded.slots));expect(result.steps.map(s=>s.title)).toContain(title);
-    if(id.includes('pyramid'))expect(result.steps.map(s=>s.title)).not.toContain('Площадь по формуле Герона');
+    if(id.includes('pyramid'))expect(result.steps.some(s=>s.title.includes('по формуле Герона'))).toBe(false);
   });
   it.each(['4','6','8','12'])('uses the axis and central symmetry in midpoint sections of n=%s pyramids',n=>{
     for(const a of ['2','6'])for(const h of ['1/3','4'])for(const orientation of [false,true]){
@@ -122,7 +122,7 @@ describe('elementary strategies and valid theorem domains',()=>{
       if(polygon?.kind==='polygon'){const [p,q,r]=polygon.points;const area=Math.sqrt(radToNumber(vLenSq(vCross(vSub(q,p),vSub(r,p)))))/2;expect(area).toBeCloseTo(expected,9);}
       expect(result.steps.map(s=>s.title)).toContain('Осевое сечение пирамиды');
       expect(result.steps.map(s=>s.title)).toContain('Площадь через высоту пирамиды');
-      expect(result.steps.map(s=>s.title)).not.toContain('Площадь по формуле Герона');
+      expect(result.steps.some(s=>s.title.includes('по формуле Герона'))).toBe(false);
       expect(result.steps.length).toBeLessThanOrEqual(14);
       expect(rendered(result)).not.toMatch(/MP\\parallel MN|MN\\parallel MP|cos 180/);
     }
@@ -143,7 +143,7 @@ describe('elementary strategies and valid theorem domains',()=>{
     for(const id of ['school-prism6-long-diagonal-section','school-prism6-short-diagonal-section','school-box-diagonal-section']){
       const task=LIBRARY.find(t=>t.id===id)!,loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
       const result=get(task.kind,data(loaded.loaded.scene,loaded.loaded.slots));
-      expect(result.steps.map(s=>s.title)).toContain('Параллельность по определению фигуры');
+      expect(result.steps.some(s=>s.title.endsWith('по определению фигуры'))).toBe(true);
       expect(rendered(result)).not.toContain('cos 180');
       for(const step of result.steps.filter(s=>s.title.includes('Параллелограмм в плоскости')))expect(step.note).toContain('плоскости одного основания');
     }

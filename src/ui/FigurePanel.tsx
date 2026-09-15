@@ -126,6 +126,11 @@ export interface FigurePanelProps {
   route: FigureRoute;
   onRoute: (route: FigureRoute) => void;
   brand: ReactNode;
+  /**
+   * The template a guided lesson teaches, while that step lasts. The field needs it to
+   * mark that value in a list a system popup would have left unmarked.
+   */
+  taughtTemplate?: string;
   /** Optional first-visit guidance replaces the generic quick-start card. */
   introduction?: ReactNode;
   /** Presentation keeps the construction summary visible but removes every editing route. */
@@ -517,7 +522,7 @@ function FigureIssueList({
  * живёт в каталоге и в инспекторе — здесь его нет намеренно, иначе один и тот же
  * объект правился бы из двух мест разными способами.
  */
-function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: FigurePanelProps): ReactNode {
+function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, taughtTemplate }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
@@ -571,6 +576,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch }: F
             onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
             options={TEMPLATES.map((t) => ({ value: t.id, label: t.title }))}
             ariaLabel="Шаблон многогранника"
+            taught={taughtTemplate}
           />
         </Field>
         {template ? <p className="hint hint--tight">{template.note}</p> : null}

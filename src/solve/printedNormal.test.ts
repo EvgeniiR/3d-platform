@@ -51,7 +51,13 @@ function checkNormalReadout(solution:Solution,planes:Pt[][]){
     for(const step of solution.steps)for(const cue of step.cues){
       if(cue.kind==='vector'&&cue.label===name.replace('_1','₁').replace('_2','₂')){
         const from=[cue.from.x,cue.from.y,cue.from.z].map(radToNumber) as Triple,to=[cue.to.x,cue.to.y,cue.to.z].map(radToNumber) as Triple;
-        equal(subtract(to,from),normal,'Normal cue must use the selected vector');
+        // The cue shows the vector the step selected — the same direction, the reversal
+        // included. Not the same length: a normal is defined up to a positive factor, and
+        // the arrow is drawn at a share of the figure so that a normal whose coordinates
+        // would not reduce to integers does not arrive seven times the size of the prism.
+        const drawn=subtract(to,from);
+        equal(cross(drawn,normal),[0,0,0],'Normal cue must point along the selected vector');
+        expect(drawn.reduce((sum,value,i)=>sum+value*normal[i],0),'Normal cue must point the way the step chose').toBeGreaterThan(0);
       }
     }
   }

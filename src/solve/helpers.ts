@@ -2,10 +2,12 @@
 
 import {
   type Rad,
+  RAD_ONE,
   RAD_ZERO,
   radAbs,
   radEq,
   radDiv,
+  radIsOne,
   radIsZero,
   radMul,
   radMulRat,
@@ -13,13 +15,14 @@ import {
   radSign,
   radToNumber,
 } from '../math/rad';
-import type { Rat } from '../math/rational';
+import { rat, type Rat } from '../math/rational';
 import {
   type AngleFunction,
   type DisplayValue,
   type RootValue,
   angleAnswer,
   degMinTex,
+  displayName,
   escapeName,
   formatNumber,
   needsApprox,
@@ -28,7 +31,8 @@ import {
   vecToTex,
   valueInContextTex,
 } from '../math/format';
-import { type V3, vLenSq } from '../math/vec3';
+import { type V3, vCross, vEq, vLenSq, vSub } from '../math/vec3';
+import { polygonAreaVector } from '../geometry/section';
 import type { Pt } from './types';
 
 /** Величина, известная точно, либо только символьно (когда корень не извлекается). */
@@ -52,20 +56,21 @@ export function vectorTex(from: Pt, to: Pt): string {
   return `\\overrightarrow{${escapeName(from.name)}${escapeName(to.name)}}`;
 }
 
-/** Подстановка в скалярное произведение: 4·(−4)+4·4+6·0 */
-export function dotSubstitutionTex(u: V3, v: V3): string {
-  const parts = [
-    `${factorTex(u.x)}\\cdot${factorTex(v.x)}`,
-    `${factorTex(u.y)}\\cdot${factorTex(v.y)}`,
-    `${factorTex(u.z)}\\cdot${factorTex(v.z)}`,
-  ];
-  return parts.join('+');
-}
-
-/** A scalar-product substitution split only between complete additive terms. */
-export function dotCalculationTex(u: V3, v: V3, result: Rad): string {
-  const parts = [[u.x,v.x],[u.y,v.y],[u.z,v.z]].map(([a,b])=>`${factorTex(a)}\\cdot${factorTex(b)}`);
-  return `\\begin{aligned}&${parts[0]}+${parts[1]}\\\\&{}+${parts[2]}=${radToTex(result)}\\end{aligned}`;
+/**
+ * A scalar product substituted, under the name whose value it is.
+ *
+ * The length lines standing beside it in the same step carry theirs — `|n₁|² = 0²+0²+1²`
+ * — and a chain of products with nothing on its left reads as an expression nobody
+ * claimed, followed by an assertion the class cannot tie to it. The layout is
+ * `substitutionLines`': the continuation row hangs under the first and the value follows
+ * on a line of its own, so the substitution never has to be read sideways.
+ */
+export function dotSubstitutionLines(nameTex: string, u: V3, v: V3, result: Rad): string[] {
+  const terms = [[u.x, v.x], [u.y, v.y], [u.z, v.z]].map(([a, b]): SignedTerm => ({
+    tex: `${factorTex(a)}\\cdot${factorTex(b)}`,
+  }));
+  const widest = Math.max(...terms.map((term) => approximateWidth(term.tex)));
+  return [alignedSumTex(nameTex, terms, widest > 8 ? 1 : SUMMANDS_PER_LINE), `${nameTex}=${radToTex(result)}`];
 }
 
 /** Подстановка в квадрат длины: 4²+4²+6² */
@@ -214,6 +219,12 @@ export function abbreviatedName(corners: readonly string[]): string {
   return `${corners[0]}${corners[1]}\\ldots ${corners[corners.length - 1]}`;
 }
 
+/** The same name for a label on the drawing, where an ellipsis is a character, not a command. */
+export function abbreviatedLabel(corners: readonly string[]): string {
+  if (corners.length <= NAMED_CORNERS) return corners.join('');
+  return `${corners[0]}${corners[1]}…${corners[corners.length - 1]}`;
+}
+
 /**
  * A chain of one relation between many objects, shortened the same way.
  *
@@ -255,6 +266,140 @@ export function sumLines(name: string, terms: readonly string[], total: string |
   ];
 }
 
+/** One summand of a substituted formula, together with the sign it is written under. */
+export interface SignedTerm {
+  tex: string;
+  negative?: boolean;
+}
+
+/**
+ * One exact value as a summand of a substitution, with the coefficient standing before it.
+ *
+ * The sign leaves the term and becomes the sign of the summand, so a chain never prints
+ * `+-`, and the magnitudes are grouped by `valueInContextTex`: a value that is itself a
+ * sum keeps its parentheses where a coefficient or a subtraction would otherwise run into
+ * its first term. A coefficient of one is not written at all — `32`, not `1\cdot 32`.
+ */
+export function substitutedTerm(value: Rad, coefficient: Rad = RAD_ONE): SignedTerm {
+  const negative = radSign(coefficient) * radSign(value) < 0;
+  const factor = radAbs(coefficient);
+  const magnitude = radAbs(value);
+  if (radIsOne(factor)) return { tex: valueInContextTex(magnitude, 'subtrahend'), negative };
+  return {
+    tex: `${valueInContextTex(factor, 'factor')}\\cdot ${valueInContextTex(magnitude, 'factor')}`,
+    negative,
+  };
+}
+
+/** A signed chain of summands; the leading one carries a sign only when it is negative. */
+function signedChain(terms: readonly SignedTerm[], leading: boolean): string {
+  return terms
+    .map((term, index) => `${term.negative ? '-' : leading && index === 0 ? '' : '+'}${term.tex}`)
+    .join('');
+}
+
+/** A signed sum as one written expression, for a substitution that stands inside a formula. */
+export function signedSumTex(terms: readonly SignedTerm[]): string {
+  return signedChain(terms, true);
+}
+
+/**
+ * A signed sum laid out over the rows of an `aligned` block, two summands to a row.
+ *
+ * Same bound as `sumLines`, in the shape a formula takes when it is wider than the
+ * explanation column: the continuation rows hang under the first one instead of starting
+ * a new equality. The symbolic formula and the substitution under it are written by this
+ * one generator, so the two cannot break their line in different places.
+ */
+export function alignedSumTex(name: string, terms: readonly SignedTerm[], perRow = SUMMANDS_PER_LINE): string {
+  const rows: string[] = [];
+  for (let at = 0; at < terms.length; at += perRow) {
+    rows.push(signedChain(terms.slice(at, at + perRow), at === 0));
+  }
+  return `\\begin{aligned}${name}={}&${rows.join('\\\\&')}\\end{aligned}`;
+}
+
+/**
+ * Roughly how wide a printed term is, in glyphs.
+ *
+ * Two summands to a line is the bound for the numbers a school step substitutes, and it
+ * holds for `0\cdot 3` and for `36`. A coordinate of a regular octahedron substitutes
+ * `\left(-\sqrt{2}\right)\cdot\left(-\sqrt{2}\right)`, where two to a line is wider
+ * than the explanation column: the bound is on the line, never on the figure. Commands
+ * that typeset nothing of their own are dropped and a radical counts as its sign plus its
+ * radicand, which is enough to tell the two cases apart.
+ */
+export function approximateWidth(tex: string): number {
+  return tex
+    .replace(/\\left|\\right|\\,|\\;|\\!/g, '')
+    .replace(/\\sqrt\{([^{}]*)\}/g, '√$1')
+    .replace(/\\dfrac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2')
+    .replace(/\\cdot/g, '·')
+    .replace(/[{}^_]/g, '')
+    .length;
+}
+
+/**
+ * The line a teacher writes in chalk between a formula in letters and its value.
+ *
+ * Without it a step states `AM² = (AC² + AC₁²)/2 − CC₁²/4` and then `AM² = 36`, and the
+ * class has no way to check the transition: the lengths the formula names were found
+ * several steps earlier and are nowhere on the board beside it. The substitution is one
+ * more line of the same step, never a step of its own — the counter is the class's only
+ * navigation in presentation mode and steps are already many.
+ *
+ * A sum that fits the column keeps the result on the same line, because `=36` after two
+ * summands is what the teacher writes; a longer one breaks into an `aligned` block and
+ * the result follows on a line of its own.
+ */
+export function substitutionLines(name: string, terms: readonly SignedTerm[], total: string): string[] {
+  if (terms.length <= SUMMANDS_PER_LINE) return [`${name}=${signedChain(terms, true)}=${total}`];
+  return [alignedSumTex(name, terms), `${name}=${total}`];
+}
+
+/**
+ * A product with every factor substituted: `½·2√3·1` under `S = ½·CA·h`.
+ *
+ * Each factor is grouped the way a factor of a product has to be, and the factors are
+ * joined by an explicit `\cdot` rather than set side by side — two numbers written next to
+ * each other read as one longer number, which is how `360` and `4` once printed as `3604`.
+ */
+export function productSubstitutionTex(factors: readonly (Rad | DisplayValue | string)[]): string {
+  return factors.map((factor) => valueInContextTex(factor, 'factor')).join('\\cdot ');
+}
+
+/**
+ * A quotient with both of its parts substituted: the cosine rule is the case it is for.
+ *
+ * The numerator is a signed sum of the squares already found and the denominator a
+ * product of the lengths themselves, so neither side can be written by `substitutionLines`
+ * — a fraction may not be broken across lines. It stays one line by construction instead:
+ * three squares over a product of two lengths is the widest shape the rule ever takes.
+ */
+export function quotientSubstitutionTex(numerator: readonly SignedTerm[], factors: readonly string[]): string {
+  return `\\dfrac{${signedChain(numerator, true)}}{${factors.join('\\cdot ')}}`;
+}
+
+/**
+ * A quotient substituted, without stacking one bar over another.
+ *
+ * `\dfrac{6\sqrt2\cdot\dfrac{12\sqrt{17}}{17}}{\dfrac{15\sqrt{34}}{17}}` is three
+ * storeys of fraction in a 309 px column and stops being readable well before it stops
+ * being correct — and the lengths a school argument divides really do come out as
+ * fractions. When any part of the quotient is one, the division is written with a colon
+ * instead, the sign a Russian textbook divides with, and every factor stays on its line.
+ */
+export function ratioSubstitutionTex(factors: readonly (Rad | DisplayValue)[], denominator: DisplayValue): string {
+  const above = factors.map((factor) => valueInContextTex(factor, 'factor'));
+  const stacked = [...above, denominator.tex].some((tex) => tex.includes('\\dfrac'));
+  // The divisor is bracketed whatever shape it has: `a·b : 4√2` divides by four and then
+  // multiplies by the root, both to a reader and to the arithmetic oracle that checks
+  // these lines, which is the same defect as `360` and `4` printing as `3604`.
+  return stacked
+    ? `${above.join('\\cdot ')} : \\left(${denominator.tex}\\right)`
+    : `\\dfrac{${above.join('\\cdot ')}}{${denominator.tex}}`;
+}
+
 /** Equal summands collected into one multiple, in order of first appearance. */
 export function collectEqual(pieces: readonly DisplayValue[]): { count: number; value: DisplayValue }[] {
   const groups: { count: number; value: DisplayValue }[] = [];
@@ -286,4 +431,137 @@ export function multipleTex(count: number, value: DisplayValue): string {
 export function sumOfPieces(name: string, pieces: readonly DisplayValue[], total: string): string[] {
   if (pieces.length < 2) return [`${name} = ${total}`];
   return sumLines(name, collectEqual(pieces).map(({ count, value }) => multipleTex(count, value)), total);
+}
+
+/**
+ * A polygon's area from the vector that already carries it.
+ *
+ * `S = ½|u⃗|` is the shape every polygon area takes in the coordinate argument: the vector,
+ * its length through `lengthDerivation`, and the half. The length is where the arithmetic
+ * lives, and it is written by the same bounded generator every other norm uses — three
+ * squared coordinates do not fit beside a polygon's name on one line of the explanation
+ * column, and a line is never widened to hold them.
+ *
+ * The half is then written on two lines of its own — the substitution, then the result —
+ * because a polygon's name can be twelve subscripted letters and its area a nested
+ * radical, and neither may be shortened to keep them on one line together. `S = ½|u⃗|`
+ * itself is said in the step's explanation rather than spent as a line of formula.
+ */
+export function areaFromVectorLines(symbol: string, areaName: string, sum: V3): {
+  lines: string[];
+  area: RootValue;
+} {
+  const vector = `\\vec{${symbol}}`;
+  const length = lengthDerivation(vector, sum);
+  const area = rootValue(radMulRat(length.lengthSquared, rat(1n, 4n)));
+  return {
+    lines: [
+      `${vector} = ${vecToTex(sum)}`,
+      ...length.lines,
+      `${areaName} = \\dfrac{1}{2}\\cdot${valueInContextTex(length.value, 'factor')}`,
+      `${areaName} = ${area.tex}`,
+    ],
+    area,
+  };
+}
+
+/**
+ * The area of a planar polygon, written out summand by summand.
+ *
+ * The polygon is cut into triangles from its first corner; each triangle contributes the
+ * cross product of its two sides, which is twice its own area and points along the
+ * polygon's normal. For a convex contour every summand points the same way, so half the
+ * length of the sum is the area of the whole polygon.
+ *
+ * The lines follow that sentence in order — the summands, the sum, its length, the half —
+ * because the step is the only place the class sees where the answer came from. A single
+ * triangle needs no sum and gets the determinant instead, which is what the triangle-area
+ * task already writes.
+ *
+ * The vector is `u⃗`, not `w⃗`: a section solution has already spent `w⃗` on the cross
+ * product that produced the cutting plane's normal, and one solution may not give a
+ * symbol two different values.
+ *
+ * `names` are the corners' TeX names in the polygon's own traversal order.
+ */
+export function polygonAreaLines(names: readonly string[], polygon: readonly V3[]): {
+  lines: string[];
+  area: RootValue;
+} {
+  const sum = polygonAreaVector(polygon);
+  const side = (corner: number) => vSub(polygon[corner], polygon[0]);
+  const arrow = (corner: number) => `\\overrightarrow{${names[0]}${names[corner]}}`;
+  const lines: string[] = [];
+  if (polygon.length === 3) {
+    lines.push(
+      `\\vec{u} = ${arrow(1)} \\times ${arrow(2)}`,
+      `\\vec{u} = ${crossDeterminantTex(side(1), side(2))}`,
+    );
+  } else {
+    const parts: string[] = [];
+    for (let corner = 1; corner + 1 < polygon.length; corner += 1) {
+      const piece = `\\vec{u_{${corner}}}`;
+      parts.push(piece);
+      lines.push(`${piece} = ${arrow(corner)} \\times ${arrow(corner + 1)}`);
+      lines.push(`${piece} = ${vecToTex(vCross(side(corner), side(corner + 1)))}`);
+    }
+    lines.push(...sumLines('\\vec{u}', parts, null));
+  }
+  const closing = areaFromVectorLines('u', 'S', sum);
+  lines.push(...closing.lines);
+  return { lines, area: closing.area };
+}
+
+/**
+ * A point's name in the two forms it is read in.
+ *
+ * The same vertex is written twice over because it is read in two places: the line of a
+ * step is typeset by KaTeX and needs `P_{1}`, while the label on the drawing is plain DOM
+ * text and needs `P₁`. Both come from one name, so the two cannot part ways.
+ */
+export interface PolygonLabel {
+  /** Inside a formula. */
+  tex: string;
+  /** On the drawing. */
+  display: string;
+}
+
+/** One stored name, in both of the forms a step reads it in. */
+export function nameLabel(name: string): PolygonLabel {
+  return { tex: escapeName(name), display: displayName(name) };
+}
+
+/**
+ * The vertices of a section, named once for every argument that draws it.
+ *
+ * A teacher switches the method to compare two explanations of one task on one drawing,
+ * so the two may not disagree about which corner is `P₁`. The rule is therefore a single
+ * function both of them call: a corner that is already a point of the scene keeps the
+ * name the teacher gave it, and the rest are numbered `P₁, P₂, …` along the traversal of
+ * the polygon — the order a textbook writes the section in, and the order that keeps `P`
+ * from standing next to `P₁` as two unrelated points.
+ *
+ * Numbering runs over the unnamed corners rather than over places in the traversal:
+ * otherwise a corner that coincides with `M` would take an index with it, and the section
+ * would be labelled «P₁, M, P₃, P₄», where the gap reads as a lost vertex. An index a
+ * point of the scene already carries is skipped, so a figure with its own `P₂` does not
+ * end up with two of them.
+ */
+export function labelPolygon(
+  polygon: readonly V3[],
+  nameAt: (position: V3) => string | null,
+  reserved: ReadonlySet<string> = new Set(),
+): PolygonLabel[] {
+  let index = 0;
+  return polygon.map((position) => {
+    const named = nameAt(position);
+    if (named !== null) return nameLabel(named);
+    do { index += 1; } while (reserved.has(`P${index}`));
+    return nameLabel(`P${index}`);
+  });
+}
+
+/** Resolve a position against a list of points, for `labelPolygon`'s first question. */
+export function nameAmong(points: readonly Pt[] | undefined): (position: V3) => string | null {
+  return (position) => points?.find((point) => vEq(point.position, position))?.name ?? null;
 }

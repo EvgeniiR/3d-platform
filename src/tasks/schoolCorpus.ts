@@ -55,6 +55,7 @@ const questions: Partial<Record<TaskKind, string>> = {
   'triangle-area': 'Найдите площадь треугольника {field:tri}.',
   'tetrahedron-volume': 'Найдите объём тетраэдра {field:tetra}.',
   'section': 'Постройте сечение многогранника плоскостью {field:plane} и найдите его площадь.',
+  'solid-surface-area': 'Найдите площадь полной поверхности многогранника.',
 };
 function answer(kind: TaskKind, value: string): string {
   const exact = parseExact(value);
@@ -153,4 +154,7 @@ export const SCHOOL_CORPUS: LibraryTask[] = [
   exercise(octahedron, { id: 'school-octahedron-equatorial-section', title: 'сечение через четыре вершины', kind: 'section', slots: { plane: ['A', 'B', 'C'] }, value: '16', reason: 'The equatorial section is the square ABCD of side4.', focus: 'Сечение через вершины без новых точек пересечения.', topic: 'sections', level: 'foundation' }),
   exercise(octahedron, { id: 'school-octahedron-quarter-volume', title: 'тетраэдр в половине октаэдра', kind: 'tetrahedron-volume', slots: { tetra: ['S', 'A', 'B', 'C'] }, value: '16*√2/3', reason: 'S(ABC)=8, pyramid height=2sqrt(2), volume16sqrt(2)/3.', focus: 'Разбиение октаэдра на пирамиды и тетраэдры.', topic: 'volumes' }),
   exercise(octahedron, { id: 'school-octahedron-axial-triangle', title: 'треугольник через противоположные вершины', kind: 'triangle-area', slots: { tri: ['S', 'A', 'S1'] }, value: '8', reason: 'SA=AS1=4, SS1=4sqrt(2), so the triangle is right at A and area8.', focus: 'Обратная теорема Пифагора в пространственном треугольнике.', topic: 'right-triangles' }),
+  // A total surface asks nothing of the prism or pyramid reading the octahedron has no
+  // room for: eight equal equilateral faces are the figure's own definition.
+  exercise(octahedron, { id: 'school-octahedron-surface-area', title: 'площадь полной поверхности', kind: 'solid-surface-area', slots: {}, value: '32*√3', reason: 'Eight equilateral faces of edge4; S=8*(sqrt(3)/4)*16=32sqrt(3).', focus: 'Равные равносторонние грани правильного многогранника.', topic: 'areas', level: 'foundation' }),
 ];

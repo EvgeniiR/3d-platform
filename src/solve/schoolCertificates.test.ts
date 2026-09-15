@@ -61,7 +61,7 @@ describe('nondegenerate premises and signed divisions',()=>{
   });
   it('treats coplanar nonparallel lines as intersecting in both methods',()=>{
     const data=input(template('cube',{a:'4'}),{l1:['A','C'],l2:['B','D']});
-    for(const method of ['synthetic','volume'] as const){const result=school('distance-skew-lines',data,method);expect(result.answerTex).toBe('d = 0');expect(text(result)).not.toMatch(/BD\\parallel \(|параллелепипед с третьим ребром/);}
+    for(const method of ['synthetic','volume'] as const){const result=school('distance-skew-lines',data,method);expect(result.answerTex).toBe('d = 0');expect(text(result)).not.toMatch(/BD\\parallel \(|тождество метода объёмов/);}
   });
 });
 

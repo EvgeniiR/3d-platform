@@ -10,7 +10,7 @@
 import { type Rad, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { radToPlain, rootValue, type RootValue } from '../math/format';
-import { type V3, vAdd, vCross, vDot, vIsZero, vScale, vSub } from '../math/vec3';
+import { type V3, V3_ZERO, vAdd, vCross, vDot, vIsZero, vScale, vSub } from '../math/vec3';
 
 export interface Plane {
   /** Точка плоскости. */
@@ -170,13 +170,31 @@ function chainSegments(segments: readonly [V3, V3][]): V3[] | null {
   return order.map((key) => nodes.get(key) as V3);
 }
 
-/** Точная площадь плоского многоугольника: S = ½·|Σ (Pᵢ−P₀) × (Pᵢ₊₁−P₀)|. */
-export function polygonArea(polygon: readonly V3[]): RootValue {
-  if (polygon.length < 3) return rootValue(radFromRat(rat(0n)));
-  let sum = vSub(polygon[0], polygon[0]);
+/**
+ * Twice the area of a planar polygon, kept as the vector the fan of triangles produces.
+ *
+ * The polygon is cut into triangles from its first corner. The cross product of one
+ * triangle's two sides is twice that triangle's own area and points along the polygon's
+ * normal, so for a contour walked one way round every summand points the same way and the
+ * length of their sum is twice the area of the whole polygon.
+ *
+ * The vector, not only its length, is what a displayed argument needs: the step that
+ * measures a section or a face writes these summands out and then takes half of the norm,
+ * and it must take it of the very number `polygonArea` returns rather than of a second
+ * computation free to drift from it.
+ */
+export function polygonAreaVector(polygon: readonly V3[]): V3 {
+  let sum = V3_ZERO;
   for (let i = 1; i + 1 < polygon.length; i += 1) {
     sum = vAdd(sum, vCross(vSub(polygon[i], polygon[0]), vSub(polygon[i + 1], polygon[0])));
   }
+  return sum;
+}
+
+/** Точная площадь плоского многоугольника: S = ½·|Σ (Pᵢ−P₀) × (Pᵢ₊₁−P₀)|. */
+export function polygonArea(polygon: readonly V3[]): RootValue {
+  if (polygon.length < 3) return rootValue(radFromRat(rat(0n)));
+  const sum = polygonAreaVector(polygon);
   const lengthSquared = vDot(sum, sum);
   return rootValue(radMul(lengthSquared, radFromRat(rat(1n, 4n))));
 }

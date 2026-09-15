@@ -60,11 +60,11 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
   });
   test('the Heron formula and evaluated result remain entirely readable',async({page})=>{
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
-    await openTask(page,'Треугольная призма: расстояние до наклонной плоскости','prism');
+    await openTask(page,'Параллелепипед: плоскость через концы трёх рёбер','box');
     await page.getByLabel('Метод решения',{exact:true}).selectOption('volume');
     await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-    const step=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Площадь по формуле Герона$/})}).last();
-    await step.click();await expect.poll(async()=>(await step.locator('annotation').allTextContents()).join(' ')).toContain('3\\sqrt{91}');
+    const step=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Площадь треугольника \S+ по формуле Герона$/})}).last();
+    await step.click();await expect.poll(async()=>(await step.locator('annotation').allTextContents()).join(' ')).toContain('6\\sqrt{26}');
     await expect.poll(()=>page.locator('.step .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
     await page.waitForSelector('.viewport canvas');await nextFrames(page,30);await expect(page.locator('.katex-error')).toHaveCount(0);await expect(page.locator('.answer__value')).toHaveCount(0);
     const evidence='walkthrough/2026-09-13-school-notation-framing';mkdirSync(evidence,{recursive:true});

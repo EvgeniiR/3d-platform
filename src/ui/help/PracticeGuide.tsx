@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useState } from 'react';
 import type { AppState } from '../../app/store';
-import { PRACTICE_STEPS, PRACTICE_TASKBOOK } from '../../app/practice';
+import { practiceListChoice, PRACTICE_STEPS, PRACTICE_TASKBOOK } from '../../app/practice';
 import { statementText } from '../../tasks/statement';
 import { Button } from '../atoms';
 import { ConfirmModal } from '../Modals';
@@ -12,6 +12,8 @@ export interface PracticeControls {
   originalTitle: string; originalMeaningful: boolean; originalUnavailable: boolean;
   onReturn: () => void; onRestart: () => void; onAdopt: (state: AppState, replacing?: boolean) => void;
 }
+/** Either list the field may open answers to the same selector: the label is the field. */
+const FIELD = { template: '[aria-label="Шаблон многогранника"]', 'projection-base': '[aria-label="Относительно чего строить чертёж"]' };
 export function PracticeGuide({ state, step, active, feedback, controls, root, revealFigure, onHelp }: {
   state: AppState; step: number; active: boolean; feedback: string | null; controls: PracticeControls; root: RefObject<HTMLDivElement | null>;
   revealFigure: (open: boolean) => void; onHelp: (topic?: HelpTopicId) => void;
@@ -40,7 +42,7 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
     const update = () => {
       cleanup();
       const has = (selector: string) => app.querySelector(selector);
-      const key = step === 0 ? has('select[aria-label="Шаблон многогранника"]') ? 'template' : 'figure-editor'
+      const key = step === 0 ? has(FIELD.template) ? 'template' : 'figure-editor'
         : step === 1 ? drawing ? 'endpoint' : 'draw-tool'
         // A closed collection returns the chapter to its opening action, however it closed.
         : step >= PRACTICE_TASKBOOK ? !has('.tasks-workspace') ? 'library' : has('.school-task-preview__actions .btn') ? 'library-open' : 'library-list'
@@ -48,10 +50,10 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
           || (has('.display-settings') ? step === 7 ? 'wireframe' : 'normal' : 'appearance');
       setTarget(complete ? '' : key);
       const selectors: Record<string, string> = {
-        'figure-editor': '[data-practice-target="figure-editor"]', template: 'select[aria-label="Шаблон многогранника"]',
+        'figure-editor': '[data-practice-target="figure-editor"]', template: FIELD.template,
         'draw-tool': '.tool[aria-label^="Построить отрезок"]', 'select-tool': '.tool[aria-label^="Выбрать —"]',
         'net-tab': '.center-tabs__views [data-control-value="net"]', 'projection-tab': '.center-tabs__views [data-control-value="projection"]',
-        'figure-tab': '.center-tabs__views [data-control-value="figure"]', 'projection-base': 'select[aria-label="Относительно чего строить чертёж"]',
+        'figure-tab': '.center-tabs__views [data-control-value="figure"]', 'projection-base': FIELD['projection-base'],
         appearance: '.center-status .popover__button', wireframe: '[data-practice-target="wireframe"]', normal: '[data-practice-target="normal"]',
         library: '.practice-topbar [data-practice-target="library"]', 'library-open': '.school-task-preview__actions .btn',
       };
@@ -86,15 +88,18 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
           || (Boolean(el.closest('[role="dialog"]')) && !besideChapter(el))
           || el.matches('.net-panel .overlay-group button,.proj-panel .overlay-group button')
           || el.matches('[data-practice-target="cancel-segment"]')
+          || el.matches('[data-practice-choice]')
           || ((step === 7 || step === 8 || complete) && el.matches('.center-status .popover__button'));
         if (el !== current && !always) { el.inert = true; el.dataset.practiceGated = 'true'; el.classList.add('practice-unavailable'); }
       });
-      if (current instanceof HTMLSelectElement) {
+      const taught = practiceListChoice(step)?.value;
+      if (current instanceof HTMLSelectElement && taught !== undefined) {
         // A native list is drawn by the browser, so the taught choice is marked the only way
         // such a list can be marked from a page: the rest are disabled and it is coloured.
-        const wanted = step === 0 ? 'box' : 'v:A';
+        // Where that marking does not survive the system's own popup, the field draws the
+        // list itself and marks its rows there; this branch is then simply not the one.
         [...current.options].forEach((option) => {
-          if (option.value === wanted) option.dataset.practiceWanted = 'true';
+          if (option.value === taught) option.dataset.practiceWanted = 'true';
           else if (!option.disabled && option.value !== current.value) { option.disabled = true; option.dataset.practiceDisabled = 'true'; }
         });
       }

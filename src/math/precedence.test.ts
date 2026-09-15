@@ -1,11 +1,11 @@
 import {expect,it} from 'vitest';
 import {parseExact} from './parse';
-import {radMul,radToNumber} from './rad';
+import {radMul,radSign,radToNumber} from './rad';
 import {rat} from './rational';
-import {exactValue,piValue,piValuePlain,piValueTex,rootSumValue,rootValue,valueInContextTex} from './format';
+import {exactValue,piValue,piValuePlain,piValueTex,radToTex,rootSumValue,rootValue,valueInContextTex} from './format';
 import {dimensionalEquationTex,dimensionalPlain,SYMBOL_SCALE} from './dimension';
 import {printedArithmetic} from './printedArithmetic.testSupport';
-import {dotCalculationTex,squaresSubstitutionTex} from '../solve/helpers';
+import {dotSubstitutionLines,squaresSubstitutionTex} from '../solve/helpers';
 it('the rendered power base contains the whole negative, fractional, additive or coefficient-radical value',()=>{
   const values=['0','1','-1','3','-3','√3','-√3','3√3','-3√3','3√3/2','1+√2','1-√2','(1+√2)/3'];
   for(const text of values){const value=parseExact(text),number=radToNumber(value);
@@ -48,11 +48,58 @@ it('restored a powers multiply the whole exact coefficient, including sums alrea
   expect(dimensionalPlain('(1+√2)/3',2,SYMBOL_SCALE)).toBe('((1+√2)/3)a²');
 });
 
-it('wrapped scalar products preserve the whole additive expression and its sign',()=>{
+it('wrapped scalar products preserve the whole additive expression and its sign, under the name they are the value of',()=>{
+  const name='\\vec{u} \\cdot \\vec{v}';
   for(const x of ['-√2','3√3','1+√2','3-√2'])for(const y of ['-2√2','(1+√2)/3','-1']){
     const u={x:parseExact(x),y:parseExact(y),z:parseExact('2√2')},v={x:parseExact(y),y:parseExact(x),z:parseExact('-2√2')};
     const expected=radToNumber(u.x)*radToNumber(v.x)+radToNumber(u.y)*radToNumber(v.y)+radToNumber(u.z)*radToNumber(v.z);
-    const layout=dotCalculationTex(u,v,parseExact('0')).replace(/\\(?:begin|end)\{aligned\}|\\\\|&|\{\}/g,'');
-    expect(printedArithmetic(layout.split('=')[0])).toBeCloseTo(expected,9);
+    const [substitution,value]=dotSubstitutionLines(name,u,v,parseExact('0'));
+    // The products are what a named quantity equals, not an expression standing by itself:
+    // the length lines beside them in the same step have always carried their left side.
+    expect(substitution.startsWith(`\\begin{aligned}${name}={}&`)).toBe(true);
+    expect(value).toBe(`${name}=0`);
+    const layout=substitution.replace(/\\(?:begin|end)\{aligned\}|\\\\|&|\{\}/g,'');
+    expect(printedArithmetic(layout.split('=').slice(1).join('='))).toBeCloseTo(expected,9);
+  }
+});
+
+/*
+ * A negative fraction is written the way it is written on the board.
+ *
+ * «−⅓» is one number, minus a third; `\dfrac{-1}{3}` is the division of −1 by 3, which
+ * a class reads as an unfinished calculation rather than as the answer. The sign of a
+ * value belongs in front of the bar — but only when the whole numerator carries it,
+ * since −1 + √3 is not −(1 + √3). And a minus in front binds looser than a product or a
+ * power, so wherever such a value stands as a factor, a subtrahend or a power base it
+ * has to be bracketed: `a·−⅓` is no longer a formula.
+ *
+ * The defect lives in a range of numbers rather than in one of them, so the property is
+ * swept over a grid of numerators, denominators and radicands instead of the arccos(−⅓)
+ * that showed it.
+ */
+it('writes a negative value with the minus before the fraction bar, bracketed as a factor, subtrahend or power base',()=>{
+  const grid:string[]=[];
+  for(let numerator=-7;numerator<=7;numerator+=1)for(const denominator of [1,2,3,12])for(const radicand of [1,2,3,6])
+    grid.push(`${numerator}/${denominator}*sqrt(${radicand})`);
+  // Sums: the sign comes out only when every summand carries it.
+  grid.push('(-1-√3)/2','(-1+√3)/2','(-5-2√3)/12','(5-2√3)/12','-1/3','-27√3/2');
+  const close=(actual:number,expected:number,label:string):void=>{
+    expect(Math.abs(actual-expected),label).toBeLessThan(1e-9*Math.max(1,Math.abs(expected)));
+  };
+  for(const text of grid){
+    const value=parseExact(text),number=radToNumber(value),tex=radToTex(value);
+    if(radSign(value)<0){
+      expect(tex.startsWith('-'),`${text}: written as ${tex}, sign not in front`).toBe(true);
+      expect(tex,`${text}: the minus stayed in the numerator`).not.toMatch(/\\dfrac\{\s*-/);
+    }else{
+      // A mixed numerator keeps its signs: −1 + √3 is positive and is not −(1 + √3).
+      expect(tex.startsWith('-'),`${text}: written as ${tex}, a sign it does not have`).toBe(false);
+    }
+    close(printedArithmetic(tex),number,`${text} printed as ${tex}`);
+    for(const source of [value,exactValue(value)]){
+      close(printedArithmetic(`2\\cdot ${valueInContextTex(source,'factor')}\\cdot 3`),6*number,`${text} as a factor`);
+      close(printedArithmetic(`7-${valueInContextTex(source,'subtrahend')}`),7-number,`${text} as a subtrahend`);
+      for(const power of [2,3])close(printedArithmetic(`${valueInContextTex(source,'power-base')}^{${power}}`),number**power,`${text} as a power base`);
+    }
   }
 });

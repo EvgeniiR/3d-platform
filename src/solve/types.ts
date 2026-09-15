@@ -30,6 +30,23 @@ export type Cue =
   | { kind: 'circle'; center: V3; normal: V3; radiusSq: Rad; color: CueColor; label?: string }
   | { kind: 'angle'; at: V3; toward1: V3; toward2: V3; color: CueColor; label?: string };
 
+/**
+ * How long a step's explanation may be.
+ *
+ * The explanation column is about 309 px wide on a phone, and in presentation mode the
+ * step counter is the class's only navigation: a note is one sentence read under a screen
+ * of formulas, not a paragraph scrolled past mid-lesson. The corpus median is about 130
+ * characters and the densest single construction the school methods explain needs a
+ * little over 320; past that the column stops being an explanation. The outliers this
+ * bound was written against ran to 535 — five sentences, three of them the step's own
+ * formulas said again in words.
+ *
+ * It is a reading bound, not a licence to stop at the first clause: a note still has to
+ * carry the mathematics of its step, and shortening means dropping what the lines already
+ * show, never the reason they are true.
+ */
+export const NOTE_BUDGET = 340;
+
 export interface SolutionStep {
   /**
    * Устойчивое имя шага. Заголовок — видимая подпись, id — то, чем шаг остаётся при
@@ -45,6 +62,24 @@ export interface SolutionStep {
   /** Пояснение обычным текстом: зачем этот шаг. */
   note?: string;
   cues: Cue[];
+  /**
+   * A homogeneous family of steps: same `code` means the same kind of measurement of the
+   * same figure, stated for different segments. A finished solution keeps one step per
+   * code, in the place of its first use, titled `plural` once it holds more than one
+   * segment. The code is a language-independent identity; the titles are what the class
+   * sees.
+   */
+  group?: { code: string; plural: string };
+  /**
+   * The point this step builds, by the label the drawing shows — «P₁», «H», «O».
+   *
+   * A point enters the reasoning lazily: a step made in one place is pulled into the
+   * solution by the first length or membership that happens to need it, which is not
+   * where the class first reads its name. The field is what lets a finished solution be
+   * ordered so that the step saying where a point lies stands before every step that
+   * names it (`defineBeforeUse` in `src/solve/school.ts`).
+   */
+  defines?: string;
 }
 
 export type SolutionMethod = 'coordinate' | 'synthetic' | 'volume';

@@ -32,7 +32,12 @@ English.
    derivation for the current data; an unavailable method explains the missing support.
    The «Решить» button stays at the bottom of the task panel while its contents scroll.
 6. **Present the solution.** Reveal the exact answer and the annotated derivation one
-   step at a time. Switch methods to discuss another argument for the same task.
+   step at a time. The control that opens the next step stands below the steps and stays
+   at the bottom of the panel, and the step it opens comes into view above it, so the
+   whole solution is presented from one place on the screen. A step that applies a school
+   formula writes it in letters, substitutes the quantities already found, and prints the
+   result only then, so the class can check the transition. Switch methods to discuss
+   another argument for the same task.
 
 The drawing is part of the explanation, not a decorative preview. Solution steps can
 highlight the points, vectors, planes, angles, perpendiculars, and sections used in the
@@ -162,7 +167,12 @@ construction. An earlier orbit, zoom, pan or camera preset prevents automatic re
 Geometric explanations use certified school-theorem arguments; volume explanations compute
 an independent volume before changing the base. The coordinate and vector method remains
 available for broader exact inputs. Auxiliary construction names remain distinct from all
-existing scene points. For line and plane angles, the coordinate explanation explicitly
+existing scene points, and a step that builds one says which point it built and what kind
+of point it is — the midpoint of a named segment, a point on it, a point beyond one of its
+ends — before any later step names it. The vertices of a section carry the same letters in
+both explanations: a corner that is already a point of the scene keeps its name, and the
+rest are numbered P₁, P₂, … along the traversal of the polygon, so switching the method
+does not relabel the drawing. For line and plane angles, the coordinate explanation explicitly
 chooses directions that show the requested angle between 0° and 90°; an oriented dihedral
 keeps its acute, right or obtuse angle. Round-body template tasks state their declared radius and height once, with live body
 references. After editing coordinate-defined axis or radius points, the condition supplies those
@@ -179,15 +189,23 @@ holds, and over a polyhedron they offer both arguments. The geometric one is the
 the platform shows that the figure is a prism or a pyramid, says which face it takes as
 the base, proves the height as a perpendicular, and writes V = S·h, V = ⅓S·h,
 S = 2S_осн + S_бок or S = S_осн + ΣS_бок; a regular hexagonal prism reads
-`S = 2·6√3 + 6·10`. It refuses a figure that is neither — a regular octahedron, or a
-figure whose vertices were moved by hand — naming what is missing instead of answering.
+`S = 2·6√3 + 6·10`. Those volume formulas are what need the reading, so it refuses the
+volume of a figure that is neither — a regular octahedron, or a figure whose vertices were
+moved by hand — naming what is missing instead of answering. A total surface is a sum of
+face areas and needs no such reading: the regular octahedron's eight faces are equal
+equilateral triangles on its edge, and the geometric method adds them up.
 The coordinate one always works: the total surface is the faces and their exact areas
 added up, and the volume is the solid split into pyramids on one of its own vertices, one
-per face that vertex misses, each measured by mixed products. Equal faces and equal
-pyramids are collected into multiples. Both give the same exact answer, and the same
-numbers are available before the task is posed, under «Показать размеры» on the figure
-card. Over a round body the same two kinds use their school formulas
-and display «По формулам тела». Coordinates explain a needed dimension or section position when those data are given. Availability is checked against the actual figure and
+per face that vertex misses. Each piece is measured through the same vector the surface
+uses — the face's area vector, twice its area along its own normal — so a class can check
+every number in the decomposition against the coordinates of the first step instead of
+taking a mixed product nobody wrote. Equal faces and equal pyramids are collected into
+multiples, and every face a step measures carries its name on the drawing. Both give the
+same exact answer, and the same numbers are available before the task is posed, under
+«Показать размеры» on the figure card. Over a round body the same two kinds use their
+school formulas and display «По формулам тела»: the sizes are stated, substituted and only
+then answered, and the step that states them draws the radius, the height and — for a
+cone — the slant, so the right triangle its sentence names is on the screen. Coordinates explain a needed dimension or section position when those data are given. Availability is checked against the actual figure and
 structured task data, including changes made after opening a library task. Choosing a method
 never silently substitutes another argument. The prepared method is saved with the lesson;
 switching methods hides the answer and steps while preserving the construction and camera.

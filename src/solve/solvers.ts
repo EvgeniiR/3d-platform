@@ -12,14 +12,16 @@
  * в разных видах задач не мешают: шаги сопоставляются только внутри одного решения.
  */
 
-import { crossSection, footOnPlane, planeFromPoints, polygonArea, type Plane, type SectionResult } from '../geometry/section';
+import { crossSection, footOnPlane, planeFromPoints, polygonArea, polygonAreaVector, type Plane, type SectionResult } from '../geometry/section';
 import type { BodyGeometry } from '../model/bodies';
 import { solidSection } from '../model/solidSection';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { faceRefsForDisplay } from '../model/scene';
 import { roundDimensionEvidence } from './roundDimensions';
-import { type Rad, radAbs, radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
+import { bodyGenitiveName } from '../tasks/bodyStatement';
+import { pointOnRim, pointOnSphereAngle } from '../model/bodySurface';
+import { RAD_ZERO, type Rad, radAbs, radDiv, radEq, radFromRat, radIsZero, radMul, radNeg, radSign, radSub, radToNumber } from '../math/rad';
 import {
   planeEquationTex,
   radToTex,
@@ -30,32 +32,43 @@ import {
   vecToTex,
   displayName,
   escapeName,
+  plainName,
   exactValue,
   lengthAnswer,
   piAnswer,
   piValue,
   piValueTex,
   rootSumValue,
+  type RootValue,
 } from '../math/format';
-import { rat } from '../math/rational';
-import { type V3, vAdd, vCross, vDot, vIsZero, vScale, vSub, vTriple, vCentroid, vEq } from '../math/vec3';
+import { rat, ratMul } from '../math/rational';
+import { type V3, vAdd, vCross, vDot, vIsZero, vLenSq, vScale, vScaleRat, vSub, vTriple, vCentroid, vEq } from '../math/vec3';
 import {
   abbreviatedName,
+  abbreviatedLabel,
   absTex,
+  productSubstitutionTex,
+  labelPolygon,
+  nameAmong,
+  type PolygonLabel,
   angleFromValue,
+  areaFromVectorLines,
   coordsTex,
   crossDeterminantTex,
   divideByRoot,
   divideRoots,
-  dotCalculationTex,
+  dotSubstitutionLines,
   factorTex,
   lengthDerivation,
+  polygonAreaLines,
   productOfLengths,
   scaleExact,
   sumOfPieces,
   tripleDeterminantTex,
   valueAnswerTex,
   vectorTex,
+  signedSumTex,
+  substitutedTerm,
 } from './helpers';
 import { FIGURE_TARGET, getTaskSpec, type Cue, type CueColor, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 import { solveSchool } from './school';
@@ -165,6 +178,43 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
   return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
 }
 
+/**
+ * How far a direction arrow reaches.
+ *
+ * A normal and a cross product are defined up to a positive factor: the coordinates the
+ * solver happens to hold are one representative of a direction, not a length the drawing
+ * is about. Drawn at that length the arrow can dwarf the figure — `n⃗ = (0; −48; 18√3)` is
+ * fifty-seven units over a prism eight across, and since the camera reaches far enough to
+ * frame every cue, the prism arrives on screen as a blob with its six vertex labels
+ * stacked on one another. Whether the reduction to integral coordinates happened to
+ * succeed is not something the class should be able to see.
+ *
+ * The arrow is therefore halved or doubled until it is between a quarter and a half of the
+ * figure — exact arithmetic throughout, the factor a power of two, and the direction
+ * untouched. `FIGURE_SPAN` is the widest the figure gets along an axis; a scene with
+ * nothing to measure against leaves the vector alone.
+ */
+function figureSpan(points: readonly Pt[] | undefined): number {
+  if (!points || points.length < 2) return 0;
+  return Math.max(...(['x', 'y', 'z'] as const).map((axis) => {
+    const along = points.map((point) => radToNumber(point.position[axis]));
+    return Math.max(...along) - Math.min(...along);
+  }));
+}
+
+function arrowTip(from: V3, direction: V3, points: readonly Pt[] | undefined): V3 {
+  const span = figureSpan(points);
+  const length = Math.sqrt(radToNumber(vLenSq(direction)));
+  if (!(length > 0) || !(span > 0)) return vAdd(from, direction);
+  let factor = rat(1n);
+  let drawn = length;
+  // Bounded either way: a direction is never zero here, so the halving and the doubling
+  // each terminate, and the guard keeps a degenerate span from spinning the loop.
+  for (let step = 0; step < 64 && drawn > span * 0.5; step += 1) { factor = ratMul(factor, rat(1n, 2n)); drawn /= 2; }
+  for (let step = 0; step < 64 && drawn < span * 0.25; step += 1) { factor = ratMul(factor, rat(2n)); drawn *= 2; }
+  return vAdd(from, vScaleRat(direction, factor));
+}
+
 // ───────────────── volume and total surface area of the chosen solid ─────────────────
 
 function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): SolveOutcome {
@@ -192,12 +242,44 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
     dimensionLines.push('h^2=' + radToTex(measures.heightSq) + ',\\qquad h=' + rootValue(measures.heightSq).tex);
   }
   if (measures.slantSq && requested === 'surface') {
-    dimensionLines.push('l^2=r^2+h^2=' + radToTex(measures.slantSq) + ',\\qquad l=' + rootValue(measures.slantSq).tex);
+    dimensionLines.push('l^2=r^2+h^2=' + signedSumTex([substitutedTerm(measures.radiusSq), substitutedTerm(measures.heightSq ?? RAD_ZERO)])
+      + '=' + radToTex(measures.slantSq) + ',\\qquad l=' + rootValue(measures.slantSq).tex);
   }
-  const dimensionCues: Cue[] = [
-    { kind: 'body', id: body.id, color: 'result' },
-    ...(base && far ? [{ kind: 'segment' as const, from: base, to: far, color: 'aux' as const, label: 'h' }] : []),
+  const height = measures.heightSq ? rootValue(measures.heightSq) : null;
+  const slant = measures.slantSq ? rootValue(measures.slantSq) : null;
+  /*
+   * The dimensions the step states, drawn on the body it states them about.
+   *
+   * The height alone used to stand there while the lines named the radius too, and the
+   * cone's slant — the one length the step actually derives — was drawn nowhere at all
+   * beside a sentence calling it the hypotenuse of a triangle nobody saw. The rim point
+   * comes from the same chart the axial section and «точка на окружности основания» use,
+   * so the radius is drawn along the meridian the rest of the platform already commits
+   * to rather than along one chosen here. A sphere has no meridian to choose (D-083) and
+   * its radius goes up its distinguished axis instead.
+   */
+  const rim = body.geometry.kind === 'sphere'
+    ? pointOnSphereAngle(body.geometry, rat(90n), rat(0n))
+    : pointOnRim(body.geometry, 'base', rat(0n));
+  const centre = body.geometry.kind === 'sphere' ? body.geometry.center : body.geometry.base;
+  const lengths = (color: CueColor, derived: CueColor): Cue[] => [
+    ...(typeof rim === 'string' ? [] : [{ kind: 'segment' as const, from: centre, to: rim, color, label: 'r' }]),
+    ...(base && far ? [{ kind: 'segment' as const, from: base, to: far, color, label: 'h' }] : []),
+    ...(slant && far && typeof rim !== 'string'
+      ? [{ kind: 'segment' as const, from: rim, to: far, color: derived, label: 'l' }]
+      : []),
   ];
+  /*
+   * The step about the lengths shows the lengths; the step about the body shows the body.
+   *
+   * The two used to share one set — the solid painted crimson and a single unlabelled
+   * height beside it — so the step deriving the cone's slant drew neither the slant nor
+   * the legs its sentence calls a right triangle. The body stays the crimson answer
+   * («Объём тела» promises that accent, `taskFieldAccent`), but only in the step that
+   * measures it; while the lengths are being read it is the background they are read on.
+   */
+  const dimensionCues: Cue[] = [{ kind: 'body', id: body.id, color: 'aux' }, ...lengths('a', 'result')];
+  const resultCues: Cue[] = [{ kind: 'body', id: body.id, color: 'result' }, ...lengths('aux', 'aux')];
   const dimensions: SolutionStep = {
     id: 'solid-dimensions-' + body.geometry.kind,
     title: body.geometry.kind === 'sphere' ? 'Радиус шара' : 'Размеры тела',
@@ -212,34 +294,49 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
   const factor = rootSumValue(requested === 'volume' ? measures.volumeFactor : measures.surfaceFactor);
   const value = piValue(factor);
   const kind = body.geometry.kind;
-  const formula = requested === 'volume'
+  /*
+   * A body's formula is stated in letters, substituted, and only then answered.
+   *
+   * These three printed the rule and the result with nothing between them — `V=πr²h=20π`
+   * — while the dimension step directly above them substituted honestly and the round
+   * section below them did too. The radius enters as `r²`, the value the model holds and
+   * the step above introduces (D-003): squaring a radical back out of `r` would be a
+   * calculation the class has to trust. The rule and its substitution take a line each,
+   * because a body's surface already states three equal forms before it answers.
+   */
+  const sum = (first: RootValue, second: RootValue) => `${first.tex}+${second.tex}`;
+  const symbol = requested === 'volume' ? 'V' : 'S';
+  const [rule, substituted] = requested === 'volume'
     ? kind === 'cylinder'
-      ? 'V=\\pi r^2h=' + piValueTex(value)
+      ? ['\\pi r^2h', productSubstitutionTex(['\\pi', measures.radiusSq, height!])]
       : kind === 'cone'
-        ? 'V=\\dfrac{1}{3}\\pi r^2h=' + piValueTex(value)
-        : 'V=\\dfrac{4}{3}\\pi r^3=' + piValueTex(value)
+        ? ['\\dfrac{1}{3}\\pi r^2h', productSubstitutionTex(['\\dfrac{1}{3}', '\\pi', measures.radiusSq, height!])]
+        : ['\\dfrac{4}{3}\\pi r^3', productSubstitutionTex(['\\dfrac{4}{3}', '\\pi', measures.radiusSq, radius])]
     : kind === 'cylinder'
-      ? 'S=2\\pi r^2+2\\pi rh=2\\pi r(r+h)=' + piValueTex(value)
+      ? ['2\\pi r^2+2\\pi rh=2\\pi r(r+h)', productSubstitutionTex(['2', '\\pi', radius, sum(radius, height!)])]
       : kind === 'cone'
-        ? 'S=\\pi r^2+\\pi rl=\\pi r(r+l)=' + piValueTex(value)
-        : 'S=4\\pi r^2=' + piValueTex(value);
+        ? ['\\pi r^2+\\pi rl=\\pi r(r+l)', productSubstitutionTex(['\\pi', radius, sum(radius, slant!)])]
+        : ['4\\pi r^2', productSubstitutionTex(['4', '\\pi', measures.radiusSq])];
   const calculation: SolutionStep = {
     id: 'solid-' + requested + '-' + kind,
     title: requested === 'volume' ? 'Объём' : 'Полная поверхность',
-    lines: [formula],
+    lines: [`${symbol}=${rule}`, `${symbol}=${substituted}=${piValueTex(value)}`],
     note: requested === 'surface'
-      ? 'Полная поверхность включает боковую поверхность и все основания тела.'
+      ? 'Полная поверхность включает боковую поверхность и все основания тела. Подставляем найденные размеры; π остаётся в ответе.'
       : kind === 'sphere' ? 'Подставляем радиус шара; π остаётся в ответе.' : 'Подставляем радиус и высоту; π остаётся в ответе.',
-    cues: dimensionCues,
+    cues: resultCues,
   };
 
   return {
     ok: true,
     solution: {
-      question: (requested === 'volume' ? 'Объём' : 'Площадь полной поверхности') + ': ' + body.label,
+      // The body is named, not described: its own sizes are the statement's business and
+      // stand in it already, and a heading that repeats them is read before every step.
+      question: (requested === 'volume' ? 'Объём' : 'Площадь полной поверхности') + ' '
+        + (input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label),
       steps: [...(evidence?.steps ?? []), ...(dimensionLines.length > 0 ? [dimensions] : []), calculation],
       answerTex: (requested === 'volume' ? 'V' : 'S') + ' = ' + piAnswer(value),
-      cues: dimensionCues,
+      cues: resultCues,
       warnings: evidence?.warnings ?? [],
     },
   };
@@ -250,7 +347,7 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
 /**
  * Distinct vertices of the hull, with one label apiece.
  *
- * `labelPolygon` numbers its unnamed points from one, so it must see every vertex of the
+ * `sectionLabels` numbers its unnamed points from one, so it must see every vertex of the
  * figure at once: called face by face it would hand out `P₁` twice over and the steps
  * would name two different corners the same way.
  */
@@ -273,7 +370,7 @@ function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefined): {
     };
     positions.sort((one, other) => rank(one) - rank(other));
   }
-  const labels = labelPolygon(positions, known);
+  const labels = sectionLabels(positions, known);
   const points = positions.map((position, index) =>
     known?.find((point) => vEq(point.position, position))
       ?? { id: `figure-vertex-${index}`, name: labels[index].display, position });
@@ -287,6 +384,25 @@ function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefined): {
 /** Cue set naming the whole surface: every face of the figure, in one colour. */
 function polyhedronFaceCues(faces: readonly V3[][], color: CueColor): Cue[] {
   return faces.map((face) => ({ kind: 'polygon', points: [...face], color }));
+}
+
+/**
+ * The faces a step measures, told apart on the drawing.
+ *
+ * Painting every face one colour draws the whole figure and says nothing: a step naming
+ * `S_{ABCDEF}` and `S_{AA₁B₁B}` used to highlight all eight faces of a hexagonal prism
+ * alike, and nothing on the screen said which of them either symbol meant. Faces of one
+ * area share a colour — they are one line of the step — and neighbouring groups alternate
+ * so the base is never the colour of the side beside it. The face the line is written for
+ * carries the name it is written under, abbreviated by the rule the formula uses.
+ */
+function measuredFaceCues(groups: readonly { name: string; faces: readonly (readonly V3[])[] }[]): Cue[] {
+  return groups.flatMap((group, index) => group.faces.map((face, at): Cue => ({
+    kind: 'polygon',
+    points: [...face],
+    color: index % 2 === 0 ? 'a' : 'b',
+    ...(at === 0 ? { label: group.name } : {}),
+  })));
 }
 
 /**
@@ -322,16 +438,33 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
    * DCBA in the solution. The hull's contour order is kept only when a corner of the face
    * is not a point of the scene, which that rule has no names for.
    */
-  const faceName = (face: readonly V3[]) => {
+  const displayCycle = (face: readonly V3[]): readonly V3[] => {
     const ids = face.map((corner) => input.allPoints?.find((point) => vEq(point.position, corner)));
-    const ordered = input.scene && ids.every((point) => point !== undefined)
-      ? (() => {
-        const byId = new Map(ids.map((point) => [point.id, point]));
-        return faceRefsForDisplay(input.scene, ids.map((point) => point.id))
-          .map((id) => (byId.get(id) as Pt).position);
-      })()
-      : face;
-    return abbreviatedName(ordered.map((corner) => labelAt(corner).tex));
+    if (!input.scene || !ids.every((point) => point !== undefined)) return face;
+    const byId = new Map(ids.map((point) => [point.id, point]));
+    return faceRefsForDisplay(input.scene, ids.map((point) => point.id)).map((id) => (byId.get(id) as Pt).position);
+  };
+  const faceName = (face: readonly V3[]) => abbreviatedName(displayCycle(face).map((corner) => labelAt(corner).tex));
+  /** The same face on the drawing, where a label is read as text rather than typeset. */
+  const faceLabel = (face: readonly V3[]) => abbreviatedLabel(displayCycle(face).map((corner) => labelAt(corner).display));
+  /*
+   * The order the faces are listed and chained in.
+   *
+   * `S_{AA₁B₁B} = … = S_{EE₁F₁F}` ended a chain of all six lateral faces of a prism on
+   * the fifth of them, because the list ran in the order the hull happened to report its
+   * facets. The order is the figure's own instead: a face is ranked by its vertices as
+   * the scene numbers them, read round the cycle the face is named by — so the sides
+   * follow the base's vertices, `AA₁B₁B` opens the chain and `FF₁A₁A` closes it.
+   */
+  const faceRank = (face: readonly V3[]): number[] =>
+    displayCycle(face).map((corner) => positions.findIndex((seen) => vEq(seen, corner)));
+  const byFigureOrder = (one: readonly V3[], other: readonly V3[]) => {
+    const first = faceRank(one);
+    const second = faceRank(other);
+    for (let at = 0; at < Math.min(first.length, second.length); at += 1) {
+      if (first[at] !== second[at]) return first[at] - second[at];
+    }
+    return first.length - second.length;
   };
   // The figure is named the way the statement names it — by its vertices in scene order —
   // and only when every corner of the hull really is a named point of the scene. A hull
@@ -346,14 +479,46 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
   const steps: SolutionStep[] = [coordsStep(points)];
 
   if (requested === 'surface') {
+    /*
+     * Faces of equal area are measured once and named together.
+     *
+     * Every face is computed, and each is measured the same way; what is grouped is the
+     * writing. A twelve-gonal prism has fourteen faces and two areas, and fourteen
+     * derivations of the same two numbers is a column nobody reads — the school argument
+     * writes 2S_осн + S_бок for exactly that reason, and this side says it the same way.
+     */
+    const grouped: { faces: (typeof measures.faces)[number][] }[] = [];
+    for (const face of [...measures.faces].sort((one, other) => byFigureOrder(one.polygon, other.polygon))) {
+      const same = grouped.find((group) => radEq(group.faces[0].area.underRoot, face.area.underRoot));
+      if (same) same.faces.push(face);
+      else grouped.push({ faces: [face] });
+    }
+    const groups = grouped.map((group) => ({
+      names: group.faces.map((face) => faceName(face.polygon)),
+      polygons: group.faces.map((face) => face.polygon),
+      face: group.faces[0],
+    }));
     steps.push({
       id: 'polyhedron-face-areas',
       title: 'Площади граней',
-      lines: measures.faces.map((face) => `S_{${faceName(face.polygon)}} = ${face.area.tex}`),
+      lines: groups.flatMap((group, index) => {
+        const names = group.names.map((name) => `S_{${name}}`);
+        // One symbol per group: a solution may not give the same name two values.
+        const derivation = areaFromVectorLines(`u_{${index + 1}}`, names[0], polygonAreaVector(group.face.polygon));
+        return [
+          ...derivation.lines,
+          // The equal faces are named, not listed: two names and an ellipsis is the whole
+          // chain a twelve-gonal prism can carry, and the multiplicity is in the total.
+          ...(names.length > 1
+            ? [`${names.length > 2 ? `${names[0]} = \\ldots ` : `${names[0]} `}= ${names[names.length - 1]} = ${group.face.area.tex}`]
+            : []),
+        ];
+      }),
       note:
-        'Грани построены как выпуклая оболочка вершин. Каждая грань разбивается на треугольники '
-        + 'с общей вершиной; сумма их векторных произведений даёт удвоенную площадь грани.',
-      cues: polyhedronFaceCues(faces, 'a'),
+        'Грани построены как выпуклая оболочка вершин. Каждая грань разбивается на треугольники с общей вершиной; '
+        + 'сумма их векторных произведений — вектор u, длина которого равна удвоенной площади грани. Половина длины '
+        + 'этого вектора и есть площадь. Грани, у которых она совпала, посчитаны так же и записаны одной строкой.',
+      cues: measuredFaceCues(groups.map((group) => ({ name: faceLabel(group.face.polygon), faces: group.polygons }))),
     });
     steps.push({
       id: 'polyhedron-surface',
@@ -377,31 +542,52 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
   const apex = labelAt(measures.apex);
   const decompositionCues: Cue[] = [
     { kind: 'point', at: measures.apex, label: apex.display, color: 'b' },
-    ...polyhedronFaceCues(measures.pyramids.map((piece) => [...piece.face.polygon]), 'a'),
+    // Each piece carries the name its own line is written under, so the class can tell
+    // which of five highlighted pyramids the line in front of them measures.
+    ...measuredFaceCues(measures.pyramids.map((piece) => ({
+      name: `${apex.display}${faceLabel(piece.face.polygon)}`,
+      faces: [piece.face.polygon],
+    }))),
     ...measures.pyramids
       .flatMap((piece) => piece.face.polygon)
       .filter((corner, index, all) => all.findIndex((other) => vEq(other, corner)) === index)
       .map((corner): Cue => ({ kind: 'segment', from: measures.apex, to: corner, color: 'aux' })),
   ];
+  /*
+   * Three lines per piece of the figure — per pyramid, not per triangle of its fan.
+   *
+   * The numerator used to stand alone: `V_{ABCS} = 144/6 = 24`, where 144 is the modulus
+   * of a mixed product that is written nowhere, named nowhere and appears nowhere else in
+   * the solution. Twelve determinants — a hexagonal prism's fan — is not the answer
+   * either; they are wider than the explanation column and nobody reads a wall of them.
+   *
+   * The face's own area vector is: `u⃗` is the sum of the fan's cross products, so
+   * `u⃗ · AP⃗` over any corner `P` of the face telescopes into exactly that mixed-product
+   * sum, and `|u⃗|` is twice the area while `|u⃗ · AP⃗|/|u⃗|` is the height — the identity
+   * is `⅓S·h` written in coordinates. It is the same `u⃗` the total surface derives face
+   * by face, one narrow line, and the class can check every number in it against the
+   * coordinates of the first step.
+   */
+  const pieceLines = measures.pyramids.flatMap((piece, index) => {
+    const name = `V_{${apex.tex}${faceName(piece.face.polygon)}}`;
+    const vector = `\\vec{u_{${index + 1}}}`;
+    const corner = displayCycle(piece.face.polygon)[0];
+    const toCorner = `\\overrightarrow{${apex.tex}${labelAt(corner).tex}}`;
+    return [
+      `${vector} = ${vecToTex(polygonAreaVector(piece.face.polygon))}`,
+      `${name} = \\dfrac{1}{6}\\left|${vector} \\cdot ${toCorner}\\right|`,
+      `${name} = \\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`,
+    ];
+  });
   steps.push({
     id: 'polyhedron-pyramids',
     title: 'Разбиение на пирамиды',
-    /*
-     * One line per piece of the figure — per pyramid, not per triangle of its fan. The
-     * rule those lines follow lives in the note rather than in a formula of its own:
-     * three `\overrightarrow` arrows are more than twice the width of the explanation
-     * column, and repeating them for every triangle of every face turns an ordinary
-     * hexagonal prism into a dozen lines nobody reads.
-     */
-    lines: measures.pyramids.map((piece) =>
-      `V_{${apex.tex}${faceName(piece.face.polygon)}} = `
-      + `\\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`),
+    lines: pieceLines,
     note:
-      `Берём вершину ${apex.display}. Каждая грань, которой она не принадлежит, вместе с ней даёт пирамиду; `
-      + 'из этих пирамид выпуклый многогранник складывается без наложений и пропусков. '
-      + `Грань разбивается на треугольники с общей вершиной; треугольник PQR вместе с ${apex.display} `
-      + `даёт тетраэдр объёмом ⅙·|(${apex.display}P, ${apex.display}Q, ${apex.display}R)| — шестой частью модуля `
-      + 'смешанного произведения его рёбер. Объём пирамиды над гранью — сумма объёмов её тетраэдров.',
+      `Берём вершину ${apex.display}: каждая грань, которой она не принадлежит, даёт с ней пирамиду, и вместе `
+      + 'они без наложений заполняют многогранник. Вектор u грани — сумма векторных произведений её '
+      + 'треугольников: его длина вдвое больше площади, а умножение на вектор к вершине добавляет высоту. '
+      + 'Шестая часть модуля — объём пирамиды.',
     cues: decompositionCues,
   });
   steps.push({
@@ -424,31 +610,15 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
 }
 
 /**
- * Подписи вершин сечения: у совпавших с точками сцены — их имена, остальным номера подряд.
+ * The vertices of a section, named by the rule both arguments share.
  *
- * Нумерация идёт по безымянным, а не по месту в обходе: иначе там, где вершина совпала с
- * точкой M, её номер выпадал, и сечение подписывалось «P₁, M, P₃, P₄» — пропуск читается
- * как потерянная вершина.
- *
- * The same vertex is written twice over, because it is read in two places: the line of the
- * step is typeset by KaTeX and needs `P_{1}`, while the label on the drawing is plain DOM
- * text and needs `P₁`. Both come from one traversal so the numbering cannot part ways.
+ * The rule itself lives in `labelPolygon` (`./helpers`), because the geometric argument
+ * builds the same vertices out of the figure and has to call them the same thing: a
+ * teacher who switches the method to compare two explanations of one task is looking at
+ * one drawing.
  */
-interface PolygonLabel {
-  /** Inside a formula. */
-  tex: string;
-  /** On the drawing. */
-  display: string;
-}
-
-function labelPolygon(polygon: readonly V3[], known: Pt[] | undefined): PolygonLabel[] {
-  let unnamed = 0;
-  return polygon.map((point) => {
-    const named = known ? nameForPoint(point, known) : null;
-    if (named) return named;
-    unnamed += 1;
-    return { tex: `P_{${unnamed}}`, display: displayName(`P${unnamed}`) };
-  });
+function sectionLabels(polygon: readonly V3[], known: Pt[] | undefined): PolygonLabel[] {
+  return labelPolygon(polygon, nameAmong(known), new Set((known ?? []).map((point) => plainName(point.name))));
 }
 
 // ─────────────────────────── общие части решения ───────────────────────────
@@ -475,7 +645,7 @@ function normalOfPlane(
   q: Pt,
   r: Pt,
   name: 'n' | 'n_1' | 'n_2',
-): { normal: V3; lines: string[]; note: string | null } | null {
+): { normal: V3; lines: string[]; note: string } | null {
   const u = vSub(q.position, p.position);
   const v = vSub(r.position, p.position);
   const raw = vCross(u, v);
@@ -489,6 +659,22 @@ function normalOfPlane(
     `${productTex} = ${crossDeterminantTex(u, v)}`,
     `${productTex} = ${vecToTex(raw)}`,
   ];
+  /*
+   * The one substantive moment of the coordinate method, and it must be said whether or
+   * not the cross product happened to need reducing. Saying only «векторное
+   * произведение обозначено w» explains the bookkeeping and leaves the geometry — why that
+   * vector is perpendicular to the whole plane — unstated.
+   *
+   * What it must not do is say the lines over again. «Считаем его определителем третьего
+   * порядка» stands directly above the determinant; «обозначено w, выбираем n, умножив на
+   * коэффициент» stands above `w⃗ = …` and `n⃗ = ¼·w⃗`. Five sentences of that fill the
+   * 309 px explanation column with a screen of prose over one formula, and the geometry
+   * — the part the class cannot read off the lines — is the first two sentences.
+   */
+  const why =
+    'Два непараллельных вектора из одной точки задают плоскость. Векторное произведение '
+    + 'перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, '
+    + 'оно перпендикулярно и всей плоскости.';
   if (changed) {
     const axis = (['x', 'y', 'z'] as const).find(axis => !radIsZero(raw[axis]))!;
     // A changed simplifyDirection result has rational components; the chosen divisor is nonzero.
@@ -500,10 +686,11 @@ function normalOfPlane(
     return {
       normal: vector,
       lines,
-      note: `Векторное произведение обозначено ${displayName(productName.replace('_', ''))}. Для дальнейших вычислений выбираем нормаль ${displayName(name.replace('_', ''))}, умножив его на указанный ненулевой коэффициент. Пропорциональный вектор также перпендикулярен плоскости.`,
+      // Why the reduction is allowed at all is the only part of it the lines do not show.
+      note: `${why} Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.`,
     };
   }
-  return { normal: vector, lines, note: null };
+  return { normal: vector, lines, note: why };
 }
 
 /** Проекция точки на прямую, заданную точкой и направлением. */
@@ -559,10 +746,12 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
     id: 'dot-product',
     title: 'Скалярное произведение',
     lines: [
-      dotCalculationTex(a, b, dot),
-      `${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)} = ${radToTex(dot)}`,
+      ...dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}`, a, b, dot),
     ],
-    note: radIsZero(dot) ? 'Скалярное произведение равно нулю — значит, прямые перпендикулярны.' : undefined,
+    note:
+      'Скалярное произведение в координатах — сумма произведений одноимённых координат. '
+      + 'Оно же равно произведению длин на косинус угла, поэтому и даёт числитель формулы косинуса.'
+      + (radIsZero(dot) ? ' Здесь оно равно нулю — значит, прямые перпендикулярны.' : ''),
     cues: directionCues,
   });
 
@@ -572,6 +761,9 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
     id: 'lengths',
     title: 'Длины векторов',
     lines: [...lengthA.lines, ...lengthB.lines],
+    note:
+      'Длина вектора — корень из суммы квадратов его координат: это теорема Пифагора, применённая дважды. '
+      + 'Обе длины понадобятся в знаменателе формулы косинуса.',
     cues: directionCues,
   });
 
@@ -602,7 +794,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
         ? `Скалярное произведение отрицательно: берём противоположный вектор ${transferredName} той же прямой и той же длины. Его переносим к началу первого, чтобы отметить угол φ, не превышающий 90°.`
         : `Вектор ${transferredName} переносим к началу первого. Его направление сохраняется, а исходная прямая показана пунктиром.`),
     cues: [
-      { kind: 'vector', from: a1.position, to: a2.position, color: 'a' },
+      { kind: 'vector', from: a1.position, to: a2.position, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
       { kind: 'vector', from: a1.position, to: translated, color: 'b', label: transferredName },
       { kind: 'segment', from: b1.position, to: b2.position, color: 'b', dashed: true },
       { kind: 'angle', at: a1.position, toward1: a2.position, toward2: translated, color: 'result', label: 'φ' },
@@ -647,13 +839,16 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   };
   const planeCues: Cue[] = [
     { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'b', label: `${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}` },
-    { kind: 'vector', from: p.position, to: vAdd(p.position, normal.normal), color: 'b', label: 'n' },
+    { kind: 'vector', from: p.position, to: arrowTip(p.position, normal.normal, input.allPoints), color: 'b', label: 'n' },
   ];
 
   steps.push({
     id: 'line-direction',
     title: 'Направляющий вектор прямой',
     lines: [vectorLine(a1, a2, a)],
+    note:
+      'Направляющий вектор прямой — разность координат конца и начала. Он задаёт направление прямой, '
+      + 'и угол зависит только от него, а не от того, какие две точки прямой взяты.',
     cues: [lineCue],
   });
 
@@ -665,9 +860,7 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
       vectorLine(p, r, vSub(r.position, p.position)),
       ...normal.lines,
     ],
-    note:
-      normal.note ??
-      'Нормаль плоскости — векторное произведение двух её векторов: оно перпендикулярно обоим.',
+    note: normal.note,
     cues: planeCues,
   });
 
@@ -678,11 +871,13 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
     id: 'dot-and-lengths',
     title: 'Скалярное произведение и длины',
     lines: [
-      dotCalculationTex(a, normal.normal, dot),
-      `${vectorTex(a1, a2)} \\cdot \\vec{n} = ${radToTex(dot)}`,
+      ...dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot \\vec{n}`, a, normal.normal, dot),
       ...lengthA.lines,
       ...lengthN.lines,
     ],
+    note:
+      'Скалярное произведение — сумма произведений одноимённых координат, длина каждого вектора — корень из '
+      + 'суммы квадратов его координат. Это числитель и знаменатель формулы следующего шага.',
     // Перемножаются направляющий вектор и нормаль — оба и стоят на чертеже: шаг
     // арифметический, но говорит он ровно про эти два вектора.
     cues: [lineCue, ...planeCues],
@@ -767,11 +962,11 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
 
   const firstCues: Cue[] = [
     { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
-    { kind: 'vector', from: p1.position, to: vAdd(p1.position, first.normal), color: 'a', label: 'n₁' },
+    { kind: 'vector', from: p1.position, to: arrowTip(p1.position, first.normal, input.allPoints), color: 'a', label: 'n₁' },
   ];
   const secondCues: Cue[] = [
     { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
-    { kind: 'vector', from: p2.position, to: vAdd(p2.position, second.normal), color: 'b', label: 'n₂' },
+    { kind: 'vector', from: p2.position, to: arrowTip(p2.position, second.normal, input.allPoints), color: 'b', label: 'n₂' },
   ];
 
   steps.push({
@@ -782,7 +977,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
       vectorLine(p1, r1, vSub(r1.position, p1.position)),
       ...first.lines,
     ],
-    note: first.note ?? undefined,
+    note: first.note,
     cues: firstCues,
   });
 
@@ -794,7 +989,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
       vectorLine(p2, r2, vSub(r2.position, p2.position)),
       ...second.lines,
     ],
-    note: second.note ?? undefined,
+    note: second.note,
     cues: secondCues,
   });
 
@@ -805,11 +1000,13 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
     id: 'dot-and-lengths',
     title: 'Скалярное произведение и длины нормалей',
     lines: [
-      dotCalculationTex(first.normal, second.normal, dot),
-      `\\vec{n_1} \\cdot \\vec{n_2} = ${radToTex(dot)}`,
+      ...dotSubstitutionLines('\\vec{n_1} \\cdot \\vec{n_2}', first.normal, second.normal, dot),
       ...lengthA.lines,
       ...lengthB.lines,
     ],
+    note:
+      'Скалярное произведение нормалей — сумма произведений одноимённых координат, длина каждой — корень из '
+      + 'суммы квадратов её координат. Отсюда получится косинус угла между нормалями.',
     // Обе нормали разом: именно их координаты перемножаются в этой строке.
     cues: [...firstCues, ...secondCues],
   });
@@ -820,9 +1017,9 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
     lengthA.value.exact && lengthB.value.exact ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthB.value, 'factor')}` : denominator.tex;
 
   const anchor = vCentroid([p1.position, q1.position, r1.position]);
-  const tip1 = vAdd(anchor, first.normal);
+  const tip1 = arrowTip(anchor, first.normal, input.allPoints);
   const chosen = nonObtuseDirection(first.normal, second.normal);
-  const tip2 = vAdd(anchor, chosen.direction);
+  const tip2 = arrowTip(anchor, chosen.direction, input.allPoints);
   const secondNormalLabel = chosen.reversed ? '−n₂' : 'n₂';
   steps.push({
     id: 'cos-planes',
@@ -940,7 +1137,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
       ? 'Из вектора убираем составляющую вдоль ребра — остаётся перпендикуляр к ребру, лежащий в грани.'
       : 'Взяты векторы, пропорциональные перпендикулярам: угол между ними тот же.',
     cues: [
-      { kind: 'segment', from: m.position, to: n.position, color: 'aux' },
+      { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: `${displayName(m.name)}${displayName(n.name)}` },
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
     ],
@@ -958,8 +1155,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
     id: 'cos-dihedral',
     title: 'Косинус двугранного угла',
     lines: [
-      dotCalculationTex(u.vector, v.vector, dot),
-      `\\vec{u} \\cdot \\vec{v} = ${radToTex(dot)}`,
+      ...dotSubstitutionLines('\\vec{u} \\cdot \\vec{v}', u.vector, v.vector, dot),
       ...lengthU.lines,
       ...lengthV.lines,
       `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = \\dfrac{${radToTex(
@@ -1015,10 +1211,10 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
       vectorLine(p, r, vSub(r.position, p.position)),
       ...normal.lines,
     ],
-    note: normal.note ?? undefined,
+    note: normal.note,
     cues: [
       { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a', label: `${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}` },
-      { kind: 'vector', from: p.position, to: vAdd(p.position, normal.normal), color: 'a', label: 'n' },
+      { kind: 'vector', from: p.position, to: arrowTip(p.position, normal.normal, input.allPoints), color: 'a', label: 'n' },
     ],
   });
 
@@ -1058,7 +1254,11 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
     steps.push({
       id: 'substitute-distance',
       title: 'Подстановка точки в формулу расстояния',
-      note: radIsZero(numerator) ? 'Точка лежит в этой плоскости, расстояние равно нулю.' : undefined,
+      note:
+        `Левая часть уравнения в точке ${displayName(m.name)} — скалярное произведение нормали на вектор от плоскости `
+        + 'к точке, то есть его проекция на нормаль, увеличенная в |n| раз. Деление на |n| оставляет длину '
+        + 'перпендикуляра, а модуль снимает зависимость от стороны плоскости.'
+        + (radIsZero(numerator) ? ' Числитель равен нулю: точка лежит в плоскости, расстояние равно нулю.' : ''),
       lines: [
         `d = \\dfrac{\\left|A ${coordinateSymbols(input.scale)[0]}_0 + B ${coordinateSymbols(input.scale)[1]}_0 + C ${coordinateSymbols(input.scale)[2]}_0 + D\\right|}{\\sqrt{A^2+B^2+C^2}}`,
         `d = \\dfrac{\\left|${substituteEquation(A, B, C, D, m.position)}\\right|}{\\sqrt{${squaresOfIntegersTex([
@@ -1075,13 +1275,15 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
       title: 'Расстояние через проекцию на нормаль',
       lines: [
         `d = \\dfrac{\\left|${vectorTex(p, m)} \\cdot \\vec{n}\\right|}{\\left|\\vec{n}\\right|}`,
-        dotCalculationTex(vSub(m.position, p.position), normal.normal, numerator),
-        `${vectorTex(p, m)} \\cdot \\vec{n} = ${radToTex(numerator)}`,
+        ...dotSubstitutionLines(`${vectorTex(p, m)} \\cdot \\vec{n}`, vSub(m.position, p.position), normal.normal, numerator),
         ...lengthN.lines,
         `d = \\dfrac{${absTex(numerator)}}{${lengthN.value.tex}} = ${distance.tex}`,
       ],
-      note: 'Координаты нормали иррациональны, поэтому удобнее считать напрямую по определению.'
-        + (radIsZero(numerator) ? ' Точка лежит в этой плоскости, расстояние равно нулю.' : ''),
+      note:
+        `Перпендикуляр из точки ${displayName(m.name)} к плоскости идёт вдоль нормали, поэтому расстояние — длина `
+        + `проекции вектора ${displayName(p.name)}${displayName(m.name)} на нормаль. Скалярное произведение даёт её, умноженную на |n|: `
+        + 'делим на |n| и берём модуль. Уравнение плоскости не выписываем — у нормали нет целых координат.'
+        + (radIsZero(numerator) ? ' Числитель равен нулю: точка лежит в плоскости, расстояние равно нулю.' : ''),
       cues: resultCues,
     });
   }
@@ -1186,6 +1388,9 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
         a2,
       )}\\right|} = \\dfrac{${lengthCross.value.tex}}{${lengthDirection.value.tex}} = ${exactDistance.tex}`,
     ],
+    note:
+      'Площадь параллелограмма равна произведению основания на высоту, поэтому высота — частное его площади и '
+      + 'основания. Основание здесь — сама прямая, а высота и есть расстояние от точки до неё.',
     cues: resultCues,
   });
 
@@ -1220,13 +1425,21 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   const triple = vTriple(ac, a, b);
   const steps: SolutionStep[] = [coordsStep([a1, a2, c1, c2])];
 
+  // Три вектора, но две роли: направляющие задают направления прямых, а третий соединяет
+  // взятые на них точки. Заголовок называет обе — направляющим вектором прямой он не
+  // является ни для одной из них, а без него смешанное произведение не составить.
   steps.push({
     id: 'direction-vectors',
-    title: 'Направляющие векторы прямых',
+    title: 'Направляющие векторы и вектор между точками прямых',
     lines: [vectorLine(a1, a2, a), vectorLine(c1, c2, b), vectorLine(a1, c1, ac)],
+    note:
+      'Направляющий вектор прямой — разность координат конца и начала; он задаёт направление, но не положение прямой. '
+      + `Поэтому к двум направляющим добавлен вектор ${displayName(a1.name)}${displayName(c1.name)}, соединяющий взятые на прямых точки. `
+      + 'На этих трёх векторах строится параллелепипед, через который и считается расстояние.',
     cues: [
       { kind: 'line', through: a1.position, direction: a, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
       { kind: 'line', through: c1.position, direction: b, color: 'b', label: `${displayName(c1.name)}${displayName(c2.name)}` },
+      { kind: 'vector', from: a1.position, to: c1.position, color: 'aux', label: `${displayName(a1.name)}${displayName(c1.name)}` },
     ],
   });
 
@@ -1241,7 +1454,9 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
       ...lengthNormal.lines,
     ],
     note: 'Векторное произведение направляющих векторов перпендикулярно обеим прямым — это направление общего перпендикуляра.',
-    cues: [{ kind: 'vector', from: a1.position, to: vAdd(a1.position, normal), color: 'aux', label: 'a×b' }],
+    // The vector this step produces is what the step is about: drawn in the muted role it
+    // was the only thing on the screen and still read as background.
+    cues: [{ kind: 'vector', from: a1.position, to: arrowTip(a1.position, normal, input.allPoints), color: 'result', label: 'a×b' }],
   });
 
   // Общий перпендикуляр — ответ этой задачи, и находится он до шага, который его считает.
@@ -1313,12 +1528,12 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
 
   const planeCues: Cue[] = [
     { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' },
-    { kind: 'vector', from: p.position, to: vAdd(p.position, normal.normal), color: 'a', label: 'n' },
+    { kind: 'vector', from: p.position, to: arrowTip(p.position, normal.normal, input.allPoints), color: 'a', label: 'n' },
   ];
   // Готовое уравнение: нормаль становится ответом, поэтому меняет роль цвета.
   const answerCues: Cue[] = [
     { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a', label: `${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}` },
-    { kind: 'vector', from: p.position, to: vAdd(p.position, normal.normal), color: 'result', label: 'n' },
+    { kind: 'vector', from: p.position, to: arrowTip(p.position, normal.normal, input.allPoints), color: 'result', label: 'n' },
   ];
   const pointCue = (point: Pt): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'b' });
 
@@ -1331,7 +1546,9 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
       vectorLine(p, r, vSub(r.position, p.position)),
       ...normal.lines,
     ],
-    note: normal.note ?? 'Координаты нормали — это коэффициенты A, B, C уравнения плоскости.',
+    // The «Уравнение плоскости» step that follows says the coefficients are the normal's
+    // coordinates; repeating it here made the longest note in the whole task book.
+    note: normal.note,
     cues: planeCues,
   });
 
@@ -1367,7 +1584,11 @@ function solvePlaneEquation(input: SolveInput): SolveOutcome {
       id: 'plane-equation',
       title: 'Уравнение плоскости',
       lines: [answerTex],
-      note: 'Коэффициенты иррациональны, поэтому уравнение оставляем с корнями.',
+      note:
+        `Точка (${coordinateSymbols(input.scale).join('; ')}) лежит в плоскости тогда и только тогда, когда вектор из ${displayName(p.name)} в неё `
+        + 'перпендикулярен нормали, то есть их скалярное произведение равно нулю. Раскрыв его по координатам, получаем '
+        + 'уравнение первой степени: коэффициенты при переменных — координаты нормали, свободный член — их скалярное '
+        + `произведение с ${displayName(p.name)} со знаком минус. У этой нормали нет целых координат, поэтому коэффициенты остаются с корнями.`,
       cues: answerCues,
     });
   }
@@ -1402,6 +1623,9 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
     id: 'side-vectors',
     title: 'Векторы сторон',
     lines: [vectorLine(a, b, ab), vectorLine(a, c, ac)],
+    note:
+      `Две стороны треугольника берём как векторы из общей вершины ${displayName(a.name)} — разности координат конца и начала. `
+      + 'Треугольник — половина построенного на них параллелограмма.',
     cues: sideCues,
   });
 
@@ -1463,6 +1687,7 @@ function solveTriangleArea(input: SolveInput): SolveOutcome {
         valueInContextTex(lengthCross.value, 'factor')
       } = ${area.tex}`,
     ],
+    note: 'Треугольник занимает половину параллелограмма, построенного на тех же двух сторонах, — берём половину его площади.',
     cues: [{ kind: 'polygon', points: [a.position, b.position, c.position], color: 'result', filled: true }],
   });
 
@@ -1494,6 +1719,9 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
     id: 'edge-vectors',
     title: 'Векторы из одной вершины',
     lines: [vectorLine(a, b, ab), vectorLine(a, c, ac), vectorLine(a, d, ad)],
+    note:
+      `Три ребра тетраэдра, выходящие из вершины ${displayName(a.name)}, берём как векторы — разности координат конца и начала. `
+      + 'На них строится параллелепипед, шестую часть объёма которого и занимает тетраэдр.',
     cues: [
       { kind: 'vector', from: a.position, to: b.position, color: 'a' },
       { kind: 'vector', from: a.position, to: c.position, color: 'b' },
@@ -1596,7 +1824,7 @@ function solveSection(input: SolveInput): SolveOutcome {
   if (section.kind !== 'polygon') {
     const contact = section.kind === 'point' ? [section.point] : section.endpoints;
     const vertices = input.faces.flat().filter((point, index, all) => all.findIndex(other => vEq(point, other)) === index);
-    const vertexLabels = labelPolygon(vertices, input.allPoints);
+    const vertexLabels = sectionLabels(vertices, input.allPoints);
     const labels = contact.map(point => vertexLabels[vertices.findIndex(vertex => vEq(vertex, point))]);
     const contactCues: Cue[] = [
       ...(section.kind === 'segment' ? [{ kind: 'segment' as const, from: section.endpoints[0], to: section.endpoints[1], color: 'result' as const }] : []),
@@ -1631,7 +1859,7 @@ function solveSection(input: SolveInput): SolveOutcome {
     } };
   }
   const { polygon } = section;
-  const labels = labelPolygon(polygon, input.allPoints);
+  const labels = sectionLabels(polygon, input.allPoints);
   const kindName = polygonName(polygon.length);
   steps.push({
     id: 'section-polygon',
@@ -1647,12 +1875,17 @@ function solveSection(input: SolveInput): SolveOutcome {
     ],
   });
 
-  const areaLines = [`S = \\dfrac{1}{2}\\left|\\sum_{i} \\overrightarrow{P_1P_i} \\times \\overrightarrow{P_1P_{i+1}}\\right| = ${area.tex}`];
+  const derivation = polygonAreaLines(labels.map((label) => label.tex), polygon);
   steps.push({
     id: 'section-area',
     title: 'Площадь сечения',
-    lines: areaLines,
-    note: 'Многоугольник разбивается на треугольники с общей вершиной; сумма их векторных произведений даёт удвоенную площадь.',
+    lines: derivation.lines,
+    note: polygon.length === 3
+      ? 'Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть '
+        + 'удвоенной площади треугольника. Половина этой длины и есть ответ.'
+      : `Сечение разбиваем на треугольники с общей вершиной ${labels[0].display}. Векторное произведение сторон одного `
+        + 'треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые '
+        + 'направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.',
     cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });
 
@@ -1676,17 +1909,11 @@ function solveSection(input: SolveInput): SolveOutcome {
 function polyhedronSectionCues(section: SectionResult, color: 'result' | 'aux', all?: Pt[]): Cue[] {
   if (section.kind === 'polygon') return [{ kind: 'polygon', points: section.polygon, color }];
   const points = section.kind === 'point' ? [section.point] : section.endpoints;
-  const labels = labelPolygon(points, all);
+  const labels = sectionLabels(points, all);
   return [
     ...(section.kind === 'segment' ? [{ kind: 'segment' as const, from: section.endpoints[0], to: section.endpoints[1], color }] : []),
     ...points.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color })),
   ];
-}
-
-function nameForPoint(point: V3, all: Pt[] | undefined): PolygonLabel | null {
-  if (!all) return null;
-  const found = all.find((p) => vEq(p.position, point));
-  return found ? { tex: escapeName(found.name), display: displayName(found.name) } : null;
 }
 
 /**
@@ -1776,7 +2003,9 @@ function solveBodySection(
     steps.push({
       id: 'body-section-area',
       title: 'Площадь сечения',
-      lines: [`S = \\pi R^2 = ${piValueTex(area)}`],
+      // The radius is substituted, not merely named: a step that prints the formula and
+      // the answer leaves the class no arithmetic to follow.
+      lines: [`S = \\pi R^2 = \\pi\\cdot${valueInContextTex(radius.tex, 'power-base')}^2 = ${piValueTex(area)}`],
       note: 'Площадь круга считается по его радиусу; π остаётся в ответе, а не заменяется десятичной дробью.',
       cues: [{ kind: 'circle', center, normal, radiusSq, color: 'result' }],
     });

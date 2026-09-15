@@ -236,24 +236,56 @@ export function TextInput({
   );
 }
 
+/**
+ * Where a coarse pointer is, the option list is drawn by the system rather than by the
+ * page, and nothing the page says about an option arrives there: not its colour, not
+ * legibly its refusal. Only that screen is asked to give up the native list.
+ */
+function useCoarsePointer(): boolean {
+  const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(pointer: coarse)') : null;
+  const [coarse, setCoarse] = useState(() => query()?.matches ?? false);
+  useEffect(() => {
+    const media = query();
+    if (!media) return undefined;
+    const update = () => setCoarse(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return coarse;
+}
+
 export function Select<T extends string>({
   value,
   onChange,
   options,
   ariaLabel,
   disabled,
+  taught,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: { value: T; label: string; group?: string; disabled?: boolean }[];
   ariaLabel?: string;
   disabled?: boolean;
+  /**
+   * The value a guided lesson teaches here. The mark on it has to be visible, so while the
+   * step lasts and the pointer is coarse the list is drawn by the page instead of by the
+   * system. Ordinary work and a mouse keep the native list untouched.
+   */
+  taught?: T;
 }): ReactNode {
+  const coarse = useCoarsePointer();
   const groups = options.reduce<Map<string, typeof options>>((acc, option) => {
     const key = option.group ?? '';
     acc.set(key, [...(acc.get(key) ?? []), option]);
     return acc;
   }, new Map());
+
+  if (taught !== undefined && coarse && !disabled) {
+    return <TaughtSelect value={value} onChange={onChange} groups={groups} ariaLabel={ariaLabel} taught={taught} />;
+  }
 
   return (
     <select
@@ -281,6 +313,151 @@ export function Select<T extends string>({
         ),
       )}
     </select>
+  );
+}
+
+/**
+ * The lesson's own option list, drawn in the page. The taught value carries the mark a
+ * system popup would not have shown, and the values the step does not accept are dimmed
+ * and made inert by the guide's ordinary gating, exactly like every other control it
+ * withholds — so what a teacher can reach in this list is what the step will answer.
+ */
+function TaughtSelect<T extends string>({
+  value,
+  onChange,
+  groups,
+  ariaLabel,
+  taught,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  groups: Map<string, { value: T; label: string; group?: string; disabled?: boolean }[]>;
+  ariaLabel?: string;
+  taught: T;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const keyboardEntry = useRef(false);
+  const id = useId();
+  const items = [...groups.values()].flat();
+  const chosen = items.find((option) => option.value === value);
+
+  useLayoutEffect(() => {
+    if (!open || !host.current || !panel.current) return undefined;
+    const owner = host.current;
+    const menu = panel.current;
+    const position = () => {
+      const anchor = owner.getBoundingClientRect();
+      const width = Math.max(anchor.width, Math.min(300, window.innerWidth - 16));
+      menu.style.width = `${width}px`;
+      // The list opens under the field, and over it when the field sits too low for the
+      // list to be readable below: a list running off the screen is one a teacher on a
+      // board cannot answer, and there is no system popup here to fall back on.
+      const below = window.innerHeight - anchor.bottom - 14;
+      const above = anchor.top - 14;
+      // Under the field unless there is no room to read it there: over the field the list
+      // covers the instruction that sent the teacher to it.
+      const under = below >= 160 || below >= above;
+      menu.style.maxHeight = `${Math.max(120, under ? below : above)}px`;
+      const size = menu.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8))}px`;
+      menu.style.top = under ? `${anchor.bottom + 6}px` : `${Math.max(8, anchor.top - size.height - 6)}px`;
+      menu.style.visibility = 'visible';
+    };
+    position();
+    // The taught value can sit far down a long list; the lesson's own list opens on it.
+    const taughtRow = menu.querySelector<HTMLElement>('[data-practice-choice="taught"]');
+    if (taughtRow) menu.scrollTop = Math.max(0, taughtRow.offsetTop - (menu.clientHeight - taughtRow.clientHeight) / 2);
+    if (keyboardEntry.current) {
+      keyboardEntry.current = false;
+      (taughtRow ?? menu).focus({ preventScroll: true });
+    }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position);
+    observer?.observe(owner);
+    observer?.observe(menu);
+    window.addEventListener('resize', position);
+    // The field travels with its own panel or canvas; the list has to travel with it.
+    window.addEventListener('scroll', position, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (restoreFocus: boolean) => {
+      setOpen(false);
+      if (restoreFocus) host.current?.querySelector<HTMLButtonElement>('.select--taught')?.focus({ preventScroll: true });
+    };
+    const outside = (target: Node | null) => !host.current?.contains(target) && !panel.current?.contains(target);
+    const onPointerDown = (event: PointerEvent) => { if (outside(event.target as Node)) close(false); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // Close only this list; the same key must not cancel a construction beneath it.
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const option = (item: { value: T; label: string; disabled?: boolean }) => (
+    <button
+      key={item.value}
+      type="button"
+      role="option"
+      aria-selected={item.value === value}
+      className="taught-select__option"
+      disabled={item.disabled}
+      data-practice-choice={item.value === taught ? 'taught' : item.value === value ? 'current' : undefined}
+      onClick={() => {
+        setOpen(false);
+        host.current?.querySelector<HTMLButtonElement>('.select--taught')?.focus({ preventScroll: true });
+        if (item.value !== value) onChange(item.value);
+      }}
+    >
+      <span>{item.label}</span>
+      {item.value === value ? <span className="taught-select__current" aria-hidden="true">✓</span> : null}
+    </button>
+  );
+
+  return (
+    <div className="taught-select" ref={host}>
+      <button
+        type="button"
+        className={`select select--taught${open ? ' is-open' : ''}`}
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? `${id}-list` : undefined}
+        onClick={(event) => {
+          keyboardEntry.current = !open && event.detail === 0;
+          setOpen(!open);
+        }}
+      >
+        <span className="taught-select__value">{chosen?.label ?? ''}</span>
+        <span className="taught-select__arrow" aria-hidden="true">▾</span>
+      </button>
+      {open ? createPortal(
+        <div className="taught-select__list" id={`${id}-list`} ref={panel} role="listbox" aria-label={ariaLabel} tabIndex={-1}>
+          {[...groups.entries()].map(([group, list]) => group === ''
+            ? list.map(option)
+            : <div className="taught-select__group" key={group} role="group" aria-label={group}>
+                <span className="taught-select__group-name" aria-hidden="true">{group}</span>
+                {list.map(option)}
+              </div>)}
+        </div>,
+        host.current?.closest('.app') ?? document.body,
+      ) : null}
+    </div>
   );
 }
 

@@ -76,7 +76,7 @@ it('uses incidence and parallel bases for every external hexagonal-base foot wit
     expect(actual.answerTex).toBe(`d = ${lengthAnswer(rootValue(radMul(parseExact(h),parseExact(h))))}`);
     expect(actual.steps.some(step=>step.title==='Принадлежность плоскости по построению')).toBe(true);
     expect(actual.steps.some(step=>step.title==='Расстояние между параллельными плоскостями')).toBe(true);
-    expect(actual.steps.some(step=>step.title==='Положение основания высоты'||step.title==='Площадь по формуле Герона')).toBe(false);
+    expect(actual.steps.some(step=>step.title==='Положение основания высоты'||step.title.includes('по формуле Герона'))).toBe(false);
     expect(actual.steps.length).toBeLessThanOrEqual(6);
   }
 });
@@ -90,7 +90,7 @@ it('compares triangular-prism and tetrahedron volumes using the common base for 
       const coordinate=solve('tetrahedron-volume',input(scene,{tetra}));expect(coordinate.ok).toBe(true);if(coordinate.ok)expect(actual.answerTex).toBe(coordinate.solution.answerTex);
       expect(actual.answerTex).toBe(`V = ${lengthAnswer(rootValue(expected))}`);
       expect(actual.steps.some(step=>step.title==='Призма и пирамида с общим основанием')).toBe(true);
-      expect(actual.steps.some(step=>step.title==='Площадь по формуле Герона')).toBe(false);
+      expect(actual.steps.some(step=>step.title.includes('по формуле Герона'))).toBe(false);
       expect(lines(actual)).toContain('V=\\dfrac13V_0');
       expect(lines(actual)).not.toMatch(/([A-Z](?:_\{\d+\})?[A-Z](?:_\{\d+\})?)\\parallel\s*\1(?:,|$)/);
     }
@@ -101,7 +101,7 @@ it('makes the remaining published elementary teaching arguments explicit',()=>{
   for(const [id,title] of [['school-octahedron-axial-triangle','Обратная теорема Пифагора'],['school-octahedron-quarter-volume','Разбиение октаэдра'],['school-prism3-tetrahedron-third','Призма и пирамида с общим основанием']]){
     const task=LIBRARY.find(task=>task.id===id)!,loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
     const actual=result(task.kind,input(loaded.loaded.scene,loaded.loaded.slots));expect(actual.steps.some(step=>step.title===title)).toBe(true);
-    expect(actual.steps.some(step=>step.title==='Площадь по формуле Герона')).toBe(false);
+    expect(actual.steps.some(step=>step.title.includes('по формуле Герона'))).toBe(false);
     if(id==='school-octahedron-quarter-volume'){
       const conclusion=actual.steps.find(step=>step.title==='Объём через основание фигуры')!;
       expect(conclusion.note).toContain('центрального квадратного сечения');

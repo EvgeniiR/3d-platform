@@ -3,6 +3,22 @@ import type { Scene, SceneBody } from '../model/types';
 import { givenRoundBodyHeight, roundBodyGivens } from '../model/roundBodyGivens';
 export { givenRoundBodyHeight, roundBodyGivens } from '../model/roundBodyGivens';
 
+/**
+ * The body's name in the genitive, for a heading that says what is being measured.
+ *
+ * «Площадь полной поверхности: конус с вершиной S, центром основания O и радиусом 3,
+ * высота равна 4» spliced the whole description into a heading that stands above every
+ * step of the solution and repeats what the statement says three lines above it. A
+ * heading names the body instead: a cylinder by the ends of its axis, a cone by its
+ * apex, a sphere by its centre — the points a textbook names them by.
+ */
+export function bodyGenitiveName(scene: Scene, body: SceneBody): string {
+  const at = (id: string) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
+  if (body.kind === 'cylinder') return `цилиндра ${at(body.base)}${at(body.top)}`;
+  if (body.kind === 'cone') return `конуса с вершиной ${at(body.apex)}`;
+  return `шара с центром ${at(body.center)}`;
+}
+
 /** One body description is shared by catalogue previews and linked lesson references. */
 export function statementBodyText(scene: Scene, body: SceneBody): string {
   const at = (id: string) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?');

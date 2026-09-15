@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, useCoarsePointer, waitForScene, waitForSavedDraft, waitForStoredWork, canvas, touchDrag } from './helpers';
+import { chooseTaughtValue, nextFrames, useCoarsePointer, waitForScene, waitForSavedDraft, waitForStoredWork, canvas, touchDrag } from './helpers';
 import { resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -18,7 +18,7 @@ async function targetPoint(page: Page, touch = false) {
 }
 async function chooseFigure(page: Page, touch = false) {
   await click(page, 'Изменить', touch);
-  await page.getByLabel('Шаблон многогранника').selectOption('box');
+  await chooseTaughtValue(page, 'Шаблон многогранника', 'box');
   await expect(guide(page)).toHaveAttribute('data-phase', '1');
 }
 async function drawDiagonal(page: Page, touch = false) {
@@ -48,7 +48,7 @@ async function finishViews(page: Page, touch = false) {
   const select = page.locator('.tool[aria-label^="Выбрать —"]'); if(touch) await select.tap(); else await select.click();
   await click(page, 'Развёртка', touch); await expect(guide(page)).toHaveAttribute('data-phase', '4');
   await click(page, 'Проекция', touch);
-  await page.getByLabel('Относительно чего строить чертёж').selectOption('v:A');
+  await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'v:A');
   await expect(guide(page)).toHaveAttribute('data-phase', '6');
   await click(page, 'Фигура', touch); await click(page, 'Оформление ▾', touch);
   await click(page, 'Каркас', touch); await expect(guide(page)).toHaveAttribute('data-phase', '8');
@@ -178,6 +178,8 @@ test('a step offering a list marks the one option it accepts and clears the mark
   await start(page);
   const template = page.getByLabel('Шаблон многогранника');
   await click(page, 'Изменить');
+  await expect(page.locator('select[aria-label="Шаблон многогранника"]')).toHaveCount(1);
+  await expect(page.locator('.taught-select')).toHaveCount(0);
   await expect(template.locator('option[data-practice-wanted]')).toHaveText('Прямоугольный параллелепипед');
   await expect(template.locator('option[data-practice-wanted]')).toHaveCSS('font-weight', '700');
   expect(await template.locator('option[data-practice-wanted]').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
@@ -303,9 +305,61 @@ test.describe('coarse touch interface practice', () => {
     await click(page, 'Начать знакомство', true); await expect(guide(page)).toBeVisible();
     expect(await libraryButton(page, '.practice-topbar')).toEqual(ordinary);
   });
-  test('all scene and view actions use touch; native select choices have an explicit automation boundary', async ({ page }) => {
+  test('all scene, view and list choices are made by touch alone', async ({ page }) => {
     await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 }); await start(page); await drawDiagonal(page, true); await finishPractice(page, true);
     const heights = await guide(page).locator('button:visible').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height)); expect(heights.every((height) => height >= 48)).toBe(true);
+    // The lesson's own list belongs to the step that teaches a value; no step, no list.
+    await expect(page.locator('.taught-select')).toHaveCount(0);
+  });
+  /**
+   * The defect this replaces: a system-drawn list carries neither the colour of an option
+   * nor a legible refusal, so on a tablet the taught value was unmarked and the values the
+   * step declines looked exactly like it. The properties are checked over every row of the
+   * list rather than over the one row the mark is expected on.
+   */
+  test('the field draws its own list, marks the taught value and lets nothing else answer', async ({ page }) => {
+    await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 });
+    await start(page); await click(page, 'Изменить', true);
+    await expect(page.locator('select[aria-label="Шаблон многогранника"]')).toHaveCount(0);
+    await page.getByLabel('Шаблон многогранника').tap();
+    const rows = page.locator('.taught-select__option');
+    const taught = page.locator('.taught-select__option[data-practice-choice="taught"]');
+    // The lesson takes no value away: the templates it refuses are still in the list.
+    const labels = await rows.evaluateAll((items) => items.map((item) => item.textContent?.trim() ?? ''));
+    for (const title of ['Куб', 'Правильный тетраэдр', 'Правильная пирамида', 'Цилиндр']) expect(labels.some((label) => label.startsWith(title))).toBe(true);
+    await expect(taught).toContainText('Прямоугольный параллелепипед');
+    await expect(taught).toHaveCSS('font-weight', '700');
+    const marked = await taught.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const plain = await rows.last().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(marked).not.toBe(plain);
+    const list = await rows.evaluateAll((items) => items.map((item) => ({
+      role: item.dataset.practiceChoice ?? null, inert: item.hasAttribute('inert'),
+      opacity: Number(getComputedStyle(item).opacity), height: item.getBoundingClientRect().height,
+    })));
+    expect(list.every((row) => row.height >= 44)).toBe(true);
+    // What a teacher can reach is what the step answers; the rest are visibly withheld.
+    expect(list.filter((row) => !row.inert).map((row) => row.role).sort()).toEqual(['current', 'taught']);
+    expect(list.filter((row) => row.inert).every((row) => row.role === null && row.opacity < 0.6)).toBe(true);
+    await taught.tap();
+    await expect(guide(page)).toHaveAttribute('data-phase', '1');
+  });
+  test('the drawing basis is chosen in the same list, which keeps its groups and steps aside afterwards', async ({ page }) => {
+    await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 });
+    await start(page); await drawDiagonal(page, true);
+    const select = page.locator('.tool[aria-label^="Выбрать —"]'); await select.tap();
+    await click(page, 'Развёртка', true); await click(page, 'Проекция', true);
+    await page.getByLabel('Относительно чего строить чертёж').tap();
+    await expect(page.locator('.taught-select__group[aria-label="Вершины"]')).toHaveCount(1);
+    const taught = page.locator('.taught-select__option[data-practice-choice="taught"]');
+    await expect(taught).toHaveText(/^A/);
+    const answering = await page.locator('.taught-select__option:not([inert])').evaluateAll((items) => items.map((item) => item.dataset.practiceChoice ?? null));
+    expect(answering).toContain('taught');
+    expect(answering.every((role) => role !== null)).toBe(true);
+    await taught.tap();
+    await expect(guide(page)).toHaveAttribute('data-phase', '6');
+    // The step is over: the field is the ordinary one again, with the browser's own list.
+    await expect(page.locator('select[aria-label="Относительно чего строить чертёж"]')).toHaveCount(1);
+    await expect(page.locator('.taught-select')).toHaveCount(0);
   });
   test('wrong taps and hover make no construction promise; camera drags work before and after a pending endpoint', async ({ page }) => {
     await useCoarsePointer(page); await start(page); await chooseFigure(page, true);

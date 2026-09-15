@@ -37,17 +37,35 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');await waitForStoredWork(page);await page.reload();await page.waitForSelector('.viewport canvas');
       await expect(page.getByLabel('Метод решения',{exact:true})).toHaveValue('coordinate');await expect(page.locator('.answer__value')).toHaveCount(0);await expect(page.locator('.scene-label--cue')).toHaveCount(0);
   });
-  for(const [title,figure,names,stepTitle,generated,file] of [
-      ['Куб: расстояние от A до плоскости BDC₁','cube',['H'],'Высота равнобедренного треугольника',['H₁'],'cube-namespace'],
-      ['Тетраэдр: высота правильного тетраэдра','tetrahedron',['O','M'],'Радиус основания по медиане',['O₁','M₁'],'tetrahedron-namespace'],
+  /*
+   * A step is addressed by its base title, with the distinguishing suffix optional.
+   *
+   * When one solution states the same theorem about two objects, `distinguishRepeatedTitles`
+   * appends the object each step produces — «Высота равнобедренного треугольника — C₁H₁» beside
+   * «— AH₁» — so an anchored match on the bare title finds nothing the moment a second step
+   * joins it. Matching `base` or `base — object` holds either way, and every step under one base
+   * title is checked instead of whichever happens to come first.
+   */
+  for(const [title,figure,names,frames,file] of [
+      ['Куб: расстояние от A до плоскости BDC₁','cube',['H'],[['Высота равнобедренного треугольника',['H₁']],['Положение основания высоты',['H₁','H₂']]],'cube-namespace'],
+      ['Тетраэдр: высота правильного тетраэдра','tetrahedron',['O','M'],[['Радиус основания по медиане',['O₁','M₁']]],'tetrahedron-namespace'],
     ] as const)test(`school ${file} keeps user names distinct on the shared drawing`,async({page})=>{
       if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
       await openTask(page,title,figure);
       for(const name of names){await addPointByCoords(page,String([...names].indexOf(name)+1),'1','1');await page.getByTestId('point-row').last().click();const field=page.getByRole('textbox',{name:/^Имя точки /});await field.fill(name);await field.blur();}
       await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-      const step=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:new RegExp(`^${stepTitle}$`)})});await step.first().click();
-      for(const name of names)await expect(page.locator('.viewport-labels .scene-label__name').getByText(name,{exact:true})).toBeVisible();
-      for(const name of generated)await expect(page.locator('.scene-label--cue').filter({hasText:new RegExp(`^${name}$`)})).toBeVisible();
+      const cue=(name:string)=>page.locator('.scene-label--cue').filter({hasText:new RegExp(`^${name}$`)});
+      const titled=(base:string)=>page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:new RegExp(`^${base}(?: — .+)?$`)})});
+      for(const [stepTitle,generated] of frames){
+        const step=titled(stepTitle);await expect(step.first()).toBeVisible();
+        for(let index=0;index<await step.count();index++){
+          await step.nth(index).click();
+          // The teacher's own names stay on the drawing, and no cue of the proof wears one of them.
+          for(const name of names){await expect(page.locator('.viewport-labels .scene-label__name').getByText(name,{exact:true})).toBeVisible();await expect(cue(name)).toHaveCount(0);}
+          for(const name of generated)await expect(cue(name)).toBeVisible();
+        }
+      }
+      await titled(frames[0][0]).first().click();for(const name of frames[0][1])await expect(cue(name)).toBeVisible();
       await expect(page.locator('.answer__value')).toHaveCount(0);await snapshot(page,`${profile}-${file}`);
       await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       for(const name of names)await expect(page.locator('.viewport-labels .scene-label__name').getByText(name,{exact:true})).toBeVisible();

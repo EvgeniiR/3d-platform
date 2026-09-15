@@ -449,7 +449,7 @@ describe('сечение круглого тела', () => {
     expect(result.solution.steps.find((step) => step.id === 'body-section-circle')?.lines.join('\n'))
       .toContain('R = r = \\sqrt{2}');
     expect(result.solution.steps.find((step) => step.id === 'body-section-area')?.lines.join('\n'))
-      .toContain('S = \\pi R^2 = 2\\pi');
+      .toContain('S = \\pi R^2 = \\pi\\cdot\\left(\\sqrt{2}\\right)^2 = 2\\pi');
   });
 
   it('осевое сечение цилиндра — прямоугольник без π', () => {
@@ -558,7 +558,8 @@ describe('round-solid measurements', () => {
     expect(cone.ok && cone.solution.answerTex).toBe('S = \\left(4+2\\sqrt{29}\\right)\\pi \\approx 46,4024');
     expect(sphere.ok && sphere.solution.answerTex).toBe('S = 16\\pi \\approx 50,2655');
     if (cylinder.ok) expect(cylinder.solution.steps[0].lines).toContain('r^2=4,\\qquad r=2');
-    if (cone.ok) expect(cone.solution.steps[0].lines).toContain('l^2=r^2+h^2=29,\\qquad l=\\sqrt{29}');
+    // The slant substitutes the two squares it adds before it prints their sum.
+    if (cone.ok) expect(cone.solution.steps[0].lines).toContain('l^2=r^2+h^2=4+25=29,\\qquad l=\\sqrt{29}');
   });
 
   it('applies cubic and square dimensions to the two answers', () => {

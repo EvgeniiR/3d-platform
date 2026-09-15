@@ -23,7 +23,9 @@ export function printedArithmetic(tex:string,variables:Record<string,number>={})
   const sequence=(nodes:MathNode[]):number=>{
     const tokens:Token[]=nodes.filter(n=>n.localName!=='mspace'&&!(n.localName==='mtext'&&!(n.textContent??'').trim())).flatMap((n):Token[]=>{const children=Array.from(n.children);if(n.localName==='msup'&&children[0]?.localName==='mo'&&children[0].textContent===')')return [')',{power:evaluate(children[1])}];return [n.localName==='mo'?(n.textContent??''):evaluate(n)];});let at=0;
     const atom=():number=>{const token=tokens[at++];if(typeof token==='number')return token;if(token==='−'||token==='-')return -atom();if(token==='+')return atom();if(token==='('){const value=sum();if(tokens[at++]!==')')throw Error('Unclosed arithmetic parentheses');const next=tokens[at];if(typeof next==='object'){at++;return value**next.power;}return value;}throw Error(`Unexpected arithmetic atom ${token}`);};
-    const product=():number=>{let value=atom();while(at<tokens.length&&!['+','−','-',')'].includes(String(tokens[at]))){const op=tokens[at];if(op==='·'||op==='⋅'||op==='×'||op==='⁢'){at++;value*=atom();}else if(op==='/'){at++;value/=atom();}else value*=atom();}return value;};
+    // A colon divides: it is how the platform writes a quotient whose parts are themselves
+    // fractions, and how a Russian textbook writes division everywhere else.
+    const product=():number=>{let value=atom();while(at<tokens.length&&!['+','−','-',')'].includes(String(tokens[at]))){const op=tokens[at];if(op==='·'||op==='⋅'||op==='×'||op==='⁢'){at++;value*=atom();}else if(op==='/'||op===':'||op==='∶'){at++;value/=atom();}else value*=atom();}return value;};
     const sum=():number=>{let value=product();while(at<tokens.length&&['+','−','-'].includes(String(tokens[at]))){const op=tokens[at++];const term=product();value+=op==='+'?term:-term;}return value;};
     const value=sum();if(at!==tokens.length)throw Error(`Unconsumed arithmetic tokens ${tokens.slice(at)}`);return value;
   };

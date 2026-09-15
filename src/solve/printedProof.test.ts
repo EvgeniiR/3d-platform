@@ -34,6 +34,42 @@ it('every purely arithmetic adjacent equality in the advertised corpus denotes t
   for(const task of LIBRARY)for(const method of task.methods??['coordinate']){const result=solution(task,method);checked+=checkArithmetic(`${task.id}/${method}`,result.steps.flatMap(step=>step.lines));}
   expect(checked).toBeGreaterThan(200);
 },20000);
+/*
+ * In presentation mode the title is the class's only navigation: the counter says «шаг 10
+ * из 14» and the title says what that step is. Two steps of one solution under one title
+ * leave the counter as the only difference between them, and a solution states a claim
+ * once — a second step repeating an earlier one word for word is not a step to read.
+ */
+it('gives every step of a solution its own title',()=>{
+  for(const task of LIBRARY)for(const method of task.methods??['coordinate']){
+    const titles=solution(task,method).steps.map(step=>step.title);
+    const repeated=titles.filter((title,index)=>titles.indexOf(title)!==index);
+    expect(repeated,`${task.id}/${method}`).toEqual([]);
+  }
+},20000);
+/*
+ * A TeX command that lost its backslash is not an error anywhere downstream. `\\dfrac` typed
+ * into a template string as `\dfrac` is the escape sequence for `d`, so the formula carries
+ * the word `dfrac`, KaTeX renders it as five upright letters inside the fraction's place,
+ * and every width, arithmetic and rendering check still passes. What catches it is the
+ * corpus's own vocabulary: a word used as a command anywhere must not appear bare anywhere.
+ */
+const TEX_COMMANDS=['dfrac','frac','sqrt','cdot','ldots','dots','qquad','quad','left','right','angle','perp','parallel','circ','varphi','approx','notin','subset','times','overrightarrow','vec','begin','end','text','sin','cos','tan','operatorname','mathrm','overline','widehat','triangle'];
+it('writes every TeX command of the advertised corpus as a command',()=>{
+  const printed:[string,string][]=[];
+  for(const task of LIBRARY)for(const method of task.methods??['coordinate']){
+    const result=solution(task,method);
+    for(const line of [...result.steps.flatMap(step=>step.lines),result.answerTex])printed.push([`${task.id}/${method}`,line]);
+  }
+  // The advertised answer is read from the task book before any solution is opened.
+  for(const task of LIBRARY)if(task.expected)printed.push([`${task.id}/expected`,task.expected]);
+  const vocabulary=new Set(TEX_COMMANDS);
+  for(const [,line] of printed)for(const [,name] of line.matchAll(/\\([A-Za-z]{3,})/g))vocabulary.add(name);
+  // A letter or a backslash before the word means a longer command, not a lost one.
+  const bare=new RegExp(`(?<![\\\\A-Za-z])(${[...vocabulary].join('|')})(?![A-Za-z])`);
+  for(const [label,line] of printed)expect(bare.exec(line)?.[1]??null,`${label}: ${line}`).toBe(null);
+  expect(vocabulary.size,'the corpus uses commands beyond the listed ones').toBeGreaterThan(TEX_COMMANDS.length);
+},20000);
 it('coordinate norms and school substitutions remain true for additive and coefficient-radical dimensions',()=>{
   let checked=0;
   const ids=['school-prism3-diagonal-base-edge','school-box-oblique-triangle-area','school-box-corner-tetrahedron','school-tetrahedron-height','school-pyramid4-centre-face-distance','school-tetrahedron-face-median'];

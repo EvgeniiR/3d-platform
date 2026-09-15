@@ -66,7 +66,7 @@ it('teaches the equilateral median as an altitude and bisector independently of 
     expect(answer.answerTex).toBe('\\varphi = 30^\\circ');
     const step=answer.steps.find(s=>s.title==='Медиана, высота и биссектриса')!;
     expect(step.note).toContain('равны по трём сторонам');expect(step.lines.join(' ')).toContain('\\perp');
-    expect(answer.steps.some(s=>s.title==='Теорема косинусов')).toBe(false);
+    expect(answer.steps.some(s=>s.title.startsWith('Теорема косинусов'))).toBe(false);
   }
 });
 

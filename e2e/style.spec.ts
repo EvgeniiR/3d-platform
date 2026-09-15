@@ -257,7 +257,7 @@ test('secondary text remains readable at classroom distance', async ({ page }) =
   await page.getByRole('button', { name: 'Решить' }).click();
 
   const measured = await page
-    .locator('.save-status, .slot__count, .steps-controls__counter, .hint, .status')
+    .locator('.save-status, .slot__count, .steps-controls__counter, .steps-controls__done, .hint, .status')
     .evaluateAll((nodes) =>
       nodes
         .filter((node) => (node as HTMLElement).offsetParent !== null)

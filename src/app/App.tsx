@@ -1,7 +1,7 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
 import { createPortal } from 'react-dom';
-import { practiceAllows, practiceEndpointAllowed, practiceStep, PRACTICE_CLEAN, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
+import { practiceAllows, practiceEndpointAllowed, practiceListChoice, practiceStep, PRACTICE_CLEAN, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
 import { PracticeWindowNote } from '../ui/help/ContextualGuidance';
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -617,6 +617,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [practiceObserved, setPracticeObserved] = useState(0);
   const [practiceHint, setPracticeHint] = useState<string | null>(null);
   const lessonStep = practiceStep(state, practiceObserved, persistenceModal?.kind === 'scenes');
+  // Which field the lesson is teaching a value in right now, if any: the field marks it.
+  const taughtChoice = practice ? practiceListChoice(lessonStep) : null;
   useEffect(() => { if (practice) setPracticeObserved(lessonStep); setPracticeHint(null); }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
   const dispatch: typeof rawDispatch = (action) => {
     if (!practice || practiceAllows(state, lessonStep, action)) rawDispatch(action);
@@ -3616,6 +3618,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             ) : (
               <FigurePanel
                 introduction={null}
+                taughtTemplate={taughtChoice?.control === 'template' ? taughtChoice.value : undefined}
                 state={state}
                 resolved={resolved}
                 circles={circles}
@@ -3986,6 +3989,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 projection={projection}
                 baseKey={baseKey}
                 baseOptions={baseOptions}
+                taughtBase={taughtChoice?.control === 'projection-base' ? taughtChoice.value : undefined}
                 onBaseChange={(value) =>
                   dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
                 }

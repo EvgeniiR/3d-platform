@@ -19,6 +19,9 @@ import { SYMBOL_SCALE, PLAIN_SCALE, unitScale } from '../math/dimension';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { figureMeasures } from '../model/measures';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
+import { radAbs } from '../math/rad';
+import { polygonAreaVector } from '../geometry/section';
+import { vDot, vSub } from '../math/vec3';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { SUPPORTED_NGONS } from '../model/templates';
 import { radToNumber } from '../math/rad';
@@ -77,6 +80,28 @@ describe('the solution is an argument, not a number with a title', () => {
     }
   });
 
+  /**
+   * The rule the volume step prints is the number it divides by six.
+   *
+   * A pyramid's line reads `V = ⅙|u⃗·AP⃗|` and then substitutes the modulus the core
+   * computed. The two are one identity — the face's area vector is the sum of its fan's
+   * cross products, so dotting it with the vector from the apex to the corner the fan is
+   * taken about telescopes into the sum of the fan's mixed products — and if it ever
+   * stopped holding, the class would be shown a rule and a number that do not answer it,
+   * with the answer still right because the answer never used the rule. It is swept over
+   * the same figures as the measurements themselves.
+   */
+  it.each(FIGURES)('%s %o writes a rule its own numerator answers', (id, params) => {
+    const input = figureInput(id, params);
+    const measures = measuresOfPolyhedron(input.faces ?? [], input.allPoints?.[0].position);
+    if (!measures) throw new Error(`${id}: no measures`);
+    for (const piece of measures.pyramids) {
+      const corner = piece.face.polygon[0];
+      const through = vDot(polygonAreaVector(piece.face.polygon), vSub(corner, measures.apex));
+      expect(radToNumber(radAbs(through))).toBeCloseTo(radToNumber(radAbs(piece.sixTimesVolume)), 9);
+    }
+  });
+
   it('lists one line per face for the surface, and one per pyramid for the volume', () => {
     const input = figureInput('prism', { n: '6', a: '2', h: '5' });
     const measures = measuresOfPolyhedron(input.faces ?? []);
@@ -85,19 +110,39 @@ describe('the solution is an argument, not a number with a title', () => {
     const surface = solve('solid-surface-area', input);
     if (!surface.ok) throw new Error(surface.error);
     const faceStep = surface.solution.steps.find((step) => step.id === 'polyhedron-face-areas');
-    expect(faceStep?.lines).toHaveLength(measures.faces.length);
+    // Faces of equal area are measured once and named together: this prism has eight
+    // faces and two areas, and eight derivations of two numbers is a column nobody reads.
+    const areas = new Set(measures.faces.map((face) => face.area.tex));
+    expect(areas.size).toBe(2);
+    // One cross-product sum per distinct area, and its length is written out: half of it
+    // is the area, so the step carries the arithmetic and not only the answer.
+    const vectors = faceStep?.lines.filter((line) => /^\\vec\{u_/.test(line)) ?? [];
+    const halves = faceStep?.lines.filter((line) => line.includes('\\dfrac{1}{2}\\cdot')) ?? [];
+    expect(vectors).toHaveLength(areas.size);
+    expect(halves).toHaveLength(areas.size);
+    expect(faceStep?.lines.some((line) => /\\left\|\\vec\{u_\{1\}\}\\right\|\^\{2\}/.test(line))).toBe(true);
     // The face is named the way the rest of the platform names it, not in hull order.
-    expect(faceStep?.lines).toContain('S_{AA_{1}B_{1}B} = 10');
+    expect(faceStep?.lines.join(' ')).toContain('S_{AA_{1}B_{1}B}');
+    expect(faceStep?.lines.some((line) => line.endsWith('= 10'))).toBe(true);
 
     const volume = solve('solid-volume', input);
     if (!volume.ok) throw new Error(volume.error);
     const pieces = volume.solution.steps.find((step) => step.id === 'polyhedron-pyramids');
-    // One line per face the apex misses — five on this prism, not one per triangle of
-    // every fan, and twelve triangles is what a fan listing would have produced.
-    expect(pieces?.lines).toHaveLength(measures.pyramids.length);
+    // One block per face the apex misses — five on this prism, not one per triangle of
+    // every fan, and twelve triangles is what a fan listing would have produced. The
+    // block is the face's area vector, the rule in letters, and the substitution: its
+    // numerator used to be the modulus of a mixed product written nowhere at all.
+    expect(pieces?.lines).toHaveLength(measures.pyramids.length * 3);
     expect(measures.pyramids.reduce((count, piece) => count + piece.tetrahedra.length, 0)).toBeGreaterThan(5);
-    for (const line of pieces?.lines ?? []) expect(line).toMatch(/^V_\{A[A-Z0-9_{}\\ldots]+\} = /);
+    expect(pieces?.lines.filter((line) => /^\\vec\{u_\{\d+\}\} = /.test(line))).toHaveLength(measures.pyramids.length);
+    expect(pieces?.lines.filter((line) => /\\dfrac\{1\}\{6\}\\left\|\\vec\{u_/.test(line))).toHaveLength(measures.pyramids.length);
+    for (const line of pieces?.lines ?? []) expect(line).toMatch(/^(V_\{A[A-Z0-9_{}\\ldots]+\}|\\vec\{u_\{\d+\}\}) = /);
     expect(pieces?.lines.some((line) => line.endsWith('= 0'))).toBe(false);
+    // Every number the step divides by six is the one the core computed for that piece,
+    // so the printed argument cannot drift from the volume the answer is summed from.
+    for (const piece of measures.pyramids) {
+      expect(pieces?.lines.join(' ')).toContain(`\\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`);
+    }
     // Equal pieces are collected into a multiple rather than listed one by one.
     const total = volume.solution.steps.find((step) => step.id === 'polyhedron-volume');
     expect(total?.lines.join(' ')).toContain('2\\cdot');
@@ -188,15 +233,21 @@ describe('the method list follows the chosen object', () => {
     }
   });
 
-  it('greys the geometric method out over an octahedron, with the reason a teacher can read', () => {
+  it('greys the geometric method out over an octahedron only where the volume is asked for', () => {
     const input = figureInput('octahedron', { a: '3' });
     for (const kind of MEASURES) {
       const options = getMethodOptions(kind, input);
       expect(options.find((option) => option.method === 'coordinate')?.available, kind).toBe(true);
       const synthetic = options.find((option) => option.method === 'synthetic');
+      // Eight equal equilateral faces are the figure's own definition; summing them needs
+      // neither two parallel bases nor a vertex off a plane.
+      if (kind === 'solid-surface-area') { expect(synthetic?.available, kind).toBe(true); continue; }
       expect(synthetic?.available, kind).toBe(false);
       expect(synthetic?.reason, kind).toContain('не призма и не пирамида');
       expect(synthetic?.reason, kind).toContain('координатно-векторный');
+      // The reason a teacher reads names the volume, and promises nothing about the surface.
+      expect(synthetic?.reason, kind).toContain('Объём');
+      expect(synthetic?.reason, kind).not.toMatch(/поверхност/i);
     }
   });
 
@@ -235,11 +286,17 @@ const SWEEP: [string, Record<string, string>][] = [
     ]))),
 ];
 
-/** The templates the geometric method must refuse, and the word the refusal turns on. */
-const REFUSED: [string, Record<string, string>, RegExp][] = [
-  ['octahedron', { a: '1' }, /не призма и не пирамида/],
-  ['octahedron', { a: '5' }, /не призма и не пирамида/],
-  ['octahedron', { a: '√2' }, /не призма и не пирамида/],
+/**
+ * The templates no reading as a prism or as a pyramid fits.
+ *
+ * That reading is what the volume formulas need, and only they: a total surface is a sum
+ * of face areas, so the same figures answer it. Refusing both measurements in the words
+ * of the volume named a limit the surface does not have.
+ */
+const NO_PRISM_OR_PYRAMID: [string, Record<string, string>][] = [
+  ['octahedron', { a: '1' }],
+  ['octahedron', { a: '5' }],
+  ['octahedron', { a: '√2' }],
 ];
 
 describe('the geometric argument answers exactly what the coordinate one answers', () => {
@@ -334,17 +391,29 @@ describe('the geometric argument answers exactly what the coordinate one answers
 });
 
 describe('the geometric method refuses rather than approximating', () => {
-  it.each(REFUSED)('%s %o', (id, params, reason) => {
+  it.each(NO_PRISM_OR_PYRAMID)('refuses the volume of %s %o in words about the volume', (id, params) => {
     const input = figureInput(id, params);
-    for (const kind of MEASURES) {
-      const geometric = solve(kind, { ...input, method: 'synthetic' });
-      expect(geometric.ok, `${id} ${kind}`).toBe(false);
-      if (geometric.ok) continue;
-      expect(geometric.error, `${id} ${kind}`).toMatch(reason);
-      // The refusal names the way out, and the way out actually works.
-      expect(geometric.error).toContain('координатно-векторный');
-      expect(solve(kind, input).ok).toBe(true);
-    }
+    const geometric = solve('solid-volume', { ...input, method: 'synthetic' });
+    expect(geometric.ok, `${id} solid-volume`).toBe(false);
+    if (geometric.ok) return;
+    expect(geometric.error, id).toMatch(/не призма и не пирамида/);
+    // The refusal names the way out, and the way out actually works.
+    expect(geometric.error).toContain('координатно-векторный');
+    expect(solve('solid-volume', input).ok).toBe(true);
+    // The surface is available by the same method, so the refusal may not speak for it.
+    expect(geometric.error, id).not.toMatch(/поверхност/i);
+  });
+
+  it.each(NO_PRISM_OR_PYRAMID)('still adds up the faces of %s %o for the total surface', (id, params) => {
+    const input = figureInput(id, params);
+    const coordinate = solve('solid-surface-area', input);
+    const geometric = solve('solid-surface-area', { ...input, method: 'synthetic' });
+    expect(coordinate.ok, coordinate.ok ? '' : coordinate.error).toBe(true);
+    expect(geometric.ok, geometric.ok ? '' : geometric.error).toBe(true);
+    if (!coordinate.ok || !geometric.ok) return;
+    expect(geometric.solution.answerTex, id).toBe(coordinate.solution.answerTex);
+    // And it explains the figure the class is looking at, which is neither of those two.
+    for (const step of geometric.solution.steps) expect(step.note, `${id} ${step.title}`).not.toMatch(/призм|пирамид/);
   });
 
   it('refuses an oblique prism instead of answering with its lateral edge', () => {

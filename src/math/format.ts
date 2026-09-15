@@ -39,19 +39,58 @@ function termToPlain(n: bigint, r: bigint, isFirst: boolean): string {
   return `${sign}${body}`;
 }
 
+/**
+ * Where the minus of a negative fraction is written.
+ *
+ * A school answer puts it in front of the bar — «−⅓» is one number, minus a third, while
+ * `\dfrac{-1}{3}` reads as the division of −1 by 3 and is not how the value is written
+ * on the board. The sign may leave the numerator only when every summand carries it:
+ * −1 + √3 is not −(1 + √3), so a numerator of mixed signs keeps them where they are.
+ *
+ * Returns the numerator terms as they are to be printed, plus the sign that precedes the
+ * whole fraction. With no bar there is nothing to move the minus in front of: `-3-\sqrt{3}`
+ * already reads as the number it is.
+ */
+function signBeforeFraction(
+  denominator: bigint,
+  numerators: readonly { n: bigint; r: bigint }[],
+): { sign: string; numerators: { n: bigint; r: bigint }[] } {
+  if (denominator === 1n || !numerators.every((t) => t.n < 0n)) return { sign: '', numerators: [...numerators] };
+  return { sign: '-', numerators: numerators.map((t) => ({ n: -t.n, r: t.r })) };
+}
+
+/**
+ * Which summand of a sum is written first.
+ *
+ * Terms are held in canonical order, by radicand, so the rational part of `6√170 − 72`
+ * leads and the number prints as `−72 + 6√170`: a positive quantity that opens with a
+ * minus, which a class reads as a mistake before it reads the value — and under a square
+ * root, as a wrong one. A person writes the positive summands first, so a value whose
+ * leading term is negative while some other term is positive is printed that way: the
+ * positives in canonical order, then the negatives. A value that really is negative, and
+ * one that already opens positive, are left exactly as they are.
+ */
+function positiveTermFirst(numerators: readonly { n: bigint; r: bigint }[]): { n: bigint; r: bigint }[] {
+  if (numerators.length === 0 || numerators[0].n >= 0n || !numerators.some((term) => term.n > 0n)) {
+    return [...numerators];
+  }
+  return [...numerators.filter((term) => term.n > 0n), ...numerators.filter((term) => term.n < 0n)];
+}
+
 /** Точное число в LaTeX: 3/2·√5 выводится как дробь с корнем в числителе. */
 export function radToTex(x: Rad): string {
   if (radIsZero(x)) return '0';
-  const { denominator, numerators } = toCommonForm(x);
-  const body = numerators.map((t, i) => termToTex(t.n, t.r, i === 0)).join('');
-  return denominator === 1n ? body : `\\dfrac{${body}}{${denominator}}`;
+  const common = toCommonForm(x);
+  const { sign, numerators } = signBeforeFraction(common.denominator, common.numerators);
+  const body = positiveTermFirst(numerators).map((t, i) => termToTex(t.n, t.r, i === 0)).join('');
+  return common.denominator === 1n ? body : `${sign}\\dfrac{${body}}{${common.denominator}}`;
 }
 
 /** Точное число обычным текстом — для таблиц и подписей в сцене. */
 export function radToPlain(x: Rad): string {
   if (radIsZero(x)) return '0';
   const { denominator, numerators } = toCommonForm(x);
-  const body = numerators.map((t, i) => termToPlain(t.n, t.r, i === 0)).join('');
+  const body = positiveTermFirst(numerators).map((t, i) => termToPlain(t.n, t.r, i === 0)).join('');
   if (denominator === 1n) return body;
   return numerators.length > 1 ? `(${body})/${denominator}` : `${body}/${denominator}`;
 }
@@ -284,13 +323,17 @@ export function rootSumValue(terms: readonly RootSumTerm[]): DisplayValue {
     }
 
     allExact = false;
-    const numerator = coefficient.n === 1n ? '' : coefficient.n.toString();
+    // A negative multiple keeps its minus in front of the bar, the rule `radToTex` follows
+    // for a value it can flatten; and the one of «−√5» is not written either.
+    const sign = coefficient.n < 0n ? '-' : '';
+    const magnitude = bigAbs(coefficient.n);
+    const numerator = magnitude === 1n ? '' : magnitude.toString();
     if (coefficient.d === 1n) {
-      tex.push(`${numerator}${root.tex}`);
-      plain.push(`${numerator}${root.plain}`);
+      tex.push(`${sign}${numerator}${root.tex}`);
+      plain.push(`${sign}${numerator}${root.plain}`);
     } else {
-      tex.push(`\\dfrac{${numerator}${root.tex}}{${coefficient.d}}`);
-      plain.push(`${numerator}${root.plain}/${coefficient.d}`);
+      tex.push(`${sign}\\dfrac{${numerator}${root.tex}}{${coefficient.d}}`);
+      plain.push(`${sign}${numerator}${root.plain}/${coefficient.d}`);
     }
   }
 

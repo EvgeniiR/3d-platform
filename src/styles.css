@@ -1728,6 +1728,93 @@ kbd {
   width: 100%;
 }
 
+/* The lesson's own option list. A system-drawn list takes no marking from the page, so
+   while a guided step is teaching one value the field opens this list instead; everything
+   else about the field, including its own frame, stays what it was. */
+.taught-select {
+  width: 100%;
+}
+
+.select--taught {
+  /* A button, so the browser would otherwise paint it as one — grey while it is held. */
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.taught-select__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taught-select__arrow {
+  color: var(--text-secondary);
+}
+
+.taught-select__list {
+  position: fixed;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.taught-select__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.taught-select__group-name {
+  padding: 10px 10px 2px;
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+}
+
+.taught-select__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--target);
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.taught-select__option:hover {
+  background: var(--panel-soft);
+}
+
+.taught-select__option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.taught-select__current {
+  color: var(--text-secondary);
+}
+
 .params {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -4398,18 +4485,48 @@ kbd {
   margin-left: auto;
 }
 
+/*
+ * The row that walks the class through the solution: it stands under the steps and stays
+ * at the bottom edge of the column while there is anything below it to scroll.
+ *
+ * Full-bleed over the section padding on purpose — a pinned strip with transparent side
+ * gutters would let the steps slide through its own edges.
+ */
 .steps-controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 2px -12px 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.steps-controls__counter {
+/*
+ * Both of these are pushed to the right edge, each on its own line when the row wraps.
+ * Left flush, the jump control would land exactly under «Следующий шаг» — the press the
+ * teacher repeats — and «Свернуть шаги» would take that press at the end of the solution.
+ */
+.steps-controls__counter,
+.steps-controls__jump {
   margin-left: auto;
+}
+
+.steps-controls__counter {
   font-size: var(--fs-secondary);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* Keeps the place of the reveal button once there is nothing left to reveal. */
+.steps-controls__done {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .steps {
@@ -4420,6 +4537,15 @@ kbd {
   flex-direction: column;
   gap: 8px;
   counter-reset: step;
+}
+
+/*
+ * A step opened by the button is scrolled up clear of the button itself. The height comes
+ * from the pinned row as it is measured on the page; the fallback is one row of controls,
+ * which is what a column of ordinary width shows.
+ */
+.steps > li {
+  scroll-margin-bottom: calc(var(--steps-controls-height, calc(var(--target) + 17px)) + 8px);
 }
 
 .step {

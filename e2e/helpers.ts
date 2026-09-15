@@ -231,6 +231,22 @@ export async function openFigureRoute(page: Page, route: FigureRoute): Promise<v
 }
 
 /** Полный редактор фигуры: заготовка, размеры и таблица координат. */
+/**
+ * A guided step whose answer is a value in a list. A mouse answers in the browser's own
+ * list, which automation reaches only through `selectOption`; where the pointer is coarse
+ * the field draws the list itself — a system-drawn list carries no mark of the taught
+ * value — and that list is answered like any other control on the board.
+ */
+export async function chooseTaughtValue(page: Page, label: string, value: string): Promise<void> {
+  const native = page.locator(`select[aria-label="${label}"]`);
+  if (await native.count() > 0) { await native.selectOption(value); return; }
+  const field = page.getByLabel(label);
+  const taught = page.locator('.taught-select__option[data-practice-choice="taught"]');
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0 || 'ontouchstart' in window);
+  if (touch) { await field.tap(); await taught.tap(); } else { await field.click(); await taught.click(); }
+  await expect(page.locator('.taught-select__list')).toHaveCount(0);
+}
+
 export async function openFigureEditor(page: Page): Promise<void> {
   await openFigureRoute(page, 'editor');
   await expect(page.getByLabel('Шаблон многогранника')).toBeVisible();

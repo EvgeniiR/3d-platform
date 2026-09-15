@@ -18,6 +18,7 @@ import {
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
 import { angleAnswer, degMin, degMinTex, exactValue, formatNumber, piAnswer, piValue, piValueTex, piValuePlain, displayName, escapeName, plainName, planeEquationTex, radIsReadable, radToLabel, radToPlain, radToTex, rootSumValue, rootValue } from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
+import { printedArithmetic } from './printedArithmetic.testSupport';
 
 const int = radFromInt;
 const sqrt = (n: number) => radSqrtRat(rat(BigInt(n)));
@@ -53,7 +54,40 @@ describe('точные числа с корнями', () => {
 
   it('делит на двучлен через сопряжённое', () => {
     const value = radDiv(RAD_ONE, radAdd(RAD_ONE, sqrt(2)));
-    expect(radToPlain(value!)).toBe('−1+√2');
+    expect(radToPlain(value!)).toBe('√2−1');
+  });
+
+  /*
+   * A positive number is not written starting with a minus.
+   *
+   * Terms are held by radicand, so the rational part leads and `6√170 − 72` came out as
+   * `−72 + 6√170` — a positive quantity opening with a minus, which under a square root
+   * in Heron's formula reads as a wrong one. The property is swept over sums rather than
+   * checked on that example: the defect lives in the sign of the smallest-radicand term,
+   * not in one triangle.
+   */
+  it('writes a positive sum of radicals starting from a positive summand', () => {
+    const roots = [1n, 2n, 3n, 5n, 6n, 170n];
+    for (const first of roots) for (const second of roots) {
+      if (first >= second) continue;
+      for (const a of [-72, -7, -1, 1, 7, 72]) for (const b of [-9, -1, 1, 9]) {
+        const value = radAdd(radMul(int(a), sqrt(Number(first))), radMul(int(b), sqrt(Number(second))));
+        if (radIsZero(value)) continue;
+        const tex = radToTex(value);
+        const plain = radToPlain(value);
+        // Reordering summands may not change the number, only where the eye starts reading.
+        expect(printedArithmetic(tex)).toBeCloseTo(radToNumber(value), 9);
+        if (radSign(value) > 0) {
+          expect(tex.startsWith('-'), `${tex} is positive`).toBe(false);
+          expect(plain.startsWith('−'), `${plain} is positive`).toBe(false);
+        }
+      }
+    }
+    // A number that really is negative keeps the minus it opens with: that one is its sign.
+    expect(radToTex(radSub(int(-1), sqrt(2)))).toBe('-1-\\sqrt{2}');
+    expect(radToPlain(radSub(int(-1), sqrt(2)))).toBe('−1−√2');
+    // The Heron factor the rule was written for.
+    expect(radToTex(radAdd(int(-72), radMul(int(6), sqrt(170))))).toBe('6\\sqrt{170}-72');
   });
 
   it('divides by a sum of three and more radicals', () => {
