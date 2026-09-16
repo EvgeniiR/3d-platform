@@ -23,7 +23,10 @@ for(const profile of ['desktop','touch-board'] as const){
       await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-      const angleStep=page.locator('.step').filter({has:page.locator('.step__title',{hasText:'Теорема косинусов'})}).last();
+      // The step that answers the angle, by either route: where the figure itself gives a
+      // right angle at another vertex of the triangle, the cosine rule over three sides is
+      // written as the ratio of two of them instead.
+      const angleStep=page.locator('.step').filter({has:page.locator('.step__title',{hasText:/Теорема косинусов|Косинус угла в прямоугольном треугольнике/})}).last();
       await angleStep.click();
       await expect(angleStep).toHaveAttribute('aria-pressed','true');
       await expect.poll(()=>angleStep.locator('.formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);

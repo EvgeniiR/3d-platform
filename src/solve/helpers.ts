@@ -369,35 +369,101 @@ export function productSubstitutionTex(factors: readonly (Rad | DisplayValue | s
 }
 
 /**
+ * Does this already-formatted expression carry a top-level `+` or `-`, the way a sum does?
+ *
+ * Bracket depth is tracked through `{`, `(` and `[` so that a sign inside `\left(...\right)`
+ * or inside a `\dfrac{...}{...}` group is not mistaken for one that stands outside it — the
+ * same tracking `expressionNeedsGrouping` (`../math/format.ts`) uses for the same reason. A
+ * leading sign is not special-cased here the way it is there: unary minus already binds to
+ * the one atom that follows it, so `-\left(6+4\sqrt2\right) : \left(D\right)` needs no
+ * further parentheses to mean what it says.
+ */
+function isSumTex(tex: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < tex.length; i += 1) {
+    const char = tex[i];
+    if ('{(['.includes(char)) depth += 1;
+    else if ('})]'.includes(char)) depth -= 1;
+    else if (depth === 0 && i > 0 && (char === '+' || char === '-')) return true;
+  }
+  return false;
+}
+
+/**
+ * A quotient of two already-formatted expressions, without stacking one bar over another.
+ *
+ * Shared by every generator that substitutes a division — `ratioSubstitutionTex` divides a
+ * product of factors by one value, `quotientSubstitutionTex` divides a signed sum by a
+ * product of factors, and the coordinate solvers in `solvers.ts` divide one already-signed
+ * quantity by one or two derived lengths. Any of these parts can already print as a
+ * fraction — a cube of edge 4 with a point a third of the way along a diagonal produces
+ * `4√3/3` as a length — and `\dfrac{6\sqrt2\cdot\dfrac{12\sqrt{17}}{17}}{\dfrac{15\sqrt{34}}{17}}`
+ * is three storeys of fraction in a 309 px column, stopping being readable well before it
+ * stops being correct.
+ *
+ * When neither side already prints as a fraction, the ordinary `\dfrac` stands. When one
+ * does, the whole expression switches to a colon division instead — the sign a Russian
+ * textbook divides with. The denominator is always bracketed, whatever shape it has:
+ * `a\cdot b : 4\sqrt2` would otherwise divide by four and multiply by the root, to a reader
+ * and to the arithmetic oracle that checks these lines alike, the same defect as `360` and
+ * `4` printing as `3604`. The numerator is bracketed only when `isSumTex` finds it is a
+ * genuine sum of more than one term: division binds tighter than the subtraction inside
+ * it, so a bare `a-b : c` would read as `a-(b/c)`. The check is on the printed text rather
+ * than trusted from the caller, because a numerator built from one already-formatted
+ * quantity — `absTex` of a coordinate dot product, say — can be a sum like `6+4\sqrt2` that
+ * nothing upstream ever wrapped in parentheses.
+ */
+/** Is the whole expression one fraction, so that it needs no parentheses of its own? */
+function isOneFraction(tex: string): boolean {
+  if (!tex.startsWith('\\dfrac{')) return false;
+  let depth = 0, groups = 0;
+  for (let at = '\\dfrac'.length; at < tex.length; at += 1) {
+    if (tex[at] === '{') depth += 1;
+    else if (tex[at] === '}') { depth -= 1; if (depth === 0) { groups += 1; if (groups === 2) return at === tex.length - 1; } }
+    else if (depth === 0) return false;
+  }
+  return false;
+}
+function dividedSubstitutionTex(numeratorTex: string, denominatorTex: string): string {
+  if (!numeratorTex.includes('\\dfrac') && !denominatorTex.includes('\\dfrac')) {
+    return `\\dfrac{${numeratorTex}}{${denominatorTex}}`;
+  }
+  const above = isSumTex(numeratorTex) ? `\\left(${numeratorTex}\\right)` : numeratorTex;
+  // A fraction is already one object on the line: `a·b : \dfrac{c}{d}` cannot be misread
+  // the way `a·b : 4\sqrt2` can, and the two parentheses it saves are what put
+  // `AH₁=\dfrac{12}{5}\cdot 12 : \left(\dfrac{12\sqrt{26}}{5}\right)` eight pixels over
+  // the 309 px column.
+  const below = isOneFraction(denominatorTex) ? denominatorTex : `\\left(${denominatorTex}\\right)`;
+  return `${above} : ${below}`;
+}
+
+/**
  * A quotient with both of its parts substituted: the cosine rule is the case it is for.
  *
  * The numerator is a signed sum of the squares already found and the denominator a
  * product of the lengths themselves, so neither side can be written by `substitutionLines`
- * — a fraction may not be broken across lines. It stays one line by construction instead:
- * three squares over a product of two lengths is the widest shape the rule ever takes.
+ * — a fraction may not be broken across lines. It stays one line by construction instead,
+ * through `dividedSubstitutionTex`: three squares over a product of two lengths is the
+ * widest shape the rule ever takes, and any of the three squares or either length can
+ * already be a fraction on its own — a median or a projection substitutes a ratio point
+ * with denominator 3 exactly as often as it substitutes an integer.
  */
 export function quotientSubstitutionTex(numerator: readonly SignedTerm[], factors: readonly string[]): string {
-  return `\\dfrac{${signedChain(numerator, true)}}{${factors.join('\\cdot ')}}`;
+  return dividedSubstitutionTex(signedChain(numerator, true), factors.join('\\cdot '));
 }
 
 /**
  * A quotient substituted, without stacking one bar over another.
  *
- * `\dfrac{6\sqrt2\cdot\dfrac{12\sqrt{17}}{17}}{\dfrac{15\sqrt{34}}{17}}` is three
- * storeys of fraction in a 309 px column and stops being readable well before it stops
- * being correct — and the lengths a school argument divides really do come out as
- * fractions. When any part of the quotient is one, the division is written with a colon
- * instead, the sign a Russian textbook divides with, and every factor stays on its line.
+ * The lengths a school argument divides really do come out as fractions, and this is the
+ * shape it takes when the numerator is itself a product of factors rather than a signed
+ * sum — a segment found through similar triangles, or a length divided by another length.
+ * `dividedSubstitutionTex` makes the colon-or-`\dfrac` choice for both this and
+ * `quotientSubstitutionTex`, so the two cannot disagree about when a line is too stacked.
  */
 export function ratioSubstitutionTex(factors: readonly (Rad | DisplayValue)[], denominator: DisplayValue): string {
   const above = factors.map((factor) => valueInContextTex(factor, 'factor'));
-  const stacked = [...above, denominator.tex].some((tex) => tex.includes('\\dfrac'));
-  // The divisor is bracketed whatever shape it has: `a·b : 4√2` divides by four and then
-  // multiplies by the root, both to a reader and to the arithmetic oracle that checks
-  // these lines, which is the same defect as `360` and `4` printing as `3604`.
-  return stacked
-    ? `${above.join('\\cdot ')} : \\left(${denominator.tex}\\right)`
-    : `\\dfrac{${above.join('\\cdot ')}}{${denominator.tex}}`;
+  return dividedSubstitutionTex(above.join('\\cdot '), denominator.tex);
 }
 
 /** Equal summands collected into one multiple, in order of first appearance. */

@@ -21,6 +21,63 @@ function school(kind:TaskKind,data:SolveInput,method:'synthetic'|'volume'='synth
 }
 function text(solution:Solution):string{return solution.steps.flatMap(step=>[...step.lines,step.note??'']).join('\n');}
 
+/*
+ * A volume used to find a height must have been obtained independently of that height
+ * (D-091), and choosing another base of the tetrahedron is what usually makes it so.
+ * A figure symmetric enough defeats that choice: every face of a regular tetrahedron is
+ * the same distance from the opposite vertex, so the volume is built out of the answer and
+ * shows it three steps before the method claims to derive it. The same thing happens to
+ * the pairs a cube and a regular prism carry — `B₁` to `(ACD₁)` against `D₁` to `(ACB₁)`.
+ * The sweep runs the whole family of faces and several edge lengths, because which vertex
+ * a solution is asked about is exactly what one example cannot vary.
+ */
+describe('a volume that rests on the height it is asked for',()=>{
+  const refusal=(data:SolveInput)=>getMethodOptions('distance-point-plane',data);
+  it.each(['3','6','√2'])('refuses every face of a regular tetrahedron and names the argument that works (a=%s)',a=>{
+    const scene=template('tetrahedron',{a});
+    for(const [point,plane] of [['D',['A','B','C']],['A',['B','C','D']],['B',['A','C','D']],['C',['A','B','D']]] as [string,string[]][]) {
+      const options=refusal(input(scene,{point:[point],plane}));
+      const volume=options.find(option=>option.method==='volume')!;
+      expect(volume.available,`${point} → (${plane.join('')})`).toBe(false);
+      expect(volume.reason).toContain('геометрический');
+      expect(options.find(option=>option.method==='synthetic')!.available,`${point} → (${plane.join('')})`).toBe(true);
+    }
+  });
+  it.each([['cube',{a:'4'},'B1',['A','C','D1']],['cube',{a:'4'},'D1',['A','C','B1']]] as [string,Record<string,string>,string,string[]][])(
+    'refuses the symmetric twin of a distance in %s',(id,params,point,plane)=>{
+      const volume=refusal(input(template(id,params),{point:[point],plane})).find(option=>option.method==='volume')!;
+      expect(volume.available).toBe(false);
+      expect(volume.reason).toContain('равна искомому расстоянию');
+    });
+  /*
+   * Refused only when every base collides. Which base gives the shortest chain is decided
+   * before this question is asked, so a collision there is an accident of brevity, not a
+   * property of the figure: the volume carries its other bases with it and the argument
+   * takes the next one instead of losing the method. A regular triangular prism is the
+   * case that shows the difference — the distance from `B` to `(AA₁C₁)` has a base whose
+   * height is genuinely something else.
+   */
+  it('takes another base rather than refusing when one is independent',()=>{
+    const data=input(template('prism',{n:'3',a:'6',h:'8',origin:'vertex'}),{point:['B'],plane:['A','A1','C1']});
+    const volume=refusal(data).find(option=>option.method==='volume')!;
+    expect(volume.available).toBe(true);
+    const result=solve('distance-point-plane',{...data,method:'volume'});
+    expect(result.ok).toBe(true);
+    if(result.ok)expect(result.solution.answerTex).toBe('d = 3\\sqrt{3} \\approx 5,1962');
+  });
+  /*
+   * The other side of the rule: a base that really is a different measurement keeps the
+   * method, and so does a point of the plane itself, where both heights are zero because
+   * the figure is flat there and showing that is the whole of what the method has to say.
+   */
+  it('keeps the method where another base measures something else',()=>{
+    const pyramid=input(template('pyramid',{n:'3',a:'6',h:'6',origin:'center'}),{point:['S'],plane:['A','B','C']});
+    expect(refusal(pyramid).find(option=>option.method==='volume')!.available).toBe(true);
+    const box=input(template('box',{a:'3',b:'4',c:'12'}),{point:['A'],plane:['B','D','A1']});
+    expect(refusal(box).find(option=>option.method==='volume')!.available).toBe(true);
+  });
+});
+
 describe('nondegenerate premises and signed divisions',()=>{
   it.each(['1/3','4','√2'])('refuses collapsed lines and collinear planes before every method (%s)',a=>{
     const cube=template('cube',{a});
@@ -63,6 +120,59 @@ describe('nondegenerate premises and signed divisions',()=>{
     const data=input(template('cube',{a:'4'}),{l1:['A','C'],l2:['B','D']});
     for(const method of ['synthetic','volume'] as const){const result=school('distance-skew-lines',data,method);expect(result.answerTex).toBe('d = 0');expect(text(result)).not.toMatch(/BD\\parallel \(|тождество метода объёмов/);}
   });
+  /*
+   * One policy for a pair of lines that is not skew, and it is the same in all three
+   * arguments: the degeneracy is decided before anything the answer does not use, an
+   * argument refuses only where its own machinery degenerates, and a refusal names the
+   * argument that answers instead.
+   *
+   * Before this, the geometric argument reached `d = 0` through twelve steps of a cosine
+   * rule whose result the conclusion never read, and printed `V = ⅓·S_{CBD}·AA = ⅓·8·0 = 0`
+   * — a height whose two ends are one point. The sweep runs every pair of parallel edges
+   * and every pair of crossing diagonals a cube and a box have, because which pair a
+   * teacher happens to click is exactly what one example cannot vary.
+   */
+  it.each([['cube',{a:'4'}],['box',{a:'3',b:'4',c:'12'}]] as [string,Record<string,string>][])(
+    'answers a degenerate pair of lines by one policy in %s',(id,params)=>{
+      const scene=template(id,params);
+      const crossing:[string[],string[]][]=[[['A','C'],['B','D']],[['A','C1'],['B','D1']],[['A','B1'],['B','A1']]];
+      for(const [l1,l2] of crossing) {
+        const data=input(scene,{l1,l2});
+        for(const method of ['synthetic','volume','coordinate'] as const) {
+          const result=solve('distance-skew-lines',{...data,method});
+          expect(result.ok,`${l1.join('')}/${l2.join('')} [${method}]`).toBe(true);
+          if(!result.ok)continue;
+          expect(result.solution.answerTex,`${l1.join('')}/${l2.join('')} [${method}]`).toBe('d = 0');
+          // No height from a point to itself, in any figure and under any name.
+          for(const line of result.solution.steps.flatMap(step=>step.lines)) {
+            expect(line,`${l1.join('')}/${l2.join('')} [${method}]`).not.toMatch(/([A-ZА-Я](?:_\{\d\})?)\1(?![A-Za-z_])/);
+          }
+          // The degeneracy is decided before anything the answer does not use: no cosine
+          // rule, no supplementary-angle construction, nothing about the angle at all.
+          for(const title of result.solution.steps.map(step=>step.title)) {
+            expect(title,`${l1.join('')}/${l2.join('')} [${method}]`).not.toMatch(/Теорема косинусов|Острый угол|Противоположный луч/);
+          }
+          expect(result.solution.steps.length,`${l1.join('')}/${l2.join('')} [${method}]`).toBeLessThanOrEqual(8);
+        }
+      }
+      const parallel:[string[],string[]][]=[[['A','B'],['D','C']],[['A','A1'],['B','B1']],[['A','B'],['A1','B1']]];
+      for(const [l1,l2] of parallel) {
+        const data=input(scene,{l1,l2});
+        const geometric=solve('distance-skew-lines',{...data,method:'synthetic'});
+        expect(geometric.ok,`${l1.join('')}/${l2.join('')} [synthetic]`).toBe(true);
+        if(geometric.ok) {
+          expect(geometric.solution.steps.length,`${l1.join('')}/${l2.join('')}`).toBeLessThanOrEqual(6);
+          for(const title of geometric.solution.steps.map(step=>step.title)) {
+            expect(title,`${l1.join('')}/${l2.join('')}`).not.toMatch(/Теорема косинусов|Острый угол/);
+          }
+        }
+        for(const method of ['volume','coordinate'] as const) {
+          const result=solve('distance-skew-lines',{...data,method});
+          expect(result.ok,`${l1.join('')}/${l2.join('')} [${method}]`).toBe(false);
+          if(!result.ok)expect(result.error,`${l1.join('')}/${l2.join('')} [${method}]`).toContain('геометрический метод');
+        }
+      }
+    });
 });
 
 describe('semantic constructions and elementary strategies',()=>{

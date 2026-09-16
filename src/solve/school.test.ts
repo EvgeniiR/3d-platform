@@ -90,6 +90,84 @@ describe('school proof parameter invariants',()=>{
    * the projection at a right angle, the lateral edge AA₁ against the face diagonal AB₁
    * included — the theorem holds for a line of the base plane, and that angle is 45°.
    */
+  /*
+   * A line the figure already draws parallel to the second one, through a point of the
+   * first, is where the angle is realised — and nothing is carried anywhere.
+   *
+   * Over `AM` and `BB₁` of a cube, with `M` on `CC₁`, the translation invented a point `K`
+   * beside `A` and then measured the triangle it made with the median-length formula
+   * twice, while `BB₁ ∥ CC₁` is the figure's own definition and `M` is on `CC₁`. Which
+   * lateral edge the point sits on and which one the second line is are exactly what one
+   * example cannot vary, so the sweep runs every pair of them on a cube and on a
+   * hexagonal prism, and holds each answer to the coordinate argument at the same time.
+   */
+  /*
+   * No two steps of one solution stand under the same title.
+   *
+   * In presentation mode the step counter is the class's only navigation, so two steps
+   * that read alike are two steps the teacher cannot tell apart while the class is
+   * watching. The generic disambiguator appends the object a step's own result cue
+   * highlights, which cannot help when both steps highlight the same thing — «Коллинеарные
+   * лучи — φ» twice, «Точка в плоскости грани — A» twice — so the titles name their objects
+   * themselves instead. The sweep asks every figure of the grid for every kind of task it
+   * supports, because a title collides only when one solution happens to need the same
+   * construction twice, and the task book happens to hold few of those.
+   */
+  it('gives no two steps of one solution the same title',()=>{
+    const figures:[string,Record<string,string>][]=[['cube',{a:'4'}],['box',{a:'3',b:'4',c:'12'}],
+      ['prism',{n:'6',a:'2',h:'3',origin:'vertex'}],['pyramid',{n:'4',a:'6',h:'4',origin:'center'}],
+      ['tetrahedron',{a:'6'}],['octahedron',{a:'4'}]];
+    let checked=0;
+    for(const [template,params] of figures) {
+      const built=sceneFromTemplate(template,params);if(!built.ok)throw new Error(built.error);
+      const names=built.scene.points.filter(point=>point.role==='vertex').map(point=>point.name);
+      const pairs=names.flatMap((a,index)=>names.slice(index+1).map(b=>[a,b]));
+      const triples=names.slice(0,5).flatMap((a,i)=>names.slice(i+1,6).flatMap((b,j)=>names.slice(i+j+2,7).map(c=>[a,b,c])));
+      const cases:[TaskKind,Record<string,string[]>][]=[
+        ...pairs.slice(0,10).flatMap(l1=>pairs.slice(10,16).map((l2):[TaskKind,Record<string,string[]>]=>['angle-lines',{l1,l2}])),
+        ...pairs.slice(0,8).flatMap(line=>triples.slice(0,4).map((plane):[TaskKind,Record<string,string[]>]=>['angle-line-plane',{line,plane}])),
+        ...names.slice(0,4).flatMap(point=>triples.slice(0,6).map((plane):[TaskKind,Record<string,string[]>]=>['distance-point-plane',{point:[point],plane}])),
+        ...pairs.slice(0,8).flatMap(l1=>pairs.slice(8,12).map((l2):[TaskKind,Record<string,string[]>]=>['distance-skew-lines',{l1,l2}])),
+        ...triples.slice(0,8).map((plane):[TaskKind,Record<string,string[]>]=>['section',{plane}]),
+      ];
+      for(const [kind,slots] of cases)for(const method of ['synthetic','volume'] as const) {
+        const result=solve(kind,{...sceneInput(built.scene,slots),method});
+        if(!result.ok)continue;
+        checked++;
+        const titles=result.solution.steps.map(step=>step.title);
+        const repeated=titles.filter((title,index)=>titles.indexOf(title)!==index);
+        expect([...new Set(repeated)],`${template}: ${kind} ${JSON.stringify(slots)} [${method}]`).toEqual([]);
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+  },60000);
+  it('realises the angle on a parallel the figure already draws, without carrying a line',()=>{
+    const figures:[string,Record<string,string>,string[]][]=[
+      ['cube',{a:'4'},['A','B','C','D']],
+      ['prism',{n:'6',a:'2',h:'3',origin:'vertex'},['A','B','C','D','E','F']],
+    ];
+    let checked=0;
+    for(const [template,params,base] of figures) {
+      for(const carrier of base) {
+        const built=sceneFromTemplate(template,params);if(!built.ok)throw new Error(built.error);
+        const ends=built.scene.points.filter(point=>point.role==='vertex');
+        const id=(name:string)=>ends.find(point=>point.name===name)!.id;
+        const scene=addPoint(built.scene,{name:'M',role:'aux',def:{kind:'midpoint',a:id(carrier),b:id(`${carrier}1`)}}).scene;
+        for(const edge of base) {
+          if(edge===carrier)continue;
+          const input=sceneInput(scene,{l1:['A','M'],l2:[edge,`${edge}1`]});
+          const actual=solve('angle-lines',{...input,method:'synthetic'});
+          const reference=solve('angle-lines',{...input,method:'coordinate'});
+          if(!actual.ok||!reference.ok)continue;
+          checked++;
+          const label=`${template}: AM / ${edge}${edge}₁, M на ${carrier}${carrier}₁`;
+          expect(actual.solution.answerTex,label).toBe(reference.solution.answerTex);
+          expect(actual.solution.steps.map(step=>step.title),label).not.toContain('Переносим прямую через вершину фигуры');
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  },30000);
   it('answers every pair of lines of a figure the way the coordinate argument does',()=>{
     const figures:[string,Record<string,string>][]=[['cube',{a:'4'}],['box',{a:'3',b:'4',c:'12'}],
       ['prism',{n:'3',a:'6',h:'8',origin:'vertex'}],['prism',{n:'6',a:'2',h:'3',origin:'vertex'}],
@@ -278,6 +356,42 @@ describe('a premise the figure gives is not rediscovered',()=>{
       }
     }
     expect(checked).toBeGreaterThan(10);
+  },40000);
+  /*
+   * Where the figure gives a right angle at another vertex, the triangle is right and the
+   * angle is a ratio of two of its sides.
+   *
+   * «Двугранный угол при основании правильной пирамиды» ended on
+   * `cos φ = (OH² + SH² − OS²)/(2·OH·SH)` although the same solution had already stated
+   * `SO ⊥ (ABC)` three lines above. The cosine rule needs a third side, and that side —
+   * the height itself, a face diagonal, a lateral edge — is then derived for no other
+   * purpose than to cancel out of a fact the figure already gave. The sweep asks it of
+   * every triangle a solution applies the rule to, because which configuration carries
+   * the defect is exactly what one example cannot show: the premise fails on native
+   * vertices alone, and the right angle of a regular pyramid stands between two
+   * constructed points.
+   */
+  it('takes the ratio of two sides where the figure gives a right angle at another vertex',()=>{
+    let checked=0;
+    for(const {label,scene,points,steps} of corpus) {
+      const cosineRule=steps.filter(step=>step.title.startsWith('Теорема косинусов'));
+      if(!cosineRule.length)continue;
+      let proof:SchoolProof;
+      try{proof=new SchoolProof(scene,points);}catch{continue;}
+      const at=(position:Pt['position'])=>points.find(point=>vEq(point.position,position));
+      for(const step of cosineRule) {
+        checked++;
+        for(const [origin,first,second] of corners(step.cues)) {
+          const corner=at(origin),a=at(first),b=at(second);
+          if(!corner||!a||!b)continue;
+          expect(proof.figureRight(a,corner,b),`${label}: «${step.title}» — прямой угол при ${a.name} даёт сама фигура`).toBeNull();
+          expect(proof.figureRight(b,corner,a),`${label}: «${step.title}» — прямой угол при ${b.name} даёт сама фигура`).toBeNull();
+        }
+      }
+    }
+    // Only a guard against an empty sweep. The number falls as the arguments get shorter:
+    // every cosine rule this review replaces by a ratio is one case fewer to check here.
+    expect(checked).toBeGreaterThan(5);
   },40000);
   /*
    * A quadrilateral with four equal sides and a right angle is a square, and the step that

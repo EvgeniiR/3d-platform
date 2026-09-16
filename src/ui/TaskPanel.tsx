@@ -340,7 +340,7 @@ export function TaskPanel({
                             }}
                           >
                             <option value="">+ точка</option>
-                            {points.map((point) => <option key={point.id} value={point.id}>{point.name}</option>)}
+                            {points.map((point) => <option key={point.id} value={point.id}>{displayName(point.name)}</option>)}
                           </select>
                         ) : null}
                       </div>

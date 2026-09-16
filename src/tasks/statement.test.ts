@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { SYMBOL_SCALE } from '../math/dimension';
+import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { createInitialState, reducer } from '../app/store';
+import { defaultParams, TEMPLATES } from '../model/templates';
 import { LIBRARY, libraryStatementText } from './library';
-import { statementParts, statementText, statementReferencesFigure, statementWithoutFigureReference } from './statement';
+import {
+  resolveStatementReference,
+  statementParts,
+  statementText,
+  statementReferencesFigure,
+  statementWithoutFigureReference,
+} from './statement';
 
 describe('условие документа', () => {
   it('новая задача получает редактируемый шаблон с полями решателя', () => {
@@ -231,5 +238,40 @@ describe('условие сцены без фигуры', () => {
     });
     if (withPointMention.statement.mode !== 'scene') throw new Error('expected scene statement');
     expect(statementWithoutFigureReference(withPointMention.statement)).toBe(withPointMention.statement);
+  });
+});
+
+/**
+ * A given used to reach the statement as a bare number even under a labelled
+ * scale — «сторона основания равна 6» beside an answer in `см`. Swept over every
+ * template and scale kind instead of the one template (the cube) the defect was
+ * reported against, so a future template cannot reintroduce it unnoticed.
+ */
+describe('параметр фигуры несёт подпись величины', () => {
+  const scales = [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')];
+
+  it('expr-параметры несут подпись `dimensionalPlain`, choice-параметры остаются как есть', () => {
+    for (const template of TEMPLATES) {
+      const values = defaultParams(template);
+      for (const scale of scales) {
+        let state = reducer(createInitialState(), { type: 'set-template', id: template.id });
+        state = reducer(state, { type: 'set-scale', scale });
+        for (const param of template.params) {
+          const where = `${template.id}.${param.key} @ ${scale.kind}`;
+          const result = resolveStatementReference(state, { kind: 'parameter', key: param.key });
+          const value = values[param.key];
+          // The rule is read off the parameter's own `kind`, never a list of keys: an
+          // `expr` length matches the answer's own labelling, a `choice` never gains one.
+          const expectedText = param.kind === 'expr' ? dimensionalPlain(value, 1, scale) : value;
+          expect(result.text, where).toBe(expectedText);
+          expect(result.label, where).toBe(`${param.label}: ${result.text}`);
+          // Two properties `dimensionalPlain` composition alone would not catch if it
+          // were ever miswired: a choice never gains a label, and `plain` — which has
+          // none — must leave every value, choice or expr, exactly as typed.
+          if (param.kind === 'choice') expect(result.text, `${where} (choice stays bare)`).toBe(value);
+          if (scale.kind === 'plain') expect(result.text, `${where} (plain changes nothing)`).toBe(value);
+        }
+      }
+    }
   });
 });

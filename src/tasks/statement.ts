@@ -8,6 +8,7 @@ import {
 import type { AppState } from '../app/store';
 import { roundBodyGivens, statementBodyText } from './bodyStatement';
 import { displayName } from '../math/format';
+import { dimensionalPlain } from '../math/dimension';
 import { faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
 import { getTemplate } from '../model/templates';
@@ -152,7 +153,7 @@ export function resolveStatementReference(
           type: reference.kind,
         };
       }
-      const text = statementBodyText(state.scene, body);
+      const text = statementBodyText(state.scene, body, state.scale);
       const anchors = body.kind === 'sphere'
         ? [body.center]
         : body.kind === 'cylinder'
@@ -212,9 +213,13 @@ export function resolveStatementReference(
       const definition = template ? getTemplate(template.id)?.params.find((param) => param.key === reference.key) : undefined;
       const value = template?.params[reference.key];
       const valid = definition !== undefined && value !== undefined;
+      // A given is stated in the same magnitude as the answer (docs/architecture.md,
+      // «Dimensions and the magnitude of length»): only a length carries the label, never
+      // a choice such as the n-gon's side count or the coordinate origin.
+      const text = valid ? (definition.kind === 'expr' ? dimensionalPlain(value, 1, state.scale) : value) : 'параметр недоступен';
       return {
-        text: valid ? value : 'параметр недоступен',
-        label: valid ? `${definition.label}: ${value}` : 'Параметр больше не существует',
+        text,
+        label: valid ? `${definition.label}: ${text}` : 'Параметр больше не существует',
         valid,
         broken: !valid,
         pointIds: valid ? state.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id) : [],

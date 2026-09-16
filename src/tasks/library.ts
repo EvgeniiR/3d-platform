@@ -1,4 +1,5 @@
 import { statementBodyText } from './bodyStatement';
+import { PLAIN_SCALE } from '../math/dimension';
 /**
  * Original school practice: each task declares its mathematical givens, construction,
  * selected objects, and question. Official source context is documented separately;
@@ -423,7 +424,9 @@ export function libraryStatementText(task: LibraryTask): string {
     if (kind === 'figure') return figure;
     if (kind === 'body' && built.ok) {
       const body = built.scene.bodies.find((candidate) => candidate.id === raw);
-      return body ? statementBodyText(built.scene, body) : 'тело';
+      // A task-book card previews the entry itself, which is written in plain numbers;
+      // the magnitude belongs to the document a teacher opens it into.
+      return body ? statementBodyText(built.scene, body, PLAIN_SCALE) : 'тело';
     }
     if (kind === 'field') return (task.slots[raw] ?? []).map(displayName).join('');
     if (kind === 'param') return task.template.params[raw] ?? '?';

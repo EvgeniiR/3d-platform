@@ -74,7 +74,8 @@ it('uses incidence and parallel bases for every external hexagonal-base foot wit
     const scene=make('prism',{n:'6',a,h,origin}),added=addPoint(scene,{name:'X',role:'aux',def:{kind:'foot-line',point:'F',a:reverse?'B':'A',b:reverse?'A':'B'}});
     const data=input(added.scene,{point:[added.id],plane:reverse?['C1','B1','A1']:['A1','B1','C1']}),actual=result('distance-point-plane',data);
     expect(actual.answerTex).toBe(`d = ${lengthAnswer(rootValue(radMul(parseExact(h),parseExact(h))))}`);
-    expect(actual.steps.some(step=>step.title==='Принадлежность плоскости по построению')).toBe(true);
+    // The title names its own objects now — «X в плоскости A₁B₁C₁ по построению».
+    expect(actual.steps.some(step=>step.title.endsWith('по построению'))).toBe(true);
     expect(actual.steps.some(step=>step.title==='Расстояние между параллельными плоскостями')).toBe(true);
     expect(actual.steps.some(step=>step.title==='Положение основания высоты'||step.title.includes('по формуле Герона'))).toBe(false);
     expect(actual.steps.length).toBeLessThanOrEqual(6);

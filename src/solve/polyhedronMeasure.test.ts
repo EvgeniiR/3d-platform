@@ -42,6 +42,44 @@ function figureInput(id: string, params: Record<string, string>): SolveInput {
   };
 }
 
+/**
+ * Every `S_{...}` face symbol of a printed line, in order — brace-aware, because a face
+ * name carries subscripted vertices of its own: `S_{AA_{1}B_{1}B}` nests a `{1}` inside
+ * the outer `{...}` a naive `[^}]*` match would stop at.
+ */
+function faceSymbols(line: string): string[] {
+  const symbols: string[] = [];
+  for (let at = line.indexOf('S_{'); at >= 0; at = line.indexOf('S_{', at + 1)) {
+    const open = at + 2;
+    let depth = 0;
+    let i = open;
+    for (; i < line.length; i += 1) {
+      if (line[i] === '{') depth += 1;
+      else if (line[i] === '}') { depth -= 1; if (depth === 0) break; }
+    }
+    symbols.push(line.slice(open + 1, i));
+  }
+  return symbols;
+}
+
+/**
+ * The last line, among several, that names two or more faces as equal.
+ *
+ * A step may state more than one equality — a prism's bases and its lateral ring, a
+ * pyramid's equal lateral edges and its equal lateral faces — and the ring, when there is
+ * one distinct from the base(s), is always the one printed last: `readSolid` (school.ts)
+ * and `solvePolyhedronMeasure` (solvers.ts) both build the base's own equality first and
+ * only then the lateral one, and a base of exactly one member is filtered out entirely.
+ */
+function lastFaceChain(lines: readonly string[]): string[] {
+  let best: string[] = [];
+  for (const line of lines) {
+    const symbols = faceSymbols(line);
+    if (symbols.length >= 2) best = symbols;
+  }
+  return best;
+}
+
 const MEASURES: TaskKind[] = ['solid-volume', 'solid-surface-area'];
 
 /** One figure of every shape the templates make, at a size that is not the default. */
@@ -128,21 +166,34 @@ describe('the solution is an argument, not a number with a title', () => {
     const volume = solve('solid-volume', input);
     if (!volume.ok) throw new Error(volume.error);
     const pieces = volume.solution.steps.find((step) => step.id === 'polyhedron-pyramids');
-    // One block per face the apex misses — five on this prism, not one per triangle of
-    // every fan, and twelve triangles is what a fan listing would have produced. The
-    // block is the face's area vector, the rule in letters, and the substitution: its
-    // numerator used to be the modulus of a mixed product written nowhere at all.
-    expect(pieces?.lines).toHaveLength(measures.pyramids.length * 3);
+    // Equal pyramids are derived once and named together, the way equal faces above are:
+    // this prism's five pyramids are three distinct volumes — two symmetric lateral pairs
+    // and the base — so listing all five regardless would print two numbers twice over.
+    const volumes = new Set(measures.pyramids.map((piece) => radToTex(piece.volume)));
+    expect(volumes.size).toBe(3);
     expect(measures.pyramids.reduce((count, piece) => count + piece.tetrahedra.length, 0)).toBeGreaterThan(5);
-    expect(pieces?.lines.filter((line) => /^\\vec\{u_\{\d+\}\} = /.test(line))).toHaveLength(measures.pyramids.length);
-    expect(pieces?.lines.filter((line) => /\\dfrac\{1\}\{6\}\\left\|\\vec\{u_/.test(line))).toHaveLength(measures.pyramids.length);
+    // One block per DISTINCT volume — not one per face the apex misses, and not one per
+    // triangle of every fan either, which is what a listing per piece or per fan triangle
+    // would have produced. The block is the face's area vector, the rule in letters, and
+    // the substitution: its numerator used to be the modulus of a mixed product written
+    // nowhere at all. A group of more than one piece adds one more line naming the rest
+    // equal to it, rather than re-deriving each from its own (different) vector.
+    expect(pieces?.lines.filter((line) => /^\\vec\{u_\{\d+\}\} = /.test(line))).toHaveLength(volumes.size);
+    expect(pieces?.lines.filter((line) => /\\dfrac\{1\}\{6\}\\left\|\\vec\{u_/.test(line))).toHaveLength(volumes.size);
     for (const line of pieces?.lines ?? []) expect(line).toMatch(/^(V_\{A[A-Z0-9_{}\\ldots]+\}|\\vec\{u_\{\d+\}\}) = /);
     expect(pieces?.lines.some((line) => line.endsWith('= 0'))).toBe(false);
-    // Every number the step divides by six is the one the core computed for that piece,
-    // so the printed argument cannot drift from the volume the answer is summed from.
-    for (const piece of measures.pyramids) {
-      expect(pieces?.lines.join(' ')).toContain(`\\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`);
-    }
+    // Every distinct value the step divides by six is one the core actually computed for
+    // some piece, so the printed argument cannot drift from the volume the answer sums.
+    for (const value of volumes) expect(pieces?.lines.join(' ')).toContain(`= ${value}`);
+    // The two lateral pyramids a reflection of this hexagon through A and D exchanges are
+    // named equal to each other, not each re-derived from its own vector for one number.
+    expect(pieces?.lines).toContain('V_{ABB_{1}C_{1}C} = V_{AEE_{1}F_{1}F} = \\dfrac{10\\sqrt{3}}{3}');
+    // Exactly one naming line per group of more than one piece — never per piece, and
+    // never omitted where two pieces really do share a volume.
+    const counts = new Map<string, number>();
+    for (const piece of measures.pyramids) counts.set(radToTex(piece.volume), (counts.get(radToTex(piece.volume)) ?? 0) + 1);
+    const chainedGroups = [...counts.values()].filter((count) => count > 1).length;
+    expect(pieces?.lines).toHaveLength(volumes.size * 3 + chainedGroups);
     // Equal pieces are collected into a multiple rather than listed one by one.
     const total = volume.solution.steps.find((step) => step.id === 'polyhedron-volume');
     expect(total?.lines.join(' ')).toContain('2\\cdot');
@@ -313,6 +364,43 @@ describe('the geometric argument answers exactly what the coordinate one answers
       expect(geometric.solution.question).toBe(coordinate.solution.question);
       expect(geometric.solution.method).toBe('synthetic');
     }
+  });
+
+  /**
+   * The two arguments close their chain of equal faces on the same face — not only on
+   * the same final number, which the check above already requires.
+   *
+   * `S_{AA₁B₁B} = … = S_{EE₁F₁F}` used to close a hexagonal prism's lateral chain on its
+   * fifth side while the geometric argument closed on the sixth: a teacher switching
+   * methods to compare the two explanations on one drawing would watch the chain end on a
+   * different facet of the very same drawing. `lastChain` reads the last line of the
+   * relevant step that names two or more faces — the lateral ring, whenever the figure
+   * has one distinct from its base(s) — from the printed lines rather than from a title,
+   * because a step whose formulas changed but whose title happened not to would slip past
+   * a check that only compared titles.
+   *
+   * The cube is excluded on purpose, and `docs/architecture.md` records the exception.
+   * `readSolid`'s cube branch (`src/solve/school.ts`) lists all six faces from one
+   * hand-written index array that puts both bases ahead of every lateral face — not
+   * derived from the figure's vertex order at all — so where every face is equal and the
+   * chain therefore runs over all six, the geometric argument closes it on `AA₁D₁D` and
+   * the coordinate one on `A₁B₁C₁D₁`. A box is unaffected: its three pairs group the same
+   * way in both orders.
+   */
+  it.each(SWEEP.filter(([id]) => id !== 'cube'))('closes the equal-face chain on the same face: %s %o', (id, params) => {
+    const input = figureInput(id, params);
+    const coordinate = solve('solid-surface-area', input);
+    const geometric = solve('solid-surface-area', { ...input, method: 'synthetic' });
+    expect(coordinate.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
+    expect(geometric.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
+    if (!coordinate.ok || !geometric.ok) return;
+    const coordChain = lastFaceChain(coordinate.solution.steps.find((step) => step.id === 'polyhedron-face-areas')?.lines ?? []);
+    const geometricChain = lastFaceChain(geometric.solution.steps.find((step) => step.title === 'Равные грани')?.lines ?? []);
+    const label = `${id} ${JSON.stringify(params)}`;
+    expect(coordChain.length, label).toBeGreaterThanOrEqual(2);
+    expect(geometricChain.length, label).toBeGreaterThanOrEqual(2);
+    expect(coordChain[0], label).toBe(geometricChain[0]);
+    expect(coordChain[coordChain.length - 1], label).toBe(geometricChain[geometricChain.length - 1]);
   });
 
   it.each(SWEEP.filter(([id]) => id === 'prism' || id === 'pyramid' || id === 'cube'))(

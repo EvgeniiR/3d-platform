@@ -62,6 +62,7 @@ import {
   lengthDerivation,
   polygonAreaLines,
   productOfLengths,
+  quotientSubstitutionTex,
   scaleExact,
   sumOfPieces,
   tripleDeterminantTex,
@@ -454,13 +455,35 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
    * the fifth of them, because the list ran in the order the hull happened to report its
    * facets. The order is the figure's own instead: a face is ranked by its vertices as
    * the scene numbers them, read round the cycle the face is named by — so the sides
-   * follow the base's vertices, `AA₁B₁B` opens the chain and `FF₁A₁A` closes it.
+   * follow the base's vertices, `AA₁B₁B` opens the chain and `AA₁F₁F` closes it.
    */
   const faceRank = (face: readonly V3[]): number[] =>
     displayCycle(face).map((corner) => positions.findIndex((seen) => vEq(seen, corner)));
+  /*
+   * A face's primary key for that order: its lowest vertex, unless the very next rank is
+   * missing from it.
+   *
+   * `AA₁F₁F` and `AA₁B₁B` both touch the hexagon's lowest vertex, A — comparing `faceRank`
+   * lexicographically therefore tied them at its very first entry, and the tie survived
+   * into the second one too, because both cycles happen to carry on to A₁ before they
+   * part ways: `AA₁F₁F` sorted second, right after `AA₁B₁B`, instead of last. Only
+   * `AA₁B₁B` also touches the next vertex, B: the face that keeps counting up from the
+   * low end owns it, and the face that only reaches it by wrapping around from the high
+   * end is ranked by its own second-lowest vertex instead — exactly where a wrap belongs,
+   * after every face that counts up normally. A face with no wrap (or with several
+   * unrelated low vertices, as a tetrahedron's faces do) is unaffected: its own lowest
+   * vertex is always followed by the next one somewhere in the set, since a genuine chain
+   * never skips a member.
+   */
+  const chainKey = (ranks: readonly number[]): number => {
+    const sorted = [...ranks].sort((a, b) => a - b);
+    return sorted[1] === sorted[0] + 1 ? sorted[0] : sorted[1];
+  };
   const byFigureOrder = (one: readonly V3[], other: readonly V3[]) => {
     const first = faceRank(one);
     const second = faceRank(other);
+    const key = chainKey(first) - chainKey(second);
+    if (key !== 0) return key;
     for (let at = 0; at < Math.min(first.length, second.length); at += 1) {
       if (first[at] !== second[at]) return first[at] - second[at];
     }
@@ -540,21 +563,44 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
   }
 
   const apex = labelAt(measures.apex);
+  // The figure's own order, the same `byFigureOrder` the face areas above are grouped and
+  // chained by — so a hexagonal prism's pyramids are read in the order its faces already are.
+  const orderedPyramids = [...measures.pyramids].sort((one, other) => byFigureOrder(one.face.polygon, other.face.polygon));
+  /*
+   * Pyramids of equal volume are derived once and named together.
+   *
+   * A twelve-gonal prism has eleven pieces of this decomposition — ten lateral pyramids
+   * pairing up by the prism's own symmetry, plus the base — but only six distinct volumes,
+   * exactly as its fourteen faces are two areas. Listing every piece regardless printed
+   * three lines apiece for a number the very next step already collects into a multiple;
+   * «Площади граней» above answers the same question for faces, and this groups pyramids
+   * the same way it does. Each piece still owns its own `u⃗` and its own vector to the
+   * apex, so only the first member of a group is actually derived — the rest are named
+   * equal to it, the way two equal faces are, rather than re-derived from their own
+   * (different) vectors for a value already on the screen.
+   */
+  const pyramidGroups: { pieces: typeof orderedPyramids }[] = [];
+  for (const piece of orderedPyramids) {
+    const same = pyramidGroups.find((group) => radEq(group.pieces[0].volume, piece.volume));
+    if (same) same.pieces.push(piece);
+    else pyramidGroups.push({ pieces: [piece] });
+  }
   const decompositionCues: Cue[] = [
     { kind: 'point', at: measures.apex, label: apex.display, color: 'b' },
-    // Each piece carries the name its own line is written under, so the class can tell
-    // which of five highlighted pyramids the line in front of them measures.
-    ...measuredFaceCues(measures.pyramids.map((piece) => ({
-      name: `${apex.display}${faceLabel(piece.face.polygon)}`,
-      faces: [piece.face.polygon],
+    // Each group carries the name its representative line is written under, so the class
+    // can tell which of the distinct pyramids the line in front of them measures.
+    ...measuredFaceCues(pyramidGroups.map((group) => ({
+      name: `${apex.display}${faceLabel(group.pieces[0].face.polygon)}`,
+      faces: group.pieces.map((piece) => piece.face.polygon),
     }))),
-    ...measures.pyramids
+    ...orderedPyramids
       .flatMap((piece) => piece.face.polygon)
       .filter((corner, index, all) => all.findIndex((other) => vEq(other, corner)) === index)
       .map((corner): Cue => ({ kind: 'segment', from: measures.apex, to: corner, color: 'aux' })),
   ];
   /*
-   * Three lines per piece of the figure — per pyramid, not per triangle of its fan.
+   * Up to three lines per distinct piece of the figure — per pyramid, not per triangle of
+   * its fan.
    *
    * The numerator used to stand alone: `V_{ABCS} = 144/6 = 24`, where 144 is the modulus
    * of a mixed product that is written nowhere, named nowhere and appears nowhere else in
@@ -568,32 +614,43 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
    * by face, one narrow line, and the class can check every number in it against the
    * coordinates of the first step.
    */
-  const pieceLines = measures.pyramids.flatMap((piece, index) => {
-    const name = `V_{${apex.tex}${faceName(piece.face.polygon)}}`;
+  const pieceLines = pyramidGroups.flatMap((group, index) => {
+    const names = group.pieces.map((piece) => `V_{${apex.tex}${faceName(piece.face.polygon)}}`);
+    const piece = group.pieces[0];
     const vector = `\\vec{u_{${index + 1}}}`;
     const corner = displayCycle(piece.face.polygon)[0];
     const toCorner = `\\overrightarrow{${apex.tex}${labelAt(corner).tex}}`;
     return [
       `${vector} = ${vecToTex(polygonAreaVector(piece.face.polygon))}`,
-      `${name} = \\dfrac{1}{6}\\left|${vector} \\cdot ${toCorner}\\right|`,
-      `${name} = \\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`,
+      `${names[0]} = \\dfrac{1}{6}\\left|${vector} \\cdot ${toCorner}\\right|`,
+      `${names[0]} = \\dfrac{${radToTex(radAbs(piece.sixTimesVolume))}}{6} = ${radToTex(piece.volume)}`,
+      // The equal pyramids are named, not re-derived: two names and an ellipsis is the
+      // whole chain a twelve-gonal prism's pairs can carry, the same rule the equal faces
+      // above are written with.
+      ...(names.length > 1
+        ? [`${names.length > 2 ? `${names[0]} = \\ldots ` : `${names[0]} `}= ${names[names.length - 1]} = ${radToTex(piece.volume)}`]
+        : []),
     ];
   });
   steps.push({
     id: 'polyhedron-pyramids',
     title: 'Разбиение на пирамиды',
     lines: pieceLines,
+    // The decomposition's own claim comes first: the pieces fill the figure and do not
+    // overlap, which is why their sum is the volume. The grouping is a remark after it —
+    // that the equal pieces were computed and not merely asserted equal — and the budget
+    // is what it has left, so it is the clause that gets shortened rather than the reason.
     note:
-      `Берём вершину ${apex.display}: каждая грань, которой она не принадлежит, даёт с ней пирамиду, и вместе `
-      + 'они без наложений заполняют многогранник. Вектор u грани — сумма векторных произведений её '
+      `Берём вершину ${apex.display}: каждая грань, которой она не принадлежит, даёт с ней пирамиду; `
+      + 'вместе они без наложений заполняют многогранник. Вектор u грани — сумма векторных произведений её '
       + 'треугольников: его длина вдвое больше площади, а умножение на вектор к вершине добавляет высоту. '
-      + 'Шестая часть модуля — объём пирамиды.',
+      + 'Шестая часть модуля — объём пирамиды; равные посчитаны так же.',
     cues: decompositionCues,
   });
   steps.push({
     id: 'polyhedron-volume',
     title: 'Объём',
-    lines: sumOfPieces('V', measures.pyramids.map((piece) => exactValue(piece.volume)), radToTex(measures.volume)),
+    lines: sumOfPieces('V', orderedPyramids.map((piece) => exactValue(piece.volume)), radToTex(measures.volume)),
     note: 'Складываем объёмы пирамид разбиения; равные пирамиды собраны в кратные.',
     cues: surfaceCues,
   });
@@ -704,6 +761,22 @@ function planeOutline(p: Pt, q: Pt, r: Pt): V3[] {
   return [p.position, q.position, r.position];
 }
 
+/**
+ * A substituted quotient of one already-signed quantity over one already-formatted
+ * denominator — a length, or several lengths already joined by `\cdot` — without
+ * stacking one bar over another.
+ *
+ * Every coordinate angle, distance and volume below divides exactly this shape: an
+ * absolute scalar, vector or triple product over the length or lengths that normalize
+ * it, and either side can already be a fraction — a cube of edge 4 with a point a third
+ * of the way along a diagonal produces `4√3/3` as a length. `quotientSubstitutionTex`
+ * (`./helpers`) is where the `\dfrac`-or-colon choice is made; wrapping the numerator in
+ * `[{tex}]` asks for the shape it wants without repeating that decision at each call site.
+ */
+function dividedTex(numeratorTex: string, denominatorTex: string): string {
+  return quotientSubstitutionTex([{ tex: numeratorTex }], [denominatorTex]);
+}
+
 // ─────────────────────────────── углы ───────────────────────────────
 
 /** A line/plane angle uses non-obtuse directions; an oriented dihedral does not. */
@@ -786,7 +859,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
       `\\cos\\varphi = \\dfrac{\\left|${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}\\right|}{\\left|${vectorTex(
         a1,
         a2,
-      )}\\right| \\cdot \\left|${vectorTex(b1, b2)}\\right|} = \\dfrac{${absTex(dot)}}{${productTex}} = ${cos.tex}`,
+      )}\\right| \\cdot \\left|${vectorTex(b1, b2)}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
     ],
     note:
       'Модуль в числителе нужен потому, что угол между прямыми не превышает 90°. ' +
@@ -917,7 +990,7 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
         a1,
         a2,
       )}\\right| \\cdot \\left|\\vec{n}\\right|}`,
-      `\\sin\\varphi = \\dfrac{${absTex(dot)}}{${productTex}} = ${sin.tex}`,
+      `\\sin\\varphi = ${dividedTex(absTex(dot), productTex)} = ${sin.tex}`,
     ],
     note:
       'Нормаль перпендикулярна плоскости, поэтому угол между прямой и нормалью, взятый от 0° до 90°, дополняет искомый до 90°. ' +
@@ -1025,9 +1098,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
     id: 'cos-planes',
     title: 'Косинус угла между плоскостями',
     lines: [
-      `\\cos\\varphi = \\dfrac{\\left|\\vec{n_1} \\cdot \\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right| \\cdot \\left|\\vec{n_2}\\right|} = \\dfrac{${absTex(
-        dot,
-      )}}{${productTex}} = ${cos.tex}`,
+      `\\cos\\varphi = \\dfrac{\\left|\\vec{n_1} \\cdot \\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right| \\cdot \\left|\\vec{n_2}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
     ],
     note:
       'Угол между плоскостями лежит от 0° до 90°. ' +
@@ -1158,9 +1229,7 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
       ...dotSubstitutionLines('\\vec{u} \\cdot \\vec{v}', u.vector, v.vector, dot),
       ...lengthU.lines,
       ...lengthV.lines,
-      `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = \\dfrac{${radToTex(
-        dot,
-      )}}{${productTex}} = ${cos.tex}`,
+      `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = ${dividedTex(radToTex(dot), productTex)} = ${cos.tex}`,
     ],
     note:
       'Здесь модуль не ставим: знак косинуса и должен показать, тупой угол или острый. ' +
@@ -1261,11 +1330,10 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
         + (radIsZero(numerator) ? ' Числитель равен нулю: точка лежит в плоскости, расстояние равно нулю.' : ''),
       lines: [
         `d = \\dfrac{\\left|A ${coordinateSymbols(input.scale)[0]}_0 + B ${coordinateSymbols(input.scale)[1]}_0 + C ${coordinateSymbols(input.scale)[2]}_0 + D\\right|}{\\sqrt{A^2+B^2+C^2}}`,
-        `d = \\dfrac{\\left|${substituteEquation(A, B, C, D, m.position)}\\right|}{\\sqrt{${squaresOfIntegersTex([
-          A,
-          B,
-          C,
-        ])}}} = ${distance.tex}`,
+        `d = ${dividedTex(
+          `\\left|${substituteEquation(A, B, C, D, m.position)}\\right|`,
+          `\\sqrt{${squaresOfIntegersTex([A, B, C])}}`,
+        )} = ${distance.tex}`,
       ],
       cues: resultCues,
     });
@@ -1277,7 +1345,7 @@ function solveDistancePointPlane(input: SolveInput): SolveOutcome {
         `d = \\dfrac{\\left|${vectorTex(p, m)} \\cdot \\vec{n}\\right|}{\\left|\\vec{n}\\right|}`,
         ...dotSubstitutionLines(`${vectorTex(p, m)} \\cdot \\vec{n}`, vSub(m.position, p.position), normal.normal, numerator),
         ...lengthN.lines,
-        `d = \\dfrac{${absTex(numerator)}}{${lengthN.value.tex}} = ${distance.tex}`,
+        `d = ${dividedTex(absTex(numerator), lengthN.value.tex)} = ${distance.tex}`,
       ],
       note:
         `Перпендикуляр из точки ${displayName(m.name)} к плоскости идёт вдоль нормали, поэтому расстояние — длина `
@@ -1386,7 +1454,7 @@ function solveDistancePointLine(input: SolveInput): SolveOutcome {
       `d = \\dfrac{\\left|${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}\\right|}{\\left|${vectorTex(
         a1,
         a2,
-      )}\\right|} = \\dfrac{${lengthCross.value.tex}}{${lengthDirection.value.tex}} = ${exactDistance.tex}`,
+      )}\\right|} = ${dividedTex(lengthCross.value.tex, lengthDirection.value.tex)} = ${exactDistance.tex}`,
     ],
     note:
       'Площадь параллелограмма равна произведению основания на высоту, поэтому высота — частное его площади и '
@@ -1417,7 +1485,9 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   if (vIsZero(normal)) {
     return {
       ok: false,
-      error: 'Прямые параллельны — для них подойдёт задача «Расстояние от точки до прямой»',
+      // One policy for the three arguments: a method refuses only where its own argument
+      // degenerates, says which one, and names the argument that answers instead.
+      error: 'Прямые параллельны: их направляющие векторы коллинеарны, и векторное произведение, на котором держится этот вывод, равно нулю. Расстояние между параллельными прямыми находит геометрический метод.',
     };
   }
 
@@ -1479,7 +1549,7 @@ function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
       `d = \\dfrac{\\left|\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right)\\right|}{\\left|\\vec{a} \\times \\vec{b}\\right|}`,
       `\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right) = ${tripleDeterminantTex(ac, a, b)}`,
       `\\left(${vectorTex(a1, c1)}, \\vec{a}, \\vec{b}\\right) = ${radToTex(triple)}`,
-      `d = \\dfrac{${absTex(triple)}}{${lengthNormal.value.tex}} = ${distance.tex}`,
+      `d = ${dividedTex(absTex(triple), lengthNormal.value.tex)} = ${distance.tex}`,
     ],
     note: radIsZero(triple)
       ? 'Смешанное произведение равно нулю — прямые лежат в одной плоскости и пересекаются.'
@@ -1759,9 +1829,7 @@ function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
     title: 'Объём',
     lines: [
       `V = \\dfrac{1}{6}\\left|\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right)\\right|`,
-      `V = \\dfrac{${absTex(
-        triple,
-      )}}{6} = ${volume.tex}`,
+      `V = ${dividedTex(absTex(triple), '6')} = ${volume.tex}`,
     ],
     note: 'Объём тетраэдра — шестая часть объёма параллелепипеда.',
     cues: faces,
@@ -2013,7 +2081,9 @@ function solveBodySection(
     return {
       ok: true,
       solution: {
-        question: `Сечение: ${body.label}`,
+        // The body is named, not described, and the cutting plane is named beside it:
+        // sizes already stand in the statement three lines above (bodyGenitiveName).
+        question: `Сечение ${input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label} плоскостью ${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`,
         steps,
         answerTex: `S = ${piAnswer(area)}`,
         cues: [
@@ -2050,7 +2120,8 @@ function solveBodySection(
   return {
     ok: true,
     solution: {
-      question: `Сечение: ${body.label}`,
+      // Same heading shape as the circular branch above: body first, cutting plane second.
+      question: `Сечение ${input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label} плоскостью ${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`,
       steps,
       answerTex: `S = ${lengthAnswer(area)}`,
       cues: [

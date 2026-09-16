@@ -1069,6 +1069,27 @@ data and a single switching point; auto-detection is enabled together with the i
 translation. The symbol `a` is language-independent and remains a mathematical variable
 (italic in LaTeX), whereas the unit is set in upright type via `\text`.
 
+A given is stated in the same magnitude as the answer it leads to: the generated
+statement and the figure card label a template's own size the way the solution labels its
+result, so «Длина ребра = 4 см» stands beside «V = 48 см³» instead of a bare 4 beside a
+labelled answer. `ParamDef.kind` decides which parameters this reaches — `'expr'` is a
+length (`a`, `b`, `c`, `h`, `r`) and takes the label through `dimensionalPlain`; `'choice'`
+is not a magnitude at all, an n-gon's side count or the coordinate origin, and stays bare
+under every scale including `symbol`. `resolveStatementReference`'s `'parameter'` case
+(`src/tasks/statement.ts`) and `parameterSummary` (`src/ui/FigurePanel.tsx`) both branch on
+that `kind` rather than on a list of parameter keys, so a template adding another length
+parameter is labelled without teaching either place its name.
+
+A round body states its sizes inside its own description rather than in a list beside it,
+so the rule reaches them there: `statementBodyText` (`src/tasks/bodyStatement.ts`) takes
+the magnitude and writes «цилиндр OO₁ радиуса 2 см, высота равна 5 см» above «V = 20π см³».
+Only a number is labelled. A radius named by two points or by an inscribed circle of the
+figure is a name, and the coordinates the description falls back to when a redefined axis
+withdraws the declared height (D-012) are a reading of the frame rather than a length —
+«O₁(0; 0; 7)» keeps its bare triple whatever scale the document carries. A task-book card
+previews the entry itself, which is written in plain numbers, so the library passes the
+plain scale explicitly; the magnitude belongs to the document the teacher opens it into.
+
 A full algebra of expressions with independent `a`, `b`, `h` is deliberately absent. The
 dimensions code lives in `src/math/dimension.ts` and `src/solve/dimensions.ts`.
 
@@ -2136,6 +2157,41 @@ must obtain its volume independently of the distance it subsequently computes. A
 outside a method's certified support returns an explanation, never a relabelled coordinate
 proof or a silent fallback (D-091).
 
+Taking another base of the tetrahedron is what usually makes the volume independent of the
+distance, and a symmetric enough figure defeats that choice: every face of a regular
+tetrahedron is the same distance from the opposite vertex, so «another base» measures the
+very thing being asked for. The proof then derived `AO = 2√6`, turned it into a volume and
+divided the volume back into `d = 2√6` — the answer on screen three steps before the method
+claims to find it, under a sentence saying it was found independently. `volume()` therefore
+reports the height its measurement rested on (`supportingHeightSq`), and the distance
+through a volume refuses by name when that height equals the answer, pointing at the
+geometric argument the way the octahedron's volume already does (D-069). A zero distance is
+excluded: the point lies in the plane, both heights are zero because the figure is flat
+there, and showing that is the whole of what the method has to say. The rule reads the
+derivation rather than the number: a volume resting on a vertical the figure states — a
+lateral edge, the height of a regular pyramid — reports no supporting height and keeps the
+method even where that vertical equals the answer, because a given is not a re-derivation.
+The distance from `A₁` to `(ABC)` of a cube is its edge, and the volume of `CA₁AB` is built
+on another edge the figure hands over; what the rule excludes is the same measurement made
+twice by the machinery that would answer the question. `school-tetrahedron-height`
+therefore advertises two arguments rather than three; a base that really is a different
+measurement — a pyramid's apex over its base, a box's corner against a diagonal plane —
+keeps the method, and `src/solve/schoolCertificates.test.ts` sweeps both sides of that line.
+
+A pair of lines that is not skew is answered by one policy in all three arguments: the
+degeneracy is decided before anything the answer does not use, an argument refuses only
+where its own machinery degenerates, and a refusal names the argument that answers
+instead. Parallel lines are a distance the geometric argument finds from any point of one
+to the other, and it proves the parallelism the way the figure gives it rather than through
+a cosine rule over three derived lengths; the volume identity `6V = AB·CD·d·sinφ` and the
+coordinate mixed product both vanish there, so each refuses in its own words and points at
+the geometric one. Crossing lines are answered by all three: the four points are coplanar,
+which the geometric argument proves once — not three times over, as it did while it reached
+the same conclusion through a zero height, a zero volume and a zero distance in turn — and
+the angle between the lines is never derived, because the conclusion does not read it. A
+degenerate tetrahedron says that its fourth vertex lies in the plane of the other three;
+`V = ⅓·S_{CBD}·AA = ⅓·8·0 = 0` measured a height whose two ends are one point.
+
 Over skew lines the volume method states `6V = AB·CD·d·sinφ` as a chain of steps rather than
 as one sentence about a construction nobody drew. The second line is carried to a vertex of
 the first, so `AK ∥ CD` and `AK = CD` make `AKDC` a parallelogram and `KD ∥ AC`: the apexes
@@ -2144,9 +2200,16 @@ volume already obtained from a base of the figure. The plane `ABK` then runs thr
 first line parallel to the second, so every point of `CD` is the sought distance away from
 it; the perpendicular dropped from `C` is named (`P`) like every other auxiliary point, and
 its length is what `d` measures. The base area is `½·AB·CD·sinφ` off the angle the argument
-has already derived, and `d = 3V/S` closes the identity instead of opening with it. Each of
-the four claims is a step with cues of its own — the parallelogram and the common base, the
-plane and the perpendicular, the triangle and its angle, the base exchanged — because a
+has already derived, and `d = 3V/S` closes the identity instead of opening with it. That
+angle is asked of the pair the task names, not of the carried segment, although the two are
+equal by construction: only the original question reaches a perpendicularity the figure
+gives — `AB ⊥ (CHD)` answers `φ = 90°` in one step, where a segment ending on a constructed
+point leaves nothing but two median formulas, Stewart and the cosine rule to arrive at the
+same zero. The carrying step stands before the angle that rests on it, and where the angle
+was realised on that very parallel its own sentence is dropped: the carrying step states
+the same parallelism together with the equality the identity substitutes. Each of the four
+claims is a step with cues of its own — the parallelogram and the common base, the plane
+and the perpendicular, the triangle and its angle, the base exchanged — because a
 method whose whole value is the school derivation may not ask the class to take a
 construction on trust; a plane-membership step draws the plane it names for the same reason.
 `src/solve/skewVolume.test.ts` checks both properties over the task book and over a grid of
@@ -2194,6 +2257,21 @@ instructing the class to do the opposite of the answer printed underneath.
 linear-angle pair over a grid of figures and plane pairs, because the task book happens to
 hold only solutions whose perpendiculars already share a foot.
 
+The angle between two lines is realised where the figure already puts them together. The
+second line used to be carried to the first point of the first line whatever the figure
+offered — over `AM` and `BB₁` of a cube, with `M` the midpoint of `CC₁`, that invented a
+point `K` beside `A` and then measured the triangle it made with the median-length formula
+twice, while `BB₁ ∥ CC₁` is the figure's own definition and `M` lies on `CC₁`. `lineAngle`
+therefore looks first for a segment of the figure parallel to the second line and passing
+through a point of the first: the direction is checked before anything else, because that
+is cheap, and only a parallel that survives it is asked to prove itself through
+`nativeParallel` and a line membership. Every such realisation is built and the shortest
+wins, the way `volume` chooses its base — which vertex the parallel passes through decides
+whether the triangle carries a right angle the figure gives or needs a length of its own.
+`src/solve/school.test.ts` sweeps every lateral edge of a cube and of a hexagonal prism
+against every other one and requires both that no line is carried and that the answer still
+equals the coordinate argument's.
+
 A polygon's area is derived in the step that prints it, not asserted. «S = ½|Σ …| = 12√3»
 is a correct sentence and a closed box: the class sees the definition and the result with
 nothing between them to follow. `polygonAreaVector` (`src/geometry/section.ts`) is
@@ -2240,9 +2318,21 @@ area machinery serves a section, a face and a base, so the caller says which of 
 is measuring and the explanation uses that word instead of calling the base of a pyramid a
 section. What is left after that is caught generically in `solveSchool`: a step whose title,
 formulas and explanation repeat an earlier one is dropped — two branches of one argument can
-each derive the same base area — and a title that still stands twice takes the name of the
+each derive the same base area — as is a step that answers the same quantity a second time
+by another route, where the two chains differ line by line and end on one result: a height
+to the hypotenuse was derived once through the Pythagorean theorem and once through its
+converse, and both ended on `MH = √6`. A title that still stands twice takes the name of the
 object its own result cue highlights. The property is checked over the whole task book in
 `src/solve/printedProof.test.ts`.
+
+That generic disambiguator cannot help when the two steps highlight the same object —
+«Коллинеарные лучи — φ» twice, «Точка в плоскости грани — A» twice, where the appended name
+is the same name — so a title names its own objects instead of leaving it to be appended:
+the rays a collinearity is about, the base a centre is the centre of, the plane a point is
+proved to lie in, the line a right angle stands on, the segment a parallel translation
+carries. `src/solve/school.test.ts` sweeps every figure of the grid against every kind of
+task it supports and requires that no solution repeat a title, because a collision needs one
+solution to want the same construction twice and the task book holds few of those.
 
 A step that builds a point says which point it built and what kind of point it is.
 `divisionTitle` (`src/solve/schoolProof.ts`) writes that title once, out of the segment and
@@ -2268,6 +2358,26 @@ isosceles triangle states that its foot is the midpoint of the base, the step th
 the directed share states where the foot is, the centre of symmetry states that it halves
 the diagonal — that step becomes the definition and the bare construction step is dropped
 rather than repeated under a second title.
+
+A trace of the section continues the way it is drawn at the board. A new corner enters the
+polygon through a parallel of a line already in it, and that parallel is taken from the
+figure: first from its own definition, where two lateral edges of a prism are parallel
+because a prism is what it is (`nativeParallel`), and otherwise from a pair of parallel
+faces, because two parallel planes cut by a third meet it in two parallel lines, so opposite
+bases and — on a prism with an even base — opposite side faces hand the parallelism over in
+one step (`parallelByFaces`, `src/solve/school.ts`). The shorter sentence wins and the
+definition wins a tie: deriving `DD₁ ∥ AA₁` from the two side faces those edges happen to
+lie in is a longer way to say what the figure states outright, and on a box it costs a
+plane-membership step first. Only the pairs that claim parallelism carry the side faces; a
+caller measuring the distance between two parallel planes takes it along the segment
+joining corresponding vertices, and between two opposite side faces of a hexagonal prism
+that segment is the long diagonal `AD = 4` while the planes are `2√3` apart.
+Underneath both lies the metric route — the median-length formula for every segment from a
+vertex to a constructed point, the cosine rule over them, and a collinearity read off the
+resulting angle — which is what a section of a hexagonal prism spends most of its steps on
+when neither shortcut applies. The corner is still *found* and then proved to lie on the
+trace, rather than being defined as the intersection of the trace with the edge; defining it
+that way is what would bring the longest sections down to the length a board writes them at.
 
 The vertices of a section are named by one rule for both arguments, `labelPolygon`
 (`src/solve/helpers.ts`). A corner that is already a point of the scene keeps the teacher's
@@ -2297,6 +2407,25 @@ need is never built; the parallelogram branch of `quadrilateralArea` asks instea
 `lineAngle`, so a face carries neither a base diagonal nor a cosine rule that ends at
 `cos φ = 0`. A right angle that is genuinely derived — an octahedron is not one of the
 covered templates — keeps its metric derivation.
+
+That premise speaks about native vertices, and the right angle a regular pyramid gives
+stands between two constructed points: the centre of the base and the foot of an apothem.
+`SchoolProof.figureRight` is the wider question every caller asks — `templateRight` first,
+and failing that the figure's own vertical. `verticalFoot` is that vertical without its
+length, because a premise about the angle needs the foot and the base plane and nothing
+else; `planeMembership` puts the other end in that plane; and a line of a plane is
+perpendicular to every line perpendicular to the plane, which is the sentence the step
+carries. Asking it costs nothing and saves the third side: `footLine` no longer reaches the
+right angle at the end of a line through the converse Pythagorean theorem, and the angle at
+a vertex of a triangle whose other vertex carries a right angle is written as the ratio of
+two of its sides — «cos φ = OH/SH» over the linear angle of a dihedral angle at the base of
+a regular pyramid, where the cosine rule used to restate `SO ⊥ (ABC)` through a height
+derived for that one purpose. The shape of the printed line follows «Угол прямой с её
+проекцией»: the substitution stands unless one of the two lengths is a fraction of its own,
+which would stack one bar over another, or unless it already coincides with the answer.
+`src/solve/school.test.ts` sweeps the corpus for both halves — no metric right-angle step on
+a pair the premise accepts, and no cosine rule on a triangle whose other vertex the figure
+already makes right.
 
 The three-perpendiculars theorem speaks about a line of the base plane, so both arguments
 that invoke it establish that membership before they conclude anything: the distance to a
@@ -2486,9 +2615,14 @@ separate question, and `templateRectangleArea` tries all four: two adjacent corn
 side, so only the opposite pair can differ in both lengths, and the cheapest pair keeps a
 lateral face on the base side and the edge the figure has already stated instead of dragging
 in the equality of the two bases. The faces themselves are listed in the figure's own
-order — ranked by their vertices as the scene numbers them — so the chain
+order — ranked by their vertices as the scene numbers them, a face's own lowest vertex
+demoted to its second-lowest whenever the next rank up is not also its own — so the chain
 `S_{AA₁B₁B} = … = S_{AA₁F₁F}` closes on the last side of the prism rather than on
-whichever facet the hull happened to report last.
+whichever facet the hull happened to report last, or on the second one because the last
+side and the first happen to share their lowest vertex. A cube is the one exception: its
+synthetic argument (`readSolid`, `school.ts`) lists all six faces from a hand-written
+table that puts both bases ahead of every lateral face, so its own chain does not close
+where the coordinate argument's does.
 
 The volume of a polyhedron derives the number it divides by six. One line per pyramid used
 to read `V_{ABCS} = 144/6 = 24`, where 144 is the modulus of a mixed product written
@@ -2499,6 +2633,10 @@ face's own area vector answers both: `u⃗` is the sum of the fan's cross produc
 `|u⃗|` is twice the area and `|u⃗ · AP⃗|/|u⃗|` the height, and the identity is `⅓S·h` written
 in coordinates. It is the same `u⃗` the total surface derives face by face, one narrow line
 apiece, and every number in it can be checked against the coordinates of the first step.
+Equal pyramids are grouped the same way equal faces are, and in the same figure's own
+order: a twelve-gonal prism's eleven pieces are six distinct volumes, so the decomposition
+derives each once and names the rest of its group equal to it, rather than repeating a
+derivation the volume below already collects into a multiple.
 
 A body's formula is stated in letters, substituted, and only then answered, like every other
 formula in the platform. `V = πr²h = 20π` printed the rule and the result with nothing
@@ -2531,10 +2669,17 @@ with nothing on its left and then asserted the result on a line of its own.
 
 A quotient does not stack one bar over another. The lengths a school argument divides really
 do come out as fractions, and `(6√2·12√17/17)/(15√34/17)` is three storeys of fraction in a
-309 px column. `ratioSubstitutionTex` writes such a division with a colon instead — the sign
-a Russian textbook divides with — and brackets the divisor whatever shape it has, because
-`a·b : 4√2` otherwise divides by four and multiplies by the root, to a reader and to the
-arithmetic oracle alike.
+309 px column. `ratioSubstitutionTex` and `quotientSubstitutionTex` write such a division
+with a colon instead — the sign a Russian textbook divides with — and bracket the divisor
+whatever shape it has, because `a·b : 4√2` otherwise divides by four and multiplies by the
+root, to a reader and to the arithmetic oracle alike; the numerator is bracketed too whenever
+it is a sum of more than one term, for the same reason. The coordinate argument's own
+quotients — a cosine, a sine, a distance, a volume — make the same choice through `dividedTex`
+in `solvers.ts`, which asks `quotientSubstitutionTex` the same question for a single
+already-signed numerator. A regular base's
+circumradius by its central angle is left stacked on purpose: the table cosine of 60°, 120°,
+45°… prints as one small fraction inside a parenthesised difference, `R^2=\dfrac{4}{2(1-1/2)}`,
+and a colon there would only add a second notation to a line that was never too wide.
 
 A directed share is substituted where it stands rather than computed on the way in. With
 `t = 2` the weights of `(1−t)AH² + tAM² − t(1−t)HM²` are `−1` and `2`, and the substituted

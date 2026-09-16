@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer } from '../app/store';
 import { givenRoundBodyHeight } from './bodyStatement';
 import { generatedStatementWarning, statementParts, statementText } from './statement';
+import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 
 for (const template of ['cylinder', 'cone', 'sphere'] as const) {
   describe(`generated ${template} task givens`, () => {
@@ -145,4 +146,43 @@ it('refreshes the bounded level-certificate notice after target, plane or defini
     ? { ...point, def: { ...point.def, t: '1/3' } } : point) } };
   expect(generatedStatementWarning(changed)).toContain('положение центров');
   expect(generatedStatementWarning(state)).toBeNull();
+});
+
+/*
+ * A stated size is a given, and a given is written in the magnitude its answer will carry.
+ *
+ * The three body kinds word the radius differently — «цилиндр OO₁ радиуса 2», «…и радиусом
+ * 2» — so the sweep reads whatever follows the word rather than matching one sentence, and
+ * it runs every scale against a whole number and a radical: `dimensionalPlain` brackets a
+ * compound value, and a rule checked on «2» alone would not see that.
+ */
+for (const template of ['cylinder', 'cone', 'sphere'] as const) {
+  it(`states the sizes of a ${template} in the document's own magnitude`, () => {
+    for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')]) {
+      for (const r of ['2', '√2']) {
+        let state = reducer(createInitialState(), { type: 'set-template', id: template });
+        state = reducer(state, { type: 'set-template-param', key: 'r', value: r });
+        if (template !== 'sphere') state = reducer(state, { type: 'set-template-param', key: 'h', value: '5' });
+        state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+        state = reducer(state, { type: 'set-scale', scale });
+        const text = statementText(state);
+        expect(text.match(/радиус(?:а|ом) ([^,.]+)/)?.[1]).toBe(dimensionalPlain(r, 1, scale));
+        if (template !== 'sphere') expect(text).toContain(`высота равна ${dimensionalPlain('5', 1, scale)}`);
+      }
+    }
+  });
+}
+
+it('leaves a coordinate of the frame bare while the sizes beside it carry the unit', () => {
+  let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+  state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+  state = reducer(state, { type: 'set-scale', scale: unitScale('cm') });
+  // A redefined axis drops the declared height (D-012) and states the point instead.
+  state = reducer(state, { type: 'set-point-coord', id: 'O1', axis: 'z', value: '7' });
+  const text = statementText(state);
+  const radius = state.scene.bodies[0].radius;
+  expect(radius.kind).toBe('expr');
+  expect(text).toContain('O₁(0; 0; 7)');
+  expect(text).toContain(`радиуса ${dimensionalPlain(radius.kind === 'expr' ? radius.value : '', 1, unitScale('cm'))}`);
+  expect(text).not.toContain('высота равна');
 });

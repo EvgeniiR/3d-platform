@@ -5,7 +5,7 @@ import { type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul,
 import { rat, ratCmp } from '../math/rational';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { vAdd, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
-import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
+import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, ratioSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, texPoint, texSegment, type LengthFact } from './schoolProof';
 import type { SolveInput } from './solvers';
 import { FIGURE_TARGET, getTaskSpec, usesBodyFormulas, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
@@ -15,7 +15,14 @@ const QUARTER = rat(1n, 4n), HALF_RAD = radMulRat(radFromInt(1), rat(1n, 2n)), Q
 const square = (x: Rad): Rad => radMul(x, x);
 interface Projection { point: Pt; height: LengthFact; steps: SolutionStep[] }
 interface Area { sq: Rad; steps: SolutionStep[]; cues: Cue[] }
-interface Volume { sq: Rad; steps: SolutionStep[]; cues: Cue[] }
+/**
+ * `supportingHeightSq` is the height the volume was actually measured with, when it was
+ * measured from a base of its own: the quantity D-091 requires to have been obtained
+ * independently of the one being asked for. A caller that divides this volume by a base
+ * area to recover a height compares the two, because in a figure symmetric enough — a
+ * regular tetrahedron — «another base» is the same measurement under another name.
+ */
+interface Volume { sq: Rad; steps: SolutionStep[]; cues: Cue[]; supportingHeightSq?: Rad; others?: Volume[] }
 
 function planeOf(points: Pt[]): Plane {
   const plane=planeFromPoints(points[0].position,points[1].position,points[2].position);
@@ -31,17 +38,12 @@ function certifyPerpendicular(point: Pt,foot: Pt,plane: Plane): void {
 }
 
 function verticalHeight(proof:SchoolProof,point:Pt):{foot:Pt;base:Pt[];height:LengthFact;steps:SolutionStep[]}|null {
-  let base:Pt[],foot:Pt|undefined;
-  const vertices=proof.vertices,index=vertices.findIndex(p=>p.id===point.id);
-  if(index<0)return null;
-  if(proof.templateId==='cube'||proof.templateId==='box'){base=vertices.slice(0,4);if(index>=4)foot=base[index-4];}
-  else if(proof.templateId==='prism'){const n=vertices.length/2;base=vertices.slice(0,n);if(index>=n)foot=base[index-n];}
-  else if(proof.templateId==='pyramid'&&index===vertices.length-1&&proof.regularBase){base=proof.regularBase.vertices;foot=proof.regularBase.center;}
-  else return null;
-  if(!foot)return null;
+  const vertical=proof.verticalFoot(point);
+  if(!vertical)return null;
+  const {foot,base}=vertical;
   const height=proof.length(point,foot);
   const step=proof.step('Перпендикуляр к основанию',[`${texSegment(point,foot)}\\perp (${base.map(texPoint).join('')})`],'Боковое ребро прямой призмы или высота правильной пирамиды перпендикулярны основанию по определению. Основание этого перпендикуляра является ортогональной проекцией вершины.',[planeCue(base.slice(0,3)),segmentCue(point,foot)]);
-  return {foot,base,height,steps:combineSteps(proof.regularBase?.steps??[],height.steps,[step])};
+  return {foot,base,height,steps:combineSteps(vertical.steps,height.steps,[step])};
 }
 function basePerpendicular(proof:SchoolProof,origin:Pt,a:Pt,b:Pt):SolutionStep[]|null {
   if(vEq(origin.position,a.position)||vEq(origin.position,b.position)||!radIsZero(vDot(vSub(a.position,origin.position),vSub(b.position,origin.position))))return null;
@@ -126,11 +128,56 @@ function divisionProjection(proof:SchoolProof,point:Pt,planePoints:Pt[]):Project
 function givenLength(height:LengthFact):SolutionStep[] {
   return height.steps.length===1&&height.steps[0].group?[]:height.steps;
 }
-function parallelTemplateProjection(proof:SchoolProof,point:Pt,planePoints:Pt[]):Projection|null {
-  const vertices=proof.vertices;
-  const pairs:Pt[][][]=[];
-  if(proof.templateId==='prism'){const n=vertices.length/2;pairs.push([vertices.slice(0,n),vertices.slice(n)]);}
+/**
+ * The pairs of parallel faces the figure's own definition gives.
+ *
+ * `lateral` adds the opposite side faces of a prism with an even base, which are parallel
+ * for the same reason its bases are. They are deliberately absent by default: a caller
+ * that measures the distance between two parallel planes takes it along the segment
+ * joining corresponding vertices, and that segment is perpendicular to both planes only
+ * for the bases — between two opposite side faces of a hexagonal prism it is the long
+ * diagonal `AD = 4`, while the planes are `2√3` apart.
+ */
+function parallelFacePairs(proof:SchoolProof,lateral=false):Pt[][][] {
+  const vertices=proof.vertices,pairs:Pt[][][]=[];
+  if(proof.templateId==='prism'){
+    const n=vertices.length/2;
+    pairs.push([vertices.slice(0,n),vertices.slice(n)]);
+    if(lateral&&n%2===0)for(let i=0;i<n/2;i++) {
+      const face=(k:number)=>[vertices[k],vertices[(k+1)%n],vertices[n+(k+1)%n],vertices[n+k]];
+      pairs.push([face(i),face(i+n/2)]);
+    }
+  }
   if(proof.templateId==='cube'||proof.templateId==='box')for(const [a,b] of [[[0,1,2,3],[4,5,6,7]],[[0,1,5,4],[3,2,6,7]],[[0,3,7,4],[1,2,6,5]]])pairs.push([a.map(i=>vertices[i]),b.map(i=>vertices[i])]);
+  return pairs;
+}
+/*
+ * Two parallel planes cut by a third meet it in two parallel lines.
+ *
+ * This is how a section is built at the board, and it is the one route to the parallel
+ * trace that costs no lengths at all. Without it the proof of `P₁P₂ ∥ AE₁` ran through
+ * `lineAngle`: the median-length formula for every segment from a vertex to a constructed
+ * point, the cosine rule on top of them, and a collinearity read off the angle — eighteen
+ * such steps in the section of a hexagonal prism through `A`, `D₁` and the midpoint of
+ * `AB`, which is why that solution reached sixty-nine steps.
+ */
+function parallelByFaces(proof:SchoolProof,a:Pt,b:Pt,c:Pt,d:Pt):SolutionStep[]|null {
+  for(const pair of parallelFacePairs(proof,true))for(const [first,second] of [pair,[pair[1],pair[0]]]) {
+    const near=[a,b].map(point=>proof.planeMembership(point,first.slice(0,3)));
+    if(near.some(witness=>witness===null))continue;
+    const far=[c,d].map(point=>proof.planeMembership(point,second.slice(0,3)));
+    if(far.some(witness=>witness===null))continue;
+    const step=proof.step(`${segmentTitle(a,b)} ∥ ${segmentTitle(c,d)} по параллельным граням`,[
+      `(${first.map(texPoint).join('')})\\parallel (${second.map(texPoint).join('')})`,
+      lineRelation(a,b,c,d),
+    ],'Противоположные грани прямоугольного параллелепипеда или основания прямой призмы параллельны. Секущая плоскость пересекает две параллельные плоскости по параллельным прямым.',
+      [planeCue(first.slice(0,3),'a'),planeCue(second.slice(0,3),'b'),segmentCue(a,b),segmentCue(c,d,'result')]);
+    return combineSteps(...near as SolutionStep[][],...far as SolutionStep[][],[step]);
+  }
+  return null;
+}
+function parallelTemplateProjection(proof:SchoolProof,point:Pt,planePoints:Pt[]):Projection|null {
+  const pairs=parallelFacePairs(proof);
   for(const pair of pairs)for(const [source,target] of [pair,[pair[1],pair[0]]]){
     const targetMembership=planePoints.map(p=>proof.planeMembership(p,target.slice(0,3)));
     if(targetMembership.some(w=>w===null))continue;
@@ -416,7 +463,16 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
     const centralSquare=proof.octahedralBase(apex)?.base;
     const octaPartition=Boolean(centralSquare?.length===4&&base.every(p=>centralSquare.some(q=>q.id===p.id)));
     if(!proof.isNative(apex)||(!proof.isSimpleTemplatePlane(base)&&!octaPartition))continue;
-    const area=triangleArea(proof,base),height=projection(proof,apex,base),sq=radMulRat(radMul(area.sq,height.height.sq),rat(1n,9n));
+    const height=projection(proof,apex,base);
+    // A flat tetrahedron says the fourth vertex is in the plane of the other three, rather
+    // than measuring `AA`, a height whose two ends are one point, and multiplying by it.
+    if(radIsZero(height.height.sq)) {
+      const step=proof.step(`Вершина ${displayName(apex.name)} в плоскости ${base.map(p=>displayName(p.name)).join('')}`,['V=0'],
+        'Четвёртая вершина лежит в плоскости основания: высота к нему равна нулю, тетраэдр вырождается в плоскую фигуру и его объём равен нулю.',
+        [polygonCue(base,'a'),{kind:'point',at:apex.position,label:displayName(apex.name),color:'result'}]);
+      return {sq:ZERO,steps:combineSteps(height.steps,[step]),cues:step.cues};
+    }
+    const area=triangleArea(proof,base),sq=radMulRat(radMul(area.sq,height.height.sq),rat(1n,9n));
     const wholePrism=proof.templateId==='prism'&&proof.vertices.length===6;
     const cues:Cue[]=[...area.cues,segmentCue(apex,height.point,'result')];
     const partition=octaPartition?[proof.step('Разбиение октаэдра',[
@@ -457,13 +513,30 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
     return {sq,steps:combineSteps(original.steps,...defined.map(ray=>ray.steps),[step]),cues:step.cues};
   }
   let best:Volume|undefined;
+  const candidates:Volume[]=[];
   const forbidden=new Set(forbiddenBase?.map(p=>p.id)??[]);
   for(let index=0;index<4;index++) {
     const apex=tetra[index],base=tetra.filter((_,i)=>i!==index);
     if(forbidden.size===3&&base.every(p=>forbidden.has(p.id)))continue;
     try {
       if(!planeFromPoints(base[0].position,base[1].position,base[2].position))continue;
-      const area=triangleArea(proof,base),height=projection(proof,apex,base);
+      const flat=projection(proof,apex,base);
+      /*
+       * A degenerate tetrahedron says so, instead of measuring a height from a point to
+       * itself. `V = ⅓·S_{CBD}·AA = ⅓·8·0 = 0` printed a segment whose two ends are one
+       * point, under a title about the volume of a pyramid that is not there; what the
+       * class needs to read is that the fourth vertex lies in the plane of the other three.
+       */
+      if(radIsZero(flat.height.sq)) {
+        const named=base.map(p=>displayName(p.name)).join('');
+        const step=proof.step(`Вершина ${displayName(apex.name)} в плоскости ${named}`,['V=0'],
+          'Четвёртая вершина лежит в плоскости основания: высота к нему равна нулю, тетраэдр вырождается в плоскую фигуру и его объём равен нулю.',
+          [polygonCue(base,'a'),{kind:'point',at:apex.position,label:displayName(apex.name),color:'result'}]);
+        const degenerate={sq:ZERO,steps:combineSteps(flat.steps,[step]),cues:step.cues};
+        if(!best||degenerate.steps.length<best.steps.length)best=degenerate;
+        continue;
+      }
+      const area=triangleArea(proof,base),height=flat;
       const sq=radMulRat(radMul(area.sq,height.height.sq),rat(1n,9n));
       const cues:Cue[]=[...area.cues,segmentCue(apex,height.point,'result')];
       // The step names the pyramid it measures and the base it measures it from: «Объём
@@ -473,18 +546,61 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
         `V=\\dfrac13 S_{${base.map(texPoint).join('')}}\\cdot ${texSegment(apex,height.point)}`,
       `V=\\dfrac13\\cdot ${valueInContextTex(rootValue(area.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(height.height.sq), 'factor')}=${rootValue(sq).tex}`,
       ],forbiddenBase?'Выбрано другое основание тетраэдра. Его площадь и соответствующая высота найдены независимо от искомого расстояния; поэтому объём не использует искомую величину.':'Объём тетраэдра равен трети произведения площади основания на перпендикулярную этому основанию высоту.',cues);
-      const result={sq,steps:combineSteps(area.steps,height.steps,[step]),cues};
+      const result={sq,steps:combineSteps(area.steps,height.steps,[step]),cues,supportingHeightSq:height.height.sq};
+      candidates.push(result);
       if(!best||result.steps.length<best.steps.length)best=result;
     }catch(error){if(!(error instanceof SchoolProofError))throw error;}
   }
   if(!best)throw new SchoolProofError('Не удалось независимо вывести площадь другого основания и его высоту школьными теоремами. Метод объёмов для этих данных недоступен.');
-  return best;
+  /*
+   * The shortest chain wins, but the caller may have to refuse it: a base whose height is
+   * the very distance being asked for proves nothing (D-091), and which base is shortest is
+   * decided here, before that question is asked. The others travel with it so the caller
+   * can take the next one instead of losing the method over an accident of brevity.
+   */
+  return {...best,others:candidates.filter(candidate=>candidate!==best)};
 }
 
 interface AngleResult {answer:string;steps:SolutionStep[];cosSq:Rad|null;cues:Cue[];setupSteps?:SolutionStep[];supplementary?:boolean;rays?:[Pt,Pt]}
+/*
+ * The angle at `origin` when the figure gives a right angle at one of the other two
+ * vertices: a ratio of two sides instead of the cosine rule over three.
+ *
+ * «Двугранный угол при основании правильной пирамиды» ended on
+ * `cos φ = (OH² + SH² − OS²)/(2·OH·SH)` although the same solution had already stated
+ * `SO ⊥ (ABC)` — and in a right triangle a teacher writes `cos φ = OH/SH`. The third side
+ * is not merely redundant there: it is the one length the shorter argument never needs, so
+ * it is asked for only after this route has been refused. The leg written out follows
+ * «Угол прямой с её проекцией» — the substitution is shown unless one of the two lengths
+ * is a fraction of its own, which would stack one bar over another, or unless it already
+ * coincides with the answer and has nothing to show between the letters and it.
+ */
+function rightTriangleAngle(proof:SchoolProof,origin:Pt,a:Pt,b:Pt,first:LengthFact,second:LengthFact):AngleResult|null {
+  for(const [vertex,adjacent,hypotenuse,far] of [[a,first,second,b],[b,second,first,a]] as const) {
+    // The hypotenuse is the longest side: a premise that says otherwise is about another
+    // configuration than the one these three lengths describe.
+    if(radSign(radSub(hypotenuse.sq,adjacent.sq))<=0)continue;
+    const premise=proof.figureRight(vertex,origin,far);
+    if(!premise)continue;
+    const leg=rootValue(adjacent.sq),hypotenuseValue=rootValue(hypotenuse.sq);
+    const cosine=divideRoots(leg,hypotenuseValue);
+    const ratio=`\\dfrac{${leg.tex}}{${hypotenuseValue.tex}}`;
+    const written=[leg.tex,hypotenuseValue.tex].every(part=>!part.includes('\\dfrac'))&&ratio!==cosine.tex;
+    const cues:Cue[]=[segmentCue(origin,a,'a'),segmentCue(origin,b,'b'),{kind:'point',at:origin.position,label:displayName(origin.name),color:'aux'},{kind:'angle',at:origin.position,toward1:a.position,toward2:b.position,color:'result',label:'φ'}];
+    const step=proof.step(`Косинус угла в прямоугольном треугольнике ${polygonTitle([a,origin,b])}`,[
+      `\\cos\\varphi=\\dfrac{${texSegment(origin,vertex)}}{${texSegment(origin,far)}}${written?`=${ratio}`:''}=${cosine.tex}`,
+    ],`Прямой угол стоит при вершине ${displayName(vertex.name)}, поэтому треугольник прямоугольный. Косинус острого угла в нём — отношение прилежащего катета к гипотенузе.`,cues);
+    return {answer:`\\varphi = ${angleFromValue('arccos',cosine).tex}`,cosSq:radDiv(adjacent.sq,hypotenuse.sq),cues,
+      steps:combineSteps(first.steps,second.steps,premise,[step])};
+  }
+  return null;
+}
 function triangleAngle(proof: SchoolProof,origin: Pt,a: Pt,b: Pt,acute: boolean):AngleResult {
-  const first=proof.length(origin,a),second=proof.length(origin,b),opposite=proof.length(a,b);
+  const first=proof.length(origin,a),second=proof.length(origin,b);
   if(radIsZero(first.sq)||radIsZero(second.sq))throw new SchoolProofError('Одна из сторон угла выродилась в точку.');
+  const right=rightTriangleAngle(proof,origin,a,b,first,second);
+  if(right)return right;
+  const opposite=proof.length(a,b);
   const raw=radSub(radAdd(first.sq,second.sq),opposite.sq);
   const denominator=radMul(radFromInt(4),radMul(first.sq,second.sq));
   const cosine=divideByRoot(acute?radAbs(raw):raw,rootValue(denominator));
@@ -493,7 +609,7 @@ function triangleAngle(proof: SchoolProof,origin: Pt,a: Pt,b: Pt,acute: boolean)
   const collinear=radEq(square(raw),denominator);
   const angleName=supplementary?'\\theta':'\\varphi';
   const originalCues:Cue[]=[segmentCue(origin,a,'a'),segmentCue(origin,b,'b'),{kind:'point',at:origin.position,label:displayName(origin.name),color:'aux'},{kind:'angle',at:origin.position,toward1:a.position,toward2:b.position,color:'result',label:supplementary?'θ':'φ'}];
-  const step=proof.step(collinear?'Коллинеарные лучи':`Теорема косинусов в треугольнике ${polygonTitle([a,origin,b])}`,[
+  const step=proof.step(collinear?`Коллинеарные лучи ${segmentTitle(origin,a)} и ${segmentTitle(origin,b)}`:`Теорема косинусов в треугольнике ${polygonTitle([a,origin,b])}`,[
     `\\cos${angleName}=\\dfrac{${texSegment(origin,a)}^2+${texSegment(origin,b)}^2-${texSegment(a,b)}^2}{2\\,${texSegment(origin,a)}\\cdot ${texSegment(origin,b)}}`,
     `\\cos${angleName}=${quotientSubstitutionTex(
       [substitutedTerm(first.sq),substitutedTerm(second.sq),substitutedTerm(opposite.sq,MINUS_ONE)],
@@ -509,7 +625,7 @@ function triangleAngle(proof: SchoolProof,origin: Pt,a: Pt,b: Pt,acute: boolean)
     ],'Продолжаем второй луч за общую вершину и откладываем на противоположном луче равный отрезок. Полученные углы смежные.',[segmentCue(b,other,'b'),{kind:'point',at:other.position,label:displayName(other.name),color:'aux'}]);
     setupSteps=[setup];
     cues=[segmentCue(origin,a,'a'),segmentCue(origin,other,'b'),{kind:'point',at:origin.position,label:displayName(origin.name),color:'aux'},{kind:'angle',at:origin.position,toward1:a.position,toward2:other.position,color:'result',label:'φ'}];
-    conclusion=[proof.step('Острый угол между прямыми или плоскостями',[
+    conclusion=[proof.step(`Острый угол между ${segmentTitle(origin,a)} и ${segmentTitle(origin,other)}`,[
       `\\varphi=\\angle ${texPoint(a)}${texPoint(origin)}${texPoint(other)}=180^\\circ-\\theta`,
       `\\cos\\varphi=-\\cos\\theta=${cosine.tex}`,
     ],'Угол между прямыми или плоскостями выбирают не больше 90°. Найденный линейный угол тупой, поэтому берём смежный угол на построенном противоположном луче. Именно он отмечен на чертеже буквой φ.',cues)];
@@ -573,6 +689,41 @@ function lineAngle(proof: SchoolProof,first: Pt[],second: Pt[]): {answer:string;
     const step=proof.step('Теорема о трёх перпендикулярах',[`${texSegment(a,basePoint)}\\perp ${texSegment(a,vertical.foot)},\\qquad ${texSegment(a,basePoint)}\\perp ${texSegment(a,top)},\\qquad\\varphi=90^\\circ`],'Прямая в плоскости основания перпендикулярна проекции наклонной. По теореме о трёх перпендикулярах она перпендикулярна и самой наклонной.',cues);
     return {answer:'\\varphi = 90^\\circ',cosSq:ZERO,cues,steps:combineSteps(vertical.steps,perpendicular,[step])};
   }
+  /*
+   * A parallel of the second line that the figure already draws through a point of the
+   * first: the angle is realised there, and nothing is carried anywhere.
+   *
+   * Over `AM` and `BB₁` of a cube, with `M` the midpoint of `CC₁`, the translation put an
+   * auxiliary `K` beside `A` and then measured the triangle `ABK` with the median-length
+   * formula twice. But `BB₁ ∥ CC₁` is the figure's own definition and `M` lies on `CC₁`,
+   * so the angle stands at `M` between `MA` and `MC` with no construction at all. The
+   * search runs over the figure's own segments — the direction is checked first, which is
+   * cheap, and only a parallel that survives that is asked to prove itself.
+   */
+  let realisation:{answer:string;steps:SolutionStep[];cosSq:Rad|null;cues:Cue[]}|undefined;
+  // Only for lines that do not already meet: where they share a vertex the angle is
+  // realised there by the branches above, and there is nothing to carry anywhere.
+  if(a.id!==c.id)for(const vertex of [a,b]) {
+    const other=vertex.id===a.id?b:a;
+    for(const p of proof.vertices)for(const q of proof.vertices) {
+      if(p.id===q.id||!vParallel(vSub(q.position,p.position),vSub(d.position,c.position)))continue;
+      const toward=vertex.id===p.id?q:p;
+      if(vEq(toward.position,vertex.position)||vEq(toward.position,other.position))continue;
+      const on=vertex.id===p.id||vertex.id===q.id?[]:proof.lineMembership(vertex,p,q);
+      if(!on)continue;
+      const parallel=nativeParallel(proof,p,q,c,d);
+      if(!parallel)continue;
+      try {
+        const angle=triangleAngle(proof,vertex,other,toward,true);
+        const candidate={...angle,steps:combineSteps(parallel,on,angle.steps)};
+        // The shortest of the realisations wins, the way `volume` chooses its base: which
+        // vertex of the first line the parallel happens to pass through decides whether the
+        // triangle is right or needs the median-length formula twice.
+        if(!realisation||candidate.steps.length<realisation.steps.length)realisation=candidate;
+      }catch(error){if(!(error instanceof SchoolProofError))throw error;}
+    }
+  }
+  if(realisation)return realisation;
   let transfer:SolutionStep[]=[];
   let translated=d;
   if(a.id!==c.id) {
@@ -668,10 +819,24 @@ function compactSchoolSteps(steps:SolutionStep[]):SolutionStep[] {
  * explanation repeat an earlier one adds nothing to read.
  */
 function dropRepeatedSteps(steps:SolutionStep[]):SolutionStep[] {
-  const seen=new Set<string>();
+  const seen=new Set<string>(),answered=new Set<string>();
   return steps.filter(step=>{
     const said=[step.title,...step.lines,step.note??''].join('\n');
-    return !seen.has(said)&&Boolean(seen.add(said));
+    if(seen.has(said))return false;
+    seen.add(said);
+    /*
+     * The same quantity, answered twice under one title, by two routes to it.
+     *
+     * A height to the hypotenuse was derived once through the Pythagorean theorem and once
+     * through its converse — `AN²=MA²+MN²` against `MA²+MN²=AN²` — and both chains ended on
+     * the same `MH=√6`. The lines differ, so the literal comparison above keeps both, and
+     * in presentation mode the step counter is the class's only navigation: two steps that
+     * measure the same thing under the same title read as one step somebody repeated.
+     */
+    const result=`${step.title}\n${step.lines[step.lines.length-1]??''}`;
+    if(answered.has(result))return false;
+    answered.add(result);
+    return true;
   });
 }
 /*
@@ -1111,8 +1276,26 @@ function sectionSolution(proof:SchoolProof,input:SolveInput):Solution {
         for(let i=0;i<known.length&&!witness;i++)for(let j=i+1;j<known.length&&!witness;j++) {
           const u=known[i],v=known[j];
           if(vEq(anchor.position,candidate.position)||!vParallel(vSub(candidate.position,anchor.position),vSub(v.position,u.position)))continue;
-          const parallels=parallelProof(proof,anchor,candidate,u,v);
           const collinear=sameLine(anchor,candidate,u,v);
+          /*
+           * The trace continues along a line the construction already has, or along a
+           * parallel the figure gives. Its own definition comes first — two lateral edges
+           * of a prism are parallel «по определению», and deriving that from the two side
+           * faces they happen to lie in is a longer sentence about the same fact — and the
+           * pair of parallel faces cut by the section answers where no definition does.
+           * Both are what a teacher draws; the metric route below them — every length by
+           * the median formula, then the cosine rule, then a collinearity read off the
+           * angle — is what a section of a hexagonal prism used to spend sixty of its
+           * sixty-nine steps on.
+           */
+          const own=collinear?null:nativeParallel(proof,anchor,candidate,u,v);
+          // One sentence of the figure's own beats anything; a parallelogram read off four
+          // lengths does not, so the faces are asked whenever it costs more than that.
+          const byFaces=collinear||(own&&own.length<=1)?null:parallelByFaces(proof,anchor,candidate,u,v);
+          const shortcut=collinear
+            ?proof.lineMembership(candidate,u,v)??proof.lineMembership(candidate,anchor,u)
+            :own&&byFaces?(byFaces.length<own.length?byFaces:own):own??byFaces;
+          const parallels=shortcut??parallelProof(proof,anchor,candidate,u,v);
           const step=proof.step(collinear?'Продолжаем след сечения по той же прямой':'Продолжаем сечение по параллельной прямой',[
             `${lineRelation(anchor,candidate,u,v)},\\qquad ${texPoint(candidate)}\\in (${selected.map(texPoint).join('')})`,
           ],collinear?'Через общую точку проходит единственная прямая данного направления. Доказанные сонаправленные отрезки лежат на одной прямой секущей плоскости, поэтому новая точка также лежит в сечении.':'Параллельность уже доказана свойствами фигуры и школьными теоремами. Через точку секущей плоскости прямая, параллельная лежащей в ней прямой, также лежит в этой плоскости. Поэтому построенная точка на ребре — следующая вершина сечения.',[segmentCue(u,v,'a'),segmentCue(anchor,candidate,'result'),{kind:'point',at:candidate.position,label:displayName(candidate.name),color:'result'}]);
@@ -1428,7 +1611,9 @@ function skewVolumeSteps(proof:SchoolProof,line1:[Pt,Pt],line2:[Pt,Pt],translate
     [polygonCue(face,'result'),segmentCue(a,b,'a'),segmentCue(a,translated,'b'),segmentCue(c,d,'b'),{kind:'angle',at:a.position,toward1:b.position,toward2:translated.position,color:'result',label:'φ'}]);
   const conclusion=proof.step(`Тот же объём с основанием ${facePlain}`,[
     `V=\\dfrac13 S_{${faceTex}}\\,d,\\qquad d=\\dfrac{3V}{S_{${faceTex}}}`,
-    `d=\\dfrac{3\\cdot ${valueInContextTex(rootValue(volumeSq),'factor')}}{${area.tex}}=${rootValue(squared).tex}`,
+    // Through the shared generator, so a volume or an area that is itself a fraction is
+    // divided with a colon rather than stacked into a third storey.
+    `d=${ratioSubstitutionTex([radFromInt(3),rootValue(volumeSq)],area)}=${rootValue(squared).tex}`,
     `6V=${texSegment(a,b)}\\cdot ${texSegment(c,d)}\\cdot d\\sin\\varphi`,
   ],`Объём тетраэдра не зависит от выбора основания. Тот же тетраэдр читаем от основания ${facePlain}: высота к нему — искомое расстояние, а объём найден выше независимо от него. Подстановка площади даёт привычное тождество метода объёмов.`,
     [polygonCue(face,'a'),segmentCue(c,d,'b'),...height]);
@@ -1491,13 +1676,28 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
       const v=volume(proof,[point,...base],base),area=triangleArea(proof,base);
       const squared=radDiv(radMul(radFromInt(9),v.sq),area.sq);
       if(!squared)throw new SchoolProofError('Площадь основания равна нулю или деление не представимо точно.');
+      /*
+       * The volume has to be independent of the height it is then divided back into (D-091).
+       * Choosing another base of the tetrahedron is what usually makes it so — but in a
+       * regular tetrahedron every face is at the same distance from the opposite vertex, so
+       * «another base» measures the very thing being asked for: the answer appears three
+       * steps early, and the volume, having been built out of it, adds nothing to the proof.
+       * The method says so by name instead of printing the same number by a longer route.
+       * A zero distance is excluded: the point is in the plane, both heights are zero
+       * because the figure is flat there, and showing that is the whole of what the
+       * method has to say — it is not an answer restated.
+       */
+      const independent=v.supportingHeightSq&&!radIsZero(squared)&&radEq(v.supportingHeightSq,squared)
+        ?(v.others??[]).find(candidate=>candidate.supportingHeightSq&&!radEq(candidate.supportingHeightSq,squared))
+        :v;
+      if(!independent)throw new SchoolProofError('Высота, на которой держится объём, равна искомому расстоянию: ответ стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. Выберите геометрический метод.');
       const foot=footOnPlane(point.position,planeOf(base));
       const cues:Cue[]=[planeCue(base),...(foot?[{kind:'segment' as const,from:point.position,to:foot,color:'result' as const,label:'d'}]:[])];
       const step=proof.step(`Тот же объём с основанием ${base.map(p=>displayName(p.name)).join('')}`,[
         `V=\\dfrac13 S_{${base.map(texPoint).join('')}}\\,d,\\qquad d=\\dfrac{3V}{S_{${base.map(texPoint).join('')}}}`,
-        `d=\\dfrac{3\\cdot ${valueInContextTex(rootValue(v.sq), 'factor')}}{${rootValue(area.sq).tex}}=${rootValue(squared).tex}`,
+        `d=${ratioSubstitutionTex([radFromInt(3),rootValue(v.sq)],rootValue(area.sq))}=${rootValue(squared).tex}`,
       ],'Объём одного и того же тетраэдра не зависит от выбора основания. Теперь берём основание в заданной плоскости и выражаем искомую высоту.',cues);
-      return solution(getTaskSpec(kind).title,combineSteps(v.steps,area.steps,[step]),`d = ${lengthAnswer(rootValue(squared))}`,cues);
+      return solution(getTaskSpec(kind).title,combineSteps(independent.steps,area.steps,[step]),`d = ${lengthAnswer(rootValue(squared))}`,cues);
     }
     const result=projection(proof,point,base);
     const cues=[planeCue(base),segmentCue(point,result.point,'result')];
@@ -1603,16 +1803,39 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
     const first=vSub(b.position,a.position),second=vSub(d.position,c.position);
     if(vIsZero(first)||vIsZero(second))throw new SchoolProofError('Точки прямой совпадают.');
     if(vParallel(first,second)) {
-      if(method==='volume')throw new SchoolProofError('Для параллельных прямых тетраэдр вырождается: метод объёмов не определяет расстояние. Выберите геометрический метод.');
+      if(method==='volume')throw new SchoolProofError('Прямые параллельны: тетраэдр на них вырождается, и тождество 6V = AB·CD·d·sinφ не определяет расстояние. Расстояние между параллельными прямыми находит геометрический метод.');
       const foot=proof.footLine(c,a,b);
       const step=proof.step('Параллельные прямые',[`d=${texSegment(c,foot.foot)}=${rootValue(foot.height.sq).tex}`],'Расстояние между параллельными прямыми равно расстоянию от любой точки одной прямой до другой.',[segmentCue(a,b,'a'),segmentCue(c,d,'b'),segmentCue(c,foot.foot,'result')]);
-      return solution(getTaskSpec(kind).title,combineSteps(lineAngle(proof,s.l1,s.l2).steps,foot.steps,[step]),`d = ${lengthAnswer(rootValue(foot.height.sq))}`,step.cues);
+      // The figure's own parallel is one step; the cosine-rule chain that proved φ = 0 from
+      // three lengths is what `parallelProof` falls back to only when it has to.
+      let parallel:SolutionStep[];
+      try{parallel=parallelProof(proof,a,b,c,d);}catch(error){if(!(error instanceof SchoolProofError))throw error;parallel=lineAngle(proof,s.l1,s.l2).steps;}
+      return solution(getTaskSpec(kind).title,combineSteps(parallel,foot.steps,[step]),`d = ${lengthAnswer(rootValue(foot.height.sq))}`,step.cues);
     }
     const coplanar=radIsZero(vDot(vCross(first,second),vSub(c.position,a.position)));
     if(coplanar) {
-      const tetra=volume(proof,[a,b,c,d]),angle=lineAngle(proof,s.l1,s.l2);
-      const step=proof.step('Пересекающиеся прямые',[`V=0,\\qquad d=0`],'Нулевой объём доказан через нулевую высоту: четыре точки лежат в одной плоскости. Прямые не параллельны, поэтому пересекаются и расстояние между ними равно нулю.',[segmentCue(a,b,'a'),segmentCue(c,d,'b')]);
-      return solution(getTaskSpec(kind).title,combineSteps(tetra.steps,angle.steps,[step]),'d = 0',step.cues);
+      /*
+       * The non-parallel case above has already been taken, so nothing here needs the angle
+       * between the lines — and it used to be derived in full, a dozen steps of cosine rule
+       * whose result the conclusion never reads. What the answer rests on is that the four
+       * points are coplanar, which the degenerate tetrahedron states in one step.
+       */
+      /*
+       * Coplanarity, proved once. Going through `volume` said it three times over — the
+       * fourth point is in the plane of the other three, therefore the height is zero,
+       * therefore the volume is zero, therefore the distance is zero — where the first of
+       * those sentences is already the whole of the argument.
+       */
+      let coplanarSteps:SolutionStep[]|undefined;
+      for(const [point,plane] of [[d,[a,b,c]],[c,[a,b,d]],[b,[a,c,d]],[a,[b,c,d]]] as [Pt,Pt[]][]) {
+        if(!planeFromPoints(plane[0].position,plane[1].position,plane[2].position))continue;
+        const membership=proof.planeMembership(point,plane);
+        if(!membership)continue;
+        if(!coplanarSteps||membership.length<coplanarSteps.length)coplanarSteps=membership;
+      }
+      const tetra=coplanarSteps?{steps:coplanarSteps}:volume(proof,[a,b,c,d]);
+      const step=proof.step('Пересекающиеся прямые',['d=0'],'Нулевой объём тетраэдра на четырёх точках означает, что все они лежат в одной плоскости. Прямые этой плоскости не параллельны, поэтому пересекаются, и расстояние между ними равно нулю.',[segmentCue(a,b,'a'),segmentCue(c,d,'b')]);
+      return solution(getTaskSpec(kind).title,combineSteps(tetra.steps,[step]),'d = 0',step.cues);
     }
     if(method==='synthetic')for(const [u,v,p,q] of [[a,b,c,d],[c,d,a,b]]) {
       const fp=footOnLine(p.position,u.position,v.position),fq=footOnLine(q.position,u.position,v.position);
@@ -1625,15 +1848,31 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
       return solution(getTaskSpec(kind).title,combineSteps(firstHeight.positionSteps??[],firstHeight.steps,secondHeight.positionSteps??[],secondHeight.steps,common.steps,[step]),`d = ${lengthAnswer(rootValue(common.height.sq))}`,step.cues);
     }
     if(method==='volume') {
+      /*
+       * The angle is the one between the lines the task names, asked of that pair rather
+       * than of the carried segment. They are equal by construction, but only the original
+       * question reaches the perpendicularity a figure hands over: `AB ⊥ (CHD)` answers
+       * `φ = 90°` in one step, where the carried segment ends on a constructed point and
+       * leaves the metric chain — two median formulas, Stewart and the cosine rule — to
+       * arrive at the same zero five steps later.
+       */
+      const transferred=proof.translate(a,c,d,'K');
+      const transfer=proof.translationStep(a,c,d,transferred);
       const v=volume(proof,[a,b,c,d]),angle=lineAngle(proof,s.l1,s.l2),ab=proof.length(a,b),cd=proof.length(c,d);
       if(!angle.cosSq)throw new SchoolProofError('Тригонометрическое отношение не выражается точно.');
       const sinSq=radSub(radFromInt(1),angle.cosSq);
       const squared=radDiv(radMul(radFromInt(36),v.sq),radMul(radMul(ab.sq,cd.sq),sinSq));
       if(!squared)throw new SchoolProofError('Метод объёмов требует непараллельные прямые.');
-      const transferred=proof.translate(a,c,d,'K');
-      const transfer=proof.translationStep(a,c,d,transferred);
       const identity=skewVolumeSteps(proof,[a,b],[c,d],transferred,v.sq,sinSq,ab.sq,cd.sq,squared);
-      return solution(getTaskSpec(kind).title,combineSteps(v.steps,angle.steps,ab.steps,cd.steps,transfer,identity.steps),`d = ${lengthAnswer(rootValue(squared))}`,identity.cues);
+      /*
+       * The carrying step stands before the angle that rests on it, and says more than the
+       * parallel that angle may have realised on the very same segment: where `lineAngle`
+       * picked this parallel out of the figure, its sentence is dropped rather than printed
+       * beside the one that also states the equality the identity substitutes.
+       */
+      const carried=new Set([[a,transferred],[transferred,a]].flatMap(([p,q])=>[lineRelation(p,q,c,d),lineRelation(p,q,d,c)]));
+      const angleSteps=angle.steps.filter(step=>!(step.lines.length===1&&carried.has(step.lines[0])));
+      return solution(getTaskSpec(kind).title,combineSteps(v.steps,transfer,angleSteps,ab.steps,cd.steps,identity.steps),`d = ${lengthAnswer(rootValue(squared))}`,identity.cues);
     }
     const translated=proof.translate(a,c,d,'K'),transfer=proof.translationStep(a,c,d,translated);
     const base=[a,b,translated],height=projection(proof,c,base);

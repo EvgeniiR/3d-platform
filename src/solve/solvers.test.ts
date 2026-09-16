@@ -511,6 +511,39 @@ describe('сечение круглого тела', () => {
     if (!result.ok) return;
     expect(result.solution.question).toContain('Сечение плоскостью');
   });
+
+  /**
+   * The heading used to splice in the body's whole description («Сечение: цилиндр
+   * OO₁ радиуса 2, высота равна 5»), repeating sizes the statement already states three
+   * lines above. It now names the body (genitive, like the volume/surface headings) and
+   * the cutting plane — checked on both branches `solveBodySection` can take, since a
+   * transverse cut returns a circle and an axial or tilted cut returns a polygon.
+   */
+  it('heading names the body and the cutting plane, alike for a circular and a polygonal cut', () => {
+    const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
+    if (!built.ok) throw new Error(built.error);
+    const scene = built.scene;
+    const bodyId = scene.bodies[0].id;
+    const bodies = [{ id: bodyId, label: cylinder.label, geometry: cylinder.geometry }];
+
+    const circular = solve('section', { scene, slots: { plane: [M, N, K] }, targets: { section: bodyId }, bodies });
+    expect(circular.ok).toBe(true);
+    if (circular.ok) expect(circular.solution.question).toBe('Сечение цилиндра OO₁ плоскостью MNK');
+
+    const axial = solve('section', { scene, slots: { plane: [O, O1, M] }, targets: { section: bodyId }, bodies });
+    expect(axial.ok).toBe(true);
+    if (axial.ok) expect(axial.solution.question).toBe('Сечение цилиндра OO₁ плоскостью OO₁M');
+  });
+
+  it('heading falls back to the body\'s own label without a scene, alike for both branches', () => {
+    const circular = solve('section', { slots: { plane: [M, N, K] }, targets: { section: cylinder.id }, bodies: [cylinder] });
+    expect(circular.ok).toBe(true);
+    if (circular.ok) expect(circular.solution.question).toBe(`Сечение ${cylinder.label} плоскостью MNK`);
+
+    const axial = solve('section', { slots: { plane: [O, O1, M] }, targets: { section: cylinder.id }, bodies: [cylinder] });
+    expect(axial.ok).toBe(true);
+    if (axial.ok) expect(axial.solution.question).toBe(`Сечение ${cylinder.label} плоскостью OO₁M`);
+  });
 });
 
 describe('round-solid measurements', () => {

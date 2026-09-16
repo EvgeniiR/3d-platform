@@ -33,7 +33,7 @@ import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasur
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
-import { measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
+import { dimensionalPlain, measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, unitLabel, type LengthUnit } from '../i18n/locale';
 import { bodyColor, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, type SegmentColor } from '../scene/palette';
 import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInput } from './atoms';
@@ -322,7 +322,9 @@ function FigureOverview({
       if (parameter.kind === 'choice') {
         return parameter.options.find((option) => option.value === value)?.label ?? value;
       }
-      return `${parameter.label.toLowerCase()} ${value}`;
+      // Only a length carries the magnitude's label — the same rule the generated
+      // statement follows for this parameter (`src/tasks/statement.ts`, `case 'parameter'`).
+      return `${parameter.label.toLowerCase()} ${dimensionalPlain(value, 1, state.scale)}`;
     })
     .join(' · ');
 
@@ -348,7 +350,7 @@ function FigureOverview({
         </div>
         <p className="overview-card__summary">
           {roundOverview
-            ? onlyBody ? statementBodyText(scene, onlyBody) : `Круглые тела: ${scene.bodies.length}`
+            ? onlyBody ? statementBodyText(scene, onlyBody, state.scale) : `Круглые тела: ${scene.bodies.length}`
             : `${parameterSummary ? `${parameterSummary} · ` : ''}вершины: ${vertices}${faces.length > 0 ? ` · грани: ${faces.length}` : ''}`}
         </p>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
