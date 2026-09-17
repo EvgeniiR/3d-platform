@@ -3262,6 +3262,25 @@ not move it. The defects this catches live in a continuous parameter (the viewin
 in a range of values (any point on the surface) — a single example does not show them, and
 all three described here were found by hand, not by a test.
 
+The answers a solver prints are swept the same way, and the sweep stands outside the task
+book (`src/solve/printedAnswers.test.ts`). Nine figures carry auxiliary points of the kinds
+the machinery treats specially — a midpoint, a point dividing a segment 1 : 2 — and each
+kind of task is asked of the product of its slots over all their points. One pass yields
+two properties: the methods answer one configuration identically wherever more than one of
+them answers it at all, and what each of them prints matches the number the coordinates
+give under plain float vector algebra written in the test itself. Neither replaces the
+other — two methods can agree and both be wrong, and a method that refuses where another
+answers is invisible to the arithmetic of the one that did. The number is read back out of
+`answerTex`, because a correct value formatted into a wrong line is exactly as wrong to the
+class, and an answer the reader cannot parse fails the sweep instead of slipping out of it.
+The configuration space of the larger figures is bigger than a minute of test time, so a
+cap applies; it is spread over the whole space by a fixed seed rather than taken as the
+first N of a lexicographic list, which would keep every tuple that starts at `A` and never
+ask about the far vertices at all. Both defects the sweep was built from were of exactly
+that kind — the three-perpendiculars branch answering `φ = 90°` for a cube's `AA₁` and
+`AB₁`, and a distance between two parallel side faces of a hexagonal prism measured along
+its long diagonal.
+
 The same holds for states. `e2e/board.spec.ts` checks the whole workspace at the moment it
 is seen for the first time and after a reload: the `select` tool, no waiting for task data,
 the column in overview, the answer not shown. A test of an individual function never sees
