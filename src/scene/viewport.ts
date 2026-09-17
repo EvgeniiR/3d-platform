@@ -1954,8 +1954,11 @@ export class Viewport {
     // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
     // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
     // Unsupported round solids stay as spatial context; cones represented by the plan
-    // are replaced by their moving developable copies.
-    for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    // are replaced by their moving developable copies. A section lives on the faces
+    // being unfolded, not beside them like a round body — left in place it would hang
+    // over a sheet that has moved out from under it, so it is hidden with the rest of
+    // the static drawing rather than kept as spatial context.
+    for (const group of [this.facesGroup, this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.labelsGroup, this.cuesGroup, this.markersGroup, this.previewGroup, this.sectionFillGroup, this.sectionHoverGroup]) {
       group.visible = false;
     }
     // A net is a planar layout, not the original spatial coordinate system. Leaving
@@ -1983,7 +1986,7 @@ export class Viewport {
     this.bodyFillGroup.visible = this.flags.faces;
     this.bodyOutlineGroup.visible = true;
     this.labelsGroup.visible = this.flags.labels;
-    for (const group of [this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup]) {
+    for (const group of [this.edgesGroup, this.faceHoverGroup, this.segmentSelectionGroup, this.segmentHoverGroup, this.verticesGroup, this.cuesGroup, this.markersGroup, this.previewGroup, this.sectionFillGroup, this.sectionHoverGroup]) {
       group.visible = true;
     }
     this.pickGroup.visible = true;

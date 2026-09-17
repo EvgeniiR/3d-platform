@@ -3179,7 +3179,11 @@ labels pair the conventional symbol with the exact model value (`2πr = 4π`, `l
 One `FoldPlan` describes every component that moves under the global unfold command. It
 contains the existing rigid-face polyhedron unfolding and every visible cone, while a
 cylinder or sphere remains spatial context. The endpoint coordinates of a cone are the
-already laid-out `SolidNet`; the animation does not maintain a second flat layout.
+already laid-out `SolidNet`; the animation does not maintain a second flat layout. A
+section is drawn on the faces themselves rather than beside them, so unlike a round body
+it does not stay as spatial context: its outline and fill hide with the rest of the
+static drawing for as long as the plan is open, instead of hanging at their old spatial
+position over a sheet that has since moved.
 
 A cone side uses slant distance `s` and model-chart angle `θ`. If `β` is its original
 half-angle, `sin β = r/l`. At progress `t`, `β_t = β + t(π/2 - β)` and the moving azimuth
