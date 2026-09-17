@@ -602,19 +602,39 @@ kbd {
   white-space: normal;
 }
 
-.circle-intersection-form .btn,
-.circle-intersection-form .select {
-  min-height: var(--target);
+/*
+ * Actions over several objects stand apart, under a heading of their own. A teacher has
+ * to see that they exist while looking at one object, instead of stumbling on them by
+ * having chosen the right combination by accident — so the group gets a frame and a
+ * caption rather than a wider gap.
+ */
+.action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
 }
 
-.pair-selection-start .btn,
-.pair-inspector__action .btn {
+.action-group__title {
+  margin: 0;
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.action-group .object-action-entry > .btn {
+  display: block;
   width: 100%;
   min-height: var(--target);
   white-space: normal;
 }
 
-.pair-inspector__objects {
+.several-inspector__objects {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -625,9 +645,27 @@ kbd {
 }
 
 .object-catalog > .segmented,
+/*
+ * Четыре вида объекта — сеткой 2 × 2, а не тремя в ряд и одним под ними: одинокая
+ * четвёртая кнопка читается как «что-то не поместилось», а не как равный выбор.
+ */
 .add-object-panel > .segmented {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* В сетке «предыдущий сосед» — не тот, что слева, поэтому разделители рисуются
+   по месту ячейки, а не по порядку в разметке. */
+.add-object-panel > .segmented > .segmented__item:nth-child(odd) {
+  border-left: none;
+}
+
+.add-object-panel > .segmented > .segmented__item:nth-child(even) {
+  border-left: 1px solid var(--border);
+}
+
+.add-object-panel > .segmented > .segmented__item:nth-child(n + 3) {
+  border-top: 1px solid var(--border);
 }
 
 .object-catalog__list {
@@ -767,6 +805,13 @@ kbd {
 
 .object-row__icon--circle {
   background: transparent;
+}
+
+/* Сечение в списке — закрашенный многоугольник: то самое, что видно на чертеже. */
+.object-row__icon--section {
+  border-radius: 2px;
+  background: var(--accent-soft);
+  transform: skewX(-18deg);
 }
 
 .object-row__icon--body {
@@ -1991,50 +2036,6 @@ kbd {
   font-weight: 700;
 }
 
-.segment-choice {
-  width: 100%;
-  min-height: calc(var(--target) + 14px);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text-secondary);
-  cursor: pointer;
-  text-align: left;
-}
-
-.segment-choice:hover {
-  border-color: var(--accent-border);
-}
-
-.segment-choice.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.segment-choice__symbol {
-  min-width: 60px;
-  color: var(--drawn);
-  font-family: var(--mono);
-  font-size: 16px;
-  text-align: center;
-}
-
-.segment-choice > span:last-child {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.segment-choice small {
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
-}
-
 /* Auto-fit avoids a fixed six-column grid. In a narrow drawer, extra swatches wrap
    instead of being clipped, without coupling the grid to the viewport width. */
 .segment-colors {
@@ -2858,7 +2859,7 @@ kbd {
 /* Подпись рядом с переключателем — например текущий шаг сетки наброска. Не кнопка и не
    поле: только то, к чему сейчас притягивается точка. */
 .overlay-note {
-  color: var(--muted);
+  color: var(--text-decorative);
   font-size: var(--fs-caption);
   white-space: nowrap;
 }
@@ -2967,6 +2968,21 @@ kbd {
 .display-settings .switch {
   min-height: var(--target);
   font-size: var(--fs-secondary);
+}
+
+/* Второй заголовок внутри группы — «Размер» под переключателями подписей. */
+.display-settings__title:not(:first-child) {
+  margin-top: 7px;
+}
+
+/* Ступени размера делят ширину списка поровну: у доски это ещё и три крупные цели. */
+.display-settings .segmented {
+  display: flex;
+}
+
+.display-settings .segmented__item {
+  flex: 1;
+  padding-inline: 6px;
 }
 
 .popover__list .switch {
@@ -3133,6 +3149,14 @@ kbd {
   left: 0;
   z-index: var(--z-scene-labels);
   pointer-events: none;
+  /*
+   * Размер чертежа: «крупнее» и «крупно» для дальних рядов. Ступень ставит на этот же
+   * узел `Viewport.applyLabelScale` — одним свойством, а не тремя правилами, поэтому
+   * буква вершины, буква оси и подпись шага остаются в прежнем соотношении между собой.
+   * Значения по умолчанию — обычный размер: подпись читается и до первой отрисовки.
+   */
+  --scene-label-size: calc(12.5px * var(--scene-label-scale, 1));
+  --scene-label-veil: 0.88;
 }
 
 .viewport-labels > div {
@@ -3219,6 +3243,12 @@ kbd {
   }
 }
 
+/*
+ * Толщины линий плоского чертежа заданы здесь, а не в разметке: при
+ * `vector-effect: non-scaling-stroke` это экранные пиксели, и увеличение не должно
+ * зависеть от текущего масштаба просмотра. Ступень размера чертежа ставит на сам
+ * `<svg>` множитель `--flat-line`; без него всё как было.
+ */
 .net-svg,
 .proj-svg {
   flex: 1;
@@ -3228,6 +3258,7 @@ kbd {
   user-select: none;
   cursor: grab;
   background: var(--panel);
+  --flat-line: 1;
 }
 
 /* В режимах постановки курсор — крестик: щелчок здесь что-то создаёт. */
@@ -3241,20 +3272,36 @@ kbd {
   fill-opacity: 0.32;
 }
 
+/* Закрашенная грань плотнее обычной заливки: смысл закраски — «вот эта грань», и её
+   должно быть видно с последней парты. Выделение и наведение рисуются обводкой поверх,
+   поэтому цвет с ними не спорит. */
+.net-face--painted,
+.proj-face--painted {
+  fill-opacity: 0.55;
+}
+
+/* Заливка сечения — та же лёгкая плёнка, что и в 3D-сцене: сечение видно как область,
+   но грань под ним читается насквозь. Щелчок она не принимает: на плоском чертеже нет
+   глубины, которой заливки соревнуются в сцене (D-092). */
+.proj-section-fill {
+  fill-opacity: 0.22;
+  stroke: none;
+}
+
 .net-cut {
-  stroke-width: 2;
+  stroke-width: calc(2px * var(--flat-line, 1));
 }
 
 /* Сгиб — внутреннее ребро развёртки: две грани легли по разные стороны от него. */
 .net-fold {
-  stroke-width: 1.25;
+  stroke-width: calc(1.25px * var(--flat-line, 1));
   stroke-dasharray: 7 5;
   stroke-opacity: 0.75;
 }
 
 .net-drawn,
 .proj-drawn {
-  stroke-width: 2.5;
+  stroke-width: calc(2.5px * var(--flat-line, 1));
 }
 
 /* One selection language across WebGL and both SVG views. The outline is kept
@@ -3262,7 +3309,7 @@ kbd {
 .net-face[data-selected='true'],
 .proj-face[data-selected='true'] {
   stroke: var(--accent);
-  stroke-width: 4;
+  stroke-width: calc(4px * var(--flat-line, 1));
   stroke-opacity: 1;
   vector-effect: non-scaling-stroke;
 }
@@ -3271,11 +3318,14 @@ kbd {
 .net-fold[data-selected='true'],
 .net-drawn.is-selected,
 .net-svg [data-circle-id][data-selected='true'],
+.net-svg [data-section-id][data-selected='true'],
 .proj-svg [data-line-a][data-selected='true'] .proj-edge,
 .proj-svg [data-line-a][data-selected='true'] .proj-drawn,
+.proj-svg g[data-section-id][data-selected='true'] .proj-drawn,
+.proj-svg g[data-section-id][data-selected='true'] .proj-hidden,
 .proj-svg [data-circle-id][data-selected='true'] {
   stroke: var(--accent);
-  stroke-width: 5;
+  stroke-width: calc(5px * var(--flat-line, 1));
   stroke-opacity: 1;
   vector-effect: non-scaling-stroke;
 }
@@ -3283,7 +3333,7 @@ kbd {
 .net-svg g[data-selected='true'] > circle[data-point-id],
 .proj-svg g[data-selected='true'] > circle[data-point-id] {
   stroke: var(--accent);
-  stroke-width: 5;
+  stroke-width: calc(5px * var(--flat-line, 1));
   vector-effect: non-scaling-stroke;
 }
 
@@ -3291,14 +3341,14 @@ kbd {
    и только пока курсор стоит на строке. */
 .net-face[data-hovered='true'] {
   stroke: var(--cue-focus);
-  stroke-width: 3;
+  stroke-width: calc(3px * var(--flat-line, 1));
   stroke-opacity: 1;
   vector-effect: non-scaling-stroke;
 }
 
 .net-face[data-focused='true'] {
   stroke: var(--cue-focus);
-  stroke-width: 3;
+  stroke-width: calc(3px * var(--flat-line, 1));
   stroke-opacity: 1;
   vector-effect: non-scaling-stroke;
 }
@@ -3306,10 +3356,11 @@ kbd {
 .net-cut[data-hovered='true'],
 .net-fold[data-hovered='true'],
 .net-svg [data-circle-id][data-hovered='true'],
+.net-svg [data-section-id][data-hovered='true'],
 .net-svg g[data-hovered='true'] > circle[data-point-id],
 .net-svg g[data-body-id][data-hovered='true'] .net-drawn {
   stroke: var(--cue-focus);
-  stroke-width: 4;
+  stroke-width: calc(4px * var(--flat-line, 1));
   stroke-opacity: 1;
   vector-effect: non-scaling-stroke;
 }
@@ -3321,7 +3372,7 @@ kbd {
 .proj-svg g[data-body-id][data-focused='true'] .proj-drawn,
 .proj-svg g[data-body-id][data-focused='true'] .proj-hidden {
   stroke: var(--cue-focus);
-  stroke-width: 4;
+  stroke-width: calc(4px * var(--flat-line, 1));
   stroke-opacity: 1;
   vector-effect: non-scaling-stroke;
 }
@@ -3330,7 +3381,7 @@ kbd {
 .proj-svg g[data-body-id][data-selected='true'] .proj-drawn,
 .proj-svg g[data-body-id][data-selected='true'] .proj-hidden {
   stroke: var(--accent);
-  stroke-width: 5;
+  stroke-width: calc(5px * var(--flat-line, 1));
   stroke-opacity: 1;
 }
 
@@ -3988,7 +4039,7 @@ kbd {
   display: block;
   margin-top: 1px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: calc(var(--scene-label-size, 12.5px) * 0.88);
   font-weight: 500;
   opacity: 0.85;
 }
@@ -4001,10 +4052,14 @@ kbd {
   visibility: hidden;
 }
 
+/*
+ * Плашка подписи. Чем она крупнее, тем хуже читается сквозь неё чертёж, поэтому на
+ * увеличенных ступенях фон плотнее: `--scene-label-veil` приходит с той же ступенью.
+ */
 .scene-label {
-  font: 650 12.5px/1 var(--sans);
+  font: 650 var(--scene-label-size, 12.5px)/1 var(--sans);
   color: #16202e;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, var(--scene-label-veil, 0.88));
   border: 1px solid #ccd6e4;
   border-radius: 5px;
   padding: 1px 5px;
@@ -4024,7 +4079,7 @@ kbd {
   background: none;
   border: none;
   font-weight: 700;
-  font-size: 13px;
+  font-size: calc(var(--scene-label-size, 12.5px) * 1.04);
   color: #4a5a6e;
   padding: 0;
 }
@@ -4034,9 +4089,9 @@ kbd {
  * отсчитывают все координаты. Блёклая буква оси для этого не годится.
  */
 .scene-label--origin {
-  font-size: 12.5px;
+  font-size: var(--scene-label-size, 12.5px);
   color: #16202e;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, var(--scene-label-veil, 0.88));
   border: 1px solid #ccd6e4;
   border-radius: 5px;
   padding: 1px 5px;
@@ -4055,12 +4110,12 @@ kbd {
 .scene-label--measure {
   color: #3f6212;
   border-color: #bef264;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, min(0.97, calc(var(--scene-label-veil, 0.88) + 0.06)));
   font-weight: 700;
 }
 
 .scene-label--cue {
-  font-size: 12px;
+  font-size: calc(var(--scene-label-size, 12.5px) * 0.96);
 }
 
 /*
@@ -4108,12 +4163,12 @@ kbd {
 }
 
 .proj-edge {
-  stroke-width: 2;
+  stroke-width: calc(2px * var(--flat-line, 1));
 }
 
 /* Невидимое ребро: закрыто телом, поэтому пунктир — как на техническом чертеже. */
 .proj-hidden {
-  stroke-width: 1.5;
+  stroke-width: calc(1.5px * var(--flat-line, 1));
   stroke-dasharray: 6 5;
   stroke-opacity: 0.55;
 }
@@ -4128,7 +4183,7 @@ kbd {
 }
 
 .proj-right-angle {
-  stroke-width: 1.5;
+  stroke-width: calc(1.5px * var(--flat-line, 1));
   stroke-opacity: 0.8;
 }
 
@@ -4144,11 +4199,11 @@ kbd {
 
 .proj-cue {
   fill-opacity: 0.18;
-  stroke-width: 2;
+  stroke-width: calc(2px * var(--flat-line, 1));
 }
 
 .proj-cue-line {
-  stroke-width: 2.5;
+  stroke-width: calc(2.5px * var(--flat-line, 1));
 }
 
 .proj-cue-line--dashed {

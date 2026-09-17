@@ -1,7 +1,7 @@
 import {mkdirSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import {chooseCameraView,nextFrames,useCoarsePointer,waitForScene} from './helpers';
+import {chooseCameraView,dragScene,nextFrames,useCoarsePointer,waitForScene} from './helpers';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
   const modal=page.getByRole('dialog',{name:'Библиотека',exact:true});
@@ -15,6 +15,37 @@ async function openTask(page:Page,title:string,figure:string){
   await expect(page.getByRole('button',{name:'Решить',exact:true})).toBeVisible();
 }
 
+
+/**
+ * Where a vertex stands on screen, once the camera has stopped moving.
+ *
+ * The orbit is damped, so the camera keeps easing for a while after the teacher lets go:
+ * a reading taken a fixed number of frames later is a reading of that tail, and comparing
+ * two of them measures the damping rather than the rule. Here the sample is taken twice
+ * and accepted only when it repeats. The wait is generous because the tail is longer on
+ * the board profile, where every frame carries twice the pixels.
+ */
+async function restingLabel(page:Page,name:string):Promise<[number,number]>{
+  const read=()=>page.locator(`[data-point-label="${name}"]`).evaluate(node=>(node as HTMLElement).style.transform);
+  let last='';
+  await expect.poll(
+    async()=>{const now=await read();const same=now!==''&&now===last;last=now;return same;},
+    {timeout:20000,intervals:[120,120,250,250,500]},
+  ).toBe(true);
+  const at=/translate\((-?[\d.]+)px, *(-?[\d.]+)px\)\s*$/.exec(last);
+  if(!at)throw new Error(`не разобрано положение подписи: «${last}»`);
+  return [Number(at[1]),Number(at[2])];
+}
+
+/**
+ * How far the drawing moved, in screen pixels.
+ *
+ * The camera is damped, so «осталось на месте» is a distance and not an equality: a rest
+ * reached from two directions differs in the third decimal of a pixel, which no one can
+ * see and which an exact comparison would call a moved camera.
+ */
+const moved=(one:readonly [number,number],two:readonly [number,number]):number=>
+  Math.hypot(one[0]-two[0],one[1]-two[1]);
 
 for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()=>{
   test.use({viewport:{width:1920,height:1080},hasTouch:profile==='touch-board',deviceScaleFactor:profile==='touch-board'?2:1});
@@ -35,10 +66,19 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       }
     }
     expect(selected).toBe(true);await nextFrames(page,30);
-    const before=await page.locator('[data-point-label="A1"]').evaluate(node=>(node as HTMLElement).style.transform);
     await page.getByRole('button',{name:'Решить',exact:true}).click();await nextFrames(page,30);
-    const after=await page.locator('[data-point-label="A1"]').evaluate(node=>(node as HTMLElement).style.transform);
-    expect(after).not.toBe(before);await expect(page.locator('.scene-label--cue')).toHaveCount(0);await expect(page.locator('.answer__value')).toHaveCount(0);
+    /*
+     * Choosing an object is not a camera instruction, so the solution still prepares its
+     * own frame — and the drawing is therefore already fitted: «вписать» right after it
+     * moves nothing. Comparing the camera before and after «Решить» would not say this:
+     * a prepared frame that happens to equal the one on screen is a correct outcome, and
+     * for this task it is the usual one. The other half of the rule — that an orbit does
+     * win — is the test below.
+     */
+    const prepared=await restingLabel(page,'A1');
+    await chooseCameraView(page,'вписать');
+    expect(moved(await restingLabel(page,'A1'),prepared)).toBeLessThan(1);
+    await expect(page.locator('.scene-label--cue')).toHaveCount(0);await expect(page.locator('.answer__value')).toHaveCount(0);
     await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();await page.locator('.step').last().click();
     const evidence='walkthrough/2026-09-13-school-notation-framing';mkdirSync(evidence,{recursive:true});
     await page.waitForSelector('.viewport canvas');await nextFrames(page,30);await expect(page.locator('.katex-error')).toHaveCount(0);
@@ -46,6 +86,23 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     await page.screenshot({path:`${evidence}/${profile}-synthetic-default.png`});
     await chooseCameraView(page,'вписать');await nextFrames(page,30);await page.screenshot({path:`${evidence}/${profile}-synthetic-fit.png`});
   });
+  /**
+   * The other half of the same rule: a camera the teacher turned is theirs. Solving does
+   * not take it back, and the drawing is then no longer fitted — so «вписать» has
+   * somewhere to move it, which is exactly what it must not have in the test above.
+   */
+  test('a camera the teacher turned survives the solution',async({page})=>{
+    if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
+    await openTask(page,'Треугольная призма: диагональ грани и противоположное ребро','prism');
+    await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
+    await dragScene(page,[0.7,0.3],[0.45,0.55]);
+    const turned=await restingLabel(page,'A1');
+    await page.getByRole('button',{name:'Решить',exact:true}).click();await nextFrames(page,30);
+    expect(moved(await restingLabel(page,'A1'),turned)).toBeLessThan(1);
+    await chooseCameraView(page,'вписать');
+    expect(moved(await restingLabel(page,'A1'),turned)).toBeGreaterThan(20);
+  });
+
   test('the grouped coordinate norm is readable as complete squared-component lines',async({page})=>{
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
     await openTask(page,'Треугольная призма: диагональ грани и противоположное ребро','prism');

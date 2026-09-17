@@ -23,7 +23,7 @@ import type { PointDef, Scene } from '../model/types';
 import { resolveStatementReference, statementText } from '../tasks/statement';
 import { selectionContextStatus } from './contextStatus';
 import { describeSelection, objectActions, selectionDescription } from './objectActions';
-import { lineLabel } from './segmentNames';
+import { edgeLine, lineLabel } from './segmentNames';
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
 
@@ -563,6 +563,133 @@ describe('an edge of the figure is named the same way', () => {
         expect(say(b, a), key).toBe(say(a, b));
         expect(say(a, b), key).toBe(statementName(state, a, b));
       }
+    }
+  });
+});
+
+/**
+ * The fourth case: the hull's own line, dressed the three ways a drawn line can be.
+ *
+ * An edge gained the missing half of the line vocabulary — a dashed continuation and an
+ * arrow — as its *presentation*, not as a construction (D-030). So the noun has to follow
+ * it exactly as it follows a drawn line: plain it is «ребро», continued past its vertices
+ * «прямая», with an arrow «вектор». The sweep is over every edge of the cube, met from
+ * both of the faces it belongs to, because the pair of ends reaches a surface in whichever
+ * order the face wound.
+ */
+const EDGE_DRESSINGS: readonly {
+  kind: string;
+  stem: string;
+  dress: (key: string, to: string) => Action[];
+}[] = [
+  { kind: 'ребро', stem: 'ребр', dress: () => [] },
+  { kind: 'вектор', stem: 'вектор', dress: (key, to) => [{ type: 'set-edge-arrow', key, to }] },
+  { kind: 'прямая', stem: 'прям', dress: (key) => [{ type: 'toggle-edge-extend', key }] },
+];
+
+/** Every edge of the figure, with both orders its two faces hand the pair over in. */
+function edgeSelections(state: AppState): SceneObjectSelection[] {
+  const found: SceneObjectSelection[] = [];
+  for (const face of facesOf(state)) {
+    for (let index = 0; index < face.ids.length; index += 1) {
+      const a = face.ids[index];
+      const b = face.ids[(index + 1) % face.ids.length];
+      found.push({ kind: 'edge', key: canonicalEdgeKey(a, b), pointIds: [a, b] });
+    }
+  }
+  return found;
+}
+
+/**
+ * Every surface that writes an edge down as an object, as the phrase it really writes.
+ *
+ * Compared with each other and never with a name spelled out here, exactly as the drawn
+ * line's list is: the rule they all call is one function, and a surface that grew a noun
+ * of its own is what these comparisons are for.
+ */
+function edgePhrases(state: AppState, selection: SceneObjectSelection): { where: string; text: string }[] {
+  if (selection.kind !== 'edge') throw new Error('an edge selection was expected');
+  const faces = facesOf(state);
+  const style = state.scene.edgeStyles.find((candidate) => candidate.key === selection.key);
+  const actions = objectActions({ state, faces }, selection);
+  const bold = actions.find((action) => action.id === 'bold');
+  if (!bold) throw new Error('an edge must offer its thickness');
+  const strip = selectionContextStatus({ state, faces }, [selection]);
+  if (!strip) throw new Error('an edge on the drawing must have a strip');
+  const heading = describeSelection(state.scene, faces, selection);
+  if (!heading) throw new Error('an edge on the drawing must have a heading');
+  return [
+    { where: 'строка состояния', text: strip.message.replace(/ — .*$/s, '') },
+    { where: 'заголовок меню и инспектора', text: heading },
+    { where: 'подпись толщины', text: bold.label },
+    { where: 'правило строки каталога', text: lineLabel(state.scene, edgeLine(selection.pointIds, style)) },
+  ];
+}
+
+describe('a continued edge and an edge with an arrow are called what they now are', () => {
+  it('calls the object by the noun of its own kind and by no other', () => {
+    const start = cube();
+    let checked = 0;
+    for (const selection of edgeSelections(start)) {
+      if (selection.kind !== 'edge') continue;
+      for (const dressing of EDGE_DRESSINGS) {
+        const state = run(start, ...dressing.dress(selection.key, selection.pointIds[1]));
+        for (const phrase of edgePhrases(state, selection)) {
+          const where = `${selection.key} ${dressing.kind} · ${phrase.where}: ${phrase.text}`;
+          expect(says(phrase.text, dressing.stem), where).toBe(true);
+          for (const other of EDGE_DRESSINGS) {
+            if (other.kind === dressing.kind) continue;
+            expect(says(phrase.text, other.stem), where).toBe(false);
+          }
+        }
+        checked += 1;
+      }
+    }
+    // Twelve edges of a cube from both of their faces, dressed as each of the three kinds.
+    expect(checked).toBe(72);
+  });
+
+  it('spells one and the same name on every surface that writes letters at all', () => {
+    const start = cube();
+    for (const selection of edgeSelections(start)) {
+      if (selection.kind !== 'edge') continue;
+      for (const dressing of EDGE_DRESSINGS) {
+        const state = run(start, ...dressing.dress(selection.key, selection.pointIds[1]));
+        const written = edgePhrases(state, selection)
+          .map((phrase) => ({ where: phrase.where, name: lettersIn(phrase.text) }))
+          .filter((phrase) => phrase.name !== '');
+        const first = written[0];
+        expect(first.name).not.toBe('');
+        for (const phrase of written) {
+          expect(`${phrase.where}: ${phrase.name}`, `${selection.key} ${dressing.kind}`)
+            .toBe(`${phrase.where}: ${first.name}`);
+        }
+      }
+    }
+  });
+
+  /**
+   * The undirected words keep the undirected name whichever face handed the pair over;
+   * the directed one spells the ends its arrow runs between and turns round with it.
+   */
+  it('keeps an edge and a continued edge undirected, and names a vector along its arrow', () => {
+    const start = cube();
+    const nameIn = (state: AppState, selection: SceneObjectSelection): string =>
+      lettersIn(describeSelection(state.scene, facesOf(state), selection) ?? '');
+    for (const selection of edgeSelections(start)) {
+      if (selection.kind !== 'edge') continue;
+      const [first, second] = selection.pointIds;
+      const flipped: SceneObjectSelection = { kind: 'edge', key: selection.key, pointIds: [second, first] };
+      for (const dressing of [EDGE_DRESSINGS[0], EDGE_DRESSINGS[2]]) {
+        const state = run(start, ...dressing.dress(selection.key, second));
+        expect(nameIn(state, flipped), `${selection.key} ${dressing.kind}`).toBe(nameIn(state, selection));
+      }
+      const towards = run(start, { type: 'set-edge-arrow', key: selection.key, to: second });
+      const back = run(start, { type: 'set-edge-arrow', key: selection.key, to: first });
+      expect(nameIn(towards, selection), selection.key).not.toBe(nameIn(back, selection));
+      // Each of the two is written in its own arrow's order, and the click's order does
+      // not enter into it: the same vector met from the other face keeps its name.
+      expect(nameIn(towards, flipped), selection.key).toBe(nameIn(towards, selection));
     }
   });
 });

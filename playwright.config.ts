@@ -66,6 +66,21 @@ export default defineConfig({
   // По той же причине шире и бюджет отдельного ожидания: запись на диск, за которой
   // следит `expect`, на runner'е успевает не уложиться в пять секунд.
   expect: { timeout: process.env.CI ? 15_000 : 5_000 },
+  /*
+   * One browser at a time, everywhere.
+   *
+   * The suite drives a WebGL canvas, and several of them on one machine share whatever
+   * draws it. Four at once used to run on a workstation for the wall time, and the wall
+   * time it bought was not worth what it cost: on this machine the touch profile then
+   * failed a dozen tests per run — camera and label checks timing out, once the browser
+   * session dying outright — and every one of them passed when its spec was run alone. A
+   * red test that means «the machine was busy» is worse than a slow run: it has to be
+   * re-run and argued about before anyone can believe the suite at all.
+   *
+   * So the number is one, and it is one for the same reason on a runner: parallelism there
+   * is the shards, and a second browser would take frames away from the first while the
+   * budgets above were measured for one.
+   */
   workers: 1,
   outputDir,
   use: {

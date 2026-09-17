@@ -160,6 +160,38 @@ export interface SceneCircle {
 }
 
 /**
+ * A plane section of the figure, stored as the cutting plane rather than as its polygon.
+ *
+ * The scene keeps what the object *is* — three points fixing the plane — and the polygon
+ * is recomputed from the current figure every time, exactly as a face circle is
+ * (`SceneCircle` → `resolveCircles`). A frozen list of intersection points would be a
+ * snapshot of an answer: move a vertex, and the plane lands on a different set of edges
+ * while the drawing goes on showing the old closed chain (D-092).
+ */
+export interface SceneSection {
+  /**
+   * Derived from the definition, like `segmentId` and `circleId`: the same three points
+   * asked for twice are the same section rather than a second one (D-039).
+   */
+  id: string;
+  /** Three points fixing the cutting plane, in the order the teacher named them. */
+  plane: [string, string, string];
+  /**
+   * What is cut. Absent means the polyhedron, exactly as an empty task field does.
+   *
+   * The field exists from the start so that round solids can join later without another
+   * format change; today only the polyhedron is legal, and a body id is refused by the
+   * parser — a cylinder, a cone and a sphere are cut by their own constructions.
+   */
+  target?: string;
+  /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */
+  color?: SegmentColor;
+  bold?: boolean;
+  /** Убрано с чертежей, но осталось в документе (D-055). */
+  hidden?: true;
+}
+
+/**
  * Радиус круглого тела. Как и всё в сцене, он задан смыслом, а не числом: «радиус
  * вписанной окружности основания» переживает изменение размеров пирамиды, а
  * записанное вместо него число — нет.
@@ -225,11 +257,52 @@ type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 
 export type NewBody = WithoutId<SceneBody>;
 
+/**
+ * How a topology edge is presented — the whole of what a teacher may say about an edge
+ * without touching the figure.
+ *
+ * The edge itself is never stored: it comes out of the hull's faces (D-030), and this
+ * record only dresses the line the hull already draws. That is also why a second, drawn
+ * segment over an edge stays refused (`withSegment`): one line would then answer twice
+ * about its colour, its thickness and its visibility. So the vocabulary an ordinary drawn
+ * line has — a dashed continuation past both ends, and an arrowhead that makes it a
+ * vector — lives here instead, in the edge's own presentation, and carries no claim that
+ * the teacher built anything.
+ */
 export interface EdgeStyleOverride {
-  /** Канонический ключ `minId|maxId`; само ребро получается только из граней оболочки. */
+  /** Canonical key `minId|maxId`; the edge itself comes only from the hull's faces. */
   key: string;
   color?: SegmentColor;
   bold?: boolean;
+  /** Continue the line past both ends: dashed, and points can be placed along it. */
+  extend?: true;
+  /**
+   * The end that carries the arrowhead — the edge is read as a vector towards it.
+   *
+   * An end id and not a flag: the key is sorted by id and so says nothing about
+   * direction, while `A → B` and `B → A` are two different vectors. Must be one of the
+   * two ids in `key`, and excludes `extend`: a vector ends at its arrowhead.
+   */
+  arrowTo?: string;
+}
+
+/**
+ * How a face of the hull is presented — a colour a teacher paints it with.
+ *
+ * The same shape, and the same reason, as `EdgeStyleOverride` above: the face itself is
+ * never stored, it comes out of the hull (D-030), and this record only dresses the surface
+ * the hull already draws. «Закрасить грань ABCD» is what a teacher does to point at one
+ * without a laser pointer, and it carries no claim that anything was constructed.
+ *
+ * Unlike a section's fill, a face colour **goes away with «Заливка поверхностей»**: that
+ * switch says the body is not opaque, and an unfilled face has no surface left to colour,
+ * while a section is the teacher's own mark and stays. See `Scene.faceStyles` below and
+ * the comment where the rule is applied.
+ */
+export interface FaceStyleOverride {
+  /** Canonical key: the face's vertex ids sorted and joined — see `canonicalFaceKey`. */
+  key: string;
+  color: SegmentColor;
 }
 
 export interface TemplateState {
@@ -494,9 +567,16 @@ export interface Scene {
   points: ScenePoint[];
   segments: Segment[];
   circles: SceneCircle[];
+  /** Сечения плоскостью: хранится плоскость, многоугольник считается заново (D-092). */
+  sections: SceneSection[];
   /** Круглые тела рядом с многогранником: он остаётся телом вершин, они — своим. */
   bodies: SceneBody[];
   edgeStyles: EdgeStyleOverride[];
+  /**
+   * Colours a teacher painted faces with. Keyed canonically, like `edgeStyles`: a face
+   * that stops existing simply stops being drawn, and its stale entry is ignored.
+   */
+  faceStyles: FaceStyleOverride[];
   /** The flat schematic page beside the exact figure — see `Sketch` for the boundary. */
   sketch: Sketch;
 }

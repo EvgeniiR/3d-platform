@@ -42,7 +42,10 @@ test('presentation allows read-only catalogue navigation and deliberate object m
     const inspector = page.locator('.object-inspector[data-read-only="true"]');
     await expect(inspector).toBeVisible();
     await expect(inspector.locator('input, select, textarea')).toHaveCount(0);
-    await expect(inspector.getByRole('button', { name: 'Выбрать второй объект', exact: true })).toHaveCount(0);
+    // Nothing that starts a construction: the group of actions over several objects is
+    // not there at all, and neither is any single button that would build or ask.
+    await expect(inspector.locator('[data-action-group="several"]')).toHaveCount(0);
+    await expect(inspector.getByRole('button', { name: /^(Построить|Найти|Провести) / })).toHaveCount(0);
     await expect(inspector.locator('.measure-list')).toHaveCount(0);
     await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).tap();
     await expect(inspector.getByRole('button', { name: 'Скрыть размеры', exact: true })).toBeVisible();

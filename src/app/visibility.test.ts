@@ -30,7 +30,7 @@ function drawing(): { state: AppState; point: string; segment: string } {
   return { state, point, segment: state.scene.segments[state.scene.segments.length - 1].id };
 }
 
-const hide = (id: string, kind: 'point' | 'segment' | 'circle' | 'body'): Action =>
+const hide = (id: string, kind: 'point' | 'segment' | 'circle' | 'section' | 'body'): Action =>
   ({ type: 'set-object-hidden', object: { kind, id }, hidden: true });
 
 describe('что можно скрыть', () => {
@@ -79,6 +79,41 @@ describe('что можно скрыть', () => {
     const hiddenBody = run(withBody, hide(body.id, 'body'));
     expect(hiddenObjects(hiddenBody).bodies).toEqual(new Set([body.id]));
     expect(hiddenObjects(hiddenBody).points.size).toBe(0);
+  });
+});
+
+describe('сечение скрывается наравне с остальными построениями', () => {
+  /** A cube cut by the plane through A, B and C₁ — a genuine quadrilateral. */
+  function cut(): { state: AppState; id: string } {
+    const start = createInitialState();
+    const idOf = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
+    const state = run(start, { type: 'add-section', plane: [idOf('A'), idOf('B'), idOf('C1')] });
+    const section = state.scene.sections[0];
+    if (!section) throw new Error('The section was not created');
+    return { state, id: section.id };
+  }
+
+  it('leaves the drawings and the hit test together', () => {
+    const { state, id } = cut();
+    expect(hiddenObjects(state).sections.size).toBe(0);
+    expect(hideableRef(state.scene, { kind: 'section', id })).toEqual({ kind: 'section', id });
+
+    const hiddenState = run(state, hide(id, 'section'));
+    expect(hiddenObjects(hiddenState).sections).toEqual(new Set([id]));
+    expect(hasHiddenObjects(hiddenState)).toBe(true);
+    // Hiding never spreads: the three points of the plane stay on the drawing.
+    expect(hiddenObjects(hiddenState).points.size).toBe(0);
+
+    const shown = run(hiddenState, { type: 'show-all-objects' });
+    expect(hiddenObjects(shown).sections.size).toBe(0);
+  });
+
+  it('names itself the way the inspector, the menu and the catalogue do', () => {
+    const { state, id } = cut();
+    const action = visibilityAction(state, { kind: 'section', id });
+    expect(action?.label).toBe('Скрыть сечение');
+    const after = run(state, hide(id, 'section'));
+    expect(visibilityAction(after, { kind: 'section', id })?.label).toBe('Показать сечение');
   });
 });
 

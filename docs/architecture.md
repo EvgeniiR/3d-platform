@@ -44,6 +44,9 @@ A section task has one selected target body and one answer. When the same plane 
 intersects another body, the drawing includes that intersection as context instead of
 hiding part of the geometry.
 
+A plane section of the polyhedron is also an object of the scene in its own right, stored as
+its cutting plane and recomputed from the current figure (D-092); see «Plane sections».
+
 Polyhedron-plane intersection has an explicit exact dimension: point contact, segment
 contact, or a polygon. Contacts have zero planar area and use point/segment drawing cues;
 only polygons enter triangulation. The coordinate proof checks all vertex half-space
@@ -287,7 +290,7 @@ sketch is drawn by the teacher's own hand and must undo and autosave just like t
 points and segments. Since the history stores the whole `DraftSnapshot.scene`, sketch undo
 and autosave work with no separate code. A version 12 or older document receives an empty `Sketch`
 while migrating; a version 13 document migrates its existing sketch unchanged through
-the v14 and v15 compatibility boundaries. `DOCUMENT_VERSION` is 16.
+the v14 and v15 compatibility boundaries.
 
 An unfinished two-click construction and an active drag are interaction transactions, not
 document states. The persistence boundary projects either one back to its settled origin
@@ -1129,15 +1132,20 @@ The geometric rule lives in `src/geometry/visible.ts`; Three.js applies it in
 
 Occlusion answers the question "is this visible from here," while hiding answers the
 question "do we draw this at all." The latter is decided by `src/app/visibility.ts`, and it
-is decided once for all three drawings: `hiddenObjects(state)` returns four sets of
-identifiers, and `App` subtracts them when assembling `RenderFigure`. From there, the scene,
+is decided once for all three drawings: `hiddenObjects(state)` returns one set of
+identifiers per kind, and `App` subtracts them when assembling `RenderFigure`. From there, the scene,
 the net, and the orthographic drawing are all assembled from this one record, so they cannot
 answer "is the object gone" differently, and ray picking is arranged the same way: whatever
 is missing from `RenderFigure` is also missing from `pick` — a hidden object stops being an
-active area.
+active area. The crossing candidates a click snaps to obey the same rule and ask the same
+question: `collectCrossings` is given `hiddenObjects(...).segments` and leaves those lines
+out, so a click on a visible line cannot be pulled to its crossing with an invisible one and
+the ghost label cannot name a line the class does not see. The task override comes with it —
+a line the statement or a task field names is drawn whatever its flag says, and keeps its
+crossings.
 
 Hidden-ness is a field of the object itself (`hidden?: true` on a point, segment, circle,
-and body), so it survives saving, a share link, and a file, and is undone by the ordinary
+section, and body), so it survives saving, a share link, and a file, and is undone by the ordinary
 Ctrl+Z. The `set-object-hidden` and `show-all-objects` actions change the document and bump
 the revision, but belong to `VISIBILITY_ACTIONS` and therefore do not reset a completed
 solution: removing a construction from the drawing is not the same as solving the task
@@ -1158,9 +1166,9 @@ rejected with a path to the field: the figure is defined by its vertices (D-030)
 ### What is selected under the pointer
 
 What gets selected is what is drawn (D-073), and targets fall into two kinds. Thin ones —
-a point, a segment, a circle, and a round solid's silhouette — keep view priority at any
-depth: each has its own place on screen, and hitting it is unambiguous even when the line
-passes behind a face or inside a body. Area targets — a face and a round solid's surface —
+a point, a segment, a circle, a section's outline, and a round solid's silhouette — keep view
+priority at any depth: each has its own place on screen, and hitting it is unambiguous even when the line
+passes behind a face or inside a body. Area targets — a face, a round solid's surface, and a section's fill —
 compete by depth, and the nearest one covers the rest. This has consequences: a point can be
 placed on a segment drawn inside a sphere; a sphere standing in front of a polyhedron wins
 over the face behind it; and a sphere inscribed in a polyhedron is selected by its own
@@ -1230,9 +1238,109 @@ teacher's own constructions, while an edge's presentation is kept separately, ke
 canonically by its endpoints. So deleting a construction can never change the wireframe,
 and the scene, the net, and the projection all get the same set of edges.
 
-Color, thickness, extension, and an arrow are a construction's presentation. An arrow at
-end `b` turns a line into a directed vector `a → b`; reversing the vector swaps the ends.
-A vector and an extended line are mutually exclusive: a line has no endpoint arrow.
+Color, thickness, extension, and an arrow are a line's presentation, and a topology edge
+has all four of them in `EdgeStyleOverride` (`extend`, `arrowTo`) exactly as a drawn
+segment has them in `Segment` (`extend`, `arrow`). An arrow at end `b` turns a drawn line
+into a directed vector `a → b`; reversing it swaps the stored ends. An edge has no ends of
+its own — its key is sorted by id — so it names the end the arrowhead stands on, and
+reversing moves the arrow to the other end. `arrowTo` must be one of the two ids in the
+key. A vector and an extended line are mutually exclusive on both: a line has no endpoint
+arrow, and the store and the parser each enforce it.
+
+None of this makes an edge a construction (D-030). The line still comes from the hull's
+faces, nothing is added to `Scene.segments` — `withSegment` still refuses a second segment
+over an edge, which is what keeps one line from having two colours and two answers to «is
+it visible» — and an edge still cannot be hidden or deleted (D-055). What is stored is how
+the hull's own line is drawn, beside the colour and the thickness that were already there.
+«Продолжить ребро AB» is the first move of the school trace method, and that is what it
+buys.
+
+A continued edge is therefore called what a continued segment is called: `segmentNames.ts`
+holds the one rule, and a plain edge is «ребро AB», an extended one «прямая AB», one with
+an arrow «вектор A → B» in the arrow's own order. The inspector heading, the context menu,
+the object catalogue, and the strip under the drawing all read it there. The callout that
+explains why an edge cannot be deleted names the line it is drawn along («Прямая проведена
+по ребру многогранника») so that it never calls the object by a second noun.
+
+The continuation is an `ObjectAction` («Продолжить прямую» / «Убрать продолжение»), offered
+identically for an edge and for a segment, and so reachable from the inspector and from the
+context menu without a second command model (D-072). The arrow stays a choice in the
+inspector, because a single press cannot say which of the two directions is meant, while
+«Обратить вектор» turns an existing one round.
+
+The dashed continuation is drawn by the 3D scene, which also stretches the click picker
+over it, so a point placed beyond a vertex is an ordinary `on-line` point with a share
+outside [0, 1] — or, where the continuation actually meets something, the crossing itself.
+The net and the orthographic drawing do not draw continuations, for a segment either. The
+orthographic drawing does carry an edge's colour, thickness, and arrow, because it draws
+every edge from the same `RenderFigure.segments` record; the net draws a figure's edges as
+the fold and cut lines of its sheets and has never carried an edge's presentation at all.
+
+The crossings a click is drawn to are collected over **both** kinds of line.
+`collectCrossings` (`src/model/crossings.ts`) takes the hull's edges beside
+`Scene.segments`, and its result is keyed by `canonicalEdgeKey` of the two ends rather than
+by a segment id, which an edge does not have: the click path, the pointer preview and the
+context menu all ask for the line they are over by that key. Drawn×drawn, drawn×edge,
+edge×edge and every line against every face plane are collected, over the same span a drag
+allows — three lengths back and four forward — so the candidate beyond a vertex exists
+before the line is continued, and continuing it only stretches the picker over a candidate
+that was already there. Two edges of a convex polyhedron never cross strictly inside both of
+their lengths — they share a vertex, which is a vertex and not a find, or they are skew — so
+edge×edge earns its place precisely on the continuations.
+
+That is thousands of pairs on a forty-vertex figure, and each exact solve divides twice in
+the radical field. So a numeric shortlist stands in front of it: the same 2×2 system in
+doubles, rejecting only pairs whose nearest points are far apart or whose shares are far
+outside the span, with tolerances six orders of magnitude wider than the rounding involved,
+and passing a nearly parallel pair straight through because the exact solve throws one out
+before it divides anything. Pairs sharing an end id, and a line with an end in the face's own
+corner, are dropped exactly rather than numerically. The exact computation keeps the final
+word on everything that survives, and the shortlist may never turn a real intersection into a
+missed one: `src/model/crossings.test.ts` proves that by comparing the whole result against
+an exhaustive pass with no shortlist at all, over a set of figures and their webs of ratio
+points, rather than over a chosen example. It caught one such loss while this was being
+written: the span cutoff divides by the line's squared length, a hexagonal prism's edge
+meets a face plane at a share of exactly four, and taking that length from the rounded
+coordinates instead of from the exact dot product moved the share past the boundary and
+dropped the candidate.
+
+A candidate captures a click within a fifth of the line's length, and that tolerance now
+reaches every edge of every drawing, so a click meant for a place *on* an edge must not be
+pulled to a crossing standing just past its vertex. On a convex polyhedron it cannot be: a
+face plane never cuts an edge between its ends, and two edges meet only at a shared vertex,
+which is discarded. That leaves a distance, and the same test measures it over the whole
+template library instead of arguing about it — the nearest candidate beyond an edge stands
+more than half an edge away.
+
+An arrow on an **edge** does not shorten the edge. A drawn vector stops short of its end
+to make room for the head, but an edge ends at a vertex where other edges meet, and the
+same concession would leave a hole in the wireframe. In the scene and in the orthographic
+drawing an edge is therefore drawn full length with its arrowhead at the vertex.
+
+A face's colour (`Scene.faceStyles`) is the same kind of record as an edge's presentation
+and is there for the same reason: the face itself is never stored — it comes out of the hull
+(D-030) — and the entry only dresses the surface the hull already draws. «Закрасить грань
+ABCD» is how a teacher points at one without a laser pointer, and it asserts that nothing
+was constructed. The key is the face's vertex ids sorted (`canonicalFaceKey`), because face
+identity is cyclic and orientation-free: ABCD, BCDA and ADCB are one face and must be one
+key. What the face is *called* stays a separate question, answered at display time by
+`faceRefsForDisplay`.
+
+Nothing is refused and nothing cascades. A key whose face the hull no longer has simply
+colours nothing, exactly as a stale `edgeStyles` entry draws nothing; that tolerance is what
+lets a teacher edit the figure on the fly without the file turning invalid. «Обычный» is not
+a colour but the absence of the record, and the parser refuses `color: 'default'` so that
+«не закрашена» has one spelling.
+
+The colour reaches every drawing that draws a face: the scene, the orthographic drawing and
+the net's sheet — a coloured face on the net answers «где эта грань на развёртке», which is
+worth having. **The «Заливка поверхностей» switch does remove it**, and that is deliberately
+the opposite of the rule a section's fill follows. The switch says the body is not opaque, so
+an unfilled face has no surface left to colour; a section is the teacher's own mark, not a
+claim about opacity, and keeps its fill. The scene expresses that difference as two groups —
+the painted face lives in `facesGroup`, which the switch hides, while a section's fill has a
+group of its own. The switch does not reach the net at all (D-005), so a coloured face stays
+on the sheet there either way.
 
 A face circle (`Scene.circles`) is a construction of the same rank as a segment: the scene
 holds its meaning — which of the two circles, and on which face — while `resolveCircles`
@@ -1286,9 +1394,15 @@ noncoplanar line meeting the circle plane. It refuses a required unsupported exa
 root and treats no intersection separately from an unsupported computation. The first and
 second branches follow the parameter along the named directed pair; a vanished second
 intersection remains visibly unavailable rather than silently jumping to the tangent point.
-The circle inspector's two-point form and the reducer share `app/circleIntersections.ts`:
-all new intersections are one undo step, and a line endpoint already constrained to this
-circle is reused without inventing a duplicate intersection definition.
+The line is named on the drawing rather than through a form: «Построить точки пересечения
+с прямой…» among a circle's actions and «Построить точки пересечения с окружностью…» among
+a line's are one and the same entry of `multiObjectActions`, started from either end
+(D-093). That entry and the reducer share `app/circleIntersections.ts`: all new
+intersections are one undo step, and a line endpoint already constrained to this circle is
+reused without inventing a duplicate intersection definition. The inspector form this
+replaced — two drop-down lists of points — could also name a line through two points with
+no segment drawn between them; that case is now reached by drawing the segment first,
+which a lesson wants visible anyway.
 
 Circle identities participate in the same dependency graph as bodies and points. Removing
 a circle removes definitions that refer to it and their dependants, with the same named
@@ -1351,14 +1465,268 @@ preserved. Bulk cleanup of constructions runs as one history action.
 A segment selected in the inspector is stored as transient UI state. It does not enter the
 saved task and must not create a history step.
 
+## Plane sections
+
+A section (`Scene.sections`) is a construction of the same rank as a face circle, and it is
+stored by the same principle: the scene holds the **cutting plane** — three points, in the
+order the teacher named them — and **what is cut**, while `resolveSections`
+(`src/model/sections.ts`) produces the geometry. The shape is never stored (D-092). The
+`target` field names a round solid; absent means the polyhedron, exactly as an empty task
+field does.
+
+**The geometry is a tagged union, because a section is not always a polygon.** Cutting the
+polyhedron gives a polygon. Cutting a round solid gives a circle — perpendicular to the axis
+of a cylinder or a cone, and through any plane of a sphere — or a polygon through an axial
+plane: a rectangle for a cylinder, a triangle for a cone. Calling a circle a many-sided
+polyline would be the approximation this platform refuses (D-069), so `SectionGeometry` is
+`{kind: 'polygon', …} | {kind: 'circle', center, normal, radiusSq}` and every reader answers
+both branches. The radius is squared, as everywhere: r² stays exact where r does not, and the
+root is taken at the border where a label is written.
+
+The identity comes from the definition, like `segmentId` and `circleId` before it, and from
+the *whole* definition: `sectionId` takes what is cut and the sorted three ids, so the same
+plane asked for twice is the same section and not a second one (D-039), while one plane
+through a prism and through a cylinder inscribed in it stays two objects — the same reason a
+body's radius enters `bodyDefinitionKey`. The polyhedron is still spelled by an absent
+`target`, so a document written before round cuts existed keeps the ids it had. The stored
+order of the points is what lets the object be called «сечение MNK» — that is the only thing
+the order is for, and `describeSection` is the one place it becomes a name. That name carries
+the solid when there is one — «сечение цилиндра MNK» — because two cuts on one plane must be
+told apart in a list; the polyhedron is unnamed there, being the only one.
+
+There is **one section walk per kind of body**, and `resolveSections` calls them rather than
+owning a copy: `crossSection` (`src/geometry/section.ts`) for the polyhedron and
+`solidSection` (`src/model/solidSection.ts`) for a round solid — the very functions a solution
+step calls, so the object list and a presented proof can never disagree about what the class
+is looking at. The refusals are those functions' own. For the polyhedron they are «Плоскость
+не пересекает фигуру», «Сечение не удаётся вычислить точно для этих координат», «Три точки
+плоскости лежат на одной прямой», «Плоскость касается многогранника в вершине A» and «…по
+ребру AB»; a contact has zero planar area and so is not a section, and the object resolves
+with that sentence and draws nothing (D-069). A plane that coincides with a face *is* a valid
+polygon — that face — and the inspector says so. A scene made only of round solids has no
+polyhedron to cut, and says that rather than «у фигуры не определены грани», which there reads
+as a defect of the cylinder. For a round solid the refusals are `solidSection`'s, and the one
+that matters most is the oblique cut: through a cylinder or a cone it is an ellipse, a
+parabola or a hyperbola, and the platform says so instead of drawing a plausible curve.
+
+Each corner of the polygon carries where it came from: a vertex of the figure, the edge it
+lies strictly inside, or — on a round solid — the surface definition that names it. For the
+polyhedron the information is free: `faceCrossings` already distinguishes the two cases, and a
+parallel map keyed by the same point key carries the answer out of the walk. On a cylinder or
+a cone a corner of the axial cut sits on the rim of a cap, and its name is **proposed and then
+verified**: an angle from the 15° ladder first, because «точка окружности основания под углом
+45°» is a statement a class can read (D-013), then rational chart coordinates. Verification is
+not a formality. Chart coordinates are computed by projecting onto the body's frame, and that
+projection drops the offset along the axis, so a point on the top rim yields coordinates that
+are exact and valid — for the point directly below it. Only resolving the proposed definition
+and comparing it with the corner tells the two apart; a corner that no definition names
+carries `null`, and the press that would build it refuses rather than inventing a name.
+
+A section's area is measured by `sectionMeasures` (`src/model/measures.ts`): a polygon by the
+same `polygonArea` a face's area is written from, a circle by πr² through the same `piValue`
+a solid's volume and surface use. Area comes first in both — it is what the task asks — and a
+circle adds its circumference and radius rather than a perimeter.
+
+In the 3D scene a polygon's outline goes through the ordinary visibility pipeline: solid and
+dashed copies, `applyDashed` choosing between them by `splitByVisibility`, exactly as for a
+drawn segment — a section lies inside the body, and its far half is dashed for the same reason
+a diagonal's is. A **circle is different, and deliberately so**: its every point lies exactly
+on the round solid's surface, where «inside the body» is false, and the general rule would
+leave the whole circle solid. It therefore asks `hiddenOnOwnSurface` — the question the outline
+of a base already asks — with `arcMidpoint` for the middle of each span, and only then the
+other solids and the faces. The section carries its own copy of that solid, so the cut is
+still halved correctly when the body itself has been taken off the drawing (hiding never
+spreads, D-055). The polyline is built by each drawing rather than by the scene assembly,
+exactly as a face circle's is. Over the outline lies a translucent fill, and a circle's fill is
+the same fan of triangles a polygon's is — the disc needs no second mechanism. **The «Заливка поверхностей» switch does not
+remove that fill**: the switch asserts that a *body* is opaque, while a section is the
+teacher's own mark, and a wireframe figure with a shaded section is precisely how a textbook
+draws it. The fill therefore has a group of its own rather than living in `facesGroup`, and
+what stays drawn stays clickable (D-073).
+
+The orthographic drawing carries the section as well. A polygon is projected like everything
+else, each side split by the shared visibility rule (D-005); a circle is projected as split
+arcs by the very loop `projectBodies` uses for a base, for the reason above. The net carries a
+polygon of the polyhedron without a new mechanism: every side is a straight chord inside one
+face, and unfolding a face is a rigid motion, so the same `surfaceSegments` that lays a
+coplanar drawn segment onto its sheet lays these chords onto theirs. The sheet shows no closed
+contour, and cannot: the faces have moved apart, and the cut reads as a chord across each of
+them — which is how it is drawn when a box is unfolded. A circular cut of a round solid
+unrolls instead: it has one height all the way round, so `solidNetLevel` turns it into a
+straight line across a cylinder's rectangle and an arc of matching radius on a cone's sector —
+how a textbook draws an unfolded tin. A sphere has no developable sheet at all (D-036), so its
+cut has none either.
+
+A section has two drawn parts and therefore two ways to be hit. Its outline is a thin target
+with a line's priority; its fill is an area target competing by depth. Inside a closed body
+the face in front therefore wins a click on the fill, which is correct under D-073 — the
+object catalogue is the documented route to an object that is hard to hit. On the two flat
+drawings the outline alone takes the click: an SVG has no depth for fills to compete in, and
+the face under the section has to stay reachable. Hover and selection highlight follow the
+same two parts.
+
+Hiding works as it does for every other construction (D-055): `hidden?: true` on the object,
+a `sections` set in `hiddenObjects`, and one `hideableRef`. The task override does **not**
+reach a section, and that is a decision rather than a gap: the polygon of a section is
+normally the answer the class is working towards, which is why its area already sits behind a
+deliberate reveal (D-059), and drawing the shape discloses more than printing the number. So
+hiding one stays lesson preparation — «постройте сами» — and nothing forces it back. The
+danger the override exists against does not arise here: a revealed step draws the cut from its
+own cue, computed by the solver from the plane and never filtered by that set, and the letters
+the sentence actually says are the three plane points, which the ordinary rule already keeps
+on the drawing. A section leans on those three points, and removing any of them removes the
+section through the ordinary cascade and the ordinary named confirmation (`withoutPoint`,
+`describeRemoval`, D-047), which names it «сечение MNK» rather than counting it. A cut of a
+round solid leans on that solid as well: `withoutBody` takes its sections with it, because a
+cut of a deleted solid is a cut of nothing, and the plane's points often outlive the body —
+the ends of the axis are ordinary points. The loss is named before the press like any other.
+Deleting the section itself takes only the object: its vertices and sides stand on the plane's
+points, not on it, so nothing cascades — and the status line says they stayed, because silence
+there reads as «удалилось не всё».
+
+The catalogue lists sections beside circles and round solids, showing the reason when there is
+no polygon, and the construction overview counts them. The inspector shows what is cut and by
+which plane, the task field that names it when there is one, the sentence its own mathematics
+gives it, the reason if any, its measurements behind the deliberate reveal — a section's area
+is usually the answer of the task (D-059) — the colour palette, and the thickness, hide and
+delete actions.
+
+### The letters a section is given
+
+The object draws the cut; «Построить вершины и стороны» turns it into named points and
+ordinary segments, because a lesson needs something to say out loud. The whole of it lives in
+`src/app/sectionConstructions.ts`, which the panel and the reducer both ask, so the wording,
+the availability and the refusals cannot drift apart (D-072).
+
+A corner already knows where it sits, so its definition is read straight off that record: a
+corner inside an edge becomes `cross-plane` — the line AB against this section's own plane —
+a corner on a round solid's rim carries the surface definition that names it, and a corner
+standing on a vertex *is* that vertex and never a second point on top of it (D-039). Sides are
+ordinary drawn segments. An existing point with that definition, or simply standing in that
+place, is reused; a new one is named by `suggestAuxName`, so `labelPolygon` will let a
+presented solution call the corners what the drawing calls them rather than P₁, P₂; and the
+whole press is one history step, points included.
+
+A side that runs along an edge of the figure is **not** doubled by a segment — the hull owns
+that line (D-030), and `withSegment` refuses the twin anyway. The plan names those sides
+instead of quietly building less, and the button's hint says which they are.
+
+Once the sides exist, the section stops drawing its own line over them. A side whose two
+corners are joined by a drawn segment, or by an edge of the figure, is left to that line: two
+coincident strokes read as one thicker, unexplained line. The rule lives where the drawing is
+assembled — `RenderSection.sides` in `App.tsx` — so all three drawings obey it from one
+record, and the fill is unaffected. A line taken off the drawing does not count: then there is
+nothing there, and the section draws its own side again.
+
+New corner points carry `origin: 'segment'`, so «Убрать вершины и стороны» and the ordinary
+bulk cleanup take them away once nothing else needs them. That question — «эту точку ещё
+кто-нибудь держит?» — is `orphanedPoints`, written once and asked by both, so a corner named
+in the statement or held by a task field survives either press. An axial cut's rim points
+carry the same origin for the same reason.
+
+After a change to the figure the recomputed polygon may no longer match what was built from
+it. A `cross-plane` point written against this plane, on an edge the polygon no longer
+crosses, is this section's own leftover — recognised by its definition, so nothing anyone else
+built is at risk — and «Перестроить вершины и стороны» appears beside the removal, takes those
+leftovers away and builds the current corners, in one step. A point whose `cross-plane`
+definition has left the segment it was written on is reported the way a point that has left
+its face already is: a remark in the catalogue and a warning in its inspector, never a
+prohibition — the line reaches further than the segment drawn along it, and a teacher may want
+that point.
+
+### A round solid's own two cuts
+
+A cylinder and a cone each have two sections a course asks for by name, and both are entries
+of the solid's own inspector because that is where a teacher looks for them.
+
+**«Построить осевое сечение»** builds the object whose plane is the axis and one point of the
+base circle — `rim-angle` at 0°, the same point «точка на окружности основания» puts there, so
+the two reuse one point rather than stacking two (D-039). Its geometry is the rectangle or the
+triangle, and its own «Построить вершины и стороны» gives exactly the four points and four
+sides — or three and three — that the retired `add-axial-section` command used to materialise
+directly. That command stored a snapshot of an answer, which is what D-092 rejects, and it
+meant the platform had two ways to say «сечение»; `src/model/axialSection.ts` is gone with it.
+A sphere is refused: it has a distinguished vertical direction and no distinguished meridian
+(D-083), so the entry is not offered rather than offered with an arbitrary plane.
+
+**«Построить поперечное сечение»** builds the object on the three exact lateral points
+`transverseSectionPoints` has always produced, half-way up. It no longer replaces the
+teacher's task — that is what made it ask for confirmation — and therefore no longer sits
+outside the object menu: it changes the drawing, so it belongs there with the rest. The task
+is stated from the object afterwards, by the same «Найти площадь этого сечения» a polygon
+offers, and that press carries the target across so «Что сечём» names the body.
+
+Once built, each entry turns into «Убрать осевое сечение» or «Убрать поперечное сечение», and
+both are the ordinary deletion of that object rather than a second command over it. A circular
+cut has no corners, so instead
+of «Построить вершины и стороны» it offers **«Построить центр»**, which needs no new kind of
+definition: the centre of a sphere's cut is `foot-plane` from the sphere's centre, and the
+centre of a transverse cut is `cross-plane` — the body's own axis against the cutting plane.
+
+### Four ways to build one
+
+**Three points named on the drawing.** «Построить сечение по трём точкам…» stands in the
+actions of every point (D-093): pressed, it asks for the second and then the third point,
+and builds the section when the third arrives. It is the commonest construction of the
+whole course, and until now it was reachable only through a form with three drop-down
+lists.
+
+**The «Сечение» form** of «+ Добавить объект» takes the same three points as choosers, and
+remains the by-name route for a point that is hard to hit. It is also the only route that
+offers **«Что сечём»** — the polyhedron or a named solid, in the words the task's own target
+field uses — because a plane named on the drawing cuts the polyhedron and a round solid's own
+cuts are named from the solid. Nothing guesses a target from where the three points landed.
+Both ask `planSectionByPoints`,
+so the refusal shown before the press is one sentence written in one place: three distinct
+points with computed coordinates, and a plane that really cuts the figure, checked by the
+very `sectionOutcome` the resolved object uses — and the same plane is not built twice
+(D-039).
+
+**A line and a point**, or two lines that are not skew, fix a plane as well, and the
+action starts from either of them: «Построить сечение через эту прямую и точку…» on the
+line, «Построить сечение через эту точку и прямую…» on the point. «Через ребро AB и точку
+M» is the commonest school phrasing there is, and two parallel lines are a standard one
+too. Which three points are stored — they decide the identity and the spoken name — is
+fixed by `planSectionPlane`: the first line's two ends in their display traversal, then
+the outside point; for two lines, the first end of the second line that does not lie on
+the first. So «ребро AB и точка M» is stored, and read, ABM. Skew lines, a point on the
+line, and two spellings of one line are each refused in words, before the press.
+
+The **task** and the object reach each other both ways. While the task is «Сечение плоскостью»
+and its plane field is full, the data block offers «Построить сечение на чертеже» from those
+same three points; and the section's own inspector offers «Найти площадь этого сечения»,
+filling the task's fields and asking first, with the same confirmation every fast route into a
+task asks (`taskReplacementConfirmation`). The task's empty `target` field means the
+polyhedron, exactly as an absent `target` does on the object itself.
+
+The press obeys that target. `planSectionFromTask` is the one module the panel and the reducer
+both ask, so the availability and the wording are the same on both sides (D-072), and a task
+whose target is a cylinder, a cone or a sphere puts the cut of *that solid* on the drawing —
+never a cross-section of the polyhedron under the task's own name, which would be an exact
+polygon of the wrong body. A plane that does not cut the chosen body is refused here by the same
+`planSectionByPoints` the «Сечение» form asks, so one plane is answered in one sentence
+wherever it is named.
+
+Which section a task field speaks about is `sectionOfTaskField`, and it is the only place the
+question is asked. The field holds three points and the object is recognised from them — never
+recorded twice (D-061, D-039) — so the task panel, the highlight a statement reference draws
+and the section's inspector all read one answer. It is keyed by the task's target as well as by
+the three points, so a task about a cylinder does not recognise a section of the polyhedron in
+them. Hovering a plane reference therefore lights the cut itself when the drawing holds it,
+rather than the filled triangle on the three named points — a shape the figure does not have.
+The reverse direction is `taskFieldOfSection`, which is what the inspector prints.
+
 ## State and persistence
 
-`DocumentState v17` has two layers. Lesson content contains the UUID, monotonic content
+`DocumentState v18` has two layers. Lesson content contains the UUID, monotonic content
 revision, mathematical scene, structured task fields, statement mode, length scale,
 provenance, and the marker for a manually edited figure. Presentation preparation
 (`PresentationState`) contains the selected drawing, the side-by-side figure choice,
-projection base, scene switches, the selected-object measurement label in the scene, and
-length labels on the flat drawings. The top-level `solutionMethod` code records the
+projection base, scene switches, the selected-object measurement label in the scene,
+length labels on the flat drawings, and the size the drawings are read at (`labelScale`,
+see «The size of the drawing»). A size is not a member of `ViewportFlags`: that type is
+the booleans handed to `Viewport.setFlags`, and a step on a scale has its own field and
+its own setter. The top-level `solutionMethod` code records the
 prepared explanation (`coordinate`, `synthetic`, or `volume`). It belongs to lesson
 preparation: changing it increments the document revision, while geometric Undo continues
 to restore the mathematical question. Opening a document restores the method but never
@@ -1484,7 +1852,13 @@ fills everything in when it writes; the short form exists for someone who writes
 document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
-Each step rewrites raw JSON before parsing: v16 adds dependent face-circle points and line intersections; v7 introduced scene circles, v8 round solids,
+Each step rewrites raw JSON before parsing: v18 adds the drawing size, a topology
+edge's own continuation and arrow (`extend`, `arrowTo`), and `scene.sections` — a field
+added in this release joins that step's list rather than adding a second number, because
+nothing ships between the additions and one boundary already separates them from
+everything released before;
+v17 saves the chosen explanation;
+v16 adds dependent face-circle points and line intersections; v7 introduced scene circles, v8 round solids,
 v9 authoritative persisted body ids, v10 the semantic polyhedron-centre definition,
 v11 the hidden flag of a construction, and v12 the named angle definitions for round-solid
 surface points. Versions that predate a feature simply contain none of its objects, an absent
@@ -2866,37 +3240,161 @@ coordinates), and the catalogue and inspector own scene objects. No object is ed
 two places by two different means; the document-wide length unit belongs to neither and sits
 in the overview.
 
-A transient ordered `SceneObjectSelections` contains at most two points, drawn segments,
-topology edges, faces, circles, or round solids. It is UI state and therefore never enters
-the document, undo history, or autosave — and it is the only selection state there is.
-An ordinary click replaces it; Ctrl/Cmd-click toggles a member, adds the second member, or
-replaces only the secondary member. `liveSelections` in `src/app/selection.ts` applies the
-same `liveSelection` rule to both members and compacts the pair after deletion, rebuild, or
-undo. Topology edges use their canonical endpoint key and edit `scene.edgeStyles`, never a
-fabricated persisted segment.
+A transient ordered `SceneObjectSelections` holds at most `MAX_SELECTED_OBJECTS` = three
+points, drawn segments, topology edges, faces, circles, or round solids — three because a
+cutting plane is named by three points and nothing the platform does takes four. It is UI
+state and therefore never enters the document, undo history, or autosave — and it is the
+only selection state there is (D-082). An ordinary click replaces the whole set;
+Ctrl/Cmd-click toggles a member, appends one while there is room, and once the set is full
+replaces the member added **last**: the first member is the object an action was started
+from, and a further click must not be able to take that one away. `liveSelections` in
+`src/app/selection.ts` applies the same `liveSelection` rule to every member and compacts
+the set after deletion, rebuild, or undo. Every member carries the same selection highlight
+in WebGL, the net, and the orthographic drawing; the drawings need no second colour, because
+the inspector of the set lists the chosen objects in the order they were named and so says
+which is which. `selectionKey` is the one rule for the string that stands for a chosen
+object: the selection value is rebuilt on every render and its identity therefore says
+nothing, so the inspector's remount key and the effect that pushes the whole selection into
+WebGL compare that text instead. Topology edges use their canonical endpoint key and edit
+`scene.edgeStyles`, never a fabricated persisted segment.
 
-The primary member retains the ordinary single-object inspector and its actions. Its visible
-`Выбрать второй объект` action arms a keyboard-free capture shared by all three drawings;
-the capture is mutually exclusive with task-slot and statement-reference capture, survives a
-miss, and is cancelled before ordinary selection by Escape or presentation mode. Both members
-are highlighted in WebGL, the net, and the orthographic drawing. A pair inspector names both.
+**An action that needs more than one object is offered on the object it starts from**
+(D-093). `src/app/multiObjectActions.ts` is the one table of those actions, and it is asked
+with whatever is chosen: given a single object it returns every action that can start from
+it, each carrying the request it will open (`effect.kind === 'collect'`); given the whole
+set it returns the very same entries, now planned and either ready to press or disabled with
+a reason. It plans nothing itself — `planLineIntersection`, `planSectionPlane`,
+`planSectionByPoints`, `constructCircleIntersections` and `pairTask` each own their own
+construction (D-072) — so the wording, the availability and the refusals exist once, from
+whichever end the teacher arrived. An action whose next object does not exist in the scene
+at all is not listed (`hasOperand`): pressed, it would open a request for a second circle on
+a drawing that has none, and the only way out would be the cancel button.
+
+What the table currently holds, in its order: a section through three points and a section
+through a line and a point; the intersection of two lines and the intersections of a line
+and a face circle; the projection of a point onto a face or onto a line; the point
+symmetric in a point and the point symmetric in the plane of a face; and last the two
+questions — «Найти угол с другой прямой…» and «Найти расстояние от этой точки до грани…»
+while they are still collecting, «Найти угол между прямыми» and «Найти расстояние до
+плоскости» once the objects are all named. Constructions stand before the questions
+because they mark the drawing, while the last two replace the task in the right column —
+the step a teacher least expects to happen by accident. A construction whose operand is a
+**typed value** rather than an object stays a form, deliberately: a point dividing a
+segment in ratio m : n, a point on a line with coefficient t, and points on the surface of
+a round solid by angle have nothing on the drawing to point at. The «+ Добавить объект»
+forms remain beside the pointing route as the by-name entry for objects that are hard to
+hit.
+
+`objectActions` appends `multiObjectActions(context, [selection])` after everything the
+object can do alone and before its removals, so there is still exactly one list per object
+feeding both the inspector and the context menu. Consecutive `several` entries travel
+together: the inspector draws them inside `<section class="action-group"
+data-action-group="several">` under the heading «С другими объектами», and the context menu
+sets the same run off with a separator, so the group reads as a group rather than as three
+more entries of the object's own list. The menu carries only the first four of the table —
+the two sections and the two intersections — and the inspector's group carries all ten. The
+group is where they are meant to be found: it is titled, it is on screen from the first
+click on an object, and it has room for a label that names a whole construction. With all
+ten marked for the menu as well, a vertex's menu measured 780 px, taller than the drawing
+it stood over; a projection, a symmetry and the two questions are therefore one click
+further away, in the column. The inspector of a chosen set
+(`data-inspects="several"`, headed «Два объекта» or «Три объекта») composes nothing of its
+own: it draws that same list over the whole set, and says in one line that Ctrl or Cmd with
+a click removes an object or adds another. There the heading is dropped (`groupSeveral`):
+the whole panel is already about those objects, and «С другими объектами» over the only
+list it has would promise a fourth.
+
+Pressing a `collect` entry starts an ordinary capture (D-042). `App` keeps only
+`collectingActionId` — the id of the action that is waiting — and everything the request
+bar shows, its title, its prompt, its «2 из 3» and whether the set is now complete, is
+recomputed from that id together with the objects currently chosen (`collectingAction`); a
+deletion or an undo underneath a half-finished request therefore cannot leave a stale
+sentence on screen. A click on any drawing names the next object, and while the request
+waits **the drawings stop offering what cannot answer it**: `wantedOperands` carries the
+accepted kinds to all three, the spatial scene turns them into a pick order
+(`operandPickOrder` in `ScenePanel`, beside the orders the other captures already use),
+and the net and the orthographic drawing ask the one shared rule `chooseFlatObject`
+(`src/ui/flatPicking.ts`), which until then had been written out twice. Otherwise a circle
+whose contour runs close to the side it touches wins a press aimed at that side, and the
+teacher is refused for pointing exactly where they were asked to. A point is the single
+exception and takes the press whatever was asked for: it is visibly hit, «нужна прямая»
+beside it is honest, and letting the press fall through would hand it to one of the edges
+meeting at that vertex — chosen by nothing anyone can see. `acceptsOperand` then decides
+whether what was named fits, and a click on something this step cannot take is answered in
+words and changes nothing — at a board a slip of the finger is the ordinary case, and
+starting the construction again costs the class's attention. A miss says what is still wanted instead of
+clearing the selection, and while a request waits a press on an object the drawing no
+longer offers is a miss too (`strayIsMiss` on `setPickOrder`): outside a request the scene
+stays silent there, because a poke at a face during «Перенести точку» must not drop the
+selection, but a miss costs a waiting request nothing, and silence after a press that
+visibly landed on the drawing reads as a fault. While a request runs, a right press names an object too and opens no
+context menu: an interactive board has no second button, and the capture must behave the
+same for both. The capture is mutually exclusive with the task-slot and statement-reference
+captures, and Escape, presentation mode, «Остановить выбор» in the request bar and an
+emptied selection all cancel it. When the last object arrives the construction runs as one
+history step; when the completed action turns out to be refused after all, the objects stay
+chosen and the refusal is said out loud, so the inspector shows the very same sentence
+beside the very same disabled button (D-069).
 
 `pairTask` is the one semantic rule for direct questions. Two line-like objects become
 `angle-lines` with canonical `l1` and `l2`; a point and a face in either order become
 `distance-point-plane` with canonical `point` and `plane`. The store action
 `set-task-from-selection` applies the result, rebuilds the linked statement through
 `createSceneStatement`, and records one undo step. It uses the same task-replacement
-confirmation as the ordinary task selector whenever meaningful work would be replaced.
+confirmation as the ordinary task selector whenever meaningful work would be replaced, and
+says «Задача уже задана», disabled, when this very question is already the one on screen.
+
+Two lines are also something to build with, and that is a construction rather than a
+question: `src/app/lineIntersections.ts` plans «Построить точку пересечения» for them, and
+the table and the `intersect-lines` reducer both ask it, so the availability, the wording
+and the refusals exist once. Naming two lines says everything the construction needs, which
+is what makes it work at a board — the alternative is aiming a finger at a place that may be
+outside the figure altogether. It covers edge×edge, edge×segment and segment×segment alike,
+because `LineSelection` is the same pair of ends in all three cases.
+
+When the lines meet only beyond what is drawn, the entry reads «Продолжить прямые и
+построить точку пересечения» and one press switches on the continuation of each line that
+needs it and builds the point — the trace-method gesture, and one history step. The
+continuation it writes is the rule «Продолжить прямую» writes (`extendedSegment` /
+`extendedEdgeStyle` in `src/model/scene.ts`), so a vector still loses its arrowhead when its
+line is continued, and there is no second answer to what continuing a line means (D-072). A
+line that already reaches the point is left alone, and the wording follows: «Продолжить
+прямую и построить…» in the singular, «Продолжить прямые до точки пересечения» when only the
+continuation is left to do.
+
+Two lines that cannot meet keep the entry, disabled, and say why in the words
+`crossFailureText` already has: «прямые скрещиваются и не пересекаются», «прямые параллельны
+или совпадают», and — as a statement about the platform rather than about the drawing —
+«Точку пересечения не удалось выразить точно» (D-069). Identity is the definition and never
+the position (D-039): the same `cross-lines` construction asked for twice reports «Эта точка
+уже построена: M» in `add-derived-point`'s own words and restores it if it was hidden.
+
+A point standing in that place by some other definition builds nothing either, but that is
+not a refused place and is not written as one: the lines do meet, and where they meet is a
+point the drawing already has, which is the answer the teacher was after. So the sentence
+states it — «Прямые пересекаются в вершине B» for a vertex of the figure, «Прямые
+пересекаются в точке M» for a construction — with the noun chosen by the same vertex/point
+distinction `selectionDescription` uses everywhere else. The two edges of a figure that
+share a vertex are the ordinary case of it.
 
 The fixed strip below the drawing is contextual in neutral selection mode. A single object
 is named by `selectionDescription`, including its grammatical gender, and the next enabled
 construction comes from explicit `ObjectAction.nextStep` metadata. The strip never parses a
 Russian button label and never reimplements whether a centre, circle, midpoint, axis, or
 section exists. Once the first construction becomes active, the next eligible action in the
-same ordinary list becomes the hint. A pair reads the one `pairTask` result: supported pairs
-state the direct question, while unsupported pairs name the recognised combinations.
-Errors, figure warnings, active tools, unfinished segments, and task/statement/second-object
-capture remain higher-priority status states. Thus a neutral hint cannot obscure work already
+same ordinary list becomes the hint. For a chosen set the strip names the objects and then
+**quotes** the first available button verbatim — «Выбраны: ребро AB и ребро BC — в левой
+колонке „Построить точку пересечения“» — instead of retelling it in its own words. The
+quotation is deliberate: `multiObjectActions` words every such action once, and a second,
+lower-case retelling here would be a place for the two to drift apart, leaving a teacher
+hunting for a button that says something else. When every entry is refused, the strip says
+the first refusal rather than «общего действия для них нет»: the two states look identical
+from the strip and mean opposite things, and the commonest refusal is that the construction
+is already standing on the drawing. Only a set that fits no action at all gets that
+sentence, and it is one line — the combinations that do have an action are named in the
+inspector of the set, which has the room for them (`NO_SEVERAL_ACTION_HINT`). Errors, figure
+warnings, active tools, unfinished segments, and task/statement/operand capture remain
+higher-priority status states. Thus a neutral hint cannot obscure work already
 in progress, and presentation mode is unchanged because it clears authoring selection.
 
 One list of actions per object, computed in `src/app/objectActions.ts` from the scene
@@ -3308,6 +3806,33 @@ whole scale grows.
 A disabled state is a style, not transparency: on a projector, a semi-transparent button
 turns into a smudge, and telling a working control from a non-working one is still
 necessary.
+
+### The size of the drawing
+
+The drawing has a size of its own, prepared with the lesson and saved with it:
+«обычный», «крупнее», «крупно» under «Оформление ▾» → «Подписи» → «Размер». It answers
+one complaint — on a classroom projector a vertex name is about a centimetre tall, which
+the third row reads and the last one does not — so it is one control rather than three,
+and it multiplies everything that is read at a distance: label text, the screen-space
+offsets that keep a label clear of its own marker, point markers, line widths and
+arrowheads. Enlarging only the letters would leave them standing over hairlines.
+
+The factors live in `LABEL_SCALE_STEPS` (`src/scene/view.ts`) and nowhere else. The scene
+multiplies every `linewidth` by the step in one place, inside `fatLine`/`fatSegments`, so
+a bold line stays exactly as much bolder than a plain one as it was designed to be; a
+point marker and the sphere that takes a click at it grow together, so an enlarged dot
+still answers where it is drawn. The net and the orthographic drawing each derive
+everything readable from a single size and scale that one. The stylesheet receives the
+step as `--scene-label-scale` on the label host and `--flat-line` on each flat `<svg>`,
+so one declaration carries it instead of a rule per label variant, and the ratios between
+a vertex name, an axis letter and a step cue stay where they were. The enlarged steps
+also make the chip behind a label less transparent: a larger translucent block reads
+worse, not better.
+
+The step is never applied on its own. Entering presentation enlarges nothing — the
+teacher prepared one drawing, and the class must not be shown another. The control lives
+in the display popover, which presentation keeps reachable, so the size is fixed in the
+classroom where the problem appears without leaving the lesson.
 
 ### The name of a point
 

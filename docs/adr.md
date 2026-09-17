@@ -288,6 +288,40 @@ Only constructions can be hidden. Hiding a polyhedron vertex, topology edge, or 
 describe a different figure rather than a cleaner drawing (D-030). A hidden construction
 also ceases to be pickable under D-073.
 
+A plane section is the one construction a task never forces back. Its polygon is normally
+the answer the class is working towards, so hiding it is the ordinary preparation «постройте
+сами», and both the override and the disabled hide action would take that away. The accepted
+cost is that a statement may name a plane whose cut is not on the drawing; this is safe
+because the three points the sentence actually says are forced visible by the rule above,
+and a revealed solution step draws the cut from its own cue rather than from the object.
+
+## D-092. A section is stored as its plane, not as its polygon
+
+The scene records the cutting plane — three points, in the order the teacher named them —
+and the body being cut, and the polygon is recomputed from the current figure every time,
+the way a face circle is recomputed from its face.
+
+The rejected alternative is to materialise the section once, as ordinary points and
+segments. It is cheaper, needs no format change, and reuses machinery that already exists.
+It also stores a snapshot of an answer: a later change to the figure moves the plane onto a
+different set of edges, and the drawing goes on showing a closed chain that is no longer the
+section. This scene stores what things are, and a section is its plane.
+
+The accepted cost is a new kind of object — in the document, in picking, in hiding, in all
+three drawings — and a section that cannot be built has to live in the document carrying its
+reason instead of simply never being made. A plane that misses the figure, or touches it at
+one vertex or along one edge, therefore resolves to an explanation and draws nothing
+(D-069); the object catalogue and the inspector are where that explanation is read.
+
+The same object cuts a round solid, and stores what it cuts beside the plane. The accepted
+cost there is that its geometry stops being one shape: a cut of a cylinder or a cone is a
+circle across the axis and a polygon through it, and a sphere's is always a circle, so
+`SectionGeometry` is a tagged union and drawing, area, corner naming and the offered
+constructions each answer both branches. We rejected keeping the round cuts as the loose
+points and segments they used to be. That was a stored snapshot of an answer — the very thing
+this decision rejects for the polyhedron — and it left the platform with two ways to say
+«сечение», one of which silently went out of date when the solid was resized.
+
 ## Document and persistence
 
 ## D-011. Autosave never edits a named lesson
@@ -576,13 +610,38 @@ duplicate controls, competing selection state, and inconsistent validation.
 
 ## D-082. There is one transient semantic selection state
 
-All drawings translate local hit results into one semantic selection state. It may contain
-one object or the ordered pair used for a direct question, but there is no second parallel
-selection field owned by another renderer or panel.
+All drawings translate local hit results into one semantic selection state. It holds up to
+three objects, in the order they were named — the first being the one an action over
+several objects starts from (D-093) — but there is no second parallel selection field
+owned by another renderer or panel.
 
 Selection is workspace state: it is validated against the current scene and disappears
 when its object disappears, but it does not enter the document, autosave, or undo history
 (D-016).
+
+## D-093. An action over several objects is offered on one of them
+
+An action that needs more than one object is offered on every object it can start from.
+The button names the whole result — «Построить точку пересечения с другой прямой» — and,
+once pressed, asks for what is still missing by pointing at any drawing (D-042). Nothing
+is reachable only through a selection that happened to form in the right combination.
+
+The rejected alternative is the selection-first model the platform used to have, and the
+one CAD tools are built on: choose the objects, then discover what can be done with them.
+It put a button «Выбрать второй объект» in every object's inspector, which a teacher had
+to press *before* learning that anything could be done with a pair at all, so the pair
+constructions — a section through a line and a point, the intersection of two lines, the
+angle question, the distance question — were effectively undiscoverable. A modifier-click
+is no answer either: the second workspace is a board with neither keyboard nor hover
+(D-009).
+
+Every later action over several objects must therefore provide an entry from a single
+object, and must be listed among that object's own actions;
+`src/app/multiObjectActions.test.ts` holds the property over every object of a scene
+rather than over a chosen example. The accepted cost is a longer list under one object,
+and the same construction reachable two ways — by pointing after the action, or by
+Ctrl/Cmd-click before it. One table words both and plans neither (D-072), so the two
+routes cannot drift apart.
 
 ## Server and authentication
 
@@ -745,7 +804,7 @@ applicable, now lives at the destination named below.
 - D-052 — merged into D-016.
 - D-053 — merged into D-070.
 - D-054 — merged into D-013.
-- D-056 — moved to the current pair-action architecture.
+- D-056 — moved to the current several-object action architecture.
 - D-057 — merged into D-072 and the accelerator architecture.
 - D-058 — merged into D-072 and the UI architecture.
 - D-062 — merged into D-061.

@@ -2,11 +2,11 @@ import type { ProjectionBase } from '../geometry/project';
 import type { MeasureScale } from '../math/dimension';
 import { PLAIN_SCALE } from '../math/dimension';
 import type { Scene } from '../model/types';
-import type { ViewportFlags } from '../scene/view';
+import type { LabelScale, ViewportFlags } from '../scene/view';
 import type { SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 17 as const;
+export const DOCUMENT_VERSION = 18 as const;
 
 /**
  * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.
@@ -100,6 +100,14 @@ export interface PresentationState {
   netLengths: boolean;
   projectionLengths: boolean;
   projectionHeights: boolean;
+  /**
+   * How large the readable parts of every drawing are — see `LabelScale`.
+   *
+   * Not a member of `ViewportFlags`: that type is the booleans handed to
+   * `Viewport.setFlags`, and a scale is neither on nor off. It has its own field and
+   * its own setter, and the flat drawings read it directly.
+   */
+  labelScale: LabelScale;
 }
 
 export const DEFAULT_PRESENTATION: PresentationState = {
@@ -111,6 +119,7 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   netLengths: true,
   projectionLengths: true,
   projectionHeights: true,
+  labelScale: 'normal',
 };
 
 /**

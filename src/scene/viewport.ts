@@ -23,8 +23,8 @@ import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame'
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
-export type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
-import type { DragAxis, PickKind, StandardView, ViewportFlags } from './view';
+export type { DragAxis, LabelScale, PickKind, StandardView, ViewportFlags } from './view';
+import { LABEL_SCALE_STEPS, type DragAxis, type LabelScale, type PickKind, type StandardView, type ViewportFlags } from './view';
 import {
   foldTransforms,
   placeAt,
@@ -96,6 +96,15 @@ export interface RenderSegment {
 export interface RenderFace {
   ids: string[];
   corners: [number, number, number][];
+  /**
+   * Цвет, которым закрашена грань, либо `undefined` — обычная заливка.
+   *
+   * Он приходит и уходит вместе с самой заливкой: выключатель «Заливка поверхностей»
+   * говорит, что тело не непрозрачно, а у неналитой грани нечего красить. Сечение при
+   * этом остаётся закрашенным — см. `RenderSection`: это собственная пометка учителя, а
+   * не утверждение о непрозрачности тела.
+   */
+  color?: number;
 }
 
 /**
@@ -114,6 +123,51 @@ export interface RenderCircle {
   radius: number;
   color: number;
   bold?: boolean;
+}
+
+/**
+ * Сечение плоскостью — уже посчитанный многоугольник.
+ *
+ * Хранится в сцене плоскость, а не он (D-092): здесь он приходит готовым, как и всё
+ * остальное на чертеже. Видимость контура решает общее правило — сечение лежит внутри
+ * тела, и его дальняя половина закрывается ровно так же, как любой проведённый отрезок.
+ */
+export interface RenderSection {
+  id: string;
+  /**
+   * Вершины по обходу сечения: по ним строится заливка.
+   *
+   * У круглого сечения это его же ломаная: заливка круга и заливка многоугольника —
+   * одна и та же веерная триангуляция, и второго кода для неё не нужно.
+   */
+  corners: [number, number, number][];
+  /**
+   * Стороны, которые сечение рисует само.
+   *
+   * Сторону, уже проведённую отрезком или идущую по ребру фигуры, оно не рисует: два
+   * совпавших штриха читаются как одна необъяснимо жирная линия. Какие именно —
+   * решает сборка чертежа в `App.tsx`, одна на все три чертежа.
+   */
+  sides: { a: [number, number, number]; b: [number, number, number] }[];
+  color: number;
+  bold?: boolean;
+  /**
+   * Сечение круглого тела: окружность, лежащая на поверхности этого тела.
+   *
+   * Общее правило видимости здесь не работает: все точки такой линии лежат ровно на
+   * поверхности, и «внутри тела» для них ложно — дальняя половина осталась бы сплошной.
+   * Решает `hiddenOnOwnSurface`, ровно как у очерка оснований, а середину куска даёт
+   * `arcMidpoint`: у дуги она не совпадает с серединой хорды.
+   */
+  circle?: {
+    /** Тело, на поверхности которого лежит окружность; остальные закрывают её обычно. */
+    bodyId: string;
+    center: Vec;
+    normal: Vec;
+    radius: number;
+    /** Своя копия тела: сечение видно и тогда, когда само тело снято с чертежа. */
+    solid: RenderSolid;
+  };
 }
 
 /**
@@ -137,6 +191,7 @@ export interface RenderFigure {
   segments: RenderSegment[];
   faces: RenderFace[];
   circles: RenderCircle[];
+  sections: RenderSection[];
   bodies: RenderBody[];
 }
 
@@ -174,10 +229,13 @@ export type ScenePickHit =
   | ({ kind: 'face'; ids: string[] } & FacePickHit)
   | ({ kind: 'body'; id: string } & BodyPickHit)
   | { kind: 'circle'; id: string; at: [number, number, number] }
+  // Сечение сюда не входит: `ScenePickHit` — это «место, на которое можно что-то
+  // поставить», а на сечении в этой части ничего не строится. Часть 2 заводит на нём
+  // именованные вершины и стороны — тогда у него появится и место.
   | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
 
 /** Everything a ray can hit at all: this order answers whether the pointer is over emptiness. */
-const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'body', 'face'];
+const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'body', 'face'];
 
 /**
  * Занимает ли попадание этого вида область экрана. Область — это заливка: грань и
@@ -206,6 +264,7 @@ export interface ViewportCallbacks {
   onPickPoint(id: string, additive: boolean): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
   onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
+  onPickSection(id: string, additive: boolean): void;
   onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
   /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
   onPickBody(id: string, hit: BodyPickHit, additive: boolean): void;
@@ -357,7 +416,7 @@ interface DragSession {
   moved: boolean;
 }
 
-const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], bodies: [] };
+const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], sections: [], bodies: [] };
 
 /** Отступ меню, открытого с клавиатуры, от подсветки объекта — в CSS-пикселях. */
 const KEYBOARD_MENU_OFFSET = 12;
@@ -382,10 +441,17 @@ export class Viewport {
   private readonly bodyFillGroup = new THREE.Group();
   /** Очерк круглого тела: он и есть чертёж тела и остаётся при снятой заливке. */
   private readonly bodyOutlineGroup = new THREE.Group();
+  /**
+   * Заливка сечения. Своя группа, а не `facesGroup`, именно потому, что выключатель
+   * «Заливка поверхностей» её не снимает: он про непрозрачность тела, а сечение —
+   * пометка учителя, и каркас с закрашенным сечением — обычный учебниковый чертёж.
+   */
+  private readonly sectionFillGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
   private readonly segmentSelectionGroup = new THREE.Group();
   /** Подсветка того, над чем сейчас курсор: отдельно от выбора в инспекторе. */
   private readonly segmentHoverGroup = new THREE.Group();
+  private readonly sectionHoverGroup = new THREE.Group();
   private readonly faceHoverGroup = new THREE.Group();
   private readonly verticesGroup = new THREE.Group();
   private readonly labelsGroup = new THREE.Group();
@@ -436,6 +502,17 @@ export class Viewport {
   private pendingRefit = false;
 
   private figure: RenderFigure = EMPTY_FIGURE;
+  /**
+   * How large the readable parts of the drawing are. Kept as the factor it stands for,
+   * because every use is a multiplication: `LABEL_SCALE_STEPS` is read once, here.
+   */
+  private labelScale: LabelScale = 'normal';
+  private drawScale = LABEL_SCALE_STEPS.normal.factor;
+  /**
+   * The cues drawn now. Their geometry bakes in the current size, so a changed size has
+   * to build them again — and a cue arrives from the solution, not from the figure.
+   */
+  private cues: readonly Cue[] = [];
   private flags: ViewportFlags = {
     labels: true,
     axes: true,
@@ -474,11 +551,30 @@ export class Viewport {
     solid: LineSegments2;
     dashed: LineSegments2;
   }[] = [];
+  /**
+   * Стороны сечений: каждая режется общим правилом видимости, как проведённый отрезок.
+   *
+   * Сечение лежит внутри тела, поэтому его дальняя половина закрыта — ровно так же, как
+   * у диагонали, — и штриховой она становится тем же кодом, а не вторым правилом.
+   */
+  private readonly sectionLines: {
+    from: Vec;
+    to: Vec;
+    solid: LineSegments2;
+    dashed: LineSegments2;
+    /** Кусок окружности круглого сечения: у него своё правило видимости. */
+    arc?: RenderSection['circle'];
+  }[] = [];
   /** Откуда смотрели, когда последний раз считали видимость рёбер. */
   private dashedFrom: THREE.Vector3 | null = null;
   private selectedIds: string[] = [];
-  private selectedObject: SceneObjectSelection | null = null;
-  private secondarySelectedObject: SceneObjectSelection | null = null;
+  /**
+   * The selected objects, in the order they were chosen. Every member is highlighted the
+   * same way, so a third one draws like the second; the first member is additionally the
+   * object the measurement label and the keyboard menu speak about, because each of those
+   * can only speak about one.
+   */
+  private selectedObjects: readonly SceneObjectSelection[] = [];
   /** The finished measurement of the selected object; null — switched off or nothing to measure. */
   private measureText: string | null = null;
   private measureLabel: CSS2DObject | null = null;
@@ -487,10 +583,13 @@ export class Viewport {
   private hoveredId: string | null = null;
   /** Отрезок и грань под курсором — не то же самое, что выбор в инспекторе. */
   private hoveredSegmentId: string | null = null;
+  private hoveredSectionId: string | null = null;
   private hoveredFaceKey: string | null = null;
   private hoveredBodySurface: { id: string; surface: BodySurface } | null = null;
   /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
+  /** Whether a press on an object `pickOrder` ignores is a miss — see `setPickOrder`. */
+  private strayIsMiss = false;
   private sceneRadius = 5;
   private framingPoints: ReturnType<typeof cueFramePoints> = [];
   private readonly framePreparation = new CueFramePreparation();
@@ -515,7 +614,7 @@ export class Viewport {
   /** Раскладка DOM-подписей нужна после движения камеры или геометрии, но не каждый кадр. */
   private labelsDirty = true;
   /** Retaining a valid offset prevents labels jumping during small camera moves. */
-  private readonly labelOffsets = new WeakMap<HTMLElement,[number,number]>();
+  private labelOffsets = new WeakMap<HTMLElement,[number,number]>();
   /** Размер сцены на момент последней подгонки камеры. */
   private fittedRadius = 0;
   /** Буферы складывания: живут, пока фигура и её развёртка не сменились. */
@@ -547,6 +646,7 @@ export class Viewport {
 
     this.labelRenderer = new CSS2DRenderer();
     this.labelRenderer.domElement.className = 'viewport-labels';
+    this.applyLabelScale();
     container.appendChild(this.labelRenderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 2000);
@@ -572,8 +672,10 @@ export class Viewport {
       this.facesGroup,
       this.bodyFillGroup,
       this.bodyOutlineGroup,
+      this.sectionFillGroup,
       this.edgesGroup,
       this.faceHoverGroup,
+      this.sectionHoverGroup,
       this.segmentSelectionGroup,
       this.segmentHoverGroup,
       this.verticesGroup,
@@ -620,8 +722,10 @@ export class Viewport {
       this.facesGroup,
       this.bodyFillGroup,
       this.bodyOutlineGroup,
+      this.sectionFillGroup,
       this.edgesGroup,
       this.faceHoverGroup,
+      this.sectionHoverGroup,
       this.segmentSelectionGroup,
       this.segmentHoverGroup,
       this.verticesGroup,
@@ -673,6 +777,7 @@ export class Viewport {
   }
 
   setCues(cues: readonly Cue[]): void {
+    this.cues = cues;
     this.clear(this.cuesGroup);
     this.cueLines.length = 0;
     for (const cue of cues) this.addCue(cue);
@@ -694,12 +799,16 @@ export class Viewport {
    * же объекте, что теперь выбран: обе подсветки на одной линии только мешали бы
    * друг другу.
    */
-  setSelectedObjects(primary: SceneObjectSelection | null, secondary: SceneObjectSelection | null): void {
-    this.selectedObject = primary;
-    this.secondarySelectedObject = secondary;
+  setSelectedObjects(selections: readonly SceneObjectSelection[]): void {
+    this.selectedObjects = [...selections];
     this.rebuildSegmentSelection();
     this.rebuildSegmentHover();
     this.rebuildMeasure();
+  }
+
+  /** The member a single-object answer is about: the one chosen first. */
+  private get primarySelection(): SceneObjectSelection | null {
+    return this.selectedObjects[0] ?? null;
   }
 
   /**
@@ -729,11 +838,20 @@ export class Viewport {
   }
 
   /**
-   * Какие объекты перехватывают щелчок раньше остальных.
-   * Когда точку ставят по грани, невидимый цилиндр ребра не должен съедать клик у края грани.
+   * Which objects intercept a press before the rest.
+   *
+   * While a point is being placed on a face, the invisible cylinder around an edge must
+   * not eat the press at the face's rim.
+   *
+   * `strayIsMiss` says what a press on an object this order ignores means. In a tool it
+   * means nothing: «Перенести точку» resolves a press over points alone, and a poke at a
+   * face there must not read as a miss and drop the selection. While a request waits for
+   * an operand it *is* a miss and is answered as one — a miss costs the teacher nothing
+   * there, and silence after a press that visibly landed on the drawing reads as a fault.
    */
-  setPickOrder(order: readonly PickKind[]): void {
+  setPickOrder(order: readonly PickKind[], strayIsMiss = false): void {
     this.pickOrder = [...order];
+    this.strayIsMiss = strayIsMiss;
   }
 
   /** Включено ли перетаскивание точек. В остальных режимах зажатие на точке вращает камеру. */
@@ -797,6 +915,38 @@ export class Viewport {
     }
     this.labelsDirty = true;
     this.applyDashed();
+  }
+
+  /**
+   * How large the drawing's readable parts are: letters, markers, line widths, arrows.
+   *
+   * Not a flag: `setFlags` takes booleans, and a size is a step on a scale. Every size
+   * is baked into geometry that was built for the old step, so the figure, the scenery
+   * and the cues are all rebuilt. The remembered label offsets go with them — an offset
+   * chosen for a small chip puts a large one back on its own marker.
+   */
+  setLabelScale(scale: LabelScale): void {
+    if (this.labelScale === scale) return;
+    this.labelScale = scale;
+    this.drawScale = LABEL_SCALE_STEPS[scale].factor;
+    this.applyLabelScale();
+    this.labelOffsets = new WeakMap();
+    this.rebuildGridAndAxes();
+    this.rebuildFigure();
+    this.setCues(this.cues);
+  }
+
+  /**
+   * The letters are DOM, so their size is a custom property on the label host and the
+   * stylesheet does the arithmetic: one property instead of a rule per variant, and the
+   * ratios between a vertex name, an axis letter and a step cue stay where they were.
+   */
+  private applyLabelScale(): void {
+    const step = LABEL_SCALE_STEPS[this.labelScale];
+    const host = this.labelRenderer.domElement;
+    host.dataset.labelScale = this.labelScale;
+    host.style.setProperty('--scene-label-scale', String(step.factor));
+    host.style.setProperty('--scene-label-veil', String(step.veil));
   }
 
   resetView(): void {
@@ -934,7 +1084,7 @@ export class Viewport {
       const end = axis.dir.clone().multiplyScalar(axis.forward);
       const start = axis.dir.clone().multiplyScalar(-axis.backward);
       this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
-      this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07));
+      this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07 * this.drawScale));
       const label = this.label(axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
       label.element.dataset.axisLabel = axis.label;
       this.axesGroup.add(label);
@@ -981,6 +1131,7 @@ export class Viewport {
 
   private rebuildFigure(): void {
     this.clear(this.facesGroup);
+    this.clear(this.sectionFillGroup);
     this.clear(this.edgesGroup);
     this.clear(this.verticesGroup);
     this.clear(this.pickGroup);
@@ -988,10 +1139,12 @@ export class Viewport {
     for (const face of this.figure.faces) {
       if (face.corners.length < 3) continue;
       const geometry = fanGeometry(face.corners);
+      // Закрашенная грань берёт свой цвет и заметно более плотную заливку: смысл
+      // закраски — «вот эта грань», и её должно быть видно с последней парты.
       const material = new THREE.MeshStandardMaterial({
-        color: PALETTE.face,
+        color: face.color ?? PALETTE.face,
         transparent: true,
-        opacity: 0.2,
+        opacity: face.color === undefined ? 0.2 : 0.45,
         side: THREE.DoubleSide,
         roughness: 0.9,
         metalness: 0,
@@ -1017,12 +1170,17 @@ export class Viewport {
       const isDrawn = segment.kind === 'drawn';
       const width = (isDrawn ? 4.4 : 2.4) * (segment.bold ? 1.85 : 1);
 
-      // Вектор упирается в стрелку, поэтому линия не доходит до конца.
+      // Вектор упирается в стрелку, поэтому линия не доходит до конца. У ребра —
+      // доходит: конец ребра это вершина, где сходятся другие рёбра, и укороченная
+      // линия оставила бы в каркасе дыру. Ребро рисуется целиком, а голова стрелки
+      // ставится прямо в вершину.
       const direction = to.clone().sub(from);
       const head = segment.arrow && direction.lengthSq() > 1e-12
-        ? Math.min(this.unit * 0.075, direction.length() * 0.28)
+        ? Math.min(this.unit * 0.075 * this.drawScale, direction.length() * 0.28)
         : 0;
-      const tip = head > 0 ? to.clone().addScaledVector(direction.clone().normalize(), -head * 0.9) : to;
+      const tip = head > 0 && isDrawn
+        ? to.clone().addScaledVector(direction.clone().normalize(), -head * 0.9)
+        : to;
       const arrow = head > 0
         ? this.arrowHead(to, direction.clone().normalize(), segment.color, head)
         : null;
@@ -1082,6 +1240,59 @@ export class Viewport {
       this.bodyOutlines.push({ body, solid, dashed, spans: [] });
     }
 
+    // Сечение: контур обычным конвейером видимости плюс полупрозрачная заливка.
+    //
+    // Заливка намеренно не подчиняется выключателю «Заливка поверхностей». Тот
+    // выключатель говорит про непрозрачность тела, а сечение — собственная пометка
+    // учителя: каркасная фигура с закрашенным сечением это ровно то, как рисует учебник.
+    // Нарисованное остаётся щёлкаемым (D-073), поэтому вместе с заливкой на месте
+    // остаётся и её пикер.
+    this.sectionLines.length = 0;
+    for (const section of this.figure.sections) {
+      const width = 3.6 * (section.bold ? 1.85 : 1);
+      // Круглое сечение приходит центром, нормалью и радиусом — как окружность грани, и
+      // по той же причине: ломаная это способ нарисовать, а не то, чем окружность
+      // является. Строится она здесь, а заливка — тем же веером, что у многоугольника.
+      const path = section.circle
+        ? circlePath(section.circle.center, section.circle.normal, section.circle.radius)
+        : null;
+      const corners = path ?? section.corners;
+      const sides = path
+        ? pathSpans(path).map(([a, b]) => ({ a, b }))
+        : section.sides;
+      for (const side of sides) {
+        const from = new THREE.Vector3(...side.a);
+        const to = new THREE.Vector3(...side.b);
+        if (from.distanceToSquared(to) < 1e-12) continue;
+        const solid = this.fatSegments([[from, to]], section.color, width);
+        const dashed = this.fatSegments([[from, to]], section.color, width, true, false, 1.65);
+        this.edgesGroup.add(solid, dashed);
+        this.sectionLines.push({
+          from: toTriple(from), to: toTriple(to), solid, dashed,
+          ...(section.circle === undefined ? {} : { arc: section.circle }),
+        });
+        this.pickGroup.add(this.sectionPicker(from, to, section.id));
+      }
+      if (corners.length >= 3) {
+        this.sectionFillGroup.add(new THREE.Mesh(
+          fanGeometry(corners),
+          new THREE.MeshBasicMaterial({
+            color: section.color,
+            transparent: true,
+            opacity: 0.22,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        ));
+        const area = new THREE.Mesh(
+          fanGeometry(corners),
+          new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
+        );
+        area.userData = { kind: 'section', id: section.id, area: true };
+        this.pickGroup.add(area);
+      }
+    }
+
     this.circleLines.length = 0;
     for (const circle of this.figure.circles) {
       const path = circlePath(circle.center, circle.normal, circle.radius);
@@ -1100,7 +1311,10 @@ export class Viewport {
       }
     }
 
-    const vertexRadius = Math.max(this.unit * 0.017, 0.02);
+    // The dot and the sphere that takes a click at it keep their ratio: a marker
+    // enlarged for the back row that answered only its former, smaller area would be
+    // teaching the class to aim beside it.
+    const vertexRadius = Math.max(this.unit * 0.017, 0.02) * this.drawScale;
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
       const isVertex = point.role === 'vertex';
@@ -1131,6 +1345,7 @@ export class Viewport {
     this.rebuildMarkers();
     this.rebuildSegmentSelection();
     this.rebuildSegmentHover();
+    this.rebuildSectionHover();
     this.rebuildFaceHover();
     this.rebuildMeasure();
   }
@@ -1164,7 +1379,7 @@ export class Viewport {
   }
 
   private measureAnchor(): THREE.Vector3 | null {
-    const selection = this.selectedObject;
+    const selection = this.primarySelection;
     this.measureSpan = null;
     if (!selection) return null;
     if (selection.kind === 'face') {
@@ -1227,8 +1442,8 @@ export class Viewport {
     // edge steps aside by its own height; a long one across a diagonal has to step by
     // most of its width, or a corner of it would still lie on the line.
     const box = element.getBoundingClientRect();
-    const gap = (box.width * Math.abs(nx) + box.height * Math.abs(ny)) / 2 + 5;
-    return [gap, gap + 14].flatMap((distance): [number, number][] => [
+    const gap = (box.width * Math.abs(nx) + box.height * Math.abs(ny)) / 2 + 5 * this.drawScale;
+    return [gap, gap + 14 * this.drawScale].flatMap((distance): [number, number][] => [
       [nx * outward * distance, ny * outward * distance],
       [-nx * outward * distance, -ny * outward * distance],
     ]);
@@ -1236,9 +1451,7 @@ export class Viewport {
 
   private rebuildSegmentSelection(): void {
     this.clear(this.segmentSelectionGroup);
-    for (const selection of [this.selectedObject, this.secondarySelectedObject]) {
-      if (selection) this.addObjectSelection(selection);
-    }
+    for (const selection of this.selectedObjects) this.addObjectSelection(selection);
   }
 
   private addObjectSelection(selection: SceneObjectSelection): void {
@@ -1246,7 +1459,7 @@ export class Viewport {
       const point = this.figure.points.find((candidate) => candidate.id === selection.id);
       if (!point) return;
       const halo = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(this.unit * 0.045, 0.055), 20, 14),
+        new THREE.SphereGeometry(Math.max(this.unit * 0.045, 0.055) * this.drawScale, 20, 14),
         new THREE.MeshBasicMaterial({ color: PALETTE.selection, wireframe: true, depthTest: false }),
       );
       halo.position.set(...point.xyz);
@@ -1281,6 +1494,29 @@ export class Viewport {
       halo.material.opacity = 0.42;
       halo.material.transparent = true;
       this.segmentSelectionGroup.add(halo);
+      return;
+    }
+    if (selection.kind === 'section') {
+      // У сечения две нарисованные части, и подсветка повторяет обе: контур и заливку.
+      // Заливка остаётся на чертеже при снятой «Заливке поверхностей», поэтому ореол
+      // ничего не возвращает — он светит ровно по тому, что нарисовано.
+      const section = this.figure.sections.find((candidate) => candidate.id === selection.id);
+      if (!section || section.corners.length < 2) return;
+      const corners = section.corners.map((corner) => new THREE.Vector3(...corner));
+      if (section.corners.length >= 3) {
+        const fill = new THREE.Mesh(
+          fanGeometry(section.corners),
+          new THREE.MeshBasicMaterial({ color: PALETTE.selection, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthTest: false }),
+        );
+        fill.renderOrder = 11;
+        this.segmentSelectionGroup.add(fill);
+      }
+      // The halo goes round the whole polygon, including a side left to somebody else's
+      // line: what is selected is the section, and a gap in its outline would read as a
+      // different shape.
+      this.segmentSelectionGroup.add(
+        this.fatLine([...corners, corners[0]], PALETTE.selection, section.bold ? 8 : 6.5, false, true),
+      );
       return;
     }
     if (selection.kind === 'body') {
@@ -1329,10 +1565,10 @@ export class Viewport {
    */
   private rebuildSegmentHover(): void {
     this.clear(this.segmentHoverGroup);
-    const selectedSegments = [this.selectedObject, this.secondarySelectedObject].flatMap((selection) =>
-      selection?.kind === 'segment'
+    const selectedSegments = this.selectedObjects.flatMap((selection) =>
+      selection.kind === 'segment'
         ? [selection.id]
-        : selection?.kind === 'edge'
+        : selection.kind === 'edge'
           ? [`topology-${selection.key}`]
           : []);
     if (!this.hoveredSegmentId || selectedSegments.includes(this.hoveredSegmentId)) return;
@@ -1345,6 +1581,28 @@ export class Viewport {
     halo.material.opacity = 0.4;
     halo.material.transparent = true;
     this.segmentHoverGroup.add(halo);
+  }
+
+  /** Сечение под курсором — та же пара частей, что и у выбора, но тоньше и бледнее. */
+  private rebuildSectionHover(): void {
+    this.clear(this.sectionHoverGroup);
+    const selected = this.selectedObjects
+      .some((selection) => selection.kind === 'section' && selection.id === this.hoveredSectionId);
+    if (!this.hoveredSectionId || selected) return;
+    const section = this.figure.sections.find((candidate) => candidate.id === this.hoveredSectionId);
+    if (!section || section.corners.length < 2) return;
+    const corners = section.corners.map((corner) => new THREE.Vector3(...corner));
+    if (section.corners.length >= 3) {
+      const fill = new THREE.Mesh(
+        fanGeometry(section.corners),
+        new THREE.MeshBasicMaterial({ color: PALETTE.hover, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      this.sectionHoverGroup.add(fill);
+    }
+    const halo = this.fatLine([...corners, corners[0]], PALETTE.hover, section.bold ? 6 : 5, false, true);
+    halo.material.opacity = 0.4;
+    halo.material.transparent = true;
+    this.sectionHoverGroup.add(halo);
   }
 
   /**
@@ -1418,8 +1676,7 @@ export class Viewport {
   private refreshBodyOutlineHighlight(): void {
     if (this.flags.faces) return;
     if (this.hoveredBodySurface) this.rebuildFaceHover();
-    const bodies = [this.selectedObject, this.secondarySelectedObject];
-    if (bodies.some((selection) => selection?.kind === 'body')) this.rebuildSegmentSelection();
+    if (this.selectedObjects.some((selection) => selection.kind === 'body')) this.rebuildSegmentSelection();
   }
 
   /**
@@ -1435,6 +1692,7 @@ export class Viewport {
       this.lines.length === 0
       && this.cueLines.length === 0
       && this.circleLines.length === 0
+      && this.sectionLines.length === 0
       && this.bodyOutlines.length === 0
     ) return;
 
@@ -1451,6 +1709,10 @@ export class Viewport {
       for (const circle of this.circleLines) {
         this.setLineSegments(circle.solid, circle.spans);
         circle.dashed.visible = false;
+      }
+      for (const side of this.sectionLines) {
+        this.setLineSegments(side.solid, [[side.from, side.to]]);
+        side.dashed.visible = false;
       }
       // Очерк тела зависит от камеры и без штриховки: пунктира не будет, но сам он
       // обязан стоять на месте, поэтому считается тем же кодом.
@@ -1503,6 +1765,29 @@ export class Viewport {
         line.dashed,
         spans.filter((span) => span.hidden).map((span) => [span.from, span.to]),
       );
+    }
+
+    // Сторона сечения — обычная линия внутри тела, и режется она тем же правилом, что
+    // и проведённый отрезок: половина, уходящая за дальние грани, становится штриховой.
+    for (const side of this.sectionLines) {
+      if (side.arc) {
+        // Окружность сечения лежит на поверхности своего тела, поэтому её половину
+        // закрывает само тело — тем же вопросом, каким закрывается очерк основания.
+        // Остальные тела спрашиваются обычным правилом.
+        const arc = side.arc;
+        const others = this.figure.bodies
+          .filter((body) => body.id !== arc.bodyId)
+          .map((body) => body.solid);
+        const middle = arcMidpoint(arc.center, arc.radius, side.from, side.to);
+        const hidden = hiddenOnOwnSurface(arc.solid, eye, middle)
+          || occluded({ faces, centre, solids: others }, eye, middle);
+        this.setLineSegments(side.solid, hidden ? [] : [[side.from, side.to]]);
+        this.setLineSegments(side.dashed, hidden ? [[side.from, side.to]] : []);
+        continue;
+      }
+      const spans = splitByVisibility(scene, eye, side.from, side.to);
+      this.setLineSegments(side.solid, spans.filter((span) => !span.hidden).map((span) => [span.from, span.to]));
+      this.setLineSegments(side.dashed, spans.filter((span) => span.hidden).map((span) => [span.from, span.to]));
     }
 
     // Окружность целиком лежит в плоскости своей грани, а у выпуклого тела обращённая
@@ -2296,7 +2581,7 @@ export class Viewport {
 
   private rebuildMarkers(): void {
     this.clear(this.markersGroup);
-    const radius = Math.max(this.unit * 0.032, 0.035);
+    const radius = Math.max(this.unit * 0.032, 0.035) * this.drawScale;
     const add = (id: string, color: number, opacity: number, order: number, scale = 1, matchTouchZone = false) => {
       const point = this.figure.points.find((p) => p.id === id);
       if (!point) return;
@@ -2365,7 +2650,7 @@ export class Viewport {
       case 'point': {
         const at = toVector(cue.at);
         const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(Math.max(this.unit * 0.024, 0.028), 20, 14),
+          new THREE.SphereGeometry(Math.max(this.unit * 0.024, 0.028) * this.drawScale, 20, 14),
           new THREE.MeshStandardMaterial({ color, roughness: 0.4, depthTest: false }),
         );
         mesh.position.copy(at);
@@ -2403,7 +2688,7 @@ export class Viewport {
         const to = toVector(cue.to);
         const direction = to.clone().sub(from);
         if (direction.lengthSq() < 1e-12) break;
-        const head = Math.min(this.unit * 0.08, direction.length() * 0.3);
+        const head = Math.min(this.unit * 0.08 * this.drawScale, direction.length() * 0.3);
         const unit = direction.clone().normalize();
         this.cuesGroup.add(this.fatLine([from, to.clone().addScaledVector(unit, -head * 0.9)], color, 3.6, false, true));
         this.cuesGroup.add(this.arrowHead(to, unit, color, head, true));
@@ -2584,7 +2869,10 @@ export class Viewport {
     geometry.setPositions(points.flatMap((p) => [p.x, p.y, p.z]));
     const material = new LineMaterial({
       color,
-      linewidth: width,
+      // Every caller passes the width the drawing is designed at; the step that makes
+      // the drawing readable from the back row is applied once, here, so a bold line
+      // stays exactly as much bolder than a plain one as it was.
+      linewidth: width * this.drawScale,
       dashed,
       dashSize: this.unit * 0.055 * dashScale,
       gapSize: this.unit * 0.035 * dashScale,
@@ -2611,7 +2899,8 @@ export class Viewport {
     geometry.setPositions(spans.flatMap(([from, to]) => [from.x, from.y, from.z, to.x, to.y, to.z]));
     const material = new LineMaterial({
       color,
-      linewidth: width,
+      /** The drawing's step, applied once — see `fatLine`. */
+      linewidth: width * this.drawScale,
       dashed,
       dashSize: this.unit * 0.055 * dashScale,
       gapSize: this.unit * 0.035 * dashScale,
@@ -2683,6 +2972,14 @@ export class Viewport {
 
     const host = this.labelRenderer.domElement.getBoundingClientRect();
     if (host.width <= 0 || host.height <= 0) return;
+    /**
+     * Every number below is a distance on screen, tuned for the chip this layout was
+     * written against. A larger chip needs them all larger in the same proportion, or
+     * an enlarged label would sit on the very marker the offset exists to clear. The
+     * inset from the edge of the canvas is the exception: a margin is a margin at any
+     * size.
+     */
+    const step = this.drawScale;
     const occupied: DOMRect[] = [];
     const pointEntries = this.figure.points
       .map((point) => ({ point, label: this.pointLabels.get(point.id) }))
@@ -2690,11 +2987,12 @@ export class Viewport {
       .sort((a, b) => Number(a.point.role !== 'vertex') - Number(b.point.role !== 'vertex'));
 
     // Leave a six-pixel reading gap, including around point names under step cues.
+    const gap = 6 * step;
     const overlaps = (box: DOMRect): boolean => occupied.some((other) => (
-      box.left < other.right + 6
-      && box.right + 6 > other.left
-      && box.top < other.bottom + 6
-      && box.bottom + 6 > other.top
+      box.left < other.right + gap
+      && box.right + gap > other.left
+      && box.top < other.bottom + gap
+      && box.bottom + gap > other.top
     ));
     const inside = (box: DOMRect): boolean => (
       box.left >= host.left + 4
@@ -2706,27 +3004,30 @@ export class Viewport {
       const box = element.getBoundingClientRect();
       const dx = Math.sign(box.left + box.width / 2 - (host.left + host.width / 2)) || 1;
       const dy = Math.sign(box.top + box.height / 2 - (host.top + host.height / 2)) || -1;
-      return [
+      return ([
         [dx * 7, dy * 5],
         [dx * 15, dy * 11],
         [-dy * 17, dx * 13],
         [dy * 17, -dx * 13],
         [dx * 24, dy * 18],
-      ];
+      ] as [number, number][]).map(([x, y]): [number, number] => [x * step, y * step]);
     };
     const extendedOffsets: [number,number][] = [];
     // Search complete concentric rings: looking nearly along a height can project
     // its midpoint and both endpoints into the same small screen region.
-    for(const radius of [28,40,52,64,80])for(let i=0;i<16;i++){
-      const angle=i*Math.PI/8;extendedOffsets.push([Math.round(radius*Math.cos(angle)),Math.round(radius*Math.sin(angle))]);
+    for(const ring of [28,40,52,64,80])for(let i=0;i<16;i++){
+      const radius=ring*step,angle=i*Math.PI/8;
+      extendedOffsets.push([Math.round(radius*Math.cos(angle)),Math.round(radius*Math.sin(angle))]);
     }
+    // Beyond this the label has left its marker and needs a line back to it.
+    const displaced=28*step;
     const remember = (element:HTMLElement,offset:[number,number],box:DOMRect):void => {
       this.labelOffsets.set(element,offset);
       const [x,y]=offset,distance=Math.hypot(x,y);
-      element.classList.toggle('scene-label--displaced',distance>28);
-      if(distance<=28)return;
+      element.classList.toggle('scene-label--displaced',distance>displaced);
+      if(distance<=displaced)return;
       const ux=-x/distance,uy=-y/distance;
-      const edge=Math.min(Math.abs(ux)>1e-6?box.width/2/Math.abs(ux):Infinity,Math.abs(uy)>1e-6?box.height/2/Math.abs(uy):Infinity)+2;
+      const edge=Math.min(Math.abs(ux)>1e-6?box.width/2/Math.abs(ux):Infinity,Math.abs(uy)>1e-6?box.height/2/Math.abs(uy):Infinity)+2*step;
       element.style.setProperty('--label-leader-x',`${ux*edge}px`);
       element.style.setProperty('--label-leader-y',`${uy*edge}px`);
       element.style.setProperty('--label-leader-length',`${Math.max(0,distance-edge)}px`);
@@ -2792,10 +3093,10 @@ export class Viewport {
         ...nearby,
         ...extendedOffsets,
         clamped,
-        [clamped[0] - 18, clamped[1]],
-        [clamped[0] + 18, clamped[1]],
-        [clamped[0], clamped[1] - 18],
-        [clamped[0], clamped[1] + 18],
+        [clamped[0] - 18 * step, clamped[1]],
+        [clamped[0] + 18 * step, clamped[1]],
+        [clamped[0], clamped[1] - 18 * step],
+        [clamped[0], clamped[1] + 18 * step],
       ]);
       if (placed) {
         occupied.push(placed);
@@ -2868,6 +3169,22 @@ export class Viewport {
       segmentId: segment.id,
       segmentKind: segment.kind,
     };
+    return mesh;
+  }
+
+  /** Тонкая цель вдоль стороны сечения — та же, что у линии, и с тем же приоритетом. */
+  private sectionPicker(from: THREE.Vector3, to: THREE.Vector3, id: string): THREE.Mesh {
+    const direction = to.clone().sub(from);
+    const length = Math.max(direction.length(), 1e-4);
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(this.unit * 0.035, 0.035), Math.max(this.unit * 0.035, 0.035), length, 8, 1, true),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    mesh.position.copy(from).addScaledVector(direction, 0.5);
+    if (direction.lengthSq() > 1e-12) {
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
+    }
+    mesh.userData = { kind: 'section', id };
     return mesh;
   }
 
@@ -2982,7 +3299,7 @@ export class Viewport {
       // A tool does not catch everything: in «Перенести точку» a click is resolved over
       // points alone. A place counts as empty only when nothing at all is under it —
       // otherwise a poke at a face mid-move would read as a miss and drop the selection.
-      if (!this.pick(event, ANY_PICK)) this.callbacks.onPickNothing();
+      if (this.strayIsMiss || !this.pick(event, ANY_PICK)) this.callbacks.onPickNothing();
       return;
     }
     if (this.callbacks.allowPracticePick && !this.callbacks.allowPracticePick(hit)) { this.callbacks.onPracticeMiss?.(); return; }
@@ -2992,6 +3309,7 @@ export class Viewport {
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id, additive);
     else if (hit.kind === 'body') this.callbacks.onPickBody(hit.id, { at: hit.at }, additive);
     else if (hit.kind === 'circle') this.callbacks.onPickCircle(hit.id, hit.at, additive);
+    else if (hit.kind === 'section') this.callbacks.onPickSection(hit.id, additive);
     else if (hit.kind === 'segment') {
       this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at, additive);
     }
@@ -3046,9 +3364,11 @@ export class Viewport {
             : { kind: 'segment', id: hit.segmentId, pointIds: hit.pointIds as [string, string] }
           : hit.kind === 'circle'
             ? { kind: 'circle', id: hit.id }
-            : hit.kind === 'body'
-              ? { kind: 'body', id: hit.id }
-              : { kind: 'face', ids: hit.pointIds };
+            : hit.kind === 'section'
+              ? { kind: 'section', id: hit.id }
+              : hit.kind === 'body'
+                ? { kind: 'body', id: hit.id }
+                : { kind: 'face', ids: hit.pointIds };
     // The context action keeps the same location as ordinary placement, including
     // circle contours outside a supporting face. An existing point needs only its ID.
     const place: ScenePickHit | null = !hit
@@ -3107,6 +3427,7 @@ export class Viewport {
     // Каждый кадр попадает ровно в один вид — грань, ребро или точку, — поэтому
     // подсветка отрезка и грани гасится, если куратор навёлся на что-то другое.
     this.focusSegment(hit?.kind === 'segment' ? hit.segmentId : null);
+    this.focusSection(hit?.kind === 'section' ? hit.id : null);
     this.focusFace(hit?.kind === 'face' ? faceKey(hit.pointIds) : null);
     this.focusBodySurface(hit?.kind === 'body' && bodyPreview
       ? { id: hit.id, surface: bodyPreview.surface }
@@ -3192,6 +3513,12 @@ export class Viewport {
     this.rebuildSegmentHover();
   }
 
+  private focusSection(id: string | null): void {
+    if (id === this.hoveredSectionId) return;
+    this.hoveredSectionId = id;
+    this.rebuildSectionHover();
+  }
+
   private focusFace(key: string | null): void {
     if (key === this.hoveredFaceKey) return;
     this.hoveredFaceKey = key;
@@ -3214,6 +3541,7 @@ export class Viewport {
     if (this.drag) return;
     this.showPreview(null);
     this.focusSegment(null);
+    this.focusSection(null);
     this.focusFace(null);
     this.focusBodySurface(null);
     // Палец «уходит» с экрана сразу после касания, а прочитать координаты нужно уже
@@ -3261,7 +3589,8 @@ export class Viewport {
   private openMenuForSelection(): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const centre = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    const anchor = this.selectedObject ? this.anchorOf(this.selectedObject) : null;
+    const primary = this.primarySelection;
+    const anchor = primary ? this.anchorOf(primary) : null;
     if (!anchor) {
       this.callbacks.onContextObject(null, null, centre.x, centre.y);
       return;
@@ -3270,7 +3599,7 @@ export class Viewport {
     // Небольшой отступ от объекта: угол меню, поставленный ровно на него, накрыл бы
     // его подсветку — а именно она и говорит, о чём меню.
     this.callbacks.onContextObject(
-      this.selectedObject,
+      primary,
       null,
       at ? at.x + KEYBOARD_MENU_OFFSET : centre.x,
       at ? at.y + KEYBOARD_MENU_OFFSET : centre.y,
@@ -3302,6 +3631,13 @@ export class Viewport {
       case 'circle': {
         const circle = this.figure.circles.find((candidate) => candidate.id === selection.id);
         return circle ? new THREE.Vector3(...circle.center) : null;
+      }
+      case 'section': {
+        const section = this.figure.sections.find((candidate) => candidate.id === selection.id);
+        if (!section || section.corners.length === 0) return null;
+        const centre = new THREE.Vector3();
+        for (const corner of section.corners) centre.add(new THREE.Vector3(...corner));
+        return centre.multiplyScalar(1 / section.corners.length);
       }
       case 'body': {
         const body = this.figure.bodies.find((candidate) => candidate.id === selection.id);
@@ -3540,6 +3876,7 @@ export class Viewport {
     | { kind: 'point'; id: string }
     | { kind: 'segment'; pointIds: string[]; segmentId: string; segmentKind: RenderSegment['kind']; at: [number, number, number] }
     | { kind: 'circle'; id: string; at: [number, number, number] }
+    | { kind: 'section'; id: string; at: [number, number, number] }
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | { kind: 'body'; id: string; at: [number, number, number] }
     | null {
@@ -3553,7 +3890,11 @@ export class Viewport {
     // за ней становятся доступны линии и точки, а сама она больше не принимает точку.
     const hits = rays.filter((hit) => {
       const kind = hit.object.userData.kind as PickKind;
-      return kinds.includes(kind) && (this.flags.faces || !filledArea(kind));
+      if (!kinds.includes(kind)) return false;
+      // «Заливка поверхностей» снимает с чертежа поверхность тела, а не сечение: оно
+      // нарисовано в обоих случаях и потому в обоих остаётся целью (D-073).
+      if (kind === 'section') return true;
+      return this.flags.faces || !filledArea(kind);
     });
 
     // Точку ищем по экрану: её зона не должна сжиматься вместе с отдалением фигуры.
@@ -3582,6 +3923,19 @@ export class Viewport {
       }
       if (kind === 'circle') {
         if (circleHit) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
+        continue;
+      }
+      if (kind === 'section') {
+        // Контур сечения — тонкая цель с приоритетом линии; его заливка соревнуется
+        // глубиной ниже, вместе с гранями и телами.
+        const outline = hits.find((h) => h.object.userData.kind === 'section' && h.object.userData.area !== true);
+        if (outline) {
+          return {
+            kind: 'section',
+            id: outline.object.userData.id as string,
+            at: [outline.point.x, outline.point.y, outline.point.z],
+          };
+        }
         continue;
       }
       if (filledArea(kind)) continue;
@@ -3614,11 +3968,14 @@ export class Viewport {
     // Заливки соревнуются глубиной: ближайшая закрывает собой остальные, и щелчок
     // достаётся ей. Отвёрнутая грань выпуклого тела своей области экрана не имеет
     // вовсе, поэтому щелчок в неё неоднозначен по построению.
-    const surface = hits.find((hit) => filledArea(hit.object.userData.kind as PickKind));
+    const surface = hits.find((hit) => filledArea(hit.object.userData.kind as PickKind) || hit.object.userData.area === true);
     if (!surface) return null;
     const at: [number, number, number] = [surface.point.x, surface.point.y, surface.point.z];
     if (surface.object.userData.kind === 'body') {
       return { kind: 'body', id: surface.object.userData.id as string, at };
+    }
+    if (surface.object.userData.kind === 'section') {
+      return { kind: 'section', id: surface.object.userData.id as string, at };
     }
     return {
       kind: 'face',
@@ -3991,7 +4348,7 @@ function faceKey(ids: readonly string[]): string {
 }
 
 /** Треугольный веер по контуру выпуклого многоугольника. */
-function fanGeometry(corners: readonly [number, number, number][]): THREE.BufferGeometry {
+function fanGeometry(corners: readonly Vec[]): THREE.BufferGeometry {
   const positions: number[] = [];
   for (let i = 1; i + 1 < corners.length; i += 1) {
     positions.push(...corners[0], ...corners[i], ...corners[i + 1]);

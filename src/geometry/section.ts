@@ -19,11 +19,26 @@ export interface Plane {
   normal: V3;
 }
 
+/**
+ * Where one vertex of the section came from on the body being cut.
+ *
+ * The walk below already knows it — a crossing is either the face's own corner
+ * (`radIsZero`) or a point strictly inside the edge (i, j) — and a section that is an
+ * object of the scene has to be able to say it: «M делит AB» is what a teacher writes
+ * beside the drawing, and a named point can only be built on a support that is recorded.
+ * Positions rather than identifiers, because this module is given bare coordinates;
+ * `model/sections.ts` turns them back into point names.
+ */
+export type SectionSupport =
+  | { kind: 'vertex'; at: V3 }
+  | { kind: 'edge'; from: V3; to: V3 };
+
 /** Exact intersection dimension; a contact is never represented as a polygon. */
 export type SectionResult = { area: RootValue } & (
   | { kind: 'point'; point: V3 }
   | { kind: 'segment'; endpoints: [V3, V3] }
-  | { kind: 'polygon'; polygon: V3[]; coincidesWithFace: boolean }
+  /** `supports[i]` tells where `polygon[i]` sits on the body; the two lists run together. */
+  | { kind: 'polygon'; polygon: V3[]; supports: SectionSupport[]; coincidesWithFace: boolean }
 );
 
 export function planeFromPoints(a: V3, b: V3, c: V3): Plane | null {
@@ -72,19 +87,33 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   // Если плоскость совпадает с плоскостью грани, сечение — сама эта грань.
   for (const face of faces) {
     if (face.length >= 3 && face.every((v) => radIsZero(sideValue(plane, v)))) {
-      return { ok: true, section: { kind: 'polygon', polygon: [...face], area: polygonArea(face), coincidesWithFace: true } };
+      return { ok: true, section: {
+        kind: 'polygon',
+        polygon: [...face],
+        supports: face.map((at) => ({ kind: 'vertex', at })),
+        area: polygonArea(face),
+        coincidesWithFace: true,
+      } };
     }
   }
 
   const segments: [V3, V3][] = [];
   const contacts = new Map<string, V3>();
+  // The provenance rides alongside the contacts under the very same key, so the chain
+  // below stays one walk: whatever order it ends up putting the corners in, each one
+  // finds its own support here instead of a second pass repeating the search.
+  const supports = new Map<string, SectionSupport>();
   for (const face of faces) {
     const crossings = faceCrossings(face, plane);
     if (crossings === null) {
       return { ok: false, error: 'Сечение не удаётся вычислить точно для этих координат' };
     }
-    for (const point of crossings) contacts.set(pointKey(point), point);
-    if (crossings.length === 2) segments.push([crossings[0], crossings[1]]);
+    for (const crossing of crossings) {
+      const key = pointKey(crossing.point);
+      contacts.set(key, crossing.point);
+      if (!supports.has(key)) supports.set(key, crossing.support);
+    }
+    if (crossings.length === 2) segments.push([crossings[0].point, crossings[1].point]);
   }
 
   if (contacts.size === 0) {
@@ -100,18 +129,27 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   if (polygon === null) {
     return { ok: false, error: 'Не удалось замкнуть многоугольник сечения' };
   }
-  return { ok: true, section: { kind: 'polygon', polygon, area: polygonArea(polygon), coincidesWithFace: false } };
+  return { ok: true, section: {
+    kind: 'polygon',
+    polygon,
+    supports: polygon.map((point) => supports.get(pointKey(point)) as SectionSupport),
+    area: polygonArea(polygon),
+    coincidesWithFace: false,
+  } };
 }
 
 /** Точки, в которых плоскость пересекает границу одной грани. null — если точно не получается. */
-function faceCrossings(face: readonly V3[], plane: Plane): V3[] | null {
-  const collected: V3[] = [];
+function faceCrossings(
+  face: readonly V3[],
+  plane: Plane,
+): { point: V3; support: SectionSupport }[] | null {
+  const collected: { point: V3; support: SectionSupport }[] = [];
   const keys = new Set<string>();
-  const add = (p: V3) => {
-    const key = pointKey(p);
+  const add = (point: V3, support: SectionSupport) => {
+    const key = pointKey(point);
     if (!keys.has(key)) {
       keys.add(key);
-      collected.push(p);
+      collected.push({ point, support });
     }
   };
 
@@ -120,12 +158,15 @@ function faceCrossings(face: readonly V3[], plane: Plane): V3[] | null {
     const j = (i + 1) % face.length;
     const si = sides[i];
     const sj = sides[j];
-    if (radIsZero(si)) add(face[i]);
+    if (radIsZero(si)) add(face[i], { kind: 'vertex', at: face[i] });
     if (radSign(si) * radSign(sj) < 0) {
       const denominator = radSub(si, sj);
       const t = radDiv(si, denominator);
       if (t === null) return null;
-      add(vAdd(face[i], vScale(vSub(face[j], face[i]), t)));
+      add(
+        vAdd(face[i], vScale(vSub(face[j], face[i]), t)),
+        { kind: 'edge', from: face[i], to: face[j] },
+      );
     }
   }
 

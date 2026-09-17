@@ -74,6 +74,11 @@ workspace, while Escape returns to the opening button.
   Entering presentation prepares a reopened lesson from its saved data; its answer and
   steps remain hidden until requested. The construction drawer keeps a read-only object
   catalogue available; measurements open only when the teacher asks for them.
+- **The drawing can be sized for the back row.** «Оформление ▾» → «Подписи» → «Размер»
+  offers «обычный», «крупнее» and «крупно». A step enlarges the whole readable drawing —
+  vertex names, point markers, line widths and arrowheads — on the spatial scene, the net
+  and the orthographic drawing alike. It is saved with the lesson and is never applied on
+  its own, so the class sees the drawing the teacher prepared.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
   device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
@@ -128,10 +133,76 @@ workspace, while Escape returns to the opening button.
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
 - dependent points on segments, faces, circles, and round-solid surfaces;
 - face-circle tangency points, radii, diametrically opposite points, and exact
-  intersections with a line; click a circle to place a point or an endpoint of a segment,
-  including outside the face on a circumcircle, and move a free point along its circle;
+  intersections with a line named by pointing at it; click a circle to place a point or an
+  endpoint of a segment, including outside the face on a circumcircle, and move a free
+  point along its circle;
+- **a construction that needs a second object is offered on the first one.** Select a
+  point, a line, a face or a circle and its properties list what can be built with another
+  object — «Построить точку пересечения с другой прямой…», «Построить сечение через эту
+  прямую и точку…», «Построить проекцию на плоскость грани…». Press it and the platform
+  asks for what is still missing: point at it on the figure, on the net or on the
+  orthographic drawing, and the construction appears as one undoable step. Nothing has to
+  be selected in the right combination first, and nothing needs a keyboard at the board —
+  though Ctrl/Cmd + click still gathers the objects directly for a teacher working with a
+  mouse, and the same buttons are then waiting;
 - segments, vectors, perpendiculars, projections, symmetries, face circles, and exact
   plane sections;
+- a plane section as an object of the scene, not only as a step of a solution: select a
+  point, press «Построить сечение по трём точкам…» and name the other two on the drawing —
+  or choose the same three points by name in «+ Добавить объект» → «Сечение» — and the
+  polygon appears on the figure, on the orthographic drawing, and as chords across the
+  unfolded net. What is stored is the cutting plane, so the section is rebuilt whenever
+  the figure changes instead of freezing into a stale outline. It can be coloured,
+  thickened, hidden and deleted like any other construction, and its area is shown only
+  when you ask for it. A plane that misses the figure, or touches it at a single vertex or
+  along one edge, says so instead of drawing something plausible. The shading survives
+  «Заливка поверхностей» being switched off — a wireframe figure with a shaded section is
+  how a textbook draws it;
+- one press, «Построить вершины и стороны», gives that section its letters: every corner
+  becomes a named point — a vertex of the figure where it is one, and never a second point
+  on top of it — and every side an ordinary segment, in a single undoable step. A side that
+  runs along an edge of the figure is named rather than drawn twice, and once the sides
+  exist the section stops drawing its own line over them. Change the figure and
+  «Перестроить вершины и стороны» appears: it clears what the old shape left behind and
+  builds the corners the new one has;
+- a round solid is cut by the same object: its inspector offers «Построить осевое сечение»
+  and «Построить поперечное сечение», and the «Сечение» form's «Что сечём» takes any solid
+  for a plane named through three points. The cut of a cylinder or a cone across the axis is
+  a circle, an axial one is a rectangle or a triangle, and every plane of a sphere is a
+  circle; an oblique cut of a cylinder or a cone is an ellipse, a parabola or a hyperbola,
+  and the platform says so instead of drawing a plausible curve. A circular cut is measured
+  by πr², carries «Построить центр» in place of vertices, and unrolls onto the net as a
+  straight line across a cylinder's sheet or an arc on a cone's;
+- a section can also be built through a line and a point — «через ребро AB и точку M» — or
+  through two parallel lines, started from either of them («Построить сечение через эту
+  прямую и точку…», «Построить сечение через эту точку и прямую…»); and from the task:
+  while «Сечение плоскостью» has its three points, «Построить сечение на чертеже» puts the
+  cut on the drawing, and a section's own «Найти площадь этого сечения» fills the task the
+  other way round. The two know each other afterwards: the section's properties name the
+  field that asks about it, and pointing at that field in the statement lights the cut on
+  the drawing. A task that cuts a cylinder, a cone or a sphere says so instead — a round
+  solid's section is a circle, and it appears in the solution rather than as an object;
+- any line can be continued past both ends as a dashed straight line, and points can be
+  placed on that continuation — the first move of the school trace method. A polyhedron's
+  own edge does this too, and can carry an arrow to be read as a vector: select it and use
+  «Продолжить прямую» or the «Вектор» switch in its properties. The edge stays the
+  figure's edge — it is still not something that can be hidden or deleted — and its name
+  follows what is drawn: «ребро AB», «прямая AB», «вектор A → B»;
+- the point where two lines meet, built without aiming at it: select one line — an edge or
+  a drawn segment — press «Построить точку пересечения с другой прямой…» and point at the
+  second one. When they meet only beyond what is drawn, one press continues both lines and
+  builds the point, as a single undoable step («Продолжить прямые и построить точку
+  пересечения»). Lines that cannot meet say why instead of producing a plausible point,
+  and lines that meet where a point already stands — two edges at their shared vertex, say
+  — name that point instead of dropping a second one on it. A click near a crossing snaps
+  to it as before, and now does so on the figure's own edges and on their dashed
+  continuations too; a line taken off the drawing takes its crossings off with it;
+- a colour for a face of the figure: select it and pick from the same palette an edge or a
+  segment uses. The colour shows on the figure, on the orthographic drawing and on the net,
+  so «вот эта грань» can be pointed at without a laser pointer. It is presentation, not a
+  construction — the face still comes from the hull — and it goes away with «Заливка
+  поверхностей», because an unfilled face has no surface left to colour (a section's own
+  shading stays, being the teacher's mark rather than a claim about opacity);
 - animated unfolding for polyhedra and cones, plus orthographic drawings and exact
   length labels;
 - a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points,

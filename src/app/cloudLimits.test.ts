@@ -88,7 +88,7 @@ describe('Cloud payload budget', () => {
     expect(computeFigure(parsed.document.scene, resolveScene(parsed.document.scene)).analysis.status).toBe('valid');
     const bytes = utf8ByteSize(JSON.stringify(document));
     // The exact fixture size exposes format changes, including the saved method code.
-    expect(bytes).toBe(147_366);
+    expect(bytes).toBe(147_388);
     // Предел в 1 МиБ вмещает такую сцену семь раз: тяжёлый документ product scope перестал
     // быть близок к границе, и упереться в неё теперь может только работа вне этой границы.
     expect(CLOUD_PAYLOAD_MAX_BYTES / bytes).toBeGreaterThan(7.1);

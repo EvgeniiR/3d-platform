@@ -1,4 +1,6 @@
 /** A displayed segment's numeric location, before the shared exact placement policy. */
+import type { StatementReference } from '../app/document';
+import type { OperandKind } from '../app/selection';
 import type { Pt2, Vec } from '../geometry/vec';
 
 export function segmentScreenHit(pointer: Pt2, from: Pt2, to: Pt2, a: Vec, b: Vec): { at: Vec; distance: number } {
@@ -10,4 +12,65 @@ export function segmentScreenHit(pointer: Pt2, from: Pt2, to: Pt2, a: Vec, b: Ve
     at: a.map((value, axis) => value + (b[axis] - value) * share) as unknown as Vec,
     distance: Math.hypot(from[0] + share * dx - pointer[0], from[1] + share * dy - pointer[1]),
   };
+}
+
+/**
+ * Which drawn object a press on a flat drawing names.
+ *
+ * The net and the orthographic drawing hit-test the same way and used to keep two copies
+ * of this rule; it lives here once, and with it the one thing that varies — what a press
+ * is *allowed* to name. While an action over several objects is waiting for an operand,
+ * the platform has asked for a definite kind, and the objects that cannot answer stop
+ * taking the press: otherwise a circle whose contour runs close to the side it touches
+ * wins a press aimed at that side, and the teacher is refused for pointing exactly where
+ * they were asked to. It is the rule `setPickOrder` already applies in the spatial scene
+ * for every other capture (D-042), said once for the flat drawings too.
+ *
+ * `wanted` is null in ordinary work: then nothing is filtered and the nearest drawn thing
+ * wins, as before (D-073).
+ */
+export type FlatPick =
+  | { kind: 'circle'; id: string }
+  | { kind: 'section'; id: string }
+  | { kind: 'point'; id: string }
+  | { kind: 'body'; id: string }
+  | { kind: 'face'; refs: readonly string[] }
+  | { kind: 'line'; a: string; b: string };
+
+export function chooseFlatObject(
+  reference: StatementReference | null,
+  circle: { id: string; distance: number } | null,
+  section: { id: string; distance: number } | null,
+  line: { distance: number } | null,
+  wanted: readonly OperandKind[] | null,
+): FlatPick | null {
+  const wants = (kind: OperandKind): boolean => wanted === null || wanted.includes(kind);
+  // A section of the polyhedron and a round solid answer no request over several objects,
+  // so while one is waiting they are not targets at all.
+  const free = wanted === null;
+  /*
+   * A point takes the press whether or not it is what was asked for. It is a distinct,
+   * visible object: hitting it and being told «нужна прямая» is honest, while letting the
+   * press fall through would either say nothing or, in the spatial scene, hand it to one
+   * of the edges meeting at that vertex — chosen by nothing the teacher can see.
+   */
+  const point = reference?.kind === 'point' ? reference : null;
+  const circleHit = wants('circle') ? circle : null;
+  const sectionHit = free ? section : null;
+  const lineRef = reference?.kind === 'line' && wants('line') ? reference : null;
+  const lineHit = lineRef ? line : null;
+
+  if (circleHit && !point && (!lineHit || circleHit.distance + 0.01 < lineHit.distance)) {
+    return { kind: 'circle', id: circleHit.id };
+  }
+  if (sectionHit && !point
+    && (!lineHit || sectionHit.distance + 0.01 < lineHit.distance)
+    && (!circleHit || sectionHit.distance + 0.01 < circleHit.distance)) {
+    return { kind: 'section', id: sectionHit.id };
+  }
+  if (point) return { kind: 'point', id: point.pointId };
+  if (!reference) return null;
+  if (reference.kind === 'body') return free ? { kind: 'body', id: reference.bodyId } : null;
+  if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;
+  return lineRef ? { kind: 'line', a: lineRef.a, b: lineRef.b } : null;
 }

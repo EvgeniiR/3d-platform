@@ -141,6 +141,33 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
 }
 
 /**
+ * Площадь сечения и то, чем его меряют дальше.
+ *
+ * Сечение бывает двух форм, и мерить их одной формулой нельзя: у многоугольника площадь и
+ * периметр, у круга — πr² и длина окружности. Площадь стоит первой у обеих, потому что её
+ * и спрашивает задача; радиус у круга идёт последним — он вход, а не ответ.
+ *
+ * Тип берётся по форме, а не импортом из модели сечений: здесь нужны два поля, и лишняя
+ * связь между «как измеряют» и «как считают» ничего бы не дала.
+ */
+export function sectionMeasures(
+  geometry:
+    | { kind: 'polygon'; polygon: readonly V3[] }
+    | { kind: 'circle'; radiusSq: Rad },
+  scale: MeasureScale,
+): Measurement[] {
+  if (geometry.kind === 'polygon') return faceMeasures(geometry.polygon, scale);
+  return [
+    { label: 'Площадь', value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
+    {
+      label: 'Длина окружности',
+      value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: geometry.radiusSq }])), 1, scale),
+    },
+    { label: 'Радиус', value: measureText(rootValue(geometry.radiusSq), 1, scale) },
+  ];
+}
+
+/**
  * Радиус, длина окружности и площадь круга.
  *
  * Площадь берёт множителем при π сам R², а не корень из него: возводить извлечённый

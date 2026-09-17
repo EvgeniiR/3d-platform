@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { v3int, type V3 } from '../math/vec3';
-import { computeFigure, type FigureFace } from '../model/figure';
+import { computeFigure, faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures } from '../model/measures';
-import { canonicalEdgeKey, resolveScene } from '../model/scene';
+import { canonicalEdgeKey, faceRefsForDisplay, resolveScene } from '../model/scene';
 import type { Scene } from '../model/types';
-import { createInitialState, reducer } from './store';
+import { getTaskSpec } from '../solve/types';
+import { parseDocument } from './persist';
+import { createInitialState, reducer, toDocumentState } from './store';
 import {
   liveSelection,
   liveSelections,
@@ -54,18 +56,25 @@ describe('выделение объекта чертежа', () => {
   });
 });
 
-describe('two-object selection operations', () => {
+describe('several-object selection operations', () => {
   const point = (id: string): SceneObjectSelection => ({ kind: 'point', id });
 
-  it('replaces normally, adds at most two, and replaces only the secondary member', () => {
+  it('replaces normally, appends while there is room, and then replaces the last member', () => {
     expect(updateSelections([point('A')], point('B'), false)).toEqual([point('B')]);
     expect(updateSelections([point('A')], point('B'), true)).toEqual([point('A'), point('B')]);
-    expect(updateSelections([point('A'), point('B')], point('C'), true)).toEqual([point('A'), point('C')]);
+    // Three, because a cutting plane is named by three points.
+    expect(updateSelections([point('A'), point('B')], point('C'), true))
+      .toEqual([point('A'), point('B'), point('C')]);
+    // Full: the object an action was started from stays, the one added last gives way.
+    expect(updateSelections([point('A'), point('B'), point('C')], point('D'), true))
+      .toEqual([point('A'), point('B'), point('D')]);
   });
 
-  it('toggles either selected member and compacts the pair', () => {
+  it('toggles any selected member and compacts the rest', () => {
     expect(updateSelections([point('A'), point('B')], point('A'), true)).toEqual([point('B')]);
     expect(updateSelections([point('A'), point('B')], point('B'), true)).toEqual([point('A')]);
+    expect(updateSelections([point('A'), point('B'), point('C')], point('B'), true))
+      .toEqual([point('A'), point('C')]);
   });
 
   it('compacts stale members through the same liveness rule', () => {
@@ -126,7 +135,13 @@ describe('two-object selection operations', () => {
       label: 'Найти расстояние до плоскости',
       slots: { point: [state.scene.points[0].id] },
     });
-    expect(direct?.slots.plane).toHaveLength(face.ids.length);
+    /*
+     * Three points, whatever the face has: the plane field of the document holds three
+     * (D-092), and the four a quadrilateral face would have produced a task the parser
+     * refused on the next load. They are the face's own first three, in the traversal
+     * that names it, so «плоскость ABC» reads as the plane of face ABCD.
+     */
+    expect(direct?.slots.plane).toEqual(faceRefsForDisplay(state.scene, face.ids).slice(0, 3));
   });
 
   it('offers no task for unsupported pairs', () => {
@@ -193,5 +208,48 @@ describe('the size written next to the selected object', () => {
     expect(
       selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'A'] }, faces, positionOf, PLAIN_SCALE),
     ).toBeNull();
+  });
+});
+
+/**
+ * A question asked from the drawing has to survive the save it triggers.
+ *
+ * `pairTask` used to write every vertex of a face into the plane field, which holds three
+ * points: the application accepted the task, its own parser refused the document, and the
+ * next load answered «в поле „Плоскость" нужно 3 точек, указано 4» and handed the teacher
+ * the default cube. The sweep is over every supported pair of every object of the scene,
+ * not over the pair that happened to be tried.
+ */
+describe('a task set from the drawing round-trips through the document', () => {
+  it('every pair that fills a task fills it with what the fields hold', () => {
+    const state = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
+    const faces = facesOf(state.scene);
+    const objects: SceneObjectSelection[] = [
+      ...state.scene.points.map((point): SceneObjectSelection => ({ kind: 'point', id: point.id })),
+      ...faceBoundaryEdges(faces).map(([a, b]): SceneObjectSelection => ({
+        kind: 'edge',
+        key: a < b ? `${a}|${b}` : `${b}|${a}`,
+        pointIds: [a, b],
+      })),
+      ...faces.map((face): SceneObjectSelection => ({ kind: 'face', ids: [...face.ids] })),
+    ];
+    let checked = 0;
+    for (const first of objects) {
+      for (const second of objects) {
+        const task = pairTask([first, second], state.scene);
+        if (!task) continue;
+        checked += 1;
+        for (const slot of getTaskSpec(task.kind).slots) {
+          const filled = task.slots[slot.key];
+          if (!filled) continue;
+          expect(filled.length, `${task.kind}.${slot.key}`).toBe(slot.count);
+        }
+        const after = reducer(state, { type: 'set-task-from-selection', selections: [first, second] });
+        const document = JSON.parse(JSON.stringify(toDocumentState(after))) as unknown;
+        const parsed = parseDocument(document);
+        expect(parsed.ok, `${task.kind}: ${parsed.ok ? '' : JSON.stringify(parsed.errors)}`).toBe(true);
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

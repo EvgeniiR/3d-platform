@@ -61,15 +61,15 @@ test('щелчок в пересечении диагоналей даёт то�
   await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
 });
 
-test('продолжение включается в инспекторе отрезка и по нему ставится точка', async ({ page }) => {
+test('продолжение включается действием отрезка и по нему ставится точка', async ({ page }) => {
   const [a, b1] = await vertexSpots(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
 
   await drawnRows(page).filter({ hasText: 'AB₁' }).click();
-  const extend = page.getByRole('button', { name: /Продолжить как прямую/ });
+  const extend = page.getByRole('button', { name: 'Продолжить прямую' });
   await expect(extend).toHaveAttribute('aria-pressed', 'false');
   await extend.click();
-  await expect(extend).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   // За концом B1 по той же прямой — это уже вне куба, на пунктире.
@@ -78,6 +78,81 @@ test('продолжение включается в инспекторе отр
   // Инспектор отрезка занимает колонку целиком — список точек ждёт в каталоге.
   await openObjectCatalog(page);
   await expect(pointDefs(page).filter({ hasText: 'на прямой' })).toHaveCount(1);
+});
+
+/**
+ * «Продолжить ребро AB» — первый ход школьного метода следов, и до сих пор ребро этого
+ * не умело: продолжить можно было только проведённую линию, а второй отрезок поверх ребра
+ * площадка не пускает. Продолжение стало оформлением самого ребра: линия по-прежнему
+ * приходит из граней оболочки (D-030), а по пунктиру за вершиной можно ставить точки —
+ * ровно как по продолжению построенного отрезка.
+ */
+test('ребро продолжается действием, и по продолжению ставится точка', async ({ page }) => {
+  const [a, a1] = await vertexSpots(page, ['A', 'A1']);
+
+  await openObjectCatalog(page);
+  const edges = page.locator('[data-catalog-group="edges"]');
+  await edges.locator('.catalog-group__toggle').click();
+  await edges.locator('.object-row').filter({ hasText: 'AA₁' }).first().click();
+
+  // Имя объекта живёт в шапке маршрута колонки и следует тому, что нарисовано.
+  const heading = page.locator('.context-panel__head strong');
+  await expect(heading).toHaveText('Ребро AA₁');
+  await page.getByRole('button', { name: 'Продолжить прямую' }).click();
+  await expect(heading).toHaveText('Прямая AA₁');
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  // За вершиной A₁ по той же прямой — это уже вне куба, на пунктире.
+  await clickScene(page, [a1[0] + (a1[0] - a[0]) * 0.3, a1[1] + (a1[1] - a[1]) * 0.3]);
+
+  await openObjectCatalog(page);
+  await expect(pointDefs(page).filter({ hasText: 'на прямой' })).toHaveCount(1);
+});
+
+/**
+ * A line and another line build the point they meet at.
+ *
+ * This is the move a trace construction opens with, and aiming a click at a place beyond
+ * the end of two lines is exactly what a finger at a board cannot do. The two lines here
+ * are a drawn segment and an edge, and they meet past the end of both, so naming the
+ * second line has to continue them and build the point — and one Ctrl+Z has to take all
+ * of it back.
+ */
+test('a segment and an edge build the point they meet at beyond their ends', async ({ page }) => {
+  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
+    [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+  const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+
+  // A line from A to a point on the edge BB₁ leaves the cube's own directions: whatever
+  // share of that edge the click lands on, the line meets the line of the top edge A₁B₁
+  // past the vertex B₁ and past its own end.
+  const m = middle(b, b1);
+  await drawSegment(page, a, m);
+
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await clickScene(page, middle(a, m));
+  await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'segment');
+  await page.getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true }).click();
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
+  await clickScene(page, middle(a1, b1));
+
+  // Naming the second line runs the construction, and the platform says what it did:
+  // both lines were continued to reach the point.
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Прямые продолжены; точка пересечения:');
+  const inspector = page.locator('.column--left .several-inspector');
+  await expect(inspector).toBeVisible();
+
+  // The point is on the drawing, and it is named: the point on BB₁ took M, so this is N.
+  await expect(page.locator('.viewport-labels .scene-label__name', { hasText: /^N$/ })).toBeVisible();
+  await openObjectCatalog(page);
+  await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
+
+  // One request is one construction: a single undo takes the point and both continuations
+  // back, and stops there — the line drawn before it is still on the board.
+  await page.keyboard.press('Control+z');
+  await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(0);
+  await expect(drawnRows(page)).toHaveCount(1);
 });
 
 test('точка на отрезке остаётся на нём при переносе вершины', async ({ page }) => {

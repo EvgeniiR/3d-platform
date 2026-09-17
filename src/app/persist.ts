@@ -22,7 +22,7 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, segmentId } from '../model/scene';
+import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, canonicalFaceKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, sectionId, segmentId } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import {
   canonicalSketchAngleDefinition,
@@ -33,9 +33,9 @@ import {
   sketchAreaIssue,
 } from '../model/sketch';
 import { getTemplate } from '../model/templates';
-import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, FaceStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
-import type { ViewportFlags } from '../scene/view';
+import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type SolutionMethod, type TaskKind } from '../solve/types';
 import {
   DEFAULT_PRESENTATION,
@@ -557,6 +557,141 @@ function parseCircles(
   return circles;
 }
 
+/**
+ * Оформление граней: цвет, которым учитель закрасил грань.
+ *
+ * Сама грань не хранится — она приходит из оболочки (D-030), — поэтому проверяется только
+ * ключ: вершины сцены, по возрастанию, не меньше трёх. Совпадает ли этот набор с настоящей
+ * гранью, здесь не спрашивается, как не спрашивается и у ребра: грань может появиться и
+ * исчезнуть при изменении фигуры, и устаревшая запись просто перестаёт что-либо красить.
+ */
+function parseFaceStyles(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  issues: Issues,
+): FaceStyleOverride[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список оформления граней');
+    return [];
+  }
+  const styles: FaceStyleOverride[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item) || !isString(item.key)) {
+      issues.error(at, 'нужен объект { key, color }');
+      continue;
+    }
+    const corners = item.key.split('|');
+    if (corners.length < 3 || corners.some((corner) => !ids.has(corner))) {
+      issues.error(`${at}.key`, `ключ грани «${item.key}» не соответствует вершинам сцены`);
+      continue;
+    }
+    if (canonicalFaceKey(corners) !== item.key) {
+      issues.error(`${at}.key`, 'вершины грани должны идти в алфавитном порядке');
+      continue;
+    }
+    if (!isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
+      continue;
+    }
+    // «обычный» — это отсутствие закраски, и говорит о нём отсутствие записи. Две записи
+    // об одном и том же состоянии развели бы «не закрашена» на два написания.
+    if (item.color === 'default') {
+      issues.error(`${at}.color`, 'незакрашенная грань записывается отсутствием строки, а не цветом «обычный»');
+      continue;
+    }
+    if (seen.has(item.key)) {
+      issues.error(at, 'у этой грани уже задан цвет');
+      continue;
+    }
+    seen.add(item.key);
+    styles.push({ key: item.key, color: item.color });
+  }
+  return styles;
+}
+
+/**
+ * Сечения плоскостью. Хранится определение — три точки, — и проверяется оно же: то,
+ * что плоскость и вправду режет фигуру, решает уже `resolveSections` по текущим
+ * координатам, и документ с неудачным сечением обязан открываться вместе с причиной.
+ */
+function parseSections(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  bodyIds: ReadonlySet<string>,
+  issues: Issues,
+): SceneSection[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список сечений');
+    return [];
+  }
+  const sections: SceneSection[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект сечения');
+      continue;
+    }
+    if (!Array.isArray(item.plane) || !item.plane.every(isString) || item.plane.length !== 3) {
+      issues.error(`${at}.plane`, 'нужны три точки секущей плоскости');
+      continue;
+    }
+    const plane = item.plane as [string, string, string];
+    let broken = false;
+    for (const ref of plane) {
+      if (!ids.has(ref)) {
+        issues.error(`${at}.plane`, `точка «${ref}» в сцене не найдена`);
+        broken = true;
+      }
+    }
+    if (new Set(plane).size !== 3) {
+      issues.error(`${at}.plane`, 'три точки плоскости должны быть различны');
+      broken = true;
+    }
+    // Что рассекается. Отсутствие поля означает многогранник — ровно как пустое поле
+    // задачи, — а имя круглого тела означает это тело. Ничего третьего быть не может:
+    // неизвестное имя не «игнорируется», о нём говорится (D-075).
+    let target: string | undefined;
+    if (item.target !== undefined) {
+      if (!isString(item.target)) {
+        issues.error(`${at}.target`, 'нужно имя того, что рассекается');
+        continue;
+      }
+      if (!bodyIds.has(item.target)) {
+        issues.error(`${at}.target`, `неизвестный объект сечения «${item.target}»`);
+        continue;
+      }
+      target = item.target;
+    }
+    if (item.color !== undefined && !isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
+      continue;
+    }
+    const id = sectionId(plane, target);
+    if (seen.has(id)) {
+      issues.error(at, 'сечение этой плоскостью уже есть');
+      continue;
+    }
+    seen.add(id);
+    if (broken) continue;
+    sections.push({
+      id,
+      plane,
+      ...(target === undefined ? {} : { target }),
+      ...(item.bold === true ? { bold: true } : {}),
+      ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
+    });
+  }
+  return sections;
+}
+
 /** Радиус тела: выражение, расстояние между точками или радиус окружности грани. */
 function parseBodyRadius(
   raw: unknown,
@@ -730,10 +865,24 @@ function parseEdgeStyles(
       issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
       continue;
     }
+    // The key is sorted by id and says nothing about direction, so the arrow names its own
+    // end. Any other id would describe a vector along some other line entirely.
+    if (item.arrowTo !== undefined && !(isString(item.arrowTo) && ends.includes(item.arrowTo))) {
+      issues.error(`${at}.arrowTo`, `стрелка «${String(item.arrowTo)}» не на конце ребра «${item.key}»`);
+      continue;
+    }
+    // The same refusal a drawn line gets for the same contradiction: a vector ends at its
+    // arrowhead and goes no further.
+    if (item.extend === true && item.arrowTo !== undefined) {
+      issues.error(at, 'вектор не продолжается за конец: выберите стрелку или продолжение');
+      continue;
+    }
     styles.push({
       key: item.key,
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
       ...(item.bold === true ? { bold: true } : {}),
+      ...(item.extend === true ? { extend: true as const } : {}),
+      ...(isString(item.arrowTo) ? { arrowTo: item.arrowTo } : {}),
     });
   }
   return styles;
@@ -1397,6 +1546,8 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     }
   }
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
+  const faceStyles = parseFaceStyles(raw.faceStyles, `${path}.faceStyles`, ids, issues);
+  const sections = parseSections(raw.sections, `${path}.sections`, ids, new Set(bodies.map((body) => body.id)), issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, 'название должно быть строкой');
@@ -1408,8 +1559,10 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     points,
     segments,
     circles,
+    sections,
     bodies,
     edgeStyles,
+    faceStyles,
     sketch,
   };
 }
@@ -1655,6 +1808,14 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     else issues.warn(`${path}.centerView`, 'неизвестный чертёж — открыта фигура');
   }
 
+  // Размер чертежа читается как остальные перечислимые поля показа: отсутствие —
+  // обычный размер, чужое значение — замечание с путём, а задача открывается.
+  let labelScale = DEFAULT_PRESENTATION.labelScale;
+  if (value.labelScale !== undefined) {
+    if (LABEL_SCALES.includes(value.labelScale as LabelScale)) labelScale = value.labelScale as LabelScale;
+    else issues.warn(`${path}.labelScale`, 'неизвестный размер чертежа — взят обычный');
+  }
+
   return {
     centerView,
     withFigure: boolean('withFigure', DEFAULT_PRESENTATION.withFigure),
@@ -1671,6 +1832,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     netLengths: boolean('netLengths', DEFAULT_PRESENTATION.netLengths),
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
+    labelScale,
   };
 }
 
@@ -1745,6 +1907,24 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // v17 saves the chosen explanation. Earlier lessons retain their coordinate method.
   // The version boundary prevents an older client from silently discarding that choice.
   16: (raw) => ({ ...raw, version: 17, solutionMethod: 'coordinate' }),
+  // v18 is an identity rewrite: everything it adds has a backward-compatible default,
+  // and a v17 document simply holds none of it. The boundary is what earns the step —
+  // without it a v17 client would open a v18 lesson and erase the new fields on its
+  // next save (D-076).
+  //
+  // What v18 carries so far:
+  //   · `presentation.labelScale` — how large the readable parts of every drawing are.
+  //   · `scene.edgeStyles[].extend` and `.arrowTo` — a topology edge continued past its
+  //     vertices, or read as a vector towards one of them.
+  //   · `scene.sections` — a plane section as an object of the scene, stored as the three
+  //     points of its cutting plane (D-092).
+  //   · `scene.faceStyles` — the colour a teacher painted a face of the hull with, keyed
+  //     canonically like `edgeStyles` and, like it, storing presentation only (D-030).
+  //
+  // A field added to this release joins that list. It does not add a second bump:
+  // nothing ships between the additions, so one boundary covers them all, and a second
+  // number would only ask teachers' files to cross a boundary that separates nothing.
+  17: (raw) => ({ ...raw, version: 18 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

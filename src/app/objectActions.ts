@@ -27,41 +27,41 @@
 import { capitalize, displayName } from '../math/format';
 import { circlePointFrame } from '../model/onCircle';
 import { constructCircle, ensureCircleCenter, findCircleCenter, pointBelongsToCircle, type CircleConstruction } from './circleConstructions';
+import { axialSectionOf, planSectionCenter, planSectionParts, sectionPartsState, transverseSectionOf } from './sectionConstructions';
+import { multiObjectActions } from './multiObjectActions';
+import { taskReplacementConfirmation } from './taskChange';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceSpotParameters } from '../model/onFace';
 import { isDraggable } from '../model/drag';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { faceSupport } from '../model/faceCircles';
-import { axialSectionPlan } from '../model/axialSection';
-import { transverseSectionPoints } from '../model/transverseSection';
 import {
   bodyWord,
   bodyWordOf,
   circleId,
   describeCircle,
   describeRemoval,
+  describeSection,
   faceEdges,
   faceName,
   faceRefsForDisplay,
-  lineNameForDisplay,
   findPointAt,
   findPointByDefinition,
   pointName,
   resolveScene,
-  segmentId,
   withoutBody,
   withoutCircle,
   withoutPoint,
 } from '../model/scene';
 import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
 import type { FigureFace } from '../model/figure';
-import type { PointDef, Scene, SceneBody } from '../model/types';
+import type { EdgeStyleOverride, PointDef, Scene, SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/viewport';
 import { getTaskSpec, slotFilled } from '../solve/types';
 import type { StatementReference } from './document';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
-import type { SceneObjectSelection } from './selection';
-import { lineLabel, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
+import { operandKind, type OperandKind, type SceneObjectSelection } from './selection';
+import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
 import {
   flaggedHidden,
   hasHiddenObjects,
@@ -80,7 +80,38 @@ import {
 export type ObjectActionEffect =
   | { kind: 'dispatch'; actions: readonly Action[] }
   /** A workspace command: it has no place in the document and no undo. */
-  | { kind: 'command'; command: WorkspaceCommand };
+  | { kind: 'command'; command: WorkspaceCommand }
+  /**
+   * The action needs another object and opens a request for it. The workspace starts the
+   * capture; nothing is built until the last object has been named.
+   */
+  | { kind: 'collect'; request: OperandRequest };
+
+/**
+ * What an unfinished action is waiting for.
+ *
+ * It is recomputed from the action and the objects already named, never stored, so a
+ * deletion or an undo underneath a half-finished request cannot leave a stale sentence on
+ * the screen.
+ */
+export interface OperandRequest {
+  /** The action's own name, without the ellipsis the button ends in. */
+  title: string;
+  /** How many objects the whole action takes, the one it started from included. */
+  total: number;
+  /** The request bar's own line: «Укажите вторую прямую». */
+  prompt: string;
+  /** The answer to a click on an object this step cannot take. */
+  refusal: string;
+  /** What the step now waiting can be filled with — data, so an action stays comparable. */
+  accepts: readonly OperandKind[];
+}
+
+/** Does this object fit the step now waiting? */
+export function acceptsOperand(request: OperandRequest, selection: SceneObjectSelection): boolean {
+  const kind = operandKind(selection);
+  return kind !== null && request.accepts.includes(kind);
+}
 
 export type WorkspaceCommand =
   /** Open this object's inspector. */
@@ -114,6 +145,12 @@ export interface ObjectAction {
   danger?: boolean;
   /** The entry appears in the context menu too. */
   menu?: boolean;
+  /**
+   * The action takes more than one object. Both surfaces draw these together, under a
+   * heading of their own, so that a teacher can see the group exists at all rather than
+   * discovering it by having selected the right combination by accident.
+   */
+  several?: true;
   confirm?: ActionConfirmation;
   /** The object's leading action, emphasised in the inspector. */
   primary?: boolean;
@@ -204,10 +241,16 @@ export function selectionDescription(
       return { label: lineLabel(scene, segment), gender: lineNoun(segment).gender };
     }
     case 'edge': {
-      // The same traversal a face gets: edge A₁B₁ and edge B₁A₁ are one name, chosen by
-      // the very function that names faces.
-      const name = lineNameForDisplay(scene, selection.pointIds[0], selection.pointIds[1]);
-      return { label: `ребро ${name}`, gender: 'neuter' };
+      /*
+       * The same rule as a drawn line, and for the same reason: what the object is called
+       * follows what is on the drawing. Plain, it is «ребро AB» — the same traversal a
+       * face gets, so edge A₁B₁ and edge B₁A₁ are one name. Continued past its vertices
+       * it is «прямая AB», with an arrow «вектор A → B», because that is what the class
+       * sees. None of it makes the edge a construction: the hull still owns the line, and
+       * only its presentation is stored (D-030).
+       */
+      const line = edgeLine(selection.pointIds, edgeStyleOf(scene, selection.key));
+      return { label: lineLabel(scene, line), gender: lineNoun(line).gender };
     }
     case 'face': {
       const face = findFace(faces, selection.ids);
@@ -218,6 +261,11 @@ export function selectionDescription(
       const circle = scene.circles.find((candidate) => candidate.id === selection.id);
       if (!circle) return null;
       return { label: describeCircle(scene, circle), gender: 'feminine' };
+    }
+    case 'section': {
+      const section = scene.sections.find((candidate) => candidate.id === selection.id);
+      if (!section) return null;
+      return { label: describeSection(scene, section), gender: 'neuter' };
     }
     case 'body': {
       const body = scene.bodies.find((candidate) => candidate.id === selection.id);
@@ -263,31 +311,34 @@ export function objectActions(
       case 'segment':
         return segmentActions(state, selection.id, place);
       case 'edge':
-        return lineActions(
-          scene,
-          selection.pointIds[0],
-          selection.pointIds[1],
-          { one: 'ребро', of: 'ребра', bold: 'жирным' },
-          {
-            bold: scene.edgeStyles.find((style) => style.key === selection.key)?.bold,
-            toggleBold: { type: 'toggle-edge-bold', key: selection.key },
-          },
-          place,
-        );
+        return edgeActions(scene, selection.key, selection.pointIds, place);
       case 'face':
         return faceActions(context, selection.ids, place);
       case 'circle':
         return circleActions(scene, selection.id, place);
+      case 'section':
+        return sectionActions(context, selection.id);
       case 'body':
         return bodyActions(state, selection.id, place);
     }
   })();
 
+  /*
+   * What this object can do together with another one stands after everything it can do
+   * alone. It is not a second list: `multiObjectActions` is asked with this one object,
+   * and the inspector of a chosen set asks the very same function with the whole set —
+   * which is what lets an action be started from either end without two sets of rules.
+   */
+  const several = multiObjectActions(context, [selection]);
+
   // Taking the object off the drawing and looking at the drawing from it are neither of
   // them constructions over the object, so both stand after everything done to it and
   // before the removals the separator cuts off.
-  const tail = [visibilityAction(state, selection), viewFromObjectAction(context, selection)]
-    .filter((action): action is ObjectAction => action !== null);
+  const tail = [
+    ...several,
+    ...[visibilityAction(state, selection), viewFromObjectAction(context, selection)]
+      .filter((action): action is ObjectAction => action !== null),
+  ];
   if (tail.length === 0) return own;
   const removals = own.findIndex((action) => action.danger);
   return removals < 0
@@ -302,6 +353,9 @@ export function objectActions(
 function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'point') return describeRemoval(scene, withoutPoint(scene, ref.id), ref.id);
   if (ref.kind === 'circle') return describeRemoval(scene, withoutCircle(scene, ref.id), ref.id);
+  // Nothing leans on a section yet — it names no points of its own until part 2 — so the
+  // question «что исчезнет вместе с ним» has no answer to give.
+  if (ref.kind === 'section') return null;
   if (ref.kind === 'body') {
     return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
   }
@@ -321,6 +375,8 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
     }
     case 'circle':
       return 'окружность';
+    case 'section':
+      return 'сечение';
     case 'body': {
       const body = scene.bodies.find((candidate) => candidate.id === ref.id);
       // Inanimate masculine: «скрыть цилиндр» is the nominative word unchanged.
@@ -592,23 +648,37 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
 
 /**
  * What a straight line offers, whichever kind it is: an edge of the hull and a drawn
- * segment answer the same two questions — where its middle is and how loud it is drawn.
+ * segment answer the same four questions — where its middle is, how far past its ends it
+ * runs, which way it points, and how loud it is drawn.
  *
  * The midpoint is a construction, not a coordinate: `PointDef {kind:'midpoint'}` keeps
  * following both ends through a resize. Ours is recognized by its definition, so a point
  * that merely happens to stand in the middle belongs to someone else and is left alone —
  * the entry says the spot is taken instead of deleting it.
+ *
+ * The continuation is an action and not a setting for the reason this module's own header
+ * gives thickness: at a lesson «продолжить AB до пересечения» is not оформление but a
+ * gesture — one press with a visible result — and it is the first move of the school trace
+ * method. It used to be two big radio buttons in the segment inspector and nothing at all
+ * on an edge; a second command model for one thing is what D-072 forbids.
+ *
+ * Reversal is offered only while the line carries an arrow, because only a vector has a
+ * direction. It renames the object as it turns it: reversed, this is the other vector.
  */
 function lineActions(
   scene: Scene,
-  a: string,
-  b: string,
-  /** How the line is called in a label. */
-  noun: ThicknessNoun,
-  style: { bold?: boolean; toggleBold: Action },
+  line: LineFacts,
+  commands: {
+    bold?: boolean;
+    toggleBold: Action;
+    toggleExtend: Action;
+    /** Turning the arrow round; asked for only while there is an arrow to turn. */
+    reverse: Action;
+  },
   place: ScenePickHit | null,
 ): ObjectAction[] {
-  const def: PointDef = { kind: 'midpoint', a, b };
+  const noun = lineNoun(line);
+  const def: PointDef = { kind: 'midpoint', a: line.a, b: line.b };
   const midpoint = findPointByDefinition(scene, def);
   const occupant = midpoint ? null : findPointAt(scene, def);
   const actions: ObjectAction[] = [
@@ -625,10 +695,72 @@ function lineActions(
       repeatable: midpoint || occupant ? undefined : { kind: 'midpoint', label: 'середину' },
       nextStep: midpoint ? undefined : 'построить середину',
     },
-    thicknessAction(noun, style.bold, style.toggleBold),
   ];
+  if (line.arrow) {
+    actions.push({
+      id: 'reverse-segment',
+      label: `Обратить вектор: ${pointName(scene, line.b)} → ${pointName(scene, line.a)}`,
+      effect: dispatch(commands.reverse),
+      menu: true,
+    });
+  }
+  actions.push({
+    id: 'extend',
+    label: line.extend ? 'Убрать продолжение' : 'Продолжить прямую',
+    effect: dispatch(commands.toggleExtend),
+    active: Boolean(line.extend),
+    // The explanation the removed «Геометрия» fieldset carried, plus the one thing the
+    // fieldset never had to say: a vector ends at its arrowhead, so continuing it takes
+    // the arrow off rather than drawing past it.
+    hint: line.extend
+      ? undefined
+      : line.arrow
+        ? 'Пунктиром за оба конца; по продолжению можно ставить точки. Стрелка при этом снимется: вектор за свой конец не идёт.'
+        : 'Пунктиром за оба конца; по продолжению можно ставить точки.',
+    menu: true,
+    // «продолжить его за концы» — the pronoun agrees with whatever the object is called
+    // right now, the same way «Скрыть прямую» does.
+    nextStep: line.extend ? undefined : `продолжить ${noun.pronoun} за концы`,
+  });
+  actions.push(thicknessAction({ one: noun.it, of: noun.of, bold: noun.boldWith }, commands.bold, commands.toggleBold));
   if (place) actions.push(placeHereAction(place));
   return actions;
+}
+
+/** The presentation stored for this edge, if a teacher has dressed it at all. */
+function edgeStyleOf(scene: Scene, key: string): EdgeStyleOverride | undefined {
+  return scene.edgeStyles.find((style) => style.key === key);
+}
+
+/**
+ * What a topology edge offers.
+ *
+ * Exactly the line actions and nothing else: an edge comes out of the hull's faces, so
+ * there is nothing to delete and nothing to hide (D-030, D-055). The arrow's default end
+ * is the second of the two the figure names, so turning it on gives «Вектор A → B» and
+ * «Обратить вектор» is what asks for the other direction.
+ */
+function edgeActions(
+  scene: Scene,
+  key: string,
+  pointIds: readonly [string, string],
+  place: ScenePickHit | null,
+): ObjectAction[] {
+  const style = edgeStyleOf(scene, key);
+  const line = edgeLine(pointIds, style);
+  // The end the arrow does not stand on: reversal is offered only while it stands on one.
+  const other = key.split('|').find((end) => end !== style?.arrowTo) ?? pointIds[0];
+  return lineActions(
+    scene,
+    line,
+    {
+      bold: style?.bold,
+      toggleBold: { type: 'toggle-edge-bold', key },
+      toggleExtend: { type: 'toggle-edge-extend', key },
+      reverse: { type: 'set-edge-arrow', key, to: other },
+    },
+    place,
+  );
 }
 
 function segmentActions(
@@ -644,22 +776,15 @@ function segmentActions(
   const noun = lineNoun(segment);
   const actions = lineActions(
     scene,
-    segment.a,
-    segment.b,
-    { one: noun.it, of: noun.of, bold: noun.boldWith },
-    { bold: segment.bold, toggleBold: { type: 'toggle-segment-bold', id } },
+    segment,
+    {
+      bold: segment.bold,
+      toggleBold: { type: 'toggle-segment-bold', id },
+      toggleExtend: { type: 'toggle-segment-extend', id },
+      reverse: { type: 'reverse-segment', id },
+    },
     place,
   );
-  if (segment.arrow) {
-    // Only a vector has a direction, so the entry appears together with the arrow. It
-    // renames the object as it turns it: reversed, this is the other vector.
-    actions.splice(1, 0, {
-      id: 'reverse-segment',
-      label: `Обратить вектор: ${pointName(scene, segment.b)} → ${pointName(scene, segment.a)}`,
-      effect: dispatch({ type: 'reverse-segment', id }),
-      menu: true,
-    });
-  }
   // A polyhedron edge is defined by its faces: no construction deletes it.
   if (segment.kind === 'drawn') {
     actions.push({
@@ -809,6 +934,114 @@ function circleRemovalConfirmation(scene: Scene, id: string): ActionConfirmation
   return lost ? { title: 'Удалить окружность?', consequence: `Вместе с ней исчезнет: ${lost}.` } : undefined;
 }
 
+/**
+ * Everything that can be done to a section.
+ *
+ * The leading action is «Построить вершины и стороны»: the object draws the cut, and a
+ * lesson needs letters that can be said out loud. What would be built, what deliberately
+ * is not, and why it cannot be, is decided by `planSectionParts` — the same function that
+ * words the button, so there is no second command model here (D-072).
+ *
+ * **A circular cut leads with «Построить центр» instead**, because a circle has no corners
+ * and a press that offered to build them would be a lie about the object. Its centre is
+ * what a class does draw, and `planSectionCenter` words that button the same way.
+ *
+ * «Найти площадь этого сечения» is the bridge into the task, and it asks the very
+ * question every other fast route into a task asks before replacing prepared work.
+ */
+function sectionActions(context: ObjectActionContext, id: string): ObjectAction[] {
+  const scene = context.state.scene;
+  const section = scene.sections.find((candidate) => candidate.id === id);
+  if (!section) return [];
+  const resolved = resolveScene(scene);
+  const centre = planSectionCenter(scene, resolved, context.faces, id);
+  const plan = planSectionParts(scene, resolved, context.faces, id);
+  const parts = sectionPartsState(scene, resolved, context.faces, id);
+  const stale = parts !== null && parts.stale > 0;
+
+  const actions: ObjectAction[] = centre === null ? [
+    {
+      id: 'section-parts',
+      label: plan.ok ? plan.label : 'Построить вершины и стороны',
+      effect: dispatch({ type: 'add-section-parts', id }),
+      disabled: !plan.ok || plan.done,
+      hint: !plan.ok
+        ? plan.reason
+        : plan.alongEdges.length > 0
+          ? `${plan.alongEdges.length === 1 ? 'Сторона' : 'Стороны'} ${plan.alongEdges.join(', ')} ${plan.alongEdges.length === 1 ? 'идёт' : 'идут'} по ребру многогранника: отдельной линией ${plan.alongEdges.length === 1 ? 'она не проводится' : 'они не проводятся'}.`
+          : undefined,
+      primary: plan.ok && !plan.done,
+      menu: true,
+      nextStep: plan.ok && !plan.done ? 'построить вершины и стороны сечения' : undefined,
+    },
+  ] : [
+    {
+      id: 'section-center',
+      label: centre.ok ? centre.label : 'Построить центр',
+      effect: dispatch({ type: 'add-section-center', id }),
+      disabled: !centre.ok || centre.done,
+      hint: centre.ok ? undefined : centre.reason,
+      primary: centre.ok && !centre.done,
+      menu: true,
+      nextStep: centre.ok && !centre.done ? 'построить центр сечения' : undefined,
+    },
+  ];
+
+  if (stale && centre === null) {
+    actions.push({
+      id: 'rebuild-section-parts',
+      label: 'Перестроить вершины и стороны',
+      effect: dispatch({ type: 'rebuild-section-parts', id }),
+      hint: 'Фигура изменилась: часть построенных вершин больше не лежит на своих рёбрах.',
+      menu: true,
+    });
+  }
+
+  actions.push(
+    thicknessAction(
+      { one: 'сечение', of: 'сечения', bold: 'жирным' },
+      section.bold,
+      { type: 'toggle-section-bold', id },
+    ),
+    {
+      id: 'section-area-task',
+      label: 'Найти площадь этого сечения',
+      effect: dispatch({ type: 'set-task-from-section', id }),
+      confirm: taskReplacementConfirmation(context.state, 'section') ?? undefined,
+      menu: true,
+    },
+  );
+  // A circle has no vertices and no sides, so the press that removes them is not offered
+  // at all rather than offered disabled: there is nothing to explain about a question
+  // that is not asked (the same rule `hideableRef` follows for a vertex of the figure).
+  if (centre === null) {
+    actions.push({
+      id: 'remove-section-parts',
+      label: 'Убрать вершины и стороны',
+      effect: dispatch({ type: 'remove-section-parts', id }),
+      disabled: parts === null || parts.built === 0,
+      // A disabled entry says why, like every other one in this list.
+      hint: parts === null
+        ? 'У этого сечения нет многоугольника.'
+        : parts.built === 0
+          ? 'Вершины и стороны этого сечения ещё не построены.'
+          : undefined,
+      danger: true,
+      menu: true,
+    });
+  }
+  actions.push(
+    {
+      id: 'remove-section',
+      label: 'Удалить сечение',
+      effect: dispatch({ type: 'remove-section', id }),
+      danger: true,
+      menu: true,
+    },
+  );
+  return actions;
+}
+
 function circleActions(scene: Scene, id: string, place: ScenePickHit | null): ObjectAction[] {
   const circle = scene.circles.find((candidate) => candidate.id === id);
   if (!circle) return [];
@@ -908,66 +1141,55 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
     });
   }
 
-  const plan = axialSectionPlan(body);
-  if (plan) {
-    const vertexIds = new Map<string, string>();
-    for (const vertex of plan.vertices) {
-      const point = vertex.pointId
-        ? scene.points.find((candidate) => candidate.id === vertex.pointId)
-        : vertex.def
-          ? findPointByDefinition(scene, vertex.def) ?? findPointAt(scene, vertex.def)
-          : null;
-      if (point) vertexIds.set(vertex.key, point.id);
-    }
-    const built = plan.sides.every(([fromKey, toKey]) => {
-      const from = vertexIds.get(fromKey);
-      const to = vertexIds.get(toKey);
-      if (!from || !to) return false;
-      return scene.segments.some((segment) => segment.kind === 'drawn' && segment.id === segmentId(from, to));
-    });
+  /*
+   * Осевое сечение — объект сцены, а не набор линий (D-092).
+   *
+   * Поэтому «убрать» его — это обычное удаление сечения, и второй команды для этого нет.
+   * У шара записи нет вовсе: выделенной плоскости через ось у него не существует (D-083),
+   * и объяснять нечего там, где вопрос не задаётся.
+   */
+  if (body.kind !== 'sphere') {
+    const axial = axialSectionOf(scene, id);
     actions.push({
       id: 'axial-section',
-      label: built ? 'Убрать осевое сечение' : 'Построить осевое сечение',
-      effect: dispatch({ type: built ? 'remove-axial-section' : 'add-axial-section', bodyId: id }),
-      active: built,
+      label: axial ? 'Убрать осевое сечение' : 'Построить осевое сечение',
+      effect: axial
+        ? dispatch({ type: 'remove-section', id: axial.id })
+        : dispatch({ type: 'add-axial-section', bodyId: id }),
+      active: Boolean(axial),
+      danger: Boolean(axial),
+      hint: axial
+        ? undefined
+        : 'Плоскость через ось: её вершины и стороны строит сам объект сечения.',
       menu: true,
-      repeatable: built ? undefined : { kind: 'axial-section', label: 'осевое сечение' },
-      nextStep: built ? undefined : 'построить осевое сечение',
+      repeatable: axial ? undefined : { kind: 'axial-section', label: 'осевое сечение' },
+      nextStep: axial ? undefined : 'построить осевое сечение',
     });
   }
 
-  const transverse = transverseSectionPoints(body);
-  if (transverse) {
-    const pointIds = transverse.map((def) =>
-      (findPointByDefinition(scene, def) ?? findPointAt(scene, def))?.id ?? '');
-    const ready = pointIds.length === 3
-      && pointIds.every(Boolean)
-      && state.taskKind === 'section'
-      && state.slots.target?.[0] === id
-      && pointIds.every((pointId) => state.slots.plane?.includes(pointId));
-    const hasTaskWork = state.statement.edited || (state.taskKind === 'section'
-      ? (state.slots.plane?.length ?? 0) > 0
-      : Object.values(state.slots).some((values) => values.length > 0));
+  /*
+   * Поперечное сечение — тоже объект, и убирается оно тем же «Удалить сечение».
+   *
+   * Раньше это нажатие сразу заменяло постановку задачи и потому спрашивало разрешения.
+   * Теперь оно ничего не заменяет: строится объект, а в задачу его переводит собственное
+   * «Найти площадь этого сечения» — с тем же подтверждением, что и у многогранника.
+   */
+  if (body.kind !== 'sphere') {
+    const transverse = transverseSectionOf(scene, id);
     actions.push({
       id: 'transverse-section',
-      label: ready ? 'Поперечное сечение задано' : 'Подготовить поперечное сечение',
-      effect: dispatch({ type: 'prepare-transverse-section', bodyId: id }),
-      active: ready,
-      disabled: ready,
-      confirm: hasTaskWork && !ready
-        ? {
-            title: 'Подготовить поперечное сечение?',
-            consequence: 'Текущая постановка задачи будет заменена задачей на сечение. Фигура и построения останутся.',
-            confirmLabel: 'Подготовить сечение',
-          }
-        : undefined,
-      // The entry changes the task statement rather than the drawing: it belongs in the inspector.
-      menu: false,
-      repeatable: ready ? undefined : {
-        kind: 'transverse-section',
-        label: 'поперечное сечение',
-      },
-      nextStep: ready ? undefined : 'подготовить поперечное сечение',
+      label: transverse ? 'Убрать поперечное сечение' : 'Построить поперечное сечение',
+      effect: transverse
+        ? dispatch({ type: 'remove-section', id: transverse.id })
+        : dispatch({ type: 'add-transverse-section', bodyId: id }),
+      active: Boolean(transverse),
+      danger: Boolean(transverse),
+      hint: transverse
+        ? undefined
+        : 'Плоскость перпендикулярно оси, посередине тела: сечение — круг.',
+      menu: true,
+      repeatable: transverse ? undefined : { kind: 'transverse-section', label: 'поперечное сечение' },
+      nextStep: transverse ? undefined : 'построить поперечное сечение',
     });
   }
 
@@ -1105,6 +1327,7 @@ export function statementReferenceFor(selection: SceneObjectSelection): Statemen
     case 'body':
       return { kind: 'body', bodyId: selection.id };
     case 'circle':
+    case 'section':
       return null;
   }
 }

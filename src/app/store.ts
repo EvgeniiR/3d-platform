@@ -17,8 +17,6 @@ import {
   isBodySurfaceDef,
   type BodySurfaceDef,
 } from '../model/bodySurface';
-import { axialSectionPlan } from '../model/axialSection';
-import { transverseSectionPoints } from '../model/transverseSection';
 import { bodyRefs, resolveBodies } from '../model/bodies';
 import { faceClickToSpot, type FaceSpot, type Vec } from '../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../model/onSegment';
@@ -26,11 +24,16 @@ import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import {
   addPoint,
   bodyWord,
+  canonicalEdgeKey,
+  canonicalFaceKey,
+  extendedEdgeStyle,
+  extendedSegment,
   definitionBodyId,
   definitionCircleId,
   definitionRefs,
   describeCircle,
   describeRemoval,
+  describeSection,
   emptyScene,
   findPoint,
   findPointAt,
@@ -42,18 +45,21 @@ import {
   sameDefinition,
   rebuildFromTemplate,
   sceneFromTemplate,
-  segmentId,
   suggestAuxName,
   suggestVertexName,
   updateBody,
   updateCircle,
   updatePoint,
+  updateSection,
+  validSectionPlane,
   withBody,
   withCircle,
+  withSection,
   withSegment,
   withoutBody,
   withoutCircle,
   withoutPoint,
+  withoutSection,
 } from '../model/scene';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import { getSketchPreset } from '../model/sketchPresets';
@@ -145,7 +151,7 @@ import {
   type TaskKind,
 } from '../solve/types';
 import { collectCrossings } from '../model/crossings';
-import type { DragAxis, FacePickHit, ScenePickHit, ViewportFlags } from '../scene/viewport';
+import type { DragAxis, FacePickHit, LabelScale, ScenePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import {
   DEFAULT_PRESENTATION,
@@ -184,7 +190,9 @@ import {
   type HideableRef,
 } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
-import { liveSelections, pairTask, type SceneObjectSelections } from './selection';
+import { isLineSelection, liveSelections, pairTask, type SceneObjectSelections } from './selection';
+import { planLineIntersection } from './lineIntersections';
+import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, staleSectionParts } from './sectionConstructions';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
@@ -412,6 +420,11 @@ export interface AppState {
   projectionLengths: boolean;
   /** Подписывать ли расстояния от точек до плоскости чертежа. */
   projectionHeights: boolean;
+  /**
+   * How large the readable parts of every drawing are — see `PresentationState.labelScale`.
+   * Prepared with the lesson and saved with it, like the switches beside it.
+   */
+  labelScale: LabelScale;
   /** Величина, в которой записаны все длины сцены: просто числа, масштаб a или единица длины. */
   scale: MeasureScale;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
@@ -463,11 +476,32 @@ export type Action =
   | { type: 'remove-point'; id: string }
   | { type: 'add-derived-point'; def: PointDef; name?: string }
   | { type: 'add-axial-section'; bodyId: string }
-  | { type: 'remove-axial-section'; bodyId: string }
-  | { type: 'prepare-transverse-section'; bodyId: string }
+  | { type: 'add-transverse-section'; bodyId: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
+  /** Сечение плоскостью, заданной тремя точками сцены (D-092). */
+  | { type: 'add-section'; plane: [string, string, string]; target?: string }
+  /** «Построить центр» — у круглого сечения вершин нет, а центр есть. */
+  | { type: 'add-section-center'; id: string }
+  /** Сечение по двум названным объектам: прямая и точка вне её либо две непересекающиеся прямые. */
+  | { type: 'add-section-from-pair'; selections: SceneObjectSelections }
+  /** Сечение по плоскости, уже заполненной в поле задачи. */
+  | { type: 'add-section-from-task' }
+  /** Спросить площадь этого сечения: тип задачи и её поля — по самому объекту. */
+  | { type: 'set-task-from-section'; id: string }
+  /** Именованные вершины и стороны сечения — одно нажатие, один шаг отмены. */
+  | { type: 'add-section-parts'; id: string }
+  | { type: 'remove-section-parts'; id: string }
+  | { type: 'rebuild-section-parts'; id: string }
+  | { type: 'remove-section'; id: string }
+  | { type: 'set-section-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-section-bold'; id: string }
   | { type: 'intersect-circle'; id: string; a: string; b: string }
+  /**
+   * Точка пересечения двух выбранных прямых. Продолжения, которые для неё нужно включить,
+   * входят в то же нажатие: это одно построение и один шаг отмены.
+   */
+  | { type: 'intersect-lines'; selections: SceneObjectSelections }
   | { type: 'ensure-circle-center'; id: string }
   | { type: 'construct-circle'; id: string; construction: CircleConstruction; pointId?: string }
   | { type: 'pick-circle'; id: string; at: [number, number, number] }
@@ -516,7 +550,22 @@ export type Action =
   | { type: 'toggle-segment-arrow'; id: string }
   | { type: 'toggle-segment-bold'; id: string }
   | { type: 'set-edge-color'; key: string; color: SegmentColor }
+  /**
+   * Цвет грани — её оформление, как у ребра, а не построение поверх неё (D-030).
+   * `color: null` снимает закраску: грань возвращается к обычной заливке.
+   */
+  | { type: 'set-face-color'; key: string; color: SegmentColor | null }
   | { type: 'toggle-edge-bold'; key: string }
+  | { type: 'toggle-edge-extend'; key: string }
+  /**
+   * Where the edge's arrowhead sits, or `null` for no arrow.
+   *
+   * A drawn segment reverses by swapping its own ends; an edge has none of its own — the
+   * key is sorted by id — so the end is named. Turning the arrow on, turning it off and
+   * turning it round are therefore one action, and the inspector's switch and «Обратить
+   * вектор» ask for the same thing rather than two rules that can drift (D-072).
+   */
+  | { type: 'set-edge-arrow'; key: string; to: string | null }
   // ─────────────────────── набросок («Набросок»): один жест, один шаг отмены ───────────────────────
   | { type: 'add-sketch-point'; x: number; y: number }
   | { type: 'rename-sketch-point'; id: string; name: string }
@@ -618,6 +667,7 @@ export type Action =
   | { type: 'set-projection-base'; base: ProjectionBase | null }
   | { type: 'set-projection-lengths'; value: boolean }
   | { type: 'set-projection-heights'; value: boolean }
+  | { type: 'set-label-scale'; scale: LabelScale }
   | { type: 'set-scale'; scale: MeasureScale }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
@@ -662,6 +712,10 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
     case 'circle': {
       const circle = scene.circles.find((item) => item.id === ref.id);
       return circle ? capitalize(describeCircle(scene, circle)) : 'Окружность';
+    }
+    case 'section': {
+      const section = scene.sections.find((item) => item.id === ref.id);
+      return section ? capitalize(describeSection(scene, section)) : 'Сечение';
     }
     case 'body': {
       const body = scene.bodies.find((item) => item.id === ref.id);
@@ -792,6 +846,7 @@ export function createInitialState(): AppState {
     projectionBase: DEFAULT_PRESENTATION.projectionBase,
     projectionLengths: DEFAULT_PRESENTATION.projectionLengths,
     projectionHeights: DEFAULT_PRESENTATION.projectionHeights,
+    labelScale: DEFAULT_PRESENTATION.labelScale,
     scale: PLAIN_SCALE,
     refitToken: 0,
     message: null,
@@ -945,17 +1000,20 @@ function pointAtHit(
  * Пересечения, к которым притягивается щелчок по этой линии. Инструменты берут их из
  * пересчитанного на сцену списка; пункт меню — один щелчок за урок, и ему дешевле
  * посчитать их на месте, чем держать вторую копию правила.
+ *
+ * Спрашивают по каноническому ключу пары концов: у ребра нет своего идентификатора
+ * отрезка, а пересечения с ним нужны ровно так же, как с проведённой линией.
  */
 function crossingsOnLine(
-  scene: Scene,
+  state: AppState,
   ids: readonly [string, string],
 ): readonly SegmentCrossing[] | undefined {
-  const segment = scene.segments.find((candidate) =>
-    (candidate.a === ids[0] && candidate.b === ids[1])
-    || (candidate.a === ids[1] && candidate.b === ids[0]));
-  if (!segment) return undefined;
+  const scene = state.scene;
   const resolved = resolveScene(scene);
-  return collectCrossings(scene, resolved, computeFigure(scene, resolved).faces).get(segment.id);
+  // Тот же вопрос «что сейчас на чертеже», что и у всех остальных попаданий: убранная
+  // линия не притягивает щелчок, а названная условием — притягивает, даже если скрыта.
+  return collectCrossings(scene, resolved, computeFigure(scene, resolved).faces, hiddenObjects(state).segments)
+    .get(canonicalEdgeKey(ids[0], ids[1]));
 }
 
 /** Ответ площадки на поставленную щелчком точку — один и тот же, откуда бы ни щёлкнули. */
@@ -1406,16 +1464,20 @@ function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, str
  * Удаляет отрезки и созданные именно вместе с ними концы, если эти точки больше
  * ничему не нужны. Заранее поставленные точки, условие и другие построения защищены.
  */
-function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>): AppState {
-  const removed = state.scene.segments.filter((segment) => ids.has(segment.id));
-  if (removed.length === 0) return state;
-
-  const remaining = state.scene.segments.filter((segment) => !ids.has(segment.id));
-  const candidates = new Set(
-    state.scene.points
-      .filter((point) => point.role === 'aux' && point.origin === 'segment')
-      .map((point) => point.id),
-  );
+/**
+ * Which of the candidate points nothing else needs once these segments are gone.
+ *
+ * The one answer to «эту точку ещё кто-нибудь держит?»: another line, another point's
+ * definition, a circle, a body, a task field, the statement, an unfinished construction.
+ * Written once, because the bulk cleanup of drawn lines and the removal of a section's own
+ * vertices must not disagree about what «больше никому не нужна» means. A construction
+ * named by the statement or held by a task field therefore survives both of them.
+ */
+function orphanedPoints(
+  state: AppState,
+  remaining: readonly Segment[],
+  candidates: ReadonlySet<string>,
+): string[] {
   const used = new Set<string>();
   for (const segment of remaining) {
     used.add(segment.a);
@@ -1427,6 +1489,7 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
     }
   }
   for (const circle of state.scene.circles) for (const ref of circle.refs) used.add(ref);
+  for (const section of state.scene.sections) for (const ref of section.plane) used.add(ref);
   for (const body of state.scene.bodies) for (const ref of bodyRefs(body)) used.add(ref);
   for (const slot of Object.values(state.slots)) for (const id of slot) used.add(id);
   for (const reference of statementReferences(state.statement)) {
@@ -1439,10 +1502,65 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
   }
   if (state.pendingSegmentStart) used.add(state.pendingSegmentStart);
 
-  const deletable = [...candidates].filter((id) => {
+  return [...candidates].filter((id) => {
     const point = state.scene.points.find((candidate) => candidate.id === id);
     return point?.role === 'aux' && !used.has(id);
   });
+}
+
+/**
+ * «Убрать вершины и стороны» — и первая половина пересборки.
+ *
+ * Удаляются стороны и те вершины, которые больше никому не нужны; вопрос «нужны ли»
+ * задаёт `orphanedPoints`, тот самый, которым пользуется общая уборка проведённых линий.
+ * Поэтому вершина, названная в условии или стоящая в поле задачи, переживает и это
+ * нажатие — правило одно, а не два похожих.
+ */
+function removeSectionParts(
+  state: AppState,
+  segmentIds: readonly string[],
+  sectionId: string,
+  alsoPoints: readonly string[] = [],
+): AppState {
+  const ids = new Set(segmentIds);
+  const remaining = state.scene.segments.filter((segment) => !ids.has(segment.id));
+  const candidates = new Set([
+    ...state.scene.points
+      .filter((point) => point.role === 'aux' && point.origin === 'segment')
+      .map((point) => point.id),
+    ...alsoPoints,
+  ]);
+  const deletable = orphanedPoints(state, remaining, candidates);
+  const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
+  if (scene === state.scene) return state;
+  const section = state.scene.sections.find((candidate) => candidate.id === sectionId);
+  const removedSegments = state.scene.segments.length - scene.segments.length;
+  const removedPoints = state.scene.points.length - scene.points.length;
+  const parts = [
+    removedSegments > 0 ? `сторон: ${removedSegments}` : null,
+    removedPoints > 0 ? `вершин: ${removedPoints}` : null,
+  ].filter((part): part is string => part !== null);
+  return {
+    ...state,
+    scene,
+    slots: dropMissingFromSlots(state, scene),
+    message: undoable(
+      `${capitalize(section ? describeSection(state.scene, section) : 'сечение')}: убрано — ${parts.join(', ')}`,
+    ),
+  };
+}
+
+function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>): AppState {
+  const removed = state.scene.segments.filter((segment) => ids.has(segment.id));
+  if (removed.length === 0) return state;
+
+  const remaining = state.scene.segments.filter((segment) => !ids.has(segment.id));
+  const candidates = new Set(
+    state.scene.points
+      .filter((point) => point.role === 'aux' && point.origin === 'segment')
+      .map((point) => point.id),
+  );
+  const deletable = orphanedPoints(state, remaining, candidates);
   const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
   // The loss is named: one line by its own noun and its own name — «Вектор CA удалён»,
   // «Прямая AC удалена» — and several by their number, where the count is of the objects
@@ -1732,88 +1850,44 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scene: added.scene, message: null };
     }
 
+    /**
+     * «Построить осевое сечение» — объект, а не набор точек и отрезков.
+     *
+     * Раньше эта команда материализовала разрез: ставила точки обода и проводила стороны.
+     * Это был снимок ответа — ровно то, что D-092 отверг у многогранника, — и площадка
+     * умела говорить «сечение» двумя способами. Теперь способ один: объект, а буквы даёт
+     * его собственное «Построить вершины и стороны». Убирается он обычным «Удалить
+     * сечение», поэтому обратной команды здесь больше нет.
+     */
     case 'add-axial-section': {
-      const body = state.scene.bodies.find((candidate) => candidate.id === action.bodyId);
-      const plan = body ? axialSectionPlan(body) : null;
-      if (!body) return { ...state, message: note('Круглое тело удалено') };
-      if (!plan) return { ...state, message: note('У шара нет единственной оси; задайте плоскость сечения тремя точками') };
-      let scene = state.scene;
-      const ids = new Map<string, string>();
-      for (const vertex of plan.vertices) {
-        if (vertex.pointId) {
-          ids.set(vertex.key, vertex.pointId);
-          continue;
-        }
-        if (!vertex.def) continue;
-        const existing = findPointByDefinition(scene, vertex.def) ?? findPointAt(scene, vertex.def);
-        if (existing) {
-          ids.set(vertex.key, existing.id);
-          continue;
-        }
-        const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def: vertex.def });
-        scene = added.scene;
-        ids.set(vertex.key, added.id);
-      }
-      for (const [fromKey, toKey] of plan.sides) {
-        const from = ids.get(fromKey);
-        const to = ids.get(toKey);
-        if (from && to) scene = withSegment(scene, edgesOf(scene), from, to, 'drawn');
-      }
-      return { ...state, scene, message: null };
-    }
-
-    case 'remove-axial-section': {
-      const body = state.scene.bodies.find((candidate) => candidate.id === action.bodyId);
-      const plan = body ? axialSectionPlan(body) : null;
-      if (!plan) return state;
-      const ids = new Map<string, string>();
-      for (const vertex of plan.vertices) {
-        const point = vertex.pointId
-          ? state.scene.points.find((candidate) => candidate.id === vertex.pointId)
-          : vertex.def
-            ? findPointByDefinition(state.scene, vertex.def) ?? findPointAt(state.scene, vertex.def)
-            : null;
-        if (point) ids.set(vertex.key, point.id);
-      }
-      const segmentIds = new Set(plan.sides.flatMap(([fromKey, toKey]) => {
-        const from = ids.get(fromKey);
-        const to = ids.get(toKey);
-        return from && to ? [segmentId(from, to)] : [];
-      }));
-      return removeSegmentsWithOwnedPoints(state, segmentIds);
-    }
-
-    case 'prepare-transverse-section': {
-      const body = state.scene.bodies.find((candidate) => candidate.id === action.bodyId);
-      const definitions = body ? transverseSectionPoints(body) : null;
-      if (!body) return { ...state, message: note('Круглое тело удалено') };
-      if (!definitions) {
-        return { ...state, message: note('У шара нет выделенной оси; задайте плоскость сечения тремя точками') };
-      }
-      let scene = state.scene;
-      const plane: string[] = [];
-      for (const def of definitions) {
-        const existing = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
-        if (existing) {
-          plane.push(existing.id);
-          continue;
-        }
-        const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def });
-        scene = added.scene;
-        plane.push(added.id);
-      }
-      const next: AppState = {
+      const resolved = resolveScene(state.scene);
+      const plan = planAxialSection(state.scene, resolved, action.bodyId);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.existing) return { ...state, message: note('Осевое сечение уже построено') };
+      return {
         ...state,
-        scene,
-        taskKind: 'section',
-        slots: { target: [body.id], plane },
-        activeSlot: null,
-        solved: false,
-        revealed: 0,
-        activeStepId: null,
-        message: null,
+        scene: withSection(plan.scene, plan.plane, plan.target),
+        message: undoableAs('Построено', plan.message),
       };
-      return { ...next, statement: createSceneStatement(next, 'section') };
+    }
+
+    /**
+     * «Построить поперечное сечение» — объект, а не сразу постановка задачи.
+     *
+     * Раньше это нажатие заполняло поля задачи и ничего не рисовало: разрез существовал
+     * только внутри решения. Теперь оно строит тот же объект, что и у многогранника, а в
+     * задачу его переводит то же «Найти площадь этого сечения». Один путь туда и один
+     * обратно, что бы ни рассекалось.
+     */
+    case 'add-transverse-section': {
+      const plan = planTransverseSection(state.scene, action.bodyId);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.existing) return { ...state, message: note('Поперечное сечение уже построено') };
+      return {
+        ...state,
+        scene: withSection(plan.scene, plan.plane, plan.target),
+        message: undoableAs('Построено', plan.message),
+      };
     }
 
     case 'add-face-circle': {
@@ -1842,6 +1916,25 @@ function baseReducer(state: AppState, action: Action): AppState {
         message: note(`Точки пересечения: ${outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')}`) };
     }
 
+    /**
+     * Точка пересечения пары выбранных прямых — построение, а не вопрос: никуда не надо
+     * целиться, и годится это одинаково для ребра, отрезка и их сочетания. Что именно
+     * получится и почему не получится, решает `planLineIntersection`; здесь только
+     * проверка, что оба объекта ещё на чертеже, и один шаг истории.
+     */
+    case 'intersect-lines': {
+      const resolved = resolveScene(state.scene);
+      const selections = liveSelections(action.selections, state.scene, computeFigure(state.scene, resolved).faces);
+      if (selections.length !== 2) return state;
+      const [first, second] = selections;
+      if (!isLineSelection(first) || !isLineSelection(second)) return state;
+      const plan = planLineIntersection(state.scene, resolved, [first, second]);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      return plan.done
+        ? { ...state, message: note(plan.message) }
+        : { ...state, scene: plan.scene, message: note(plan.message) };
+    }
+
     case 'construct-circle': {
       if (!['contacts', 'radii', 'radius', 'antipode'].includes(action.construction)) return state;
       const outcome = constructCircle(state.scene, action.id, action.construction, action.pointId);
@@ -1865,6 +1958,198 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: changedTask ? null : state.activeStepId,
         message: undoable(`${capitalize(describeCircle(state.scene, circle))} удалена${lost ? `; вместе с ней: ${lost}` : ''}`),
       };
+    }
+
+    /**
+     * Сечение плоскостью как объект сцены.
+     *
+     * Хранится определение — три точки, — а многоугольник считается заново по текущей
+     * фигуре (D-092). Поэтому здесь проверяется только определение: три разные точки,
+     * которые в сцене есть. Что плоскость не режет фигуру или лишь касается её,
+     * объясняет `resolveSections`, и объект живёт в документе со своей причиной.
+     */
+    case 'add-section': {
+      if (!validSectionPlane(state.scene, action.plane)) return state;
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      // The form refuses before the press; the reducer asks the same function again, so a
+      // dispatch that arrives any other way cannot slip past that answer (D-072).
+      const plan = planSectionByPoints(state.scene, resolved, faces, action.plane, action.target);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
+      return { ...state, scene: withSection(state.scene, action.plane, action.target), message: null };
+    }
+
+    /**
+     * Сечение по двум названным объектам.
+     *
+     * Плоскость, её отказы и порядок трёх запоминаемых точек решает
+     * `planSectionPlane` — тот же модуль, который панель спрашивает, что написать на
+     * кнопке. Второй командной модели здесь нет (D-072).
+     */
+    case 'add-section-from-pair': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const selections = liveSelections(action.selections, state.scene, faces);
+      if (selections.length !== 2) return state;
+      const plan = planSectionPlane(state.scene, resolved, faces, [selections[0], selections[1]]);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      const scene = withSection(state.scene, plan.plane);
+      if (scene === state.scene) return { ...state, message: note('Такое сечение уже построено') };
+      return { ...state, scene, message: null };
+    }
+
+    /**
+     * «Построить сечение на чертеже» — the cut of the plane the task has already named.
+     *
+     * What may be built is decided by `planSectionFromTask`, the same module the panel asks
+     * whether the press is available and what to write under it (D-072). A task that cuts a
+     * round solid is therefore refused here rather than putting a cross-section of the
+     * polyhedron on the drawing under that task's own name.
+     */
+    case 'add-section-from-task': {
+      if (state.taskKind !== 'section') return state;
+      const plane = state.slots.plane ?? [];
+      if (!validSectionPlane(state.scene, plane)) {
+        return { ...state, message: note('Заполните все три точки секущей плоскости') };
+      }
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const plan = planSectionFromTask(state.scene, resolved, faces, state.taskKind, state.slots);
+      if (!plan) return state;
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
+      return { ...state, scene: withSection(state.scene, plan.plane, plan.target), message: null };
+    }
+
+    /**
+     * «Найти площадь этого сечения» — обратный мост: объект заполняет поля задачи.
+     *
+     * Подтверждение замены задачи спрашивает панель теми же словами, что и остальные
+     * быстрые пути в задачу (`taskReplacementConfirmation`), поэтому здесь его нет.
+     */
+    case 'set-task-from-section': {
+      const section = state.scene.sections.find((candidate) => candidate.id === action.id);
+      if (!section) return state;
+      const next: AppState = {
+        ...state,
+        taskKind: 'section',
+        // Поле «Что сечём» повторяет то, что рассекает объект: пустое означает
+        // многогранник — ровно то же, что отсутствие `target` у самого сечения.
+        slots: {
+          ...(section.target === undefined ? {} : { target: [section.target] }),
+          plane: [...section.plane],
+        },
+        activeSlot: null,
+        solved: false,
+        revealed: 0,
+        activeStepId: null,
+        message: null,
+      };
+      return { ...next, statement: createSceneStatement(next, 'section') };
+    }
+
+    /**
+     * Именованные вершины и стороны сечения.
+     *
+     * Одно нажатие — один шаг отмены, вместе со всеми созданными точками: план приходит
+     * готовой сценой, как у `add-axial-section` и `planLineIntersection`.
+     */
+    case 'add-section-parts': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const plan = planSectionParts(state.scene, resolved, faces, action.id);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.done) return { ...state, message: note(plan.message) };
+      // A construction is not a loss, so the line offers the way back under its own
+      // heading rather than under «Удалено» (`undoableAs`).
+      return { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+    }
+
+    /**
+     * Центр круглого сечения.
+     *
+     * Одно нажатие — один шаг отмены, и определение берётся у того же модуля, который
+     * пишет кнопку: у шара это основание перпендикуляра из центра, у цилиндра и конуса —
+     * точка пересечения оси с плоскостью. Новых видов определения здесь нет (D-039).
+     */
+    case 'add-section-center': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const plan = planSectionCenter(state.scene, resolved, faces, action.id);
+      if (!plan) return state;
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.done) return { ...state, message: note(plan.message) };
+      return { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+    }
+
+    case 'remove-section-parts': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      return removeSectionParts(state, sectionPartSegments(state.scene, resolved, faces, action.id), action.id);
+    }
+
+    /**
+     * Пересборка: убрать то, что осталось от прежней формы фигуры, и построить заново.
+     *
+     * Одним нажатием и одним шагом отмены — учитель поправил размер, а не согласился
+     * потерять подписи и провести их снова.
+     */
+    case 'rebuild-section-parts': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const stale = staleSectionParts(state.scene, resolved, faces, action.id);
+      const cleaned = stale.points.length === 0 && stale.segments.length === 0
+        ? state
+        : removeSectionParts(state, stale.segments, action.id, stale.points);
+      const afterResolved = resolveScene(cleaned.scene);
+      const afterFaces = computeFigure(cleaned.scene, afterResolved).faces;
+      const plan = planSectionParts(cleaned.scene, afterResolved, afterFaces, action.id);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.scene === state.scene) return { ...state, message: note(plan.message) };
+      return {
+        ...state,
+        scene: plan.scene,
+        slots: dropMissingFromSlots(state, plan.scene),
+        message: undoableAs('Перестроено', plan.message),
+      };
+    }
+
+    /**
+     * Deleting a section takes the object, not the letters.
+     *
+     * Its corners are ordinary points and its sides ordinary segments, written against the
+     * three points of the plane rather than against this object, so nothing cascades —
+     * D-047 asks only where an operation takes more than it was given, and here it takes
+     * exactly what was named. Saying nothing about that reads as «удалилось не всё», so the
+     * status line names what stayed.
+     */
+    case 'remove-section': {
+      const section = state.scene.sections.find((candidate) => candidate.id === action.id);
+      if (!section) return state;
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const own = sectionOwnConstructions(state.scene, resolved, faces, action.id);
+      const kept = own.points.length + own.segments.length > 0;
+      return {
+        ...state,
+        scene: withoutSection(state.scene, action.id),
+        message: undoable(`${capitalize(describeSection(state.scene, section))} удалено${
+          kept ? '; его вершины и стороны остались на чертеже обычными построениями' : ''
+        }`),
+      };
+    }
+
+    case 'set-section-color': {
+      const section = state.scene.sections.find((item) => item.id === action.id);
+      if (!isSegmentColor(action.color) || !section || section.color === action.color) return state;
+      return { ...state, scene: updateSection(state.scene, action.id, { color: action.color }) };
+    }
+
+    case 'toggle-section-bold': {
+      const section = state.scene.sections.find((item) => item.id === action.id);
+      if (!section) return state;
+      return { ...state, scene: updateSection(state.scene, action.id, { bold: !section.bold }) };
     }
 
     case 'add-body': {
@@ -2124,7 +2409,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!usableScenePickHit(state.scene, action.hit)) return state;
       const placed = pointAtHit(state, action.hit, {
         crossings: action.hit.kind === 'line'
-          ? crossingsOnLine(state.scene, action.hit.pointIds)
+          ? crossingsOnLine(state, action.hit.pointIds)
           : undefined,
       });
       if (!placed) return { ...state, message: note('Точку в этом месте нельзя задать точно') };
@@ -2207,9 +2492,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'toggle-segment-extend':
       return styleSegment(state, action.id, (segment) => (
-        segment.extend
-          ? { ...segment, extend: false }
-          : { ...segment, extend: true, arrow: false }
+        segment.extend ? { ...segment, extend: false } : extendedSegment(segment)
       ));
 
     case 'set-segment-color':
@@ -2230,8 +2513,51 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!isSegmentColor(action.color)) return state;
       return styleEdge(state, action.key, (style) => ({ ...style, color: action.color }));
 
+    /**
+     * Закрасить грань или вернуть ей обычную заливку.
+     *
+     * Ничего не отказывается и ничего не тянется следом: запись висит на ключе грани, и
+     * грань, переставшая существовать, просто перестаёт рисоваться — ровно как ребро со
+     * своим `edgeStyles`. Поэтому здесь нет ни проверки «есть ли такая грань сейчас», ни
+     * каскада: их не было бы у чего спрашивать после ближайшего изменения фигуры.
+     */
+    case 'set-face-color': {
+      const key = canonicalFaceKey(action.key.split('|'));
+      const rest = state.scene.faceStyles.filter((style) => style.key !== key);
+      if (action.color === null) {
+        return rest.length === state.scene.faceStyles.length
+          ? state
+          : { ...state, scene: { ...state.scene, faceStyles: rest } };
+      }
+      if (!isSegmentColor(action.color)) return state;
+      if (state.scene.faceStyles.some((style) => style.key === key && style.color === action.color)) return state;
+      return {
+        ...state,
+        scene: { ...state.scene, faceStyles: [...rest, { key, color: action.color }] },
+      };
+    }
+
     case 'toggle-edge-bold':
       return styleEdge(state, action.key, (style) => ({ ...style, bold: !style.bold }));
+
+    case 'toggle-edge-extend':
+      // Вектор и продолжение прямой друг другу противоречат — то же правило, что и у
+      // проведённой линии: у вектора конец — это стрелка, дальше он не идёт.
+      return styleEdge(state, action.key, (style) => {
+        const { extend, arrowTo: _arrowTo, ...rest } = style;
+        return extend ? rest : extendedEdgeStyle(style);
+      });
+
+    case 'set-edge-arrow': {
+      const { to } = action;
+      if (to !== null && !action.key.split('|').includes(to)) return state;
+      return styleEdge(state, action.key, (style) => {
+        const { extend, arrowTo: _arrowTo, ...rest } = style;
+        return to === null
+          ? { ...rest, ...(extend ? { extend } : {}) }
+          : { ...rest, arrowTo: to };
+      });
+    }
 
     // ─────────────────────── набросок ───────────────────────
 
@@ -2953,6 +3279,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-net-lengths':
       return state.netLengths === action.value ? state : { ...state, netLengths: action.value };
 
+    case 'set-label-scale':
+      return state.labelScale === action.scale ? state : { ...state, labelScale: action.scale };
+
     case 'set-projection-base':
       return JSON.stringify(state.projectionBase) === JSON.stringify(action.base)
         ? state
@@ -3297,6 +3626,7 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-base',
   'set-projection-lengths',
   'set-projection-heights',
+  'set-label-scale',
 ]);
 
 function presentationChanged(one: AppState, two: AppState): boolean {
@@ -3307,6 +3637,7 @@ function presentationChanged(one: AppState, two: AppState): boolean {
     || one.netLengths !== two.netLengths
     || one.projectionLengths !== two.projectionLengths
     || one.projectionHeights !== two.projectionHeights
+    || one.labelScale !== two.labelScale
     || JSON.stringify(one.flags) !== JSON.stringify(two.flags)
     || JSON.stringify(one.projectionBase) !== JSON.stringify(two.projectionBase);
 }
@@ -4027,6 +4358,7 @@ export function toDocumentState(state: AppState): DocumentState {
       netLengths: settled.netLengths,
       projectionLengths: settled.projectionLengths,
       projectionHeights: settled.projectionHeights,
+      labelScale: settled.labelScale,
     },
   });
 }
@@ -4104,6 +4436,7 @@ function presentationOf(document: DocumentState): Pick<
   | 'netLengths'
   | 'projectionLengths'
   | 'projectionHeights'
+  | 'labelScale'
 > {
   const presentation = document.presentation ?? DEFAULT_PRESENTATION;
   return {
@@ -4115,5 +4448,6 @@ function presentationOf(document: DocumentState): Pick<
     netLengths: presentation.netLengths,
     projectionLengths: presentation.projectionLengths,
     projectionHeights: presentation.projectionHeights,
+    labelScale: presentation.labelScale,
   };
 }

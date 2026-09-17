@@ -1,6 +1,6 @@
 /** Правая колонка: единая постановка задачи и управляемое раскрытие решения. */
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
@@ -9,6 +9,10 @@ import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolutionMethod, SolveOutcome, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
+import { describeSection } from '../model/scene';
+import { planSectionFromTask } from '../app/sectionConstructions';
+import type { FigureFace } from '../model/figure';
+import type { ResolvedScene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
 import { Button, Callout, Chip, Field, Formula, Section, Select } from './atoms';
@@ -21,7 +25,14 @@ export interface TaskPanelProps {
   outcome: SolveOutcome | null;
   methodOptions: readonly SolutionMethodOption[];
   solveBlocked: string | null;
-  faces: readonly { ids: readonly string[] }[];
+  faces: readonly FigureFace[];
+  /**
+   * The scene's coordinates, resolved once above.
+   *
+   * «Построить сечение на чертеже» needs them: whether that press is available is a
+   * question of geometry, answered by the very `planSectionFromTask` the reducer obeys.
+   */
+  resolved: ResolvedScene;
   /** Круглые тела сцены — из них выбирается предмет сечения. */
   bodies: readonly { id: string; label: string }[];
   sceneHoverPointId: string | null;
@@ -43,6 +54,7 @@ export function TaskPanel({
   methodOptions,
   solveBlocked,
   faces,
+  resolved,
   bodies,
   sceneHoverPointId,
   onStatementReferenceFocus,
@@ -101,6 +113,21 @@ export function TaskPanel({
   // Значения полей уже стоят в тексте условия плейсхолдерами. Перечислять их ещё раз
   // строкой значит завести третий вид одного и того же; строка остаётся только для полей,
   // которых условие не называет.
+  /**
+   * A «Сечение плоскостью» task whose plane is filled can put that cut on the drawing.
+   * `null` for every other task and for an incomplete plane: there is nothing to build.
+   *
+   * Whether the press is available, and what it says when it is not, is decided by the one
+   * module the reducer obeys too (D-072) — including the case the panel used to miss: a
+   * task about a cylinder, whose cut is not this object at all.
+   */
+  const sectionFromTask = useMemo(
+    // Memoised because the answer costs a walk of the figure in exact arithmetic, while
+    // this panel re-renders on every keystroke in the statement.
+    () => planSectionFromTask(state.scene, resolved, faces, state.taskKind, state.slots),
+    [state.scene, resolved, faces, state.taskKind, state.slots],
+  );
+
   const summarySlots = spec.slots.filter((field) => !statementNamesTaskField(state, field.key));
   const unnamedFields = taskFieldsMissingFromStatement(state);
 
@@ -349,6 +376,39 @@ export function TaskPanel({
                   );
                 })}
               </div>
+              {/*
+                The plane is named; the cut itself can be on the drawing before the task is
+                solved. The section is an object of the scene (D-092), and the task's target
+                and three points define it, so this is the one press that turns the task's
+                data into something the class can look at. The same plane over the same body
+                is the same section (D-039), and the reducer refuses the second copy in the
+                same words this hint uses.
+              */}
+              {sectionFromTask ? (
+                <div className="task-subsection__actions" data-task-action="add-section">
+                  <Button
+                    size="sm"
+                    disabled={!sectionFromTask.ok || sectionFromTask.existing}
+                    onClick={() => dispatch({ type: 'add-section-from-task' })}
+                  >
+                    Построить сечение на чертеже
+                  </Button>
+                  {/*
+                    A disabled press says why, in the sentence the object itself would
+                    carry. When the cut is already there it is named, so the teacher can
+                    find it in the catalogue instead of pressing again.
+                  */}
+                  {!sectionFromTask.ok ? (
+                    <p className="hint hint--tight" data-testid="section-from-task-refusal">
+                      {sectionFromTask.reason}
+                    </p>
+                  ) : sectionFromTask.existing ? (
+                    <p className="hint hint--tight">
+                      На чертеже уже стоит {describeSection(state.scene, { plane: sectionFromTask.plane, target: sectionFromTask.target })}.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
           </div>

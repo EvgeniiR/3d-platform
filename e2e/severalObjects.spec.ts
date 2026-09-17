@@ -1,0 +1,348 @@
+import { type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { SPOT, canvas, clickScene, findPointSpot, openObjectCatalog, pointDefs, waitForScene } from './helpers';
+
+/**
+ * What a teacher does with one object *together with* another one — through the browser.
+ *
+ * The rule the whole route rests on is that such an action is offered on the object it
+ * starts from: the first click on an edge must already show that these actions exist,
+ * without a mode, a modifier key or a combination guessed in advance. Pressing one opens
+ * a request, and from then on a click on any drawing names the next object. The unit
+ * tests own the table of offers and the refusals; what only a browser can answer is
+ * whether the request survives a wrong click, another drawing and a right button, and
+ * whether the construction that finishes it is one step of history.
+ */
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+});
+
+const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
+  [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+
+/** Where the vertices sit on the canvas: the scene answers that itself, in move mode. */
+async function vertexSpots(page: Page, names: readonly string[]): Promise<[number, number][]> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const spots: [number, number][] = [];
+  for (const name of names) spots.push(await findPointSpot(page, name));
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  return spots;
+}
+
+/** A segment between two places on the canvas: two clicks with the segment tool. */
+async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await clickScene(page, from);
+  await clickScene(page, to);
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+}
+
+const centerTab = (page: Page, name: string): Locator =>
+  page.locator('.center-tabs').getByRole('button', { name, exact: true });
+
+/** The group of actions over several objects, in the inspector of a single one. */
+const severalGroup = (page: Page): Locator => page.locator('.column--left [data-action-group="several"]');
+
+/** The inspector of a chosen set of objects. */
+const severalInspector = (page: Page): Locator => page.locator('.column--left [data-inspects="several"]');
+
+const captureBar = (page: Page): Locator => page.locator('.capture-bar');
+
+/**
+ * What the running request asks for, read where a teacher reads it.
+ *
+ * The wording lives in one place in the product, and this spec does not keep a second
+ * copy of it: it takes the sentence from the bar above the drawing and demands that the
+ * strip below the drawing and the answer to a miss say exactly the same. What is checked
+ * is the rule — one request, one wording everywhere — and not today's phrasing of it.
+ */
+async function requestPrompt(page: Page): Promise<string> {
+  const message = await captureBar(page).locator('.capture-bar__copy span').innerText();
+  const drawings = ' на фигуре, развёртке или проекции';
+  expect(message.endsWith(drawings), `the request bar names the drawings: «${message}»`).toBe(true);
+  return message.slice(0, -drawings.length);
+}
+
+const objectInspector = (page: Page): Locator => page.locator('.column--left .object-inspector');
+
+const chosenObjects = (page: Page): Locator => severalInspector(page).locator('.several-inspector__objects li');
+
+/** A click with Ctrl or Cmd: the set of objects is formed on the drawing itself. */
+async function additiveClick(page: Page, spot: readonly [number, number], modifier: 'Control' | 'Meta' = 'Control'): Promise<void> {
+  await page.keyboard.down(modifier);
+  await clickScene(page, spot);
+  await page.keyboard.up(modifier);
+}
+
+/**
+ * The whole point of the change, asserted plainly: nothing was pressed beforehand, and the
+ * object already tells what can be done with it and something else.
+ */
+test('the first click on an edge already offers what it can do with another object', async ({ page }) => {
+  const [a, b] = await vertexSpots(page, ['A', 'B']);
+  await clickScene(page, middle(a, b));
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
+
+  const group = severalGroup(page);
+  await expect(group.locator('h4')).toHaveText('С другими объектами');
+  // Every button names the whole result and ends in an ellipsis — the mark that pressing
+  // it will ask for the object that is still missing.
+  await expect(group.getByRole('button')).toHaveText([
+    'Построить сечение через эту прямую и точку…',
+    'Построить точку пересечения с другой прямой…',
+    'Построить проекцию точки на эту прямую…',
+    'Найти угол с другой прямой…',
+  ]);
+});
+
+/**
+ * Where the second object is named is exactly where a defect would live, so all three
+ * drawings answer the same request. The figure is the drawing a teacher aims at with the
+ * mouse; the net and the outline drawing are the ones the request bar promises as well.
+ */
+const nameSecondLine: Record<string, (page: Page, top: [number, number]) => Promise<void>> = {
+  figure: async (page, top) => {
+    await clickScene(page, top);
+  },
+  net: async (page) => {
+    await centerTab(page, 'Развёртка').click();
+    await page.locator('.net-svg')
+      .locator('[data-line-a="A1"][data-line-b="B1"], [data-line-a="B1"][data-line-b="A1"]')
+      .first()
+      .click({ force: true });
+  },
+  projection: async (page) => {
+    await centerTab(page, 'Проекция').click();
+    await page.getByTestId('projection')
+      .locator('[data-line-a="A1"][data-line-b="B1"], [data-line-a="B1"][data-line-b="A1"]')
+      .first()
+      .click({ force: true });
+  },
+};
+
+for (const drawing of ['figure', 'net', 'projection'] as const) {
+  test(`a line builds the point it meets another line at, named on the ${drawing}`, async ({ page }) => {
+    if (drawing === 'projection') {
+      // A view along the cube's diagonal: no edge is seen edge-on, and the line named
+      // below is a single line on the drawing. A view of a face would lay the top edges
+      // exactly over the bottom ones.
+      await centerTab(page, 'Проекция').click();
+      await page.getByLabel('Относительно чего строить чертёж').selectOption({ label: 'A' });
+      await centerTab(page, 'Фигура').click();
+    }
+
+    const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+    // A line from A to a point on the edge BB₁ leaves the cube's own directions: it meets
+    // the line of the top edge A₁B₁ past the vertex B₁ and past its own end.
+    const m = middle(b, b1);
+    await drawSegment(page, a, m);
+
+    await clickScene(page, middle(a, m));
+    await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'segment');
+    await severalGroup(page)
+      .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
+      .click();
+
+    // The bar above the drawing names the action, says where to look for the object and
+    // counts the steps; the strip below the drawing repeats the request word for word.
+    await expect(captureBar(page).locator('strong')).toHaveText('Точка пересечения прямых');
+    const prompt = await requestPrompt(page);
+    expect(prompt).toContain('прямую');
+    await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
+    await expect(page.locator('.center-status')).toContainText(`${prompt} на любом видимом чертеже`);
+
+    await nameSecondLine[drawing](page, middle(a1, b1));
+
+    // The last object named is the press itself: the construction ran without one.
+    await expect(captureBar(page)).toHaveCount(0);
+    await expect(page.locator('.toast')).toContainText('Прямые продолжены; точка пересечения:');
+    await openObjectCatalog(page);
+    await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
+
+    // One request is one construction: Ctrl+Z takes back the point and both
+    // continuations, and stops there — the line drawn before it stays on the board.
+    await page.keyboard.press('Control+z');
+    await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(0);
+    await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(1);
+  });
+}
+
+/**
+ * A section through three points is the commonest construction of the course, and until
+ * now it lived only in a form with three drop-down lists. It starts at the first of the
+ * points now, and counts the remaining ones out loud.
+ */
+test('a section through three points is collected from the first of them', async ({ page }) => {
+  const [a, b, c1] = await vertexSpots(page, ['A', 'B', 'C1']);
+
+  await clickScene(page, a);
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'point');
+  await severalGroup(page).getByRole('button', { name: 'Построить сечение по трём точкам…', exact: true }).click();
+  await expect(captureBar(page).locator('strong')).toHaveText('Сечение по трём точкам');
+  expect(await requestPrompt(page)).toContain('вторую точку');
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 3');
+
+  await clickScene(page, b);
+  await expect(page.locator('.capture-bar__progress')).toHaveText('2 из 3');
+  expect(await requestPrompt(page)).toContain('третью точку');
+
+  await clickScene(page, c1);
+  await expect(captureBar(page)).toHaveCount(0);
+  await expect(severalInspector(page).locator('.context-panel__head strong')).toHaveText('Три объекта');
+  await expect(chosenObjects(page)).toHaveCount(3);
+
+  // The section carries the very letters the teacher named, and it reaches a drawing.
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('section-def')).toHaveText(['сечение ABC₁']);
+  await centerTab(page, 'Проекция').click();
+  await expect(page.getByTestId('projection-section')).toHaveCount(1);
+});
+
+/**
+ * A slip of the finger is the ordinary case at a board: an object the waiting step cannot
+ * take is answered in words and changes nothing at all.
+ */
+test('a click the waiting step cannot take is answered, and the request stands', async ({ page }) => {
+  const [a, b, b1] = await vertexSpots(page, ['A', 'B', 'B1']);
+  const edgeAB = middle(a, b);
+  await clickScene(page, edgeAB);
+  await severalGroup(page)
+    .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
+    .click();
+  const prompt = await requestPrompt(page);
+
+  // A face cannot answer a request for a line, so while it waits a face does not take the
+  // press at all: the drawing answers as it would for a press past everything.
+  await clickScene(page, SPOT.faceFree);
+  await expect(page.locator('.toast')).toHaveText(`Объект не выбран. ${prompt}`);
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
+  await expect(severalInspector(page)).toHaveCount(0);
+
+  // A point is the one object that does take the press whatever was asked for: it is
+  // visibly hit, and the refusal beside it says what a line is.
+  await clickScene(page, b1);
+  await expect(page.locator('.toast')).toContainText('Нужна прямая — ребро фигуры или проведённый отрезок');
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
+
+  // The same line a second time is not an answer either.
+  await clickScene(page, edgeAB);
+  await expect(page.locator('.toast')).toContainText('Этот объект уже назван — укажите другой');
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
+
+  // A click past everything: the request repeats what it waits for instead of ending.
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  await page.mouse.click(box.x + 12, box.y + box.height - 12);
+  await expect(page.locator('.toast')).toHaveText(`Объект не выбран. ${prompt}`);
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
+});
+
+/** Escape cancels the request, and the drawing goes back to plain selection. */
+test('Escape cancels a running request and the drawing goes back to ordinary selection', async ({ page }) => {
+  const [a, b, b1] = await vertexSpots(page, ['A', 'B', 'B1']);
+  await clickScene(page, middle(a, b));
+  await severalGroup(page)
+    .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
+    .click();
+  await expect(captureBar(page)).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(captureBar(page)).toHaveCount(0);
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
+
+  // The next click selects again instead of naming: no set is formed.
+  await clickScene(page, middle(b, b1));
+  await expect(severalInspector(page)).toHaveCount(0);
+  await expect(page.locator('.column--left .context-panel__head strong')).toHaveText('Ребро BB₁');
+});
+
+/**
+ * The same construction, reached from the other end.
+ *
+ * Ctrl or Cmd still forms the set directly, and the inspector of that set draws the very
+ * same list — now planned, worded by the planner itself and ready to press. The two routes
+ * are one table (`multiObjectActions`), and this is what says so from the outside.
+ */
+test('Ctrl-clicking the two lines offers the very same construction', async ({ page }) => {
+  const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+  const m = middle(b, b1);
+  await drawSegment(page, a, m);
+
+  await clickScene(page, middle(a, m));
+  await additiveClick(page, middle(a1, b1));
+
+  const several = severalInspector(page);
+  await expect(several.locator('.context-panel__head strong')).toHaveText('Два объекта');
+  await expect(chosenObjects(page)).toHaveCount(2);
+  await expect(several).toContainText('Ctrl или Cmd + щелчок снимает объект или добавляет ещё один.');
+
+  // Every object is named, so the entry takes the planner's own wording.
+  const build = several.getByRole('button', { name: 'Продолжить прямые и построить точку пересечения', exact: true });
+  await expect(build).toBeEnabled();
+  await build.click();
+  await openObjectCatalog(page);
+  await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
+});
+
+/** A third object joins by the same click; a fourth replaces the last, never the first. */
+test('a third Ctrl-click joins the set and a fourth replaces the object added last', async ({ page }) => {
+  const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+
+  await clickScene(page, middle(a, b));
+  await additiveClick(page, middle(b, b1));
+  await additiveClick(page, middle(a1, b1));
+  await expect(severalInspector(page).locator('.context-panel__head strong')).toHaveText('Три объекта');
+  const before = await chosenObjects(page).allTextContents();
+  expect(before).toHaveLength(3);
+
+  await additiveClick(page, middle(a, a1));
+  await expect(chosenObjects(page)).toHaveCount(3);
+  const after = await chosenObjects(page).allTextContents();
+  // The first object — the one the work started from — stays where it is.
+  expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+  expect(after[2]).not.toEqual(before[2]);
+});
+
+/** A set with no common action does not stay silent: it names the ones that have one. */
+test('a set with no common action says which combinations do have one', async ({ page }) => {
+  await clickScene(page, SPOT.faceFree);
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'face');
+  await additiveClick(page, SPOT.rightFace);
+
+  const several = severalInspector(page);
+  await expect(chosenObjects(page)).toHaveCount(2);
+  await expect(several.locator('.callout')).toHaveText(
+    'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или три точки.',
+  );
+  // Nothing is offered at all — and the callout above is what says so, rather than an
+  // empty group heading promising actions that are not there.
+  await expect(several.locator('.object-action-entry')).toHaveCount(0);
+  await expect(several.locator('[data-action-group="several"]')).toHaveCount(0);
+});
+
+/**
+ * A right press during a request means «вот этот объект» too: at a board there is no right
+ * button at all, and a menu offering a second thing to start would arrive before the first
+ * one has been answered.
+ */
+test('a right press during a request names the object and opens no menu', async ({ page }) => {
+  const [a, b, b1] = await vertexSpots(page, ['A', 'B', 'B1']);
+  await clickScene(page, middle(a, b));
+  await severalGroup(page).getByRole('button', { name: 'Найти угол с другой прямой…', exact: true }).click();
+  await expect(captureBar(page)).toBeVisible();
+
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  const spot = middle(b, b1);
+  await page.mouse.click(box.x + box.width * spot[0], box.y + box.height * spot[1], { button: 'right' });
+
+  await expect(page.getByRole('menu', { name: 'Действия с объектом' })).toHaveCount(0);
+  await expect(captureBar(page)).toHaveCount(0);
+  await expect(chosenObjects(page)).toHaveCount(2);
+  // The question is asked of those very objects: both fields of the task are filled.
+  await expect(page.locator('.slot__count')).toHaveText(['2/2', '2/2']);
+});

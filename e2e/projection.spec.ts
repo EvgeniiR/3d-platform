@@ -220,10 +220,13 @@ test('the menu opens the inspector of the object it names', async ({ page }) => 
 });
 
 /**
- * An edge is not deletable, but it is not actionless either: the menu offers the two
- * things a lesson asks of an edge — its midpoint and its thickness.
+ * An edge is not deletable, but it is not actionless either: its menu is the menu of a
+ * line. Whatever `lineActions` offers a drawn segment — its middle, its continuation past
+ * both ends, its thickness — an edge is offered too, in the same order and under its own
+ * noun, because what the two share is a presentation and not a construction (D-030).
+ * The one thing it is not offered is a way to remove itself: the faces define it.
  */
-test('an edge menu offers the midpoint and the thickness', async ({ page }) => {
+test('an edge menu offers everything a line offers, and nothing that removes it', async ({ page }) => {
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const edge = page.locator('.net-cut, .net-fold').first();
   await edge.click({ button: 'right', force: true });
@@ -234,12 +237,21 @@ test('an edge menu offers the midpoint and the thickness', async ({ page }) => {
     // The statement fields a line fills with both ends stand ahead of the constructions.
     'В условие: Первая прямая (0/2)',
     'В условие: Вторая прямая (0/2)',
+    // What a line offers, in the order `lineActions` builds it.
     'Добавить середину',
+    'Продолжить прямую',
     'Сделать ребро жирным',
+    // What it can do together with another object stands after everything it does alone,
+    // in its own group, and each entry ends in the ellipsis of a request to be answered.
+    'Построить сечение через эту прямую и точку…',
+    'Построить точку пересечения с другой прямой…',
     'Свойства…',
   ]);
-  // Nothing destructive: the edge is defined by the faces, so there is nothing to delete.
-  await expect(menu.locator('.scene-context-menu__split')).toHaveCount(0);
+  // There is one rule here, and it sets off the group of actions over several objects.
+  // Nothing destructive stands behind it: the faces define the edge, so there is nothing
+  // to delete.
+  await expect(menu.locator('.scene-context-menu__split')).toHaveCount(1);
+  await expect(menu.locator('[role="menuitem"].btn--danger')).toHaveCount(0);
 
   // The entry builds the midpoint and at once offers to take it back — through the same
   // entry in the inspector, because the menu and the inspector share one list.
@@ -256,10 +268,13 @@ test('removal stands behind a separator, below every ordinary action', async ({ 
   await page.getByTestId('net-point').first().click({ button: 'right', force: true });
 
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
-  await expect(menu.locator('.scene-context-menu__split')).toHaveCount(1);
+  // Two rules: one above the group of actions over several objects and one above the
+  // removal. Below the last rule stands the removal alone, so a hand travelling down the
+  // list meets it last.
   const items = menu.getByRole('menuitem');
+  await expect(menu.locator('.scene-context-menu__split')).toHaveCount(2);
   await expect(items.last()).toHaveText(/^Удалить вершину$/);
-  await expect(menu.locator('.scene-context-menu__split ~ [role="menuitem"]')).toHaveCount(1);
+  await expect(menu.locator('.scene-context-menu__split:last-of-type ~ [role="menuitem"]')).toHaveCount(1);
 });
 
 test('context-menu deletion cannot bypass the vertex confirmation', async ({ page }) => {

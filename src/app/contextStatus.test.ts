@@ -3,6 +3,7 @@ import { computeFigure } from '../model/figure';
 import { faceName, findPointByDefinition, resolveScene } from '../model/scene';
 import { createInitialState, reducer, type AppState } from './store';
 import { selectionContextStatus } from './contextStatus';
+import { multiObjectActions } from './multiObjectActions';
 import type { SceneObjectSelection } from './selection';
 
 function context(state: AppState) {
@@ -32,15 +33,20 @@ describe('contextual next-step status', () => {
       .toContain('можно построить вписанную окружность');
   });
 
-  it('uses the one pair-task rule for a direct question', () => {
+  it('names a chosen set and quotes a button the column really offers', () => {
     const state = createInitialState();
-    const [one, two] = context(state).faces[0].ids;
-    const [three, four] = context(state).faces[1].ids;
+    const [one, two, three] = context(state).faces[0].ids;
     const first: SceneObjectSelection = { kind: 'edge', key: `${one}|${two}`, pointIds: [one, two] };
-    const second: SceneObjectSelection = { kind: 'edge', key: `${three}|${four}`, pointIds: [three, four] };
+    const second: SceneObjectSelection = { kind: 'edge', key: `${two}|${three}`, pointIds: [two, three] };
     const status = selectionContextStatus(context(state), [first, second]);
-    expect(status?.mode).toBe('Пара объектов');
-    expect(status?.message).toContain('можно найти угол между прямыми');
+    expect(status?.mode).toBe('Два объекта');
+    // The strip quotes the button instead of retelling it, so what it promises can be
+    // found in the column by the very words it used.
+    const quoted = status?.message.match(/«(.+)»$/)?.[1];
+    const offered = multiObjectActions(context(state), [first, second])
+      .filter((action) => !action.disabled)
+      .map((action) => action.label);
+    expect(offered).toContain(quoted);
   });
 
   it('agrees grammatically with a selected topology edge', () => {
@@ -52,14 +58,44 @@ describe('contextual next-step status', () => {
     expect(status?.message).toMatch(/^Выбрано ребро .+ — можно построить середину$/);
   });
 
-  it('honestly explains an unsupported pair while keeping both mathematical names', () => {
+  it('honestly explains a set with no common action while keeping both mathematical names', () => {
     const state = createInitialState();
-    const [a, b] = state.scene.points;
+    const faces = context(state).faces;
+    const first: SceneObjectSelection = { kind: 'face', ids: [...faces[0].ids] };
+    const second: SceneObjectSelection = { kind: 'face', ids: [...faces[1].ids] };
+    const status = selectionContextStatus(context(state), [first, second]);
+    expect(status?.message).toContain('грань ');
+    expect(status?.message).toContain('общего действия для них нет');
+  });
+
+  it('counts three chosen objects and offers the section they fix', () => {
+    const state = createInitialState();
+    const [a, b, c] = state.scene.points;
     const status = selectionContextStatus(context(state), [
       { kind: 'point', id: a.id },
       { kind: 'point', id: b.id },
+      { kind: 'point', id: c.id },
     ]);
-    expect(status?.message).toContain(`вершина ${a.name} и вершина ${b.name}`);
-    expect(status?.message).toContain('прямой вопрос не поддерживается');
+    expect(status?.mode).toBe('Три объекта');
+    expect(status?.message).toContain('Построить сечение плоскостью');
+  });
+
+  /**
+   * «Нет общего действия» and «действие есть, но выполнено» look identical from the strip
+   * and mean opposite things. The section that is already on the drawing must therefore
+   * be reported as built, not as impossible.
+   */
+  it('says a refused set is refused, and why, instead of denying the action exists', () => {
+    const state = createInitialState();
+    const [a, b, c] = state.scene.points;
+    const three: SceneObjectSelection[] = [
+      { kind: 'point', id: a.id },
+      { kind: 'point', id: b.id },
+      { kind: 'point', id: c.id },
+    ];
+    const built = reducer(state, { type: 'add-section', plane: [a.id, b.id, c.id] });
+    const status = selectionContextStatus(context(built), three);
+    expect(status?.message).not.toContain('общего действия');
+    expect(status?.message).toContain('уже построено');
   });
 });

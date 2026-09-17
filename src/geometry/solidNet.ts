@@ -321,6 +321,43 @@ export function solidNetSegment(
 }
 
 /** Place a persisted surface position back on the corresponding net piece. */
+/**
+ * Where a section perpendicular to the axis lands on the unrolled lateral sheet.
+ *
+ * A circle at a constant height share has the same height everywhere and goes all the way
+ * round, so unrolling straightens it: a cylinder's sheet is a rectangle and the cut becomes
+ * a horizontal line across it; a cone's is a sector and the cut becomes an arc at the
+ * matching radius. That is exactly how a textbook draws an unfolded tin.
+ *
+ * `null` for a sphere, which has no developable sheet at all (D-036), and for a share
+ * outside the body.
+ */
+export function solidNetLevel(
+  net: SolidNet,
+  solid: NetSolid,
+  t: number,
+): { kind: 'line'; from: Pt2; to: Pt2 } | { kind: 'arc'; center: Pt2; radius: number; from: number; to: number } | null {
+  if (t < -1e-9 || t > 1 + 1e-9) return null;
+  if (solid.kind === 'cylinder') {
+    const rect = net.rects[0];
+    if (!rect) return null;
+    const y = rect.at[1] + rect.height * t;
+    return { kind: 'line', from: [rect.at[0], y], to: [rect.at[0] + rect.width, y] };
+  }
+  if (solid.kind === 'cone') {
+    const sector = net.sectors[0];
+    if (!sector) return null;
+    return {
+      kind: 'arc',
+      center: sector.center,
+      radius: sector.radius * (1 - t),
+      from: sector.from,
+      to: sector.to,
+    };
+  }
+  return null;
+}
+
 export function solidNetPoint(net: SolidNet, solid: NetSolid, point: NetSurfacePosition): Pt2 | null {
   if (point.surface === 'base' || point.surface === 'top') {
     const index = point.surface === 'top' ? 1 : 0;

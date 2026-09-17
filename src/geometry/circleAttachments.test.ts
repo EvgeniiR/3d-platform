@@ -60,7 +60,7 @@ describe('circle construction attachments on unfolded faces', () => {
     const input = {
       points: geometry.points.map((point) => ({ id: point.id, name: point.name, role: point.role, xyz: vApprox(point.position) })),
       faces: geometry.faces.map((face) => ({ ids: face.ids, corners: face.positions.map(vApprox) })),
-      segments: [], bodies: [], circles,
+      segments: [], bodies: [], sections: [], circles,
     };
     const bases = [
       ...geometry.faces.map((face) => ({ kind: 'face' as const, ids: face.ids })),

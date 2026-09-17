@@ -11,25 +11,25 @@
  * отвечает за саму фигуру — заготовку, её размеры и координаты вершин.
  */
 
-import { displayName, plainName } from '../math/format';
+import { capitalize, displayName, plainName } from '../math/format';
 import { statementBodyText } from '../tasks/bodyStatement';
-import { constructCircleIntersections } from '../app/circleIntersections';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { radSign, radToNumber } from '../math/rad';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { radSign, radSub, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign } from '../math/rational';
-import { vApprox, type V3 } from '../math/vec3';
+import { vApprox, vDot, vSub, type V3 } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
-import { bodyAnchorIds, bodyWord, canonicalEdgeKey, circleId, describeBody, describeCircle, describeDefinition, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
+import type { ResolvedSection } from '../model/sections';
+import { planSectionByPoints, taskFieldOfSection } from '../app/sectionConstructions';
+import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { recognizePolyhedronCenter } from '../model/polyhedronCenter';
-import { axialSectionPlan } from '../model/axialSection';
 import { FACE_KINDS, faceSupport, type FaceKind } from '../model/faceCircles';
-import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasures, segmentMeasures, type Measurement } from '../model/measures';
+import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasures, sectionMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
 import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
@@ -38,9 +38,13 @@ import { LENGTH_UNITS, unitLabel, type LengthUnit } from '../i18n/locale';
 import { bodyColor, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, type SegmentColor } from '../scene/palette';
 import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInput } from './atoms';
 import { ConfirmModal } from './Modals';
-import { pairTask, type SceneObjectSelection } from '../app/selection';
-import { lineHeading, lineName, lineNaming } from '../app/segmentNames';
-import { taskReplacementConfirmation } from '../app/taskChange';
+import { selectionKey, type SceneObjectSelection, type SceneObjectSelections } from '../app/selection';
+import { defaultEdgeArrowEnd, edgeLine, lineHeading, lineLabel, lineNaming, lineNoun, type LineFacts } from '../app/segmentNames';
+import {
+  multiObjectActions,
+  NO_SEVERAL_ACTION_HINT,
+  SEVERAL_OBJECTS_HEADING,
+} from '../app/multiObjectActions';
 import {
   describeSelection,
   objectActions,
@@ -97,6 +101,8 @@ export interface FigurePanelProps {
   resolved: ResolvedScene;
   /** Разрешённые окружности сцены: считает их App, панель их только показывает. */
   circles: readonly ResolvedCircle[];
+  /** То же для сечений: многоугольник и площадь уже посчитаны по текущей фигуре. */
+  sections: readonly ResolvedSection[];
   /** То же для круглых тел. */
   bodies: readonly ResolvedBody[];
   figureAnalysis: FigureAnalysis;
@@ -108,12 +114,20 @@ export interface FigurePanelProps {
   projectionBase: ProjectionBase | null;
   /** Рёбра многогранника: по ним подписи отличают ребро от проведённого отрезка. */
   edges: ReadonlySet<string>;
-  selection: SceneObjectSelection | null;
-  secondarySelection?: SceneObjectSelection | null;
+  /**
+   * The objects chosen on the drawing, in the order they were chosen. The first is the
+   * one an action over several objects starts from; the rest are what it collected or
+   * what Ctrl/Cmd-click added.
+   */
+  selections: SceneObjectSelections;
   onSelect: (selection: SceneObjectSelection | null) => void;
-  /** Start or cancel the keyboard-free second-object capture shown above every drawing. */
-  secondSelectionArmed?: boolean;
-  onStartSecondSelection?: () => void;
+  /**
+   * The action over several objects that is collecting them right now, and how to start
+   * one. A request is cancelled from the bar above the drawing and by Escape, so this
+   * column only lights the button that opened it.
+   */
+  collectingActionId?: string | null;
+  onCollect?: (action: ObjectAction) => void;
   /**
    * Объект под курсором в списке. Наведение — не выбор: оно ничего не открывает и
    * ничего не меняет, а лишь показывает на чертеже, о чём идёт речь в строке.
@@ -156,21 +170,13 @@ const ROUTE_BACK_LABEL: Record<FigureRoute, string> = {
   add: 'К добавлению',
 };
 
-/** Ключ выбранного объекта: по его смене инспектор пересобирается и берёт фокус. */
-function selectionKey(selection: SceneObjectSelection): string {
-  return selection.kind === 'face'
-    ? `face:${selection.ids.join('|')}`
-    : selection.kind === 'edge'
-      ? `edge:${selection.key}`
-      : `${selection.kind}:${selection.id}`;
-}
-
 /**
  * Обычный вид колонки — обзор и контекстный инспектор. Полный редактор координат,
  * каталог объектов и формы создания остаются доступны, но по явному решению их открыть.
  */
 export function FigurePanel(props: FigurePanelProps): ReactNode {
-  const { selection, secondarySelection, onSelect, route, onRoute: setRoute } = props;
+  const { selections, onSelect, route, onRoute: setRoute } = props;
+  const selection = selections[0] ?? null;
 
   // Navigation remains available in class. A separate read-only inspector never mounts
   // authoring controls; the parent also rejects all document mutation dispatches.
@@ -178,16 +184,16 @@ export function FigurePanel(props: FigurePanelProps): ReactNode {
     return <ReadOnlyObjectInspector {...props} key={selectionKey(selection)} selection={selection}
       backLabel={ROUTE_BACK_LABEL[route]} onBack={() => onSelect(null)} />;
   }
-  if (props.authoringDisabled && route !== 'catalog') return <FigureOverview {...props} selection={null} />;
+  if (props.authoringDisabled && route !== 'catalog') return <FigureOverview {...props} />;
 
   // Выделение перекрывает маршрут, но не заменяет его: «Назад» из инспектора называет
   // то место, откуда объект был выбран, и возвращает именно туда.
-  if (selection && secondarySelection) {
+  if (selections.length > 1) {
     return (
-      <PairInspector
+      <SeveralObjectsInspector
         {...props}
-        key={`${selectionKey(selection)}+${selectionKey(secondarySelection)}`}
-        selections={[selection, secondarySelection]}
+        key={selections.map(selectionKey).join('+')}
+        selections={selections}
         backLabel={ROUTE_BACK_LABEL[route]}
         onBack={() => onSelect(null)}
       />
@@ -283,6 +289,7 @@ function FigureOverview({
   resolved,
   circles,
   bodies,
+  sections,
   faces,
   figureAnalysis,
   onSelect,
@@ -297,7 +304,8 @@ function FigureOverview({
   const vertices = scene.points.filter((point) => point.role === 'vertex').length;
   const auxPoints = scene.points.filter((point) => point.role === 'aux').length;
   const drawnSegments = scene.segments.filter((segment) => segment.kind === 'drawn').length;
-  const constructed = drawnSegments + scene.circles.length + scene.bodies.length + auxPoints;
+  const constructed = drawnSegments + scene.circles.length + scene.sections.length
+    + scene.bodies.length + auxPoints;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
   /*
    * Объём и полная поверхность самой фигуры — там же, где её вершины и грани, и под той
@@ -333,6 +341,7 @@ function FigureOverview({
   const broken = [
     ...resolved.points.filter((point) => point.error).map((point) => displayName(point.name)),
     ...circles.filter((circle) => circle.error).map((circle) => describeCircle(scene, circle)),
+    ...sections.filter((section) => section.error).map((section) => describeSection(scene, section)),
     ...bodies.filter((body) => body.error).map((body) => bodyWord(body.kind)),
   ];
 
@@ -372,6 +381,7 @@ function FigureOverview({
         <div className="object-counts">
           <span>отрезки: {drawnSegments}</span>
           <span>окружности: {scene.circles.length}</span>
+          <span>сечения: {scene.sections.length}</span>
           <span>тела: {scene.bodies.length}</span>
           <span>точки: {auxPoints}</span>
         </div>
@@ -721,7 +731,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
 /* ───────────────────────────── каталог объектов ───────────────────────────── */
 
 /** Что объект такое: и значок строки, и подпись группы. */
-type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'body';
+type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'section' | 'body';
 
 /** Построен он пользователем или это часть самой фигуры. */
 type CatalogOrigin = 'built' | 'figure';
@@ -772,7 +782,7 @@ interface CatalogGroup {
  * разложены по группам со счётчиками, группы фигуры свёрнуты, а поиск раскрывает те,
  * в которых что-то нашлось.
  */
-function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatch, onSelect, onHover, authoringDisabled }: FigurePanelProps): ReactNode {
+function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edges, dispatch, onSelect, onHover, authoringDisabled }: FigurePanelProps): ReactNode {
   const [origin, setOrigin] = useState<CatalogOrigin | 'all'>('all');
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
@@ -820,6 +830,19 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
       titleTestId: 'circle-def',
     }));
 
+    const sectionRows: CatalogRow[] = sections.map((section) => ({
+      key: `section:${section.id}`,
+      title: describeSection(scene, section),
+      detail: 'сечение плоскостью',
+      // A section that cannot be built keeps its row and says why: «плоскость касается
+      // многогранника в вершине A» is the answer to «почему ничего не нарисовалось».
+      error: section.error,
+      color: cssColor(segmentColor('drawn', section.color)),
+      selection: { kind: 'section', id: section.id },
+      testId: 'section-row',
+      titleTestId: 'section-def',
+    }));
+
     const bodyRows: CatalogRow[] = bodies.map((body) => {
       const sceneBody = scene.bodies.find((candidate) => candidate.id === body.id);
       return {
@@ -840,7 +863,8 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
         key: `point:${point.id}`,
         title: displayName(point.name),
         detail: describeDefinition(scene, edges, point.def, point.id),
-        error: errorOf(point.id) ?? (offFace(point.def, resolved) ? 'вне грани' : null),
+        error: errorOf(point.id)
+          ?? (offFace(point.def, resolved) ? 'вне грани' : offEdge(point, resolved) ? 'вне отрезка' : null),
         color: cssColor(PALETTE.aux),
         selection: { kind: 'point', id: point.id },
         testId: 'point-row',
@@ -867,13 +891,17 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
     }
     const edgeRows: CatalogRow[] = [...edgePairs].map(([key, pointIds]) => {
       const style = scene.edgeStyles.find((candidate) => candidate.key === key);
+      // The same one rule a drawn line's row asks: an edge continued past its vertices
+      // stands here as «прямая» and one with an arrow as «вектор», because that is what
+      // the heading the row opens calls it.
+      const { noun, name } = lineNaming(scene, edgeLine(pointIds, style));
       return {
         key: `edge:${key}`,
         // The pair came out of a face traversal, and a traversal runs whichever way the
         // face winds — the list used to show DA and B₁B where the heading it opens said
         // «Ребро AD». The row is a row about the edge itself, so it takes the edge's name.
-        title: lineNameForDisplay(scene, pointIds[0], pointIds[1]),
-        detail: style?.bold ? 'ребро · жирное' : 'ребро',
+        title: name,
+        detail: [noun.one, style?.bold ? noun.bold : null].filter((part) => part !== null).join(' · '),
         color: style ? cssColor(segmentColor('edge', style.color)) : undefined,
         selection: { kind: 'edge', key, pointIds },
       };
@@ -889,13 +917,14 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
     return [
       { id: 'drawn', title: 'Линии', origin: 'built', kind: 'segment', rows: drawn },
       { id: 'circles', title: 'Окружности', origin: 'built', kind: 'circle', rows: circleRows },
+      { id: 'sections', title: 'Сечения', origin: 'built', kind: 'section', rows: sectionRows },
       { id: 'bodies', title: 'Круглые тела', origin: 'built', kind: 'body', rows: bodyRows },
       { id: 'aux', title: 'Дополнительные точки', origin: 'built', kind: 'point', rows: auxRows },
       { id: 'vertices', title: 'Вершины', origin: 'figure', kind: 'point', rows: vertexRows },
       { id: 'edges', title: 'Рёбра', origin: 'figure', kind: 'segment', rows: edgeRows },
       { id: 'faces', title: 'Грани', origin: 'figure', kind: 'face', rows: faceRows },
     ];
-  }, [bodies, circles, edges, faces, resolved, scene]);
+  }, [bodies, circles, sections, edges, faces, resolved, scene]);
 
   // Поиск идёт по именам в записи документа: «A1» и «A₁» — одно и то же имя, и найтись
   // объект обязан по любому из двух написаний.
@@ -1017,7 +1046,7 @@ function ObjectCatalog({ state, resolved, circles, bodies, faces, edges, dispatc
 /* ───────────────────────────── добавление ───────────────────────────── */
 
 function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): ReactNode {
-  const [kind, setKind] = useState<'point' | 'circle' | 'body'>('point');
+  const [kind, setKind] = useState<'point' | 'circle' | 'section' | 'body'>('point');
   return (
     <div className="add-object-panel">
       <Segmented
@@ -1027,6 +1056,7 @@ function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): React
         options={[
           { value: 'point', label: 'Точка' },
           { value: 'circle', label: 'Окружность' },
+          { value: 'section', label: 'Сечение' },
           { value: 'body', label: 'Тело' },
         ]}
       />
@@ -1037,6 +1067,8 @@ function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): React
         </>
       ) : kind === 'circle' ? (
         <CircleForm scene={props.state.scene} faces={props.faces} dispatch={props.dispatch} />
+      ) : kind === 'section' ? (
+        <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={props.dispatch} />
       ) : (
         <BodyForm scene={props.state.scene} faces={props.faces} dispatch={props.dispatch} />
       )}
@@ -1106,119 +1138,133 @@ function MeasureReveal({ measurements }: { measurements: readonly Measurement[] 
  * The object's action buttons. The inspector does not compose the list: `objectActions`
  * computes it from the scene, and the context menu reads the very same list. The inspector
  * draws all of it — ordinary actions where the object's buttons stand, destructive last.
+ *
+ * The actions that need a second object are drawn together, under a heading of their own.
+ * That heading is the whole point of the group: a teacher must be able to *see* that such
+ * actions exist while looking at one object, instead of discovering them by having chosen
+ * the right combination by accident.
  */
 function ObjectActionButtons({
   actions,
+  armedActionId,
+  groupSeveral = true,
   onRun,
 }: {
   actions: readonly ObjectAction[];
+  /** The action whose request is running: its button stays lit while it waits. */
+  armedActionId?: string | null;
+  /**
+   * Whether to set the several-object actions apart under their heading. The inspector of
+   * a chosen set turns it off: there the whole panel is about those objects already, and
+   * «С другими объектами» over the only list it has would promise a fourth object.
+   */
+  groupSeveral?: boolean;
   onRun: (action: ObjectAction) => void;
 }): ReactNode {
+  const entry = (action: ObjectAction): ReactNode => (
+    <span className="object-action-entry" key={action.id} data-practice-target={action.id === 'midpoint' ? 'midpoint' : undefined}>
+      <Button
+        variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
+        active={action.active || action.id === armedActionId}
+        disabled={action.disabled}
+        onClick={() => onRun(action)}
+      >
+        {action.label}
+      </Button>
+      {action.hint ? <p className="hint hint--tight">{action.hint}</p> : null}
+    </span>
+  );
+  // Consecutive entries of the same kind travel together, so the heading appears wherever
+  // the group stands in the one list rather than at a place this component decided on.
+  const runs: { several: boolean; items: ObjectAction[] }[] = [];
+  for (const action of actions) {
+    const several = groupSeveral && Boolean(action.several);
+    const last = runs[runs.length - 1];
+    if (last && last.several === several) last.items.push(action);
+    else runs.push({ several, items: [action] });
+  }
   return (
     <>
-      {actions.map((action) => (
-        <span className="object-action-entry" key={action.id} data-practice-target={action.id === 'midpoint' ? 'midpoint' : undefined}>
-          <Button
-            variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
-            active={action.active}
-            disabled={action.disabled}
-            onClick={() => onRun(action)}
-          >
-            {action.label}
-          </Button>
-          {action.hint ? <p className="hint hint--tight">{action.hint}</p> : null}
-        </span>
-      ))}
+      {runs.map((run, index) => (run.several ? (
+        <section className="action-group" data-action-group="several" key={`several-${index}`}>
+          <h4 className="action-group__title">{SEVERAL_OBJECTS_HEADING}</h4>
+          {run.items.map(entry)}
+        </section>
+      ) : (
+        <Fragment key={`own-${index}`}>{run.items.map(entry)}</Fragment>
+      )))}
     </>
   );
 }
 
-function CircleIntersectionForm({ scene, circleId, dispatch }: {
-  scene: Scene; circleId: string; dispatch: (action: Action) => void;
-}): ReactNode {
-  const [open, setOpen] = useState(false);
-  const [first, setFirst] = useState('');
-  const [second, setSecond] = useState('');
-  const choices = scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }));
-  const result = open && first && second ? constructCircleIntersections(scene, circleId, first, second) : null;
-  const already = result?.ok && result.scene === scene;
-  return <div className="object-action-entry circle-intersection-form">
-    <Button active={open} onClick={() => setOpen(!open)}>Пересечение с прямой</Button>
-    {open ? <div className="derived-form">
-      <p className="hint hint--tight">Укажите две точки прямой. Построятся все её пересечения с окружностью, в том числе на продолжении отрезка.</p>
-      <Field label="Первая точка прямой"><Select value={first} onChange={setFirst}
-        options={[{ value: '', label: 'Выберите точку' }, ...choices]} ariaLabel="Первая точка прямой для окружности" /></Field>
-      <Field label="Вторая точка прямой"><Select value={second} onChange={setSecond}
-        options={[{ value: '', label: 'Выберите точку' }, ...choices.filter((choice) => choice.value !== first)]}
-        ariaLabel="Вторая точка прямой для окружности" /></Field>
-      {result && !result.ok ? <p className="hint hint--tight">{result.reason}</p> : null}
-      {already ? <p className="hint hint--tight">Все точки пересечения уже отмечены.</p> : null}
-      <Button disabled={!result?.ok || already} onClick={() => dispatch({ type: 'intersect-circle', id: circleId, a: first, b: second })}>
-        Построить точки пересечения
-      </Button>
-    </div> : null}
-  </div>;
-}
-
-function PairInspector(props: FigurePanelProps & {
-  selections: readonly [SceneObjectSelection, SceneObjectSelection];
+/**
+ * The inspector of several chosen objects.
+ *
+ * It composes nothing of its own: `multiObjectActions` is asked with the whole set, and
+ * the very same function, asked with one object, is what puts these actions into that
+ * object's own list. So an action reached by choosing the objects first and an action
+ * reached by pressing the button first are one action, worded once (see
+ * `src/app/multiObjectActions.ts`).
+ */
+function SeveralObjectsInspector(props: FigurePanelProps & {
+  selections: SceneObjectSelections;
   backLabel: string;
   onBack: () => void;
 }): ReactNode {
   const { state, selections, backLabel, onBack, dispatch } = props;
-  const [confirm, setConfirm] = useState<ReturnType<typeof taskReplacementConfirmation>>(null);
-  const task = pairTask(selections, state.scene);
+  const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  const actions = multiObjectActions(
+    { state, faces: props.faces, projectionBase: props.projectionBase },
+    selections,
+  );
   const names = selections.map((selection) =>
     describeSelection(state.scene, props.faces, selection) ?? 'Недоступный объект');
-  const alreadyPrepared = Boolean(task)
-    && !state.statement.edited
-    && state.taskKind === task?.kind
-    && Object.entries(task?.slots ?? {}).every(([key, ids]) =>
-      ids.length === (state.slots[key]?.length ?? 0)
-      && ids.every((id, index) => state.slots[key]?.[index] === id));
-
-  const prepare = (): void => {
-    if (!task || alreadyPrepared) return;
-    const question = taskReplacementConfirmation(state, task.kind);
-    if (question) {
-      setConfirm(question);
+  const run = (action: ObjectAction): void => {
+    if (action.confirm) {
+      setConfirm(action);
       return;
     }
-    dispatch({ type: 'set-task-from-selection', selections });
+    if (action.effect.kind === 'collect') {
+      props.onCollect?.(action);
+      return;
+    }
+    runObjectAction(action.effect, dispatch, action.repeatable);
   };
 
   return (
-    <div className="context-panel object-inspector pair-inspector" data-figure-route="inspector" data-inspects="pair">
+    <div className="context-panel object-inspector several-inspector" data-figure-route="inspector" data-inspects="several">
       {confirm ? (
         <ConfirmModal
-          title={confirm.title}
-          consequence={confirm.consequence}
-          confirmLabel={confirm.confirmLabel}
-          onConfirm={() => {
-            dispatch({ type: 'set-task-from-selection', selections });
-            setConfirm(null);
-          }}
+          title={confirm.confirm?.title ?? ''}
+          consequence={confirm.confirm?.consequence ?? ''}
+          confirmLabel={confirm.confirm?.confirmLabel ?? 'Продолжить'}
+          onConfirm={() => runObjectAction(confirm.effect, dispatch, confirm.repeatable)}
           onClose={() => setConfirm(null)}
         />
       ) : null}
-      <ContextPanelHeader title="Два объекта" backLabel={backLabel} onBack={onBack} focusTitle />
+      <ContextPanelHeader
+        title={selections.length > 2 ? 'Три объекта' : 'Два объекта'}
+        backLabel={backLabel}
+        onBack={onBack}
+        focusTitle
+      />
       <div className="object-inspector__body">
-        <ol className="pair-inspector__objects" aria-label="Выбранные объекты">
+        <ol className="several-inspector__objects" aria-label="Выбранные объекты">
           {names.map((name, index) => <li key={selectionKey(selections[index])}>{name}</li>)}
         </ol>
-        {task ? (
-          <div className="pair-inspector__action">
-            <Button variant="primary" disabled={alreadyPrepared} onClick={prepare}>
-              {alreadyPrepared ? 'Задача уже задана' : task.label}
-            </Button>
-          </div>
-        ) : (
-          <Callout kind="info">
-            Для этой пары нет прямого вопроса. Выберите две прямые либо точку и грань.
-          </Callout>
-        )}
-        <Button onClick={props.onStartSecondSelection}>Заменить второй объект</Button>
-        <p className="hint hint--tight">Ctrl или Cmd + щелчок снимает объект из пары или заменяет второй.</p>
+        {actions.length > 0
+          ? (
+            <ObjectActionButtons
+              actions={actions}
+              /* A request for three objects reaches this panel with two of them named, so
+                 the button that opened it stays lit here as well. */
+              armedActionId={props.collectingActionId}
+              groupSeveral={false}
+              onRun={run}
+            />
+          )
+          : <Callout kind="info">{NO_SEVERAL_ACTION_HINT}</Callout>}
+        <p className="hint hint--tight">Ctrl или Cmd + щелчок снимает объект или добавляет ещё один.</p>
       </div>
     </div>
   );
@@ -1249,7 +1295,11 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     const from = positionOf(refs[0]);
     const to = positionOf(refs[1]);
     if (from && to) measurements = segmentMeasures(from, to, state.scale);
-    description = selection.kind === 'edge' ? 'Ребро многогранника.' : 'Отрезок, построенный между указанными точками.';
+    // The same sentence the editable inspector's callout writes, for the same reason: a
+    // line called «прямая» in the heading may not be called «ребро» on the line below it.
+    description = selection.kind === 'edge'
+      ? `${edgeBelonging(edgeLine(selection.pointIds, scene.edgeStyles.find((candidate) => candidate.key === selection.key)))}.`
+      : 'Отрезок, построенный между указанными точками.';
   } else if (selection.kind === 'face') {
     const face = props.faces.find((candidate) => [...candidate.ids].sort().join('|') === [...selection.ids].sort().join('|'));
     if (face) measurements = faceMeasures(face.positions, state.scale);
@@ -1258,6 +1308,12 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     const circle = props.circles.find((candidate) => candidate.id === selection.id);
     error = circle?.error ?? null;
     if (circle?.geometry) measurements = circleMeasures(circle.geometry.radiusSq, state.scale);
+  } else if (selection.kind === 'section') {
+    const section = props.sections.find((candidate) => candidate.id === selection.id);
+    error = section?.error ?? null;
+    // The very numbers a face shows, written by the very same call: a section is a
+    // polygon, and its area must not be written a second way.
+    if (section?.geometry) measurements = sectionMeasures(section.geometry, state.scale);
   } else {
     const body = scene.bodies.find((candidate) => candidate.id === selection.id);
     const item = props.bodies.find((candidate) => candidate.id === selection.id);
@@ -1299,10 +1355,20 @@ function ObjectInspector(props: FigurePanelProps & {
       setConfirm(action);
       return;
     }
+    // An action short of an object opens its request instead of building: from here a
+    // click on any drawing names the next object (see `startCollecting` in `App`).
+    if (action.effect.kind === 'collect') {
+      props.onCollect?.(action);
+      return;
+    }
     runObjectAction(action.effect, dispatch, action.repeatable);
   };
   const actionButtons = (danger: boolean): ReactNode => (
-    <ObjectActionButtons actions={actions.filter((action) => Boolean(action.danger) === danger)} onRun={run} />
+    <ObjectActionButtons
+      actions={actions.filter((action) => Boolean(action.danger) === danger)}
+      armedActionId={props.collectingActionId}
+      onRun={run}
+    />
   );
 
   const nameOf = (id: string) => pointName(scene, id);
@@ -1321,18 +1387,7 @@ function ObjectInspector(props: FigurePanelProps & {
         />
       ) : null}
       <ContextPanelHeader title={heading} backLabel={backLabel} onBack={onBack} focusTitle />
-      <div className="object-inspector__body">
-        <div className="pair-selection-start">
-          <Button
-            variant={props.secondSelectionArmed ? 'primary' : 'default'}
-            active={props.secondSelectionArmed}
-            onClick={props.onStartSecondSelection}
-          >
-            {props.secondSelectionArmed ? 'Выберите второй объект на чертеже' : 'Выбрать второй объект'}
-          </Button>
-        </div>
-        {body}
-      </div>
+      <div className="object-inspector__body">{body}</div>
     </div>
   );
 
@@ -1340,21 +1395,40 @@ function ObjectInspector(props: FigurePanelProps & {
     const [a, b] = faceRefsForDisplay(scene, selection.pointIds);
     if (!props.edges.has(selection.key)) return <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />;
     const style = scene.edgeStyles.find((candidate) => candidate.key === selection.key);
-    const label = `ребро ${nameOf(a)}${nameOf(b)}`;
+    const line = edgeLine(selection.pointIds, style);
     const from = positionOf(a);
     const to = positionOf(b);
+    // Which way the arrow would point if it were put on now, and which way it points
+    // already: with an arrow the switch has to name the very vector the heading names.
+    const head = line.arrow ? line.b : defaultEdgeArrowEnd(scene, selection.pointIds);
+    const tail = line.arrow ? line.a : [a, b].find((end) => end !== head) ?? a;
     return shell(title, (
       <>
         <MeasureReveal measurements={from && to ? segmentMeasures(from, to, state.scale) : []} />
         {actionButtons(false)}
-        <Callout kind="info">Ребро принадлежит многограннику: его можно оформить, но нельзя удалить.</Callout>
-        {/* Thickness moved into the actions: one gesture with a visible result. The
-            palette stays here — a choice among many, which no menu can hold. */}
+        {/* The sentence agrees with the heading above it: continued, this object is
+            «прямая», and a callout calling it «ребро» would name a second object. What
+            it states is the boundary of D-030 — the hull owns the line and the teacher
+            owns how it is drawn, so the continuation and the arrow lie *along* the edge
+            and the edge itself is still not a construction anyone can delete. */}
+        <Callout kind="info">{edgeBelonging(line)}: {lineNoun(line).pronoun} можно оформить, но нельзя ни скрыть, ни удалить.</Callout>
+        {/* Thickness and the continuation moved into the actions: one gesture with a
+            visible result. What stays here is what a single press cannot say — the
+            palette, a choice among many, and the direction of the arrow. */}
         <ObjectStyleEditor
           current={style?.color ?? 'default'}
-          label={label}
+          label={lineLabel(scene, line)}
+          colorOf={(color) => segmentColor('edge', color)}
           onColor={(color) => dispatch({ type: 'set-edge-color', key: selection.key, color })}
-        />
+        >
+          <VectorChoice
+            straight={lineHeading(scene, { ...line, arrow: false })}
+            from={nameOf(tail)}
+            to={nameOf(head)}
+            arrow={Boolean(line.arrow)}
+            onChange={(arrow) => dispatch({ type: 'set-edge-arrow', key: selection.key, to: arrow ? head : null })}
+          />
+        </ObjectStyleEditor>
       </>
     ));
   }
@@ -1382,6 +1456,7 @@ function ObjectInspector(props: FigurePanelProps & {
     if (!point) return <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />;
     const resolved = props.resolved.byId.get(point.id);
     const outside = offFace(point.def, props.resolved);
+    const beyondEnds = offEdge(point, props.resolved);
     // Тела, которые держатся на этой точке. Центр шара стоит посередине его очерка, и
     // самый естественный щелчок по шару достаётся точке: отсюда должен быть путь к телу.
     const anchored = scene.bodies.filter((body) => bodyAnchorIds(body).includes(point.id));
@@ -1395,6 +1470,11 @@ function ObjectInspector(props: FigurePanelProps & {
         {/* Перетаскивание за край грани не пускает, а поле ввода принимает любое число:
             запрещать не будем — учитель может так делать намеренно, — но сказать обязаны. */}
         {outside ? <Callout kind="warning">Точка вышла за край своей грани.</Callout> : null}
+        {beyondEnds && point.def.kind === 'cross-plane' ? (
+          <Callout kind="warning">
+            Точка вышла за пределы отрезка {nameOf(point.def.a)}{nameOf(point.def.b)}.
+          </Callout>
+        ) : null}
         <Field label="Имя">
           {/* ASCII here for the same reason as in the vertex table: this box holds the
               stored name and is typed into. */}
@@ -1422,11 +1502,26 @@ function ObjectInspector(props: FigurePanelProps & {
   if (selection.kind === 'face') {
     const face = props.faces.find((candidate) => [...candidate.ids].sort().join('|') === [...selection.ids].sort().join('|'));
     if (!face) return <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />;
+    const key = canonicalFaceKey(face.ids);
+    const painted = scene.faceStyles.find((style) => style.key === key);
     return shell(title, (
       <>
         <MeasureReveal measurements={faceMeasures(face.positions, state.scale)} />
         <p className="hint">Выбранная грань подсвечена на всех видимых чертежах.</p>
         {actionButtons(false)}
+        {/* Закраска — оформление грани, как цвет у ребра: сама грань по-прежнему приходит
+            из оболочки (D-030). «Обычный» снимает закраску и возвращает общую заливку;
+            выключатель «Заливка поверхностей» убирает и её — красить нечего, когда
+            поверхности на чертеже нет. */}
+        <ObjectStyleEditor
+          current={painted?.color ?? 'default'}
+          label={`грань ${faceName(scene, face.ids)}`}
+          onColor={(color) => dispatch({
+            type: 'set-face-color',
+            key,
+            color: color === 'default' ? null : color,
+          })}
+        />
         {actionButtons(true)}
       </>
     ));
@@ -1443,13 +1538,62 @@ function ObjectInspector(props: FigurePanelProps & {
         {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
         <MeasureReveal measurements={resolved?.geometry ? circleMeasures(resolved.geometry.radiusSq, state.scale) : []} />
         {actionButtons(false)}
-        <CircleIntersectionForm key={circle.id} scene={scene} circleId={circle.id} dispatch={dispatch} />
         {/* Thickness is an action, like the midpoint of an edge: one press with a
             visible result. Only the palette stays here. */}
         <ObjectStyleEditor
           current={circle.color ?? 'default'}
           label={describeCircle(scene, circle)}
           onColor={(color) => dispatch({ type: 'set-circle-color', id: circle.id, color })}
+        />
+        {actionButtons(true)}
+      </>
+    ));
+  }
+
+  if (selection.kind === 'section') {
+    const section = scene.sections.find((candidate) => candidate.id === selection.id);
+    const resolved = props.sections.find((candidate) => candidate.id === selection.id);
+    if (!section) return <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />;
+    const taskField = taskFieldOfSection(scene, state.taskKind, state.slots, section.id);
+    // The heading already says «Сечение MNK»; the line below it names the plane instead,
+    // because that — and not the polygon — is what the document holds (D-092).
+    return shell(title, (
+      <>
+        {/* Что рассекается, названо вместе с плоскостью: одна плоскость через призму и
+            через вписанный в неё цилиндр — два разных сечения. */}
+        <p className="definition-card">
+          Сечение {section.target ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : ''}
+          плоскостью {section.plane.map((id) => nameOf(id)).join('')}.{' '}
+          {resolved?.geometry?.kind === 'circle' ? 'Круг' : 'Многоугольник'} строится заново
+          при каждом изменении фигуры.
+        </p>
+        {/*
+          The other half of the bridge the task panel already offers. The task holds three
+          points, the object stands on the same three (D-061, D-039) — and until this line
+          the two facts met nowhere the teacher could see. `taskFieldOfSection` is the one
+          function that recognises the pair, so the panel and this line cannot disagree.
+        */}
+        {taskField ? (
+          <p className="hint hint--tight" data-testid="section-task-field">
+            Задача спрашивает про эту плоскость: поле «{taskField.label}».
+          </p>
+        ) : null}
+        {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
+        {/* Площадь сечения — это, как правило, и есть ответ задачи, поэтому она за
+            явным раскрытием, как площадь грани и объём тела (D-059). */}
+        <MeasureReveal measurements={resolved?.geometry ? sectionMeasures(resolved.geometry, state.scale) : []} />
+        {/* What this cut is, said by the mathematics that produced it: «сечение — большой
+            круг», «осевое сечение цилиндра — прямоугольник», «плоскость совпала с гранью». */}
+        {resolved?.geometry?.kind === 'polygon' && resolved.geometry.coincidesWithFace
+          ? <Callout kind="info">Секущая плоскость совпадает с плоскостью грани: сечение — сама эта грань.</Callout>
+          : resolved?.geometry?.note
+            ? <Callout kind="info">{resolved.geometry.note}</Callout>
+            : null}
+        {actionButtons(false)}
+        <ObjectStyleEditor
+          current={section.color ?? 'default'}
+          label={describeSection(scene, section)}
+          onColor={(color) => dispatch({ type: 'set-section-color', id: section.id, color })}
         />
         {actionButtons(true)}
       </>
@@ -1465,11 +1609,11 @@ function ObjectInspector(props: FigurePanelProps & {
       {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
       <MeasureReveal measurements={resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : []} />
       {actionButtons(false)}
-      {axialSectionPlan(body) ? (
+      {body.kind !== 'sphere' ? (
         <p className="hint hint--tight">
-          Осевое сечение строится целиком: его характерные точки появляются на поверхности,
-          а стороны — в списке отрезков. Поперечное задаётся тремя точками; окружность
-          сечения появляется в решении задачи.
+          Осевое и поперечное сечения становятся объектами чертежа: осевое — многоугольником,
+          поперечное — кругом. У объекта есть площадь, цвет и своё построение: «Построить
+          вершины и стороны» у многоугольника, «Построить центр» у круга.
         </p>
       ) : null}
       <ObjectStyleEditor
@@ -1499,39 +1643,96 @@ function UnavailableObjectInspector({ backLabel, onBack }: { backLabel: string; 
  * Оформление объекта — палитра, и только она: цвет выбирается из многих, и рядом
  * свотчей это делается быстрее, чем списком. Толщина отсюда ушла в действия — одно
  * нажатие с видимым результатом, доступное и под правой кнопкой.
+ *
+ * `children` — для того единственного, что тоже выбирается, а не нажимается: направления
+ * вектора. Оно стоит в этом же наборе полей, чтобы у линии не было двух «Оформлений».
  */
 function ObjectStyleEditor({
   current,
   label,
   colorOf = (color) => segmentColor('drawn', color),
   onColor,
+  children,
 }: {
   current: SegmentColor;
   label: string;
   colorOf?: (color: SegmentColor) => number;
   onColor: (color: SegmentColor) => void;
+  children?: ReactNode;
 }): ReactNode {
   return (
     <fieldset className="segment-inspector__fieldset">
       <legend>Оформление</legend>
-      <div className="segment-colors">
-        {SEGMENT_COLORS.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            className={`segment-color${current === option.key ? ' is-active' : ''}`}
-            style={{ background: cssColor(colorOf(option.key)) }}
-            onClick={() => onColor(option.key)}
-            aria-label={`Цвет ${option.label}: ${label}`}
-            aria-pressed={current === option.key}
-          />
-        ))}
+      <div className="segment-inspector__field">
+        <span className="segment-inspector__label">Цвет</span>
+        <div className="segment-colors">
+          {SEGMENT_COLORS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              className={`segment-color${current === option.key ? ' is-active' : ''}`}
+              style={{ background: cssColor(colorOf(option.key)) }}
+              onClick={() => onColor(option.key)}
+              aria-label={`Цвет ${option.label}: ${label}`}
+              aria-pressed={current === option.key}
+            />
+          ))}
+        </div>
+        {/* Не только цветовое пятно: постоянно видимая подпись, не только hover/aria. */}
+        <p className="hint hint--tight">
+          Выбран: {SEGMENT_COLORS.find((option) => option.key === current)?.label ?? 'обычный'}
+        </p>
       </div>
-      {/* Не только цветовое пятно: постоянно видимая подпись, не только hover/aria. */}
-      <p className="hint hint--tight">
-        Выбран: {SEGMENT_COLORS.find((option) => option.key === current)?.label ?? 'обычный'}
-      </p>
+      {children}
     </fieldset>
+  );
+}
+
+/**
+ * Какая линия стоит за выбранным ребром — первая половина оговорки о том, почему его
+ * нельзя удалить.
+ *
+ * Продолжение и стрелка — оформление ребра, а не построение поверх него (D-030): линия
+ * по-прежнему приходит из граней оболочки. Поэтому предложение называет то, по чему
+ * проведена линия, тем же словом, что и всегда, а сам объект — тем словом, каким его
+ * зовёт заголовок над оговоркой.
+ */
+function edgeBelonging(line: LineFacts): string {
+  if (line.arrow) return 'Вектор направлен по ребру многогранника';
+  if (line.extend) return 'Прямая проведена по ребру многогранника';
+  return 'Ребро принадлежит многограннику';
+}
+
+/**
+ * Куда направлена линия, если направлена вообще.
+ *
+ * Выбор, а не нажатие: «Вектор C → A» называет направление, а одной кнопкой сказать,
+ * какое из двух имеется в виду, нельзя. Развернуть уже поставленную стрелку — действие
+ * («Обратить вектор»); здесь стрелка ставится и снимается, одинаково у проведённой линии
+ * и у ребра.
+ */
+function VectorChoice({ straight, from, to, arrow, onChange }: {
+  /** Как линия называется без стрелки: «Отрезок AC», «Прямая AC», «Ребро AB». */
+  straight: string;
+  from: string;
+  to: string;
+  arrow: boolean;
+  onChange: (arrow: boolean) => void;
+}): ReactNode {
+  return (
+    <div className="segment-inspector__field">
+      <span className="segment-inspector__label">Вектор</span>
+      <Segmented
+        value={arrow ? 'arrow' : 'none'}
+        onChange={(value) => {
+          if ((value === 'arrow') !== arrow) onChange(value === 'arrow');
+        }}
+        options={[
+          { value: 'none', label: straight },
+          { value: 'arrow', label: `Вектор ${from} → ${to}` },
+        ]}
+      />
+    </div>
   );
 }
 
@@ -1539,6 +1740,29 @@ function ObjectStyleEditor({
  * Ушла ли точка за край своей грани. Перетаскивание за край не пускает, а поле ввода
  * принимает любое число, и точка молча улетала от грани с подписью «на грани ABCD».
  */
+/**
+ * A `cross-plane` point that has slid off the segment it was written on.
+ *
+ * The definition asks where the *line* AB meets a plane, and a line reaches further than
+ * the segment drawn along it, so this is not an error — a teacher may want that point, and
+ * a section's own corner is simply expected to stay between the ends. The same choice, and
+ * the same voice, as `offFace` below: we do not forbid it, but we say it.
+ */
+function offEdge(point: ScenePoint, resolved: ResolvedScene): boolean {
+  const def = point.def;
+  if (def.kind !== 'cross-plane') return false;
+  const at = resolved.byId.get(point.id)?.position;
+  const from = resolved.byId.get(def.a)?.position;
+  const to = resolved.byId.get(def.b)?.position;
+  if (!at || !from || !to) return false;
+  const along = vSub(to, from);
+  const lengthSq = vDot(along, along);
+  if (radSign(lengthSq) <= 0) return false;
+  // 0 ≤ (P−A)·(B−A) ≤ (B−A)·(B−A) is «между концами», exactly and without dividing.
+  const share = vDot(vSub(at, from), along);
+  return radSign(share) < 0 || radSign(radSub(lengthSq, share)) < 0;
+}
+
 function offFace(def: PointDef, resolved: ResolvedScene): boolean {
   if (def.kind !== 'on-face') return false;
   const u = tryParseExact(def.u);
@@ -1761,82 +1985,35 @@ function SegmentInspector({
   dangerActions: ReactNode;
   dispatch: (action: Action) => void;
 }): ReactNode {
-  const current = segment.color ?? 'default';
-  // The bare letters of this line, for the colour labels that already carry a noun of
-  // their own, and what the arrow switch calls it with the arrow off: «Отрезок AC» for a
-  // plain line, «Прямая AC» for one continued past its ends.
-  const name = lineName(scene, segment);
-  const straight = lineHeading(scene, { ...segment, arrow: false });
   return (
     <div className="segment-inspector" data-testid="segment-inspector">
       <MeasureReveal measurements={measurements} />
 
-      <fieldset className="segment-inspector__fieldset">
-        <legend>Геометрия</legend>
-        <button
-          type="button"
-          className={`segment-choice${!segment.extend ? ' is-active' : ''}`}
-          onClick={() => segment.extend && dispatch({ type: 'toggle-segment-extend', id: segment.id })}
-          aria-pressed={!segment.extend}
-        >
-          <span className="segment-choice__symbol">●━━●</span>
-          <span><strong>Отрезок</strong><small>только между концами</small></span>
-        </button>
-        <button
-          type="button"
-          className={`segment-choice${segment.extend ? ' is-active' : ''}`}
-          onClick={() => !segment.extend && dispatch({ type: 'toggle-segment-extend', id: segment.id })}
-          aria-pressed={segment.extend === true}
-        >
-          <span className="segment-choice__symbol">╌●━━●╌</span>
-          <span><strong>Продолжить как прямую</strong><small>пунктиром за оба конца</small></span>
-        </button>
-      </fieldset>
+      {/* What can be done comes first and оформление after it — the order an edge, a
+          circle and a round solid already use, so moving between a line of one kind and a
+          line of another does not move the controls. */}
+      <div className="segment-inspector__actions">{actions}</div>
 
-      <fieldset className="segment-inspector__fieldset">
-        <legend>Оформление</legend>
-        <div className="segment-inspector__field">
-          <span className="segment-inspector__label">Цвет</span>
-          <div className="segment-colors">
-            {SEGMENT_COLORS.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                className={`segment-color${current === option.key ? ' is-active' : ''}`}
-                style={{ background: cssColor(segmentColor(segment.kind, option.key)) }}
-                onClick={() => dispatch({ type: 'set-segment-color', id: segment.id, color: option.key })}
-                title={option.label}
-                aria-label={`Цвет ${option.label} для ${name}`}
-                aria-pressed={current === option.key}
-              />
-            ))}
-          </div>
-          {/* Не только цветовое пятно: постоянно видимая подпись, не только hover/aria. */}
-          <p className="hint hint--tight">
-            Выбран: {SEGMENT_COLORS.find((option) => option.key === current)?.label ?? 'обычный'}
-          </p>
-        </div>
-        {/* No thickness here: it became an action — one press, a visible result, and the
-            same thing under the right button. The palette stays in оформление. */}
-        <div className="segment-inspector__field">
-          <span className="segment-inspector__label">Вектор</span>
-          <Segmented
-            value={segment.arrow ? 'arrow' : 'none'}
-            onChange={(value) => {
-              if ((value === 'arrow') !== Boolean(segment.arrow)) {
-                dispatch({ type: 'toggle-segment-arrow', id: segment.id });
-              }
-            }}
-            options={[
-              { value: 'none', label: straight },
-              { value: 'arrow', label: `Вектор ${nameOf(segment.a)} → ${nameOf(segment.b)}` },
-            ]}
-          />
-        </div>
-      </fieldset>
+      {/* No thickness and no «Геометрия» fieldset here: both became actions — one press,
+          a visible result, and the same thing under the right button, on a drawn line and
+          on an edge alike. What stays is what a single press cannot say: the palette, a
+          choice among many, and the direction of the arrow. */}
+      <ObjectStyleEditor
+        current={segment.color ?? 'default'}
+        label={lineLabel(scene, segment)}
+        colorOf={(color) => segmentColor(segment.kind, color)}
+        onColor={(color) => dispatch({ type: 'set-segment-color', id: segment.id, color })}
+      >
+        <VectorChoice
+          straight={lineHeading(scene, { ...segment, arrow: false })}
+          from={nameOf(segment.a)}
+          to={nameOf(segment.b)}
+          arrow={Boolean(segment.arrow)}
+          onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
+        />
+      </ObjectStyleEditor>
 
       <div className="segment-inspector__actions">
-        {actions}
         {segment.kind === 'drawn'
           ? dangerActions
           : <p className="hint hint--tight">Ребро задаётся гранями многогранника и не удаляется как построение.</p>}
@@ -1927,6 +2104,111 @@ function CircleForm({
       </Button>
     </div>
   );
+}
+
+/**
+ * «Сечение» — три точки секущей плоскости и одна кнопка.
+ *
+ * Отказ показывается до нажатия, а не после: плоскость, не пересекающая фигуру или лишь
+ * касающаяся её в вершине, объясняется тем же предложением, каким объяснит себя готовый
+ * объект, — считает его тот же `sectionOutcome` (D-092). Порядок точек сохраняется: он
+ * и даёт объекту произносимое имя «сечение MNK».
+ */
+function SectionForm({
+  scene,
+  resolved,
+  faces,
+  dispatch,
+}: {
+  scene: Scene;
+  resolved: ResolvedScene;
+  faces: readonly FigureFace[];
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const [plane, setPlane] = useState<[string, string, string]>(['', '', '']);
+  /*
+   * Что рассекается — такой же выбор, как в поле задачи «Что сечём», и теми же словами.
+   *
+   * Пустая строка означает многогранник: так же, как отсутствие `target` у объекта и
+   * пустое поле у задачи. Когда многогранника в сцене нет, выбор начинается с тела —
+   * иначе форма открывалась бы на заведомо невозможном.
+   */
+  const bodies = scene.bodies;
+  const [target, setTarget] = useState<string>(
+    () => (faces.length === 0 && bodies.length > 0 ? bodies[0].id : ''),
+  );
+  const cut = bodies.some((body) => body.id === target) ? target : '';
+  const choices = scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }));
+  const chosen = plane.every((id) => id !== '') && new Set(plane).size === 3;
+
+  // The very function the action that collects three points on the drawing asks, so the
+  // refusal a teacher reads before the press is one sentence written in one place.
+  const plan = useMemo(
+    () => (chosen ? planSectionByPoints(scene, resolved, faces, plane, cut === '' ? undefined : cut) : null),
+    [chosen, plane, resolved, faces, scene, cut],
+  );
+  const already = Boolean(plan?.ok && plan.existing);
+  const reason = already
+    ? 'Такое сечение уже построено.'
+    : plan && !plan.ok
+      ? plan.reason
+      : null;
+
+  return (
+    <div className="derived-form">
+      <p className="hint hint--tight">
+        Плоскость задают три точки, не лежащие на одной прямой. Сечение пересчитывается при
+        каждом изменении фигуры.
+      </p>
+      {bodies.length > 0 ? (
+        <Field label="Что сечём">
+          <Select
+            value={cut}
+            onChange={setTarget}
+            options={[
+              ...(faces.length > 0 ? [{ value: '', label: 'Многогранник' }] : []),
+              ...bodies.map((body) => ({ value: body.id, label: capitalize(describeBody(scene, body)) })),
+            ]}
+            ariaLabel="Что сечём"
+          />
+        </Field>
+      ) : null}
+      {[0, 1, 2].map((index) => (
+        <Field key={index} label={`${index + 1}-я точка секущей плоскости`}>
+          <Select
+            value={plane[index]}
+            onChange={(next) => setPlane((current) => {
+              const updated: [string, string, string] = [...current];
+              updated[index] = next;
+              return updated;
+            })}
+            options={[
+              { value: '', label: '— выберите точку —' },
+              ...choices.filter((choice) => plane.every((id, at) => at === index || id !== choice.value)),
+            ]}
+            ariaLabel={`${index + 1}-я точка секущей плоскости`}
+          />
+        </Field>
+      ))}
+      {reason ? <p className="hint hint--tight" data-testid="section-refusal">{reason}</p> : null}
+      <Button
+        size="sm"
+        disabled={!chosen || already || !plan?.ok}
+        onClick={() => {
+          if (!chosen) return;
+          dispatch({ type: 'add-section', plane, ...(cut === '' ? {} : { target: cut }) });
+          setPlane(['', '', '']);
+        }}
+      >
+        Построить сечение
+      </Button>
+    </div>
+  );
+}
+
+/** Какого рода тело рассекает сечение — для строки «сечение цилиндра плоскостью MNK». */
+function bodyKindOf(scene: Scene, bodyId: string): SceneBody['kind'] {
+  return scene.bodies.find((body) => body.id === bodyId)?.kind ?? 'cylinder';
 }
 
 /** Какой центр отвечает за существование этой окружности. */

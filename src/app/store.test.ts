@@ -435,7 +435,9 @@ describe('task creation from a selected pair', () => {
     expect(direct.taskKind).toBe('distance-point-plane');
     expect(direct.slots).toEqual(reversed.slots);
     expect(direct.slots.point).toEqual([point.id]);
-    expect(direct.slots.plane).toEqual(faceRefsForDisplay(start.scene, face.ids));
+    // Three points, not the face's four: that is what the plane field holds, and a fourth
+    // made the saved lesson unreadable on the next load.
+    expect(direct.slots.plane).toEqual(faceRefsForDisplay(start.scene, face.ids).slice(0, 3));
   });
 
   it('derives line endpoints from live entities instead of trusting selection payloads', () => {
@@ -455,6 +457,143 @@ describe('task creation from a selected pair', () => {
     const live = new Set(prepared.scene.points.map((point) => point.id));
     expect(Object.values(prepared.slots).flat().every((id) => live.has(id))).toBe(true);
     expect(parseDocument(JSON.parse(JSON.stringify(toDocumentState(prepared)))).ok).toBe(true);
+  });
+});
+
+describe('the intersection of a selected pair of lines', () => {
+  /**
+   * The trace-method gesture: the line AQ meets the line of edge A₁B₁ beyond the end of
+   * both, so one press continues both lines and builds the point — and Ctrl+Z takes back
+   * all three changes at once, because one press is one construction.
+   */
+  function traceState(): { state: AppState; selections: SceneObjectSelection[] } {
+    const byName = new Map(createInitialState().scene.points.map((point) => [point.name, point.id]));
+    const withQ = run(createInitialState(), {
+      type: 'add-derived-point',
+      def: { kind: 'coords', x: '17/5', y: '0', z: '2' },
+      name: 'Q',
+    });
+    const q = withQ.scene.points.find((point) => point.name === 'Q')!.id;
+    const state = run(withQ, { type: 'add-segment', a: byName.get('A')!, b: q });
+    const segment = state.scene.segments.at(-1)!;
+    return {
+      state,
+      selections: [
+        {
+          kind: 'edge',
+          key: canonicalEdgeKey(byName.get('A1')!, byName.get('B1')!),
+          pointIds: [byName.get('A1')!, byName.get('B1')!],
+        },
+        { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] },
+      ],
+    };
+  }
+
+  it('continues both lines and builds the point in one undoable step', () => {
+    const { state, selections } = traceState();
+    const built = reducer(state, { type: 'intersect-lines', selections });
+
+    expect(built.scene.points).toHaveLength(state.scene.points.length + 1);
+    const point = built.scene.points.at(-1)!;
+    expect(point.def).toMatchObject({ kind: 'cross-lines' });
+    expect(vApprox(resolveScene(built.scene).byId.get(point.id)!.position!)).toEqual([34 / 5, 0, 4]);
+    expect(built.scene.edgeStyles).toEqual([{ key: (selections[0] as { key: string }).key, extend: true }]);
+    expect(built.scene.segments.at(-1)!.extend).toBe(true);
+    expect(built.message?.text).toContain('Прямые продолжены');
+
+    expect(built.history.past).toHaveLength(state.history.past.length + 1);
+    expect(reducer(built, { type: 'undo' }).scene).toBe(state.scene);
+    // The document written after it is the ordinary one: nothing here needs a new format.
+    expect(parseDocument(JSON.parse(JSON.stringify(toDocumentState(built)))).ok).toBe(true);
+  });
+
+  it('answers the second press without building a twin', () => {
+    const { state, selections } = traceState();
+    const built = reducer(state, { type: 'intersect-lines', selections });
+    const again = reducer(built, { type: 'intersect-lines', selections });
+    expect(again.scene).toBe(built.scene);
+    expect(again.message?.text).toMatch(/^Эта точка уже построена/);
+  });
+
+  /**
+   * The store asks for a line's crossings by the canonical pair of ends, because an edge
+   * has no segment id — so «Поставить точку здесь» on the dashed continuation of an edge
+   * lands on the crossing that is drawn there instead of on the nearest quarter.
+   */
+  it('takes an edge continuation click to the crossing, found by the line key', () => {
+    const { state } = traceState();
+    const byName = new Map(state.scene.points.map((point) => [point.name, point.id]));
+    const placed = reducer(state, {
+      type: 'place-point-at',
+      hit: { kind: 'line', pointIds: [byName.get('A1')!, byName.get('B1')!], at: [6.9, 0, 4] },
+    });
+    const point = placed.scene.points.at(-1)!;
+    expect(point.def).toMatchObject({ kind: 'cross-lines' });
+    expect(vApprox(resolveScene(placed.scene).byId.get(point.id)!.position!)).toEqual([34 / 5, 0, 4]);
+  });
+
+  /**
+   * A hidden line is off the drawing and therefore off every hit test (D-055, D-073), and
+   * a crossing candidate is a hit test: a click on a visible line must not be pulled to its
+   * crossing with an invisible one. The task outranks the decluttering, though — a line the
+   * statement or a task field names is drawn whatever its flag says, and keeps its
+   * crossings with it. One question, `hiddenObjects`, answers both.
+   */
+  it('drops the crossings of a hidden line and keeps those of one the task names', () => {
+    const start = createInitialState();
+    const byName = new Map(start.scene.points.map((point) => [point.name, point.id]));
+    const drawn = run(
+      start,
+      { type: 'add-segment', a: byName.get('A')!, b: byName.get('B1')! },
+      { type: 'add-segment', a: byName.get('B')!, b: byName.get('A1')! },
+    );
+    const diagonal = drawn.scene.segments.find((segment) => segment.a === byName.get('A')!)!;
+    const crossing = drawn.scene.segments.find((segment) => segment.a === byName.get('B')!)!;
+    // The centre of the face ABB₁A₁, where the two diagonals cross.
+    const hit = { kind: 'line' as const, pointIds: [diagonal.a, diagonal.b] as [string, string], at: [2, 0, 2] as [number, number, number] };
+
+    expect(reducer(drawn, { type: 'place-point-at', hit }).scene.points.at(-1)!.def)
+      .toMatchObject({ kind: 'cross-lines' });
+
+    // With the second diagonal off the drawing the same click means the middle of the one
+    // line that is drawn — the same place, but not a crossing with something invisible.
+    const hidden = run(drawn, { type: 'set-object-hidden', object: { kind: 'segment', id: crossing.id }, hidden: true });
+    expect(reducer(hidden, { type: 'place-point-at', hit }).scene.points.at(-1)!.def)
+      .toMatchObject({ kind: 'midpoint' });
+
+    // The hidden line put into the task is drawn again, and so is its crossing.
+    const asked = run(hidden, { type: 'set-task-from-selection', selections: [
+      { kind: 'segment', id: crossing.id, pointIds: [crossing.a, crossing.b] },
+      { kind: 'edge', key: canonicalEdgeKey(byName.get('A')!, byName.get('B')!), pointIds: [byName.get('A')!, byName.get('B')!] },
+    ] });
+    expect(reducer(asked, { type: 'place-point-at', hit }).scene.points.at(-1)!.def)
+      .toMatchObject({ kind: 'cross-lines' });
+  });
+
+  it('says why a pair that cannot meet builds nothing', () => {
+    const byName = new Map(createInitialState().scene.points.map((point) => [point.name, point.id]));
+    const state = createInitialState();
+    const skew: SceneObjectSelection[] = [
+      {
+        kind: 'edge',
+        key: canonicalEdgeKey(byName.get('A')!, byName.get('B')!),
+        pointIds: [byName.get('A')!, byName.get('B')!],
+      },
+      {
+        kind: 'edge',
+        key: canonicalEdgeKey(byName.get('C')!, byName.get('C1')!),
+        pointIds: [byName.get('C')!, byName.get('C1')!],
+      },
+    ];
+    const refused = reducer(state, { type: 'intersect-lines', selections: skew });
+    expect(refused.scene).toBe(state.scene);
+    expect(refused.message?.text).toBe('Пересечения нет: прямые скрещиваются и не пересекаются');
+  });
+
+  it('ignores a pair whose object is no longer on the drawing', () => {
+    const { state, selections } = traceState();
+    const stale: SceneObjectSelection[] = [selections[0], { kind: 'segment', id: 'gone', pointIds: ['gone-a', 'gone-b'] }];
+    expect(reducer(state, { type: 'intersect-lines', selections: stale })).toBe(state);
   });
 });
 
@@ -1276,37 +1415,65 @@ describe('round solids', () => {
       .toMatchObject({ kind: 'side-angle', angle: '30', t: '2/3' });
   });
 
-  it('builds and removes a complete cylinder axial section as one undoable action', () => {
+  it('builds a cylinder axial section as an object, in one undoable action', () => {
     const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const bodyId = cylinder.scene.bodies[0].id;
     const built = reducer(cylinder, { type: 'add-axial-section', bodyId });
 
-    expect(built.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(4);
-    expect(built.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(4);
+    // The cut is the object now, not a set of loose lines (D-092): the plane is the axis
+    // and one point of the base circle, and nothing is drawn until the letters are asked
+    // for. Only the rim point is new — the two ends of the axis are the body's own.
+    expect(built.scene.sections).toHaveLength(1);
+    expect(built.scene.sections[0].target).toBe(bodyId);
+    expect(built.scene.points.filter((point) => point.def.kind === 'rim-angle')).toHaveLength(1);
+    expect(built.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
     expect(reducer(built, { type: 'undo' }).scene).toBe(cylinder.scene);
 
-    const removed = reducer(built, { type: 'remove-axial-section', bodyId });
-    expect(removed.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
-    expect(removed.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(4);
+    // Asked twice, it is the same section and not a second one.
+    expect(reducer(built, { type: 'add-axial-section', bodyId }).scene.sections).toHaveLength(1);
   });
 
-  it('prepares an exact transverse section and its task in one undoable action', () => {
+  it('gives that axial section the four letters the old command used to give', () => {
     const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const bodyId = cylinder.scene.bodies[0].id;
-    const prepared = reducer(cylinder, { type: 'prepare-transverse-section', bodyId });
+    const built = reducer(cylinder, { type: 'add-axial-section', bodyId });
+    const lettered = reducer(built, { type: 'add-section-parts', id: built.scene.sections[0].id });
 
-    expect(prepared.taskKind).toBe('section');
-    expect(prepared.slots.target).toEqual([bodyId]);
-    expect(prepared.slots.plane).toHaveLength(3);
-    expect(prepared.activeSlot).toBeNull();
-    expect(prepared.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(3);
-    expect(reducer(prepared, { type: 'undo' }).scene).toBe(cylinder.scene);
+    // A rectangle: four corners on the two rims, four drawn sides, one undo step.
+    expect(lettered.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(4);
+    expect(reducer(lettered, { type: 'undo' }).scene).toBe(built.scene);
+
+    // And removing the object leaves them standing, saying so: they are ordinary points
+    // and lines now, and the press that takes them back is the section's own.
+    const removed = reducer(lettered, { type: 'remove-section', id: built.scene.sections[0].id });
+    expect(removed.scene.sections).toHaveLength(0);
+    expect(removed.message?.text).toContain('вершины и стороны остались');
+  });
+
+  it('builds an exact transverse section as an object, in one undoable action', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    const built = reducer(cylinder, { type: 'add-transverse-section', bodyId });
+
+    expect(built.scene.sections).toHaveLength(1);
+    expect(built.scene.sections[0].target).toBe(bodyId);
+    expect(built.scene.points.filter((point) => point.def.kind === 'on-body')).toHaveLength(3);
+    // The press no longer replaces the teacher's task: it draws, and the object's own
+    // «Найти площадь этого сечения» is what states the problem.
+    expect(built.taskKind).toBe(cylinder.taskKind);
+    expect(reducer(built, { type: 'undo' }).scene).toBe(cylinder.scene);
+
+    const asked = reducer(built, { type: 'set-task-from-section', id: built.scene.sections[0].id });
+    expect(asked.taskKind).toBe('section');
+    expect(asked.slots.target).toEqual([bodyId]);
+    expect(asked.slots.plane).toHaveLength(3);
   });
 
   it('does not choose an arbitrary axial section for a sphere', () => {
     const sphere = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
     const after = reducer(sphere, { type: 'add-axial-section', bodyId: sphere.scene.bodies[0].id });
 
+    expect(after.scene.sections).toHaveLength(0);
     expect(after.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
     expect(after.message?.text).toContain('нет единственной оси');
   });
@@ -1894,11 +2061,70 @@ describe('topology edge styling', () => {
     expect(back.scene.edgeStyles).toContainEqual({ key, color: 'red' });
   });
 
+  /**
+   * The edge gains the other half of the line vocabulary in the same record: a dashed
+   * continuation past both vertices, and an arrow at a named end. The two exclude each
+   * other for the reason a drawn line's do — a vector ends at its arrowhead.
+   */
+  it('continues an edge and takes the continuation back, without touching the figure', () => {
+    const start = createInitialState();
+    const [a, b] = start.scene.points;
+    const key = canonicalEdgeKey(a.id, b.id);
+
+    const extended = reducer(start, { type: 'toggle-edge-extend', key });
+    expect(extended.scene.edgeStyles).toContainEqual({ key, extend: true });
+    // The hull still owns the line: no second segment appears over the edge (D-030).
+    expect(extended.scene.segments).toEqual(start.scene.segments);
+
+    const back = reducer(extended, { type: 'toggle-edge-extend', key });
+    expect(back.scene.edgeStyles.find((style) => style.key === key)?.extend).toBeUndefined();
+  });
+
+  it('points an edge at one of its own ends and turns it round', () => {
+    const start = createInitialState();
+    const [a, b] = start.scene.points;
+    const key = canonicalEdgeKey(a.id, b.id);
+
+    const towards = reducer(start, { type: 'set-edge-arrow', key, to: b.id });
+    expect(towards.scene.edgeStyles).toContainEqual({ key, arrowTo: b.id });
+
+    const back = reducer(towards, { type: 'set-edge-arrow', key, to: a.id });
+    expect(back.scene.edgeStyles).toContainEqual({ key, arrowTo: a.id });
+
+    const none = reducer(back, { type: 'set-edge-arrow', key, to: null });
+    expect(none.scene.edgeStyles.find((style) => style.key === key)?.arrowTo).toBeUndefined();
+  });
+
+  it('refuses an arrow that stands on neither end of the edge', () => {
+    const start = createInitialState();
+    const [a, b, c] = start.scene.points;
+    const key = canonicalEdgeKey(a.id, b.id);
+    expect(reducer(start, { type: 'set-edge-arrow', key, to: c.id })).toBe(start);
+  });
+
+  it('keeps an edge vector and its continuation mutually exclusive', () => {
+    const start = createInitialState();
+    const [a, b] = start.scene.points;
+    const key = canonicalEdgeKey(a.id, b.id);
+    const style = (state: AppState) => state.scene.edgeStyles.find((candidate) => candidate.key === key);
+
+    const extended = reducer(start, { type: 'toggle-edge-extend', key });
+    const vector = reducer(extended, { type: 'set-edge-arrow', key, to: b.id });
+    expect(style(vector)?.arrowTo).toBe(b.id);
+    expect(style(vector)?.extend).toBeUndefined();
+
+    const continued = reducer(vector, { type: 'toggle-edge-extend', key });
+    expect(style(continued)?.extend).toBe(true);
+    expect(style(continued)?.arrowTo).toBeUndefined();
+  });
+
   it('keeps identity for stale segment and nonexistent topology-edge styling actions', () => {
     const start = createInitialState();
     expect(reducer(start, { type: 'toggle-segment-extend', id: 'gone' })).toBe(start);
     expect(reducer(start, { type: 'set-edge-color', key: 'ghost|edge', color: 'red' })).toBe(start);
     expect(reducer(start, { type: 'toggle-edge-bold', key: 'ghost|edge' })).toBe(start);
+    expect(reducer(start, { type: 'toggle-edge-extend', key: 'ghost|edge' })).toBe(start);
+    expect(reducer(start, { type: 'set-edge-arrow', key: 'ghost|edge', to: null })).toBe(start);
 
     const [a, b] = start.scene.points;
     const key = canonicalEdgeKey(a.id, b.id);
@@ -2439,6 +2665,14 @@ describe('вид центральной колонки', () => {
     expect(start.sceneMeasures).toBe(false);
     expect(reducer(start, { type: 'set-scene-measures', value: true }).sceneMeasures).toBe(true);
   });
+
+  it('чертёж начинается обычного размера и укрупняется ступенями', () => {
+    const start = createInitialState();
+    expect(start.labelScale).toBe('normal');
+    expect(reducer(start, { type: 'set-label-scale', scale: 'large' }).labelScale).toBe('large');
+    // Повтор той же ступени — не работа: состояние остаётся тем же объектом.
+    expect(reducer(start, { type: 'set-label-scale', scale: 'normal' })).toBe(start);
+  });
 });
 
 describe('фокус наброска и фигуры при паре', () => {
@@ -2519,6 +2753,7 @@ describe('подготовка показа', () => {
       { type: 'set-net-lengths', value: false },
       { type: 'set-scene-measures', value: true },
       { type: 'set-projection-heights', value: false },
+      { type: 'set-label-scale', scale: 'huge' },
     );
 
     const document = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(prepared))));
@@ -2532,6 +2767,7 @@ describe('подготовка показа', () => {
     expect(restored.netLengths).toBe(false);
     expect(restored.sceneMeasures).toBe(true);
     expect(restored.projectionHeights).toBe(false);
+    expect(restored.labelScale).toBe('huge');
     expect(restored.hideAnswer).toBe(true);
   });
 

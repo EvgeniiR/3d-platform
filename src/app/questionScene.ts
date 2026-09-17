@@ -34,6 +34,10 @@ export function questionScene(scene: Scene): string {
     points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def })),
     segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
     circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
+    // `scene.sections` is deliberately absent. Nothing a solver reads can name a section
+    // yet, so adding one is a change to the drawing and not to the mathematical question;
+    // including it here would throw away a prepared solution every time a teacher marks a
+    // cut. The day a task field holds a section, it joins this key with the rest.
     bodies: scene.bodies.map(questionBody),
   });
   sceneKeys.set(scene, key);

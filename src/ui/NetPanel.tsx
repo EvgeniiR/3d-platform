@@ -12,7 +12,7 @@
  * здесь сама собой, а поставленная точка сразу появляется и на фигуре.
  */
 
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
 import {
   faceAt,
   flatToSpace,
@@ -31,6 +31,7 @@ import { cssColor, PALETTE } from '../scene/palette';
 import {
   solidNetHit,
   solidNetPoint,
+  solidNetLevel,
   solidNetSegment,
   type NetMeasure,
   type NetSolid,
@@ -38,6 +39,7 @@ import {
   type SolidNet,
 } from '../geometry/solidNet';
 import type { RenderFigure } from '../scene/viewport';
+import { labelScaleFactor, type LabelScale } from '../scene/view';
 import {
   advanceGesture,
   beginGesture,
@@ -50,11 +52,11 @@ import { Button, Switch } from './atoms';
 import { baseSegmentId, FlatSegment, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
-import { canonicalEdgeKey } from '../model/scene';
+import { canonicalEdgeKey, canonicalFaceKey } from '../model/scene';
 import { pickCircleOnScreen } from '../scene/circlePicking';
-import { segmentScreenHit } from './flatPicking';
+import { chooseFlatObject, segmentScreenHit } from './flatPicking';
 
-import type { SceneObjectSelection } from '../app/selection';
+import type { OperandKind, SceneObjectSelection } from '../app/selection';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
@@ -81,12 +83,28 @@ export interface NetPanelProps {
   figure: RenderFigure;
   showLabels: boolean;
   showLengths: boolean;
+  /**
+   * Размер чертежа — тот же, что у объёмной сцены: «крупно» на развёртке и на сцене
+   * означает одно и то же, потому что учитель просит об одном («не видно с задней
+   * парты»), а не о каждом чертеже отдельно.
+   */
+  labelScale: LabelScale;
   mode: InteractionMode;
   referencePickActive?: boolean;
   taskPickActive?: boolean;
   onPickReference?: (reference: StatementReference) => void;
-  selectedObject?: SceneObjectSelection | null;
-  secondarySelectedObject?: SceneObjectSelection | null;
+  /**
+   * Everything selected right now, in the order it was chosen. The drawing marks every
+   * member the same way; the order matters only to whoever reads the selection back.
+   */
+  selectedObjects?: readonly SceneObjectSelection[];
+  /**
+   * The kinds of object a press may name right now. Set while an action over several
+   * objects waits for its next operand: what cannot answer the request does not take the
+   * press (see `chooseFlatObject`). Absent in ordinary work, where the nearest drawn
+   * thing wins.
+   */
+  wantedOperands?: readonly OperandKind[] | null;
   /** Объект под курсором в списке: подсвечивается иначе, чем выбранный. */
   hoveredObject?: SceneObjectSelection | null;
   /** Statement reference focus can name several points without selecting an object. */
@@ -151,6 +169,19 @@ const MEASURE_LABEL: Record<NetMeasure['key'], string> = {
  * Сектор как путь SVG. Дуга рисуется настоящей дугой, а не ломаной: развёртку
  * увеличивают, и гранёная дуга выдала бы себя на первом же приближении.
  */
+/** The arc a transverse cut leaves on a cone's sector: same sweep, smaller radius. */
+function levelArcPath(level: { center: Pt2; radius: number; from: number; to: number }): string {
+  const at = (angle: number): Pt2 => toSvg([
+    level.center[0] + level.radius * Math.cos(angle),
+    level.center[1] + level.radius * Math.sin(angle),
+  ]);
+  const [sx, sy] = at(level.from);
+  const [ex, ey] = at(level.to);
+  const large = level.to - level.from > Math.PI ? 1 : 0;
+  // Ось Y перевёрнута, поэтому обход против часовой в математике идёт по часовой здесь.
+  return `M ${sx} ${sy} A ${level.radius} ${level.radius} 0 ${large} 0 ${ex} ${ey}`;
+}
+
 function sectorPath(sector: SolidNet['sectors'][number]): string {
   const at = (angle: number): Pt2 => toSvg([
     sector.center[0] + sector.radius * Math.cos(angle),
@@ -203,8 +234,7 @@ function key(at: Pt2): string {
 
 export function NetPanel(props: NetPanelProps): ReactNode {
   const { unfolding, figure } = props;
-  const selectedObjects = [props.selectedObject, props.secondarySelectedObject]
-    .filter((selection): selection is SceneObjectSelection => Boolean(selection));
+  const selectedObjects = props.selectedObjects ?? [];
   const svgRef = useRef<SVGSVGElement>(null);
   const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
   const drag = useRef<GestureSession<ViewBox> | null>(null);
@@ -288,6 +318,58 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   }, [figure.circles, unfolding]);
 
   /**
+   * Сечения на развёртке.
+   *
+   * Каждая сторона сечения — хорда внутри одной грани, а разворачивание грани это
+   * движение: хорда ложится на лист как есть. Поэтому здесь нет никакого отдельного
+   * механизма — те же `surfaceSegments`, которыми на развёртку попадает проведённый
+   * отрезок, лежащий в грани. Замкнутого контура на листе не получается и получиться не
+   * может: грани разъехались, и сечение читается как набор хорд по ним — ровно так его
+   * и чертят, разворачивая коробку.
+   */
+  const sectionChords = useMemo(() => {
+    const style = new Map(figure.sections.map((section) => [section.id, section]));
+    const sides = figure.sections.flatMap((section) => section.sides.map((side, index) => ({
+      id: `${section.id}#${index}`,
+      a: side.a as Vec,
+      b: side.b as Vec,
+    })));
+    return surfaceSegments(unfolding, sides).map((piece) => ({
+      ...piece,
+      sectionId: piece.sourceId.slice(0, piece.sourceId.lastIndexOf('#')),
+    })).map((piece) => ({ ...piece, style: style.get(piece.sectionId) }));
+  }, [figure.sections, unfolding]);
+
+  /**
+   * Круглое сечение на развёртке.
+   *
+   * Окружность на одной высоте идёт вокруг всего тела, и разворачивание её распрямляет:
+   * у цилиндра лист — прямоугольник, и разрез становится прямой поперёк него; у конуса
+   * лист — сектор, и разрез становится дугой того же радиуса. Ровно так и чертят
+   * развёрнутую жестянку. Механизм тот же, что у самой развёртки: `solidNetLevel`
+   * считает по её же примитивам, а не по второй карте поверхности.
+   */
+  const sectionLevels = useMemo(() => figure.sections.flatMap((section) => {
+    const circle = section.circle;
+    if (!circle || circle.solid.kind === 'sphere') return [];
+    const sheet = props.solidNets.find((candidate) => candidate.id === circle.bodyId);
+    if (!sheet) return [];
+    const solid = circle.solid;
+    const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+    const axis = [far[0] - solid.base[0], far[1] - solid.base[1], far[2] - solid.base[2]];
+    const along = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+    if (along <= 0) return [];
+    const offset = [
+      circle.center[0] - solid.base[0],
+      circle.center[1] - solid.base[1],
+      circle.center[2] - solid.base[2],
+    ];
+    const t = (offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2]) / along;
+    const level = solidNetLevel(sheet.net, sheet.solid, t);
+    return level ? [{ id: section.id, level, style: section }] : [];
+  }), [figure.sections, props.solidNets]);
+
+  /**
    * Линии чертежа. Ребро, попавшее на развёртку дважды, — это сгиб: две грани легли
    * по разные стороны от него. Попавшее один раз — разрез, внешний контур.
    * Считается по месту на плоскости, а не по дереву: именно так развёртку и читают.
@@ -349,6 +431,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   }, [figure.segments, props.bodyPoints, props.solidNets]);
   /** Оформление отрезков — то же, что в сцене: цвет и жирность задаются один раз. */
   const styles = useMemo(() => flatStyles(figure.segments), [figure.segments]);
+  /** Цвет закраски по канонической грани — один источник со сценой и с проекцией. */
+  const faceColors = useMemo(
+    () => new Map(figure.faces.flatMap((face) => (
+      face.color === undefined ? [] : [[canonicalFaceKey(face.ids), face.color] as const]
+    ))),
+    [figure.faces],
+  );
 
   const drawn = useMemo(() => {
     const segments = figure.segments
@@ -443,6 +532,44 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     }, pickRadiusPx(event.pointerType));
   };
 
+  /** Ближайшая хорда сечения под указателем — та же тонкая цель, что и линия. */
+  const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
+    const svg = svgRef.current;
+    if (!svg || props.taskPickActive || props.referencePickActive) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const radius = pickRadiusPx(event.pointerType);
+    let nearest: { id: string; distance: number } | null = null;
+    // Хорды многогранника и распрямлённое круглое сечение — одна и та же тонкая цель:
+    // нарисованное обязано браться щелчком (D-073).
+    const strokes: { id: string; a: Pt2; b: Pt2 }[] = sectionChords
+      .map((chord) => ({ id: chord.sectionId, a: chord.a, b: chord.b }));
+    for (const { id, level } of sectionLevels) {
+      if (level.kind === 'line') {
+        strokes.push({ id, a: level.from, b: level.to });
+        continue;
+      }
+      const steps = 24;
+      for (let index = 0; index < steps; index += 1) {
+        const at = (k: number): Pt2 => {
+          const angle = level.from + (level.to - level.from) * (k / steps);
+          return [
+            level.center[0] + level.radius * Math.cos(angle),
+            level.center[1] + level.radius * Math.sin(angle),
+          ];
+        };
+        strokes.push({ id, a: at(index), b: at(index + 1) });
+      }
+    }
+    for (const chord of strokes) {
+      const from = svgScreenPoint(svg, toSvg(chord.a));
+      const to = svgScreenPoint(svg, toSvg(chord.b));
+      if (!from || !to) continue;
+      const distance = screenSegmentDistance(pointer, from, to);
+      if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { id: chord.id, distance };
+    }
+    return nearest;
+  };
+
   const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>, reference: Extract<StatementReference, { kind: 'line' }>) => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -467,17 +594,19 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
     const reference = referenceAt(event, !props.taskPickActive);
-    const circle = circleAt(event);
-    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
-    if (circle && reference?.kind !== 'point' && (!line || circle.distance + 0.01 < line.distance)) return { kind: 'circle', id: circle.id };
-    if (!reference) return null;
-    if (reference.kind === 'point') return { kind: 'point', id: reference.pointId };
-    if (reference.kind === 'body') return { kind: 'body', id: reference.bodyId };
-    if (reference.kind === 'face') return { kind: 'face', ids: [...reference.refs] };
-    if (reference.kind !== 'line') return null;
+    const picked = chooseFlatObject(
+      reference,
+      circleAt(event),
+      sectionAt(event),
+      reference?.kind === 'line' ? lineAt(event, reference) : null,
+      props.wantedOperands ?? null,
+    );
+    if (!picked) return null;
+    if (picked.kind === 'face') return { kind: 'face', ids: [...picked.refs] };
+    if (picked.kind !== 'line') return picked;
     const segment = figure.segments.find((candidate) => (
-      (candidate.aId === reference.a && candidate.bId === reference.b)
-      || (candidate.aId === reference.b && candidate.bId === reference.a)
+      (candidate.aId === picked.a && candidate.bId === picked.b)
+      || (candidate.aId === picked.b && candidate.bId === picked.a)
     ));
     if (!segment) return null;
     return segment.kind === 'edge'
@@ -654,9 +783,14 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     );
   }
 
-  const font = unit * 0.16;
+  // Всё читаемое на развёртке выведено из одного размера: подпись, точка, стрелка
+  // вектора и ореол подписи. Поэтому ступень применяется здесь одна, а не к каждому.
+  const step = labelScaleFactor(props.labelScale);
+  const font = unit * 0.16 * step;
   /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
   const halo = font * 0.22;
+  /** Толщина линий задана в стилях, в экранных пикселях: ступень идёт туда множителем. */
+  const lineStyle = { '--flat-line': String(step) } as CSSProperties;
 
   return (
     <div className="net-panel">
@@ -669,6 +803,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       <svg
         ref={svgRef}
         className={`net-svg${placing || props.referencePickActive ? ' net-svg--placing' : ''}`}
+        style={lineStyle}
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
         role="graphics-document"
@@ -691,19 +826,25 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           );
         }}
       >
+        {/* Закрашенная грань на развёртке отвечает на «где эта грань на листе»: цвет
+            приходит тем же полем `RenderFace.color`, что и в сцене. */}
         <g>
-          {unfolding.faces.map((face) => (
-            <polygon
-              key={face.ids.join()}
-              className="net-face"
-              data-selected={selectedObjects.some((selection) => isFace(selection, face.ids))}
-              data-hovered={isFace(props.hoveredObject, face.ids)}
-              data-focused={Boolean(props.focusFigure || sameIds(props.focusedFaceIds, face.ids))}
-              data-testid="net-face"
-              points={face.flat.map((p) => toSvg(p).join(',')).join(' ')}
-              fill={cssColor(PALETTE.face)}
-            />
-          ))}
+          {unfolding.faces.map((face) => {
+            const painted = faceColors.get(canonicalFaceKey(face.ids));
+            return (
+              <polygon
+                key={face.ids.join()}
+                className={`net-face${painted === undefined ? '' : ' net-face--painted'}`}
+                data-selected={selectedObjects.some((selection) => isFace(selection, face.ids))}
+                data-hovered={isFace(props.hoveredObject, face.ids)}
+                data-focused={Boolean(props.focusFigure || sameIds(props.focusedFaceIds, face.ids))}
+                data-testid="net-face"
+                data-painted={painted === undefined ? undefined : 'true'}
+                points={face.flat.map((p) => toSvg(p).join(',')).join(' ')}
+                fill={cssColor(painted ?? PALETTE.face)}
+              />
+            );
+          })}
         </g>
 
         <g>
@@ -726,6 +867,40 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           ))}
         </g>
 
+        {/* Круглое сечение на листе: прямая у цилиндра, дуга у конуса. */}
+        <g>
+          {sectionLevels.map(({ id, level, style }) => (
+            <g
+              key={`level-${id}`}
+              data-testid="net-section"
+              data-section-id={id}
+              data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === id)}
+              data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === id}
+            >
+              {level.kind === 'line' ? (
+                <line
+                  className="net-drawn"
+                  x1={toSvg(level.from)[0]}
+                  y1={toSvg(level.from)[1]}
+                  x2={toSvg(level.to)[0]}
+                  y2={toSvg(level.to)[1]}
+                  stroke={cssColor(style.color)}
+                  strokeWidth={style.bold ? 4.5 * step : undefined}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ) : (
+                <path
+                  className="net-drawn"
+                  d={levelArcPath(level)}
+                  fill="none"
+                  stroke={cssColor(style.color)}
+                  strokeWidth={style.bold ? 4.5 * step : undefined}
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
+            </g>
+          ))}
+        </g>
         {/* Развёртка круглого тела: боковая поверхность и основания. */}
         <g>
           {props.solidNets.map(({ id, net, color, bold, labels }) => (
@@ -749,7 +924,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
-                  strokeWidth={bold ? 4.5 : undefined}
+                  strokeWidth={bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -762,7 +937,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
-                  strokeWidth={bold ? 4.5 : undefined}
+                  strokeWidth={bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -777,7 +952,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
-                  strokeWidth={bold ? 4.5 : undefined}
+                  strokeWidth={bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -816,7 +991,28 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               r={circle.radius}
               fill="none"
               stroke={circle.style ? cssColor(circle.style.color) : undefined}
-              strokeWidth={circle.style?.bold ? 4.5 : undefined}
+              strokeWidth={circle.style?.bold ? 4.5 * step : undefined}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </g>
+
+        {/* Сечение на развёртке: хорды по граням, которые оно пересекает. */}
+        <g>
+          {sectionChords.map((chord) => (
+            <line
+              key={chord.id}
+              className="net-drawn"
+              data-testid="net-section"
+              data-section-id={chord.sectionId}
+              data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === chord.sectionId)}
+              data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === chord.sectionId}
+              x1={toSvg(chord.a)[0]}
+              y1={toSvg(chord.a)[1]}
+              x2={toSvg(chord.b)[0]}
+              y2={toSvg(chord.b)[1]}
+              stroke={chord.style ? cssColor(chord.style.color) : undefined}
+              strokeWidth={chord.style?.bold ? 4.5 * step : undefined}
               vectorEffect="non-scaling-stroke"
             />
           ))}

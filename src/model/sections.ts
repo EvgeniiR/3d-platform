@@ -1,0 +1,399 @@
+/**
+ * Sections of the scene, resolved from their definitions.
+ *
+ * A section is stored as the cutting plane — three points — and what it cuts (`SceneSection`);
+ * here that turns into geometry, the same way a face circle turns into a centre and a squared
+ * radius (`resolveCircles`). The shape is never stored: the figure changes, the plane stays,
+ * and the cut is computed again (D-092). A plane that produces no section produces a reason
+ * instead, and the reasons are the ones the platform already writes about a cut — «Плоскость
+ * не пересекает фигуру», «Плоскость касается многогранника в вершине A» — so the object list,
+ * the inspector and a solution step never explain the same refusal in two voices.
+ *
+ * **The geometry is a union, because a section is not always a polygon.** Cutting the
+ * polyhedron gives a polygon; cutting a round solid gives a circle perpendicular to the axis
+ * and through any plane of a sphere, and a polygon — a rectangle, a triangle — through an
+ * axial plane. Pretending a circle is a many-sided polyline would be the approximation this
+ * platform refuses (D-069), so the two shapes are two branches and every reader answers both.
+ *
+ * There is **one** section walk per kind of body, and this module calls them rather than
+ * owning a copy: `crossSection` (`geometry/section.ts`) for the polyhedron, `solidSection`
+ * (`model/solidSection.ts`) for a round solid — the very functions the solution steps use. A
+ * second copy would be free to disagree with the solver about what the class is looking at.
+ */
+
+import { crossSection, planeFromPoints, polygonArea, type Plane, type SectionSupport } from '../geometry/section';
+import type { FigureFace } from './figure';
+import { displayName, radToPlain, type RootValue } from '../math/format';
+import { radAsRat, radDiv, radSqrt, type Rad } from '../math/rad';
+import { rat, type Rat } from '../math/rational';
+import { vDot, vEq, vSub, type V3 } from '../math/vec3';
+import { faceRefsForDisplay, pointName } from './scene';
+import { bodyFrame, pointOnBody, pointOnRim, type BodySurfaceDef } from './bodySurface';
+import { solidSection } from './solidSection';
+import { resolveBodies, type BodyGeometry, type ResolvedBody } from './bodies';
+import type { ResolvedScene, Scene, SceneSection } from './types';
+
+/**
+ * Where one corner of the section sits on the body being cut, in the scene's own names.
+ *
+ * «Построить вершины и стороны» turns this into named points and named sides, so it has to
+ * be recorded here: on a convex polyhedron a corner is a vertex or a point inside an edge
+ * and nothing else (D-001); on a cylinder or a cone an axial cut puts its corners on the rim
+ * of a cap, or at the apex — and the apex is already a point of the scene, so it is a
+ * `vertex` like any other rather than a fourth case.
+ *
+ * A surface corner carries the whole definition rather than coordinates, because the
+ * definition is the assertion: «точка окружности основания под углом 0°» is what a class
+ * reads, and `bodySurfacePoint` is the one place it becomes a position.
+ */
+export type SectionVertexSupport =
+  | { kind: 'vertex'; pointId: string }
+  | { kind: 'edge'; a: string; b: string }
+  | { kind: 'surface'; def: BodySurfaceDef };
+
+export interface SectionPolygonGeometry {
+  kind: 'polygon';
+  /** Corners in order round the section. */
+  polygon: V3[];
+  /**
+   * `supports[i]` is where `polygon[i]` came from, and the two lists run together.
+   *
+   * `null` where the corner cannot be named by any definition the platform has — a rim point
+   * at an angle whose cosine is not a radical, for instance. The type says `null` rather than
+   * promising a name that would have to be invented.
+   */
+  supports: (SectionVertexSupport | null)[];
+  /** Exact area of the polygon, the same value a face's area is written from. */
+  area: RootValue;
+  /** The cutting plane is the plane of a face: the section is that whole face. */
+  coincidesWithFace: boolean;
+  /** What this cut is, in the words its own mathematics gives it. */
+  note?: string;
+}
+
+export interface SectionCircleGeometry {
+  kind: 'circle';
+  center: V3;
+  /** The plane's normal — what the drawing builds the circle and its projection from. */
+  normal: V3;
+  /** Squared, as everywhere: r² stays exact where r is not (`SceneCircle`, `BodyGeometry`). */
+  radiusSq: Rad;
+  note?: string;
+}
+
+export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry;
+
+export interface ResolvedSection {
+  id: string;
+  plane: [string, string, string];
+  /** What is cut; absent means the polyhedron, exactly as on the stored object. */
+  target?: string;
+  color: SceneSection['color'];
+  bold: boolean;
+  /** The geometry of the cut, or null when this plane has none. */
+  geometry: SectionGeometry | null;
+  error: string | null;
+}
+
+/** What a cutting plane is laid against: the polyhedron, or one round solid. */
+export type SectionTarget =
+  | { kind: 'polyhedron'; faces: readonly FigureFace[] }
+  | { kind: 'body'; id: string; geometry: BodyGeometry };
+
+/** Outcome of one cutting plane against its target, before it is named. */
+export type SectionOutcome =
+  | { ok: true; geometry: SectionGeometry }
+  | { ok: false; reason: string };
+
+function pointKey(p: V3): string {
+  return `${radToPlain(p.x)}|${radToPlain(p.y)}|${radToPlain(p.z)}`;
+}
+
+/**
+ * The target a stored `target` field names, or the sentence saying why there is none.
+ *
+ * `bodies` is the already-resolved list when the caller has one: every section of a scene
+ * asks this question, and resolving all the solids once per section would be the same work
+ * done over and over for an answer that cannot differ between them.
+ */
+export function sectionTarget(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  target: string | undefined,
+  bodies?: readonly ResolvedBody[],
+): SectionTarget | string {
+  if (target === undefined) return { kind: 'polyhedron', faces };
+  const body = (bodies ?? resolveBodies(scene, resolved)).find((candidate) => candidate.id === target);
+  if (!body) return 'Тело, которое рассекала эта плоскость, удалено';
+  if (!body.geometry) return body.error ?? 'Тело не построено';
+  return { kind: 'body', id: target, geometry: body.geometry };
+}
+
+/**
+ * The angles at which a rim point can be named, in the order a class would read them.
+ *
+ * `rim-angle` is exact only at multiples of 15° — the ladder the whole surface chart uses —
+ * so the search is this list and not a computation: an angle is proposed and then *verified*
+ * against the exact corner, never derived from a floating `atan2` and trusted.
+ */
+const RIM_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
+
+/**
+ * The definition that names a corner sitting on the rim of a cap.
+ *
+ * Two definitions can name such a point, and they are tried in the order of how much they
+ * assert (D-013, D-039): an angle first, because «точка окружности основания под углом 45°»
+ * is a statement a class can read and a chart coordinate is not; the chart second, for the
+ * places between the ladder's rungs where rational coordinates still land exactly. `null`
+ * when neither is exact — then the corner has no name, and the press that would build it
+ * refuses instead of inventing one.
+ */
+function rimDefinition(
+  bodyId: string,
+  geometry: BodyGeometry,
+  cap: 'base' | 'top',
+  at: V3,
+): BodySurfaceDef | null {
+  for (const angle of RIM_ANGLES) {
+    const candidate = pointOnRim(geometry, cap, rat(BigInt(angle)));
+    if (typeof candidate !== 'string' && vEq(candidate, at)) {
+      return { kind: 'rim-angle', bodyId, cap, angle: String(angle) };
+    }
+  }
+  if (geometry.kind === 'sphere') return null;
+  const radius = radSqrt(geometry.radiusSq);
+  if (radius === null) return null;
+  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const frame = bodyFrame(vSub(end, geometry.base));
+  if (typeof frame === 'string') return null;
+  const radial = vSub(at, cap === 'top' ? end : geometry.base);
+  const u = radDiv(vDot(radial, frame.first), radius);
+  const v = radDiv(vDot(radial, frame.second), radius);
+  if (u === null || v === null) return null;
+  const uRat = radAsRat(u);
+  const vRat = radAsRat(v);
+  if (uRat === null || vRat === null) return null;
+  const candidate: Extract<BodySurfaceDef, { kind: 'on-body' }> = {
+    kind: 'on-body', bodyId, surface: cap, u: ratText(uRat), v: ratText(vRat),
+  };
+  // Proposed, then verified against the corner itself. The projection onto the frame drops
+  // the offset along the axis, so a point on the top rim yields chart coordinates that are
+  // perfectly valid — for the point below it on the base. Only resolving the definition and
+  // comparing exactly can tell the two apart.
+  const resolvedAt = pointOnBody(geometry, candidate);
+  return typeof resolvedAt !== 'string' && vEq(resolvedAt, at) ? candidate : null;
+}
+
+/** A rational as a definition writes it: `1`, `-1`, `3/4`. */
+function ratText(value: Rat): string {
+  return value.d === 1n ? String(value.n) : `${value.n}/${value.d}`;
+}
+
+/**
+ * Where each corner of a round solid's polygon section sits.
+ *
+ * Only a cylinder or a cone reaches here, and only through an axial plane, so every corner
+ * is either on the rim of a cap or at the cone's apex — which is a point of the scene
+ * already, and is named as one rather than as a third kind of support.
+ */
+function solidSupports(
+  body: { id: string; geometry: BodyGeometry },
+  apexId: string | null,
+  polygon: readonly V3[],
+): (SectionVertexSupport | null)[] {
+  const { geometry } = body;
+  const apexAt = geometry.kind === 'cone' ? geometry.apex : null;
+  return polygon.map((corner) => {
+    if (apexAt && apexId && vEq(corner, apexAt)) return { kind: 'vertex', pointId: apexId };
+    for (const cap of ['base', 'top'] as const) {
+      const def = rimDefinition(body.id, geometry, cap, corner);
+      if (def) return { kind: 'surface', def };
+    }
+    return null;
+  });
+}
+
+/** The section a plane cuts out of the polyhedron: the walk, and the names for its answers. */
+function polyhedronOutcome(
+  scene: Scene,
+  plane: Plane,
+  faces: readonly FigureFace[],
+): SectionOutcome {
+  if (faces.length === 0) {
+    // This object cuts the polyhedron, and a scene made of round solids has none. The
+    // sentence says that rather than «у фигуры не определены грани», which in a cylinder
+    // scene reads as a defect of the cylinder; it is the parser's own wording for the
+    // same fact, so the refusal has one voice wherever a teacher meets it.
+    return {
+      ok: false,
+      reason: scene.bodies.length > 0
+        ? 'В сцене нет многогранника: круглое тело рассекается выбором тела в поле «Что сечём»'
+        : 'У фигуры не определены грани',
+    };
+  }
+
+  const cut = crossSection(faces.map((face) => face.positions), plane);
+  if (!cut.ok) return { ok: false, reason: cut.error };
+
+  // Which vertex of the figure stands at a given exact position. The section walk is
+  // given bare coordinates, so this is how its answers get their names back.
+  const byPosition = new Map<string, string>();
+  for (const face of faces) {
+    for (const [index, position] of face.positions.entries()) {
+      if (!byPosition.has(pointKey(position))) byPosition.set(pointKey(position), face.ids[index]);
+    }
+  }
+  const vertexAt = (position: V3): string | null => byPosition.get(pointKey(position)) ?? null;
+
+  // A contact has zero planar area, so it is not a section and nothing is drawn for it
+  // (D-069). The object still exists and says which vertex or which edge the plane
+  // merely touches — that sentence is the answer to «почему ничего не нарисовалось».
+  if (cut.section.kind === 'point') {
+    const id = vertexAt(cut.section.point);
+    return { ok: false, reason: `Плоскость касается многогранника в вершине ${id === null ? '?' : pointName(scene, id)}` };
+  }
+  if (cut.section.kind === 'segment') {
+    // The edge is named by the project's one display rule, so the sentence says «AB»
+    // however the walk happened to collect its two ends.
+    const ids = cut.section.endpoints.map(vertexAt);
+    const named = ids.every((id): id is string => id !== null)
+      ? faceRefsForDisplay(scene, ids).map((id) => pointName(scene, id)).join('')
+      : '?';
+    return { ok: false, reason: `Плоскость касается многогранника по ребру ${named}` };
+  }
+
+  const supportOf = (support: SectionSupport): SectionVertexSupport | null => {
+    if (support.kind === 'vertex') {
+      const pointId = byPosition.get(pointKey(support.at));
+      return pointId === undefined ? null : { kind: 'vertex', pointId };
+    }
+    const a = byPosition.get(pointKey(support.from));
+    const b = byPosition.get(pointKey(support.to));
+    return a === undefined || b === undefined ? null : { kind: 'edge', a, b };
+  };
+
+  return {
+    ok: true,
+    geometry: {
+      kind: 'polygon',
+      polygon: cut.section.polygon,
+      supports: cut.section.supports.map(supportOf),
+      area: cut.section.area,
+      coincidesWithFace: cut.section.coincidesWithFace,
+    },
+  };
+}
+
+/**
+ * The section a plane cuts out of a round solid.
+ *
+ * The mathematics and every refusal are `solidSection`'s — the same function the solution
+ * writes its argument from, including the one refusal that matters most: an oblique cut of a
+ * cylinder or a cone is an ellipse, a parabola or a hyperbola, and the platform says so
+ * instead of drawing a plausible curve (D-069). What this function adds is the names: a rim
+ * corner gets the definition a teacher would write beside it.
+ */
+function solidOutcome(
+  scene: Scene,
+  plane: Plane,
+  target: { kind: 'body'; id: string; geometry: BodyGeometry },
+): SectionOutcome {
+  const cut = solidSection(target.geometry, plane);
+  if (!cut.ok) {
+    // `solidSection` writes its reasons as clause fragments, because a solution step reads
+    // them mid-sentence. The object list reads them as sentences, so the first letter is
+    // raised here rather than a second set of strings being kept beside them.
+    return { ok: false, reason: cut.reason.charAt(0).toUpperCase() + cut.reason.slice(1) };
+  }
+  if (cut.section.kind === 'circle') {
+    return {
+      ok: true,
+      geometry: {
+        kind: 'circle',
+        center: cut.section.center,
+        normal: cut.section.normal,
+        radiusSq: cut.section.radiusSq,
+        note: cut.note,
+      },
+    };
+  }
+  const body = scene.bodies.find((candidate) => candidate.id === target.id);
+  const apexId = body && body.kind === 'cone' ? body.apex : null;
+  const polygon = cut.section.polygon;
+  return {
+    ok: true,
+    geometry: {
+      kind: 'polygon',
+      polygon,
+      supports: solidSupports(target, apexId, polygon),
+      area: polygonArea(polygon),
+      coincidesWithFace: false,
+      note: cut.note,
+    },
+  };
+}
+
+/**
+ * The section a plane through three given points cuts out of a given target.
+ *
+ * One entry point for everything that asks the question: the resolved scene, and the
+ * «Сечение» form of «+ Добавить объект», which has to refuse *before* the press rather
+ * than build an object that immediately explains itself.
+ */
+export function sectionOutcome(
+  scene: Scene,
+  corners: readonly [V3, V3, V3],
+  target: SectionTarget,
+): SectionOutcome {
+  const plane = planeFromPoints(corners[0], corners[1], corners[2]);
+  if (!plane) return { ok: false, reason: 'Три точки плоскости лежат на одной прямой' };
+  return target.kind === 'polyhedron'
+    ? polyhedronOutcome(scene, plane, target.faces)
+    : solidOutcome(scene, plane, target);
+}
+
+/**
+ * Every section of the scene against the current figure.
+ *
+ * Shaped like `resolveCircles`: one record per stored object, carrying either geometry or
+ * the sentence that explains why there is none. A section whose plane point failed to
+ * resolve reports that point rather than the cut — the cause is one step earlier, and the
+ * same holds for a body that no longer resolves.
+ */
+export function resolveSections(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+): ResolvedSection[] {
+  // Resolved once for the whole list: see `sectionTarget`.
+  const bodies = scene.sections.some((section) => section.target !== undefined)
+    ? resolveBodies(scene, resolved)
+    : [];
+  return scene.sections.map((section) => {
+    const base = {
+      id: section.id,
+      plane: section.plane,
+      ...(section.target === undefined ? {} : { target: section.target }),
+      color: section.color,
+      bold: section.bold === true,
+    };
+
+    const corners: V3[] = [];
+    for (const ref of section.plane) {
+      const point = resolved.byId.get(ref);
+      if (!point?.position) {
+        return { ...base, geometry: null, error: `Точка ${displayName(point?.name ?? ref)} не вычислена` };
+      }
+      corners.push(point.position);
+    }
+
+    const target = sectionTarget(scene, resolved, faces, section.target, bodies);
+    if (typeof target === 'string') return { ...base, geometry: null, error: target };
+
+    const outcome = sectionOutcome(scene, corners as [V3, V3, V3], target);
+    return outcome.ok
+      ? { ...base, geometry: outcome.geometry, error: null }
+      : { ...base, geometry: null, error: outcome.reason };
+  });
+}

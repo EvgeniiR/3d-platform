@@ -11,7 +11,7 @@
  * в пространство лучом вдоль взгляда, и дальше её разбирает общий код.
  */
 
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
 import {
   bodyHitAt,
   hitAt,
@@ -23,8 +23,9 @@ import type { Pt2, Vec } from '../geometry/vec';
 import type { ProjectionLabels } from '../model/projection';
 import type { InteractionMode } from '../app/store';
 import type { StatementReference } from '../app/document';
-import type { SceneObjectSelection } from '../app/selection';
+import type { OperandKind, SceneObjectSelection } from '../app/selection';
 import { cssColor, PALETTE } from '../scene/palette';
+import { labelScaleFactor, type LabelScale } from '../scene/view';
 import {
   advanceGesture,
   beginGesture,
@@ -39,7 +40,7 @@ import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/scene';
 import { pickCircleOnScreen } from '../scene/circlePicking';
-import { segmentScreenHit } from './flatPicking';
+import { chooseFlatObject, segmentScreenHit } from './flatPicking';
 import type { RenderFigure } from '../scene/viewport';
 
 /** A solution or statement cue already translated to the drawing. */
@@ -83,8 +84,18 @@ export interface ProjectionPanelProps {
   referencePickActive?: boolean;
   taskPickActive?: boolean;
   onPickReference?: (reference: StatementReference) => void;
-  selectedObject?: SceneObjectSelection | null;
-  secondarySelectedObject?: SceneObjectSelection | null;
+  /**
+   * Everything selected right now, in the order it was chosen. The drawing marks every
+   * member the same way; the order matters only to whoever reads the selection back.
+   */
+  selectedObjects?: readonly SceneObjectSelection[];
+  /**
+   * The kinds of object a press may name right now. Set while an action over several
+   * objects waits for its next operand: what cannot answer the request does not take the
+   * press (see `chooseFlatObject`). Absent in ordinary work, where the nearest drawn
+   * thing wins.
+   */
+  wantedOperands?: readonly OperandKind[] | null;
   onSelectObject?: (selection: SceneObjectSelection, additive: boolean) => void;
   onPickNothing?: () => void;
   onContextObject?: (
@@ -96,6 +107,8 @@ export interface ProjectionPanelProps {
   showLabels: boolean;
   showLengths: boolean;
   showHeights: boolean;
+  /** Размер чертежа — тот же, что у сцены и развёртки; см. `NetPanelProps.labelScale`. */
+  labelScale: LabelScale;
   /** Показывать закрытые телом линии пунктиром. */
   dashed: boolean;
   /**
@@ -146,8 +159,7 @@ interface Corner {
 }
 
 export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
-  const selectedObjects = [props.selectedObject, props.secondarySelectedObject]
-    .filter((selection): selection is SceneObjectSelection => Boolean(selection));
+  const selectedObjects = props.selectedObjects ?? [];
   const { projection, labels } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const focusedBodies = useMemo(
@@ -315,6 +327,38 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     }, pickRadiusPx(event.pointerType));
   };
 
+  /**
+   * Ближайшая сторона сечения под указателем.
+   *
+   * Контур — тонкая цель, как линия, и целятся именно в него. Заливка сечения на этом
+   * чертеже щелчок не принимает (`pointer-events: none`): на плоском чертеже нет
+   * глубины, которой заливки соревнуются в сцене, а грань под сечением обязана
+   * остаться доступной.
+   */
+  const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
+    const svg = svgRef.current;
+    if (!svg || props.taskPickActive || props.referencePickActive) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const radius = pickRadiusPx(event.pointerType);
+    let nearest: { id: string; distance: number } | null = null;
+    for (const section of projection.sections) {
+      // Стороны многоугольника и куски окружности — одно и то же для попадания: ломаная
+      // из двух точек. Круглое сечение обязано браться щелчком наравне с прочими (D-073).
+      const strokes = [
+        ...section.sides.map((side) => [side.a, side.b] as const),
+        ...section.arcs.flatMap((arc) => arc.at.slice(1).map((at, index) => [arc.at[index], at] as const)),
+      ];
+      for (const [a, b] of strokes) {
+        const from = svgScreenPoint(svg, toSvg(a));
+        const to = svgScreenPoint(svg, toSvg(b));
+        if (!from || !to) continue;
+        const distance = screenSegmentDistance(pointer, from, to);
+        if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { id: section.id, distance };
+      }
+    }
+    return nearest;
+  };
+
   const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>, reference: Extract<StatementReference, { kind: 'line' }>) => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -335,17 +379,19 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
     const reference = referenceAt(event, !props.taskPickActive);
-    const circle = circleAt(event);
-    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
-    if (circle && reference?.kind !== 'point' && (!line || circle.distance + 0.01 < line.distance)) return { kind: 'circle', id: circle.id };
-    if (!reference) return null;
-    if (reference.kind === 'point') return { kind: 'point', id: reference.pointId };
-    if (reference.kind === 'body') return { kind: 'body', id: reference.bodyId };
-    if (reference.kind === 'face') return { kind: 'face', ids: [...reference.refs] };
-    if (reference.kind !== 'line') return null;
+    const picked = chooseFlatObject(
+      reference,
+      circleAt(event),
+      sectionAt(event),
+      reference?.kind === 'line' ? lineAt(event, reference) : null,
+      props.wantedOperands ?? null,
+    );
+    if (!picked) return null;
+    if (picked.kind === 'face') return { kind: 'face', ids: [...picked.refs] };
+    if (picked.kind !== 'line') return picked;
     const segment = projection.edges.find((candidate) => (
-      (candidate.aId === reference.a && candidate.bId === reference.b)
-      || (candidate.aId === reference.b && candidate.bId === reference.a)
+      (candidate.aId === picked.a && candidate.bId === picked.b)
+      || (candidate.aId === picked.b && candidate.bId === picked.a)
     ));
     if (!segment) return null;
     return segment.kind === 'edge'
@@ -552,10 +598,15 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     );
   }
 
-  const font = unit * 0.042;
+  // Ступень размера идёт в две величины, из которых выведено всё читаемое: подпись
+  // с ореолом и размер отметки угла.
+  const step = labelScaleFactor(props.labelScale);
+  const font = unit * 0.042 * step;
   /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
   const halo = font * 0.22;
-  const mark = unit * 0.03;
+  const mark = unit * 0.03 * step;
+  /** Толщина линий задана в стилях, в экранных пикселях: ступень идёт туда множителем. */
+  const lineStyle = { '--flat-line': String(step) } as CSSProperties;
 
   return (
     <div className="proj-panel">
@@ -565,6 +616,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       <svg
         ref={svgRef}
         className={`proj-svg${placing || props.referencePickActive ? ' proj-svg--placing' : ''}`}
+        style={lineStyle}
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
         role="graphics-document"
@@ -594,12 +646,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             face.front ? (
               <polygon
                 key={face.ids.join()}
-                className={index === projection.baseFace ? 'proj-face proj-face--base' : 'proj-face'}
+                className={`${index === projection.baseFace ? 'proj-face proj-face--base' : 'proj-face'}${face.color === undefined ? '' : ' proj-face--painted'}`}
                 data-selected={selectedObjects.some((selection) => selection.kind === 'face'
                   && [...selection.ids].sort().join('|') === [...face.ids].sort().join('|'))}
                 data-testid="projection-face"
+                data-painted={face.color === undefined ? undefined : 'true'}
                 points={face.at.map((p) => toSvg(p).join(',')).join(' ')}
-                fill={cssColor(PALETTE.face)}
+                fill={cssColor(face.color ?? PALETTE.face)}
               />
             ) : null,
           )}
@@ -648,7 +701,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                     x2={toSvg(segment[1])[0]}
                     y2={toSvg(segment[1])[1]}
                     stroke={style?.color}
-                    strokeWidth={style?.bold ? 4.5 : undefined}
+                    strokeWidth={style?.bold ? 4.5 * step : undefined}
                     vectorEffect="non-scaling-stroke"
                   />
                 ))}
@@ -662,7 +715,79 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                       points={arc.at.map((at) => toSvg(at).join(',')).join(' ')}
                       fill="none"
                       stroke={style?.color}
-                      strokeWidth={style?.bold ? 4.5 : undefined}
+                      strokeWidth={style?.bold ? 4.5 * step : undefined}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                })}
+              </g>
+            );
+          })}
+        </g>
+
+        {/* Сечение: полупрозрачная заливка и контур, режущийся общим правилом видимости.
+            Выключатель «Заливка поверхностей» его не снимает — он про непрозрачность
+            тела, а сечение это пометка учителя (D-092). */}
+        <g>
+          {projection.sections.map((section) => {
+            const style = props.styles.get(section.id);
+            return (
+              <g
+                key={section.id}
+                data-testid="projection-section"
+                data-section-id={section.id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === section.id)}
+              >
+                {section.at.length >= 3 ? (
+                  <polygon
+                    className="proj-section-fill"
+                    points={section.at.map((p) => toSvg(p).join(',')).join(' ')}
+                    fill={style?.color ?? cssColor(PALETTE.drawn)}
+                    pointerEvents="none"
+                  />
+                ) : null}
+                {section.sides.map((side, index) => (
+                  <line
+                    key={`${section.id}-hit-${index}`}
+                    x1={toSvg(side.a)[0]}
+                    y1={toSvg(side.a)[1]}
+                    x2={toSvg(side.b)[0]}
+                    y2={toSvg(side.b)[1]}
+                    stroke="transparent"
+                    strokeWidth={20}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {section.sides.map((side, index) => {
+                  const hidden = side.hidden && props.dashed;
+                  return (
+                    <line
+                      key={`${section.id}-${index}`}
+                      className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                      data-testid={hidden ? 'projection-section-hidden' : 'projection-section-side'}
+                      x1={toSvg(side.a)[0]}
+                      y1={toSvg(side.a)[1]}
+                      x2={toSvg(side.b)[0]}
+                      y2={toSvg(side.b)[1]}
+                      stroke={style?.color}
+                      strokeWidth={style?.bold ? 4.5 * step : undefined}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                })}
+                {/* Круглое сечение: его дальняя половина закрыта телом, поэтому кусками,
+                    ровно как окружность основания у очерка тела. */}
+                {section.arcs.map((arc, index) => {
+                  const hidden = arc.hidden && props.dashed;
+                  return (
+                    <polyline
+                      key={`${section.id}-arc-${index}`}
+                      className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                      data-testid={hidden ? 'projection-section-hidden' : 'projection-section-side'}
+                      points={arc.at.map((at) => toSvg(at).join(',')).join(' ')}
+                      fill="none"
+                      stroke={style?.color}
+                      strokeWidth={style?.bold ? 4.5 * step : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
                   );

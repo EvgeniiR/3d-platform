@@ -1,6 +1,10 @@
 import type { ObjectActionContext } from './objectActions';
 import { objectActions, selectionDescription } from './objectActions';
-import { pairTask, type SceneObjectSelections } from './selection';
+import { multiObjectActions } from './multiObjectActions';
+import type { SceneObjectSelections } from './selection';
+
+/** A refusal written as a button's hint starts a sentence here, so it loses its capital. */
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** The neutral status strip names the current object and asks for exactly one next step. */
 export interface ContextStatus {
@@ -22,15 +26,31 @@ export function selectionContextStatus(
     selectionDescription(context.state.scene, context.faces, selection));
   if (descriptions.some((description) => description === null)) return null;
 
-  if (selections.length === 2) {
-    const task = pairTask(selections, context.state.scene);
-    const names = descriptions.map((description) => description?.label ?? '').join(' и ');
-    return {
-      mode: 'Пара объектов',
-      message: task
-        ? `Выбраны: ${names} — ${task.nextStep}`
-        : `Выбраны: ${names} — прямой вопрос не поддерживается; выберите две прямые либо точку и грань`,
-    };
+  if (selections.length > 1) {
+    const labels = descriptions.map((description) => description?.label ?? '');
+    const names = labels.length > 1
+      ? `${labels.slice(0, -1).join(', ')} и ${labels[labels.length - 1]}`
+      : labels[0];
+    /*
+     * The strip quotes the button rather than paraphrasing it. `multiObjectActions` words
+     * every action over a set of objects once; a second, lower-case retelling here would
+     * be a place for the two to drift apart, and a teacher looking for what was promised
+     * would be hunting for a button that says something else.
+     *
+     * «Нет общего действия» is reserved for what it says. A set whose every action is
+     * refused — most often because the construction is already standing on the drawing —
+     * is answered with that refusal instead, because the two states look identical from
+     * the strip and mean opposite things.
+     */
+    const actions = multiObjectActions(context, selections);
+    const ready = actions.find((action) => !action.disabled);
+    const refused = actions[0];
+    const mode = selections.length > 2 ? 'Три объекта' : 'Два объекта';
+    if (ready) return { mode, message: `Выбраны: ${names} — в левой колонке «${ready.label}»` };
+    if (refused?.hint) return { mode, message: `Выбраны: ${names} — ${lowerFirst(refused.hint)}` };
+    // One line, and no list of combinations: the inspector of the set has room to name
+    // them and does; the strip that tried to do both wrapped and lost its last words.
+    return { mode, message: `Выбраны: ${names} — общего действия для них нет` };
   }
 
   const selection = selections[0];

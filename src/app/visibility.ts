@@ -20,7 +20,8 @@
  * holds is drawn whatever its flag says, so a solution hint never points into emptiness.
  * The hide action for such an object is unavailable and says so; if the object is named
  * after it was hidden — a task kind that takes the only solid of the scene by itself, for
- * instance — it comes back for the same, stated reason.
+ * instance — it comes back for the same, stated reason. A plane section is the one
+ * deliberate exception, and `hiddenObjects` says why where it is made.
  */
 
 import { segmentId } from '../model/scene';
@@ -33,6 +34,7 @@ export type HideableRef =
   | { kind: 'point'; id: string }
   | { kind: 'segment'; id: string }
   | { kind: 'circle'; id: string }
+  | { kind: 'section'; id: string }
   | { kind: 'body'; id: string };
 
 /** Everything the drawings must leave out right now, by kind. */
@@ -40,6 +42,7 @@ export interface HiddenObjects {
   points: ReadonlySet<string>;
   segments: ReadonlySet<string>;
   circles: ReadonlySet<string>;
+  sections: ReadonlySet<string>;
   bodies: ReadonlySet<string>;
 }
 
@@ -54,6 +57,7 @@ export const NOTHING_HIDDEN: HiddenObjects = {
   points: new Set(),
   segments: new Set(),
   circles: new Set(),
+  sections: new Set(),
   bodies: new Set(),
 };
 
@@ -79,6 +83,10 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
       return scene.circles.some((circle) => circle.id === selection.id)
         ? { kind: 'circle', id: selection.id }
         : null;
+    case 'section':
+      return scene.sections.some((section) => section.id === selection.id)
+        ? { kind: 'section', id: selection.id }
+        : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id)
         ? { kind: 'body', id: selection.id }
@@ -98,6 +106,8 @@ export function flaggedHidden(scene: Scene, ref: HideableRef): boolean {
       return scene.segments.some((segment) => segment.id === ref.id && segment.hidden === true);
     case 'circle':
       return scene.circles.some((circle) => circle.id === ref.id && circle.hidden === true);
+    case 'section':
+      return scene.sections.some((section) => section.id === ref.id && section.hidden === true);
     case 'body':
       return scene.bodies.some((body) => body.id === ref.id && body.hidden === true);
   }
@@ -167,6 +177,7 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
   const anyFlag = scene.points.some((point) => point.hidden)
     || scene.segments.some((segment) => segment.hidden)
     || scene.circles.some((circle) => circle.hidden)
+    || scene.sections.some((section) => section.hidden)
     || scene.bodies.some((body) => body.hidden);
   if (!anyFlag) return NOTHING_HIDDEN;
   const named = namedByTask(input);
@@ -176,6 +187,25 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
     points: take(scene.points),
     segments: take(scene.segments),
     circles: take(scene.circles),
+    /*
+     * A section stays hidden even while the task speaks about its plane — on purpose.
+     *
+     * A task field can be recognised as naming one (`sectionOfTaskField`), so this is a
+     * decision and no longer a gap. Three things make it the right one. The polygon of a
+     * section is normally the *answer*: «постройте сечение плоскостью MNK и найдите его
+     * площадь» is the commonest section task there is, and the inspector already keeps its
+     * area behind a deliberate reveal for exactly that reason (D-059) — drawing the shape
+     * is a larger disclosure than printing the number. Hiding one is therefore lesson
+     * preparation, «постройте сами», and the override would take that away and disable
+     * «Скрыть» on top of it.
+     *
+     * The danger the override exists against does not arise here either: a revealed step
+     * draws the cut from its own cue, which the solver computes from the plane and which
+     * this set never filters. And what the sentence actually names is the three points of
+     * the plane — those are task-field values, so the ordinary rule above already keeps
+     * every letter the statement says on the drawing.
+     */
+    sections: take(scene.sections),
     bodies: take(scene.bodies),
   };
 }
@@ -186,6 +216,7 @@ export function hasHiddenObjects(input: VisibilityInput): boolean {
   return hidden.points.size > 0
     || hidden.segments.size > 0
     || hidden.circles.size > 0
+    || hidden.sections.size > 0
     || hidden.bodies.size > 0;
 }
 
@@ -202,6 +233,7 @@ export function withEverythingShown(scene: Scene): Scene {
     points: scene.points.map(show),
     segments: scene.segments.map(show),
     circles: scene.circles.map(show),
+    sections: scene.sections.map(show),
     // The cast is the one `updateBody` already uses: spreading a discriminated union
     // loses the tag for the compiler, though not for the value.
     bodies: scene.bodies.map((body) => show(body) as SceneBody),
@@ -242,6 +274,10 @@ export function withHidden(scene: Scene, ref: HideableRef, hidden: boolean): Sce
     case 'circle': {
       const circles = replace(scene.circles, (circle) => change(circle, true));
       return circles ? { ...scene, circles } : scene;
+    }
+    case 'section': {
+      const sections = replace(scene.sections, (section) => change(section, true));
+      return sections ? { ...scene, sections } : scene;
     }
     case 'body': {
       const bodies = replace(scene.bodies, (body) => change(body, true) as SceneBody);

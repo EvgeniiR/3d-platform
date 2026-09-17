@@ -13,7 +13,7 @@ import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { faceRefsForDisplay } from '../model/scene';
 import type { Scene } from '../model/types';
-import type { TaskKind } from '../solve/types';
+import { getTaskSpec, type TaskKind } from '../solve/types';
 
 export type SceneObjectSelection =
   | { kind: 'point'; id: string }
@@ -21,14 +21,74 @@ export type SceneObjectSelection =
   | { kind: 'edge'; key: string; pointIds: [string, string] }
   | { kind: 'face'; ids: string[] }
   | { kind: 'circle'; id: string }
+  | { kind: 'section'; id: string }
   | { kind: 'body'; id: string };
 
 /**
  * The one transient selection shared by every drawing and the object inspector.
- * Operations below keep it at no more than two members; the array form makes stale
- * member compaction explicit after deletion, rebuild, and undo.
+ *
+ * Operations below keep it at no more than `MAX_SELECTED_OBJECTS` members; the array form
+ * makes stale member compaction explicit after deletion, rebuild, and undo.
  */
 export type SceneObjectSelections = readonly SceneObjectSelection[];
+
+/**
+ * How many objects may be chosen at once.
+ *
+ * Three, because a cutting plane is named by three points and that construction — «сечение
+ * через три точки» — is the commonest one of the whole course. Nothing the platform can do
+ * takes four, and an unbounded selection would turn a mis-click into a set nobody meant to
+ * build.
+ *
+ * The order carries meaning — the first member is the object an action was started from —
+ * but the drawings do not draw it: every member gets the one selection highlight, and what
+ * says which is which is the numbered list in the inspector of the set. A second highlight
+ * colour would have to mean something at a glance, and «этот был первым» is not something
+ * a class needs to read off the figure.
+ */
+export const MAX_SELECTED_OBJECTS = 3;
+
+/**
+ * The kinds of object an action over several objects takes as an operand.
+ *
+ * A section of the polyhedron and a round solid are deliberately absent: no such action
+ * names one yet, and a request that could never be satisfied is worse than no request.
+ */
+export type OperandKind = 'point' | 'line' | 'face' | 'circle';
+
+/** Which operand this object can be, or null when no action takes it as one. */
+export function operandKind(selection: SceneObjectSelection): OperandKind | null {
+  switch (selection.kind) {
+    case 'point':
+      return 'point';
+    case 'segment':
+    case 'edge':
+      return 'line';
+    case 'face':
+      return 'face';
+    case 'circle':
+      return 'circle';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The text that stands for a chosen object.
+ *
+ * An object of the selection is rebuilt on every render, so its identity says nothing: the
+ * same face chosen twice is two objects to React and one to the drawing. Everything that
+ * has to notice *which* object is chosen — the inspector's remount key, the effects that
+ * push the selection into WebGL — compares these strings instead, and there is one rule
+ * for writing them.
+ */
+export function selectionKey(selection: SceneObjectSelection): string {
+  return selection.kind === 'face'
+    ? `face:${selection.ids.join('|')}`
+    : selection.kind === 'edge'
+      ? `edge:${selection.key}`
+      : `${selection.kind}:${selection.id}`;
+}
 
 export interface PairTask {
   kind: Extract<TaskKind, 'angle-lines' | 'distance-point-plane'>;
@@ -52,6 +112,7 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
     case 'point':
     case 'segment':
     case 'circle':
+    case 'section':
     case 'body':
       return one.id === (two as typeof one).id;
     case 'edge':
@@ -62,8 +123,10 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
 }
 
 /**
- * Ordinary selection replaces the pair. Additive selection toggles an existing member,
- * appends a second member, or replaces the secondary member while preserving the first.
+ * Ordinary selection replaces the whole set. Additive selection toggles an existing
+ * member, appends one while there is room, and once the set is full replaces the member
+ * added last — the first one is the object an action was started from and is never the
+ * one a further click takes away.
  */
 export function updateSelections(
   current: SceneObjectSelections,
@@ -73,8 +136,8 @@ export function updateSelections(
   if (!additive) return [selection];
   const existing = current.findIndex((candidate) => sameSelection(candidate, selection));
   if (existing >= 0) return current.filter((_, index) => index !== existing);
-  if (current.length === 0) return [selection];
-  return [current[0], selection];
+  if (current.length < MAX_SELECTED_OBJECTS) return [...current, selection];
+  return [...current.slice(0, MAX_SELECTED_OBJECTS - 1), selection];
 }
 
 /**
@@ -110,6 +173,8 @@ export function liveSelection(
     }
     case 'circle':
       return scene.circles.some((circle) => circle.id === selection.id) ? selection : null;
+    case 'section':
+      return scene.sections.some((section) => section.id === selection.id) ? selection : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id) ? selection : null;
     case 'face': {
@@ -124,7 +189,7 @@ export function liveSelection(
   }
 }
 
-/** Apply the one liveness rule to both members, compacting and de-duplicating the pair. */
+/** Apply the one liveness rule to every member, compacting and de-duplicating the set. */
 export function liveSelections(
   selections: SceneObjectSelections,
   scene: Scene,
@@ -135,21 +200,41 @@ export function liveSelections(
     const current = liveSelection(selection, scene, faces);
     if (current && !live.some((candidate) => sameSelection(candidate, current))) live.push(current);
   }
-  return live.slice(0, 2);
+  return live.slice(0, MAX_SELECTED_OBJECTS);
 }
 
-const isLine = (
-  selection: SceneObjectSelection,
-): selection is Extract<SceneObjectSelection, { kind: 'segment' | 'edge' }> =>
+/**
+ * A selected line, whichever of the two kinds it is. The question about the angle between
+ * two lines and the construction of their intersection both take exactly this shape.
+ */
+export type LineSelection = Extract<SceneObjectSelection, { kind: 'segment' | 'edge' }>;
+
+export const isLineSelection = (selection: SceneObjectSelection): selection is LineSelection =>
   selection.kind === 'segment' || selection.kind === 'edge';
 
-const canonicalLine = (scene: Scene, selection: Extract<SceneObjectSelection, { kind: 'segment' | 'edge' }>): string[] =>
+const canonicalLine = (scene: Scene, selection: LineSelection): string[] =>
   faceRefsForDisplay(scene, selection.pointIds);
+
+/**
+ * How many points this task's field holds — the field's own answer, not a number repeated
+ * here.
+ *
+ * A plane is three points in this document (D-092), and a quadrilateral face has four.
+ * Writing all four produced a task the application accepted and its own parser refused,
+ * so the lesson was saved and then rejected on the next load: «в поле „Плоскость" нужно
+ * 3 точек, указано 4», and the teacher got the default cube back. The face's plane is
+ * named by three of its vertices in the traversal that names the face, which is what
+ * «плоскость ABC» means at the board anyway.
+ */
+function planePoints(kind: TaskKind, key: string, refs: readonly string[]): string[] {
+  const count = getTaskSpec(kind).slots.find((slot) => slot.key === key)?.count;
+  return count === undefined ? [...refs] : refs.slice(0, count);
+}
 
 /**
  * The only rule that turns a selected pair into a supported school question. The result
  * uses the canonical task slot keys and canonical endpoint/face traversals expected by the
- * existing solvers and statement builder.
+ * existing solvers and statement builder, and never more points than a field can hold.
  */
 export function pairTask(
   selections: SceneObjectSelections,
@@ -157,7 +242,7 @@ export function pairTask(
 ): PairTask | null {
   if (selections.length !== 2) return null;
   const [first, second] = selections;
-  if (isLine(first) && isLine(second)) {
+  if (isLineSelection(first) && isLineSelection(second)) {
     const lines = [canonicalLine(scene, first), canonicalLine(scene, second)]
       .sort((one, two) => {
         const oneKey = one.join('|');
@@ -178,7 +263,10 @@ export function pairTask(
     kind: 'distance-point-plane',
     label: 'Найти расстояние до плоскости',
     nextStep: 'можно найти расстояние до плоскости',
-    slots: { point: [point.id], plane: faceRefsForDisplay(scene, face.ids) },
+    slots: {
+      point: [point.id],
+      plane: planePoints('distance-point-plane', 'plane', faceRefsForDisplay(scene, face.ids)),
+    },
   };
 }
 
@@ -211,9 +299,11 @@ export function selectionMeasure(
     if (!face) return null;
     return faceMeasures(face.positions, scale)[0] ?? null;
   }
-  // A point, a circle and a solid are named by their own measurements in the inspector.
-  // None of them has a single leading quantity worth carrying to the object itself:
-  // coordinates are already written by the «Координаты» switch, and a volume does not
-  // live at a drawing.
+  // A point, a circle, a section and a solid are named by their own measurements in the
+  // inspector. None of them has a single leading quantity worth carrying to the object
+  // itself: coordinates are already written by the «Координаты» switch, and a volume does
+  // not live at a drawing. A section's area is deliberately among them — it is usually
+  // the answer of the task, and selecting the object must not write it on the board
+  // (D-059).
   return null;
 }

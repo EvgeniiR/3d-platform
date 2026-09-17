@@ -235,7 +235,15 @@ async function vertexAt(page: Page, name: string): Promise<{ x: number; y: numbe
   return { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] };
 }
 
-test('the visible second-object action builds a pair without a keyboard', async ({ page }) => {
+/**
+ * An action over several objects, start to finish, with a finger alone.
+ *
+ * At a board there is no Ctrl and no keyboard to hold it with, so the whole route has to
+ * live on the screen: the object's own inspector offers the action, the request bar says
+ * what is still missing, and a tap on the next drawing names it. A slip of the finger is
+ * the ordinary case there, and it must not throw the started construction away.
+ */
+test('an action over several objects is started and finished by finger alone', async ({ page }) => {
   await useCoarsePointer(page);
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const a = await findPointSpot(page, 'A');
@@ -255,24 +263,27 @@ test('the visible second-object action builds a pair without a keyboard', async 
   };
 
   await tap(at(a, b));
-  const chooseSecond = page.getByRole('button', { name: 'Выбрать второй объект', exact: true });
-  await expect(chooseSecond).toBeVisible();
-  expect((await chooseSecond.boundingBox())?.height).toBeGreaterThanOrEqual(48);
-  await chooseSecond.tap();
-  await expect(page.locator('.capture-bar')).toContainText('Второй объект');
+  // The first object chosen already says that actions over several objects exist.
+  const group = page.locator('.column--left [data-action-group="several"]');
+  await expect(group.locator('h4')).toHaveText('С другими объектами');
+  const question = group.getByRole('button', { name: 'Найти угол с другой прямой…', exact: true });
+  await expect(question).toBeVisible();
+  expect((await question.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  await question.tap();
+  await expect(page.locator('.capture-bar')).toContainText('Найти угол с другой прямой');
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
 
   // A miss keeps the first line and the explicit capture alive.
   await tap({ x: box.x + 12, y: box.y + box.height - 12 });
-  await expect(page.locator('.capture-bar')).toContainText('Выберите другой объект');
+  await expect(page.locator('.toast')).toContainText('Объект не выбран. Укажите вторую прямую');
+  await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'edge');
 
   await tap(at(b, b1));
-  const pair = page.locator('.column--left .pair-inspector');
-  await expect(pair).toHaveAttribute('data-inspects', 'pair');
+  // Naming the last object runs the action itself — there is no second press to find.
+  const several = page.locator('.column--left [data-inspects="several"]');
+  await expect(several.locator('.several-inspector__objects li')).toHaveCount(2);
   await expect(page.locator('.capture-bar')).toHaveCount(0);
-  const question = pair.getByRole('button', { name: 'Найти угол между прямыми' });
-  expect((await question.boundingBox())?.height).toBeGreaterThanOrEqual(48);
-  await question.tap();
   await expect(page.locator('.slot__count')).toHaveText(['2/2', '2/2']);
 });
 

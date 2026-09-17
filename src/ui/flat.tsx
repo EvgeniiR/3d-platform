@@ -15,6 +15,14 @@ export interface FlatStyle {
   color: string;
   bold?: boolean;
   arrow?: boolean;
+  /**
+   * Ребро многогранника, а не проведённое построение.
+   *
+   * Нужно ровно одному правилу: линия вектора не доходит до конца, освобождая место
+   * острию, а у ребра конец — это вершина, где сходятся другие рёбра, и укороченная
+   * линия оставила бы в каркасе дыру. Ребро рисуется целиком, остриё ставится в вершину.
+   */
+  edge?: boolean;
 }
 
 /** Экранная геометрия для выбора объектов на SVG-чертежах. */
@@ -40,13 +48,18 @@ export function screenSegmentDistance(point: Pt2, from: Pt2, to: Pt2): number {
  * одинаково, а красная жирная линия остаётся красной жирной везде.
  */
 export function flatStyles(
-  segments: readonly { id: string; color: number; bold?: boolean; arrow?: boolean }[],
+  segments: readonly { id: string; kind?: 'edge' | 'drawn'; color: number; bold?: boolean; arrow?: boolean }[],
   circles: readonly { id: string; color: number; bold?: boolean }[] = [],
 ): Map<string, FlatStyle> {
   return new Map([
     ...segments.map((segment): [string, FlatStyle] => [
       segment.id,
-      { color: cssColor(segment.color), bold: segment.bold, arrow: segment.arrow },
+      {
+        color: cssColor(segment.color),
+        bold: segment.bold,
+        arrow: segment.arrow,
+        edge: segment.kind === 'edge',
+      },
     ]),
     ...circles.map((circle): [string, FlatStyle] => [
       circle.id,
@@ -121,7 +134,7 @@ export function FlatSegment({
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const length = Math.hypot(dx, dy) || 1;
-  const cut = Math.min(head, length * 0.4) * 0.85;
+  const cut = style.edge ? 0 : Math.min(head, length * 0.4) * 0.85;
   const tip: Pt2 = [b[0] - (dx / length) * cut, b[1] - (dy / length) * cut];
 
   return (

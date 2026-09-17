@@ -425,7 +425,13 @@ test('a transverse cylinder section produces a circle with pi in its exact area'
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
-  await page.getByRole('button', { name: 'Подготовить поперечное сечение' }).click();
+  // The cut is an object of the drawing first (D-092); the task is stated from it by the
+  // same press a section of the polyhedron offers.
+  await page.getByRole('button', { name: 'Построить поперечное сечение' }).click();
+  await openObjectCatalog(page);
+  await page.getByTestId('section-row').click();
+  await page.locator('.column--left .object-inspector')
+    .getByRole('button', { name: 'Найти площадь этого сечения' }).click();
 
   await expect(page.getByLabel('Что сечём', { exact: true })).toHaveValue('body-1');
   await expect(page.locator('.slot').filter({ hasText: 'Секущая плоскость' }).locator('.slot__count')).toHaveText('3/3');
@@ -504,7 +510,7 @@ test('ось цилиндра проводится одной кнопкой и 
   await expect(inspector.getByRole('button', { name: /^Провести ось/ })).toBeVisible();
 });
 
-test('an axial section of a cylinder is built and removed as one construction', async ({ page }) => {
+test('an axial section of a cylinder is an object, and gives its own four letters', async ({ page }) => {
   await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
@@ -516,16 +522,28 @@ test('an axial section of a cylinder is built and removed as one construction', 
     buttons.every((button) => button.scrollWidth <= button.clientWidth + 1),
   )).toBe(true);
 
+  // The press builds the object, not a set of loose lines: one rim point names the plane
+  // and nothing is drawn until the letters are asked for — by the object's own press.
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('section-row')).toHaveCount(1);
+  await expect(page.getByTestId('segment-row')).toHaveCount(0);
+  await page.getByTestId('section-row').click();
+  await inspector.getByRole('button', { name: 'Построить вершины и стороны' }).click();
+
+  // The rectangle the retired command used to materialise directly: four rim points and
+  // four sides, in one undoable step.
   await openObjectCatalog(page);
   await expect(page.getByTestId('point-def').filter({ hasText: /окружности .* основания/ })).toHaveCount(4);
   await expect(page.getByTestId('segment-row')).toHaveCount(4);
 
+  // Removing the cut removes the object. Its letters are ordinary points and lines now, so
+  // they stay — and the status line says so rather than letting the drawing look unchanged.
   await page.getByTestId('body-row').click();
   await inspector.getByRole('button', { name: 'Убрать осевое сечение' }).click();
+  await expect(page.getByTestId('removal-notice')).toContainText('вершины и стороны остались');
   await openObjectCatalog(page);
-  await expect(page.getByTestId('segment-row')).toHaveCount(0);
-  // Characteristic surface points remain useful as ordinary constructions.
-  await expect(page.getByTestId('point-def').filter({ hasText: /окружности .* основания/ })).toHaveCount(4);
+  await expect(page.getByTestId('section-row')).toHaveCount(0);
+  await expect(page.getByTestId('segment-row')).toHaveCount(4);
 });
 
 test('a recognized cube centre is semantic and cannot be duplicated', async ({ page }) => {

@@ -40,6 +40,8 @@ import { bodyClickToPointDef, bodyDefChart, bodyNetToPointDef, isBodySurfaceDef 
 import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
+import { resolveSections, type SectionGeometry } from '../model/sections';
+import { sectionOfTaskField, sectionOwnSides } from './sectionConstructions';
 import { circlePointFrame } from '../model/onCircle';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
@@ -48,6 +50,7 @@ import { projectionLabels, projectionPlaneOf } from '../model/projection';
 import {
   definitionRefs,
   canonicalEdgeKey,
+  canonicalFaceKey,
   describeBody,
   describeDefinition,
   faceEdges,
@@ -59,7 +62,7 @@ import {
 } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
 import { bodyColor, cssColor, PALETTE, segmentColor } from '../scene/palette';
-import type { ViewportFlags } from '../scene/view';
+import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
 import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, ScenePickHit } from '../scene/viewport';
 import { solve, type SolveInput } from '../solve/solvers';
 import { getMethodOptions } from '../solve/methods';
@@ -158,6 +161,7 @@ import { useAuth, type AuthState } from '../auth/useAuth';
 import {
   liveSelections,
   sameSelection,
+  type OperandKind,
   selectionMeasure,
   updateSelections,
   type SceneObjectSelection,
@@ -171,6 +175,7 @@ import {
   type SketchSelections,
 } from './sketchSelection';
 import {
+  acceptsOperand,
   describeSelection,
   objectActions,
   objectMenuActions,
@@ -178,7 +183,9 @@ import {
   sceneMenuActions,
   sceneMenuTitle,
   type ObjectAction,
+  type ObjectActionContext,
 } from './objectActions';
+import { collectingAction, multiObjectActions } from './multiObjectActions';
 import { selectionContextStatus } from './contextStatus';
 import { hiddenObjects, hideableRef } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
@@ -237,6 +244,45 @@ function parseBaseKey(value: string): ProjectionBase | null {
 }
 
 /** The same exact body converted to the numeric geometry used for net layout. */
+/**
+ * A resolved round solid in the numbers the drawings use.
+ *
+ * One conversion, asked by the body itself and by a section lying on its surface. Two
+ * copies could put the surface in two places, and then a circular cut would dash against
+ * the wrong half of its own body.
+ */
+function renderSolid(shape: BodyGeometry, radiusSq: number): RenderSolid {
+  const radius = Math.sqrt(Math.max(0, radiusSq));
+  return shape.kind === 'sphere'
+    ? { kind: 'sphere', center: vApprox(shape.center), radius }
+    : shape.kind === 'cylinder'
+      ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
+      : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
+}
+
+/**
+ * The highlight that points at one section, whatever shape it turned out to be.
+ *
+ * A polygon is outlined and filled; a circular cut of a round solid is a circle cue, which
+ * the drawings already know how to draw for a solution step. One function, so the catalogue
+ * row and a statement reference cannot light two different shapes for one object.
+ */
+function sectionCue(geometry: SectionGeometry | null | undefined): Cue[] {
+  if (!geometry) return [];
+  if (geometry.kind === 'circle') {
+    return [{
+      kind: 'circle',
+      center: geometry.center,
+      normal: geometry.normal,
+      radiusSq: geometry.radiusSq,
+      color: 'focus',
+    }];
+  }
+  return geometry.polygon.length >= 3
+    ? [{ kind: 'polygon', points: geometry.polygon, color: 'focus', filled: true }]
+    : [];
+}
+
 function netSolidOf(body: BodyGeometry): NetSolid {
   const radius = Math.sqrt(Math.max(0, radToNumber(body.radiusSq)));
   if (body.kind === 'sphere') return { kind: 'sphere', radius };
@@ -475,6 +521,19 @@ const DISPLAY_PRESETS: {
     flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false },
   },
 ];
+
+/**
+ * Ступени размера чертежа, подписанные для учителя. Коды живут в `scene/view.ts` и
+ * попадают в документ; слова выбираются здесь, при показе, — файл остаётся
+ * языконезависимым.
+ */
+const LABEL_SCALE_LABELS: Record<LabelScale, string> = {
+  normal: 'обычный',
+  large: 'крупнее',
+  huge: 'крупно',
+};
+
+const LABEL_SCALE_TITLE = 'Размер подписей, точек и линий на всех чертежах: крупнее — чтобы чертёж читался с последних парт';
 
 type SaveRequest = {
   document: DocumentState;
@@ -728,7 +787,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [selectedObjects, setSelectedObjects] = useState<SceneObjectSelections>([]);
   const selectedObject = selectedObjects[0] ?? null;
   const secondarySelectedObject = selectedObjects[1] ?? null;
-  const [secondSelectionArmed, setSecondSelectionArmed] = useState(false);
+  /**
+   * The action over several objects that is waiting for the rest of them.
+   *
+   * Only the action's id is kept. What the request bar says, what a click may fill it
+   * with and whether the set is complete are all recomputed from that id and the objects
+   * currently chosen (`collectingAction`), so a deletion or an undo underneath a
+   * half-finished request cannot leave a stale sentence on the screen. The objects
+   * themselves are the ordinary selection and not a second copy of it (D-082).
+   */
+  const [collectingActionId, setCollectingActionId] = useState<string | null>(null);
   // Наведение в списке объектов: не выбор, а вопрос «который это на чертеже».
   const [hoveredObject, setHoveredObject] = useState<SceneObjectSelection | null>(null);
   /**
@@ -815,7 +883,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     x: number;
     y: number;
   } | null>(null);
-  const [contextRemoval, setContextRemoval] = useState<ObjectAction | null>(null);
+  const [actionConfirm, setActionConfirm] = useState<ObjectAction | null>(null);
   /**
    * Where the menu ended up fitting. The click point is only a wish: near the bottom right
    * corner of the canvas the menu has to step back inside the window, and by how much is
@@ -1180,7 +1248,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [state.centerView]);
 
   useEffect(() => {
-    if (selectedObjects.length === 0) setSecondSelectionArmed(false);
+    if (selectedObjects.length === 0) setCollectingActionId(null);
   }, [selectedObjects.length]);
   /**
    * The size of the selected object on the drawing itself: length of a line, area of a face.
@@ -1208,6 +1276,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
   const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
   const bodies = useMemo(() => resolveBodies(state.scene, resolved), [state.scene, resolved]);
+  /**
+   * Сечения сцены: хранится плоскость, многоугольник считается заново по текущим граням
+   * (D-092). Поэтому пересчёт висит на фигуре, а не только на сцене: сдвинули вершину —
+   * и сечение пошло по другим рёбрам, не изменившись при этом в документе.
+   */
+  const sections = useMemo(
+    () => resolveSections(state.scene, resolved, geometry.faces),
+    [state.scene, resolved, geometry.faces],
+  );
   /** Тела для задачи: подпись из условия, геометрия — для решателя сечения. */
   const solveBodies = useMemo(
     () => bodies.flatMap((body) => (body.geometry
@@ -1280,6 +1357,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // чертежа получают готовое оформление и о палитре не знают.
     const topologyEdges = faceBoundaryEdges(geometry.faces);
     const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
+    const faceColors = new Map(state.scene.faceStyles.map((style) => [style.key, style.color]));
     const segments = state.scene.segments
       .filter((s) => validIds.has(s.a) && validIds.has(s.b)
         && !topologyKeys.has(canonicalEdgeKey(s.a, s.b))
@@ -1304,18 +1382,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       for (const [a, b] of topologyEdges) {
         const key = canonicalEdgeKey(a, b);
         const style = styles.get(key);
+        // Продолжение и стрелка — такое же оформление ребра, как цвет и толщина: сама
+        // линия по-прежнему приходит из граней оболочки (D-030). Стрелка рисуется у
+        // конца `b`, а хранится концом, на котором стоит, — ключ отсортирован по id и
+        // направления не знает, поэтому здесь концы ставятся в порядке стрелки.
+        const arrowTo = style?.arrowTo === a || style?.arrowTo === b ? style.arrowTo : undefined;
+        const [from, to] = arrowTo === a ? [b, a] : [a, b];
         segments.push({
           id: `topology-${key}`,
           kind: 'edge' as const,
-          aId: a,
-          bId: b,
-          a: at(a),
-          b: at(b),
+          aId: from,
+          bId: to,
+          a: at(from),
+          b: at(to),
           faceIds: undefined,
-          extend: undefined,
+          extend: style?.extend,
           color: segmentColor('edge', style?.color),
           bold: style?.bold,
-          arrow: undefined,
+          arrow: arrowTo !== undefined,
         });
       }
     }
@@ -1333,10 +1417,71 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         coords: pointCoordinateLabel(p.position, state.scale),
       })),
       segments,
-      faces: geometry.faces.map((face) => ({
-        ids: face.ids,
-        corners: face.positions.map((position) => vApprox(position)),
-      })),
+      faces: geometry.faces.map((face) => {
+        // A stale entry — a face the hull no longer has — simply colours nothing, exactly
+        // as a stale `edgeStyles` entry draws nothing (D-030).
+        const painted = faceColors.get(canonicalFaceKey(face.ids));
+        return {
+          ids: face.ids,
+          corners: face.positions.map((position) => vApprox(position)),
+          ...(painted === undefined ? {} : { color: segmentColor('drawn', painted) }),
+        };
+      }),
+      /**
+       * Сечения: многоугольник считается заново по текущей фигуре (D-092), а сюда
+       * приходит уже посчитанным. Сечение без геометрии — с касанием в вершине или без
+       * пересечения вовсе — не рисуется ничем: нулевая площадь не сечение (D-069), и
+       * причина стоит в каталоге и в инспекторе, а не на чертеже.
+       */
+      sections: sections.flatMap((section) => {
+        if (!section.geometry || hidden.sections.has(section.id)) return [];
+        const color = segmentColor('drawn', section.color);
+        /*
+         * Круглое сечение уходит на чертёж центром, нормалью и радиусом — как окружность
+         * грани. Ломаную строит рисование, а не эта сборка: во всех трёх чертежах она
+         * своя, а объект один. Своя копия тела едет вместе с ним: окружность лежит на
+         * поверхности этого тела, и закрывает её половину само тело — даже когда тело
+         * снято с чертежа, а сечение оставлено (скрытие не распространяется, D-055).
+         */
+        if (section.geometry.kind === 'circle') {
+          const radius = Math.sqrt(Math.max(0, radToNumber(section.geometry.radiusSq)));
+          const body = bodies.find((candidate) => candidate.id === section.target);
+          if (radius <= 0 || !body?.geometry) return [];
+          return [{
+            id: section.id,
+            corners: [],
+            sides: [],
+            color,
+            bold: section.bold,
+            circle: {
+              bodyId: body.id,
+              center: vApprox(section.geometry.center),
+              normal: vApprox(section.geometry.normal),
+              radius,
+              solid: renderSolid(body.geometry, radToNumber(body.geometry.radiusSq)),
+            },
+          }];
+        }
+        const polygon = section.geometry.polygon;
+        if (polygon.length < 3) return [];
+        const stored = state.scene.sections.find((candidate) => candidate.id === section.id);
+        // The one place the rule lives: a side already joined by a drawn segment, or
+        // running along an edge of the figure, is left to that line — two coincident
+        // strokes read as one thicker, unexplained line. The fill is unaffected, and all
+        // three drawings read this same record, so they cannot decide it differently.
+        const geometry = section.geometry;
+        const own = stored
+          ? sectionOwnSides(state.scene, stored, geometry, resolved, topologyKeys, hidden.segments)
+          : polygon.map((_, index) => index);
+        const corners = polygon.map((corner) => vApprox(corner));
+        return [{
+          id: section.id,
+          corners,
+          sides: own.map((index) => ({ a: corners[index], b: corners[(index + 1) % corners.length] })),
+          color,
+          bold: section.bold,
+        }];
+      }),
       circles: circles.flatMap((circle) => {
         if (!circle.geometry || hidden.circles.has(circle.id)) return [];
         const radius = Math.sqrt(Math.max(0, radToNumber(circle.geometry.radiusSq)));
@@ -1352,19 +1497,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }),
       bodies: bodies.flatMap((body) => {
         if (!body.geometry || hidden.bodies.has(body.id)) return [];
-        const radius = Math.sqrt(Math.max(0, radToNumber(body.geometry.radiusSq)));
-        if (radius <= 0) return [];
-        const shape = body.geometry;
-        const solid: RenderSolid =
-          shape.kind === 'sphere'
-            ? { kind: 'sphere', center: vApprox(shape.center), radius }
-            : shape.kind === 'cylinder'
-              ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
-              : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
+        const radiusSq = radToNumber(body.geometry.radiusSq);
+        if (radiusSq <= 0) return [];
+        const solid = renderSolid(body.geometry, radiusSq);
         return [{ id: body.id, solid, color: bodyColor(body.color), bold: body.bold }];
       }),
     };
-  }, [bodies, circles, geometry, hidden, state.scene.edgeStyles, state.scene.segments, state.scale]);
+  }, [bodies, circles, sections, geometry, hidden, state.scene, state.scale]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -1679,10 +1818,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   // Точки пересечения, к которым притягивается щелчок. Считаются точно и потому только
   // там, где по фигуре щёлкают: в режиме переноса и в выборе объектов они не нужны.
+  // Убранная с чертежа линия в них не участвует — тот же `hidden`, что решает, что
+  // рисуется и во что попадает луч: невидимое не бывает активной областью.
   const crossings = useMemo<ReadonlyMap<string, SegmentCrossing[]>>(() => {
     if (state.mode !== 'points' && state.mode !== 'draw') return new Map();
-    return collectCrossings(state.scene, resolved, geometry.faces);
-  }, [state.mode, state.scene, resolved, geometry.faces]);
+    return collectCrossings(state.scene, resolved, geometry.faces, hidden.segments);
+  }, [state.mode, state.scene, resolved, geometry.faces, hidden.segments]);
+
+  /**
+   * Кандидаты по линии, о которой идёт речь: ключ — каноническая пара концов, а не
+   * идентификатор отрезка. Ребро приходит из граней оболочки и своего отрезка не имеет,
+   * но пересечения с ним нужны точно так же — по нему и по его пунктирному продолжению.
+   */
+  const crossingsOn = useCallback(
+    (ids: readonly string[]): readonly SegmentCrossing[] | undefined =>
+      crossings.get(canonicalEdgeKey(ids[0], ids[1])),
+    [crossings],
+  );
 
   /** Отрезок сцены по паре концов — нужен и щелчку, и подсветке. */
   const segmentBetween = useCallback(
@@ -1717,7 +1869,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       const from = resolved.byId.get(ids[0])?.position;
       const to = resolved.byId.get(ids[1])?.position;
       if (!from || !to) return null;
-      const segment = segmentBetween(ids);
       const placement = segmentClickToPlacement(
         {
           a: ids[0],
@@ -1725,14 +1876,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           from: vApprox(from),
           to: vApprox(to),
           at,
-          crossings: segment ? crossings.get(segment.id) : undefined,
+          crossings: crossingsOn(ids),
         },
         { snap: state.faceSnap },
       );
       if (!placement) return null;
       return { at: [...placement.at], label: previewLabel(state.scene, topologyEdges, placement.spot) };
     },
-    [crossings, resolved, segmentBetween, state.faceSnap, state.scene, topologyEdges],
+    [crossingsOn, resolved, state.faceSnap, state.scene, topologyEdges],
   );
 
   const previewCircle = useCallback((id: string, at: Vec): FacePreview | null => {
@@ -1903,6 +2054,28 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         ? (state.slots[statementReference.key] ?? []).find((value) => state.scene.bodies.some((body) => body.id === value))
         : undefined;
     if (bodyId) return [{ kind: 'body', id: bodyId, color: 'focus' }];
+    /*
+     * A plane field names a plane, and the drawing may already hold the cut it makes.
+     *
+     * Then *that* is what the reference points at. The three points fix the plane, but the
+     * triangle on them is not the section: hovering «плоскостью MNK» over a five-sided cut
+     * used to light a filled triangle inside it — a shape the figure does not have. The
+     * object is recognised, never stored twice (D-061), by `sectionOfTaskField`, and the
+     * polygon comes from the same `resolveSections` all three drawings read.
+     *
+     * A section taken off the drawing stays off it. Hiding one is the teacher's «постройте
+     * сами» (D-055 and `visibility.ts`), and a highlight that flashed the answer when a
+     * reference is tapped at the board would undo exactly that; the three points keep their
+     * ordinary treatment instead.
+     */
+    if (statementReference.kind === 'taskField') {
+      const named = sectionOfTaskField(state.scene, state.taskKind, state.slots, statementReference.key);
+      const shown = named && !hidden.sections.has(named.id)
+        ? sections.find((candidate) => candidate.id === named.id)?.geometry
+        : undefined;
+      const cue = sectionCue(shown);
+      if (cue.length > 0) return cue;
+    }
     const positions = statementReferenceResolved.pointIds
       .map((id) => geometry.points.find((point) => point.id === id)?.position)
       .filter((position): position is V3 => position !== undefined);
@@ -1923,7 +2096,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }));
     }
     return [];
-  }, [geometry.faces, geometry.points, state.scene.bodies, state.slots, statementReference, statementReferenceResolved]);
+  }, [geometry.faces, geometry.points, hidden, sections, state.scene, state.taskKind, state.slots, statementReference, statementReferenceResolved]);
 
   const statementFlatFocus = useMemo(() => {
     if (!statementReferenceResolved?.valid || !statementReference) {
@@ -1966,6 +2139,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       (hiddenRef.kind === 'point' && hidden.points.has(hiddenRef.id))
       || (hiddenRef.kind === 'segment' && hidden.segments.has(hiddenRef.id))
       || (hiddenRef.kind === 'circle' && hidden.circles.has(hiddenRef.id))
+      || (hiddenRef.kind === 'section' && hidden.sections.has(hiddenRef.id))
       || (hiddenRef.kind === 'body' && hidden.bodies.has(hiddenRef.id))
     );
     if (effectivelyHidden) return [];
@@ -1990,8 +2164,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         ? [{ kind: 'circle', center: circle.center, normal: circle.normal, radiusSq: circle.radiusSq, color: 'focus' }]
         : [];
     }
+    if (hoveredObject.kind === 'section') {
+      return sectionCue(sections.find((candidate) => candidate.id === hoveredObject.id)?.geometry);
+    }
     return [{ kind: 'body', id: hoveredObject.id, color: 'focus' }];
-  }, [circles, geometry.faces, geometry.points, hidden, hoveredObject, state.scene]);
+  }, [circles, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene]);
 
   /** Решение видно и на чертеже: сечение, векторы и отмеченные точки падают на него. */
   const projectionOverlay = useMemo<ProjectionOverlay[]>(() => {
@@ -2148,6 +2325,33 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     && !activeSlotSpec.target
     && !slotFilled(activeSlotSpec, state.slots[activeSlotSpec.key]),
   );
+  /**
+   * The one context every list of actions is computed against — the inspector's, the
+   * context menu's, the status strip's and the running request's. Worded in one place, a
+   * request cannot ask for something in words the button never said.
+   */
+  const actionContext: ObjectActionContext = { state, faces: geometry.faces, projectionBase };
+  /**
+   * The action over several objects that is waiting for the rest of them, planned against
+   * what has been named so far. Recomputed rather than stored (see `collectingActionId`),
+   * so it simply disappears when its objects do.
+   */
+  const collecting = collectingActionId
+    ? collectingAction(actionContext, collectingActionId, selectedObjects)
+    : null;
+  /**
+   * What a press on any drawing may name while that request is waiting.
+   *
+   * The drawings stop offering what cannot answer it — the rule every other capture
+   * already follows (D-042) — so a press aimed at the line the platform asked for is not
+   * taken by a circle whose contour runs close to it. Kept as one memoised value because
+   * the request is rebuilt on every render and the drawings compare it by identity.
+   */
+  const wantedOperandsKey = collecting ? collecting.request.accepts.join(',') : '';
+  const wantedOperands = useMemo<readonly OperandKind[] | null>(
+    () => (wantedOperandsKey === '' ? null : wantedOperandsKey.split(',') as OperandKind[]),
+    [wantedOperandsKey],
+  );
   const allSlotsFilled = spec.slots.every(
     (slot) => slot.target === 'figure-or-body' || slotFilled(slot, state.slots[slot.key]),
   );
@@ -2240,8 +2444,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (bodyTargetPickActive) {
       return sceneStatus('Тело', 'Выберите круглое тело на любом видимом чертеже', 'action');
     }
-    if (secondSelectionArmed) {
-      return sceneStatus('Пара объектов', 'Выберите второй объект на любом видимом чертеже', 'action');
+    if (collecting) {
+      return sceneStatus(collecting.request.title, `${collecting.request.prompt} на любом видимом чертеже`, 'action');
     }
     if (figureWarning) {
       return sceneStatus('Фигура', figureWarning.message, figureIncomplete ? 'action' : 'warning');
@@ -2410,11 +2614,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (bodyTargetPickActive) {
       return { title: activeSlotSpec?.label ?? 'Тело', message: 'Выберите круглое тело на любом чертеже' };
     }
-    if (secondSelectionArmed) {
+    if (collecting) {
       return {
-        title: 'Второй объект',
-        message: 'Выберите другой объект на фигуре, развёртке или проекции',
-        progress: '1 из 2',
+        title: collecting.request.title,
+        message: `${collecting.request.prompt} на фигуре, развёртке или проекции`,
+        progress: `${selectedObjects.length} из ${collecting.request.total}`,
       };
     }
     if (!activeSlotSpec) return null;
@@ -2430,7 +2634,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const bodyPointHint = onlyBody?.kind === 'sphere'
       ? 'Добавьте верхнюю и нижнюю точки в инспекторе шара, затем поставьте ещё одну точку на поверхности.'
       : state.taskKind === 'section' && onlyBody
-        ? 'Откройте инспектор тела и нажмите «Подготовить поперечное сечение» либо «Построить осевое сечение».'
+        ? 'Откройте инспектор тела и нажмите «Построить поперечное сечение» либо «Построить осевое сечение», а затем «Найти площадь этого сечения».'
         : 'Поставьте недостающие точки на поверхности круглого тела.';
     return {
       title: activeSlotSpec.label,
@@ -2467,7 +2671,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       // from the collection appropriate to that document, rather than an old preview.
       if (document.documentId !== state.documentId) setTasksView(undefined);
       setSelectedObjects([]);
-      setSecondSelectionArmed(false);
+      setCollectingActionId(null);
       setContextMenu(null);
       setNamedRevision(named ? document.revision : null);
       setSaveStatus('saved');
@@ -2853,17 +3057,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   ): void => {
     if (presentationMode) {
       setSelectedObjects(selection ? [selection] : []);
-      setSecondSelectionArmed(false);
+      setCollectingActionId(null);
     } else if (!selection) {
       setSelectedObjects([]);
-      setSecondSelectionArmed(false);
-    } else if (secondSelectionArmed) {
-      if (selectedObjects.some((candidate) => sameSelection(candidate, selection))) {
-        dispatch({ type: 'set-message', message: 'Выберите другой объект — этот уже входит в пару' });
-        return;
-      }
-      setSelectedObjects((current) => updateSelections(current, selection, true));
-      setSecondSelectionArmed(false);
+      setCollectingActionId(null);
+    } else if (collecting) {
+      if (!nameCollectedObject(selection)) return;
     } else {
       setSelectedObjects((current) => updateSelections(current, selection, additive));
     }
@@ -2882,25 +3081,72 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       return;
     }
     if (selection.kind === 'segment' || selection.kind === 'edge') {
-      const segment = segmentBetween(selection.pointIds);
       dispatch({
         type: 'pick-segment',
         ids: selection.pointIds,
-        crossings: segment ? crossings.get(segment.id) : undefined,
+        crossings: crossingsOn(selection.pointIds),
       });
     }
   };
-  const armSecondSelection = (): void => {
-    if (!selectedObject || presentationMode) return;
+  /**
+   * Start an action that needs more objects than are chosen: from here on a click on a
+   * drawing names one of them instead of selecting.
+   *
+   * The capture is the teacher's own doing and replaces whatever other capture was
+   * running (D-042), the tool goes back to «Выбрать» because a click has to mean
+   * «вот этот объект», and a visible cancel stands in the request bar above the drawing.
+   */
+  const startCollecting = (action: ObjectAction): void => {
+    if (action.effect.kind !== 'collect' || !selectedObject || presentationMode) return;
     if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
     if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
     setStatementPickActive(false);
     setPickedStatementReference(null);
-    setSecondSelectionArmed(true);
+    setCollectingActionId(action.id);
+  };
+  /**
+   * One more object for the action that is waiting — named, refused, or the last one.
+   *
+   * A started request survives a wrong click (D-042): an object the step cannot take is
+   * answered in words and changes nothing, because at a board a slip of the finger is the
+   * ordinary case and starting the whole construction again costs the class's attention.
+   * The answer to «все объекты названы, а построение всё равно невозможно» is the refusal
+   * the action itself carries, said out loud, with the objects left chosen so that the
+   * inspector shows the very same sentence beside the very same button (D-069).
+   *
+   * Returns false when nothing was named, so the caller leaves the selection alone.
+   */
+  const nameCollectedObject = (selection: SceneObjectSelection): boolean => {
+    if (!collecting) return false;
+    if (selectedObjects.some((candidate) => sameSelection(candidate, selection))) {
+      dispatch({ type: 'set-message', message: 'Этот объект уже назван — укажите другой' });
+      return false;
+    }
+    if (!acceptsOperand(collecting.request, selection)) {
+      dispatch({ type: 'set-message', message: collecting.request.refusal });
+      return false;
+    }
+    const named = [...selectedObjects, selection];
+    setSelectedObjects(named);
+    if (named.length < collecting.request.total) return true;
+    setCollectingActionId(null);
+    const ready = multiObjectActions(actionContext, named)
+      .find((candidate) => candidate.id === collecting.action.id);
+    if (!ready || ready.effect.kind !== 'dispatch') return true;
+    if (ready.disabled) {
+      dispatch({ type: 'set-message', message: ready.hint ?? 'Это построение здесь невозможно' });
+      return true;
+    }
+    if (ready.confirm) {
+      setActionConfirm(ready);
+      return true;
+    }
+    runObjectAction(ready.effect, dispatch, ready.repeatable);
+    return true;
   };
   const clearSelectionOnMiss = (): void => {
-    if (secondSelectionArmed) {
-      dispatch({ type: 'set-message', message: 'Объект не выбран — укажите второй объект на чертеже' });
+    if (collecting) {
+      dispatch({ type: 'set-message', message: `Объект не выбран. ${collecting.request.prompt}` });
       return;
     }
     selectObject(null);
@@ -2924,6 +3170,19 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     fitView?: () => void,
   ): void => {
     const target = presentationMode ? null : selection;
+    /*
+     * While an action is collecting objects, every press on a drawing means «вот этот
+     * объект» — a right press included. Opening a menu over a half-finished request would
+     * offer a second thing to start before the first one has been answered, and at a board
+     * there is no right button at all: the capture must behave the same for both.
+     */
+    if (collecting) {
+      // A press past everything answers the same way whichever button made it: silence
+      // after a right press would read as «попал, но ничего не произошло».
+      if (target) selectObject(target, false);
+      else clearSelectionOnMiss();
+      return;
+    }
     if (!target || !selectedObjects.some((candidate) => sameSelection(candidate, target))) {
       selectObject(target, false);
     }
@@ -2937,11 +3196,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const runMenuAction = (action: ObjectAction): void => {
     setContextMenu(null);
     if (action.confirm) {
-      setContextRemoval(action);
+      setActionConfirm(action);
       return;
     }
     if (action.effect.kind === 'dispatch') {
       runObjectAction(action.effect, dispatch, action.repeatable);
+      return;
+    }
+    if (action.effect.kind === 'collect') {
+      startCollecting(action);
       return;
     }
     switch (action.effect.command) {
@@ -3010,8 +3273,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         cancelStatementScenePick();
         return;
       }
-      if (secondSelectionArmed) {
-        setSecondSelectionArmed(false);
+      if (collectingActionId) {
+        setCollectingActionId(null);
         return;
       }
       if (sketchRelationPick) {
@@ -3046,7 +3309,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }
       if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
       setSelectedObjects([]);
-      setSecondSelectionArmed(false);
+      setCollectingActionId(null);
       setHoveredObject(null);
       setFigureRoute('overview');
     };
@@ -3057,7 +3320,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     cancelStatementScenePick,
     pickedStatementReference,
     sceneReport.dragging,
-    secondSelectionArmed,
+    collectingActionId,
     state.activeSlot,
     state.dragging,
     state.mode,
@@ -3110,16 +3373,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         setSketchSelections([]);
         return;
       }
-      // A pair has no visually distinguished deletion target: both objects use the same
-      // selection highlight and the pair inspector speaks about them together. Deleting
-      // only the primary member here would therefore be a hidden destructive choice.
+      // A set of objects has no visually distinguished deletion target: every member is
+      // drawn with the same selection highlight and the inspector of the set speaks about
+      // them together. Deleting only the first here would be a hidden destructive choice.
       if (!selectedObject || secondarySelectedObject) return;
       const removal = objectActions({ state, faces: geometry.faces }, selectedObject)
         .find((action) => action.danger && !action.disabled);
       if (!removal) return;
       event.preventDefault();
       if (removal.confirm) {
-        setContextRemoval(removal);
+        setActionConfirm(removal);
         return;
       }
       runObjectAction(removal.effect, dispatch);
@@ -3196,7 +3459,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       sketchRelationUi.current.focusAfterClose = 'none';
     }
     setSketchRelationPick(null);
-    setSecondSelectionArmed(false);
+    setCollectingActionId(null);
     setHoveredObject(null);
     setFigureRoute('overview');
     setContextMenu(null);
@@ -3301,7 +3564,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               {/* Destructive entries stand behind a rule: a hand travelling down the list
                   meets a deletion only after the ordinary actions have run out. Keyboard
                   traversal steps over it — menu entries are found by role="menuitem". */}
-              {(list[index - 1]?.separatorAfter || (action.danger && !list[index - 1]?.danger))
+              {/* The group of actions over several objects is set off wherever it is
+                  drawn, so that «с другим объектом» reads as a group and not as three
+                  more entries of the object's own list. */}
+              {(list[index - 1]?.separatorAfter
+                || (action.several && !list[index - 1]?.several)
+                || (action.danger && !list[index - 1]?.danger))
                 ? <hr className="scene-context-menu__split" />
                 : null}
               {/* A menu entry does not show toggle state: its own label says it —
@@ -3319,17 +3587,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           ))}
         </div>
       ) : null}
-      {contextRemoval ? (
+      {actionConfirm ? (
         <ConfirmModal
-          title={contextRemoval.confirm?.title ?? ''}
-          consequence={contextRemoval.confirm?.consequence ?? ''}
-          confirmLabel={contextRemoval.confirm?.confirmLabel ?? 'Удалить'}
+          title={actionConfirm.confirm?.title ?? ''}
+          consequence={actionConfirm.confirm?.consequence ?? ''}
+          confirmLabel={actionConfirm.confirm?.confirmLabel ?? 'Удалить'}
           onConfirm={() => runObjectAction(
-            contextRemoval.effect,
+            actionConfirm.effect,
             dispatch,
-            contextRemoval.repeatable,
+            actionConfirm.repeatable,
           )}
-          onClose={() => setContextRemoval(null)}
+          onClose={() => setActionConfirm(null)}
         />
       ) : null}
       {shareStatus && !replacementBusy ? (
@@ -3622,16 +3890,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 state={state}
                 resolved={resolved}
                 circles={circles}
+                sections={sections}
                 bodies={bodies}
                 figureAnalysis={geometry.analysis}
                 faces={geometry.faces}
                 projectionBase={projectionBase}
                 edges={topologyEdges}
-                selection={selectedObject}
-                secondarySelection={secondarySelectedObject}
+                selections={selectedObjects}
                 onSelect={(selection) => selectObject(selection)}
-                secondSelectionArmed={secondSelectionArmed}
-                onStartSecondSelection={armSecondSelection}
+                collectingActionId={collectingActionId}
+                onCollect={startCollecting}
                 onHover={setHoveredObject}
                 route={figureRoute}
                 onRoute={setFigureRoute}
@@ -3794,8 +4062,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onClick={() => {
                   if (statementPickActive) {
                     cancelStatementScenePick();
-                  } else if (secondSelectionArmed) {
-                    setSecondSelectionArmed(false);
+                  } else if (collectingActionId) {
+                    setCollectingActionId(null);
                   } else {
                     dispatch({ type: 'set-active-slot', key: null });
                   }
@@ -3821,10 +4089,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 practicePoint={practice && lessonStep === 1 && state.mode === 'draw' ? state.pendingSegmentStart === 'A' ? 'B1' : 'A' : null}
                 allowPracticePick={practice ? (hit) => hit.kind === 'point' && practiceEndpointAllowed(state, lessonStep, hit.id ?? '') : undefined}
                 onPracticeMiss={() => { if (practice && lessonStep === 1 && state.mode === 'draw') setPracticeHint(state.pendingSegmentStart ? `Нажмите ${state.pendingSegmentStart === 'A' ? 'B₁' : 'A'} — второй конец диагонали. Начало можно сбросить кнопкой «Отменить отрезок».` : 'Для этой диагонали выберите A или B₁. Другие нажатия не создают построений.'); }}
-                selectedObject={selectedObject}
-                secondarySelectedObject={secondarySelectedObject}
+                selectedObjects={selectedObjects}
+                wantedOperands={wantedOperands}
                 measure={sceneMeasure}
                 flags={state.flags}
+                labelScale={state.labelScale}
                 refitToken={state.refitToken}
                 mode={state.mode}
                 referencePickActive={statementPickActive}
@@ -3861,11 +4130,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                       if (topologyEdges.has(key)) selectObject({ kind: 'edge', key, pointIds: ids }, state.activeSlot === null, additive);
                     }
                   }
-                  dispatch({ type: 'pick-segment', ids, at, crossings: segment ? crossings.get(segment.id) : undefined });
+                  dispatch({ type: 'pick-segment', ids, at, crossings: crossingsOn(ids) });
                 }}
                 onPickCircle={(id, at, additive) => {
                   if (state.mode === 'points' || state.mode === 'draw') dispatch({ type: 'pick-circle', id, at });
                   else if (!taskPickActive) selectObject({ kind: 'circle', id }, true, additive);
+                }}
+                onPickSection={(id, additive) => {
+                  // Сечение пока ничего не принимает: ни точку, ни поле условия — оно
+                  // только выбирается. Часть 2 заводит на нём построения.
+                  if (!taskPickActive) selectObject({ kind: 'section', id }, true, additive);
                 }}
                 onPickFace={(ids, hit, additive) => {
                   if (statementPickActive) {
@@ -3941,8 +4215,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: reference.bodyId });
                   }
                 }}
-                selectedObject={selectedObject}
-                secondarySelectedObject={secondarySelectedObject}
+                selectedObjects={selectedObjects}
+                wantedOperands={wantedOperands}
                 hoveredObject={hoveredObject}
                 focusedPointIds={statementFlatFocus.pointIds}
                 focusedLineIds={statementFlatFocus.lineIds}
@@ -3954,6 +4228,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onContextObject={(selection, x, y, fitView) => { if (!practice) openContextMenu('net', selection, null, x, y, fitView); }}
                 showLabels={state.flags.labels}
                 showLengths={state.netLengths}
+                labelScale={state.labelScale}
                 lengthOf={lengthOf}
                 onPickFace={(ids, at) => {
                   if (statementPickActive) {
@@ -3973,7 +4248,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onPickCircle={(id, at) => dispatch({ type: 'pick-circle', id, at: [...at] })}
                 onPreviewCircle={previewCircle}
                 onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
-                onPickSegment={(ids, at) => dispatch({ type: 'pick-segment', ids, at: [...at], crossings: segmentBetween(ids) ? crossings.get(segmentBetween(ids)!.id) : undefined })}
+                onPickSegment={(ids, at) => dispatch({ type: 'pick-segment', ids, at: [...at], crossings: crossingsOn(ids) })}
                 onPreviewSegment={(ids, at) => previewSegment(ids, [...at])}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
@@ -3994,7 +4269,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
                 }
                 labels={projectionText}
-                styles={flatStyles(figure.segments, [...figure.circles, ...figure.bodies])}
+                styles={flatStyles(figure.segments, [...figure.circles, ...figure.sections, ...figure.bodies])}
                 bodyLabels={projectionBodyLabels}
                 overlay={projectionOverlay}
                 mode={state.mode}
@@ -4007,14 +4282,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: reference.bodyId });
                   }
                 }}
-                selectedObject={selectedObject}
-                secondarySelectedObject={secondarySelectedObject}
+                selectedObjects={selectedObjects}
+                wantedOperands={wantedOperands}
                 onSelectObject={practice ? () => {} : selectFlatObject}
                 onPickNothing={clearSelectionOnMiss}
                 onContextObject={(selection, x, y, fitView) => { if (!practice) openContextMenu('projection', selection, null, x, y, fitView); }}
                 showLabels={state.flags.labels}
                 showLengths={state.projectionLengths}
                 showHeights={state.projectionHeights}
+                labelScale={state.labelScale}
                 dashed={state.flags.dashed}
                 filled={state.flags.faces}
                 lengthOf={lengthOf}
@@ -4037,7 +4313,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onPickCircle={(id, at) => dispatch({ type: 'pick-circle', id, at: [...at] })}
                 onPreviewCircle={previewCircle}
                 onPickPoint={(id) => dispatch({ type: 'pick-point', id })}
-                onPickSegment={(ids, at) => dispatch({ type: 'pick-segment', ids, at: [...at], crossings: segmentBetween(ids) ? crossings.get(segmentBetween(ids)!.id) : undefined })}
+                onPickSegment={(ids, at) => dispatch({ type: 'pick-segment', ids, at: [...at], crossings: crossingsOn(ids) })}
                 onPreviewSegment={(ids, at) => previewSegment(ids, [...at])}
                 onPreviewFace={(ids, at) => {
                   const corners = cornersOf(ids);
@@ -4209,6 +4485,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                           title="Подписывать длину выбранного отрезка и площадь выбранной грани прямо в сцене. Обычно это и есть ответ задачи, поэтому по умолчанию подписи выключены"
                         />
                       ) : null}
+
+                      {/* Причина одна — «не видно с последней парты», — поэтому и ступень
+                          одна: она увеличивает не только буквы, но и точки, линии и
+                          стрелки, и действует на все три чертежа сразу. Настройка живёт
+                          здесь, а не включается сама при входе в показ: класс должен
+                          увидеть тот чертёж, который учитель готовил. Этот список
+                          открывается и во время показа — там, где проблему и замечают. */}
+                      <span className="display-settings__title">Размер</span>
+                      <Segmented
+                        value={state.labelScale}
+                        onChange={(scale) => dispatch({ type: 'set-label-scale', scale })}
+                        ariaLabel="Размер чертежа"
+                        options={LABEL_SCALES.map((value) => ({
+                          value,
+                          label: LABEL_SCALE_LABELS[value],
+                          title: LABEL_SCALE_TITLE,
+                        }))}
+                      />
                     </div>
 
                     <div className="display-settings__group">
@@ -4283,6 +4577,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 methodOptions={methodOptions}
                 solveBlocked={state.taskKind === 'section' && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
+                resolved={resolved}
                 bodies={solveBodies}
                 sceneHoverPointId={sceneHoverPointId}
                 onStatementReferenceFocus={setStatementReference}

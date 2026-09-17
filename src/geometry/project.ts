@@ -72,13 +72,20 @@ export interface ProjectionInput {
     a: Vec;
     b: Vec;
   }[];
-  faces: readonly { ids: readonly string[]; corners: readonly Vec[] }[];
+  faces: readonly { ids: readonly string[]; corners: readonly Vec[]; color?: number }[];
   circles: readonly {
     id: string;
     faceIds: readonly string[];
     center: Vec;
     normal: Vec;
     radius: number;
+  }[];
+  sections: readonly {
+    id: string;
+    corners: readonly Vec[];
+    sides: readonly { a: Vec; b: Vec }[];
+    /** Круглое сечение: окружность на поверхности своего тела (`RenderSection.circle`). */
+    circle?: { solid: Solid; center: Vec; normal: Vec; radius: number };
   }[];
   bodies: readonly { id: string; solid: Solid }[];
 }
@@ -122,6 +129,8 @@ export interface ProjectedFace {
   front: boolean;
   /** Грань параллельна плоскости чертежа, поэтому видна в истинную величину. */
   trueShape: boolean;
+  /** Цвет закраски, если учитель её задал; иначе обычная заливка грани. */
+  color?: number;
 }
 
 /**
@@ -132,6 +141,28 @@ export interface ProjectedCircle {
   id: string;
   ellipse: Ellipse;
   hidden: boolean;
+}
+
+/**
+ * Сечение на чертеже: замкнутый многоугольник, спроецированный как всё остальное.
+ *
+ * Контур приходит кусками по той же причине, что и произвольный отрезок: сечение лежит
+ * внутри тела, и его дальняя половина закрыта — общее правило видимости режет её теми
+ * же границами, что и в 3D-сцене (D-005).
+ */
+export interface ProjectedSection {
+  id: string;
+  /** Вершины по обходу — по ним рисуется полупрозрачная заливка. */
+  at: Pt2[];
+  /** Куски сторон: видимые сплошные, закрытые штриховые. */
+  sides: { a: Pt2; b: Pt2; hidden: boolean }[];
+  /**
+   * Куски окружности круглого сечения — как у очерка тела, и по той же причине.
+   *
+   * Эллипс целиком здесь не нужен: половина окружности закрыта телом, и разделить её
+   * можно только по кускам. Заливка при этом берётся из `at` — той же ломаной.
+   */
+  arcs: { at: Pt2[]; hidden: boolean }[];
 }
 
 /**
@@ -161,6 +192,7 @@ export interface Projection {
   edges: ProjectedEdge[];
   faces: ProjectedFace[];
   circles: ProjectedCircle[];
+  sections: ProjectedSection[];
   bodies: ProjectedBody[];
   /** Тела как их видит правило видимости: их же спрашивают о заслонении. */
   solids: Solid[];
@@ -300,6 +332,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     edges: [],
     faces: [],
     circles: [],
+    sections: [],
     bodies: [],
     solids: [],
     baseFace: null,
@@ -344,11 +377,13 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
       normal,
       front: front[index],
       trueShape: normal ? Math.abs(dot(normal, view)) > 1 - 1e-9 : false,
+      ...(face.color === undefined ? {} : { color: face.color }),
     };
   });
 
   const bodies = projectBodies(input, center, view, solids, flat);
   const circles = projectCircles(input, faces, flat);
+  const sections = projectSections(input, center, view, solids, flat);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -384,6 +419,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     edges: projectEdges(input, faces, center, view, solids, flat, span),
     faces,
     circles,
+    sections,
     bodies,
     solids,
     baseFace: setup.baseFace,
@@ -432,6 +468,64 @@ function projectCircles(
     projected.push({ id: circle.id, ellipse, hidden: front.get(key(circle.faceIds)) === false });
   }
   return projected;
+}
+
+/**
+ * Сечения на чертеже.
+ *
+ * Многоугольник проецируется как всё остальное, а каждая его сторона спрашивает общее
+ * правило видимости — то самое, которым режется проведённый отрезок. Второго правила
+ * для сечения не заводится.
+ */
+function projectSections(
+  input: ProjectionInput,
+  centre: Vec,
+  view: Vec,
+  solids: readonly Solid[],
+  flat: (at: Vec) => Pt2,
+): ProjectedSection[] {
+  const eye: Eye = { kind: 'parallel', direction: view };
+  const occluders = { faces: input.faces, centre, solids };
+  return input.sections.map((section) => {
+    if (section.circle) {
+      // Окружность лежит ровно на поверхности своего тела, поэтому «внутри тела» для её
+      // точек ложно и общее правило оставило бы её всю сплошной. Спрашивается то же, что
+      // у очерка основания: своя поверхность, потом чужие тела, потом грани.
+      const own = section.circle;
+      const path = circlePath(own.center, own.normal, own.radius, CIRCLE_STEPS);
+      const arcs: { at: Pt2[]; hidden: boolean }[] = [];
+      let piece: Vec[] = [];
+      let hidden: boolean | null = null;
+      for (let index = 0; index <= path.length; index += 1) {
+        const at = path[index % path.length];
+        const next = path[(index + 1) % path.length];
+        const middle = arcMidpoint(own.center, own.radius, at, next);
+        const covered = hiddenOnOwnSurface(own.solid, eye, middle)
+          || solids.filter((other) => other !== own.solid).some((other) => occludedBySolid(other, eye, middle))
+          || occluded({ faces: input.faces, centre, solids: [] }, eye, middle);
+        if (hidden === null || covered === hidden) {
+          if (hidden === null) hidden = covered;
+          piece.push(at);
+          continue;
+        }
+        piece.push(at);
+        arcs.push({ at: piece.map(flat), hidden });
+        piece = [at];
+        hidden = covered;
+      }
+      if (hidden !== null && piece.length > 1) arcs.push({ at: piece.map(flat), hidden });
+      return { id: section.id, at: path.map(flat), sides: [], arcs };
+    }
+    const sides: { a: Pt2; b: Pt2; hidden: boolean }[] = [];
+    // Only the sides the section draws itself: a side left to a drawn segment is drawn by
+    // that segment here too, from the very same record (`RenderSection.sides`).
+    for (const side of section.sides) {
+      for (const piece of splitByVisibility(occluders, eye, side.a, side.b)) {
+        sides.push({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden });
+      }
+    }
+    return { id: section.id, at: section.corners.map(flat), sides, arcs: [] };
+  });
 }
 
 /**

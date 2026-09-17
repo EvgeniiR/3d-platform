@@ -17,6 +17,7 @@ import {
   type BodyPickHit,
   type FacePickHit,
   type FacePreview,
+  type LabelScale,
   type PickKind,
   type RenderFigure,
   type ScenePickHit,
@@ -27,7 +28,7 @@ import { tryParseExact } from '../math/parse';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
-import type { SceneObjectSelection } from '../app/selection';
+import { selectionKey, type OperandKind, type SceneObjectSelection } from '../app/selection';
 import { Button, Segmented, Switch, TextInput } from './atoms';
 
 /** Что сцена сообщает наружу — общей строке состояния под чертежами и рельсу. */
@@ -69,14 +70,24 @@ export interface ScenePanelProps {
   /** Non-disclosing extents of the prepared explanation. */
   framingCues: readonly Cue[];
   selection: readonly string[];
-  selectedObject: SceneObjectSelection | null;
-  secondarySelectedObject?: SceneObjectSelection | null;
+  /**
+   * Everything selected right now, in the order it was chosen: the drawing highlights
+   * every member, and the first one is the object the length label stands beside.
+   */
+  selectedObjects: readonly SceneObjectSelection[];
+  /**
+   * The kinds of object a press may name right now, while an action over several objects
+   * waits for its next operand. Absent in ordinary work.
+   */
+  wantedOperands?: readonly OperandKind[] | null;
   /**
    * The finished size of the selected object — the very string that stands first in the
    * inspector; null when the switch is off or there is nothing to measure.
    */
   measure: string | null;
   flags: ViewportFlags;
+  /** Размер читаемых частей чертежа; не флаг — см. `PresentationState.labelScale`. */
+  labelScale: LabelScale;
   refitToken: number;
   mode: InteractionMode;
   /** Временный выбор ссылки для условия не меняет основной режим построения. */
@@ -102,6 +113,7 @@ export interface ScenePanelProps {
   onHoverPoint: (id: string | null) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number], additive: boolean) => void;
   onPickCircle: (id: string, at: [number, number, number], additive: boolean) => void;
+  onPickSection: (id: string, additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
   onPickBody: (id: string, hit: BodyPickHit, additive: boolean) => void;
   /** A click that missed everything: no object of the drawing was under the pointer. */
@@ -146,7 +158,9 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   // There is nothing here for it to pick: the tool moves the sheet next door, it does not
   // build on the figure.
   pan: [],
-  select: ['point', 'segment', 'circle', 'body', 'face'],
+  // A section is selected, not built upon: it appears here and nowhere else. Its outline
+  // takes a click like a line; its fill competes with the faces below by depth.
+  select: ['point', 'segment', 'circle', 'section', 'body', 'face'],
   // Existing points and straight lines keep priority at shared locations. A circle
   // contour precedes the face beneath it, including beyond the face polygon.
   points: ['point', 'segment', 'circle', 'face', 'body'],
@@ -163,6 +177,28 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
 };
 const REFERENCE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'body', 'face'];
 const TASK_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'face'];
+
+/** Which drawn thing answers a request for an operand of this kind. */
+const OPERAND_PICK: Record<OperandKind, PickKind> = {
+  point: 'point',
+  line: 'segment',
+  face: 'face',
+  circle: 'circle',
+};
+
+/**
+ * What may take a press while an action over several objects waits for its next operand.
+ *
+ * Only what can answer the request, in the ordinary order of thin targets — and a point
+ * always, because hitting a vertex and being told «нужна прямая» is honest, while letting
+ * the press fall through would hand it to one of the edges meeting there, chosen by
+ * nothing the teacher can see. The same thought the other captures above are built on: a
+ * mode that has asked for a solid lets nothing but solids be pressed.
+ */
+function operandPickOrder(wanted: readonly OperandKind[]): readonly PickKind[] {
+  const kinds = new Set<PickKind>(['point', ...wanted.map((kind) => OPERAND_PICK[kind])]);
+  return PICK_ORDER.select.filter((kind) => kinds.has(kind));
+}
 
 export function ScenePanel(props: ScenePanelProps): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -186,6 +222,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
       onPickSegment: (ids, at, additive) => latest.current.onPickSegment(ids, at, additive),
       onPickCircle: (id, at, additive) => latest.current.onPickCircle(id, at, additive),
+      onPickSection: (id, additive) => latest.current.onPickSection(id, additive),
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
       onPickBody: (id, hit, additive) => latest.current.onPickBody(id, hit, additive),
       onPickNothing: () => latest.current.onPickNothing(),
@@ -230,39 +267,37 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 
   useEffect(() => { viewportRef.current?.setPracticePoint(props.practicePoint ?? null); }, [props.practicePoint]);
 
-  const selectionKey = props.selection.join(',');
+  // The point ids the task data, an unfinished segment and a statement reference stand on
+  // — not the chosen objects, which `selectedObjectsKey` below writes out.
+  const pickedPointsKey = props.selection.join(',');
   useEffect(() => {
-    viewportRef.current?.setSelection(selectionKey === '' ? [] : selectionKey.split(','));
-  }, [selectionKey]);
+    viewportRef.current?.setSelection(pickedPointsKey === '' ? [] : pickedPointsKey.split(','));
+  }, [pickedPointsKey]);
 
-  const selectedObjectKey = props.selectedObject?.kind === 'face'
-    ? `face:${props.selectedObject.ids.join('|')}`
-    : props.selectedObject?.kind === 'edge'
-      ? `edge:${props.selectedObject.key}`
-    : props.selectedObject
-      ? `${props.selectedObject.kind}:${props.selectedObject.id}`
-      : '';
-  const secondarySelectedObjectKey = props.secondarySelectedObject?.kind === 'face'
-    ? `face:${props.secondarySelectedObject.ids.join('|')}`
-    : props.secondarySelectedObject?.kind === 'edge'
-      ? `edge:${props.secondarySelectedObject.key}`
-      : props.secondarySelectedObject
-        ? `${props.secondarySelectedObject.kind}:${props.secondarySelectedObject.id}`
-        : '';
+  // The whole selection written out, and never only its first members: a key that stopped
+  // at the second one would leave a third selected object undrawn until some other change
+  // happened to wake the scene up. The array itself is deliberately not a dependency —
+  // what is selected is fully said by this text, while the array's identity is not.
+  const selectedObjectsKey = props.selectedObjects.map(selectionKey).join(' ');
   useEffect(() => {
-    viewportRef.current?.setSelectedObjects(props.selectedObject, props.secondarySelectedObject ?? null);
-  }, [props.selectedObject, props.secondarySelectedObject, selectedObjectKey, secondarySelectedObjectKey]);
+    viewportRef.current?.setSelectedObjects(props.selectedObjects);
+  }, [selectedObjectsKey]);
 
   useEffect(() => {
     viewportRef.current?.setMeasure(props.measure);
-  }, [props.measure, props.selectedObject, selectedObjectKey]);
+  }, [props.measure, selectedObjectsKey]);
 
   useEffect(() => {
     viewportRef.current?.setFlags(props.flags);
   }, [props.flags]);
 
   useEffect(() => {
-    const transientPick = props.referencePickActive || props.bodyPickActive || props.taskPickActive;
+    viewportRef.current?.setLabelScale(props.labelScale);
+  }, [props.labelScale]);
+
+  useEffect(() => {
+    const wanted = props.wantedOperands ?? null;
+    const transientPick = props.referencePickActive || props.bodyPickActive || props.taskPickActive || wanted !== null;
     viewportRef.current?.setPickOrder(
       props.bodyPickActive
         ? ['body']
@@ -270,11 +305,14 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
           ? REFERENCE_PICK_ORDER
           : props.taskPickActive
             ? TASK_PICK_ORDER
-            : PICK_ORDER[props.mode],
+            : wanted
+              ? operandPickOrder(wanted)
+              : PICK_ORDER[props.mode],
+      wanted !== null,
     );
     viewportRef.current?.setDragEnabled(!transientPick && props.mode === 'move');
     viewportRef.current?.setPreviewEnabled(!transientPick && (props.mode === 'points' || props.mode === 'draw'));
-  }, [props.bodyPickActive, props.mode, props.referencePickActive, props.taskPickActive]);
+  }, [props.bodyPickActive, props.mode, props.referencePickActive, props.taskPickActive, props.wantedOperands]);
 
   useEffect(() => {
     viewportRef.current?.setPreviewAnchor(props.segmentStart);

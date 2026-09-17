@@ -16,7 +16,7 @@ import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { emptySketch } from './sketch';
-import type { BodyRadius, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from './types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment } from './types';
 
 /**
  * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
@@ -103,6 +103,103 @@ export function describeCircle(
 }
 
 /**
+ * A section's id comes from the whole of its definition: what is cut, and the three points
+ * of the cutting plane.
+ *
+ * The order of the points does not reach the name — MNK and NKM are one plane, and a
+ * section asked for twice must come out the same object rather than a second one (D-039).
+ * The order is still stored: it is what lets the object be called «сечение MNK».
+ *
+ * The target enters the name for the reason a radius enters a round solid's
+ * (`bodyDefinitionKey`): one plane cuts a prism and the cylinder inscribed in it along two
+ * different figures, and those are two objects. Only one target is legal today, the
+ * polyhedron, and its spelling is unchanged — an absent `target` gives the name it always
+ * gave, so no stored document notices.
+ */
+export function sectionId(plane: readonly string[], target?: string): string {
+  const key = [...plane].sort().join('|');
+  return target === undefined ? `x:${key}` : `x:${target}:${key}`;
+}
+
+/**
+ * The section standing on this plane — one answer for every surface that asks.
+ *
+ * The task panel asks it, so does the highlight a statement reference draws, and so does
+ * the inspector: a task field holds three points while the drawing may hold an object on
+ * them, and the link between those two facts has to be a single one. The key is the pair
+ * «what is cut, which plane», never the plane alone, or a task about a cylinder would
+ * recognise a section of the polyhedron in its own three points.
+ */
+export function sectionOnPlane(
+  scene: Scene,
+  plane: readonly string[],
+  target?: string,
+): SceneSection | null {
+  if (plane.length !== 3 || new Set(plane).size !== 3) return null;
+  const id = sectionId(plane, target);
+  return scene.sections.find((section) => section.id === id) ?? null;
+}
+
+/**
+ * Годится ли эта тройка точек в определение сечения — до всякой геометрии.
+ *
+ * Три различных имени: совпавшие точки плоскости не задают, а «лежат на одной прямой»
+ * — это уже про координаты, и отвечает на него `resolveSections`.
+ */
+export function validSectionPlane(scene: Scene, plane: readonly string[]): plane is [string, string, string] {
+  if (plane.length !== 3) return false;
+  if (new Set(plane).size !== 3) return false;
+  return plane.every((id) => scene.points.some((point) => point.id === id));
+}
+
+export function withSection(
+  scene: Scene,
+  plane: readonly [string, string, string],
+  target?: string,
+): Scene {
+  const id = sectionId(plane, target);
+  if (scene.sections.some((section) => section.id === id)) return scene;
+  const section: SceneSection = {
+    id,
+    plane: [...plane] as [string, string, string],
+    ...(target === undefined ? {} : { target }),
+  };
+  return { ...scene, sections: [...scene.sections, section] };
+}
+
+export function withoutSection(scene: Scene, id: string): Scene {
+  return { ...scene, sections: scene.sections.filter((section) => section.id !== id) };
+}
+
+export function updateSection(scene: Scene, id: string, patch: Partial<SceneSection>): Scene {
+  return {
+    ...scene,
+    sections: scene.sections.map((section) => (section.id === id ? { ...section, ...patch } : section)),
+  };
+}
+
+/**
+ * Читаемое описание сечения — «сечение MNK», «сечение цилиндра MNK».
+ *
+ * Буквы идут в том порядке, в каком учитель назвал точки: плоскость от порядка не
+ * зависит, а произносимое имя — зависит, и класс слышит ровно то, что было сказано.
+ *
+ * Тело называется, когда сечение его рассекает: одна плоскость через призму и через
+ * вписанный в неё цилиндр — два объекта, и в списке они обязаны различаться. Без тела —
+ * многогранник, и добавлять «многогранника» некуда: он в сцене один.
+ */
+export function describeSection(
+  scene: Scene,
+  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target'>>,
+): string {
+  const body = section.target === undefined
+    ? null
+    : scene.bodies.find((candidate) => candidate.id === section.target);
+  const of = body ? `${bodyWordOf(body.kind)} ` : '';
+  return `сечение ${of}${section.plane.map((id) => pointName(scene, id)).join('')}`;
+}
+
+/**
  * Id круглого тела выводится из его определения целиком, а не из одних опорных точек:
  * вписанный и описанный цилиндры призмы стоят на одной оси и различаются только
  * радиусом. Поэтому радиус входит в имя, и повторное построение того же тела —
@@ -153,7 +250,15 @@ export function withBody(scene: Scene, body: NewBody): Scene {
 }
 
 export function withoutBody(scene: Scene, id: string): Scene {
-  let after = { ...scene, bodies: scene.bodies.filter((body) => body.id !== id) };
+  let after = {
+    ...scene,
+    bodies: scene.bodies.filter((body) => body.id !== id),
+    // A section names what it cuts, so a cut of this solid is not a cut of anything once
+    // the solid is gone. Its plane points often outlive it — the axis ends are ordinary
+    // points — so without this the object would stay in the catalogue explaining that the
+    // body it cut had been deleted. The loss is named before the press (`describeRemoval`).
+    sections: scene.sections.filter((section) => section.target !== id),
+  };
   for (const point of scene.points) {
     if (definitionBodyId(point.def) === id) after = withoutPoint(after, point.id);
   }
@@ -172,6 +277,7 @@ const BODY_WORD: Record<SceneBody['kind'], string> = {
   cone: 'конус',
   sphere: 'шар',
 };
+
 
 /** Читаемое описание тела — «конус с вершиной S и основанием в O, радиус r ABCD». */
 export function describeBody(scene: Scene, body: SceneBody): string {
@@ -290,7 +396,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], circles: [], bodies: [], edgeStyles: [], sketch: emptySketch() };
+  return { title, template: null, points: [], segments: [], circles: [], sections: [], bodies: [], edgeStyles: [], faceStyles: [], sketch: emptySketch() };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -302,6 +408,17 @@ export function sceneDisplayTitle(scene: Scene): string {
 
 export function canonicalEdgeKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+/**
+ * The key a face's presentation is stored under.
+ *
+ * Sorted ids, for the same reason an edge's key is sorted: face identity is cyclic and
+ * orientation-free, so ABCD, BCDA and ADCB are one face and must be one key. What the face
+ * is *called* is a separate question, answered at display time by `faceRefsForDisplay`.
+ */
+export function canonicalFaceKey(ids: readonly string[]): string {
+  return [...ids].sort().join('|');
 }
 
 /** Построение сцены по шаблону: координаты сразу приводятся к точной текстовой записи. */
@@ -360,7 +477,7 @@ export function sceneFromTemplate(
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], bodies, edgeStyles: [], sketch: emptySketch() },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], sections: [], bodies, edgeStyles: [], faceStyles: [], sketch: emptySketch() },
   };
 }
 
@@ -950,6 +1067,24 @@ export function withSegment(
   return { ...scene, segments: [...scene.segments, segment] };
 }
 
+/**
+ * Continuing a line past its ends, as the drawn line stores it.
+ *
+ * A vector ends at its arrowhead and goes no further, so switching the continuation on
+ * takes the arrow off. The rule is written once and is read by the «Продолжить прямую»
+ * action and by the construction that continues both lines to build their intersection —
+ * two surfaces of one operation, not two operations (D-072).
+ */
+export function extendedSegment(segment: Segment): Segment {
+  return { ...segment, extend: true, arrow: false };
+}
+
+/** The same rule for the hull's own line, whose arrow is stored as the end it stands on. */
+export function extendedEdgeStyle(style: EdgeStyleOverride): EdgeStyleOverride {
+  const { arrowTo: _arrowTo, ...rest } = style;
+  return { ...rest, extend: true };
+}
+
 /** Удаление точки вместе с отрезками и производными точками, которые на неё ссылались. */
 export function withoutPoint(scene: Scene, id: string): Scene {
   const dependants = new Set<string>([id]);
@@ -988,8 +1123,12 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
     circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
+    // A section is its cutting plane, and the plane is those three points: take one of
+    // them away and there is no plane left to recompute the polygon from (D-092).
+    sections: scene.sections.filter((section) => section.plane.every((ref) => !dependants.has(ref))),
     bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
+    faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => !dependants.has(corner))),
   };
 }
 
@@ -1015,6 +1154,12 @@ export function describeRemoval(scene: Scene, after: Scene, removedId: string): 
   const circles = scene.circles.filter((circle) => circle.id !== removedId
     && !after.circles.some((kept) => kept.id === circle.id)).length;
   if (circles > 0) parts.push(`${circles === 1 ? 'окружность' : `окружностей: ${circles}`}`);
+  // A section is named rather than counted: «сечение MNK» is the only way the teacher
+  // can tell which of two cuts is about to go.
+  for (const section of scene.sections) {
+    if (section.id === removedId || after.sections.some((kept) => kept.id === section.id)) continue;
+    parts.push(describeSection(scene, section));
+  }
   const bodies = scene.bodies.filter((body) => !after.bodies.some((kept) => kept.id === body.id));
   for (const body of bodies) parts.push(bodyWord(body.kind));
   return parts.length > 0 ? parts.join(', ') : null;

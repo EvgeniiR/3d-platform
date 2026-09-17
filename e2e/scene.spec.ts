@@ -722,16 +722,23 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
   };
 
   await clickScene(page, line(a, b));
-  await page.getByRole('button', { name: 'Выбрать второй объект', exact: true }).click();
-  await expect(page.locator('.capture-bar')).toContainText('Второй объект');
+  // The action started from one object opens a request; Escape hands the drawing back to
+  // ordinary selection, and Ctrl then forms the same set directly.
+  await page.getByRole('button', { name: 'Найти угол с другой прямой…', exact: true }).click();
+  await expect(page.locator('.capture-bar')).toContainText('Найти угол с другой прямой');
   await page.keyboard.press('Escape');
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'edge');
   await additiveClick(line(b, b1), 'Control');
-  const inspector = page.locator('.column--left .pair-inspector');
-  await expect(inspector).toHaveAttribute('data-inspects', 'pair');
-  await expect(inspector.locator('.pair-inspector__objects li')).toHaveCount(2);
-  await expect(page.locator('.center-status')).toContainText('можно найти угол между прямыми');
+  const inspector = page.locator('.column--left .several-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'several');
+  await expect(inspector.locator('.several-inspector__objects li')).toHaveCount(2);
+  // The strip names the set and quotes the button the left column now offers, rather
+  // than retelling it in words of its own.
+  const offered = inspector.locator('.object-action-entry .btn:not([disabled])').first();
+  await expect(page.locator('.center-status')).toContainText(
+    `Выбраны: ребро AB и ребро BB₁ — в левой колонке «${await offered.innerText()}»`,
+  );
 
   // Cmd follows the same toggle rule as Ctrl, including compaction after removing one.
   await additiveClick(line(b, b1), 'Meta');
@@ -771,10 +778,10 @@ test('Delete does not guess which member of a selected pair to remove', async ({
   await page.keyboard.down('Control');
   await clickScene(page, middle(b, b1));
   await page.keyboard.up('Control');
-  await expect(page.locator('.column--left .pair-inspector')).toBeVisible();
+  await expect(page.locator('.column--left .several-inspector')).toBeVisible();
 
   await page.keyboard.press('Delete');
-  await expect(page.locator('.column--left .pair-inspector')).toBeVisible();
+  await expect(page.locator('.column--left .several-inspector')).toBeVisible();
   await page.getByRole('button', { name: 'К списку объектов' }).click();
   await expect(drawn).toHaveCount(1);
 });
@@ -797,7 +804,10 @@ test('the neutral status names the selection and advances to its exact next acti
   await page.keyboard.down('Control');
   await clickScene(page, b);
   await page.keyboard.up('Control');
-  await expect(status).toContainText('прямой вопрос не поддерживается');
+  // The strip follows the same rule for a set of objects: it names them all and quotes
+  // the very button the left column offers instead of retelling it in words of its own.
+  const offered = page.locator('.column--left [data-inspects="several"] .object-action-entry .btn:not([disabled])').first();
+  await expect(status).toContainText(`Выбраны: вершина A и вершина B — в левой колонке «${await offered.innerText()}»`);
 });
 
 /**

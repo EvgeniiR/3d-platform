@@ -265,7 +265,10 @@ test('presentation gives the scene the workspace and keeps read-only inspection 
   const inspector = page.locator('.column--left .object-inspector');
   await expect(inspector).toHaveAttribute('data-read-only', 'true');
   await expect(inspector.locator('input, select, textarea')).toHaveCount(0);
-  await expect(inspector.getByRole('button', { name: 'Выбрать второй объект' })).toHaveCount(0);
+  // Actions over several objects are a construction route, so a presentation shows
+  // neither their group nor any button that would open one.
+  await expect(inspector.locator('[data-action-group="several"]')).toHaveCount(0);
+  await expect(inspector.getByRole('button', { name: /^(Построить|Найти|Провести) / })).toHaveCount(0);
   await inspector.getByRole('button', { name: 'Показать размеры' }).click();
   await expect(inspector.getByRole('button', { name: 'Скрыть размеры' })).toBeVisible();
 

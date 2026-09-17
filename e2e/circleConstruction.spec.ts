@@ -1,13 +1,107 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
+import { chooseCameraView, clickScene, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
 
-async function buildCircle(page: Page, kind: 'face-incircle' | 'face-circumcircle'): Promise<void> {
+/** The name a document keeps, from the name a person reads: «B₁» is written «B1». */
+function documentName(shown: string): string {
+  return shown.replace(/[₀-₉]/g, (digit) => String(digit.charCodeAt(0) - 0x2080));
+}
+
+/**
+ * The vertices of the face the circle stands on, in the traversal the form names it by.
+ *
+ * Which face `buildCircle` takes depends on how the hull came out, and the line a test
+ * needs — a side of that face or its diagonal — has to follow that face rather than a
+ * guess. The form says which face it offers, so the names are read off it and turned back
+ * into the identifiers the document and the flat drawings write.
+ */
+async function faceOfCircle(page: Page): Promise<string[]> {
+  const label = await page.getByLabel('Грань для окружности').locator('option').nth(1).textContent();
+  const shown = (label ?? '').split('—')[0].trim().match(/[A-Z][₀-₉]*/g) ?? [];
+  if (shown.length !== 4) throw new Error(`Имя грани не разобрано: «${label}»`);
+  return shown.map(documentName);
+}
+
+/** Builds the circle on the first face the form offers, and says which face that is. */
+async function buildCircle(page: Page, kind: 'face-incircle' | 'face-circumcircle'): Promise<string[]> {
   await openCircleForm(page);
   await page.getByLabel('Вид окружности').selectOption(kind);
+  const face = await faceOfCircle(page);
   await page.getByLabel('Грань для окружности').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Построить окружность' }).click();
   await openObjectCatalog(page);
+  return face;
+}
+
+/** Where the named vertices sit on the canvas: the scene answers that itself, in move mode. */
+async function vertexSpots(page: Page, names: readonly string[]): Promise<[number, number][]> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const spots: [number, number][] = [];
+  for (const name of names) spots.push(await findPointSpot(page, name));
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  return spots;
+}
+
+/** A place between two spots on the canvas, given as a share of the distance. */
+function along(from: readonly [number, number], to: readonly [number, number], share: number): [number, number] {
+  return [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+}
+
+/**
+ * Where to aim so that the click names the line and not a point standing on it.
+ *
+ * The middle of a side holds the contact point and the middle of a diagonal holds the
+ * circle's centre, and a point takes the press whatever the request asked for — it is
+ * visibly hit, and being told «нужна прямая» beside it is honest. The contour itself is
+ * no longer a rival here: while the request waits for a line, a circle does not take the
+ * press (`chooseFlatObject`, and `operandPickOrder` in the spatial scene), which the test
+ * below pins down at the very place they touch.
+ */
+const SIDE_SHARE = 0.15;
+const DIAGONAL_SHARE = 0.3;
+
+/**
+ * The line of the outline drawing that joins these two points, wherever it is drawn.
+ *
+ * The flat drawings mark every line with the two points it runs between, so the line a
+ * test means is named rather than counted — and an aim at a share of its length keeps the
+ * click off the points standing at its ends and its middle.
+ */
+function flatLine(page: Page, [a, b]: readonly [string, string]): Locator {
+  return page.getByTestId('projection')
+    .locator(`[data-line-a="${a}"][data-line-b="${b}"], [data-line-a="${b}"][data-line-b="${a}"]`)
+    .locator('line')
+    .first();
+}
+
+async function clickAlongFlatLine(page: Page, line: Locator, share: number): Promise<void> {
+  const at = await line.evaluate((element, fraction) => {
+    const drawn = element as SVGLineElement;
+    const matrix = drawn.getScreenCTM();
+    if (!matrix) throw new Error('The line has no screen transform');
+    const attr = (name: string) => Number(drawn.getAttribute(name));
+    const point = new DOMPoint(
+      attr('x1') + (attr('x2') - attr('x1')) * fraction,
+      attr('y1') + (attr('y2') - attr('y1')) * fraction,
+    ).matrixTransform(matrix);
+    return { x: point.x, y: point.y };
+  }, share);
+  await page.mouse.click(at.x, at.y);
+}
+
+/**
+ * Name the line of the circle's own request on the 3D drawing.
+ *
+ * The construction is offered on the circle and asks for the line by pointing at a
+ * drawing, so the caller aims at a share of its length rather than at its middle: the
+ * middle of a side holds the contact point and the middle of a diagonal holds the centre,
+ * and a click there would name a point instead of the line.
+ */
+async function intersectCircleWithLine(page: Page, spot: readonly [number, number]): Promise<void> {
+  const inspector = await inspectCircle(page);
+  await inspector.getByRole('button', { name: 'Построить точки пересечения с прямой…', exact: true }).click();
+  await expect(page.locator('.capture-bar')).toContainText('Пересечение окружности и прямой');
+  await clickScene(page, spot);
 }
 
 async function inspectCircle(page: Page): Promise<Locator> {
@@ -39,7 +133,7 @@ test.beforeEach(async ({ page }) => {
 test('incircle contact points and radii are exact constructions with one-step undo and durable recovery', async ({ page }) => {
   await buildCircle(page, 'face-incircle');
   const inspector = await inspectCircle(page);
-  for (const name of ['Построить точки касания', 'Провести радиусы к точкам касания', 'Пересечение с прямой']) {
+  for (const name of ['Построить точки касания', 'Провести радиусы к точкам касания', 'Построить точки пересечения с прямой…']) {
     const control = inspector.getByRole('button', { name, exact: true });
     const bounds = await control.boundingBox();
     expect(bounds?.height).toBeGreaterThanOrEqual(40);
@@ -203,14 +297,27 @@ for (const camera of ['default', 'top', 'oblique'] as const) test(`dragging a ci
   expect(changedDirections).toBeGreaterThanOrEqual(4);
 });
 
-for (const [second, expectedPoints] of [['C', 3], ['B', 2]] as const) {
-  test(`a circle and line A${second} build exact intersection points in one undo step`, async ({ page }) => {
-    await buildCircle(page, 'face-incircle');
-    const inspector = await inspectCircle(page);
-    await inspector.getByRole('button', { name: 'Пересечение с прямой', exact: true }).click();
-    await page.getByLabel('Первая точка прямой для окружности').selectOption({ label: 'A' });
-    await page.getByLabel('Вторая точка прямой для окружности').selectOption({ label: second });
-    await page.getByRole('button', { name: 'Построить точки пересечения', exact: true }).click();
+/**
+ * The circle and a line it is named together with: a secant and a tangent.
+ *
+ * The line is a line of the drawing, not a pair of names picked from two lists: the
+ * diagonal of the face cuts the incircle in two points, and its side touches it in one.
+ * The diagonal is nobody's edge, so it is drawn first — and that is the only difference
+ * between the two runs.
+ */
+for (const [through, expectedPoints] of [['diagonal', 3], ['side', 2]] as const) {
+  test(`a circle and the line along the face ${through} build exact intersection points in one undo step`, async ({ page }) => {
+    const face = await buildCircle(page, 'face-incircle');
+    const ends = through === 'diagonal' ? [face[0], face[2]] : [face[0], face[1]];
+    const [from, to] = await vertexSpots(page, ends);
+    if (through === 'diagonal') {
+      await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+      await clickScene(page, from);
+      await clickScene(page, to);
+      await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+    }
+
+    await intersectCircleWithLine(page, along(from, to, through === 'diagonal' ? DIAGONAL_SHARE : SIDE_SHARE));
     await openObjectCatalog(page);
     await expect(pointDefs(page)).toHaveCount(expectedPoints);
     await expect(pointDefs(page).last()).toContainText(/пересечени/);
@@ -248,21 +355,53 @@ for (const first of ['face-incircle', 'face-circumcircle'] as const) {
   });
 }
 
+/**
+ * Where the incircle touches a side, its contour runs within a finger's width of that
+ * side. A press aimed at the side used to name the circle — which is already the object
+ * the request started from, so the teacher was answered «этот объект уже назван» for
+ * pointing exactly where they had been asked to. The aim is swept along the stretch where
+ * the contour runs closest, because that is where the defect lived.
+ */
+test('while the request waits for a line, a press near the contact names the side', async ({ page }) => {
+  const face = await buildCircle(page, 'face-incircle');
+  const [from, to] = await vertexSpots(page, [face[0], face[1]]);
+  const chosen = page.locator('.column--left [data-inspects="several"] .several-inspector__objects li');
+  for (const share of [0.2, 0.3, 0.4]) {
+    await intersectCircleWithLine(page, along(from, to, share));
+    await expect(chosen, `доля ${share}`).toHaveCount(2);
+    await expect(chosen.nth(0)).toContainText('окружность');
+    await expect(chosen.nth(1), `доля ${share}`).not.toContainText('окружность');
+  }
+});
+
 for (const first of ['contacts', 'intersection'] as const) {
   test(`tangent intersection and contact constructions reuse the same point with ${first} first`, async ({ page }) => {
-    await buildCircle(page, 'face-incircle');
+    const face = await buildCircle(page, 'face-incircle');
+    const [from, to] = await vertexSpots(page, [face[0], face[1]]);
+    const side = along(from, to, SIDE_SHARE);
     const inspector = await inspectCircle(page);
-    if (first === 'contacts') await inspector.getByRole('button', { name: 'Построить точки касания', exact: true }).click();
-    await inspector.getByRole('button', { name: 'Пересечение с прямой', exact: true }).click();
-    await page.getByLabel('Первая точка прямой для окружности').selectOption({ label: 'A' });
-    await page.getByLabel('Вторая точка прямой для окружности').selectOption({ label: 'B' });
-    const construct = page.getByRole('button', { name: 'Построить точки пересечения', exact: true });
-    if (first === 'intersection') {
-      await construct.click();
+    const contacts = async () => {
+      await inspectCircle(page);
       await inspector.getByRole('button', { name: 'Построить точки касания', exact: true }).click();
+    };
+    if (first === 'contacts') {
+      await contacts();
+      await intersectCircleWithLine(page, side);
+    } else {
+      await intersectCircleWithLine(page, side);
+      await contacts();
+      await intersectCircleWithLine(page, side);
     }
-    await expect(construct).toBeDisabled();
-    await expect(inspector).toContainText('Все точки пересечения уже отмечены.');
+
+    // Both routes reach the same point, and the platform says so out loud the moment the
+    // line is named — and repeats it beside that very button (D-069).
+    await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');
+    const repeat = page.locator('.column--left .several-inspector .object-action-entry')
+      .filter({ hasText: 'Построить точки пересечения прямой' });
+    await expect(repeat.getByRole('button')).toBeDisabled();
+    await expect(repeat.locator('.hint')).toContainText('Все точки пересечения уже отмечены.');
+
+    await inspectCircle(page);
     await inspector.getByRole('button', { name: 'Провести радиусы к точкам касания', exact: true }).click();
     await openObjectCatalog(page);
     await expect(pointDefs(page)).toHaveCount(5);
@@ -291,10 +430,23 @@ test('a circle point offers an antipode and their diameter reuses both endpoints
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(3);
   const names = await page.getByTestId('point-row').locator('strong').allTextContents();
+  const diameter = [documentName(names[1]), documentName(names[2])] as const;
+
+  // The line in question has to be on the drawing: it is drawn between both ends of the
+  // diameter, and that line is what the circle is then named together with.
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  for (const id of diameter) {
+    await page.getByTestId('projection').locator(`[data-point-id="${id}"]`).click({ force: true });
+  }
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+
   const inspector = await inspectCircle(page);
-  await inspector.getByRole('button', { name: 'Пересечение с прямой', exact: true }).click();
-  await page.getByLabel('Первая точка прямой для окружности').selectOption({ label: names[1] });
-  await page.getByLabel('Вторая точка прямой для окружности').selectOption({ label: names[2] });
-  await expect(page.getByRole('button', { name: 'Построить точки пересечения', exact: true })).toBeDisabled();
-  await expect(inspector).toContainText('Все точки пересечения уже отмечены.');
+  await inspector.getByRole('button', { name: 'Построить точки пересечения с прямой…', exact: true }).click();
+  await clickAlongFlatLine(page, flatLine(page, diameter), 0.25);
+
+  await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');
+  const repeat = page.locator('.column--left .several-inspector .object-action-entry')
+    .filter({ hasText: 'Построить точки пересечения прямой' });
+  await expect(repeat.getByRole('button')).toBeDisabled();
+  await expect(repeat.locator('.hint')).toContainText('Все точки пересечения уже отмечены.');
 });

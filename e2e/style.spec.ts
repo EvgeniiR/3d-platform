@@ -1,6 +1,6 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields } from './helpers';
+import { clickScene, closeDisplayMenu, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields } from './helpers';
 
 /**
  * Оформление линий. Проверяется на развёртке: в SVG цвет и толщина видны прямо
@@ -39,6 +39,19 @@ test('глобальное предупреждение остаётся пов�
   expect(warningIsOnTop).toBe(true);
 });
 
+/**
+ * Где кончается нарисованная линия — два её конца, как их записал SVG.
+ *
+ * Пара упорядочена по самим координатам, а не по тому, какой конец записан первым:
+ * стрелка ставится у конца `b`, и линия, ставшая вектором, вполне может прийти на чертёж
+ * концами в другом порядке. Вопрос здесь не об этом, а о том, дотянулась ли линия до
+ * вершины.
+ */
+async function lineEnds(line: Locator): Promise<string[]> {
+  const at = await Promise.all(['x1', 'y1', 'x2', 'y2'].map((name) => line.getAttribute(name)));
+  return [`${at[0]},${at[1]}`, `${at[2]},${at[3]}`].sort();
+}
+
 /** Кнопка возврата подписана местом, куда ведёт, поэтому берётся позицией в шапке. */
 function backFromInspector(page: Page) {
   return page.locator('.column--left .context-panel__head .btn').first();
@@ -73,8 +86,10 @@ test('единый инспектор управляет геометрией, �
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
   }
 
-  await inspector.getByRole('button', { name: 'Продолжить как прямую' }).click();
-  await expect(inspector.getByRole('button', { name: 'Продолжить как прямую' })).toHaveAttribute('aria-pressed', 'true');
+  // Продолжение — действие, а не оформление: одно нажатие с видимым результатом,
+  // и подпись говорит, что сделает следующее. Так же оно доступно и под правой кнопкой.
+  await inspector.getByRole('button', { name: 'Продолжить прямую' }).click();
+  await expect(inspector.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
   // Продолженная за концы линия — прямая, и в шапке она названа прямой.
   await expect(name).toHaveText(/^Прямая /);
 
@@ -85,7 +100,7 @@ test('единый инспектор управляет геометрией, �
   const arrow = inspector.getByRole('button', { name: /^Вектор .+ → .+$/ });
   const reverse = inspector.getByRole('button', { name: /^Обратить вектор:/ });
   await arrow.click();
-  await expect(inspector.getByRole('button', { name: 'Продолжить как прямую' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(inspector.getByRole('button', { name: 'Продолжить прямую' })).toHaveAttribute('aria-pressed', 'false');
   // Стрелка снимает продолжение и меняет само слово: это уже вектор.
   await expect(name).toHaveText(/^Вектор /);
 
@@ -108,7 +123,7 @@ test('единый инспектор управляет геометрией, �
   await expect(name).toHaveText(`Вектор ${to}${from}`);
 
   // Продолженная прямая снова снимает вектор: у прямой нет конечной стрелки.
-  await inspector.getByRole('button', { name: 'Продолжить как прямую' }).click();
+  await inspector.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(name).toHaveText(/^Прямая /);
 
   await backFromInspector(page).click();
@@ -156,6 +171,40 @@ test('вектор рисует стрелку на конце', async ({ page }
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('flat-arrow').first()).toBeVisible();
+});
+
+/**
+ * Стрелка на ребре не укорачивает ребро.
+ *
+ * У проведённого вектора линия не доходит до конца, освобождая место острию. У ребра
+ * конец — это вершина, где сходятся другие рёбра, и та же уступка оставила бы в каркасе
+ * дыру: ребро рисуется целиком, а остриё ставится прямо в вершину. Проверяется на
+ * выносном чертеже — там концы линии записаны в разметке, а не в пикселях.
+ */
+test('вектор по ребру рисуется во всю длину и не разрывает каркас', async ({ page }) => {
+  await openObjectCatalog(page);
+  const edges = page.locator('[data-catalog-group="edges"]');
+  await edges.locator('.catalog-group__toggle').click();
+  await edges.locator('.object-row').filter({ hasText: 'AA₁' }).first().click();
+  await expect(page.locator('.context-panel__head strong')).toHaveText('Ребро AA₁');
+
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  // Взгляд из вершины: вдоль диагонали куба ни одно ребро не видно с ребра,
+  // и выбранное AA₁ имеет на чертеже собственную длину.
+  await page.getByLabel('Относительно чего строить чертёж').selectOption({ label: 'A' });
+
+  const drawn = page.locator('[data-testid="projection-edge"][data-selected="true"]');
+  await expect(drawn).toHaveCount(1);
+  await expect(drawn.getByTestId('flat-arrow')).toHaveCount(0);
+  const before = await lineEnds(drawn.locator('line'));
+
+  await page.getByRole('button', { name: /^Вектор .+ → .+$/ }).click();
+  // Стрелка появилась, а концы линии не сдвинулись ни на единицу чертежа.
+  await expect(drawn.getByTestId('flat-arrow')).toHaveCount(1);
+  expect(await lineEnds(drawn.locator('line'))).toEqual(before);
+  // Ребро названо тем, чем стало, и обратить вектор можно тем же действием, что у линии.
+  await expect(page.locator('.context-panel__head strong')).toHaveText(/^Вектор /);
+  await expect(page.getByRole('button', { name: /^Обратить вектор:/ })).toBeVisible();
 });
 
 test('оформление одинаково на развёртке и на выносном чертеже', async ({ page }) => {
@@ -285,4 +334,52 @@ test('выключенная кнопка отличается цветом, а 
   });
   expect(style.opacity).toBe('1');
   expect(style.color).toBe('rgb(134, 149, 168)');
+});
+
+/**
+ * Закраска грани.
+ *
+ * Проверяется на плоских чертежах по той же причине, что и оформление линий: в SVG цвет
+ * стоит прямо в разметке. Выключатель «Заливка поверхностей» проверяется здесь же —
+ * у грани он закраску снимает, и это противоположно правилу для сечения, поэтому
+ * разницу нужно видеть глазами теста, а не только в комментарии.
+ */
+test('закраска грани доходит до развёртки и до выносного чертежа', async ({ page }) => {
+  /** Открыть каталог и выбрать первую грань: группа «Грани» свёрнута по умолчанию. */
+  const selectFirstFace = async (): Promise<void> => {
+    await openObjectCatalog(page);
+    const faces = page.locator('[data-catalog-group="faces"]');
+    const toggle = faces.locator('.catalog-group__toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await faces.locator('.object-row').first().click();
+  };
+  await selectFirstFace();
+
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'face');
+  await inspector.getByRole('button', { name: /^Цвет красный/ }).click();
+
+  await page.locator('.center-tabs').getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const netPainted = page.locator('[data-testid="net-face"][data-painted="true"]');
+  await expect(netPainted).toHaveCount(1);
+  await expect(netPainted).toHaveAttribute('fill', '#e11d48');
+
+  await page.locator('.center-tabs').getByRole('button', { name: 'Проекция', exact: true }).click();
+  const projPainted = page.locator('[data-testid="projection-face"][data-painted="true"]');
+  await expect(projPainted).toHaveCount(1);
+  await expect(projPainted).toHaveAttribute('fill', '#e11d48');
+
+  // Снятая заливка убирает грань с чертежа, а с ней и её цвет: красить нечего.
+  await (await displaySwitch(page, 'Заливка поверхностей')).click();
+  await closeDisplayMenu(page);
+  await expect(page.getByTestId('projection-face')).toHaveCount(0);
+
+  // «Обычный» возвращает грани общую заливку, а не второй цвет.
+  await (await displaySwitch(page, 'Заливка поверхностей')).click();
+  await closeDisplayMenu(page);
+  await page.locator('.center-tabs').getByRole('button', { name: 'Фигура', exact: true }).click();
+  await selectFirstFace();
+  await inspector.getByRole('button', { name: /^Цвет обычный/ }).click();
+  await page.locator('.center-tabs').getByRole('button', { name: 'Проекция', exact: true }).click();
+  await expect(page.locator('[data-testid="projection-face"][data-painted="true"]')).toHaveCount(0);
 });

@@ -3,6 +3,7 @@ import { createInitialState, toDocumentState } from './store';
 import { canonicalDocument, parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { emptySketch } from '../model/sketch';
+import { sectionId } from '../model/scene';
 
 function base() {
   return toDocumentState(createInitialState());
@@ -87,6 +88,88 @@ describe('короткая запись документа', () => {
         ],
       },
     }))).toEqual(['scene.circles[1]']);
+  });
+
+  it('reads a section as its cutting plane and keeps the order it was named in', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sections: [{ plane: ['B', 'A', 'C1'], color: 'red', bold: true }],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // The polygon is never stored: only the plane, and the identity derived from it (D-092).
+    expect(parsed.document.scene.sections).toEqual([
+      { id: 'x:A|B|C1', plane: ['B', 'A', 'C1'], color: 'red', bold: true },
+    ]);
+  });
+
+  it('survives a round trip through the document text', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        sections: [{ plane: ['A', 'B', 'C1'], color: 'blue' }, { plane: ['A', 'D', 'C1'], hidden: true }],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.document.scene.sections).toEqual(parsed.document.scene.sections);
+  });
+
+  it('refuses a section whose plane is not three distinct points of the scene', () => {
+    const withSections = (sections: unknown[]) => authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, sections },
+    });
+    expect(errorPaths(withSections([{ plane: ['A', 'B'] }]))).toEqual(['scene.sections[0].plane']);
+    expect(errorPaths(withSections([{ plane: ['A', 'B', 'C', 'D'] }]))).toEqual(['scene.sections[0].plane']);
+    expect(errorPaths(withSections([{ plane: ['A', 'B', 'A'] }]))).toEqual(['scene.sections[0].plane']);
+    expect(errorPaths(withSections([{ plane: ['A', 'B', 'Z'] }]))).toEqual(['scene.sections[0].plane']);
+    expect(errorPaths(withSections([{ plane: ['A', 'B', 'C1'] }, { plane: ['C1', 'B', 'A'] }])))
+      .toEqual(['scene.sections[1]']);
+    expect(errorPaths(withSections(['сечение']))).toEqual(['scene.sections[0]']);
+    expect(errorPaths(authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, sections: 'нет' },
+    }))).toEqual(['scene.sections']);
+  });
+
+  it('keeps what a section cuts, and refuses a target that is nothing', () => {
+    const withTarget = (target: unknown) => authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [
+          { name: 'O', def: { kind: 'coords', x: '0', y: '0', z: '0' } },
+          { name: 'O1', def: { kind: 'coords', x: '0', y: '0', z: '4' } },
+        ],
+        bodies: [{ id: 'body-1', kind: 'cylinder', base: 'O', top: 'O1', radius: { kind: 'expr', value: '2' } }],
+        sections: [{ plane: ['A', 'B', 'C1'], target }],
+      },
+    });
+
+    const parsed = parseDocument(withTarget('body-1'));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.sections[0].target).toBe('body-1');
+    // Одна плоскость через два тела — два объекта, и имя это различает (D-039).
+    expect(parsed.document.scene.sections[0].id).not.toBe(sectionId(['A', 'B', 'C1']));
+
+    // Неизвестное имя не проглатывается молча: документ говорит, где именно ошибка (D-075).
+    const broken = parseDocument(withTarget('body-9'));
+    expect(broken.ok).toBe(false);
+    if (broken.ok) return;
+    expect(broken.errors[0].path).toBe('scene.sections[0].target');
+    expect(broken.errors[0].message).toContain('body-9');
+  });
+
+  it('opens a document written before sections existed', () => {
+    const older = { ...base(), scene: { ...base().scene, sections: undefined } };
+    const parsed = parseDocument(older);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.sections).toEqual([]);
   });
 
   it('reads a round solid and names it by its whole definition', () => {
@@ -1049,6 +1132,103 @@ describe('подготовка показа', () => {
   it('документ без блока показа читается со значениями по умолчанию', () => {
     const { presentation: _presentation, ...withoutPresentation } = base();
     expect(validateDocumentState(withoutPresentation)?.presentation).toEqual(DEFAULT_PRESENTATION);
+  });
+
+  it('размер чертежа переживает сохранение и открытие', () => {
+    const prepared = { ...base(), presentation: { ...DEFAULT_PRESENTATION, labelScale: 'huge' as const } };
+    const written = JSON.parse(JSON.stringify(canonicalDocument(prepared)));
+    expect(written.presentation.labelScale).toBe('huge');
+    const parsed = parseDocument(written);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.presentation.labelScale).toBe('huge');
+  });
+
+  it('отсутствующий размер чертежа означает обычный', () => {
+    const { labelScale: _labelScale, ...presentation } = base().presentation;
+    const parsed = parseDocument({ ...base(), presentation });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.labelScale).toBe('normal');
+    expect(parsed.warnings.map((issue) => issue.path)).not.toContain('presentation.labelScale');
+  });
+
+  it('незнакомый размер чертежа назван путём, а задача открывается обычным размером', () => {
+    const parsed = parseDocument({
+      ...base(),
+      presentation: { ...base().presentation, labelScale: 'гигантский' },
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.labelScale).toBe('normal');
+    expect(parsed.warnings.map((issue) => issue.path)).toContain('presentation.labelScale');
+  });
+
+  /**
+   * The edge's own presentation: a line continued past the hull's vertices, or read as a
+   * vector towards one of them. Neither turns the edge into a construction (D-030) — both
+   * are stored beside the colour and the thickness that were already there.
+   */
+  it('продолжение ребра и его стрелка переживают сохранение и открытие', () => {
+    const prepared = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        edgeStyles: [
+          { key: 'A|B', extend: true, color: 'red' },
+          { key: 'B|C', arrowTo: 'B', bold: true },
+        ],
+      },
+    }));
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.document.scene.edgeStyles).toEqual([
+      { key: 'A|B', color: 'red', extend: true },
+      { key: 'B|C', bold: true, arrowTo: 'B' },
+    ]);
+
+    const written = JSON.parse(JSON.stringify(canonicalDocument(prepared.document)));
+    const again = parseDocument(written);
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.document.scene.edgeStyles).toEqual(prepared.document.scene.edgeStyles);
+  });
+
+  it('стрелка ребра обязана стоять на его конце', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        edgeStyles: [{ key: 'A|B', arrowTo: 'C' }],
+      },
+    }))).toEqual(['scene.edgeStyles[0].arrowTo']);
+  });
+
+  it('вектор по ребру не продолжается за свой конец', () => {
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        edgeStyles: [{ key: 'A|B', extend: true, arrowTo: 'B' }],
+      },
+    }))).toEqual(['scene.edgeStyles[0]']);
+  });
+
+  it('оформление ребра без новых полей читается как прежде', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        edgeStyles: [{ key: 'A|B', bold: true }],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.edgeStyles).toEqual([{ key: 'A|B', bold: true }]);
+  });
+
+  it('документ версии 17 открывается версией 18 и остаётся собой', () => {
+    const current = base();
+    const { labelScale: _labelScale, ...presentation } = current.presentation;
+    const parsed = parseDocument({ ...current, version: 17, presentation });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
+    expect(parsed.document).toEqual({ ...current, version: DOCUMENT_VERSION });
   });
 });
 
