@@ -106,6 +106,41 @@ export async function nextFrames(page: Page, count = 2): Promise<void> {
   );
 }
 
+/**
+ * Read the drawing once it has stopped changing.
+ *
+ * Some of what the scene answers with is not one event but a chain of them — a switch
+ * reshapes the columns, the reshaping is noticed by a resize observer, the observer refits
+ * the camera, and every label then moves — and the chain is as long as the machine makes
+ * it. A reading taken a couple of frames in therefore catches the middle of it on a busy
+ * machine and the end of it on an idle one, and a test comparing two such readings compares
+ * two moments rather than the two states it means to compare.
+ *
+ * So the reading is repeated until it comes back the same three times running, and the
+ * samples are spaced in animation frames, because frames are what the chain is answered in:
+ * the window stretches by itself on the machine that needs it. The spacing is the whole
+ * point: two reads taken back to back can both land before the chain has even started, and
+ * «unchanged» would then mean «not begun».
+ */
+export async function steadyReading<T>(
+  page: Page,
+  read: () => Promise<T>,
+  message = 'the drawing stopped changing',
+): Promise<T> {
+  const spacing = 10;
+  const repeats = 3;
+  let previous = JSON.stringify(await read());
+  let same = 1;
+  for (let attempt = 0; attempt < 60 && same < repeats; attempt += 1) {
+    await nextFrames(page, spacing);
+    const current = JSON.stringify(await read());
+    same = current === previous ? same + 1 : 1;
+    previous = current;
+  }
+  if (same < repeats) throw new Error(`${message}: the drawing never stopped changing`);
+  return JSON.parse(previous) as T;
+}
+
 /** Projected point-label anchors, before screen-space collision avoidance. */
 export async function pointLabelAnchors(page: Page): Promise<{ id: string; x: number; y: number }[]> {
   return page.locator('.viewport-labels [data-point-label]').evaluateAll((elements) =>

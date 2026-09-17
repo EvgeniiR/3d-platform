@@ -82,6 +82,12 @@ task library — because the audience is Russian school teachers.
   E2E_BUILD_DIR=dist-e2e-name E2E_OUTPUT_DIR=test-results-name npm exec playwright test
   [paths]`. Without these variables everything is as before: port 4173, the `dist`
   directory, artifacts in `test-results`.
+- The browser suite runs whole spec files side by side, but only where a graphics card
+  draws the scene (a `/dev/dri` render node); without one it falls back to a single
+  browser, because software WebGL alone occupies about four cores. The run says which of
+  the two it chose in its first line. `E2E_GPU=0` forces software drawing — that is how a
+  failure seen in CI is reproduced locally — and `E2E_WORKERS` or `--workers` overrides the
+  browser count. See `docs/testing/automation.md`.
 - Before a release, run `npm run build`; a full regression run consists of `npm run
   typecheck`, `npm test`, `npm run build`, and `npm exec playwright test`.
 - Do not record the test count or local browser paths in documentation: they depend on

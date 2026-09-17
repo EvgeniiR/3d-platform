@@ -521,6 +521,11 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Начать новую задачу?' });
   if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Начать новую задачу' }).click();
+  // The new task arrives after the old one has been written to the shelf, and until it does
+  // the board still holds the previous lesson behind the «Открываем сцену» modal. A name
+  // typed into that window goes into the work being replaced and is wiped when the new one
+  // lands; the empty name is the board saying the replacement is over.
+  await expect(page.getByLabel('Название задачи')).toHaveValue('');
   await page.getByLabel('Название задачи').fill('Второй урок');
   await waitForSavedDraft(page, 'Второй урок');
   await saveCurrent(page, 'Второй урок');

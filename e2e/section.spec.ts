@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { clickScene, findPointSpot, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
+import { canvas, clickScene, findPointSpot, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 
 /** The drawing tabs above the centre column; «Фигура» also names a filter in the catalogue. */
@@ -208,7 +208,11 @@ async function loadState(page: import('@playwright/test').Page, state: AppState)
     buffer: Buffer.from(JSON.stringify(toDocumentState(state))),
   });
   await expect(modal).toBeHidden();
-  await waitForScene(page, false);
+  // The imported scene brings its own vertices, and a cylinder has none of the cube's
+  // eight: `waitForScene` would either catch the cube before the import landed — passing
+  // for the wrong drawing — or wait out its budget for a count this document never has.
+  // The drawing is what this wait is for; the objects on it are waited for by the checks.
+  await expect(canvas(page)).toBeVisible();
 }
 
 const buildFromTask = (page: import('@playwright/test').Page) =>

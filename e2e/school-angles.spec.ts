@@ -20,6 +20,11 @@ for(const profile of ['desktop','touch-board'] as const){
       if(label==='obtuse-dihedral')await library.getByLabel('Фигура в задачнике',{exact:true}).selectOption('octahedron');
       await library.locator('.library-item').filter({hasText:title}).click();
       await library.getByRole('button',{name:'Открыть задачу',exact:true}).click();
+      // The task arrives after its own writes to the store, and it brings a solution method
+      // with it: a method chosen before it lands is overwritten by the one the task carries,
+      // and the steps that follow are then the other method's. The name is the task saying
+      // it is on the board.
+      await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
       await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();

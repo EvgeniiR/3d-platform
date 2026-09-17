@@ -17,6 +17,9 @@ for(const profile of ['desktop','touch-board'] as const){
       await library.getByLabel('Фигура в задачнике',{exact:true}).selectOption('triangular-prism');
       await library.locator('.library-item').filter({hasText:'расстояние до диагонали боковой грани'}).click();
       await library.getByRole('button',{name:'Открыть задачу',exact:true}).click();
+      // The method the task carries lands with the task, and overwrites one chosen earlier
+      // (see e2e/school-angles.spec.ts): wait for the name before answering the panel.
+      await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(/расстояние до диагонали боковой грани/);
       await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();

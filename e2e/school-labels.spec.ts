@@ -23,6 +23,9 @@ async function clearLabels(page:Page){await expect.poll(async()=>{
   const all=await labels(page);return all.flatMap((a,i)=>all.slice(i+1).filter(b=>a.x<b.x+b.w+5&&a.x+a.w+5>b.x&&a.y<b.y+b.h+5&&a.y+a.h+5>b.y).map(b=>`${a.name}/${b.name}`));
 }).toEqual([]);}
 async function orbit(page:Page,dx:number,dy:number,touch=false){if(touch)await touchDrag(page,{x:960,y:550},dx,dy,4);else{await page.mouse.move(960,550);await page.mouse.down();await page.mouse.move(960+dx,550+dy,{steps:4});await page.mouse.up();}await nextFrames(page,4);}
+/** Where the label sits before the screen-space offset that keeps it clear of its neighbours. */
+const anchorOf=(row:{x:number;y:number;w:number;h:number;offset:string})=>{const [dx,dy]=row.offset.split(' ').map(parseFloat);return [row.x+row.w/2-(dx||0),row.y+row.h/2-(dy||0)];};
+const anchorMoved=async(page:Page,from:number[])=>{const now=await labels(page);const found=now.find(row=>row.name==='M');if(!found)return 0;const to=anchorOf(found);return Math.hypot(from[0]-to[0],from[1]-to[1]);};
 for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()=>{
   test.use({viewport:{width:1920,height:1080},hasTouch:profile==='touch-board',deviceScaleFactor:profile==='touch-board'?2:1});
   for (const [direction, view] of [['top', 'сверху'], ['bottom', 'снизу']] as const) {
@@ -42,10 +45,14 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       await chooseCameraView(page,view);await nextFrames(page,4);if(dx||dy)await orbit(page,dx,dy,profile==='touch-board');
       await clearLabels(page);const before=await labels(page);
       for(const label of before){const [x,y]=label.offset.split(' ').map(parseFloat);expect(Math.hypot(x||0,y||0)).toBeLessThanOrEqual(81);if(Math.hypot(x||0,y||0)>28)expect(label.leader).toBe(true);}
-      await orbit(page,12,12,profile==='touch-board');await clearLabels(page);const after=await labels(page);
-      const anchor=(row:typeof before[number])=>{const [dx,dy]=row.offset.split(' ').map(parseFloat);return [row.x+row.w/2-(dx||0),row.y+row.h/2-(dy||0)];};
-      const first=anchor(before.find(row=>row.name==='M')!),second=anchor(after.find(row=>row.name==='M')!);
-      expect(Math.hypot(first[0]-second[0],first[1]-second[1])).toBeGreaterThan(0.25);
+      const first=anchorOf(before.find(row=>row.name==='M')!);
+      await orbit(page,12,12,profile==='touch-board');await clearLabels(page);
+      // The orbit is damped — the turn arrives over the frames after the finger has gone,
+      // and how many of them fit into the reading is a property of the machine, not of the
+      // product. So the anchor's move is waited for rather than sampled once: a camera that
+      // does not answer the nudge at all still fails, at the end of the budget.
+      await expect.poll(()=>anchorMoved(page,first),{message:'the nudge moved the anchor of M'}).toBeGreaterThan(0.25);
+      const after=await labels(page);
       const changed=before.filter(a=>after.find(b=>b.name===a.name)?.offset!==a.offset).length;
       expect(changed).toBeLessThanOrEqual(2);rows.push({view,dx,dy,before,after});
     }

@@ -16,7 +16,10 @@ import { waitForScene } from './helpers';
  * preview: the host is half of the behaviour under test.
  */
 
-const DIST = resolve('dist');
+// The same folder the run built and is serving: with E2E_BUILD_DIR set — two runs sharing
+// one working tree — plain `dist` is either absent, and the whole spec quietly skips, or it
+// belongs to the other run, and this one checks a bundle it did not build.
+const DIST = resolve(process.env.E2E_BUILD_DIR || 'dist');
 /** Same path as `infra/Caddyfile` and `server/appPath.ts`; publications pin it forever. */
 const APP_PATH = '/stereometry/';
 
@@ -25,7 +28,7 @@ let server: Server;
 let base: string;
 let failing = false;
 
-test.skip(!existsSync(resolve(DIST, 'index.html')), 'no dist/index.html — build the project');
+test.skip(!existsSync(resolve(DIST, 'index.html')), `no ${DIST}/index.html — build the project`);
 
 test.beforeAll(async () => {
   server = createServer((request, response) => {

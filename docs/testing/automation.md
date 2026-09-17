@@ -11,22 +11,67 @@ scene, a label becoming visible, or a draft reaching IndexedDB. A fixed sleep me
 machine on which it was written, becoming wasted time on a fast machine and a race on a
 slow one. CI rejects `waitForTimeout` anywhere under `e2e/`.
 
+Damped motion is waited out in frames, never in milliseconds. The orbit eases toward what
+a gesture asked for by a fixed fraction of the remainder per frame, so a reading taken a
+few frames after a drag measures how far the easing got rather than the turn that was
+asked for — and how far it got depends on how many frames fit into the waits before the
+reading, which is a property of the machine. Where what is measured is where the camera
+ended up, wait for `cameraSettled`; where it is only that the scene answered at all,
+`nextFrames` is enough.
+
+The board finishes an action before it can be typed into. Replacing the document writes
+the previous work to the shelf before the new one appears, and a field filled during that
+window belongs to the work being replaced and is wiped when the replacement lands. A
+browser drives a field through a modal that stops a person, so the test waits for the new
+state itself — the empty name — instead of for the click that started it.
+
 Machine-dependent layout input is varied deliberately. The narrow-layout check repeats
 with increased letter spacing because word width belongs to the installed font, not to the
 page. CI uses Playwright's downloaded Chromium rather than whichever browser happens to be
 installed in the runner image.
 
-Only the execution budget may vary by machine. Slow runners receive a larger per-test
-timeout; wall-clock duration is reduced by sharding, not by shortening waits. A test rescued
-by a retry still fails the build through `failOnFlakyTests`. Slow execution is useful
-evidence: it exposes a different set of races, including persistence races that can be rare
-on a development workstation.
+Only the execution budget may vary by machine. A machine that runs the scenario more
+slowly — a runner, or a laptop driving four browsers — receives a larger per-test timeout;
+wall-clock duration is reduced by sharding in CI and by running whole spec files side by
+side locally (see below), not by shortening waits. A test rescued by a retry still fails
+the build through `failOnFlakyTests`. Slow execution is useful evidence: it exposes a
+different set of races, including persistence races that can be rare on a development
+workstation — and a loaded machine is how the two races named above were found and how the
+fix for each was checked.
 
 A long scenario's local timeout is a minimum: it must preserve a larger budget supplied
 by the runner configuration or command line. Use `Math.max(test.info().timeout, minimum)`
 when extending an individual test so a local allowance cannot shorten the CI budget.
 Independent gestures or camera families use separate parameterized tests, retaining every
 probe while giving each scenario its own setup and execution budget.
+
+## How many browsers, and what draws them
+
+The suite runs several spec files side by side exactly when the machine has a graphics
+card to draw them with, and one at a time otherwise. The reason is measurable rather than
+stylistic: Chrome computes WebGL on the processor unless it is given a render node, this
+scene draws every frame whether or not anything moved, and one such browser therefore
+occupies about four cores — sixty frames cost 6.8 s of processor time against 0.45 s on
+the card. Browsers that starve each other of frames do not fail honestly: they fail the
+checks that measure a gesture against the frames it is answered in, which is what the
+touch profile is made of. So the parallelism is granted by the same thing that makes it
+safe, and a machine without a render node keeps the old single-browser run.
+
+A render node is a promise and not a fact — a driver can be unusable, a container can see
+the device without being able to open it — so a run that is about to start more than one
+browser first asks the browser itself what draws it, and refuses to go on if the answer is
+software. The combination nobody wants is the unannounced one: four browsers on the
+processor, reported later as «the touch tests are flaky again».
+
+`E2E_GPU=0` returns any machine to software drawing, which is how a failure seen on a
+runner is reproduced locally; `E2E_WORKERS` and `--workers` override the count. CI is
+unaffected: runners have no render node, their parallelism is the shards, and one browser
+per shard is what the shard budgets were measured for.
+
+A run that shares the machine between browsers is a slower machine, and the per-test and
+per-wait budgets widen to the runner's numbers for it. That is not a licence for a test to
+be slow: a scenario that genuinely hangs still fails, only later, while «the machine was
+busy» stops appearing in the failure list at all.
 
 ## Assert properties over the parameter that carries the defect
 

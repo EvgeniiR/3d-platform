@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
-import { nextFrames, touchDrag, useCoarsePointer, waitForScene } from './helpers';
+import { nextFrames, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
 
 const evidence = 'walkthrough/2026-09-13-school-methods-ui/footer-closure';
 async function capture(page: Page, name: string) {
@@ -124,8 +124,10 @@ for (const profile of [
       } };
       await importLesson(page, state);
       await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-      await nextFrames(page);
-      const before = await scenePosition(page);
+      // The switch reshapes the centre column, the reshaping refits the camera, and every
+      // label moves with it — a chain that outlasts a frame or two. A reading taken inside
+      // it is of a camera that never stood there, and every comparison below is against it.
+      const before = await steadyReading(page, () => scenePosition(page), 'the camera after the switch to presentation');
       expect(before.points.length).toBeGreaterThanOrEqual(8);
       await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
       await page.getByRole('button', { name: 'Все объекты', exact: true }).tap();

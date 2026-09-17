@@ -1,7 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
+// The same drawing backend as the offline suite, decided in one place for both: hardware
+// where the machine has a render node. The two spec files here still run one at a time —
+// the gain is in what a browser costs, not in how many of them there are.
+import { glArgs, noteDrawing } from './playwright.drawing';
 
 const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
+
+noteDrawing(1);
 
 /**
  * Отдельный browser/integration прогон облачного UI без настоящего сервера.
@@ -29,7 +35,7 @@ export default defineConfig({
     use: {
       ...devices['Desktop Chrome'],
       viewport: { width: 1680, height: 1000 },
-      launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium },
+      launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || systemChromium, args: glArgs },
     },
   }],
   webServer: {
