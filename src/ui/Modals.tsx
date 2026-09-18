@@ -249,20 +249,29 @@ export function IncomingShareStatusModal({
   );
 }
 
+/**
+ * У непрочитанного черновика нет ни названия, ни открываемого содержимого, поэтому и
+ * предупреждение у него своё: «сцена» здесь была бы неправдой, а выгруженный файл —
+ * единственное, что после удаления останется.
+ */
 export function DeleteSceneModal({
   title,
+  unreadable = false,
   onConfirm,
   onClose,
 }: {
   title: string;
+  unreadable?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }): ReactNode {
   return (
-    <Modal title="Удалить сцену?" onClose={onClose}>
-      <p>Сцена «{title}» будет удалена без возможности восстановления.</p>
+    <Modal title={unreadable ? 'Удалить черновик?' : 'Удалить сцену?'} onClose={onClose}>
+      <p>{unreadable
+        ? `«${title}» будет удалён без возможности восстановления. Если файл ещё не выгружен, содержимое пропадёт совсем.`
+        : `Сцена «${title}» будет удалена без возможности восстановления.`}</p>
       <div className="confirm__actions">
-        <Button variant="danger" onClick={() => { onConfirm(); onClose(); }}>Удалить сцену</Button>
+        <Button variant="danger" onClick={() => { onConfirm(); onClose(); }}>{unreadable ? 'Удалить черновик' : 'Удалить сцену'}</Button>
         <Button variant="ghost" onClick={onClose}>Отмена</Button>
       </div>
     </Modal>

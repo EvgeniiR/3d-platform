@@ -133,7 +133,7 @@ import { isPublicationId, type CatalogDetail } from './catalog';
 import { recordAcceptedPublication } from './catalogViews';
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
 import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
-import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
+import { TasksModal, initialTasksView, unreadableDraftTitle, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState, type LocalStage } from './saveState';
 import { Icon, Topbar } from '../ui/Topbar';
 import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
@@ -561,7 +561,7 @@ type PendingDocument = {
 type PersistenceModal =
   | { kind: 'scenes' }
   | { kind: 'save'; request: SaveRequest }
-  | { kind: 'delete'; scene: DocumentEnvelope }
+  | { kind: 'delete'; scene: DocumentEnvelope; unreadable?: boolean }
   | { kind: 'export' }
   | { kind: 'share' }
   | { kind: 'publish'; document: DocumentState }
@@ -745,6 +745,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [queuedRevision, setQueuedRevision] = useState(false);
   const [scenes, setScenes] = useState<DocumentEnvelope[]>([]);
   const [recovery, setRecovery] = useState<DocumentEnvelope[]>([]);
+  const [unreadableDrafts, setUnreadableDrafts] = useState<DocumentEnvelope[]>([]);
   const [deviceDraft, setDeviceDraft] = useState<DocumentEnvelope | null>(null);
   const [deviceScenes, setDeviceScenes] = useState<DocumentEnvelope[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(true);
@@ -923,7 +924,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     initialIncomingShareState(incomingShare.current),
   );
   const acceptingShare = useRef(false);
-  const [incompatibleDraft, setIncompatibleDraft] = useState(false);
+  const [incompatibleDraft, setIncompatibleDraft] = useState<DocumentEnvelope | null>(null);
 
   /**
    * The menu is measured before it is painted and moves fully inside the window. Counting
@@ -979,9 +980,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setLibraryLoading(true);
     setLibraryError(null);
     try {
-    const [all, recent, localDeviceScenes, localDeviceDraft] = await Promise.all([
+    const [all, recent, unread, localDeviceScenes, localDeviceDraft] = await Promise.all([
       repository.listAllScenes(),
       repository.listRecovery(5),
+      repository.listUnreadableDrafts(),
       listAllScenes(deviceRepository),
       deviceRepository?.getDraft() ?? Promise.resolve(null),
     ]);
@@ -995,6 +997,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (request !== libraryRequest.current) return;
     setScenes(durableScenes);
     setRecovery(recent);
+    setUnreadableDrafts(unread);
     setDeviceScenes(localDeviceScenes);
     // Сохранение именованной сцены обновляет и черновик того же документа, поэтому
     // «На этом устройстве» показывало одну работу двумя неотличимыми карточками — с двумя
@@ -1119,9 +1122,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         // Retain known draft eligibility even if a later history or library read fails.
         eligibleForWelcome = !draft || (!draft.incompatible && !isMeaningfulDocument(draft.payload));
         if (draft?.incompatible) {
-          // Черновик прежнего формата не применяем и не стираем: он остаётся в хранилище
-          // и доступен для выгрузки, а работа начинается с чистого документа.
-          setIncompatibleDraft(true);
+          // Черновик, который разборщик не принял, уже отложен под собственным ключом при
+          // чтении: строка `current` сейчас уйдёт под автосохранение чистого документа.
+          // Полоса показывает именно эту запись, чтобы файл забирался без похода в
+          // библиотеку.
+          setIncompatibleDraft(draft);
         } else if (draft) {
           const localHistory = restoreDraftHistory(draft.payload, await repository.getDraftHistory());
           if (!active) return;
@@ -3643,11 +3648,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       ) : null}
       {persistenceModal?.kind === 'delete' ? (
         <DeleteSceneModal
-          title={persistenceModal.scene.title}
+          title={persistenceModal.unreadable ? unreadableDraftTitle(persistenceModal.scene) : persistenceModal.scene.title}
+          unreadable={persistenceModal.unreadable}
           onConfirm={() => {
             const deleting = persistenceModal.scene;
-            void repository.deleteScene(deleting.documentId).then(async () => {
-              if (deleting.documentId === state.documentId) setNamedRevision(null);
+            const removed = persistenceModal.unreadable
+              ? repository.discardUnreadableDraft(deleting.documentId)
+              : repository.deleteScene(deleting.documentId);
+            void removed.then(async () => {
+              if (!persistenceModal.unreadable && deleting.documentId === state.documentId) setNamedRevision(null);
+              if (persistenceModal.unreadable) setIncompatibleDraft((shown) => shown?.documentId === deleting.documentId ? null : shown);
               await refreshLibrary();
               cloud.refresh();
             }).catch((error: unknown) => {
@@ -3788,9 +3798,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         </div>
       ) : null}
       {incompatibleDraft ? (
-        <div className="storage-warning" role="status" aria-live="polite">
-          Локальный черновик записан в прежнем формате и не открыт. Он сохранён — выгрузить его можно
-          в разделе «Сохранённые сцены».
+        <div className="storage-warning storage-warning--actions" role="status" aria-live="polite">
+          <span className="storage-warning__text">
+            Черновик записан более новой версией площадки и здесь не открывается. Он отложен — заберите
+            его файлом. Позже он ждёт в «Библиотеке» → «Восстановление».
+          </span>
+          <span className="storage-warning__actions">
+            <Button onClick={() => downloadJson(incompatibleDraft.payload, unreadableDraftTitle(incompatibleDraft))}>Выгрузить файл</Button>
+            <Button variant="ghost" onClick={() => setIncompatibleDraft(null)}>Скрыть</Button>
+          </span>
         </div>
       ) : null}
       {quotaWarning ? (
@@ -4637,6 +4653,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           currentStatus={`${saveView.label} · ${saveView.detail}`}
           scenes={scenes}
           recovery={recovery}
+          unreadable={unreadableDrafts}
           deviceDraft={deviceDraft}
           deviceScenes={deviceScenes}
           onClose={() => setPersistenceModal(null)}
@@ -4645,6 +4662,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           onSaveCurrent={() => { setPersistenceModal(null); void saveCurrent(); }}
           onAddDevice={(envelope) => void addDeviceToAccount(envelope)}
           onDelete={(scene) => setPersistenceModal({ kind: 'delete', scene })}
+          onDiscardUnreadable={(scene) => setPersistenceModal({ kind: 'delete', scene, unreadable: true })}
           guidance={practice && lessonStep >= PRACTICE_TASKBOOK && lessonStep < PRACTICE_STEPS ? <PracticeWindowNote step={lessonStep}
             target={tasksView?.selectedTask?.startsWith('builtin:') ? 'library-open' : 'library-list'} /> : undefined}
           onPickTask={(task) => {

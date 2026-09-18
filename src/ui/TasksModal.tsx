@@ -42,11 +42,14 @@ export function initialTasksView(hasOwnWork: boolean): TasksViewState {
 export interface TasksModalProps {
   current: DocumentState; currentNamed: boolean; currentStatus: string;
   scenes: readonly DocumentEnvelope[]; recovery: readonly DocumentEnvelope[];
+  /** Черновики, которые площадка не смогла прочитать и отложила, чтобы не потерять. */
+  unreadable?: readonly DocumentEnvelope[];
   deviceDraft: DocumentEnvelope | null; deviceScenes: readonly DocumentEnvelope[];
   loading?: boolean; loadError?: string | null; onRetry?: () => void;
   onClose: () => void; onOpen: (document: DocumentState) => void; onRestore?: (document: DocumentState) => void; onCopy: (document: DocumentState) => void;
   onSaveCurrent: () => void; onAddDevice: (envelope: DocumentEnvelope) => void;
   onDelete: (envelope: DocumentEnvelope) => void; onPickTask: (task: LibraryTask) => void;
+  onDiscardUnreadable?: (envelope: DocumentEnvelope) => void;
   onImport: () => void; onExport: () => void;
   catalog?: CatalogBackend | null; signedIn?: boolean; online?: boolean; onSignIn?: () => void;
   favorites: FavoritesController;
@@ -114,32 +117,55 @@ function FavoriteButton({ target, favorites }: { target: TaskbookTarget; favorit
   </Button>;
 }
 
-function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: 'saved' | 'recovery' | 'device' | 'draft'; props: TasksModalProps }): ReactNode {
+/**
+ * Название собирается при показе: в записи лежат только коды и время (D-021). А у
+ * черновика собственного названия нет никогда — учитель его не давал.
+ */
+export function unreadableDraftTitle(item: DocumentEnvelope): string {
+  return `Непрочитанный черновик от ${catalogDate(item.updatedAt)}`;
+}
+
+/**
+ * Название карточки. У непрочитанной записи `payload` — это чужие байты, а не документ,
+ * поэтому спрашивать у неё сцену нельзя: `sceneDisplayTitle` читает `scene.title` сразу.
+ */
+function cardTitle(item: DocumentEnvelope, kind: SceneCardKind): string {
+  if (kind === 'unreadable') return unreadableDraftTitle(item);
+  if (item.incompatible) return item.title || 'Запись без названия';
+  return item.title || sceneDisplayTitle(item.payload.scene);
+}
+
+type SceneCardKind = 'saved' | 'recovery' | 'device' | 'draft' | 'unreadable';
+
+function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneCardKind; props: TasksModalProps }): ReactNode {
   const [actions, setActions] = useState(false);
   const device = kind === 'device' || kind === 'draft';
+  const unreadable = kind === 'unreadable';
   return <li className="scene-card tasks-scene-card">
     <div className="scene-card__body">
-      <strong>{item.title || sceneDisplayTitle(item.payload.scene)}</strong>
+      <strong>{cardTitle(item, kind)}</strong>
       {!item.incompatible ? <p className="tasks-excerpt">{documentStatement(item.payload)}</p> : null}
-      <div className="tasks-card-meta"><span>{catalogDate(item.updatedAt, kind === 'recovery')}</span>{kind !== 'recovery' ? <span className={`sync-badge sync-badge--${device ? 'local' : item.sync ?? 'local'}`}>{syncLabels[device ? 'local' : item.sync ?? 'local']}</span> : null}</div>
-      {item.incompatible ? <span>Прежний формат — можно только выгрузить файлом</span> : null}
+      {/* У непрочитанного дата стоит прямо в названии — и в карточке, и в имени файла. */}
+      {!unreadable ? <div className="tasks-card-meta"><span>{catalogDate(item.updatedAt, kind === 'recovery')}</span>{kind !== 'recovery' ? <span className={`sync-badge sync-badge--${device ? 'local' : item.sync ?? 'local'}`}>{syncLabels[device ? 'local' : item.sync ?? 'local']}</span> : null}</div> : null}
+      {unreadable ? <span>Записан версией площадки, которая новее этой. Открыть его здесь нельзя — выгрузите файлом.</span> : item.incompatible ? <span>Прежний формат — можно только выгрузить файлом</span> : null}
       {kind === 'draft' ? <span>Не сохранена в задачи</span> : null}
     </div>
     <div className="scene-card__actions">
-      {item.incompatible ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Выгрузить файл</Button> : device ? <Button variant="primary" onClick={() => props.onAddDevice(item)}>Добавить в аккаунт</Button> : <Button variant="primary" onClick={() => kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)}>{kind === 'recovery' ? 'Восстановить' : 'Открыть'}</Button>}
+      {item.incompatible ? <Button variant={unreadable ? 'primary' : undefined} onClick={() => downloadJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>Выгрузить файл</Button> : device ? <Button variant="primary" onClick={() => props.onAddDevice(item)}>Добавить в аккаунт</Button> : <Button variant="primary" onClick={() => kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)}>{kind === 'recovery' ? 'Восстановить' : 'Открыть'}</Button>}
       {!device ? <Button ariaExpanded={actions} onClick={() => setActions(!actions)}>Действия</Button> : null}
     </div>
     {actions ? <div className="tasks-card-secondary">
       {!item.incompatible ? <Button onClick={() => props.onCopy(item.payload)}>Сохранить копию</Button> : null}
-      <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Скачать файл</Button>
+      {!unreadable ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Скачать файл</Button> : null}
       {kind === 'saved' ? <Button variant="danger" onClick={() => props.onDelete(item)}>Удалить</Button> : null}
+      {unreadable ? <Button variant="danger" onClick={() => props.onDiscardUnreadable?.(item)}>Удалить</Button> : null}
     </div> : null}
   </li>;
 }
 
 export function TasksModal(props: TasksModalProps): ReactNode {
-  const { current, scenes, recovery, deviceScenes, deviceDraft, catalog = null, signedIn = false, online = true, onSignIn = () => undefined } = props;
-  const hasOwnWork = isMeaningfulDocument(current) || scenes.length > 0 || recovery.length > 0 || deviceScenes.length > 0 || deviceDraft !== null;
+  const { current, scenes, recovery, unreadable = [], deviceScenes, deviceDraft, catalog = null, signedIn = false, online = true, onSignIn = () => undefined } = props;
+  const hasOwnWork = isMeaningfulDocument(current) || scenes.length > 0 || recovery.length > 0 || unreadable.length > 0 || deviceScenes.length > 0 || deviceDraft !== null;
   const [localView, setLocalView] = useState(() => initialTasksView(hasOwnWork));
   const view = props.viewState ?? localView;
   const change = (patch: Partial<TasksViewState>) => {
@@ -220,7 +246,9 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const builtinMarked = view.favoritesOnly ? 0 : builtinGroups.favorites.length;
   const builtinList = view.favoritesOnly ? builtinGroups.favorites : [...builtinGroups.favorites, ...builtinGroups.rest];
   const markedPublications = useMemo(() => order.entries.filter((entry) => entry.source === 'publication').length, [order]);
-  const ownItems = view.mine === 'recovery' ? recovery : view.mine === 'device' ? (deviceDraft ? [deviceDraft, ...deviceScenes] : deviceScenes) : scenes;
+  // Непрочитанные черновики делят с полкой витрину, но не хранилище: вытеснить их
+  // заменёнными работами нельзя, поэтому в списке они идут первыми.
+  const ownItems = view.mine === 'recovery' ? [...unreadable, ...recovery] : view.mine === 'device' ? (deviceDraft ? [deviceDraft, ...deviceScenes] : deviceScenes) : scenes;
   const filteredOwn = useMemo(() => filterSceneCollection(ownItems, view.mineQuery, view.sort), [ownItems, view.mineQuery, view.sort]);
   const communityList = view.section === 'library' && view.source === 'community';
   const favoritesFetched = communityList && Boolean(catalog) && online && signedIn && markedPublications > 0;
@@ -452,13 +480,13 @@ export function TasksModal(props: TasksModalProps): ReactNode {
           {browser(publicSection)}
         </> : <>
           <section className="current-work tasks-current" aria-label="Текущая работа"><div><span className="tasks-eyebrow">Сейчас на доске · {props.currentNamed ? 'Открытая сцена' : 'Черновик'}</span><strong>{sceneDisplayTitle(current.scene)}</strong><span>{props.currentStatus}</span></div><div className="scene-card__actions"><Button onClick={props.onClose}>Продолжить работу</Button><Button variant="primary" onClick={props.onSaveCurrent}>Сохранить</Button><Button onClick={() => props.onCopy(current)}>Сохранить копию</Button></div></section>
-          <Tabs id={`${id}-mine`} label="Моя работа" value={view.mine} items={[{ value: 'saved', label: `Сохранённые · ${scenes.length}` }, { value: 'recovery', label: `Восстановление · ${recovery.length}` }, ...(deviceDraft || deviceScenes.length > 0 ? [{ value: 'device' as const, label: `На устройстве · ${deviceScenes.length + (deviceDraft ? 1 : 0)}` }] : [])]} onChange={(mine) => change({ mine })} />
+          <Tabs id={`${id}-mine`} label="Моя работа" value={view.mine} items={[{ value: 'saved', label: `Сохранённые · ${scenes.length}` }, { value: 'recovery', label: `Восстановление · ${recovery.length + unreadable.length}` }, ...(deviceDraft || deviceScenes.length > 0 ? [{ value: 'device' as const, label: `На устройстве · ${deviceScenes.length + (deviceDraft ? 1 : 0)}` }] : [])]} onChange={(mine) => change({ mine })} />
           {toolbar}
           <div className={`scenes-section${view.mine === 'device' ? ' device-library' : ''}`} role="tabpanel" id={`${id}-mine-panel`} aria-labelledby={`${id}-mine-${view.mine}`} ref={listRef}>
-            {view.mine === 'recovery' ? <p className="catalog-callout">Здесь последние пять работ, которые вы заменили другой задачей. Каждая работа занимает одно место — сохраняется её последнее состояние. Восстановление сохранит текущую работу в этом же разделе.</p> : view.mine === 'device' ? <p className="catalog-callout">Эти задачи остались на устройстве. Добавьте нужные в аккаунт; исходники сохранятся здесь.</p> : <p className="tasks-count" role="status">Сохранённых сцен: {filteredOwn.length}{props.loading ? ' и далее' : ''}</p>}
+            {view.mine === 'recovery' ? <p className="catalog-callout">Здесь последние пять работ, которые вы заменили другой задачей. Каждая работа занимает одно место — сохраняется её последнее состояние. Восстановление сохранит текущую работу в этом же разделе.{unreadable.length > 0 ? ' Здесь же лежат черновики, которые площадка не смогла открыть: их можно только выгрузить файлом.' : ''}</p> : view.mine === 'device' ? <p className="catalog-callout">Эти задачи остались на устройстве. Добавьте нужные в аккаунт; исходники сохранятся здесь.</p> : <p className="tasks-count" role="status">Сохранённых сцен: {filteredOwn.length}{props.loading ? ' и далее' : ''}</p>}
             {props.loading ? <p role="status">Загружаем все сохранённые сцены для поиска…</p> : null}
             {props.loadError ? <div role="alert"><p>{props.loadError}</p><Button onClick={props.onRetry}>Повторить загрузку</Button></div> : null}
-            {filteredOwn.length ? <><ul className="scene-cards">{filteredOwn.slice(0, shown).map((item, index) => <SceneCard key={`${view.mine}:${item.documentId}:${item.updatedAt}:${index}`} item={item} kind={view.mine === 'device' ? item === deviceDraft ? 'draft' : 'device' : view.mine} props={props} />)}</ul>{more}</> : !props.loading && !props.loadError ? <div className="tasks-empty"><h3>{query ? 'По этому запросу ничего не найдено' : view.mine === 'recovery' ? 'Заменённых работ пока нет' : 'Сохраните сцену для следующего урока'}</h3><p>{query ? 'Попробуйте другие слова или сбросьте поиск.' : view.mine === 'recovery' ? 'Когда вы откроете другую задачу, предыдущая работа появится здесь.' : 'Нажмите «Сохранить», чтобы вернуться к этой сцене на следующем уроке, или начните с готовой задачи из задачника.'}</p>{view.mine === 'saved' && !query ? <Button onClick={() => change({ section: 'library' })}>Открыть задачник</Button> : null}</div> : null}
+            {filteredOwn.length ? <><ul className="scene-cards">{filteredOwn.slice(0, shown).map((item, index) => <SceneCard key={`${view.mine}:${item.documentId}:${item.updatedAt}:${index}`} item={item} kind={view.mine === 'device' ? item === deviceDraft ? 'draft' : 'device' : view.mine === 'recovery' && unreadable.includes(item) ? 'unreadable' : view.mine} props={props} />)}</ul>{more}</> : !props.loading && !props.loadError ? <div className="tasks-empty"><h3>{query ? 'По этому запросу ничего не найдено' : view.mine === 'recovery' ? 'Заменённых работ пока нет' : 'Сохраните сцену для следующего урока'}</h3><p>{query ? 'Попробуйте другие слова или сбросьте поиск.' : view.mine === 'recovery' ? 'Когда вы откроете другую задачу, предыдущая работа появится здесь.' : 'Нажмите «Сохранить», чтобы вернуться к этой сцене на следующем уроке, или начните с готовой задачи из задачника.'}</p>{view.mine === 'saved' && !query ? <Button onClick={() => change({ section: 'library' })}>Открыть задачник</Button> : null}</div> : null}
           </div>
         </>}
       </section>

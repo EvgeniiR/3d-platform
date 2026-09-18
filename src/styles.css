@@ -210,11 +210,22 @@ kbd {
    window and give it a horizontal scrollbar. Text width is not ours to predict — the
    same labels measure differently in every system font — so the frame holds the window
    width and rows shrink inside it, as their own rules already allow. */
+/*
+ * Between the heading and the workspace the platform puts in whatever it has to say: the
+ * source of an opened publication, a storage warning, a draft it could not read. Two grid
+ * rows could not hold them — a notice took the `minmax(0, 1fr)` row meant for the
+ * workspace, collapsed to nothing and painted over the panel tabs beneath it, which is why
+ * the warning needed a `z-index` to stay readable at all. A column grows by the number of
+ * notices, and the workspace takes what is left.
+ */
 .app {
   height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+}
+
+.app > .workspace {
+  flex: 1;
 }
 
 /* The current document owns the visual center; navigation and workspace controls frame it. */
@@ -1545,6 +1556,42 @@ kbd {
   padding: 8px 20px;
   background: #fff3d6;
   border-bottom: 1px solid #e1bd62;
+}
+
+/*
+ * Полоса, которая не просто сообщает, а отдаёт файл. Кнопка стоит в строке рядом с
+ * текстом и переносится вместе с ним: на доске эта полоса живёт во всю ширину экрана.
+ */
+.storage-warning--actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+/* Кнопки переносятся вместе: «Скрыть» под своей парой, а не в одиночку под текстом. */
+.storage-warning__text {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.storage-warning__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/*
+ * Открытое окно она не перекрывает. Предупреждение о хранилище держится поверх окон
+ * намеренно — оно говорит о том, что делает бессмысленным нажатие «Сохранить». У этой
+ * полосы задача обратная: она отдаёт файл, и та же выгрузка есть в самом окне. Поверх
+ * чужих вкладок она только крала бы у них нажатие, оставаясь тонкой полосой текста над
+ * чужим заголовком.
+ */
+body:has(.modal-backdrop) .storage-warning--actions {
+  display: none;
 }
 
 .scenes-modal__tools,

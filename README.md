@@ -356,7 +356,11 @@ of the window and reveals the next exercises as it is scrolled.
 - **Saved scenes:** continue the current draft, search all saved scenes, restore a recently
   replaced scene, or explicitly copy device work into the signed-in account. Recovery keeps
   the five most recently replaced works, one slot per work holding its latest state, and
-  opens a separate copy.
+  opens a separate copy. A draft this version cannot read — one written by a newer build,
+  which you meet after a rollback or on a second computer — is put aside instead of being
+  overwritten: a notice above the board offers the file straight away, and the record then
+  waits in Recovery, where it can be exported or deleted. It is never opened here, because
+  this version cannot read it.
 - **My publications:** publish a reviewed snapshot under the public name from your
   profile, find its address, and inspect its opening count. Removing a publication from
   discovery keeps its address working; it can later be returned to the task book.

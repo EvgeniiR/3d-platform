@@ -1790,7 +1790,8 @@ slate.
 
 `SceneRepository` is the asynchronous storage boundary. Each instance is bound to a
 `device` or `account:<uid>` namespace. Within each, a draft, an unbounded number of named
-scenes, five recovery slots, an outbox, and confirmed revisions each live separately.
+scenes, five recovery slots, drafts put aside as unreadable, an outbox, and confirmed
+revisions each live separately.
 Replacing the document in one transaction moves the previous draft into recovery. The five
 slots hold five different works: a document occupies one slot with its latest shelved state,
 so shelving it again replaces that slot instead of spending another, and a snapshot older
@@ -1869,6 +1870,30 @@ can be neither silently applied nor deleted. It always returns the parsed docume
 stored bytes — otherwise a migrated record would reach the interface in its old shape. A
 record for which there is no migration step is marked `incompatible`, stays visible in the
 scene list, and remains available for export as a file.
+
+A draft needs more than a mark to stay that way. Named scenes each own a row, so marking one
+is enough; the draft is a single row, and the autosave of the clean document that opens in
+its place lands on that row a fraction of a second after the page loads — no teacher action
+involved. So `getDraft` is the rescue point: it reads and, in the same `readwrite`
+transaction, copies a record the parser refused to its own key (`unreadable:<documentId>`) in
+the draft store. The autosave path is untouched, because saving the old work must not cost
+the teacher the new. The rescue belongs to the read rather than to a separate call so that
+cloud hydration is covered too: `pullDraft` starts with `getDraft`, and `acceptRemoteDraft`
+would otherwise overwrite the row before anything had looked at it. A storage too full to
+take the copy fails the read, and a failed read stops autosave — so the row survives a full
+disk instead of being traded for the first frame of new work.
+
+What is put aside follows the rule of saved scenes rather than the recovery shelf: it appears
+through an event the teacher did not cause and leaves through their own delete. Five is the
+ceiling, keyed by document, so re-reading the same record neither refreshes nor duplicates
+it. `listUnreadableDrafts` and `discardUnreadableDraft` are the rest of the contract. The
+teacher meets the record twice: a notice above the board on the load that found it, carrying
+the export button itself, and a card under «Сохранённые сцены» → «Восстановление», which
+shares that shelf's shop window but not its storage and so cannot be evicted by replaced
+work. The card offers export and delete only — this version could not read the record and
+does not guess at it. D-076 makes the case permanent rather than a passing defect: a document
+written by a newer build is what a teacher meets after a rollback, or on the school machine
+after working at home.
 
 ## Local and cloud storage
 

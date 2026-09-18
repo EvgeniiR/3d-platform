@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copyDocument, type DocumentState } from './document';
+import { copyDocument, DOCUMENT_VERSION, type DocumentState } from './document';
 import {
   cleanSceneTitle,
   copyEnvelopeToAccount,
@@ -320,5 +320,99 @@ describe('запись прежнего формата', () => {
     expect(items.find((item) => item.documentId === stale.documentId)?.incompatible).toBe(true);
     expect(items.find((item) => item.documentId === current.documentId)?.incompatible).toBeUndefined();
     expect((await repository.getScene(stale.documentId))?.incompatible).toBe(true);
+  });
+});
+
+describe('черновик, который эта версия не прочитала', () => {
+  /**
+   * По D-076 формат мигрирует только вперёд, поэтому запись более новой версии —
+   * не ошибка, а обещанное положение дел: откат площадки, школа со старой сборкой.
+   */
+  function fromFuture(title: string): DocumentState {
+    return { ...named(title), version: DOCUMENT_VERSION + 1 } as unknown as DocumentState;
+  }
+
+  it('откладывается при чтении и переживает автосохранение поверх черновика', async () => {
+    const repository = new MemorySceneRepository();
+    const lesson = fromFuture('Урок про пирамиду');
+    await repository.saveDraft(lesson);
+
+    expect((await repository.getDraft())?.incompatible).toBe(true);
+    // Строка черновика одна: следующий кадр автосохранения ложится ровно на неё.
+    await repository.saveDraft(toDocumentState(createInitialState()));
+
+    expect((await repository.getDraft())?.incompatible).toBeUndefined();
+    const put = await repository.listUnreadableDrafts();
+    expect(put).toHaveLength(1);
+    expect(put[0].payload).toEqual(lesson);
+  });
+
+  it('не плодит копий при повторных чтениях одной записи', async () => {
+    const repository = new MemorySceneRepository();
+    await repository.saveDraft(fromFuture('Один и тот же'));
+    await repository.getDraft();
+    await repository.getDraft();
+    await repository.getDraft();
+
+    expect(await repository.listUnreadableDrafts()).toHaveLength(1);
+  });
+
+  it('держит пять разных работ и вытесняет самую старую шестой', async () => {
+    const repository = new MemorySceneRepository();
+    const titles = ['Первая', 'Вторая', 'Третья', 'Четвёртая', 'Пятая', 'Шестая'];
+    for (const title of titles) {
+      await repository.saveDraft(fromFuture(title));
+      await repository.getDraft();
+    }
+
+    const kept = (await repository.listUnreadableDrafts()).map((item) => item.title);
+    expect(kept).toHaveLength(5);
+    expect(kept).not.toContain('Первая');
+    expect(kept).toContain('Шестая');
+  });
+
+  it('уходит только по решению учителя', async () => {
+    const repository = new MemorySceneRepository();
+    const lesson = fromFuture('Ненужный');
+    await repository.saveDraft(lesson);
+    await repository.getDraft();
+
+    await repository.discardUnreadableDraft(lesson.documentId);
+    expect(await repository.listUnreadableDrafts()).toHaveLength(0);
+  });
+
+  it('не переходит между устройством и аккаунтом', async () => {
+    const device = new MemorySceneRepository();
+    await device.saveDraft(fromFuture('Только на устройстве'));
+    await device.getDraft();
+
+    expect(await device.inScope('account:teacher').listUnreadableDrafts()).toHaveLength(0);
+    expect(await device.listUnreadableDrafts()).toHaveLength(1);
+  });
+
+  /**
+   * Отказ живёт не в одном подобранном примере, а в диапазоне форм: версия из будущего,
+   * чужой формат, неизвестный тип задачи, разрушенная сцена. Откладывать нужно любую —
+   * и отдавать её байт в байт, потому что разобрать их сможет только другая площадка.
+   */
+  it('откладывает запись любой формы и отдаёт её неизменной', async () => {
+    const base = named('Пострадавшая работа');
+    const shapes: Record<string, unknown> = {
+      'версия из будущего': { ...base, version: DOCUMENT_VERSION + 1 },
+      'чужой формат': { ...base, format: 'other-editor-document' },
+      'неизвестный тип задачи': { ...base, taskKind: 'не-существует' },
+      'разрушенная сцена': { ...base, scene: { ...base.scene, points: 'не массив' } },
+      'сцены нет вовсе': { ...base, scene: { title: '' } },
+    };
+
+    for (const [shape, payload] of Object.entries(shapes)) {
+      const repository = new MemorySceneRepository();
+      await repository.saveDraft(payload as DocumentState);
+      expect((await repository.getDraft())?.incompatible, shape).toBe(true);
+
+      const put = await repository.listUnreadableDrafts();
+      expect(put, shape).toHaveLength(1);
+      expect(put[0].payload, shape).toEqual(payload);
+    }
   });
 });

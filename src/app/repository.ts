@@ -167,6 +167,12 @@ export interface SceneRepository {
   saveDraft(document: DocumentState): Promise<DocumentEnvelope>;
   /** Одна транзакция: текущий draft → recovery, новый документ → draft, recovery ≤ 5. */
   replaceDraft(document: DocumentState): Promise<DocumentEnvelope>;
+  /**
+   * Черновики, отложенные при чтении: эта версия их не открыла, но и не потеряла.
+   * Открыть их нельзя — только выгрузить файлом или убрать по решению учителя.
+   */
+  listUnreadableDrafts(): Promise<DocumentEnvelope[]>;
+  discardUnreadableDraft(documentId: string): Promise<void>;
   getScene(documentId: string): Promise<DocumentEnvelope | null>;
   findSceneByTitle(title: string): Promise<DocumentEnvelope | null>;
   suggestUniqueSceneTitle(title: string, excludeDocumentId?: string, forceSuffix?: boolean): Promise<string>;
@@ -255,9 +261,29 @@ const DB_NAME = 'stereometry-documents-scoped';
 /** 2 — хранилища `rejected` (список «не отправлено») и `sync` (курсор библиотеки). */
 const DB_VERSION = 3;
 const DRAFT_KEY = 'current';
+/**
+ * A draft this version could not read waits under its own key in the same store: the
+ * keyPath is `['scope', 'key']`, so a second kind of row needs neither a new store nor a
+ * schema version.
+ */
+const UNREADABLE_PREFIX = 'unreadable:';
+const UNREADABLE_LIMIT = 5;
 const OLD_LOCAL_KEY = 'coordinate-vector-platform:last';
 
+function unreadableKey(documentId: string): string {
+  return `${UNREADABLE_PREFIX}${documentId}`;
+}
+
+function unreadableRange(scope: PersistenceScope): IDBKeyRange {
+  return IDBKeyRange.bound([scope, UNREADABLE_PREFIX], [scope, `${UNREADABLE_PREFIX}\uffff`]);
+}
+
+function byShelved(a: StoredUnreadable, b: StoredUnreadable): number {
+  return b.shelvedAt.localeCompare(a.shelvedAt) || a.key.localeCompare(b.key);
+}
+
 type StoredDraft = { scope: PersistenceScope; key: string; value: DocumentEnvelope; synced?: CloudSyncPoint };
+type StoredUnreadable = { scope: PersistenceScope; key: string; value: DocumentEnvelope; shelvedAt: string };
 type StoredDraftHistory = { scope: PersistenceScope; key: string; value: DraftHistoryRecord };
 type StoredRecovery = DocumentEnvelope & { scope: PersistenceScope; recoveryId: string };
 type StoredOutbox = OutboxOperation & { scope: PersistenceScope };
@@ -325,6 +351,33 @@ async function shelveRecovery(
   const kept = [...scoped.filter((item) => item.documentId !== envelope.documentId), saved]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   for (const extra of kept.slice(5)) store.delete([scope, extra.recoveryId]);
+}
+
+/**
+ * A draft the parser refused is put aside the moment it is read.
+ *
+ * The draft is one row, and autosave writes over it. Nothing waits for the teacher to
+ * touch anything: a clean document opens, the autosave timer fires a fraction of a second
+ * later, and the row that could not be read is gone — while the notice on screen is still
+ * promising it is safe. So the copy is taken inside the reading transaction, before
+ * anything else can reach that row. The autosave path itself is left alone: saving the
+ * old work must not cost the teacher the new.
+ *
+ * What is put aside follows the rule of the saved scenes, not the five-slot recovery
+ * shelf: it appears through an event the teacher did not cause, and leaves through their
+ * own «Удалить». The limit keeps the space finite. It can only be reached where a teacher
+ * loses work week after week — a situation a shelf is the wrong cure for anyway.
+ */
+async function shelveUnreadableDraft(
+  store: IDBObjectStore, scope: PersistenceScope, envelope: DocumentEnvelope, now: string,
+): Promise<void> {
+  const key = unreadableKey(envelope.documentId);
+  // Reading the same unreadable row again neither refreshes it nor adds a second copy.
+  const existing = await request(store.get([scope, key]) as IDBRequest<StoredUnreadable | undefined>);
+  if (existing) return;
+  store.put({ scope, key, value: envelope, shelvedAt: now } satisfies StoredUnreadable);
+  const all = await request(store.getAll(unreadableRange(scope)) as IDBRequest<StoredUnreadable[]>);
+  for (const extra of all.sort(byShelved).slice(UNREADABLE_LIMIT)) store.delete([scope, extra.key]);
 }
 
 function request<T>(value: IDBRequest<T>): Promise<T> {
@@ -446,11 +499,36 @@ export class IndexedDbSceneRepository implements SceneRepository {
     return this.database;
   }
 
+  /**
+   * The read is `readwrite` because it may have to rescue what it just read. A storage
+   * that cannot take the copy fails the read, and a failed read stops autosave — so the
+   * row survives a full disk instead of being overwritten by the work that follows it.
+   */
   async getDraft(): Promise<DocumentEnvelope | null> {
     const db = await this.open();
+    const { tx, done } = openTransaction(db, 'draft', 'readwrite');
+    const store = tx.objectStore('draft');
+    const stored = await request(store.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
+    const checked = checkFormat(stored?.value ?? null);
+    if (stored && checked?.incompatible) {
+      await shelveUnreadableDraft(store, this.scope, stored.value, new Date().toISOString());
+    }
+    await done;
+    return checked;
+  }
+
+  async listUnreadableDrafts(): Promise<DocumentEnvelope[]> {
+    const db = await this.open();
     const tx = db.transaction('draft', 'readonly');
-    const stored = await request(tx.objectStore('draft').get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
-    return checkFormat(stored?.value ?? null);
+    const all = await request(tx.objectStore('draft').getAll(unreadableRange(this.scope)) as IDBRequest<StoredUnreadable[]>);
+    return all.sort(byShelved).map((item) => ({ ...item.value, incompatible: true as const }));
+  }
+
+  async discardUnreadableDraft(documentId: string): Promise<void> {
+    const db = await this.open();
+    const { tx, done } = openTransaction(db, 'draft', 'readwrite');
+    tx.objectStore('draft').delete([this.scope, unreadableKey(documentId)]);
+    await done;
   }
 
   async getDraftHistory(): Promise<DraftHistoryRecord | null> {
@@ -810,6 +888,7 @@ interface MemoryNamespace {
   draftSynced: CloudSyncPoint | null;
   scenes: Map<string, DocumentEnvelope>;
   recovery: DocumentEnvelope[];
+  unreadable: DocumentEnvelope[];
   outbox: OutboxOperation[];
   outboxSequence: number;
   rejected: RejectedOperation[];
@@ -824,6 +903,7 @@ function emptyMemoryNamespace(): MemoryNamespace {
     draftSynced: null,
     scenes: new Map(),
     recovery: [],
+    unreadable: [],
     outbox: [],
     outboxSequence: 0,
     rejected: [],
@@ -857,7 +937,20 @@ export class MemorySceneRepository implements SceneRepository {
     if (this.options.failWrites) throw new DOMException('Quota exceeded', 'QuotaExceededError');
   }
 
-  async getDraft(): Promise<DocumentEnvelope | null> { return checkFormat(this.data.draft); }
+  async getDraft(): Promise<DocumentEnvelope | null> {
+    const draft = this.data.draft;
+    const checked = checkFormat(draft);
+    if (draft && checked?.incompatible && !this.data.unreadable.some((item) => item.documentId === draft.documentId)) {
+      this.data.unreadable = [draft, ...this.data.unreadable].slice(0, UNREADABLE_LIMIT);
+    }
+    return checked;
+  }
+  async listUnreadableDrafts(): Promise<DocumentEnvelope[]> {
+    return this.data.unreadable.map((item) => ({ ...item, incompatible: true as const }));
+  }
+  async discardUnreadableDraft(documentId: string): Promise<void> {
+    this.data.unreadable = this.data.unreadable.filter((item) => item.documentId !== documentId);
+  }
   async getDraftHistory(): Promise<DraftHistoryRecord | null> { return this.data.draftHistory; }
   async saveDraftHistory(history: DraftHistoryRecord): Promise<void> {
     this.writable();
