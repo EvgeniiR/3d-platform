@@ -27,11 +27,11 @@ export function useHelpWelcome(): [boolean, () => void] {
 export function HelpWelcome({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }): ReactNode {
   return <Modal title="Знакомство с площадкой" className="modal--welcome" onClose={onDismiss} closeText="Пропустить" initialFocus="dialog">
     <div className="welcome-layout">
-      <figure><span className="welcome-visual-label">Начните с одного построения</span><IntroDrawing /><figcaption><span aria-hidden="true" />Диагональ AB₁ на боковой грани</figcaption></figure>
+      <figure><span className="welcome-visual-label">Вот что вы построите</span><IntroDrawing /><figcaption><span aria-hidden="true" />Сечение AMD₁ по следу секущей плоскости</figcaption></figure>
       <div className="welcome-copy"><p className="welcome-eyebrow">Стереометрия · 10–11 класс</p>
         <h3>Покажем, как здесь<br />всё устроено</h3>
-        <p className="welcome-lead">Проведите диагональ, рассмотрите её на развёртке и настройте вид для объяснения у доски. В конце откройте готовую задачу из задачника. Подсказки ведут шаг за шагом.</p>
-        <p className="welcome-meta">Около 5 минут · Без ввода с клавиатуры</p>
+        <p className="welcome-lead">Постройте сечение параллелепипеда так, как его строят у доски, рассмотрите его на развёртке и на плоском чертеже, оформите вид для класса. В конце — готовая задача из задачника с решением по шагам и скрытым ответом. Подсказки ведут шаг за шагом.</p>
+        <p className="welcome-meta">Около 10 минут · Без ввода с клавиатуры</p>
         <Button variant="primary" onClick={onOpen}>Начать знакомство</Button>
         <p className="welcome-later">К знакомству можно вернуться в любой момент — кнопка «Справка» вверху.</p>
       </div>

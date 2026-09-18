@@ -113,7 +113,7 @@ test('the complete net is framed and folding restores the previous camera', asyn
 
 test('a cone unfolds through intermediate states into its existing net', async ({ page }) => {
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+  await page.getByLabel('Заготовка фигуры').selectOption('cone');
 
   await expect(page.getByRole('button', { name: 'Разложить' })).toBeVisible();
   await openFold(page);
@@ -165,7 +165,7 @@ test('a cone unfolds through intermediate states into its existing net', async (
 
 test('front and side views frame the final cone net above an edge-on angle', async ({ page }) => {
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+  await page.getByLabel('Заготовка фигуры').selectOption('cone');
 
   for (const view of ['спереди', 'сбоку']) {
     await chooseCameraView(page, view);
@@ -183,13 +183,13 @@ test('front and side views frame the final cone net above an edge-on angle', asy
 
 test('replacing an unfolding cone with a sphere closes the fold lifecycle', async ({ page }) => {
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('cone');
+  await page.getByLabel('Заготовка фигуры').selectOption('cone');
   await openFold(page);
   await slider(page).fill('50');
   await expect(slider(page)).toHaveValue('50');
 
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('sphere');
+  await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await expect(slider(page)).toBeHidden();
   await expect(page.getByRole('button', { name: 'Разложить' })).toHaveCount(0);
   await expect(canvas(page)).toBeVisible();

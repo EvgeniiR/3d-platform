@@ -435,7 +435,7 @@ export function TaskPanel({
         />
         {!readOnly && (!state.solved || editing) ? (
           <div className="solve-row" data-practice-target="solve">
-            <Button variant="primary" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null || methodBlocked !== null}>
+            <Button variant="primary" practiceTarget="solve-run" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null || methodBlocked !== null}>
               Решить
             </Button>
             {!ready ? <span className="hint hint--tight">Заполните все данные задачи.</span> : null}
@@ -577,7 +577,7 @@ function SolutionView({
         {state.hideAnswer ? <span className="answer__hidden">скрыт</span> : <span className="answer__value"><Formula tex={solution.answerTex} /></span>}
         {/* Раскрытие ответа перед классом — явное основное действие крупной кнопкой,
             а не переключатель до расчёта или ссылка рядом с самим ответом. */}
-        <Button variant="primary" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+        <Button variant="primary" practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
           {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
         </Button>
       </div>
@@ -632,7 +632,7 @@ function SolutionView({
       */}
       <div className="steps-controls" data-practice-target="solution-next" ref={controlsRef}>
         {revealed < total ? (
-          <Button size="sm" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
+          <Button size="sm" practiceTarget="solution-step" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
             {revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
           </Button>
         ) : (

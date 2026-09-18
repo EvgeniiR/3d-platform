@@ -49,10 +49,14 @@ probe while giving each scenario its own setup and execution budget.
 
 The suite runs several spec files side by side exactly when the machine has a graphics
 card to draw them with, and one at a time otherwise. The reason is measurable rather than
-stylistic: Chrome computes WebGL on the processor unless it is given a render node, this
-scene draws every frame whether or not anything moved, and one such browser therefore
-occupies about four cores — sixty frames cost 6.8 s of processor time against 0.45 s on
-the card. Browsers that starve each other of frames do not fail honestly: they fail the
+stylistic: Chrome computes WebGL on the processor unless it is given a render node, and
+sixty frames of this scene cost 6.8 s of processor time there against 0.45 s on the card —
+four cores' worth for a single browser. The scene draws only what changed (D-094), which
+takes the waiting parts of a run down to nothing but leaves the moving parts exactly as
+expensive, and the checks are made of the moving parts: measured on one spec file with
+software drawing, the browsers went from 550 s of processor time to 176 s and the run from
+two minutes to one and a half. The number of browsers is decided by what a moving scene
+costs, so it stays as it was. Browsers that starve each other of frames do not fail honestly: they fail the
 checks that measure a gesture against the frames it is answered in, which is what the
 touch profile is made of. So the parallelism is granted by the same thing that makes it
 safe, and a machine without a render node keeps the old single-browser run.

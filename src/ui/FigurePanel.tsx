@@ -14,15 +14,15 @@
 import { capitalize, displayName, plainName } from '../math/format';
 import { statementBodyText } from '../tasks/bodyStatement';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { radSign, radSub, radToNumber } from '../math/rad';
+import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign } from '../math/rational';
-import { vApprox, vDot, vSub, type V3 } from '../math/vec3';
+import { vApprox, type V3 } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { ResolvedSection } from '../model/sections';
-import { planSectionByPoints, taskFieldOfSection } from '../app/sectionConstructions';
+import { axialSectionOf, planSectionByPoints, taskFieldOfSection, transverseSectionOf } from '../app/sectionConstructions';
 import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
@@ -40,6 +40,7 @@ import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInp
 import { ConfirmModal } from './Modals';
 import { selectionKey, type SceneObjectSelection, type SceneObjectSelections } from '../app/selection';
 import { defaultEdgeArrowEnd, edgeLine, lineHeading, lineLabel, lineNaming, lineNoun, type LineFacts } from '../app/segmentNames';
+import { unreachedLinePhrase, unreachedLines } from '../app/lineReach';
 import {
   multiObjectActions,
   NO_SEVERAL_ACTION_HINT,
@@ -587,7 +588,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
             value={state.templateId}
             onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
             options={TEMPLATES.map((t) => ({ value: t.id, label: t.title }))}
-            ariaLabel="Шаблон многогранника"
+            ariaLabel="Заготовка фигуры"
             taught={taughtTemplate}
           />
         </Field>
@@ -863,8 +864,11 @@ function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edge
         key: `point:${point.id}`,
         title: displayName(point.name),
         detail: describeDefinition(scene, edges, point.def, point.id),
+        // One word for what the drawing does not show: the point stands beyond the ends of
+        // a line that does not reach it. The word is the line's own — «вне отрезка», «вне
+        // ребра» — so that the row and the object's heading call one line by one name.
         error: errorOf(point.id)
-          ?? (offFace(point.def, resolved) ? 'вне грани' : offEdge(point, resolved) ? 'вне отрезка' : null),
+          ?? (offFace(point.def, resolved) ? 'вне грани' : beyondLineWord(scene, edges, resolved, point)),
         color: cssColor(PALETTE.aux),
         selection: { kind: 'point', id: point.id },
         testId: 'point-row',
@@ -1162,11 +1166,15 @@ function ObjectActionButtons({
   onRun: (action: ObjectAction) => void;
 }): ReactNode {
   const entry = (action: ObjectAction): ReactNode => (
-    <span className="object-action-entry" key={action.id} data-practice-target={action.id === 'midpoint' ? 'midpoint' : undefined}>
+    <span className="object-action-entry" key={action.id}>
       <Button
         variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
         active={action.active || action.id === armedActionId}
         disabled={action.disabled}
+        /* The fixed introduction lights the construction it is teaching, and it names it
+           by the action's own id rather than by a selector that would have to be kept in
+           step with this markup. */
+        practiceTarget={action.id}
         onClick={() => onRun(action)}
       >
         {action.label}
@@ -1226,6 +1234,12 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
     }
     if (action.effect.kind === 'collect') {
       props.onCollect?.(action);
+      return;
+    }
+    // From a part of a construction to the whole it belongs to: nothing is built, the
+    // column simply changes what it is looking at.
+    if (action.effect.kind === 'select') {
+      props.onSelect(action.effect.selection);
       return;
     }
     runObjectAction(action.effect, dispatch, action.repeatable);
@@ -1361,6 +1375,12 @@ function ObjectInspector(props: FigurePanelProps & {
       props.onCollect?.(action);
       return;
     }
+    // From a part of a construction to the whole it belongs to: nothing is built, the
+    // column simply changes what it is looking at.
+    if (action.effect.kind === 'select') {
+      props.onSelect(action.effect.selection);
+      return;
+    }
     runObjectAction(action.effect, dispatch, action.repeatable);
   };
   const actionButtons = (danger: boolean): ReactNode => (
@@ -1426,6 +1446,7 @@ function ObjectInspector(props: FigurePanelProps & {
             from={nameOf(tail)}
             to={nameOf(head)}
             arrow={Boolean(line.arrow)}
+            extended={Boolean(line.extend)}
             onChange={(arrow) => dispatch({ type: 'set-edge-arrow', key: selection.key, to: arrow ? head : null })}
           />
         </ObjectStyleEditor>
@@ -1456,7 +1477,7 @@ function ObjectInspector(props: FigurePanelProps & {
     if (!point) return <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />;
     const resolved = props.resolved.byId.get(point.id);
     const outside = offFace(point.def, props.resolved);
-    const beyondEnds = offEdge(point, props.resolved);
+    const beyondEnds = unreachedLines(scene, props.edges, props.resolved, point);
     // Тела, которые держатся на этой точке. Центр шара стоит посередине его очерка, и
     // самый естественный щелчок по шару достаётся точке: отсюда должен быть путь к телу.
     const anchored = scene.bodies.filter((body) => bodyAnchorIds(body).includes(point.id));
@@ -1470,11 +1491,16 @@ function ObjectInspector(props: FigurePanelProps & {
         {/* Перетаскивание за край грани не пускает, а поле ввода принимает любое число:
             запрещать не будем — учитель может так делать намеренно, — но сказать обязаны. */}
         {outside ? <Callout kind="warning">Точка вышла за край своей грани.</Callout> : null}
-        {beyondEnds && point.def.kind === 'cross-plane' ? (
-          <Callout kind="warning">
-            Точка вышла за пределы отрезка {nameOf(point.def.a)}{nameOf(point.def.b)}.
+        {/* The line stops short of the point, so on the drawing the point stands alone. The
+            construction is a legitimate one — both a trace point and a point on a
+            continuation are built past an end — but it may not go unsaid: the drawing would
+            otherwise tell less than the document does. */}
+        {beyondEnds.map((line) => (
+          <Callout key={`${line.a}|${line.b}`} kind="warning">
+            Точка вышла за пределы {unreachedLinePhrase(scene, line)}. Продолжите прямую,
+            чтобы она дошла до точки.
           </Callout>
-        ) : null}
+        ))}
         <Field label="Имя">
           {/* ASCII here for the same reason as in the vertex table: this box holds the
               stored name and is typed into. */}
@@ -1609,7 +1635,15 @@ function ObjectInspector(props: FigurePanelProps & {
       {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
       <MeasureReveal measurements={resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : []} />
       {actionButtons(false)}
-      {body.kind !== 'sphere' ? (
+      {/*
+        * The sentence explains the two presses above it, so it goes when they do.
+        *
+        * Once both cuts are built, the list offers «Убрать осевое сечение» and «Убрать
+        * поперечное сечение» instead, and a paragraph describing what the presses would
+        * produce is no longer an instruction — it is a fact about objects the teacher can
+        * now select and read for themselves.
+        */}
+      {body.kind !== 'sphere' && !(axialSectionOf(scene, body.id) && transverseSectionOf(scene, body.id)) ? (
         <p className="hint hint--tight">
           Осевое и поперечное сечения становятся объектами чертежа: осевое — многоугольником,
           поперечное — кругом. У объекта есть площадь, цвет и своё построение: «Построить
@@ -1711,12 +1745,14 @@ function edgeBelonging(line: LineFacts): string {
  * («Обратить вектор»); здесь стрелка ставится и снимается, одинаково у проведённой линии
  * и у ребра.
  */
-function VectorChoice({ straight, from, to, arrow, onChange }: {
+function VectorChoice({ straight, from, to, arrow, extended, onChange }: {
   /** Как линия называется без стрелки: «Отрезок AC», «Прямая AC», «Ребро AB». */
   straight: string;
   from: string;
   to: string;
   arrow: boolean;
+  /** The line is continued past its ends right now: the arrow would take that away. */
+  extended: boolean;
   onChange: (arrow: boolean) => void;
 }): ReactNode {
   return (
@@ -1732,6 +1768,14 @@ function VectorChoice({ straight, from, to, arrow, onChange }: {
           { value: 'arrow', label: `Вектор ${from} → ${to}` },
         ]}
       />
+      {/* The same sentence «Продолжить прямую» carries the other way round. A press that
+          takes the dashes away has to say so before it is pressed: points may be standing
+          on them, and the button's own left half is named «Прямая AC» until it is. */}
+      {extended && !arrow ? (
+        <p className="hint hint--tight">
+          Стрелка снимет продолжение: вектор за свой конец не идёт.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1741,26 +1785,21 @@ function VectorChoice({ straight, from, to, arrow, onChange }: {
  * принимает любое число, и точка молча улетала от грани с подписью «на грани ABCD».
  */
 /**
- * A `cross-plane` point that has slid off the segment it was written on.
+ * One word for the catalogue row: the line this point stands on does not reach it.
  *
- * The definition asks where the *line* AB meets a plane, and a line reaches further than
- * the segment drawn along it, so this is not an error — a teacher may want that point, and
- * a section's own corner is simply expected to stay between the ends. The same choice, and
- * the same voice, as `offFace` below: we do not forbid it, but we say it.
+ * The rule itself is `unreachedLines` — «we do not forbid it, but we say it», the same
+ * choice and the same voice as `offFace` below. Here it is only shortened to the width of
+ * a row, and it borrows the line's own noun so that the row and the object's heading do
+ * not call one line by two words.
  */
-function offEdge(point: ScenePoint, resolved: ResolvedScene): boolean {
-  const def = point.def;
-  if (def.kind !== 'cross-plane') return false;
-  const at = resolved.byId.get(point.id)?.position;
-  const from = resolved.byId.get(def.a)?.position;
-  const to = resolved.byId.get(def.b)?.position;
-  if (!at || !from || !to) return false;
-  const along = vSub(to, from);
-  const lengthSq = vDot(along, along);
-  if (radSign(lengthSq) <= 0) return false;
-  // 0 ≤ (P−A)·(B−A) ≤ (B−A)·(B−A) is «между концами», exactly and without dividing.
-  const share = vDot(vSub(at, from), along);
-  return radSign(share) < 0 || radSign(radSub(lengthSq, share)) < 0;
+function beyondLineWord(
+  scene: Scene,
+  edges: ReadonlySet<string>,
+  resolved: ResolvedScene,
+  point: ScenePoint,
+): string | null {
+  const [line] = unreachedLines(scene, edges, resolved, point);
+  return line ? `вне ${lineNoun(line.facts).of}` : null;
 }
 
 function offFace(def: PointDef, resolved: ResolvedScene): boolean {
@@ -2009,6 +2048,7 @@ function SegmentInspector({
           from={nameOf(segment.a)}
           to={nameOf(segment.b)}
           arrow={Boolean(segment.arrow)}
+          extended={Boolean(segment.extend)}
           onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
         />
       </ObjectStyleEditor>

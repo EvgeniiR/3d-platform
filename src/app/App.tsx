@@ -1,8 +1,9 @@
 /** Сборка площадки: три колонки, общее состояние, автосохранение. */
 
 import { createPortal } from 'react-dom';
-import { practiceAllows, practiceEndpointAllowed, practiceListChoice, practiceStep, PRACTICE_CLEAN, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
+import { practiceAllows, practiceListChoice, practicePickAllowed, practiceStep, practiceTargetKey, practiceWait, PRACTICE_CLEAN, PRACTICE_SOLVE, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
+import { guidanceMiss } from '../ui/help/practiceGuidance';
 import { PracticeWindowNote } from '../ui/help/ContextualGuidance';
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { displayName, radIsSimpleRational, radToLabel, rootSumValue, rootValue, vecToLabel } from '../math/format';
@@ -134,7 +135,7 @@ import { recordAcceptedPublication } from './catalogViews';
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
 import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
 import { TasksModal, initialTasksView, unreadableDraftTitle, type TasksViewState } from '../ui/TasksModal';
-import { describeSaveState, type LocalStage } from './saveState';
+import { describeSaveState, workKey, type LocalStage } from './saveState';
 import { Icon, Topbar } from '../ui/Topbar';
 import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
@@ -673,11 +674,27 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const deviceRepository = useMemo(() => scope === 'device' ? null : createSceneRepository('device'), [scope]);
   const [taskbookReturn] = useState(() => auth.status === 'signed-in' ? consumeTaskbookReturn() : null);
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => taskbookReturn ? { kind: 'scenes' } : null);
+  // Что о себе рассказывает сцена: раскрытие и замерший перенос. Строка состояния
+  // одна на оба чертежа и живёт снаружи сцены, поэтому знать об этом должна она.
+  const [sceneReport, setSceneReport] = useState<SceneReport>({
+    unfolded: false,
+    folded: false,
+    freeze: null,
+    dragging: false,
+  });
   const [practiceObserved, setPracticeObserved] = useState(0);
   const [practiceHint, setPracticeHint] = useState<string | null>(null);
-  const lessonStep = practiceStep(state, practiceObserved, persistenceModal?.kind === 'scenes');
+  const lessonStep = practiceStep(state, practiceObserved, {
+    taskbook: persistenceModal?.kind === 'scenes',
+    folded: sceneReport.folded,
+  });
+  // The closing chapter answers in «Задача и решение», so the column comes back for it and
+  // the card steps down into the row above the workspace, where a narrow screen keeps it.
+  // It goes again once the lesson is over: the completion card is long, and in the row it
+  // would have to give up the saving note and the two reference routes.
+  const lessonTaskColumn = Boolean(practice) && lessonStep >= PRACTICE_SOLVE && lessonStep < PRACTICE_STEPS;
   // Which field the lesson is teaching a value in right now, if any: the field marks it.
-  const taughtChoice = practice ? practiceListChoice(lessonStep) : null;
+  const taughtChoice = practice ? practiceListChoice(state, lessonStep) : null;
   useEffect(() => { if (practice) setPracticeObserved(lessonStep); setPracticeHint(null); }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
   const dispatch: typeof rawDispatch = (action) => {
     if (!practice || practiceAllows(state, lessonStep, action)) rawDispatch(action);
@@ -801,6 +818,22 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // Наведение в списке объектов: не выбор, а вопрос «который это на чертеже».
   const [hoveredObject, setHoveredObject] = useState<SceneObjectSelection | null>(null);
   /**
+   * What the fixed lesson is waiting for right now.
+   *
+   * Which press comes next inside a step depends on the tool, on what is chosen and on
+   * whether a request over several objects is collecting — the last two are this
+   * workspace's own state, so the lesson is asked with them and answers once for
+   * everybody: the card words the answer, the panel lights the button it names, the
+   * drawing rings the object, and the same answer decides which press the drawing takes.
+   */
+  const lessonWait = practice
+    ? practiceWait(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId })
+    : null;
+  // An answer to a wrong press belongs to the press, and to nothing after it: the moment
+  // the lesson wants something else, the card goes back to saying what that is.
+  const lessonTarget = practiceTargetKey(lessonWait);
+  useEffect(() => { setPracticeHint(null); }, [lessonTarget]);
+  /**
    * Selection on the «Набросок» page — its own state, deliberately apart from
    * `selectedObjects`: see the doc comment on `SketchSelection` for why the two must
    * never merge into one type.
@@ -891,14 +924,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * known only once it has been measured with its real entries.
    */
   const [menuPlacement, setMenuPlacement] = useState<{ left: number; top: number } | null>(null);
-  // Что о себе рассказывает сцена: раскрытие и замерший перенос. Строка состояния
-  // одна на оба чертежа и живёт снаружи сцены, поэтому знать об этом должна она.
-  const [sceneReport, setSceneReport] = useState<SceneReport>({
-    unfolded: false,
-    folded: false,
-    freeze: null,
-    dragging: false,
-  });
   const sceneController = useRef<SceneController | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const presentationPreviousMode = useRef(state.mode);
@@ -1255,6 +1280,42 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useEffect(() => {
     if (selectedObjects.length === 0) setCollectingActionId(null);
   }, [selectedObjects.length]);
+
+  /**
+   * A finished construction hands the drawing over to what it built.
+   *
+   * Until it did, a teacher who named three vertices went on looking at those three
+   * vertices: the section stood on the drawing unselected, its own actions — «Построить
+   * вершины и стороны», «Найти площадь этого сечения», its colour — were nowhere on
+   * screen, and the list recomputed for the operands answered the finished press with
+   * «Такое сечение уже построено», the words of a refusal at the moment of success
+   * (D-093).
+   *
+   * The reducer names the object (`AppState.created`) and the choice is made here, where
+   * selection lives (D-082). A fresh marker per construction means this fires once and
+   * never fights the teacher for the selection afterwards.
+   */
+  useEffect(() => {
+    if (!state.created) return;
+    /*
+     * Except where the teacher is standing in a form.
+     *
+     * A selection covers the column whatever route it is on, so handing one over inside
+     * «+ Добавить» would close the form after every press — and a form for building
+     * objects by name is the place a teacher builds several in a row. The form answers for
+     * itself in place («Такое сечение уже построено»), which is the thing the handover
+     * exists to replace for a request started on the drawing.
+     */
+    if (figureRoute === 'add' || figureRoute === 'editor') return;
+    const live = liveSelections([state.created], state.scene, geometry.faces);
+    if (live.length === 0) return;
+    setSelectedObjects(live);
+    setCollectingActionId(null);
+    // In the fixed introduction the column belongs to the chapter: a step answered by a
+    // button in the object's properties pulls the drawer out and the next step puts it
+    // back. Opening it here as well made it slide twice after every construction.
+    if (!practice) setLeftOpen(true);
+  }, [state.created]);
   /**
    * The size of the selected object on the drawing itself: length of a line, area of a face.
    *
@@ -1310,6 +1371,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const sectionTarget = (state.slots.target ?? [])[0] ?? FIGURE_TARGET;
 
+  // Which work the draft is written for: the document, not only its revision — see `workKey`.
+  const openWorkKey = workKey(state);
+
   // Авточерновик не обновляет именованную сцену.
   useEffect(() => {
     // Готовая входящая ссылка решается первой. Иначе таймер чистой стартовой сцены,
@@ -1330,7 +1394,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }).catch(() => setSaveStatus('unavailable'));
     }, 300);
     return () => clearTimeout(timer);
-  }, [cloud.refresh, cloud.sync, draftToken, hydrated, incomingShareState.kind, repository, state.revision]);
+  }, [cloud.refresh, cloud.sync, draftToken, hydrated, incomingShareState.kind, openWorkKey, repository]);
 
   useEffect(() => {
     if (saveStatus !== 'unavailable') return undefined;
@@ -3212,6 +3276,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       startCollecting(action);
       return;
     }
+    if (action.effect.kind === 'select') {
+      selectObject(action.effect.selection);
+      return;
+    }
     switch (action.effect.command) {
       case 'properties':
         if (contextMenu?.selection) selectObject(contextMenu.selection);
@@ -3819,6 +3887,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         className={[
           'workspace',
           practice ? 'workspace--practice' : '',
+          practice && (compactShell || lessonTaskColumn) ? 'workspace--practice-row' : '',
           leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
           rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
           presentationMode ? 'workspace--presentation' : '',
@@ -4066,7 +4135,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             />
 
             <div className="center-stage">
-          {captureRequest ? (
+          {captureRequest && !practice ? (
             <div className="capture-bar" role="status" aria-live="polite">
               <span className="capture-bar__copy">
                 <strong>{captureRequest.title}</strong>
@@ -4102,9 +4171,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 cues={sceneCues}
                 framingCues={framingCues}
                 selection={selection}
-                practicePoint={practice && lessonStep === 1 && state.mode === 'draw' ? state.pendingSegmentStart === 'A' ? 'B1' : 'A' : null}
-                allowPracticePick={practice ? (hit) => hit.kind === 'point' && practiceEndpointAllowed(state, lessonStep, hit.id ?? '') : undefined}
-                onPracticeMiss={() => { if (practice && lessonStep === 1 && state.mode === 'draw') setPracticeHint(state.pendingSegmentStart ? `Нажмите ${state.pendingSegmentStart === 'A' ? 'B₁' : 'A'} — второй конец диагонали. Начало можно сбросить кнопкой «Отменить отрезок».` : 'Для этой диагонали выберите A или B₁. Другие нажатия не создают построений.'); }}
+                practiceTarget={lessonWait && (lessonWait.kind === 'point' || lessonWait.kind === 'line') ? lessonWait : null}
+                allowPracticePick={practice ? (hit) => practicePickAllowed(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId }, hit) : undefined}
+                onPracticeMiss={() => { if (practice) setPracticeHint(guidanceMiss(state, lessonStep, lessonWait)); }}
+                onStopPracticeCapture={practice && collectingActionId ? () => setCollectingActionId(null) : null}
                 selectedObjects={selectedObjects}
                 wantedOperands={wantedOperands}
                 measure={sceneMeasure}
@@ -4446,7 +4516,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     не имеет к чему относиться — их скрываем, а не показываем всплывающими
                     впустую: подписи, координаты и пунктир плоские чертежи используют
                     независимо от того, стоит ли рядом сцена. */}
-                <Popover label="Оформление ▾" title="Оформление чертежа" closeRequested={Boolean(practice && lessonStep >= 9)}>
+                <Popover label="Оформление ▾" title="Оформление чертежа" closeRequested={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}>
                   <div className="display-settings">
                     {withFigure ? (
                       <div className="display-settings__group">
@@ -4571,9 +4641,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </div>
         </section>
 
-        {practice ? <PracticeGuide state={state} step={lessonStep} active={active} feedback={practiceHint} controls={practice} root={appRoot}
-          revealFigure={(open) => { if (open) setLeftOpen(true); else setFigureRoute('overview'); if (compactShell) { setRightOpen(false); if (!open) setLeftOpen(false); } }}
-          onHelp={(topic) => { if (topic) helpSession.selectTopic(topic); setHelpOpen(true); }} /> : <aside className="column column--right" id="column-task">
+        {practice ? <PracticeGuide state={state} step={lessonStep} wait={lessonWait} active={active} feedback={practiceHint} controls={practice} root={appRoot}
+          revealFigure={(open) => { if (open) setLeftOpen(true); else setFigureRoute('overview'); if (compactShell) { if (!lessonTaskColumn) setRightOpen(false); if (!open) setLeftOpen(false); } }}
+          revealTask={(open) => { if (!open) return; setRightOpen(true); if (compactShell) setLeftOpen(false); }}
+          onHelp={(topic) => { if (topic) helpSession.selectTopic(topic); setHelpOpen(true); }} /> : null}
+        {!practice || lessonTaskColumn ? <aside className="column column--right" id="column-task">
             <div className="column__head">
               <span>Задача и решение</span>
               <button type="button" className="column__collapse hit-target" onClick={() => {
@@ -4615,7 +4687,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 dispatch={dispatch}
               />
             </div>
-        </aside>}
+        </aside> : null}
         <button
           type="button"
           className="column-stub column-stub--right hit-target"
@@ -4663,7 +4735,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           onAddDevice={(envelope) => void addDeviceToAccount(envelope)}
           onDelete={(scene) => setPersistenceModal({ kind: 'delete', scene })}
           onDiscardUnreadable={(scene) => setPersistenceModal({ kind: 'delete', scene, unreadable: true })}
-          guidance={practice && lessonStep >= PRACTICE_TASKBOOK && lessonStep < PRACTICE_STEPS ? <PracticeWindowNote step={lessonStep}
+          guidance={practice && lessonStep >= PRACTICE_TASKBOOK && lessonStep < PRACTICE_SOLVE ? <PracticeWindowNote step={lessonStep}
             target={tasksView?.selectedTask?.startsWith('builtin:') ? 'library-open' : 'library-list'} /> : undefined}
           onPickTask={(task) => {
             setPersistenceModal(null);

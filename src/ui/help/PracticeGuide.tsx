@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useState } from 'react';
 import type { AppState } from '../../app/store';
-import { practiceListChoice, PRACTICE_STEPS, PRACTICE_TASKBOOK } from '../../app/practice';
 import { statementText } from '../../tasks/statement';
+import { practiceListChoice, practiceNames, practiceTargetKey, PRACTICE_SOLVE, PRACTICE_STEPS, PRACTICE_TASKBOOK, type PracticeWait } from '../../app/practice';
 import { Button } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import './practice.css';
@@ -13,10 +13,20 @@ export interface PracticeControls {
   onReturn: () => void; onRestart: () => void; onAdopt: (state: AppState, replacing?: boolean) => void;
 }
 /** Either list the field may open answers to the same selector: the label is the field. */
-const FIELD = { template: '[aria-label="Шаблон многогранника"]', 'projection-base': '[aria-label="Относительно чего строить чертёж"]' };
-export function PracticeGuide({ state, step, active, feedback, controls, root, revealFigure, onHelp }: {
-  state: AppState; step: number; active: boolean; feedback: string | null; controls: PracticeControls; root: RefObject<HTMLDivElement | null>;
-  revealFigure: (open: boolean) => void; onHelp: (topic?: HelpTopicId) => void;
+const FIELD = { template: '[aria-label="Заготовка фигуры"]', 'projection-base': '[aria-label="Относительно чего строить чертёж"]' };
+/** Which control answers the step, where the step is not one of the guided chapters' objects. */
+const CONTROL_STEPS: Record<number, string> = {
+  2: 'select-tool', 8: 'unfold-tool', 9: 'fold-tool', 10: 'net-tab', 11: 'projection-tab',
+  12: 'projection-base', 13: 'projection-base', 14: 'figure-tab',
+  19: 'solve-run', 20: 'solution-step', 21: 'answer-reveal',
+};
+export function PracticeGuide({ state, step, wait, active, feedback, controls, root, revealFigure, revealTask, onHelp }: {
+  state: AppState; step: number; wait: PracticeWait | null; active: boolean; feedback: string | null;
+  controls: PracticeControls; root: RefObject<HTMLDivElement | null>;
+  revealFigure: (open: boolean) => void;
+  /** The closing chapter is pressed inside «Задача и решение», so the lesson asks for it. */
+  revealTask: (open: boolean) => void;
+  onHelp: (topic?: HelpTopicId) => void;
 }): ReactNode {
   const [restart, setRestart] = useState(false);
   const [target, setTarget] = useState('');
@@ -25,14 +35,19 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
   // printed twice, three pixels apart, reads as a fault. The window owns the step while it
   // is open; the card keeps the orientation the window has no room for.
   const inWindow = target === 'library-list' || target === 'library-open';
-  const drawing = step === 1 && state.mode === 'draw';
-  const chapter = step === 0 ? 1 : step <= 2 ? 2 : step <= 6 ? 3 : step <= 8 ? 4 : 5;
-  const chapters = ['Фигура', 'Построение', 'Виды чертежа', 'Оформление', 'Задачник'];
+  // The chapter that builds a section answers with objects on the drawing and with buttons
+  // in the object's own properties, so the step alone does not say what is live: the
+  // lesson does, in one place, and the panel only looks that control up.
+  const waitKey = practiceTargetKey(wait);
+  const names = practiceNames(state);
+  const chapter = step === 0 ? 1 : step <= 2 ? 2 : step <= 7 ? 3 : step <= 14 ? 4
+    : step <= 16 ? 5 : step <= 18 ? 6 : 7;
+  const chapters = ['Фигура', 'Построение', 'Сечение', 'Виды чертежа', 'Оформление', 'Задачник', 'Решение'];
 
   useEffect(() => {
     const app = root.current;
     if (!app || !active) return;
-    app.dataset.practiceResult = step === 4 ? 'net' : step === 6 ? 'projection' : '';
+    app.dataset.practiceResult = step === 11 ? 'net' : step === 13 ? 'projection' : '';
     const cleanup = () => {
       app.querySelectorAll<HTMLElement>('[data-practice-gated]').forEach((el) => { el.inert = false; delete el.dataset.practiceGated; el.classList.remove('practice-unavailable'); });
       app.querySelectorAll('.practice-target,.practice-region').forEach((el) => el.classList.remove('practice-target', 'practice-region'));
@@ -43,15 +58,24 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
       cleanup();
       const has = (selector: string) => app.querySelector(selector);
       const key = step === 0 ? has(FIELD.template) ? 'template' : 'figure-editor'
-        : step === 1 ? drawing ? 'endpoint' : 'draw-tool'
         // A closed collection returns the chapter to its opening action, however it closed.
-        : step >= PRACTICE_TASKBOOK ? !has('.tasks-workspace') ? 'library' : has('.school-task-preview__actions .btn') ? 'library-open' : 'library-list'
-        : ['','', 'select-tool', 'net-tab', 'projection-tab', 'projection-base', 'figure-tab'][step]
-          || (has('.display-settings') ? step === 7 ? 'wireframe' : 'normal' : 'appearance');
+        : step >= PRACTICE_TASKBOOK && step < PRACTICE_SOLVE
+          ? !has('.tasks-workspace') ? 'library' : has('.school-task-preview__actions .btn') ? 'library-open' : 'library-list'
+        : waitKey ?? (CONTROL_STEPS[step]
+          || (has('.display-settings') ? step === 15 ? 'wireframe' : 'normal' : 'appearance'));
       setTarget(complete ? '' : key);
       const selectors: Record<string, string> = {
         'figure-editor': '[data-practice-target="figure-editor"]', template: FIELD.template,
         'draw-tool': '.tool[aria-label^="Построить отрезок"]', 'select-tool': '.tool[aria-label^="Выбрать —"]',
+        // The same button under its two names: laying the figure out and folding it back.
+        'unfold-tool': '.tool[aria-label^="Разложить фигуру"]', 'fold-tool': '.tool[aria-label^="Сложить фигуру"]',
+        'solve-run': '[data-practice-target="solve-run"]', 'solution-step': '[data-practice-target="solution-step"]',
+        'answer-reveal': '[data-practice-target="answer-reveal"]',
+        // The actions of the chosen object are marked by the action's own id, so the
+        // lesson names the construction and the panel needs no second list of selectors.
+        midpoint: '[data-practice-target="midpoint"]',
+        'intersect-lines': '[data-practice-target="intersect-lines"]',
+        'section-pair': '[data-practice-target="section-pair"]',
         'net-tab': '.center-tabs__views [data-control-value="net"]', 'projection-tab': '.center-tabs__views [data-control-value="projection"]',
         'figure-tab': '.center-tabs__views [data-control-value="figure"]', 'projection-base': FIELD['projection-base'],
         appearance: '.center-status .popover__button', wireframe: '[data-practice-target="wireframe"]', normal: '[data-practice-target="normal"]',
@@ -87,12 +111,17 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
           || (Boolean(el.closest('.practice-topbar')) && (complete || !el.matches('[data-practice-target="library"]')))
           || (Boolean(el.closest('[role="dialog"]')) && !besideChapter(el))
           || el.matches('.net-panel .overlay-group button,.proj-panel .overlay-group button')
-          || el.matches('[data-practice-target="cancel-segment"]')
+          // The two ways out of an unfinished construction — the segment with one end and
+          // the request waiting for its second object — are always reachable: the way out
+          // of a mistake may not itself be withheld.
+          || el.matches('[data-practice-target="cancel-segment"],[data-practice-target="capture-stop"]')
           || el.matches('[data-practice-choice]')
-          || ((step === 7 || step === 8 || complete) && el.matches('.center-status .popover__button'));
+          // Its own chapter owns the appearance opener: the panel it opens is the step's
+          // answer, and a teacher must be able to close it again and reopen it.
+          || ((chapter === 5 || complete) && el.matches('.center-status .popover__button'));
         if (el !== current && !always) { el.inert = true; el.dataset.practiceGated = 'true'; el.classList.add('practice-unavailable'); }
       });
-      const taught = practiceListChoice(step)?.value;
+      const taught = practiceListChoice(state, step)?.value;
       if (current instanceof HTMLSelectElement && taught !== undefined) {
         // A native list is drawn by the browser, so the taught choice is marked the only way
         // such a list can be marked from a page: the rest are disabled and it is coloured.
@@ -109,13 +138,29 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
     observer.observe(app, { childList: true, subtree: true });
     window.addEventListener('resize', update);
     return () => { observer.disconnect(); window.removeEventListener('resize', update); cleanup(); delete app.dataset.practiceResult; };
-  }, [root, step, drawing, complete, active]);
+  }, [root, step, waitKey, complete, active]);
   useEffect(() => {
     if (!active) return;
-    revealFigure(step === 0);
+    // A step answered by a button in the object's own properties needs the column that
+    // holds them: on a narrow screen it is a drawer, and it covers the tool rail while it
+    // is out — so it comes out for that press and goes back in for the next one.
+    revealFigure(step === 0 || wait?.kind === 'action');
+    revealTask(chapter === 7 && !complete);
     requestAnimationFrame(() => {
       const next = root.current?.querySelector('.practice-target');
       next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      /**
+       * In view is not the same as reachable. The solution's own controls stick to the
+       * bottom of the task column and can stand exactly over the button the step names —
+       * and a marked control that a press cannot reach is worse than an unmarked one. The
+       * page is asked once, after the ordinary scroll, whether the press would land on it;
+       * only when it would not does the column move the control to its middle.
+       */
+      if (next instanceof HTMLElement) {
+        const box = next.getBoundingClientRect();
+        const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        if (at && !next.contains(at)) next.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
       /**
        * A step that takes away the control the teacher was just using has to hand the
        * keyboard on. Valid focus is left alone — that is the rule for ordinary instruction
@@ -127,7 +172,7 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
       const stranded = !holder || holder === document.body || Boolean(holder.closest('[inert]'));
       if (stranded && next instanceof HTMLElement) next.focus({ preventScroll: true });
     });
-  }, [step, target, active]);
+  }, [step, target, waitKey, active]);
   return <>
     <section className="practice-guide" aria-label="Практическое знакомство" data-phase={complete ? 'complete' : step}>
       <div className="practice-guide__progress">
@@ -141,9 +186,10 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
       {complete ? <div className="practice-guide__completion">
         <div className="practice-guide__success" aria-hidden="true">✓</div>
         <h2>Готовая задача открыта</h2>
-        <p>Вы провели диагональ, сравнили её на развёртке и проекции, выбрали вид для класса. На доске — задача из задачника: «{state.scene.title}».</p>
-        {/* The statement is the only visible trace of the opened task: in the temporary
-            lesson the introduction itself occupies the «Задача и решение» column. */}
+        <p>Вы построили сечение по следу секущей плоскости, увидели его на развёртке и на плоском чертеже, оформили для класса и решили готовую задачу: «{state.scene.title}». В работе ответ снова будет скрыт, пока вы не откроете его классу.</p>
+        {/* The column that held the statement gave its place back to this card when the
+            lesson ended, so the statement is repeated here — it is the only visible trace
+            of the exercise the teacher chose. */}
         <div className="practice-guide__statement">
           <span>Условие задачи — в вашей работе его покажет колонка «Задача и решение».</span>
           <p>{statementText(state)}</p>
@@ -155,14 +201,17 @@ export function PracticeGuide({ state, step, active, feedback, controls, root, r
           {controls.originalMeaningful ? <Button onClick={() => controls.onAdopt(state, true)}>Взять эту задачу в работу</Button> : null}
         </div>
         <p className="practice-guide__save-note">{controls.originalMeaningful ? `Ваша задача «${controls.originalTitle}» осталась на месте. Прежде чем заменить её, площадка спросит.` : 'Задача станет вашей рабочей сценой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.'}</p>
+        {/* Where the lesson stops. Solving it has just shown, so the route out of it is
+            the one thing it did not: a task of the teacher's own, over their own figure. */}
         <div className="practice-guide__next">
           <span>Дальше — со справкой</span>
-          <button className="help-link" onClick={() => onHelp('solve')}>Как задать и решить задачу →</button>
+          <button className="help-link" onClick={() => onHelp('solve')}>Как задать свою задачу →</button>
+          <button className="help-link" onClick={() => onHelp('build')}>Что ещё строится на фигуре →</button>
           <button className="help-link" onClick={() => onHelp('save')}>Как сохранить и показать →</button>
         </div>
-      </div> : inWindow ? null : <ContextualGuidance root={root} step={step} target={target} first={state.pendingSegmentStart} feedback={feedback} active={active} />}
+      </div> : inWindow ? null : <ContextualGuidance root={root} step={step} target={target} first={state.pendingSegmentStart} names={names} feedback={feedback} active={active} />}
       <div className="practice-guide__footer">
-        {!complete ? <span>Нужная кнопка, поле или точка выделена</span> : null}
+        {!complete ? <span>Нужная кнопка, поле или объект выделен</span> : null}
         <button className="help-link" onClick={() => setRestart(true)}>Начать заново</button>
       </div>
     </section>

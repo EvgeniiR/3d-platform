@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementReference } from '../app/document';
 import type { OperandKind } from '../app/selection';
-import { chooseFlatObject } from './flatPicking';
+import { chooseFlatObject, pointInPolygon } from './flatPicking';
 
 /**
  * What a press on the net or the orthographic drawing names.
@@ -48,12 +48,14 @@ describe('a press on a flat drawing names only what the waiting request can take
         for (const section of distances) {
           for (const line of distances) {
             for (const wanted of wantedSets) {
+              for (const area of [null, { id: 'area' }]) {
               const picked = chooseFlatObject(
                 reference.value,
                 circle === null ? null : { id: 'c', distance: circle },
                 section === null ? null : { id: 's', distance: section },
                 line === null ? null : { distance: line },
                 wanted,
+                area,
               );
               checked += 1;
               if (!picked || wanted === null) continue;
@@ -64,6 +66,7 @@ describe('a press on a flat drawing names only what the waiting request can take
               expect(operand, `${reference.name} → ${picked.kind} при запросе ${wanted.join('+')}`)
                 .not.toBeNull();
               expect(wanted).toContain(operand);
+              }
             }
           }
         }
@@ -100,5 +103,70 @@ describe('a press on a flat drawing names only what the waiting request can take
     expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, null))
       .toEqual({ kind: 'section', id: 's' });
     expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, ['face'])).toBeNull();
+  });
+});
+
+/**
+ * Inside a section, the cut comes before the surface it is drawn over.
+ *
+ * On the drawing the cut is on top of the face, so that is what a press inside it names —
+ * the order the spatial scene follows among its fills, said here for the flat drawings so
+ * that one of them does not name the cut where the other names the face under it (D-092).
+ * It is an area and not a thin target: every line and point over the polygon is still
+ * reached first.
+ */
+describe('a press inside a section', () => {
+  const face: StatementReference = { kind: 'face', refs: ['A', 'B', 'C', 'D'] };
+  const area = { id: 'cut' };
+
+  it('names the cut rather than the face beneath it', () => {
+    expect(chooseFlatObject(face, null, null, null, null, area)).toEqual({ kind: 'section', id: 'cut' });
+    expect(chooseFlatObject(face, null, null, null, null, null)).toEqual({ kind: 'face', refs: ['A', 'B', 'C', 'D'] });
+  });
+
+  it('gives way to everything thin over it', () => {
+    const line: StatementReference = { kind: 'line', a: 'A', b: 'B' };
+    expect(chooseFlatObject(line, null, null, { distance: 4 }, null, area)).toEqual({ kind: 'line', a: 'A', b: 'B' });
+    expect(chooseFlatObject({ kind: 'point', pointId: 'M' }, null, null, null, null, area))
+      .toEqual({ kind: 'point', id: 'M' });
+    expect(chooseFlatObject(face, { id: 'c', distance: 2 }, null, null, null, area))
+      .toEqual({ kind: 'circle', id: 'c' });
+    expect(chooseFlatObject(face, null, { id: 's', distance: 2 }, null, null, area))
+      .toEqual({ kind: 'section', id: 's' });
+  });
+
+  it('answers no request over several objects: a section is no one\'s operand', () => {
+    for (const wanted of wantedSets) {
+      if (wanted === null) continue;
+      expect(chooseFlatObject(face, null, null, null, wanted, area))
+        .not.toMatchObject({ kind: 'section' });
+    }
+  });
+});
+
+/**
+ * The region test itself, swept rather than sampled: a square, its inside, its outside and
+ * the corners, so that «внутри» means the same thing at every point of the plane.
+ */
+describe('point in polygon', () => {
+  const square: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+
+  it('agrees with the square at every point of a grid over it', () => {
+    for (let x = -3; x <= 13; x += 0.5) {
+      for (let y = -3; y <= 13; y += 0.5) {
+        const strictlyInside = x > 0 && x < 10 && y > 0 && y < 10;
+        if (x === 0 || x === 10 || y === 0 || y === 10) continue;
+        expect(pointInPolygon([x, y], square), `(${x}, ${y})`).toBe(strictlyInside);
+      }
+    }
+  });
+
+  it('reads a non-convex outline the way it is drawn', () => {
+    // An L: the notch in the top-right corner is outside, the arms are inside.
+    const ell: [number, number][] = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];
+    expect(pointInPolygon([2, 2], ell)).toBe(true);
+    expect(pointInPolygon([8, 2], ell)).toBe(true);
+    expect(pointInPolygon([2, 8], ell)).toBe(true);
+    expect(pointInPolygon([8, 8], ell)).toBe(false);
   });
 });

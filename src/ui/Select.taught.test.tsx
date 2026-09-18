@@ -35,10 +35,10 @@ const OPTIONS = [
 
 async function render(taught?: string, value = 'cube') {
   await act(async () => root.render(
-    <div className="app"><Select value={value} onChange={(next) => chosen.push(next)} options={OPTIONS} ariaLabel="Шаблон многогранника" taught={taught} /></div>,
+    <div className="app"><Select value={value} onChange={(next) => chosen.push(next)} options={OPTIONS} ariaLabel="Заготовка фигуры" taught={taught} /></div>,
   ));
 }
-const trigger = () => host.querySelector<HTMLButtonElement>('[aria-label="Шаблон многогранника"]')!;
+const trigger = () => host.querySelector<HTMLButtonElement>('[aria-label="Заготовка фигуры"]')!;
 const list = () => host.querySelector<HTMLElement>('.taught-select__list');
 const rows = () => [...host.querySelectorAll<HTMLButtonElement>('.taught-select__option')];
 const press = async (element: HTMLElement) => { await act(async () => { element.click(); }); };

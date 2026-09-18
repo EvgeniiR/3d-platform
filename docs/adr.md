@@ -322,6 +322,34 @@ points and segments they used to be. That was a stored snapshot of an answer —
 this decision rejects for the polyhedron — and it left the platform with two ways to say
 «сечение», one of which silently went out of date when the solid was resized.
 
+## D-094. The scene draws on request, not on every frame
+
+The frame loop runs continuously, and a frame with nothing new to show skips the drawing
+inside it. Everything that changes the picture asks for a frame through
+`Viewport.invalidate`: the whole public API on entry, the pointer and keyboard handlers,
+and the hover helpers. Camera movement asks for nothing — `OrbitControls.update` answers
+whether it moved the camera. The loop is also paused while the drawing is off screen.
+
+The rejected alternative is the obvious one: draw every frame and never think about it
+again. It costs about five processor cores per browser where WebGL is computed on the
+processor — every browser check without a graphics card — and a quarter of a core plus a
+steady load on the card that is also drawing the teacher's desktop. An untouched board is
+the normal state of this product, not an edge case: a figure stands on screen while the
+lesson happens around it.
+
+Stopping the loop outright was rejected as well. The browser suite measures the scene's
+answers in animation frames, the orbit's inertia needs a call per frame to come to rest,
+and a loop that has to be woken is a loop that can stay asleep; an idle frame that asks two
+questions and returns costs about a twentieth of a core.
+
+The accepted cost is a rule kept by hand. A public method written without the request does
+not throw and fails no check — the drawing simply stops answering that one call, which is
+noticed by eye, in a lesson, long after the method was written. Three things hold it: the
+rule is uniform and therefore thoughtless to keep (every public method, including those
+that move no pixel of their own), a test reads the source and names the method that broke
+it, and `ScenePanel` repeats the request after each of its own commits, which covers the
+whole path from the application to the scene.
+
 ## Document and persistence
 
 ## D-011. Autosave never edits a named lesson

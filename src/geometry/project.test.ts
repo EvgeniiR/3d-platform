@@ -11,6 +11,7 @@ import {
   hitAt,
   project,
   spaceToFlat,
+  type ProjectionBase,
   type ProjectionInput,
 } from './project';
 import type { Pt2, Vec } from './vec';
@@ -324,5 +325,179 @@ describe('round-solid projection', () => {
     const hit = bodyHitAt(projection, [2, 0]);
     expect(hit?.id).toBe('body-1');
     expect(hit?.at[2]).toBeCloseTo(-2, 9);
+  });
+});
+
+/**
+ * A line the teacher continued past its ends is drawn continued here too.
+ *
+ * A parallel projection of the continued line is the continuation of the projected line,
+ * so the drawing stays exact; what it buys is that a point built beyond an end — the
+ * first move of the school trace method — no longer stands on this drawing alone.
+ */
+describe('a continued line on the orthographic drawing', () => {
+  const cube = templateFigure('cube');
+
+  /** The same figure with one drawn line between two of its vertices. */
+  function withLine(input: ProjectionInput, from: string, to: string, extend: boolean): ProjectionInput {
+    const a = idOf(input, from);
+    const b = idOf(input, to);
+    const at = (id: string): Vec => {
+      const point = input.points.find((candidate) => candidate.id === id);
+      if (!point) throw new Error(`Нет точки ${id}`);
+      return point.xyz;
+    };
+    return {
+      ...input,
+      segments: [
+        ...input.segments,
+        { id: 'drawn', aId: a, bId: b, kind: 'drawn', a: at(a), b: at(b), ...(extend ? { extend } : {}) },
+      ],
+    };
+  }
+
+  /** Every base a cube offers: each of its faces and each of its vertices. */
+  function bases(input: ProjectionInput): ProjectionBase[] {
+    return [
+      ...input.faces.map((face): ProjectionBase => ({ kind: 'face', ids: [...face.ids] })),
+      ...input.points.map((point): ProjectionBase => ({ kind: 'vertex', id: point.id })),
+    ];
+  }
+
+  it('leaves a plain segment alone', () => {
+    const projection = project(withLine(cube, 'A', 'C', false), { kind: 'face', ids: faceOf(cube, ['A', 'B', 'C', 'D']) });
+    expect(projection.continuations).toHaveLength(0);
+  });
+
+  /*
+   * A property over every base rather than one lucky view: the defect this guards against
+   * lives in a direction — a line that is edge-on, or one that points at the viewer —
+   * and a single camera would have proved nothing about the rest.
+   */
+  /**
+   * The point a trace construction builds stands past the end of the line, and the dashes
+   * have to reach it. A drawing where they stop short says the point is not on the line —
+   * and that is the one thing this step of the school method is about.
+   */
+  it('reaches a point standing past an end, from every base', () => {
+    const drawn = withLine(cube, 'A', 'C1', true);
+    const spaceOf = (name: string): Vec => {
+      const point = drawn.points.find((candidate) => candidate.id === idOf(drawn, name));
+      if (!point) throw new Error(`Нет вершины ${name}`);
+      return point.xyz;
+    };
+    const a = spaceOf('A');
+    const b = spaceOf('C1');
+    const beyond: Vec = [a[0] + (b[0] - a[0]) * 2, a[1] + (b[1] - a[1]) * 2, a[2] + (b[2] - a[2]) * 2];
+    const withTrace: ProjectionInput = {
+      ...drawn,
+      points: [...drawn.points, { id: 'trace', name: 'N', role: 'aux', xyz: beyond }],
+    };
+    for (const base of bases(withTrace)) {
+      const projection = project(withTrace, base);
+      const continuation = projection.continuations.find((item) => item.sourceId === 'drawn');
+      if (!projection.edges.some((edge) => edge.sourceId === 'drawn')) continue;
+      if (!continuation) throw new Error('Продолжение не попало на чертёж');
+      const flatA = flatOf(projection, withTrace, 'A');
+      const trace = projection.points.find((point) => point.id === 'trace');
+      if (!trace) throw new Error('Точка следа не попала на чертёж');
+      expect(distance2(continuation.after[1], flatA)).toBeGreaterThanOrEqual(distance2(trace.at, flatA) - 1e-9);
+    }
+  });
+
+  it('runs past both ends along the line itself, from every base', () => {
+    const drawn = withLine(cube, 'A', 'C1', true);
+    for (const base of bases(drawn)) {
+      const projection = project(drawn, base);
+      const line = projection.edges.find((edge) => edge.sourceId === 'drawn');
+      const continuation = projection.continuations.find((item) => item.sourceId === 'drawn');
+      // A line looked at end-on projects to a point: there is nothing to continue, and
+      // the drawing says so by having neither the line nor its dashes.
+      if (!line) {
+        expect(continuation).toBeUndefined();
+        continue;
+      }
+      if (!continuation) throw new Error('Продолжение не попало на чертёж');
+
+      const a = flatOf(projection, drawn, 'A');
+      const b = flatOf(projection, drawn, 'C1');
+      expect(distance2(continuation.before[1], a)).toBeCloseTo(0, 9);
+      expect(distance2(continuation.after[0], b)).toBeCloseTo(0, 9);
+
+      // Both dashes lie on the line and point away from it, each at least half its length.
+      const length = distance2(a, b);
+      for (const [dash, end] of [[continuation.before[0], a], [continuation.after[1], b]] as const) {
+        const cross = (dash[0] - a[0]) * (b[1] - a[1]) - (dash[1] - a[1]) * (b[0] - a[0]);
+        expect(cross).toBeCloseTo(0, 6);
+        expect(distance2(dash, end)).toBeGreaterThanOrEqual(length * 0.5 - 1e-9);
+      }
+      const outward = (dash: Pt2, end: Pt2, other: Pt2): number =>
+        (dash[0] - end[0]) * (end[0] - other[0]) + (dash[1] - end[1]) * (end[1] - other[1]);
+      expect(outward(continuation.before[0], a, b)).toBeGreaterThan(0);
+      expect(outward(continuation.after[1], b, a)).toBeGreaterThan(0);
+    }
+  });
+
+  /*
+   * The ends that are drawn are the ends a press is located along. Rendering and picking
+   * take one record — the sketch page's own rule — so a visible dash can never become a
+   * dead zone, and a point placed on it lands where the dash actually is.
+   */
+  it('carries the drawn ends and the ends in space as one and the same line', () => {
+    const drawn = withLine(cube, 'A', 'C', true);
+    for (const base of bases(drawn)) {
+      const projection = project(drawn, base);
+      const continuation = projection.continuations.find((item) => item.sourceId === 'drawn');
+      if (!continuation) continue;
+      expect(distance2(spaceToFlat(projection, continuation.spaceA), continuation.before[0])).toBeCloseTo(0, 9);
+      expect(distance2(spaceToFlat(projection, continuation.spaceB), continuation.after[1])).toBeCloseTo(0, 9);
+    }
+  });
+});
+
+/**
+ * Two lines landing on one place of the drawing.
+ *
+ * The place keeps the visibility of the best line there — a solid edge does not turn
+ * dashed because something behind it is hidden — while the line that stays is the
+ * teacher's own, because its colour, thickness and arrow are a statement nothing else
+ * makes. Looking at a cube along its base, the diagonal AB₁ lands exactly on the edge AB,
+ * and the drawn line used to disappear from the drawing while the catalogue listed it.
+ */
+describe('lines that coincide on the drawing', () => {
+  const cube = templateFigure('cube');
+  const bottom = faceOf(cube, ['A', 'B', 'C', 'D']);
+
+  function withDiagonal(): ProjectionInput {
+    const a = idOf(cube, 'A');
+    const b1 = idOf(cube, 'B1');
+    const at = (id: string): Vec => cube.points.find((point) => point.id === id)?.xyz as Vec;
+    return {
+      ...cube,
+      segments: [...cube.segments, { id: 'drawn', aId: a, bId: b1, kind: 'drawn', a: at(a), b: at(b1) }],
+    };
+  }
+
+  it('keeps the drawn line and the visibility of the place', () => {
+    const projection = project(withDiagonal(), { kind: 'face', ids: bottom });
+    const a = flatOf(projection, cube, 'A');
+    const b = flatOf(projection, cube, 'B');
+
+    const there = projection.edges.filter((edge) => (
+      (distance2(edge.a, a) < 1e-9 && distance2(edge.b, b) < 1e-9)
+      || (distance2(edge.a, b) < 1e-9 && distance2(edge.b, a) < 1e-9)
+    ));
+    expect(there).toHaveLength(1);
+    expect(there[0].sourceId).toBe('drawn');
+    // The edge AB is visible, so the place stays a solid line whatever the drawn line's
+    // own visibility came out as in a view that looks along its face.
+    expect(there[0].hidden).toBe(false);
+  });
+
+  it('still drops the back edge that lies under a front one', () => {
+    // Четыре верхних ребра ложатся ровно на нижние: остаётся квадрат, как и раньше.
+    const projection = project(cube, { kind: 'face', ids: bottom });
+    expect(projection.edges).toHaveLength(4);
+    expect(projection.edges.every((edge) => !edge.hidden)).toBe(true);
   });
 });

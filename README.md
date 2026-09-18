@@ -86,11 +86,24 @@ workspace, while Escape returns to the opening button.
   context menu.
 - **The first drawing comes with practical guidance.** Start from the welcome or open
   «Справка» → «Первый чертёж» whenever you need it. Choose a rectangular parallelepiped,
-  draw a face diagonal, compare the same construction on its net and projection, and
-  try «Каркас», then choose «По умолчанию» for the usual filled view with axes and a grid.
-  The example omits incidental dimension labels. The closing chapter opens «Библиотека»
-  on «Задачник» and puts a ready exercise of your own choosing on the board — figure,
-  statement and task data together. Each step gives one action and explains what the
+  draw a face diagonal, then build a section the way it is built at a board: mark the
+  midpoint of an edge, draw the cut through it, continue that cut and the top edge until
+  they meet — the trace of the cutting plane, which falls outside the figure — draw the
+  trace line, and take the section through the cut and a vertex; its top side lands on that
+  line. Two of those steps are constructions over several objects, and the chapter shows
+  the route they live on: choose an object, press the action that names the whole result,
+  then point at the second object. Compare the result on the net and on the orthographic
+  drawing — from a vertex, where two of them fall together, and perpendicular to a face,
+  where the figure flattens into the flat drawing of an exercise book — and try «Каркас»,
+  then choose «По умолчанию» for the usual filled view with axes and a grid. Between the
+  section and the net the figure lays itself out flat and folds back, so a class sees what
+  a net is before it becomes a drawing.
+  The example omits incidental dimension labels. The closing chapters open «Библиотека»
+  on «Задачник», put a ready exercise of your own choosing on the board — figure,
+  statement and task data together — and solve it in «Задача и решение»: «Решить», the
+  first step, and the answer, which stays hidden until you open it. The welcome card shows
+  the section the lesson ends with, and the finish offers three reference routes: posing a
+  task of your own, the constructions the lesson did not use, and saving and presenting. Each step gives one action and explains what the
   drawing can show a class. A compact progress map and a stable instruction panel keep
   the current step visible without covering the figure; while the collection window is
   open the instruction moves into it. The actual next control or vertex is highlighted,
@@ -141,10 +154,12 @@ workspace, while Escape returns to the opening button.
   object — «Построить точку пересечения с другой прямой…», «Построить сечение через эту
   прямую и точку…», «Построить проекцию на плоскость грани…». Press it and the platform
   asks for what is still missing: point at it on the figure, on the net or on the
-  orthographic drawing, and the construction appears as one undoable step. Nothing has to
-  be selected in the right combination first, and nothing needs a keyboard at the board —
-  though Ctrl/Cmd + click still gathers the objects directly for a teacher working with a
-  mouse, and the same buttons are then waiting;
+  orthographic drawing, and the construction appears as one undoable step. What it built is
+  then the chosen object — the new section, the new point — so its own actions are already
+  on screen instead of the objects you named for it. Nothing has to be selected in the right
+  combination first, and nothing needs a keyboard at the board — though Ctrl/Cmd + click
+  still gathers the objects directly for a teacher working with a mouse, and the same
+  buttons are then waiting;
 - segments, vectors, perpendiculars, projections, symmetries, face circles, and exact
   plane sections;
 - a plane section as an object of the scene, not only as a step of a solution: select a
@@ -152,7 +167,9 @@ workspace, while Escape returns to the opening button.
   or choose the same three points by name in «+ Добавить объект» → «Сечение» — and the
   polygon appears on the figure, on the orthographic drawing, and as chords across the
   unfolded net. What is stored is the cutting plane, so the section is rebuilt whenever
-  the figure changes instead of freezing into a stale outline. It can be coloured,
+  the figure changes instead of freezing into a stale outline. A press anywhere inside the
+  drawn polygon selects it — the cut is drawn over the face it crosses, so that is what the
+  press names, while the face stays available outside the cut. It can be coloured,
   thickened, hidden and deleted like any other construction, and its area is shown only
   when you ask for it. A plane that misses the figure, or touches it at a single vertex or
   along one edge, says so instead of drawing something plausible. The shading survives
@@ -162,9 +179,11 @@ workspace, while Escape returns to the opening button.
   becomes a named point — a vertex of the figure where it is one, and never a second point
   on top of it — and every side an ordinary segment, in a single undoable step. A side that
   runs along an edge of the figure is named rather than drawn twice, and once the sides
-  exist the section stops drawing its own line over them. Change the figure and
-  «Перестроить вершины и стороны» appears: it clears what the old shape left behind and
-  builds the corners the new one has;
+  exist the section stops drawing its own line over them. Those sides still belong to the
+  section: they are drawn in its colour and thickness and follow it when either changes, and
+  a side you press on offers «Перейти к сечению MNK» to take you back to the whole. Change
+  the figure and «Перестроить вершины и стороны» appears: it clears what the old shape left
+  behind and builds the corners the new one has;
 - a round solid is cut by the same object: its inspector offers «Построить осевое сечение»
   and «Построить поперечное сечение», and the «Сечение» form's «Что сечём» takes any solid
   for a plane named through three points. The cut of a cylinder or a cone across the axis is
@@ -183,11 +202,15 @@ workspace, while Escape returns to the opening button.
   the drawing. A task that cuts a cylinder, a cone or a sphere says so instead — a round
   solid's section is a circle, and it appears in the solution rather than as an object;
 - any line can be continued past both ends as a dashed straight line, and points can be
-  placed on that continuation — the first move of the school trace method. A polyhedron's
-  own edge does this too, and can carry an arrow to be read as a vector: select it and use
-  «Продолжить прямую» or the «Вектор» switch in its properties. The edge stays the
-  figure's edge — it is still not something that can be hidden or deleted — and its name
-  follows what is drawn: «ребро AB», «прямая AB», «вектор A → B»;
+  placed on that continuation — the first move of the school trace method. The dashes are
+  drawn, and take a press, both on the figure and on the orthographic drawing; the net
+  develops a surface, which a continued line leaves, and does not draw them. A polyhedron's
+  own edge is continued the same way, and can carry an arrow to be read as a vector: select
+  it and use «Продолжить прямую» or the «Вектор» switch in its properties. The edge stays
+  the figure's edge — it is still not something that can be hidden or deleted — and its name
+  follows what is drawn: «ребро AB», «прямая AB», «вектор A → B». A point left standing
+  beyond the ends of a line that is no longer continued is said so in its properties,
+  rather than quietly hanging on the drawing with nothing leading to it;
 - the point where two lines meet, built without aiming at it: select one line — an edge or
   a drawn segment — press «Построить точку пересечения с другой прямой…» and point at the
   second one. When they meet only beyond what is drawn, one press continues both lines and

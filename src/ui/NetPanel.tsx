@@ -49,7 +49,7 @@ import {
   type GestureSession,
 } from '../input/gesture';
 import { Button, Switch } from './atoms';
-import { baseSegmentId, FlatSegment, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
+import { baseSegmentId, FlatSegment, flatBoldClass, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey, canonicalFaceKey } from '../model/scene';
@@ -879,22 +879,20 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             >
               {level.kind === 'line' ? (
                 <line
-                  className="net-drawn"
+                  className={`net-drawn${flatBoldClass(style.bold)}`}
                   x1={toSvg(level.from)[0]}
                   y1={toSvg(level.from)[1]}
                   x2={toSvg(level.to)[0]}
                   y2={toSvg(level.to)[1]}
                   stroke={cssColor(style.color)}
-                  strokeWidth={style.bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ) : (
                 <path
-                  className="net-drawn"
+                  className={`net-drawn${flatBoldClass(style.bold)}`}
                   d={levelArcPath(level)}
                   fill="none"
                   stroke={cssColor(style.color)}
-                  strokeWidth={style.bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               )}
@@ -915,7 +913,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               {net.rects.map((rect, index) => (
                 <rect
                   key={`${id}-rect-${index}`}
-                  className="net-drawn"
+                  className={`net-drawn${flatBoldClass(bold)}`}
                   data-testid="net-solid-rect"
                   x={rect.at[0]}
                   y={-(rect.at[1] + rect.height)}
@@ -924,27 +922,25 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
-                  strokeWidth={bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
               {net.sectors.map((sector, index) => (
                 <path
                   key={`${id}-sector-${index}`}
-                  className="net-drawn"
+                  className={`net-drawn${flatBoldClass(bold)}`}
                   data-testid="net-solid-sector"
                   d={sectorPath(sector)}
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
-                  strokeWidth={bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
               {net.circles.map((circle, index) => (
                 <circle
                   key={`${id}-circle-${index}`}
-                  className="net-drawn"
+                  className={`net-drawn${flatBoldClass(bold)}`}
                   data-testid="net-solid-circle"
                   cx={toSvg(circle.center)[0]}
                   cy={toSvg(circle.center)[1]}
@@ -952,7 +948,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                   fill={cssColor(PALETTE.face)}
                   fillOpacity={0.22}
                   stroke={cssColor(color)}
-                  strokeWidth={bold ? 4.5 * step : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
@@ -981,7 +976,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           {circles.map((circle) => (
             <circle
               key={circle.id}
-              className="net-drawn"
+              className={`net-drawn${flatBoldClass(circle.style?.bold)}`}
               data-testid="net-circle"
               data-circle-id={circle.id}
               data-selected={selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id)}
@@ -991,7 +986,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               r={circle.radius}
               fill="none"
               stroke={circle.style ? cssColor(circle.style.color) : undefined}
-              strokeWidth={circle.style?.bold ? 4.5 * step : undefined}
               vectorEffect="non-scaling-stroke"
             />
           ))}
@@ -1002,7 +996,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           {sectionChords.map((chord) => (
             <line
               key={chord.id}
-              className="net-drawn"
+              className={`net-drawn${flatBoldClass(chord.style?.bold)}`}
               data-testid="net-section"
               data-section-id={chord.sectionId}
               data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === chord.sectionId)}
@@ -1012,7 +1006,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               x2={toSvg(chord.b)[0]}
               y2={toSvg(chord.b)[1]}
               stroke={chord.style ? cssColor(chord.style.color) : undefined}
-              strokeWidth={chord.style?.bold ? 4.5 * step : undefined}
               vectorEffect="non-scaling-stroke"
             />
           ))}

@@ -150,15 +150,40 @@ test('«убрать построенные» удаляет отрезки вм
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
+/**
+ * A line's width as the viewer sees it: in the drawing's own steps, not in the attribute.
+ *
+ * The widths of both flat drawings are CSS rules, and a presentation attribute loses to any
+ * of them — checking the attribute would confirm the markup rather than the picture, which
+ * is exactly how a bold line once stopped being bold without failing a single test.
+ */
+async function drawnWidth(line: import('@playwright/test').Locator): Promise<number> {
+  return line.evaluate((element) => {
+    const svg = (element as SVGElement).ownerSVGElement ?? element;
+    const scale = Number.parseFloat(getComputedStyle(svg).getPropertyValue('--flat-line')) || 1;
+    return Number.parseFloat(getComputedStyle(element).strokeWidth) / scale;
+  });
+}
+
 test('цвет и жирность отрезка доходят до развёртки', async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: /^Цвет красный/ }).click();
   await page.getByRole('button', { name: 'Сделать отрезок жирным' }).click();
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  // Clear the selection: a selected line is drawn in the drawing's own colour and width,
+  // while the question here is its ordinary look — the one the class sees.
+  await page.keyboard.press('Escape');
   const line = page.locator('.net-drawn').first();
   await expect(line).toHaveAttribute('stroke', '#e11d48');
-  await expect(line).toHaveAttribute('stroke-width', '4.5');
+  expect(await drawnWidth(line)).toBeCloseTo(4.5, 5);
+
+  // And on the second flat drawing — by the same rule and at the same width.
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  await page.getByLabel('Относительно чего строить чертёж').selectOption({ label: 'A' });
+  const drawn = page.locator('.proj-drawn').first();
+  await expect(drawn).toHaveAttribute('stroke', '#e11d48');
+  expect(await drawnWidth(drawn)).toBeCloseTo(4.5, 5);
 });
 
 test('вектор рисует стрелку на конце', async ({ page }) => {
@@ -240,7 +265,7 @@ test('оформление переживает ссылку на задачу',
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const line = page.locator('.net-drawn').first();
   await expect(line).toHaveAttribute('stroke', '#2563eb');
-  await expect(line).toHaveAttribute('stroke-width', '4.5');
+  expect(await drawnWidth(line)).toBeCloseTo(4.5, 5);
 });
 
 test('«пунктир» включён сразу и по-прежнему выключается', async ({ page }) => {

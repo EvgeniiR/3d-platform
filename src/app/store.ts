@@ -43,6 +43,7 @@ import {
   pointName,
   resolveScene,
   sameDefinition,
+  sectionId,
   rebuildFromTemplate,
   sceneFromTemplate,
   suggestAuxName,
@@ -190,9 +191,9 @@ import {
   type HideableRef,
 } from './visibility';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
-import { isLineSelection, liveSelections, pairTask, type SceneObjectSelections } from './selection';
+import { isLineSelection, liveSelections, pairTask, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { planLineIntersection } from './lineIntersections';
-import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, staleSectionParts } from './sectionConstructions';
+import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, staleSectionParts, withSectionStyle } from './sectionConstructions';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
@@ -444,6 +445,21 @@ export interface AppState {
    * This is workspace memory, not lesson data: documents and undo snapshots omit it.
    */
   lastConstruction: RepeatableConstructionKind | null;
+  /**
+   * The object the last construction put on the drawing, for the workspace to select.
+   *
+   * A construction that answered a request leaves the teacher looking at the objects they
+   * named — three vertices, two lines — while the thing they asked for stands unselected
+   * on the drawing and its own actions («Построить вершины и стороны», «Найти площадь
+   * этого сечения») are nowhere to be seen. Worse, the list recomputed for those operands
+   * answers the finished press with «Такое сечение уже построено»: the words of a refusal,
+   * arriving at the moment of success (D-093).
+   *
+   * So the reducer names what it built and the workspace moves the selection there. It is
+   * workspace memory beside `lastConstruction`: documents and undo snapshots omit it, and
+   * a fresh object every time means the workspace answers once per construction.
+   */
+  created: SceneObjectSelection | null;
 }
 
 /** Constructions whose ordinary object action can be repeated on another compatible target. */
@@ -474,7 +490,17 @@ export type Action =
   | { type: 'rename-point'; id: string; name: string }
   | { type: 'add-vertex' }
   | { type: 'remove-point'; id: string }
-  | { type: 'add-derived-point'; def: PointDef; name?: string }
+  /**
+   * `reveal` — the point is the answer to a construction over several objects, so the
+   * workspace is handed it (see `AppState.created`).
+   *
+   * The very same action builds the centre of a face, and there it must *not* be handed
+   * over: that press is a toggle on the face — «Добавить центр грани» becomes «Убрать
+   * центр грани» — and moving the column to the new point would take the teacher away
+   * from the object whose button they just pressed, and from the rest of its list. One
+   * action, two callers, and the caller that asked for a new object says so.
+   */
+  | { type: 'add-derived-point'; def: PointDef; name?: string; reveal?: true }
   | { type: 'add-axial-section'; bodyId: string }
   | { type: 'add-transverse-section'; bodyId: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
@@ -856,6 +882,7 @@ export function createInitialState(): AppState {
     history: EMPTY_HISTORY,
     lastEdit: null,
     lastConstruction: null,
+    created: null,
   };
   return { ...initial, statement: createSceneStatement(initial) };
 }
@@ -1516,6 +1543,37 @@ function orphanedPoints(
  * Поэтому вершина, названная в условии или стоящая в поле задачи, переживает и это
  * нажатие — правило одно, а не два похожих.
  */
+/**
+ * A finished construction, announced and handed over.
+ *
+ * Every construction that puts a new object on the drawing ends here: the status line says
+ * what was built and offers to undo it, and `created` names the object so that the
+ * workspace can select it (see `AppState.created`). Without the second half a teacher who
+ * built a section went on looking at the three vertices they had named, and the finished
+ * press answered them «Такое сечение уже построено» — a refusal at the moment of success.
+ */
+function builtObject(state: AppState, scene: Scene, selection: SceneObjectSelection, sentence: string): AppState {
+  return {
+    ...state,
+    scene,
+    message: undoableAs('Построено', sentence),
+    created: selection,
+  };
+}
+
+/** The same, for the object a plane section is. */
+function builtSection(state: AppState, scene: Scene, id: string): AppState {
+  const section = scene.sections.find((candidate) => candidate.id === id);
+  const name = section ? describeSection(scene, section) : 'сечение';
+  return builtObject(state, scene, { kind: 'section', id }, `${capitalize(name)} построено`);
+}
+
+/** The section's own sides redrawn in the section's colour — one place, two callers. */
+function sectionStyled(scene: Scene, id: string): Scene {
+  const resolved = resolveScene(scene);
+  return withSectionStyle(scene, resolved, computeFigure(scene, resolved).faces, id);
+}
+
 function removeSectionParts(
   state: AppState,
   segmentIds: readonly string[],
@@ -1532,10 +1590,19 @@ function removeSectionParts(
   ]);
   const deletable = orphanedPoints(state, remaining, candidates);
   const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
-  if (scene === state.scene) return state;
   const section = state.scene.sections.find((candidate) => candidate.id === sectionId);
   const removedSegments = state.scene.segments.length - scene.segments.length;
   const removedPoints = state.scene.points.length - scene.points.length;
+  /*
+   * Nothing removed is nothing announced.
+   *
+   * The scenes cannot be compared by reference here: `{ ...state.scene, segments }` a line
+   * above is a new object whatever it holds, so the old guard never fired. A press on the
+   * red button of a section whose every corner is a vertex of the figure announced a
+   * removal — «убрано — » with an empty list — and pushed a step onto the undo history,
+   * having touched nothing on the drawing.
+   */
+  if (removedSegments === 0 && removedPoints === 0) return state;
   const parts = [
     removedSegments > 0 ? `сторон: ${removedSegments}` : null,
     removedPoints > 0 ? `вершин: ${removedPoints}` : null,
@@ -1763,6 +1830,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         dragging: false,
         dragTransaction: null,
         lastConstruction: null,
+        created: null,
       };
 
     case 'remember-construction':
@@ -1847,7 +1915,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
       const name = requestedName ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
-      return { ...state, scene: added.scene, message: null };
+      return action.reveal
+        ? builtObject(state, added.scene, { kind: 'point', id: added.id }, `Точка ${displayName(name)} построена`)
+        : { ...state, scene: added.scene, message: null };
     }
 
     /**
@@ -1930,9 +2000,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!isLineSelection(first) || !isLineSelection(second)) return state;
       const plan = planLineIntersection(state.scene, resolved, [first, second]);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
+      // Nothing was built, but the point the two lines meet at is real and already named:
+      // handing it over is the whole answer to «где же она».
       return plan.done
-        ? { ...state, message: note(plan.message) }
-        : { ...state, scene: plan.scene, message: note(plan.message) };
+        ? { ...state, message: note(plan.message), created: { kind: 'point', id: plan.pointId } }
+        : builtObject(state, plan.scene, { kind: 'point', id: plan.pointId }, plan.message);
     }
 
     case 'construct-circle': {
@@ -1977,7 +2049,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       const plan = planSectionByPoints(state.scene, resolved, faces, action.plane, action.target);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
-      return { ...state, scene: withSection(state.scene, action.plane, action.target), message: null };
+      const scene = withSection(state.scene, action.plane, action.target);
+      return builtSection(state, scene, sectionId(action.plane, action.target));
     }
 
     /**
@@ -1994,9 +2067,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (selections.length !== 2) return state;
       const plan = planSectionPlane(state.scene, resolved, faces, [selections[0], selections[1]]);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
+      // A pair of named lines always cuts the polyhedron, so the object keeps no target.
       const scene = withSection(state.scene, plan.plane);
       if (scene === state.scene) return { ...state, message: note('Такое сечение уже построено') };
-      return { ...state, scene, message: null };
+      return builtSection(state, scene, sectionId(plan.plane));
     }
 
     /**
@@ -2019,7 +2093,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!plan) return state;
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
-      return { ...state, scene: withSection(state.scene, plan.plane, plan.target), message: null };
+      return builtSection(state, withSection(state.scene, plan.plane, plan.target), sectionId(plan.plane, plan.target));
     }
 
     /**
@@ -2140,16 +2214,24 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
+    /*
+     * A section's look carries the sides its own press drew.
+     *
+     * After «Построить вершины и стороны» the outline is drawn by ordinary segments, and
+     * without this the object would split in two: the swatch says «синий», the fill obeys
+     * it, and the line the class is looking at keeps the colour it was born with. The rule
+     * is written once, in `withSectionStyle` (D-092).
+     */
     case 'set-section-color': {
       const section = state.scene.sections.find((item) => item.id === action.id);
       if (!isSegmentColor(action.color) || !section || section.color === action.color) return state;
-      return { ...state, scene: updateSection(state.scene, action.id, { color: action.color }) };
+      return { ...state, scene: sectionStyled(updateSection(state.scene, action.id, { color: action.color }), action.id) };
     }
 
     case 'toggle-section-bold': {
       const section = state.scene.sections.find((item) => item.id === action.id);
       if (!section) return state;
-      return { ...state, scene: updateSection(state.scene, action.id, { bold: !section.bold }) };
+      return { ...state, scene: sectionStyled(updateSection(state.scene, action.id, { bold: !section.bold }), action.id) };
     }
 
     case 'add-body': {
@@ -3339,6 +3421,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         figureEdited: false,
         message: null,
         lastConstruction: null,
+        created: null,
       };
     }
 
@@ -3374,6 +3457,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         figureEdited: false,
         message: action.title ? note(action.title) : null,
         lastConstruction: null,
+        created: null,
       };
       return { ...next, statement: createSceneStatement(next) };
     }
@@ -4413,6 +4497,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     history: EMPTY_HISTORY,
     lastEdit: null,
     lastConstruction: null,
+    created: null,
     // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
     // раскрытие сюда не входят — это состояние идущего урока.
     ...presentationOf(document),

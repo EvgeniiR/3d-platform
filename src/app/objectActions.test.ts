@@ -5,6 +5,7 @@ import { faceRefsForDisplay, pointName, resolveScene } from '../model/scene';
 import type { ScenePickHit } from '../scene/viewport';
 import type { SceneObjectSelection } from './selection';
 import type { ProjectionBase } from '../geometry/project';
+import { sectionPartSegments } from './sectionConstructions';
 import {
   describeSelection,
   objectActions,
@@ -139,7 +140,7 @@ describe('actions over a point', () => {
     const state = cube();
     const actions = objectActions(context(state), vertex(state, 'A'));
     // A template vertex is given by coordinates, so it can be dragged as well.
-    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'section-points', 'section-pair', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'task-distance-point-plane', 'view-from-here', 'remove-point']);
+    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'view-from-here', 'section-points', 'section-pair', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'task-distance-point-plane', 'remove-point']);
     const remove = actionOf(actions, 'remove-point');
     expect(remove.label).toBe('Удалить вершину');
     expect(remove.danger).toBe(true);
@@ -152,7 +153,7 @@ describe('actions over a point', () => {
     const state = run(cube(), { type: 'add-derived-point', def: { kind: 'coords', x: '2', y: '2', z: '2' } });
     const point = state.scene.points[state.scene.points.length - 1];
     const actions = objectActions(context(state), { kind: 'point', id: point.id });
-    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'section-points', 'section-pair', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'task-distance-point-plane', 'hidden', 'remove-point']);
+    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'hidden', 'section-points', 'section-pair', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'task-distance-point-plane', 'remove-point']);
     expect(actionOf(actions, 'remove-point').label).toBe('Удалить точку');
     expect(actionOf(actions, 'remove-point').confirm).toBeUndefined();
   });
@@ -359,12 +360,12 @@ describe('actions over lines', () => {
     const state = run(start, { type: 'add-segment', a: a.id, b: b.id });
     const segment = state.scene.segments[state.scene.segments.length - 1];
     const selection: SceneObjectSelection = { kind: 'segment', id: segment.id, pointIds: [a.id, b.id] };
-    expect(ids(objectActions(context(state), selection))).toEqual(['midpoint', 'extend', 'bold', 'section-pair', 'intersect-lines', 'foot-line', 'task-angle-lines', 'hidden', 'remove-segment']);
+    expect(ids(objectActions(context(state), selection))).toEqual(['midpoint', 'extend', 'bold', 'hidden', 'section-pair', 'intersect-lines', 'foot-line', 'task-angle-lines', 'remove-segment']);
     expect(actionOf(objectActions(context(state), selection), 'bold').label).toBe('Сделать отрезок жирным');
 
     const arrowed = run(state, { type: 'toggle-segment-arrow', id: segment.id });
     const actions = objectActions(context(arrowed), selection);
-    expect(ids(actions)).toEqual(['midpoint', 'reverse-segment', 'extend', 'bold', 'section-pair', 'intersect-lines', 'foot-line', 'task-angle-lines', 'hidden', 'remove-segment']);
+    expect(ids(actions)).toEqual(['midpoint', 'reverse-segment', 'extend', 'bold', 'hidden', 'section-pair', 'intersect-lines', 'foot-line', 'task-angle-lines', 'remove-segment']);
     expect(actionOf(actions, 'reverse-segment').label).toBe(`Обратить вектор: ${b.name} → ${a.name}`);
   });
 
@@ -376,7 +377,7 @@ describe('actions over a face', () => {
     // No tool switch among them: turning «Поставить точку» on says nothing about this
     // face. What the face itself offers is what stands here.
     expect(ids(objectActions(context(state), firstFace(state))))
-      .toEqual(['face-center', 'face-incircle', 'face-circumcircle', 'face-spot', 'foot-plane', 'reflect-plane', 'task-distance-point-plane', 'view-from-here']);
+      .toEqual(['face-center', 'face-incircle', 'face-circumcircle', 'face-spot', 'view-from-here', 'foot-plane', 'reflect-plane', 'task-distance-point-plane']);
   });
 
   it('an existing circle turns «построить» into «убрать»', () => {
@@ -418,7 +419,7 @@ describe('actions over a circle', () => {
     const state = apply(start, actionOf(objectActions(context(start), face), 'face-incircle'));
     const selection: SceneObjectSelection = { kind: 'circle', id: state.scene.circles[0].id };
     const actions = objectActions(context(state), selection);
-    expect(ids(actions)).toEqual(['circle-centre', 'circle-contacts', 'circle-radii', 'circle-point', 'bold', 'intersect-circle', 'hidden', 'remove-circle']);
+    expect(ids(actions)).toEqual(['circle-centre', 'circle-contacts', 'circle-radii', 'circle-point', 'bold', 'hidden', 'intersect-circle', 'remove-circle']);
     // The centre arrived with the circle, so the entry offers to remove it right away.
     expect(actionOf(actions, 'circle-centre').active).toBe(true);
     expect(actionOf(actions, 'remove-circle').danger).toBe(true);
@@ -693,9 +694,11 @@ describe('the order of menu entries', () => {
       'В условие: Вторая прямая (0/2)',
       'Начать отрезок отсюда',
       'Перенести точку',
+      // Everything about this vertex alone stands together; what it does with a second
+      // object follows, and the removals close the list.
+      'Смотреть из этой вершины',
       'Построить сечение по трём точкам…',
       'Построить сечение через эту точку и прямую…',
-      'Смотреть из этой вершины',
       'Свойства…',
       'Удалить вершину',
     ]);
@@ -1073,5 +1076,95 @@ describe('a section leans on the three points of its plane', () => {
     ]);
     // Nothing leans on a section yet, so its own deletion asks nothing.
     expect(actionOf(objectActions(context(state), selection), 'remove-section').confirm).toBeUndefined();
+  });
+});
+
+/**
+ * The list is grouped by *whose* object an action is about.
+ *
+ * Everything this one object can do alone stands together, then what it does together
+ * with another, then the removals. It used to be grouped by «construction or not», which
+ * put the several-object group between «Перенести точку» and «Смотреть из этой вершины» —
+ * a vertex's own list split down the middle by actions about a second object nobody has
+ * chosen yet (D-093).
+ */
+describe('the grouping of an object list', () => {
+  const several = (actions: readonly ObjectAction[]): number[] =>
+    actions.flatMap((action, index) => (action.several ? [index] : []));
+
+  it('keeps every object of the scene: alone first, with another second, removals last', () => {
+    const scene = cube();
+    const selections: SceneObjectSelection[] = [
+      vertex(scene, 'A'),
+      edge(scene),
+      firstFace(scene),
+    ];
+    for (const selection of selections) {
+      const actions = objectActions(context(scene), selection);
+      const group = several(actions);
+      if (group.length === 0) continue;
+      // The group is one run: nothing of the object's own is caught inside it.
+      expect(group, describeSelection(scene.scene, facesOf(scene), selection) ?? '?')
+        .toEqual(Array.from({ length: group.length }, (_, i) => group[0] + i));
+      // Nothing about this object alone stands after the group but a removal.
+      for (const action of actions.slice(group[group.length - 1] + 1)) {
+        expect(action.danger, `${action.id} после группы`).toBe(true);
+      }
+      // And the removals really are last.
+      const danger = actions.findIndex((action) => action.danger);
+      if (danger >= 0) expect(actions.slice(danger).every((action) => action.danger)).toBe(true);
+    }
+  });
+});
+
+/**
+ * From a side of a section back to the section.
+ *
+ * Once «Построить вершины и стороны» has run, the outline is drawn by ordinary segments
+ * and a press on it names the segment — rightly, because its midpoint is a construction a
+ * teacher asks for. The way up to the whole has to be offered, or the object's own actions
+ * are reachable only by aiming at its fill (D-092).
+ */
+describe('a side of a section leads back to it', () => {
+  function withParts(): { state: AppState; section: string; side: string } {
+    const start = cube();
+    const idOf = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
+    const mid = (a: string, b: string): Action => ({
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: idOf(a), b: idOf(b) },
+    });
+    const withPoints = run(start, mid('A', 'B'), mid('B', 'C'), mid('C', 'C1'));
+    const plane = withPoints.scene.points.slice(-3).map((point) => point.id) as [string, string, string];
+    const cutScene = run(withPoints, { type: 'add-section', plane });
+    const section = cutScene.scene.sections[0].id;
+    const state = run(cutScene, { type: 'add-section-parts', id: section });
+    const side = sectionPartSegments(
+      state.scene,
+      resolveScene(state.scene),
+      facesOf(state),
+      section,
+    )[0];
+    return { state, section, side };
+  }
+
+  it('offers the way up, in the case the sentence needs', () => {
+    const { state, section, side } = withParts();
+    const line = state.scene.segments.find((segment) => segment.id === side)!;
+    const actions = objectActions(context(state), { kind: 'segment', id: side, pointIds: [line.a, line.b] });
+    const entry = actionOf(actions, 'section-of-side');
+    expect(entry.label).toMatch(/^Перейти к сечению [A-Z₀-₉]+$/);
+    expect(entry.effect).toEqual({ kind: 'select', selection: { kind: 'section', id: section } });
+    // It builds nothing, so it is neither destructive nor an action over several objects.
+    expect(entry.danger).toBeFalsy();
+    expect(entry.several).toBeFalsy();
+  });
+
+  it('says nothing of the kind about a line the teacher drew themselves', () => {
+    const { state } = withParts();
+    const idOf = (name: string) => state.scene.points.find((point) => point.name === name)?.id ?? '';
+    const drawn = run(state, { type: 'add-segment', a: idOf('A'), b: idOf('C1') });
+    const segment = drawn.scene.segments.at(-1)!;
+    expect(ids(objectActions(context(drawn), { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] })))
+      .not.toContain('section-of-side');
   });
 });

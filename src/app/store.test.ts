@@ -2997,3 +2997,86 @@ describe('the way back stands beside the loss', () => {
     expect(removed.history.past.at(-1)).not.toHaveProperty('message');
   });
 });
+/**
+ * A finished construction hands the drawing over to what it built.
+ *
+ * Until it did, the teacher who named three vertices went on looking at those three
+ * vertices while the section stood unselected, and the list recomputed for the operands
+ * answered the finished press «Такое сечение уже построено» — the words of a refusal at
+ * the moment of success (D-093). The reducer names the object; the workspace reads the
+ * name and moves the selection (see `AppState.created`).
+ */
+describe('what a construction hands back', () => {
+  const nameId = (state: AppState, name: string): string =>
+    state.scene.points.find((point) => point.name === name)!.id;
+
+  it('names the section it built, and says so as a success', () => {
+    const start = createInitialState();
+    const plane: [string, string, string] = [nameId(start, 'A'), nameId(start, 'B'), nameId(start, 'C1')];
+    const built = reducer(start, { type: 'add-section', plane });
+    expect(built.created).toEqual({ kind: 'section', id: built.scene.sections[0].id });
+    expect(built.message?.text).toBe('Сечение ABC₁ построено');
+    expect(built.message?.undo).toBe(true);
+  });
+
+  it('names the point a construction over several objects built', () => {
+    const start = createInitialState();
+    const def: PointDef = { kind: 'midpoint', a: nameId(start, 'A'), b: nameId(start, 'B') };
+    const built = reducer(start, { type: 'add-derived-point', def, reveal: true });
+    const point = built.scene.points.at(-1)!;
+    expect(built.created).toEqual({ kind: 'point', id: point.id });
+    expect(built.message?.text).toContain(displayName(point.name));
+  });
+
+  /**
+   * The same action as a toggle on a face hands nothing over.
+   *
+   * «Добавить центр грани» becomes «Убрать центр грани» on the very button that was
+   * pressed, so moving the column to the new point would take the teacher away from the
+   * object they are working on and from the rest of its list.
+   */
+  it('hands nothing over when the press is a toggle on the object itself', () => {
+    const start = createInitialState();
+    const def: PointDef = { kind: 'midpoint', a: nameId(start, 'A'), b: nameId(start, 'B') };
+    const built = reducer(start, { type: 'add-derived-point', def });
+    expect(built.scene.points).toHaveLength(start.scene.points.length + 1);
+    expect(built.created).toBeNull();
+  });
+
+  it('names the point two lines already meet at, with nothing left to build', () => {
+    const start = createInitialState();
+    const q = reducer(start, {
+      type: 'add-derived-point',
+      def: { kind: 'coords', x: '17/5', y: '0', z: '2' },
+      name: 'Q',
+    });
+    const withSegment = reducer(q, {
+      type: 'add-segment',
+      a: nameId(q, 'A'),
+      b: nameId(q, 'Q'),
+    });
+    const segment = withSegment.scene.segments.at(-1)!;
+    const selections: SceneObjectSelection[] = [
+      {
+        kind: 'edge',
+        key: canonicalEdgeKey(nameId(withSegment, 'A1'), nameId(withSegment, 'B1')),
+        pointIds: [nameId(withSegment, 'A1'), nameId(withSegment, 'B1')],
+      },
+      { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] },
+    ];
+    const built = reducer(withSegment, { type: 'intersect-lines', selections });
+    const again = reducer(built, { type: 'intersect-lines', selections });
+    // The second press builds nothing, and the answer to «где же она» is the point itself.
+    expect(again.scene).toBe(built.scene);
+    expect(again.created).toEqual({ kind: 'point', id: built.scene.points.at(-1)!.id });
+  });
+
+  it('is workspace memory: no document carries it, and undo does not disturb it', () => {
+    const start = createInitialState();
+    const plane: [string, string, string] = [nameId(start, 'A'), nameId(start, 'B'), nameId(start, 'C1')];
+    const built = reducer(start, { type: 'add-section', plane });
+    expect(toDocumentState(built)).not.toHaveProperty('created');
+    expect(reducer(built, { type: 'undo' }).created).toEqual(built.created);
+    expect(createInitialState().created).toBeNull();
+  });
+});

@@ -13,7 +13,10 @@ import {
   sectionCorners,
   sectionOfTaskField,
   planSectionPlane,
+  sectionOfSide,
+  sectionOwnConstructions,
   sectionOwnSides,
+  sectionPartSegments,
   sectionPartsState,
   staleSectionParts,
   taskFieldOfSection,
@@ -562,5 +565,96 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
     const after = withoutBody(built.scene, bodyId);
     expect(after.sections).toEqual([]);
     expect(describeRemoval(built.scene, after, bodyId)).toContain('сечение');
+  });
+});
+
+/**
+ * One object is one colour.
+ *
+ * «Построить вершины и стороны» hands the outline over to ordinary segments, and from then
+ * on the section draws no line of its own there. Unless those segments answer to the
+ * object, the swatch in the inspector describes one thing and the class sees another
+ * (D-092).
+ */
+describe('the look of a section reaches the sides it drew', () => {
+  const sidesOf = (state: AppState, section: string): string[] =>
+    sectionPartSegments(state.scene, resolveScene(state.scene), facesOf(state.scene), section);
+
+  it('gives a new side the colour the section already has', () => {
+    const { state, section } = hexagon();
+    const coloured = run(state, { type: 'set-section-color', id: section, color: 'blue' });
+    const built = run(coloured, { type: 'add-section-parts', id: section });
+    const sides = sidesOf(built, section);
+    expect(sides.length).toBeGreaterThan(0);
+    for (const id of sides) {
+      expect(built.scene.segments.find((segment) => segment.id === id)?.color).toBe('blue');
+    }
+  });
+
+  it('carries a later change of colour and thickness onto them', () => {
+    const { state, section } = hexagon();
+    const built = run(state, { type: 'add-section-parts', id: section });
+    const after = run(
+      built,
+      { type: 'set-section-color', id: section, color: 'red' },
+      { type: 'toggle-section-bold', id: section },
+    );
+    for (const id of sidesOf(after, section)) {
+      const side = after.scene.segments.find((segment) => segment.id === id);
+      expect(side?.color).toBe('red');
+      expect(side?.bold).toBe(true);
+    }
+    // And a line that is nobody's side keeps what it had.
+    const stranger = run(after, { type: 'add-segment', a: idOf(after, 'A'), b: idOf(after, 'C1') });
+    const strangerId = stranger.scene.segments.find((segment) => !sidesOf(after, section).includes(segment.id))?.id;
+    expect(stranger.scene.segments.find((segment) => segment.id === strangerId)?.color).toBeUndefined();
+  });
+
+  it('answers «чья это сторона», so the part leads back to the whole', () => {
+    const { state, section } = hexagon();
+    const built = run(state, { type: 'add-section-parts', id: section });
+    const [side] = sidesOf(built, section);
+    const resolved = resolveScene(built.scene);
+    expect(sectionOfSide(built.scene, resolved, facesOf(built.scene), side)?.id).toBe(section);
+    // A line the teacher drew themselves belongs to no section.
+    const drawn = run(built, { type: 'add-segment', a: idOf(built, 'A'), b: idOf(built, 'C1') });
+    const own = new Set(sidesOf(drawn, section));
+    const stranger = drawn.scene.segments.find((segment) => !own.has(segment.id) && segment.kind === 'drawn');
+    expect(sectionOfSide(drawn.scene, resolveScene(drawn.scene), facesOf(drawn.scene), stranger?.id ?? ''))
+      .toBeNull();
+  });
+});
+
+/**
+ * What «Убрать вершины и стороны» would take is the section's own construction, and
+ * nothing else.
+ *
+ * A corner that fell on a vertex of the figure is named by that vertex and belongs to
+ * nobody, so `built` counts it while the press cannot touch it. A cut whose every corner
+ * is a vertex therefore read «построено: 3» from the moment it was created — and the red
+ * button stood ready to remove nothing at all.
+ */
+describe('how much of a section is its own', () => {
+  it('counts nothing when every corner is a vertex of the figure', () => {
+    const { state, section } = cut();
+    const parts = sectionPartsState(state.scene, resolveScene(state.scene), facesOf(state.scene), section);
+    expect(parts?.built).toBe(parts?.total);
+    expect(parts?.own).toBe(0);
+  });
+
+  it('counts the sides once they are drawn, corners and all', () => {
+    const { state, section } = cut();
+    const built = run(state, { type: 'add-section-parts', id: section });
+    const parts = sectionPartsState(built.scene, resolveScene(built.scene), facesOf(built.scene), section);
+    expect(parts?.own).toBeGreaterThan(0);
+    expect(parts?.own).toBe(
+      sectionOwnConstructions(built.scene, resolveScene(built.scene), facesOf(built.scene), section).segments.length,
+    );
+  });
+
+  it('a removal that removes nothing says nothing and leaves no step to undo', () => {
+    const { state, section } = cut();
+    const after = run(state, { type: 'remove-section-parts', id: section });
+    expect(after).toBe(state);
   });
 });

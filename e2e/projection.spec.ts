@@ -702,3 +702,85 @@ test('an edge-on circumcircle remains visible and refuses ambiguous points acros
   }
   expect(collapsed).toBe(4);
 });
+
+/** A drawn line between two vertices, continued past both of its ends. */
+async function continuedLine(page: import('@playwright/test').Page, from: string, to: string): Promise<void> {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const first = await findPointSpot(page, from);
+  const second = await findPointSpot(page, to);
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await clickScene(page, first);
+  await clickScene(page, second);
+
+  await openObjectCatalog(page);
+  await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').first().click();
+  await page.getByRole('button', { name: 'Продолжить прямую' }).click();
+  await expect(page.locator('.column--left .context-panel__head strong')).toHaveText(/^Прямая /);
+}
+
+/**
+ * «Прямая AC» is drawn here as a line, not as a segment.
+ *
+ * The drawing is where a teacher works through the trace method, and its first move is a
+ * point beyond an end. Until the dashes reached this drawing, that point stood on it
+ * alone, with nothing leading to it — and there was no way to put it here at all.
+ */
+test('the drawing continues a line past its ends, and the dashes take a press', async ({ page }) => {
+  await continuedLine(page, 'A', 'C');
+  await openProjection(page);
+
+  const dashes = page.getByTestId('projection-continuation');
+  await expect(dashes).toHaveCount(1);
+  await expect(dashes.locator('line')).toHaveCount(2);
+
+  // The drawing is fitted to the figure, so the far edge of the dashes runs past the frame:
+  // we zoom out, the way a teacher does who wants to see where the line goes.
+  await page.getByRole('button', { name: 'Отдалить чертёж' }).click();
+  await page.getByRole('button', { name: 'Отдалить чертёж' }).click();
+
+  // Aim at the middle of a dash: right by the end of the line a press would land on the
+  // vertex, and past the frame it would miss the drawing altogether. The element's own
+  // bounding box is no help here — it knows nothing about the frame.
+  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  const spot = await dashes.locator('line').first().evaluate((element) => {
+    const line = element as SVGLineElement;
+    const matrix = line.getScreenCTM();
+    const svg = line.ownerSVGElement;
+    if (!matrix || !svg) throw new Error('The continuation is not drawn');
+    const share = 0.5;
+    const x = line.x1.baseVal.value + (line.x2.baseVal.value - line.x1.baseVal.value) * share;
+    const y = line.y1.baseVal.value + (line.y2.baseVal.value - line.y1.baseVal.value) * share;
+    const point = new DOMPoint(x, y).matrixTransform(matrix);
+    const frame = svg.getBoundingClientRect();
+    const inside = point.x > frame.left + 8 && point.x < frame.right - 8
+      && point.y > frame.top + 8 && point.y < frame.bottom - 8;
+    if (!inside) throw new Error('The middle of the dash stayed outside the drawing');
+    return { x: point.x, y: point.y };
+  });
+  await page.mouse.click(spot.x, spot.y);
+
+  await openObjectCatalog(page);
+  await expect(pointDefs(page).filter({ hasText: 'на прямой' })).toHaveCount(1);
+});
+
+/**
+ * Two lines in one place: the teacher's own is the one that stays.
+ *
+ * Looking at the cube along its base, the diagonal AB₁ lands exactly on the edge AB. The
+ * place keeps the solid line the visible edge gives it, and the line drawn there keeps
+ * its own colour — the catalogue and the drawing may not disagree about what exists.
+ */
+test('a drawn line that lands on an edge stays on the drawing', async ({ page }) => {
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const a = await findPointSpot(page, 'A');
+  const b1 = await findPointSpot(page, 'B1');
+  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await clickScene(page, a);
+  await clickScene(page, b1);
+
+  await openProjection(page);
+  // Four lines of the square: three edges and the drawn line in the fourth one's place.
+  await expect(page.getByTestId('projection-edge')).toHaveCount(4);
+  await expect(page.locator('[data-testid="projection-edge"] .proj-drawn')).toHaveCount(1);
+  await expect(page.getByTestId('projection-hidden')).toHaveCount(0);
+});

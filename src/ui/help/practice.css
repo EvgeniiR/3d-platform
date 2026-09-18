@@ -91,7 +91,7 @@ option[data-practice-wanted] { background-color: #fff3ce; color: #6b4300; font-w
 .taught-select__option[data-practice-choice="taught"]:hover { background-color: #ffeab3; }
 .practice-unavailable { opacity: .48 !important; cursor: not-allowed !important; }
 .object-action-entry { display: contents; }
-.practice-point-target { position: absolute; width: 36px; height: 36px; border: 3px solid #c37d00; border-radius: 50%; background: #ffcf4b30; box-shadow: 0 0 0 4px #fff9; transform: translate(-50%, -50%); pointer-events: none; box-sizing: border-box; }
+.practice-point-target { position: absolute; z-index: var(--z-practice-mark); width: 36px; height: 36px; border: 3px solid #c37d00; border-radius: 50%; background: #ffcf4b30; box-shadow: 0 0 0 4px #fff9; transform: translate(-50%, -50%); pointer-events: none; box-sizing: border-box; }
 .practice-point-target[hidden] { display: none; }
 [data-practice-result="net"] .net-drawn, [data-practice-result="projection"] .proj-panel g:has(> circle[data-point-id="A"]) { animation: practice-result-emphasis 1.2s ease-out 1; }
 @keyframes practice-result-emphasis { from { filter: drop-shadow(0 0 4px #d99100); } to { filter: none; } }
@@ -105,37 +105,86 @@ option[data-practice-wanted] { background-color: #fff3ce; color: #6b4300; font-w
   .practice-guide__chapters li { font-size: 13px; }
   .practice-guide__next .help-link { font-size: 16px; }
 }
-@media (max-width: 1400px) {
-  .workspace.workspace--practice { grid-template-rows: 152px auto minmax(0, 1fr); }
-  .workspace.workspace--practice > .workspace__tabs { grid-row: 2; }
-  .workspace.workspace--practice > .column--center { grid-row: 3; }
-  .workspace.workspace--practice > .column--left { top: calc(176px + var(--target) + 12px); }
-  .practice-guide {
-    grid-column: 1; grid-row: 1; padding: 16px 20px; display: grid;
-    grid-template-columns: 190px minmax(0, 1fr) 116px; gap: 20px; align-items: center;
-  }
-  .practice-guide__progress { padding-top: 4px; }
-  .practice-guide__chapters { margin-top: 12px; }
-  .practice-guide h2 { font-size: 20px; margin-bottom: 8px; }
-  .practice-guide p { font-size: 14px; line-height: 1.4; margin-bottom: 6px; }
-  .practice-guide .practice-callout__tip { font-size: 12px; padding-top: 0; border: 0; }
-  .practice-guide__footer { padding-top: 0; border: 0; margin-top: 0; }
-  .practice-guide__footer > span { display: none; }
-  .practice-guide__footer .help-link { font-size: 13px; }
-  .practice-guide__success { display: none; }
-  .practice-guide__completion { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .8fr); gap: 6px 18px; }
-  .practice-guide__completion h2, .practice-guide__completion > p { grid-column: 1; }
-  .practice-guide__completion > .practice-guide__actions { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
-  .practice-guide__completion .practice-guide__save-note, .practice-guide__statement { display: none; }
-  .practice-guide__next { grid-column: 1 / -1; display: flex; gap: 12px; padding-top: 0; border: 0; }
-  .practice-guide__next > span { display: none; }
-  .practice-guide__next .help-link { font-size: 13px; padding-block: 4px; }
+/*
+ * The instruction card as a row above the workspace, not a column beside it.
+ *
+ * Below 1400 px there is no room for a third column, and in the closing chapter there is
+ * no room of another kind: «Задача и решение» needs that column back, because the step is
+ * pressed inside it. Both cases are the same layout, so the workspace says which one it is
+ * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
+ */
+@media (pointer: coarse) {
+  .practice-point-target { width: 48px; height: 48px; }
+  .practice-window-note p { font-size: 16px; }
+  .practice-window-note__tip { font-size: 14px; }
+  .practice-guide p { font-size: 17px; }
+  .practice-guide__eyebrow, .practice-guide .practice-callout__tip, .practice-guide__footer > span, .practice-guide__footer .help-link, .practice-guide .practice-guide__save-note, .practice-guide__next > span { font-size: 15px; }
+  .practice-guide__chapters li { font-size: 13px; }
+  .practice-guide__next .help-link { font-size: 16px; }
 }
-@media (pointer: coarse) and (max-width: 1400px) {
-  .workspace.workspace--practice { grid-template-rows: 174px auto minmax(0, 1fr); }
-  .workspace.workspace--practice > .column--left { top: calc(198px + var(--target) + 12px); }
-  .practice-guide p { font-size: 16px; }
-  .practice-guide .practice-callout__tip { font-size: 14px; }
+/*
+ * The instruction card as a row above the workspace, not a column beside it.
+ *
+ * Below 1400 px there is no room for a third column, and in the closing chapter there is
+ * no room of another kind: «Задача и решение» needs that column back, because the step is
+ * pressed inside it. Both cases are the same layout, so the workspace says which one it is
+ * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
+ */
+.workspace.workspace--practice-row { grid-template-rows: 152px auto minmax(0, 1fr); }
+.workspace.workspace--practice-row > .workspace__tabs { grid-row: 2; }
+.workspace.workspace--practice-row > .column--center { grid-row: 3; }
+.workspace.workspace--practice-row > .column--left { top: calc(176px + var(--target) + 12px); }
+.workspace--practice-row .practice-guide {
+  /* Across every column: on a narrow screen the others are drawers, and in the closing
+     chapter the card shares the grid with two real columns standing below it. */
+  grid-column: 1 / -1; grid-row: 1; padding: 16px 20px; display: grid;
+  grid-template-columns: 190px minmax(0, 1fr) 116px; gap: 20px; align-items: center;
+}
+.workspace--practice-row .practice-guide__progress { padding-top: 4px; }
+/* Seven circles in one line and no words: in this column a chapter's name has nowhere to
+   go, and the line above already says which of them the lesson is on. The two-column map
+   of the wide card is undone here — with seven chapters it would run four rows deep and
+   the row has no such height. */
+.workspace--practice-row .practice-guide__chapters { margin-top: 12px; display: flex; gap: 4px; }
+.workspace--practice-row .practice-guide__chapters li { flex: 1 1 auto; }
+/* Seven of them stand in the width of one chapter's name, so the circles are smaller here
+   than in the column card — they mark a place in the lesson, they are not read. */
+.workspace--practice-row .practice-guide__chapters li > span:first-child {
+  width: 22px; height: 22px; flex: 0 0 22px; font-size: 11px;
+}
+.workspace--practice-row .practice-guide__chapters li > span:last-child { display: none; }
+.workspace--practice-row .practice-guide h2 { font-size: 20px; margin-bottom: 8px; }
+.workspace--practice-row .practice-guide p { font-size: 14px; line-height: 1.4; margin-bottom: 6px; }
+.workspace--practice-row .practice-guide .practice-callout__tip { font-size: 12px; padding-top: 0; border: 0; }
+.workspace--practice-row .practice-guide__footer { padding-top: 0; border: 0; margin-top: 0; }
+.workspace--practice-row .practice-guide__footer > span { display: none; }
+.workspace--practice-row .practice-guide__footer .help-link { font-size: 13px; }
+.workspace--practice-row .practice-guide__success { display: none; }
+.workspace--practice-row .practice-guide__completion { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .8fr); gap: 6px 18px; }
+.workspace--practice-row .practice-guide__completion h2, .workspace--practice-row .practice-guide__completion > p { grid-column: 1; }
+.workspace--practice-row .practice-guide__completion > .practice-guide__actions { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+.workspace--practice-row .practice-guide__completion .practice-guide__save-note, .workspace--practice-row .practice-guide__statement { display: none; }
+.workspace--practice-row .practice-guide__next { grid-column: 1 / -1; display: flex; gap: 12px; padding-top: 0; border: 0; }
+.workspace--practice-row .practice-guide__next > span { display: none; }
+.workspace--practice-row .practice-guide__next .help-link { font-size: 13px; padding-block: 4px; }
+
+/*
+ * Only where the columns are really grid items. In the closing chapter the row layout is
+ * asked for at any width, and above 1400 px «Построение» and «Задача и решение» stand in
+ * the grid: without a row of their own they would be dealt into the card's. Below that
+ * they are drawers, and a grid area would become the containing block their `top` is
+ * measured from — which would push them off the screen.
+ */
+@media (min-width: 1401px) {
+  .workspace.workspace--practice-row > .column--left,
+  .workspace.workspace--practice-row > .column--right { grid-row: 3; }
+}
+
+@media (pointer: coarse) {
+  .workspace.workspace--practice-row { grid-template-rows: 174px auto minmax(0, 1fr); }
+  .workspace.workspace--practice-row > .column--left { top: calc(198px + var(--target) + 12px); }
+  .workspace--practice-row .practice-guide p { font-size: 16px; }
+  .workspace--practice-row .practice-guide .practice-callout__tip { font-size: 14px; }
 }
 @media (max-width: 900px) {
   .practice-guide { grid-template-columns: 145px minmax(0, 1fr); gap: 12px; padding: 12px 16px; }

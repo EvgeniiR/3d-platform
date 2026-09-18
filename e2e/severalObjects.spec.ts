@@ -155,9 +155,12 @@ for (const drawing of ['figure', 'net', 'projection'] as const) {
 
     await nameSecondLine[drawing](page, middle(a1, b1));
 
-    // The last object named is the press itself: the construction ran without one.
+    // The last object named is the press itself: the construction ran without one, and the
+    // column is handed the point it built rather than the two lines that were named
+    // (D-093) — from there the point's own actions are where a teacher looks for them.
     await expect(captureBar(page)).toHaveCount(0);
-    await expect(page.locator('.toast')).toContainText('Прямые продолжены; точка пересечения:');
+    await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'point');
+    await expect(page.locator('.center-status')).toContainText('Прямые продолжены; точка пересечения:');
     await openObjectCatalog(page);
     await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
 
@@ -190,8 +193,20 @@ test('a section through three points is collected from the first of them', async
 
   await clickScene(page, c1);
   await expect(captureBar(page)).toHaveCount(0);
-  await expect(severalInspector(page).locator('.context-panel__head strong')).toHaveText('Три объекта');
-  await expect(chosenObjects(page)).toHaveCount(3);
+
+  /*
+   * The press is finished, so the column is looking at the section — not at the three
+   * vertices that were named for it.
+   *
+   * It used to stay on them, and the list recomputed for that set answered the finished
+   * press «Такое сечение уже построено»: the words of a refusal at the moment of success,
+   * with the object's own actions nowhere on screen (D-093).
+   */
+  await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'section');
+  await expect(objectInspector(page).locator('.context-panel__head strong')).toHaveText('Сечение ABC₁');
+  await expect(page.locator('.center-status')).toContainText('Сечение ABC₁ построено');
+  await expect(severalInspector(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Построить вершины и стороны', exact: true })).toHaveCount(1);
 
   // The section carries the very letters the teacher named, and it reaches a drawing.
   await openObjectCatalog(page);

@@ -169,7 +169,7 @@ without an active task field).
 
 **The door into a figureless document.** The «Набросок» tab is always open, regardless of
 whether the document has a figure. A document with not a single point and no round body
-(`scene.points.length === 0`) is reached through «Изменить → Шаблон многогранника → Пустая
+(`scene.points.length === 0`) is reached through «Изменить → Заготовка фигуры → Пустая
 сцена» (`set-template('empty')`, `store.ts`) — the one door into that state. «Пустая сцена»
 remains in the template list, beside the cube and the prism, because it answers its own,
 different scenario: manually assembling an arbitrary convex polyhedron vertex by vertex
@@ -1268,13 +1268,46 @@ context menu without a second command model (D-072). The arrow stays a choice in
 inspector, because a single press cannot say which of the two directions is meant, while
 «Обратить вектор» turns an existing one round.
 
-The dashed continuation is drawn by the 3D scene, which also stretches the click picker
-over it, so a point placed beyond a vertex is an ordinary `on-line` point with a share
-outside [0, 1] — or, where the continuation actually meets something, the crossing itself.
-The net and the orthographic drawing do not draw continuations, for a segment either. The
-orthographic drawing does carry an edge's colour, thickness, and arrow, because it draws
-every edge from the same `RenderFigure.segments` record; the net draws a figure's edges as
-the fold and cut lines of its sheets and has never carried an edge's presentation at all.
+The dashed continuation is drawn by the 3D scene and by the orthographic drawing, each of
+which also stretches its picker over it, so a point placed beyond a vertex is an ordinary
+`on-line` point with a share outside [0, 1] — or, where the continuation actually meets
+something, the crossing itself. Both drawings continue a line by the same rule: far enough
+to leave the figure, never less than half the line's own length, never endlessly, because a
+drawing shows where the line goes and an endless one would only push the figure into a
+corner — and, whatever those come to, far enough to reach whatever stands on the line
+(`standingReach` in `geometry/continuation.ts`). That last demand is not a nicety: the trace
+of a cutting plane is built past the end of a line, and dashes stopping short of it say the
+point is not on the line at all, which no sentence in the panel can undo. The answer is a
+share of the line's own length, so the spatial scene and the flat drawing reach the same
+place — a parallel projection is affine, and a share is the same on the plane as in space. In the scene that span is `Viewport.lineSpan`, which the dashes, the click
+picker, the selection halo and the hover halo all take, so that what is drawn, what takes
+a press and what lights up under it are one object; on the flat drawing it is
+`ProjectedContinuation` (`geometry/project.ts`), one record per line carrying both ends in
+the drawing *and* in space — the projection is affine, so the share past the end is the
+same in both — and the panel renders and hit-tests from that one record. A continued line
+also keeps its own thickness in its dashes: «Сделать прямую жирной» makes a line bold, not
+the middle of one.
+
+The net does not draw continuations, and will not: it develops a surface, and a line
+continued past its ends leaves that surface after the first fold. The net also draws a
+figure's edges as the fold and cut lines of its sheets and has never carried an edge's
+presentation at all; the orthographic drawing carries an edge's colour, thickness and
+arrow, because it draws every edge from the same `RenderFigure.segments` record.
+
+A thickness on either flat drawing is a class and never an attribute (`flatBoldClass` in
+`ui/flat.tsx`, `.flat-bold` in the stylesheet). All the widths of both drawings live in
+CSS, in screen pixels stepped by `--flat-line`, and an SVG presentation attribute loses to
+any CSS rule — so `stroke-width="4.5"` on a line already classed `.proj-drawn` did exactly
+nothing, and «Сделать прямую жирной» reached the scene and neither flat drawing. The test
+that was supposed to catch it read the attribute back, which is why it never did: what a
+width test may assert is the width the browser computes.
+
+Where two lines land on one place of the flat drawing, the place keeps the visibility of
+the best line there — a solid edge does not turn dashed because something hidden lies under
+it — while the line that survives is the teacher's own drawn one, because its colour,
+thickness and arrow are a statement nothing else makes. Looking at a cube along its base,
+the diagonal AB₁ lands exactly on the edge AB, and dropping the drawn line there let one
+drawing answer «this object is gone» while the catalogue and the scene still had it.
 
 The crossings a click is drawn to are collected over **both** kinds of line.
 `collectCrossings` (`src/model/crossings.ts`) takes the hull's edges beside
@@ -1558,12 +1591,20 @@ how a textbook draws an unfolded tin. A sphere has no developable sheet at all (
 cut has none either.
 
 A section has two drawn parts and therefore two ways to be hit. Its outline is a thin target
-with a line's priority; its fill is an area target competing by depth. Inside a closed body
-the face in front therefore wins a click on the fill, which is correct under D-073 — the
-object catalogue is the documented route to an object that is hard to hit. On the two flat
-drawings the outline alone takes the click: an SVG has no depth for fills to compete in, and
-the face under the section has to stay reachable. Hover and selection highlight follow the
-same two parts.
+with a line's priority. Its fill is an area target, and among area targets **the cut comes
+before the figure's own surfaces**: a section lies inside the body, so competing by depth it
+could never win — a near face is always in front of it — while on the screen it is drawn
+*over* that face, in a colour the whole class is looking at. Depth-ordering meant that not
+one press inside a drawn section ever reached it; the face took every one. The order is
+therefore by kind, the nearest section fill first, and the face stays reachable outside the
+cut, where it is the thing on view. The flat drawings follow the same sentence: the fill
+itself takes no press (`pointer-events: none`), the region is decided geometrically by
+`pointInPolygon`, and `chooseFlatObject` puts that answer after every thin target and before
+the face — otherwise one drawing would name the cut where another names the surface under
+it. Hover and selection highlight follow the same two parts, and
+`e2e/section-picking.spec.ts` sweeps the property over a grid inside the polygon and along
+its sides, with the fill on and off, before and after the sides are built, with a mouse and
+with a finger.
 
 Hiding works as it does for every other construction (D-055): `hidden?: true` on the object,
 a `sections` set in `hiddenObjects`, and one `hideableRef`. The task override does **not**
@@ -1618,6 +1659,28 @@ assembled — `RenderSection.sides` in `App.tsx` — so all three drawings obey 
 record, and the fill is unaffected. A line taken off the drawing does not count: then there is
 nothing there, and the section draws its own side again.
 
+**Those lines answer to the object, because otherwise one object reads as two.** A side is
+born in the section's colour and thickness (`withSegment` takes the look a new line starts
+with), and a later change to the section reaches them: `set-section-color` and
+`toggle-section-bold` pass through `withSectionStyle`, which repaints exactly the sides
+`sectionOwnConstructions` calls the section's own. Without it the swatch said «синий», the
+fill obeyed, and the outline the class was looking at kept the colour it was born with. A
+side the teacher recoloured by hand is overwritten too, deliberately: it is part of the cut,
+and the alternative is a section nobody can paint. From the other end, `sectionOfSide`
+answers «чья это сторона», and the side's inspector carries «Перейти к сечению MNK» — a
+`select` effect, which builds nothing and moves the column — so the part leads back to the
+whole for a teacher who pressed on the outline rather than inside it.
+
+«Убрать вершины и стороны» offers to take away **the section's own construction, and
+counts only that**. A corner that fell on a vertex of the figure is named by that vertex and
+belongs to nobody, so the plain count of built corners reads 3 for a cut like ABC₁D₁ of a
+cube from the moment it is created — and a red button stood ready to remove nothing at all.
+`SectionPartsState.own` is the size of `sectionOwnConstructions`, the same notion the status
+line already reported, and the entry is disabled with its reason until there is something to
+remove. The removal itself compares what went: the scene is rebuilt from a spread either way,
+so a reference check never fired, and a press that removed nothing still announced «убрано —»
+with an empty list and pushed a step onto the undo history.
+
 New corner points carry `origin: 'segment'`, so «Убрать вершины и стороны» and the ordinary
 bulk cleanup take them away once nothing else needs them. That question — «эту точку ещё
 кто-нибудь держит?» — is `orphanedPoints`, written once and asked by both, so a corner named
@@ -1628,11 +1691,21 @@ After a change to the figure the recomputed polygon may no longer match what was
 it. A `cross-plane` point written against this plane, on an edge the polygon no longer
 crosses, is this section's own leftover — recognised by its definition, so nothing anyone else
 built is at risk — and «Перестроить вершины и стороны» appears beside the removal, takes those
-leftovers away and builds the current corners, in one step. A point whose `cross-plane`
-definition has left the segment it was written on is reported the way a point that has left
-its face already is: a remark in the catalogue and a warning in its inspector, never a
+leftovers away and builds the current corners, in one step. A point that stands beyond the
+ends of a line the drawing does not continue is reported the way a point that has left its
+face already is: a remark in the catalogue and a warning in its inspector, never a
 prohibition — the line reaches further than the segment drawn along it, and a teacher may want
 that point.
+
+That rule is `unreachedLines` (`src/app/lineReach.ts`), and it asks one question of every
+definition that names a line — `on-line`, `cross-plane`, both lines of a `cross-lines` — so
+the answer does not depend on which of them built the point: does the line *as drawn* reach
+it? A continued line does, and then there is nothing to say. A line that is not continued
+does not, and the point hangs on the drawing with nothing leading to it — a state the
+platform makes by itself, because «Убрать продолжение» takes the dashes away and so does
+putting an arrow on the line, a vector ending at its arrowhead. The notice names the line in
+the line's own noun («вне отрезка», «вне ребра», «вне вектора») and says what would fix the
+picture, and the arrow's own switch says beforehand that it removes the continuation.
 
 ### A round solid's own two cuts
 
@@ -1802,6 +1875,17 @@ of the same two documents in an identical state and evicted work that had nowher
 live. Envelope (`documentId`, revision, timestamps, source, payload) also serves the cloud;
 an optimistic conflict creates a copy. Autosaving the draft never changes a named scene and
 is explicitly shown as a local draft.
+
+Autosave is debounced, and what it watches is the work on screen — the document's identity
+together with its revision (`workKey`) — not the revision alone. Two documents stand at
+revision 1 the moment each appears: the board a session opens with, and a task taken from
+the library that replaces it. A watcher of revisions therefore saw no change across such a
+replacement, kept the debounced write of the previous document, and let it land after the
+opened task had already been stored — putting the old work back into the draft, with
+nothing left to rearm. The board then said «сохраняем на устройстве…» for as long as it
+was left alone, and the next reload brought back the board the teacher had just left.
+Watching the work instead cancels that pending write and schedules one for the document
+now open.
 
 The draft is written from one place — autosave in `App`. A named save is acknowledged by
 `apply-saved`, which first checks the request's `sourceDocumentId` against the current
@@ -2062,11 +2146,42 @@ not discarded until that question is answered; a teacher who steps back from the
 still has the exercise they picked.
 
 `practiceStep` observes a bounded sequence of real states: box template, teacher-created
-AB₁ diagonal, leaving the drawing tool, net, projection, vertex-A projection basis,
-figure, wireframe flags, «По умолчанию» flags, the open taskbook window, and a ready
-exercise on the board. The open window is the one milestone the document cannot report
-on its own, so `ScopedApp` passes it in; every other milestone is read from the
-document. The lesson does not prescribe which exercise: `practiceAllows` only says when
+AB₁ diagonal, leaving the drawing tool, the midpoint M of the edge BB₁, the cut AM, the
+point where AM meets the line of the edge A₁B₁, the trace line D₁N, the section AMD₁, net,
+projection, vertex-A projection basis, the projection basis of the face AA₁B₁B, figure,
+wireframe flags, «По умолчанию» flags, the open taskbook window, and a ready exercise on
+the board. Two milestones the document cannot report on its own
+— an open window and an unfolded figure — are passed in by `ScopedApp` as `PracticeStage`;
+every other milestone is read from the document. Folding back counts only after the figure
+has been unfolded, because the walk starts at the milestone already seen and «not folded»
+is true from the beginning.
+
+The five middle milestones are one school construction rather than a tour of buttons, and
+the chapter is named after its result, «Сечение». A teacher marks the midpoint of an edge,
+draws the cut through it, continues that cut and the top edge until they meet — the trace
+of the cutting plane on the plane of the top face, which on a convex body always falls
+outside the figure — **draws the trace line D₁N**, and then builds the section through the
+cut and the vertex D₁. The section's top side lands on that drawn line, from D₁ to the edge
+B₁C₁ the line crosses. The trace line is a milestone rather than a sentence for one reason:
+the platform builds a section from three points in a single press, so a lesson that only
+*said* «верхняя сторона лежит на D₁N» would be naming a line the drawing does not have and
+a fact the teacher cannot check. Drawn, it is the move a teacher makes at the board, and
+the section visibly lands on it.
+
+The figure then lays itself out flat and folds back — the net shown as a movement, with the
+section's sides travelling with their faces — before the flat net is opened as a drawing.
+The drawing is looked at from two bases in turn: from the vertex A, where A and C₁ fall
+together, and perpendicular to the face AA₁B₁B, where the box flattens into that face, the
+far vertices meet the near ones and the section shows as a plain quadrilateral — the flat
+drawing of a school exercise book. The face is asked for in the spelling the whole platform
+names it by (`faceRefsForDisplay`), because that is the row the list offers. Two of the four
+steps are constructions over several objects (D-093), each offered on the object it starts
+from, so the chapter also teaches the one route a teacher is least likely to find alone:
+choose an object, press the action that names the whole result, then point at the second
+object. `practiceAllows` accepts `intersect-lines` and `add-section-from-pair` only over
+the lesson's own operands, so the same construction over other objects is refused like any
+other off-step command, and the scene grows enough at the trace for the ordinary refit rule
+to bring the new point into frame. The lesson does not prescribe which exercise: `practiceAllows` only says when
 `load-library-task` is the step, and the teacher chooses the problem. A window closed
 without a choice returns the chapter to its opening action rather than stranding it.
 Practice starts with a clean display: axes, coordinates and the grid are hidden. The
@@ -2082,14 +2197,69 @@ advances the lesson.
 
 `practiceAllows` guards only the temporary session's user commands. `PracticeGuide` makes
 nonparticipating controls inert, highlights the exact live target, and exposes compact
-panels only when needed. The appearance popover is bounded to the remaining workspace.
+panels only when needed.
+
+Inside a step, what to press next depends on the tool, on what is chosen and on whether a
+request over several objects is collecting; the last two are the workspace's own state, so
+`ScopedApp` asks `practiceWait` with them and everyone reads that one answer
+(`PracticeSurface`). It names a tool, a point or a line on the drawing, or a button in the
+chosen object's properties, and carries the role the press plays — an endpoint of the
+segment being drawn, the object an action starts from, or the operand a started request is
+waiting for — because the three read differently to a teacher. The card words it
+(`practiceTargetKey` keys the copy), the panel lights the control it names, the drawing
+rings it, `practicePickAllowed` accepts presses on it and nothing else, and `guidanceMiss`
+answers a press that lands elsewhere in the same card. Action buttons carry their action's
+id as their practice target, so the lesson names a construction rather than a selector that
+would have to be kept in step with the markup. A step answered inside the object's
+properties opens the left column and lets the panel follow the construction; the next step
+releases it, because on a screen up to 1400 px that column is a drawer over the tool rail.
+The handover that hands a finished construction to the column (`AppState.created`) leaves
+the drawer alone in the lesson for the same reason: opening it there as well made it slide
+out and back in between two presses.
+The two points the chapter builds are named by the platform, and the copy speaks about them
+before they exist, so `practiceNames` reads a name that is already on the drawing and asks
+`nextAuxName` — the very choice the reducer will make — for one that is not yet there. The
+same function hands the copy the cut's own phrase in the accusative, because the interface
+renames it under the teacher's hands: continuing it to the trace turns «отрезок AM» into
+«прямую AM», and the step that asks them to press it again says what the drawing says.
+
+The lesson closes in the task's own column. The exercise taken from the taskbook arrives
+with its data filled, so the chapter is three presses — «Решить», «Показать первый шаг»,
+«Показать ответ». The middle one exists for every exercise the collection offers, and that
+is not an assumption of the lesson's own: `src/tasks/library.test.ts` solves each of them
+and requires at least two steps. The chapter keeps the promise the taskbook one made out
+loud: the answer stays hidden until the teacher opens it. The column has to come back for it:
+ordinarily the guide card stands where «Задача и решение» would, so from the first step of
+that chapter `App` mounts the column again and the card moves into the row above the
+workspace — the same layout a screen under 1400 px uses, asked for by name
+(`workspace--practice-row`) rather than by width. In that row the chapter map is a single
+line of numbered circles: seven names have nowhere to go there, and the line above already
+says which chapter the lesson is on. The column gives its place back the moment the lesson ends: the
+completion card is long, and in the row it would have to drop the saving note and the two
+reference routes — so it keeps its own column, and with it the statement of the exercise
+the teacher chose. `revealTask` opens that column for the chapter, because on
+a narrow screen it is a drawer and the step is pressed inside it. A marked control is
+scrolled to the middle of its column when the page says a press at its centre would land on
+something else: the solution's own controls stick to the bottom of that column and stood
+exactly over «Показать ответ».
+
+While a request over several objects collects in the lesson, its floating strip stays away
+from the drawing altogether and only «Остановить выбор» comes down beside «Отменить
+отрезок» under the figure. The strip hangs where the top edge of the box is drawn on a
+laptop, and the step's whole business is pressing that edge; the card carries the request in
+words already, so what the strip adds there is an obstruction. The mark the lesson draws on
+the drawing sits above the floating strips for the same reason — it lives beside the label
+layer rather than inside it, since that layer is deliberately under everything a hand
+reaches for. The appearance popover is bounded to the remaining workspace.
 Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
 remain reachable. A step whose answer is a choice marks what there is to choose from
 rather than one control: every exercise card carries the mark until a task is chosen, and
 then it steps aside for the solid ring on «Открыть задачу», so only one cue speaks at a
 time. The mark is not a frame around the list — a scrolling list would cut its own frame
-in half. A step whose answer is a value in a list — the template in step 0, the drawing basis in
-step 5 — has one source for that value, `practiceListChoice`, which the mark and the field
+in half.
+
+A step whose answer is a value in a list — the figure template, the two drawing bases — has
+one source for that value, `practiceListChoice`, which the mark and the field
 both read, so neither can drift from what `practiceAllows` accepts. Where the browser
 draws the list, the taught option is coloured and the rest are disabled. Where the pointer
 is coarse the list is drawn by the system instead, and nothing the page says about an
@@ -2126,10 +2296,17 @@ learning actions. The gate ends when the result becomes ordinary work.
 for each real subaction, with an optional practical tip. `ContextualGuidance` renders
 that explanation once in normal document flow. On a desktop, `PracticeGuide` occupies
 an instruction card in place of the otherwise inactive task column; the card sizes to
-its content. At widths up to 1400 px, compact layouts put it above the workspace in a
-bounded instruction row, with more room for the completion actions and saving note.
+its content. At widths up to 1400 px, and in the closing chapter at any width, the card
+stands above the workspace in a bounded instruction row instead, with more room for the
+completion actions and saving note.
 Both layouts show the complete current instruction without reserving a separate slot
-for a floating explanation. A five-chapter progress map supplies orientation; the
+for a floating explanation. The card's height is fixed by the row it stands in and its text
+is not, so every walk through the lesson measures each step's card as it passes
+(`expectCardFits` in `e2e/practiceRoute.ts`), and one test walks the whole lesson at the
+narrowest width the guidance is drawn for. The layout spec's own sweep — one step across
+every width — is the other half of the same rule; on its own it let two clipped cards
+through a whole feature. A seven-chapter progress map supplies orientation — numbered circles alone in the row,
+where the names have no width; the
 highlighted live control or vertex supplies the action. While the collection window is
 open the step belongs to `PracticeWindowNote` inside it, and the card drops its callout
 rather than print the same sentence a second time three pixels away — on a wide screen
@@ -2137,9 +2314,9 @@ the window does not cover the card. Both render from the same copy source, and
 `TasksModal` shows the note as an ordinary slot, knowing nothing about the lesson. On a
 screen too short for both the instruction and the statement it promises, the note keeps
 only its action sentence. The completion card names the opened exercise and shows its
-statement, because the guide itself occupies the column where «Задача и решение» would
-otherwise stand; on a board the compact row does not grow for it, since the drawing would
-leave the screen, and the two reference routes step aside as they already do on a narrow
+statement, because by then the guide again occupies the column where «Задача и решение»
+stood during the closing chapter; on a board the compact row does not grow for it, since the drawing would
+leave the screen, and the three reference routes step aside as they already do on a narrow
 screen. No explanation is positioned over geometry or duplicated in a separate locator
 strip. The current control describes
 its explanation accessibly. Instruction updates leave valid focus in place. If a guide
@@ -2150,17 +2327,29 @@ to the page after its holder disappeared — is handed on to the highlighted con
 appearance opener ending with its chapter does not end the keyboard route.
 
 Endpoint rings, the existing orange segment and brief reduced-motion-aware emphasis of
-the actual net segment/projection label connect explanations to the rendered result.
+the actual net segment/projection label connect explanations to the rendered result. The
+ring marks a line as well as a point: the line itself is lit along its length, because a
+teacher aims at the line rather than at a spot on it, and the ring says where the press is
+easiest. That place is not fixed to the middle: `practiceSpot` asks the picker where a
+press would actually reach that line and takes the first free place outwards from the
+middle. At the lesson's own camera the middle of AM falls on the vertex D, and a point
+takes a press whatever else was asked for — so a ring left there could not be pressed at
+all, least of all by a finger, whose zone is wider than a pointer's.
 The first endpoint instruction distinguishes a short tap from a drag to rotate the
 figure. These cues never rotate the scene or add a mathematical object. Completion
-links open the specific solving and saving/presentation reference topics; they do not
-perform those actions or bypass practice isolation.
+links open three reference topics — a task of the teacher's own, the constructions the
+lesson did not use, and saving and presenting — and none of them performs the action or
+bypasses practice isolation. The first of the three is worded for what the lesson leaves
+undone: it has just solved a ready exercise, so what a teacher still needs is to pose one
+over their own figure.
 
-`HelpWelcome` and the Help overview use the same code-native `IntroDrawing` illustration
-of the taught face diagonal. The card is an invitation and nothing else: it says that the
+`HelpWelcome` and the Help overview use the same code-native `IntroDrawing` illustration,
+which shows what the lesson ends with rather than the first line of it: the section AMD₁,
+the trace N outside the figure and the dashes that reach it. Every place in it is the
+parallel projection of the place the lesson really builds, so the card promises a picture
+the teacher will actually see. The card is an invitation and nothing else: it says that the
 introduction walks through the interface, names the concrete teaching result without
-showing incidental dimensions or promising a solved problem, and offers one start action
-and one refusal. The route of steps, the isolation of the practice document and its
+showing incidental dimensions, and offers one start action and one refusal. The route of steps, the isolation of the practice document and its
 lifetime stay inside the introduction and the overview — the card appears only on an empty
 board, where there is no work to reassure anyone about. It takes focus on the dialog
 itself rather than on the first control, so a card that opens by itself never greets a
@@ -3316,7 +3505,15 @@ hit.
 
 `objectActions` appends `multiObjectActions(context, [selection])` after everything the
 object can do alone and before its removals, so there is still exactly one list per object
-feeding both the inspector and the context menu. Consecutive `several` entries travel
+feeding both the inspector and the context menu. **The list is grouped by whose object an
+action is about**: everything this one object does alone — its constructions, its
+visibility, «Смотреть из этой вершины» — then what it does together with another, then the
+removals. It used to be grouped by «construction or not», which put hiding and the view
+from the object *after* the several-object group; on a vertex that meant seven buttons
+between «Перенести точку» and «Смотреть из этой вершины», and on a 1366 × 768 laptop it
+pushed the object's own actions off the first screen entirely. The order pays back part of
+the cost D-093 accepted: the group is still long, but it is at the end of what the object
+itself offers rather than through the middle of it. Consecutive `several` entries travel
 together: the inspector draws them inside `<section class="action-group"
 data-action-group="several">` under the heading «С другими объектами», and the context menu
 sets the same run off with a separator, so the group reads as a group rather than as three
@@ -3364,6 +3561,21 @@ emptied selection all cancel it. When the last object arrives the construction r
 history step; when the completed action turns out to be refused after all, the objects stay
 chosen and the refusal is said out loud, so the inspector shows the very same sentence
 beside the very same disabled button (D-069).
+
+**A construction that succeeds hands the column what it built.** The reducer names the new
+object in `AppState.created` — workspace memory beside `lastConstruction`, kept out of
+documents and undo snapshots — and `App` moves the selection there. Without it the teacher
+who named three vertices went on looking at those three vertices: the section stood on the
+drawing unselected, its own actions were nowhere on screen, and the list recomputed for the
+operands answered the finished press «Такое сечение уже построено» — the wording meant for
+the refusal above, arriving at the moment of success. Two limits keep the handover from
+taking the teacher somewhere they did not ask to go. It is ignored while the column stands
+in «+ Добавить» or the figure editor, because a selection covers the column whatever route
+it is on and a form for building objects by name is where several are built in a row; the
+form answers for itself in place. And it belongs to constructions over several objects, not
+to a press on the object in front of the teacher: `add-derived-point` builds the centre of
+a face as well, where the same button becomes «Убрать центр грани», so the entry that asks
+for a new object marks its action `reveal: true` and the toggle does not.
 
 `pairTask` is the one semantic rule for direct questions. Two line-like objects become
 `angle-lines` with canonical `l1` and `l2`; a point and a face in either order become
@@ -3949,7 +4161,12 @@ narrow screen and in presentation mode. The area it eats into is recorded in the
 `--drawer-left-inset` and `--drawer-right-inset` variables on the workspace: both the corner
 button groups and the capture strip use them, centered not on the whole column but on
 whatever remains visible. Otherwise a button like «Остановить выбор» ("stop selecting")
-exists but has nothing to press it with.
+exists but has nothing to press it with. The capture strip itself takes no presses, as the
+other canvas overlays do not: it hangs over the drawing while asking for an object *on* the
+drawing, and the top edge of a box lands exactly under it — a swallowed press at a board
+means the object cannot be reached at all. Standing the strip in the layout instead is not
+the answer either: appearing, it would shift the drawing under the hand that is aiming at
+it. Only «Остановить выбор» inside the strip answers a press.
 
 **Fitting a flat drawing** («вписать» on the net and the orthographic drawing) is computed
 in screen points, not as a fraction of the drawing's size: floating button groups of fixed
@@ -4142,6 +4359,60 @@ solution, while switching the length unit `a` does not. It changes how the answe
 recorded, not the task, so the solution recomputes synchronously and never goes stale. For
 the same reason, an undo that did not touch the figure, the task, or the data does not
 invalidate a shown solution.
+
+## The frame loop
+
+The scene draws a frame when something has changed, not sixty times a second. A board
+stands still for most of the time it is open — a figure on screen while the teacher talks
+about it — and an unchanged picture costs exactly what a new one costs: with WebGL computed
+on the processor, which is what a browser check without a graphics card uses, an untouched
+board kept about five cores busy; on a card, a quarter of a core and a steady load on the
+same card that draws the teacher's desktop. Drawing on request costs about a twentieth of a
+core in either case.
+
+`requestAnimationFrame` keeps running all the same, and what a frame with nothing to show
+skips is the work inside it. That is deliberate. The browser suite measures the scene's
+answers in frames (`nextFrames`); the orbit's inertia is carried by `OrbitControls.update`
+and needs a call per frame to come to rest; and a loop that stops has to be woken by
+whoever changed something, so one forgotten wake-up would leave the drawing frozen. A frame
+that asks two questions and returns is cheap enough not to be worth that risk.
+
+**What asks for a frame.** Everything that changes the picture calls `Viewport.invalidate`,
+and three families cover every way it can change:
+
+- the public API, uniformly, on entry — including `setDragAxis`, which moves no pixel of
+  its own. «Every public method» is a rule that can be kept without thinking; «the ones
+  that change something» is a judgement, and a judgement made wrongly once is a frozen
+  drawing. `viewportFrames.test.ts` reads the source and names any public method that does
+  not keep the rule, and `ScenePanel` repeats the request after every commit of its own, so
+  a call that somehow slipped past the rule is still drawn;
+- the pointer and keyboard handlers, and the hover helpers below;
+- camera movement, which needs no call of its own: `OrbitControls.update` answers whether
+  it moved the camera, and that answer also covers the inertia after the hand has let go.
+
+**Hover is resolved once per frame.** A pointer sends movements faster than the drawing can
+answer them, and each one costs a ray cast through the figure and a rebuilt ghost point.
+`handlePointerMove` therefore keeps the newest movement and the frame answers it. The
+movement itself asks for nothing: the halo, the highlight and the ghost each have their own
+«has anything changed» guard and ask for a frame only where they really differ, so a pointer
+crossing an empty part of the drawing costs no redraw at all. The hover step runs before the
+frame decides whether to draw, so a test that moves the pointer and waits a single frame
+sees the answer in that frame — which is what `findPointSpot` in the helpers relies on.
+
+**A drawing nobody can see is not drawn.** The loop runs while the scene is both active —
+the practice board is mounted beside the ordinary one, and only one of them is shown — and
+on screen, which an `IntersectionObserver` on the container answers. A centre too narrow for
+two drawings hides the figure with `display: none` and keeps it mounted; that now costs
+nothing. A resumed loop measures its container again before drawing, because the container
+may well have changed shape while nobody was watching it.
+
+**Labels are laid out inside the frame**, and only after the camera or the geometry moved.
+The search for a free place tries a series of offsets for every chip, and it compares them
+arithmetically: the chip is measured once, and each candidate is that measurement shifted.
+Writing an offset to the element and measuring it back would make the browser recompute the
+chip's style once per candidate — about twenty-three recomputations per frame with a camera
+turning, against ten now. That is not where a moving frame's time goes, but the work is
+plainly unnecessary.
 
 ## The camera frame
 

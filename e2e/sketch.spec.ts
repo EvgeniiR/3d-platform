@@ -32,7 +32,7 @@ async function openEmptySketch(page: import('@playwright/test').Page): Promise<v
   // The default document starts on a cube; the sketch's own primary scenario is a
   // document with no figure at all.
   await page.locator('.column--left').getByRole('button', { name: 'Изменить' }).click();
-  await page.getByLabel('Шаблон многогранника').selectOption('empty');
+  await page.getByLabel('Заготовка фигуры').selectOption('empty');
 
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   await expect(page.getByTestId('sketch')).toBeVisible();
@@ -1567,7 +1567,7 @@ test('«Изменить → Пустая сцена» открывает фиг
   await page.goto('/');
   await waitForScene(page);
   await page.locator('.column--left').getByRole('button', { name: 'Изменить' }).click();
-  await page.getByLabel('Шаблон многогранника').selectOption('empty');
+  await page.getByLabel('Заготовка фигуры').selectOption('empty');
 
   await openFigureRoute(page, 'overview');
   await expect(page.getByText('вершины: 0', { exact: true })).toBeVisible();

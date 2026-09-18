@@ -1,31 +1,225 @@
 import { describe, expect, it } from 'vitest';
-import { practiceAllows, practiceDiagonal, practiceEndpointAllowed, practiceStep, PRACTICE_CLEAN, PRACTICE_DEFAULT, PRACTICE_STEPS, PRACTICE_WIREFRAME } from './practice';
-import { createInitialState, reducer, type Action } from './store';
+import { computeFigure, type FigureFace } from '../model/figure';
+import { canonicalEdgeKey, resolveScene } from '../model/scene';
 import { LIBRARY } from '../tasks/library';
+import { multiObjectActions } from './multiObjectActions';
+import { objectActions, type ObjectAction, type ObjectActionContext } from './objectActions';
+import {
+  practiceAllows,
+  practiceCut,
+  practiceTraceLine,
+  practiceDiagonal,
+  practiceEndpointAllowed,
+  practiceMidpoint,
+  practiceNames,
+  practicePickAllowed,
+  practiceSection,
+  practiceStep,
+  practiceTargetKey,
+  practiceTrace,
+  practiceWait,
+  PRACTICE_CLEAN,
+  PRACTICE_DEFAULT,
+  PRACTICE_SOLVE,
+  PRACTICE_STEPS,
+  PRACTICE_WIREFRAME,
+} from './practice';
+import type { SceneObjectSelection, SceneObjectSelections } from './selection';
+import { createInitialState, reducer, type Action, type AppState } from './store';
+
+const facesOf = (state: AppState): FigureFace[] => computeFigure(state.scene, resolveScene(state.scene)).faces;
+const context = (state: AppState): ObjectActionContext => ({ state, faces: facesOf(state), hit: null, projectionBase: null });
+const edge = (a: string, b: string): SceneObjectSelection => ({ kind: 'edge', key: canonicalEdgeKey(a, b), pointIds: [a, b] });
+const lineOf = (state: AppState, a: string, b: string): SceneObjectSelection => {
+  const segment = state.scene.segments.find((one) => (one.a === a && one.b === b) || (one.a === b && one.b === a));
+  return segment ? { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] } : edge(a, b);
+};
+
+/**
+ * The lesson played the way the interface plays it.
+ *
+ * Every command goes through the gate first, and a command the gate refuses never reaches
+ * the reducer — so a route that finishes here is a route a teacher can actually walk. The
+ * constructions are taken from the buttons themselves rather than written out a second
+ * time: that is what ties the gate to what the panel really dispatches, and a renamed or
+ * re-planned action fails this test instead of quietly locking the lesson.
+ */
+class Lesson {
+  state: AppState = createInitialState();
+  observed = 0;
+  chosen: SceneObjectSelections = [];
+  collecting: string | null = null;
+
+  /** The workspace remembers the milestone it has seen, so reading the step records it. */
+  get step(): number {
+    this.observed = practiceStep(this.state, this.observed, { taskbook: this.taskbookOpen, folded: this.folded });
+    return this.observed;
+  }
+  /** The two facts the document cannot report: the open window and the unfolded figure. */
+  taskbookOpen = false;
+  folded = false;
+
+  /** One command, refused unless this step allows it. */
+  run(...actions: Action[]): this {
+    for (const action of actions) {
+      expect(practiceAllows(this.state, this.step, action), `${action.type} at step ${this.step}`).toBe(true);
+      this.state = reducer(this.state, action);
+    }
+    return this;
+  }
+  /** Choose objects on the drawing, as a press on them does. */
+  choose(...selections: SceneObjectSelection[]): this {
+    this.chosen = selections;
+    return this;
+  }
+  /** The action of that name, over whatever is chosen. */
+  action(id: string): ObjectAction {
+    const found = this.chosen.length === 1
+      ? objectActions(context(this.state), this.chosen[0]).find((one) => one.id === id)
+      : multiObjectActions(context(this.state), this.chosen).find((one) => one.id === id);
+    expect(found, `action ${id} is offered`).toBeTruthy();
+    return found!;
+  }
+  /** Press it: what the panel would dispatch, through the gate. */
+  press(id: string): this {
+    const action = this.action(id);
+    expect(action.disabled ?? false, `${id} is available`).toBe(false);
+    if (action.effect.kind === 'dispatch') this.run(...action.effect.actions);
+    return this;
+  }
+  get wait() {
+    return practiceWait(this.state, this.step, { chosen: this.chosen, collecting: this.collecting });
+  }
+  get target(): string | null {
+    return practiceTargetKey(this.wait);
+  }
+  takes(hit: { kind: string; id?: string; pointIds?: readonly string[] }): boolean {
+    return practicePickAllowed(this.state, this.step, { chosen: this.chosen, collecting: this.collecting }, hit);
+  }
+}
+
+/** The lesson up to the end of the chapter that builds the section. */
+function throughTheSection(): Lesson {
+  const lesson = new Lesson();
+  lesson.run({ type: 'set-template', id: 'box' });
+  lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: 'B1' });
+  lesson.run({ type: 'set-mode', mode: 'select' });
+  lesson.choose(edge('B', 'B1')).press('midpoint');
+  const midpoint = practiceMidpoint(lesson.state)!;
+  lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: midpoint.id });
+  lesson.run({ type: 'set-mode', mode: 'select' });
+  lesson.choose(lineOf(lesson.state, 'A', midpoint.id), edge('A1', 'B1')).press('intersect-lines');
+  const trace = practiceTrace(lesson.state)!;
+  lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'D1' }, { type: 'pick-point', id: trace.id });
+  lesson.run({ type: 'set-mode', mode: 'select' });
+  lesson.choose(lineOf(lesson.state, 'A', midpoint.id), { kind: 'point', id: 'D1' }).press('section-pair');
+  return lesson;
+}
 
 describe('fixed interface practice', () => {
-  it('requires a real diagonal and observes wireframe before choosing the default display', () => {
-    let state = reducer(createInitialState(), { type: 'set-template', id: 'box' });
-    expect(practiceStep(state, 0, false)).toBe(1);
-    state = reducer(state, { type: 'set-mode', mode: 'draw' });
-    expect(practiceStep(state, 0, false)).toBe(1);
-    state = reducer(state, { type: 'pick-point', id: 'B1' });
-    state = reducer(state, { type: 'pick-point', id: 'A' });
-    expect(practiceDiagonal(state)).toBeDefined();
-    expect(practiceStep(state, 0, false)).toBe(2);
-    expect(practiceStep({ ...state, flags: PRACTICE_CLEAN }, 7, false)).toBe(7);
-    expect(practiceStep({ ...state, flags: PRACTICE_WIREFRAME }, 7, false)).toBe(8);
-    expect(practiceStep({ ...state, flags: PRACTICE_DEFAULT }, 7, false)).toBe(7);
-    expect(practiceStep({ ...state, flags: PRACTICE_CLEAN }, 8, false)).toBe(8);
-    expect(practiceStep({ ...state, flags: PRACTICE_DEFAULT }, 8, false)).toBe(9);
-    expect(practiceAllows(state, 8, { type: 'set-flags', flags: PRACTICE_DEFAULT })).toBe(true);
-    expect(practiceAllows(state, 8, { type: 'set-flags', flags: PRACTICE_CLEAN })).toBe(false);
+  it('walks its whole route, one milestone per construction', () => {
+    const lesson = new Lesson();
+    expect(lesson.step).toBe(0);
+    lesson.run({ type: 'set-template', id: 'box' });
+    expect(lesson.step).toBe(1);
+    lesson.run({ type: 'set-mode', mode: 'draw' });
+    expect(lesson.step).toBe(1);
+    lesson.run({ type: 'pick-point', id: 'B1' }, { type: 'pick-point', id: 'A' });
+    expect(practiceDiagonal(lesson.state)).toBeDefined();
+    expect(lesson.step).toBe(2);
+    lesson.run({ type: 'set-mode', mode: 'select' });
+    expect(lesson.step).toBe(3);
+
+    lesson.choose(edge('B', 'B1')).press('midpoint');
+    const midpoint = practiceMidpoint(lesson.state);
+    expect(midpoint).toBeTruthy();
+    expect(lesson.step).toBe(4);
+
+    lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: midpoint!.id });
+    expect(practiceCut(lesson.state)).toBeDefined();
+    expect(lesson.step).toBe(5);
+    lesson.run({ type: 'set-mode', mode: 'select' });
+    expect(lesson.step).toBe(5);
+
+    // The cut and the edge meet beyond both of them, so the one press continues the two
+    // lines and builds the point: the trace of the cutting plane on the plane of the top face.
+    lesson.choose(lineOf(lesson.state, 'A', midpoint!.id), edge('A1', 'B1'));
+    expect(lesson.action('intersect-lines').label).toContain('Продолжить');
+    lesson.press('intersect-lines');
+    const trace = practiceTrace(lesson.state);
+    expect(trace).toBeTruthy();
+    expect(lesson.step).toBe(6);
+
+    // The trace line is drawn rather than asserted: the section then lands on it.
+    lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'D1' }, { type: 'pick-point', id: trace!.id });
+    expect(practiceTraceLine(lesson.state)).toBeDefined();
+    expect(lesson.step).toBe(7);
+    lesson.run({ type: 'set-mode', mode: 'select' });
+
+    lesson.choose(lineOf(lesson.state, 'A', midpoint!.id), { kind: 'point', id: 'D1' }).press('section-pair');
+    expect(practiceSection(lesson.state)).toBeDefined();
+    expect(lesson.step).toBe(8);
+
+    // Laying the figure out and folding it back are the viewport's own state, so the
+    // workspace reports them; folding back counts only once it has been unfolded.
+    lesson.folded = true;
+    expect(lesson.step).toBe(9);
+    lesson.folded = false;
+    expect(lesson.step).toBe(10);
+
+    lesson.run({ type: 'set-center-view', view: 'net' });
+    expect(lesson.step).toBe(11);
+    lesson.run({ type: 'set-center-view', view: 'projection' });
+    expect(lesson.step).toBe(12);
+    lesson.run({ type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } });
+    expect(lesson.step).toBe(13);
+    lesson.run({ type: 'set-projection-base', base: { kind: 'face', ids: ['A', 'B', 'B1', 'A1'] } });
+    expect(lesson.step).toBe(14);
+    lesson.run({ type: 'set-center-view', view: 'figure' });
+    expect(lesson.step).toBe(15);
+    lesson.run({ type: 'set-flags', flags: PRACTICE_WIREFRAME });
+    expect(lesson.step).toBe(16);
+    lesson.run({ type: 'set-flags', flags: PRACTICE_DEFAULT });
+    expect(lesson.step).toBe(17);
+    lesson.taskbookOpen = true;
+    expect(lesson.step).toBe(18);
+    // A window closed without a choice returns the chapter to its opening action, not further.
+    lesson.taskbookOpen = false;
+    expect(lesson.step).toBe(18);
+    lesson.taskbookOpen = true;
+    lesson.run({ type: 'load-library-task', task: LIBRARY[0] });
+    expect(lesson.step).toBe(PRACTICE_SOLVE);
+    expect(practiceAllows(lesson.state, PRACTICE_SOLVE, { type: 'load-library-task', task: LIBRARY[1] })).toBe(false);
+
+    // The closing chapter: the exercise is solved, its first step opened, the answer shown.
+    lesson.run({ type: 'solve' });
+    expect(lesson.step).toBe(PRACTICE_SOLVE + 1);
+    lesson.run({ type: 'reveal-next', stepIds: ['one', 'two'] });
+    expect(lesson.step).toBe(PRACTICE_SOLVE + 2);
+    expect(lesson.state.hideAnswer).toBe(true);
+    lesson.run({ type: 'toggle-hide-answer' });
+    expect(lesson.step).toBe(PRACTICE_STEPS);
+    // Nothing of the chapter answers once it is over — the answer is not hidden again.
+    expect(practiceAllows(lesson.state, PRACTICE_STEPS, { type: 'toggle-hide-answer' })).toBe(false);
   });
-  it('shares endpoint restrictions for every vertex and rejects off-step mutations', () => {
-    let state = reducer(createInitialState(), { type: 'set-template', id: 'box' });
-    state = reducer(state, { type: 'set-mode', mode: 'draw' });
+
+  it('observes a display the lesson did not ask for as no progress at all', () => {
+    const lesson = throughTheSection();
+    const state = lesson.state;
+    const stage = { taskbook: false, folded: false };
+    expect(practiceStep({ ...state, flags: PRACTICE_CLEAN }, 15, stage)).toBe(15);
+    expect(practiceStep({ ...state, flags: PRACTICE_WIREFRAME }, 15, stage)).toBe(16);
+    expect(practiceStep({ ...state, flags: PRACTICE_DEFAULT }, 15, stage)).toBe(15);
+    expect(practiceStep({ ...state, flags: PRACTICE_CLEAN }, 16, stage)).toBe(16);
+    expect(practiceStep({ ...state, flags: PRACTICE_DEFAULT }, 16, stage)).toBe(17);
+  });
+
+  it('shares endpoint restrictions for every vertex of both segments it draws', () => {
+    const lesson = new Lesson();
+    lesson.run({ type: 'set-template', id: 'box' });
+    lesson.run({ type: 'set-mode', mode: 'draw' });
     for (const pending of [null, 'A', 'B1']) {
-      const current = { ...state, pendingSegmentStart: pending };
+      const current = { ...lesson.state, pendingSegmentStart: pending };
       for (const point of current.scene.points) {
         const allowed = ['A', 'B1'].includes(point.id) && point.id !== pending;
         expect(practiceEndpointAllowed(current, 1, point.id)).toBe(allowed);
@@ -33,27 +227,151 @@ describe('fixed interface practice', () => {
         expect(practiceEndpointAllowed(current, 3, point.id)).toBe(false);
       }
     }
-    const forbidden: Action[] = [{ type: 'undo' }, { type: 'redo' }, { type: 'set-template', id: 'cube' }, { type: 'set-task-kind', kind: 'angle-lines' }, { type: 'finish-segment-at', x: '1', y: '2', z: '3' }];
-    for (let step = 0; step <= PRACTICE_STEPS; step++) for (const action of forbidden) expect(practiceAllows(state, step, action)).toBe(false);
-    expect(practiceAllows(state, 1, { type: 'cancel-segment' })).toBe(true);
+    // The second segment runs from A to the midpoint, and only those two answer.
+    const drawing = throughTheSection();
+    const midpoint = practiceMidpoint(drawing.state)!;
+    const cutting = { ...drawing.state, mode: 'draw' as const, pendingSegmentStart: null };
+    for (const point of cutting.scene.points) {
+      const allowed = [ 'A', midpoint.id ].includes(point.id);
+      expect(practiceEndpointAllowed(cutting, 4, point.id)).toBe(allowed);
+      expect(practiceEndpointAllowed({ ...cutting, pendingSegmentStart: 'A' }, 4, point.id)).toBe(allowed && point.id !== 'A');
+      expect(practiceEndpointAllowed(cutting, 5, point.id)).toBe(false);
+    }
+    // A tool the step does not teach takes no taps at all.
+    expect(practiceEndpointAllowed({ ...cutting, mode: 'select' }, 4, 'A')).toBe(false);
   });
-  it('closes with the taskbook: an opened window, then any ready exercise on the board', () => {
-    const task = LIBRARY[0];
-    let state = reducer(createInitialState(), { type: 'set-template', id: 'box' });
-    state = reducer(state, { type: 'set-mode', mode: 'draw' });
-    state = reducer(state, { type: 'pick-point', id: 'A' });
-    state = reducer(state, { type: 'pick-point', id: 'B1' });
-    const viewed = { ...reducer(state, { type: 'set-mode', mode: 'select' }), flags: PRACTICE_DEFAULT };
-    expect(practiceStep(viewed, 9, false)).toBe(9);
-    expect(practiceStep(viewed, 9, true)).toBe(10);
-    // A window closed without a choice returns the chapter to its opening action, not further.
-    expect(practiceStep(viewed, 10, false)).toBe(10);
-    expect(practiceAllows(viewed, 9, { type: 'load-library-task', task })).toBe(false);
-    expect(practiceAllows(viewed, 10, { type: 'load-library-task', task })).toBe(true);
-    const opened = reducer(viewed, { type: 'load-library-task', task });
-    expect(opened.libraryTaskId).toBe(task.id);
-    expect(opened.provenance.source).toBe('library');
-    expect(practiceStep(opened, 10, false)).toBe(PRACTICE_STEPS);
-    expect(practiceAllows(opened, PRACTICE_STEPS, { type: 'load-library-task', task: LIBRARY[1] })).toBe(false);
+
+  it('rejects off-step mutations and constructions of the wrong objects', () => {
+    const lesson = throughTheSection();
+    const midpoint = practiceMidpoint(lesson.state)!;
+    const forbidden: Action[] = [
+      { type: 'undo' }, { type: 'redo' }, { type: 'set-template', id: 'cube' },
+      { type: 'set-task-kind', kind: 'angle-lines' }, { type: 'finish-segment-at', x: '1', y: '2', z: '3' },
+    ];
+    for (let step = 0; step <= PRACTICE_STEPS; step++) {
+      for (const action of forbidden) expect(practiceAllows(lesson.state, step, action)).toBe(false);
+    }
+    const cut = lineOf(lesson.state, 'A', midpoint.id);
+    const taught: { action: Action; step: number }[] = [
+      { action: { type: 'add-derived-point', def: { kind: 'midpoint', a: 'B', b: 'B1' } }, step: 3 },
+      { action: { type: 'intersect-lines', selections: [cut, edge('A1', 'B1')] }, step: 5 },
+      { action: { type: 'add-section-from-pair', selections: [cut, { kind: 'point', id: 'D1' }] }, step: 7 },
+      { action: { type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } }, step: 12 },
+      { action: { type: 'set-projection-base', base: { kind: 'face', ids: ['B1', 'A1', 'A', 'B'] } }, step: 13 },
+      { action: { type: 'solve' }, step: PRACTICE_SOLVE },
+      { action: { type: 'reveal-next', stepIds: ['one'] }, step: PRACTICE_SOLVE + 1 },
+    ];
+    for (const { action, step } of taught) {
+      for (let at = 0; at <= PRACTICE_STEPS; at++) {
+        expect(practiceAllows(lesson.state, at, action), `${action.type} at ${at}`).toBe(at === step);
+      }
+    }
+    // The same construction over other objects is another construction, and no step wants it.
+    const strays: Action[] = [
+      { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+      { type: 'intersect-lines', selections: [cut, edge('A', 'B')] },
+      { type: 'intersect-lines', selections: [edge('A', 'B'), edge('A1', 'B1')] },
+      { type: 'add-section-from-pair', selections: [cut, { kind: 'point', id: 'C1' }] },
+      { type: 'add-section-from-pair', selections: [edge('A', 'B'), { kind: 'point', id: 'D1' }] },
+    ];
+    for (let step = 0; step <= PRACTICE_STEPS; step++) {
+      for (const action of strays) expect(practiceAllows(lesson.state, step, action)).toBe(false);
+    }
+  });
+
+  it('marks one object at a time and takes a press on that object only', () => {
+    const lesson = new Lesson();
+    lesson.run({ type: 'set-template', id: 'box' });
+    lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: 'B1' });
+    lesson.run({ type: 'set-mode', mode: 'select' });
+
+    /** Every point and every edge of the box, and what the step does with a press on it. */
+    const sweep = (lesson: Lesson, expected: { kind: string; id?: string; pointIds?: [string, string] }[]) => {
+      const takes = (hit: { kind: string; id?: string; pointIds?: readonly string[] }) =>
+        expected.some((one) => one.kind === hit.kind
+          && (one.id ?? '') === (hit.id ?? '')
+          && (one.pointIds ?? []).join('|') === (hit.pointIds ?? []).join('|'));
+      for (const point of lesson.state.scene.points) {
+        const hit = { kind: 'point', id: point.id };
+        expect(lesson.takes(hit), `point ${point.name}`).toBe(takes(hit));
+      }
+      for (const face of facesOf(lesson.state)) {
+        for (let index = 0; index < face.ids.length; index++) {
+          const pointIds: [string, string] = [face.ids[index], face.ids[(index + 1) % face.ids.length]];
+          const hit = { kind: 'segment', pointIds };
+          expect(lesson.takes(hit), `edge ${pointIds.join('')}`).toBe(takes(hit));
+        }
+        expect(lesson.takes({ kind: 'face', pointIds: [...face.ids] }), `face ${face.ids.join('')}`).toBe(false);
+      }
+    };
+
+    expect(lesson.target).toBe('object');
+    sweep(lesson, [{ kind: 'segment', pointIds: ['B', 'B1'] }, { kind: 'segment', pointIds: ['B1', 'B'] }]);
+    lesson.choose(edge('B', 'B1'));
+    expect(lesson.target).toBe('midpoint');
+    sweep(lesson, []);
+    lesson.press('midpoint').choose();
+    const midpoint = practiceMidpoint(lesson.state)!;
+
+    expect(lesson.target).toBe('draw-tool');
+    lesson.run({ type: 'set-mode', mode: 'draw' });
+    expect(lesson.target).toBe('endpoint');
+    sweep(lesson, [{ kind: 'point', id: 'A' }, { kind: 'point', id: midpoint.id }]);
+    lesson.run({ type: 'pick-point', id: 'A' });
+    sweep(lesson, [{ kind: 'point', id: midpoint.id }]);
+    lesson.run({ type: 'pick-point', id: midpoint.id });
+    lesson.run({ type: 'set-mode', mode: 'select' });
+
+    expect(lesson.target).toBe('object');
+    sweep(lesson, [
+      { kind: 'segment', pointIds: ['A', midpoint.id] },
+      { kind: 'segment', pointIds: [midpoint.id, 'A'] },
+    ]);
+    lesson.choose(lineOf(lesson.state, 'A', midpoint.id));
+    expect(lesson.target).toBe('intersect-lines');
+    lesson.collecting = 'intersect-lines';
+    expect(lesson.target).toBe('operand');
+    sweep(lesson, [{ kind: 'segment', pointIds: ['A1', 'B1'] }, { kind: 'segment', pointIds: ['B1', 'A1'] }]);
+    lesson.choose(lineOf(lesson.state, 'A', midpoint.id), edge('A1', 'B1')).press('intersect-lines');
+    lesson.collecting = null;
+    const trace = practiceTrace(lesson.state)!;
+
+    // The trace line is drawn from the vertex to the point just built, and both ends answer.
+    expect(lesson.target).toBe('draw-tool');
+    lesson.run({ type: 'set-mode', mode: 'draw' });
+    expect(lesson.target).toBe('endpoint');
+    sweep(lesson, [{ kind: 'point', id: 'D1' }, { kind: 'point', id: trace.id }]);
+    lesson.run({ type: 'pick-point', id: 'D1' });
+    sweep(lesson, [{ kind: 'point', id: trace.id }]);
+    lesson.run({ type: 'pick-point', id: trace.id });
+    lesson.run({ type: 'set-mode', mode: 'select' });
+
+    // A finished construction hands the column what it built, so the trace line is what
+    // stands chosen — and the next step asks for the cut rather than for whatever is chosen.
+    lesson.choose(lineOf(lesson.state, 'D1', trace.id));
+    expect(lesson.target).toBe('object');
+    lesson.choose(lineOf(lesson.state, 'A', midpoint.id));
+    expect(lesson.target).toBe('section-pair');
+    lesson.collecting = 'section-pair';
+    expect(lesson.target).toBe('operand');
+    sweep(lesson, [{ kind: 'point', id: 'D1' }]);
+  });
+
+  it('names the two built points the way the drawing will name them', () => {
+    const lesson = new Lesson();
+    lesson.run({ type: 'set-template', id: 'box' });
+    lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: 'B1' });
+    lesson.run({ type: 'set-mode', mode: 'select' });
+    const promised = practiceNames(lesson.state);
+    const walked = throughTheSection();
+    const built = practiceNames(walked.state);
+    expect(built.midpoint).toBe(promised.midpoint);
+    expect(built.trace).toBe(promised.trace);
+    // The cut is called what the drawing calls it, and the trace renames it: continuing a
+    // segment past its ends makes it a line, and the step that asks for it again says so.
+    expect(promised.cut).toBe(`отрезок A${promised.midpoint}`);
+    expect(built.cut).toBe(`прямую A${built.midpoint}`);
+    expect(walked.state.scene.points.find((point) => point.id === practiceMidpoint(walked.state)!.id)!.name).toBe(promised.midpoint);
+    expect(walked.state.scene.points.find((point) => point.id === practiceTrace(walked.state)!.id)!.name).toBe(promised.trace);
   });
 });

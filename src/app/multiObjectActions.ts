@@ -203,7 +203,9 @@ function derivedPointEntry(spec: {
     return {
       id: spec.id,
       label: done.label,
-      effect: dispatch({ type: 'add-derived-point', def: done.def }),
+      // A new object of its own, asked for over several objects: the workspace is handed
+      // it, unlike the very same construction pressed as a toggle on a face (D-093).
+      effect: dispatch({ type: 'add-derived-point', def: done.def, reveal: true }),
       disabled: built !== null,
       hint: built ? `Эта точка уже построена: ${displayName(built.name)}.` : undefined,
       several: true,

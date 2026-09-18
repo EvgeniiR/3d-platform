@@ -37,12 +37,33 @@ export type FlatPick =
   | { kind: 'face'; refs: readonly string[] }
   | { kind: 'line'; a: string; b: string };
 
+/** Is this screen point inside the polygon? A ray cast along +x, crossings counted. */
+export function pointInPolygon(point: Pt2, corners: readonly Pt2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i, i += 1) {
+    const [xi, yi] = corners[i];
+    const [xj, yj] = corners[j];
+    if ((yi > point[1]) === (yj > point[1])) continue;
+    if (point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 export function chooseFlatObject(
   reference: StatementReference | null,
   circle: { id: string; distance: number } | null,
   section: { id: string; distance: number } | null,
   line: { distance: number } | null,
   wanted: readonly OperandKind[] | null,
+  /**
+   * The section the pointer stands *inside*, when it stands inside one.
+   *
+   * An area, not a thin target: every line and point over the cut is reached first, and
+   * only a press that lands on nothing thinner asks what region it fell in. There the cut
+   * comes before the face it is drawn over, because that is what the teacher is looking
+   * at — the rule the spatial scene applies among its fills (D-092).
+   */
+  sectionArea: { id: string } | null = null,
 ): FlatPick | null {
   const wants = (kind: OperandKind): boolean => wanted === null || wanted.includes(kind);
   // A section of the polyhedron and a round solid answer no request over several objects,
@@ -69,8 +90,12 @@ export function chooseFlatObject(
     return { kind: 'section', id: sectionHit.id };
   }
   if (point) return { kind: 'point', id: point.pointId };
+  if (lineRef) return { kind: 'line', a: lineRef.a, b: lineRef.b };
+  // Nothing thin was hit: the press names the region it landed in, and the cut drawn over
+  // the surface comes before the surface.
+  if (sectionArea && free) return { kind: 'section', id: sectionArea.id };
   if (!reference) return null;
   if (reference.kind === 'body') return free ? { kind: 'body', id: reference.bodyId } : null;
   if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;
-  return lineRef ? { kind: 'line', a: lineRef.a, b: lineRef.b } : null;
+  return null;
 }

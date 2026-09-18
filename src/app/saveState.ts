@@ -23,6 +23,22 @@ export interface SaveInput {
   namedRevision: number | null;
 }
 
+/**
+ * Which work a write is about.
+ *
+ * A revision number alone does not say: the board a session opens with and a task taken
+ * from the library both stand at revision 1 the moment they appear, so the number is the
+ * same across a document that was replaced wholesale. Autosave watches this key instead,
+ * and the difference between the two is a defect that was real. A debounced write of the
+ * previous document landed after the newly opened task had already been stored, put the
+ * old work back into the draft, and never rearmed — nothing had changed for a watcher of
+ * revisions. The board then said «сохраняем на устройстве…» for as long as it was left
+ * alone, and a reload brought back the board the teacher had just left.
+ */
+export function workKey(work: { documentId: string; revision: number }): string {
+  return `${work.documentId}@${work.revision}`;
+}
+
 export function describeSaveState(input: SaveInput): SaveView {
   const { local, queued, documentId, revision, namedRevision } = input;
   const expectedKind = namedRevision === revision ? 'scene' : 'draft';

@@ -284,7 +284,7 @@ export async function chooseTaughtValue(page: Page, label: string, value: string
 
 export async function openFigureEditor(page: Page): Promise<void> {
   await openFigureRoute(page, 'editor');
-  await expect(page.getByLabel('Шаблон многогранника')).toBeVisible();
+  await expect(page.getByLabel('Заготовка фигуры')).toBeVisible();
 }
 
 /** Каталог объектов сцены: в нём же видны их определения и ошибки. */

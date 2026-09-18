@@ -13,7 +13,7 @@ for (const profile of ['desktop', 'touch'] as const) {
         if (profile === 'touch') await useCoarsePointer(page);
         await page.goto('/'); await waitForScene(page);
         await openFigureEditor(page);
-        await page.getByLabel('Шаблон многогранника').selectOption(body);
+        await page.getByLabel('Заготовка фигуры').selectOption(body);
         await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
         await openObjectCatalog(page);
         const name = body === 'cylinder' ? 'O₁' : 'S';

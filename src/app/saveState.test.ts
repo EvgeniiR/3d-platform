@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentDurability } from './repository';
-import { describeSaveState, type SaveInput } from './saveState';
+import { describeSaveState, workKey, type SaveInput } from './saveState';
 
 const base: SaveInput = { local: 'saved', durability: null, queued: false, documentId: 'doc', revision: 7, namedRevision: null };
 function durable(location: DocumentDurability['location'], kind: DocumentDurability['kind'] = 'draft'): DocumentDurability {
@@ -47,5 +47,26 @@ describe('work state and current revision durability', () => {
       expect(view.detail).not.toContain('в облаке');
       expect(view.offerExport).toBe(local === 'unavailable');
     }
+  });
+});
+
+describe('which work a write is about', () => {
+  /**
+   * The case the key exists for: a task opened from the library replaces the board a
+   * session started with, and both stand at revision 1. Autosave watching the revision
+   * alone saw no change, kept the debounced write of the previous document, and put the
+   * old work back into the draft.
+   */
+  it('separates two documents standing at the same revision', () => {
+    expect(workKey({ documentId: 'board', revision: 1 })).not.toBe(workKey({ documentId: 'library-task', revision: 1 }));
+  });
+
+  it('separates two revisions of one document', () => {
+    expect(workKey({ documentId: 'board', revision: 1 })).not.toBe(workKey({ documentId: 'board', revision: 2 }));
+  });
+
+  /** An unchanged screen must not rearm the debounce on every render. */
+  it('says the same thing about the same work', () => {
+    expect(workKey({ documentId: 'board', revision: 4 })).toBe(workKey({ documentId: 'board', revision: 4 }));
   });
 });

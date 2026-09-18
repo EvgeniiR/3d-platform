@@ -179,9 +179,9 @@ export interface SceneSection {
   /**
    * What is cut. Absent means the polyhedron, exactly as an empty task field does.
    *
-   * The field exists from the start so that round solids can join later without another
-   * format change; today only the polyhedron is legal, and a body id is refused by the
-   * parser — a cylinder, a cone and a sphere are cut by their own constructions.
+   * A round solid is named here by its id, and the parser checks that the scene holds it.
+   * The polyhedron keeps the absent field it always had, so a document written before
+   * round cuts existed keeps the section ids it was written with (`sectionId`).
    */
   target?: string;
   /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */

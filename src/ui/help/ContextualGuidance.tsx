@@ -1,12 +1,12 @@
 import { type RefObject, useEffect } from 'react';
-import { guidanceCopy } from './practiceGuidance';
+import { guidanceCopy, type GuidanceNames } from './practiceGuidance';
 
 /** One stable reading surface; the actual workspace control remains the action. */
-export function ContextualGuidance({ root, step, target, first, feedback, active }: {
+export function ContextualGuidance({ root, step, target, first, names, feedback, active }: {
   root: RefObject<HTMLDivElement | null>;
-  step: number; target: string; first: string | null; feedback: string | null; active: boolean;
+  step: number; target: string; first: string | null; names: GuidanceNames; feedback: string | null; active: boolean;
 }) {
-  const copy = guidanceCopy(step, target, first);
+  const copy = guidanceCopy(step, target, first, names);
   useEffect(() => {
     if (!active) return;
     const control = root.current?.querySelector<HTMLElement>('.practice-target');

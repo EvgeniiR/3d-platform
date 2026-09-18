@@ -97,6 +97,19 @@ function arrowPoints(a: Pt2, b: Pt2, size: number): string {
 }
 
 /**
+ * A bold line of a flat drawing — a class, never an attribute.
+ *
+ * Both drawings keep their widths in the stylesheet, in screen pixels stepped by
+ * `--flat-line`, and an SVG presentation attribute loses to any CSS rule:
+ * `stroke-width="4.5"` on a line already classed `.proj-drawn` did exactly nothing, and
+ * «Сделать прямую жирной» never reached a flat drawing at all. Both panels wear the same
+ * class, so a bold line stays bold everywhere.
+ */
+export function flatBoldClass(bold: boolean | undefined): string {
+  return bold ? ' flat-bold' : '';
+}
+
+/**
  * Отрезок чертежа со своим оформлением. У вектора линия не доходит до конца:
  * иначе она торчала бы из стрелки остриём наружу.
  */
@@ -115,17 +128,16 @@ export function FlatSegment({
   head: number;
 }): ReactNode {
   const color = style?.color;
-  const width = style?.bold ? 4.5 : undefined;
+  const classes = `${className}${flatBoldClass(style?.bold)}`;
   if (!style?.arrow) {
     return (
       <line
-        className={className}
+        className={classes}
         x1={a[0]}
         y1={a[1]}
         x2={b[0]}
         y2={b[1]}
         stroke={color}
-        strokeWidth={width}
         vectorEffect="non-scaling-stroke"
       />
     );
@@ -140,13 +152,12 @@ export function FlatSegment({
   return (
     <g>
       <line
-        className={className}
+        className={classes}
         x1={a[0]}
         y1={a[1]}
         x2={tip[0]}
         y2={tip[1]}
         stroke={color}
-        strokeWidth={width}
         vectorEffect="non-scaling-stroke"
       />
       <polygon data-testid="flat-arrow" points={arrowPoints(a, b, head)} fill={color} />

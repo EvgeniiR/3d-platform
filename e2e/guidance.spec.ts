@@ -1,13 +1,14 @@
 import { type Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { chooseTaughtValue, nextFrames, waitForScene, useCoarsePointer, touchDrag } from './helpers';
+import { buildSection } from './practiceRoute';
 
 const cue = (page: Page) => page.locator('.practice-callout');
 async function begin(page: Page) {
   await page.goto('/'); await waitForScene(page, false);
   await page.getByRole('button', { name: 'Начать знакомство', exact: true }).click();
   await page.getByRole('button', { name: 'Изменить', exact: true }).click();
-  await chooseTaughtValue(page, 'Шаблон многогранника', 'box');
+  await chooseTaughtValue(page, 'Заготовка фигуры', 'box');
   await page.locator('.tool[aria-label^="Построить отрезок"]').click();
   await expect(cue(page)).toHaveAttribute('data-subaction', '1:endpoint:');
 }
@@ -60,7 +61,9 @@ test.describe('coarse guidance layout', () => {
       const marker = (await page.locator('.practice-point-target').boundingBox())!;
       await page.touchscreen.tap(marker.x + marker.width / 2, marker.y + marker.height / 2); await nextFrames(page, 2);
     }
-    await page.locator('.tool[aria-label^="Выбрать"]').tap();
+    await buildSection(page, true);
+    await page.locator('.tool[aria-label^="Разложить фигуру"]').tap();
+    await page.locator('.tool[aria-label^="Сложить фигуру"]').tap();
     await page.getByRole('button', { name: 'Развёртка', exact: true }).tap();
     for (const width of [768, 1024, 1280, 1400, 1401, 1920]) {
       await page.setViewportSize({ width, height: 900 }); await safe(page);
@@ -69,14 +72,14 @@ test.describe('coarse guidance layout', () => {
       const svg = page.locator('.net-panel svg'); const before = await svg.getAttribute('viewBox');
       await page.getByRole('button', { name: 'Приблизить развёртку', exact: true }).tap();
       await expect(svg).not.toHaveAttribute('viewBox', before!);
-      await expect(cue(page)).toHaveAttribute('data-subaction', '4:projection-tab:');
+      await expect(cue(page)).toHaveAttribute('data-subaction', '11:projection-tab:');
       expect((await page.locator('.viewport canvas').boundingBox())!.height).toBe(height);
     }
     await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
     await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'v:A');
     await expect(cue(page)).toContainText('Проекции A и C₁ совпали'); await safe(page);
     await page.getByRole('button', { name: 'Приблизить чертёж', exact: true }).tap();
-    await expect(cue(page)).toHaveAttribute('data-subaction', '6:figure-tab:');
+    await expect(cue(page)).toHaveAttribute('data-subaction', '13:projection-base:');
   });
   test('camera and width sweeps preserve one readable instruction without covering the canvas', async ({ page }) => {
     test.setTimeout(90_000); await useCoarsePointer(page); await begin(page);

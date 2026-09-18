@@ -384,7 +384,7 @@ test('a face with no inscribed circle says so instead of offering one', async ({
   // Ребро 4×3×5: каждая грань — прямоугольник, в который окружность не вписывается,
   // а описанная около него есть.
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('box');
+  await page.getByLabel('Заготовка фигуры').selectOption('box');
   await openPointForm(page);
   await page.getByLabel('Способ задания точки').selectOption('face-incenter');
 
@@ -441,7 +441,7 @@ test('смена заготовки спрашивает, прежде чем с
   await expect(pointDefs(page)).toHaveCount(1);
 
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('pyramid');
+  await page.getByLabel('Заготовка фигуры').selectOption('pyramid');
   const dialog = page.getByRole('dialog', { name: 'Это другая фигура' });
   await expect(dialog).toBeVisible();
 
@@ -452,7 +452,7 @@ test('смена заготовки спрашивает, прежде чем с
   await expect(pointDefs(page)).toHaveCount(1);
 
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('pyramid');
+  await page.getByLabel('Заготовка фигуры').selectOption('pyramid');
   await page.getByRole('button', { name: 'Собрать заново' }).click();
   await expect(page.locator('.coords tbody tr')).toHaveCount(5);
   await openObjectCatalog(page);
@@ -535,7 +535,7 @@ test('проекция точки на плоскость грани строи�
 
 test('a base-rim point accepts 15-degree steps and blocks unsupported angles', async ({ page }) => {
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('cylinder');
+  await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await openPointForm(page);
   await page.getByLabel('Способ задания точки').selectOption('rim-angle');
   await page.getByLabel('Круглое тело', { exact: true }).selectOption({ index: 1 });

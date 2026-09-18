@@ -27,7 +27,7 @@
 import { capitalize, displayName } from '../math/format';
 import { circlePointFrame } from '../model/onCircle';
 import { constructCircle, ensureCircleCenter, findCircleCenter, pointBelongsToCircle, type CircleConstruction } from './circleConstructions';
-import { axialSectionOf, planSectionCenter, planSectionParts, sectionPartsState, transverseSectionOf } from './sectionConstructions';
+import { axialSectionOf, planSectionCenter, planSectionParts, sectionOfSide, sectionPartsState, transverseSectionOf } from './sectionConstructions';
 import { multiObjectActions } from './multiObjectActions';
 import { taskReplacementConfirmation } from './taskChange';
 import { vApprox, type V3 } from '../math/vec3';
@@ -85,7 +85,16 @@ export type ObjectActionEffect =
    * The action needs another object and opens a request for it. The workspace starts the
    * capture; nothing is built until the last object has been named.
    */
-  | { kind: 'collect'; request: OperandRequest };
+  | { kind: 'collect'; request: OperandRequest }
+  /**
+   * The action moves the selection to another object of the same scene.
+   *
+   * It builds nothing and changes no document, so it is not a `dispatch`; and it names a
+   * target, so it is not one of the fixed `WorkspaceCommand`s. It exists for the one
+   * journey a drawing cannot offer by itself: from a part of a construction to the whole
+   * it belongs to — a side of a section to the section (D-092).
+   */
+  | { kind: 'select'; selection: SceneObjectSelection };
 
 /**
  * What an unfinished action is waiting for.
@@ -309,7 +318,7 @@ export function objectActions(
       case 'point':
         return pointActions(state, selection.id);
       case 'segment':
-        return segmentActions(state, selection.id, place);
+        return segmentActions(context, selection.id, place);
       case 'edge':
         return edgeActions(scene, selection.key, selection.pointIds, place);
       case 'face':
@@ -331,19 +340,26 @@ export function objectActions(
    */
   const several = multiObjectActions(context, [selection]);
 
-  // Taking the object off the drawing and looking at the drawing from it are neither of
-  // them constructions over the object, so both stand after everything done to it and
-  // before the removals the separator cuts off.
-  const tail = [
-    ...several,
-    ...[visibilityAction(state, selection), viewFromObjectAction(context, selection)]
-      .filter((action): action is ObjectAction => action !== null),
-  ];
-  if (tail.length === 0) return own;
+  /*
+   * The list is grouped by *whose* object an action is about: everything this one object
+   * can do alone, then what it does together with another, then the removals the
+   * separator cuts off.
+   *
+   * It used to be grouped by «construction or not»: hiding the object and looking at the
+   * drawing from it stood after the several-object group, as the two entries that build
+   * nothing. That reading put seven buttons between «Перенести точку» and «Смотреть из
+   * этой вершины» — a vertex's own list, split down the middle by actions about a second
+   * object that is not chosen yet. On a 1366 × 768 laptop it pushed the object's own
+   * actions off the first screen altogether, which is the cost D-093 accepted and this
+   * ordering pays back.
+   */
+  const extras = [visibilityAction(state, selection), viewFromObjectAction(context, selection)]
+    .filter((action): action is ObjectAction => action !== null);
+  if (several.length === 0 && extras.length === 0) return own;
   const removals = own.findIndex((action) => action.danger);
-  return removals < 0
-    ? [...own, ...tail]
-    : [...own.slice(0, removals), ...tail, ...own.slice(removals)];
+  const ownBefore = removals < 0 ? own : own.slice(0, removals);
+  const ownRemovals = removals < 0 ? [] : own.slice(removals);
+  return [...ownBefore, ...extras, ...several, ...ownRemovals];
 }
 
 /**
@@ -764,10 +780,11 @@ function edgeActions(
 }
 
 function segmentActions(
-  state: AppState,
+  context: ObjectActionContext,
   id: string,
   place: ScenePickHit | null,
 ): ObjectAction[] {
+  const state = context.state;
   const scene = state.scene;
   const segment = scene.segments.find((candidate) => candidate.id === id);
   if (!segment) return [];
@@ -785,6 +802,19 @@ function segmentActions(
     },
     place,
   );
+  // The way up from a part to the whole: this line is a side of a section, and the
+  // section's own actions are not reachable from the line that stands for it otherwise.
+  const owner = segment.kind === 'drawn'
+    ? sectionOfSide(scene, resolveScene(scene), context.faces, id)
+    : null;
+  if (owner) {
+    actions.push({
+      id: 'section-of-side',
+      label: `Перейти к ${describeSection(scene, owner, 'dative')}`,
+      effect: { kind: 'select', selection: { kind: 'section', id: owner.id } },
+      menu: true,
+    });
+  }
   // A polyhedron edge is defined by its faces: no construction deletes it.
   if (segment.kind === 'drawn') {
     actions.push({
@@ -1018,12 +1048,19 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
     actions.push({
       id: 'remove-section-parts',
       label: 'Убрать вершины и стороны',
+      /*
+       * What the press would take is `own`, not `built`.
+       *
+       * A corner that fell on a vertex of the figure is named by that vertex and belongs
+       * to nobody, so `built` reads 3 for a cut like `ACB₁` of a cube from the moment it
+       * is created — and the red button stood ready to remove nothing at all.
+       */
       effect: dispatch({ type: 'remove-section-parts', id }),
-      disabled: parts === null || parts.built === 0,
+      disabled: parts === null || parts.own === 0,
       // A disabled entry says why, like every other one in this list.
       hint: parts === null
         ? 'У этого сечения нет многоугольника.'
-        : parts.built === 0
+        : parts.own === 0
           ? 'Вершины и стороны этого сечения ещё не построены.'
           : undefined,
       danger: true,

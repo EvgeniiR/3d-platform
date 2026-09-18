@@ -35,12 +35,12 @@ import {
   type GestureSession,
 } from '../input/gesture';
 import { Button, Select, Switch } from './atoms';
-import { FlatSegment, screenSegmentDistance, svgScreenPoint, type FlatStyle } from './flat';
+import { FlatSegment, flatBoldClass, screenSegmentDistance, svgScreenPoint, type FlatStyle } from './flat';
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/scene';
 import { pickCircleOnScreen } from '../scene/circlePicking';
-import { chooseFlatObject, segmentScreenHit } from './flatPicking';
+import { chooseFlatObject, pointInPolygon, segmentScreenHit } from './flatPicking';
 import type { RenderFigure } from '../scene/viewport';
 
 /** A solution or statement cue already translated to the drawing. */
@@ -293,16 +293,24 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     }
     if (nearestPoint) return { kind: 'point', pointId: nearestPoint.id };
 
-    let nearestLine: { a: string; b: string; distance: number } | null = null;
-    for (const edge of projection.edges) {
-      const from = svgScreenPoint(svg, toSvg(edge.a));
-      const to = svgScreenPoint(svg, toSvg(edge.b));
-      if (!from || !to) continue;
-      const distance = screenSegmentDistance(pointer, from, to);
-      if (distance <= radius && (!nearestLine || distance < nearestLine.distance)) {
-        nearestLine = { a: edge.aId, b: edge.bId, distance };
-      }
+    const lineCandidates: { a: string; b: string; distance: number }[] = [];
+    const considerLine = (a: string, b: string, from: Pt2, to: Pt2) => {
+      const screenFrom = svgScreenPoint(svg, toSvg(from));
+      const screenTo = svgScreenPoint(svg, toSvg(to));
+      if (!screenFrom || !screenTo) return;
+      const distance = screenSegmentDistance(pointer, screenFrom, screenTo);
+      if (distance <= radius) lineCandidates.push({ a, b, distance });
+    };
+    for (const edge of projection.edges) considerLine(edge.aId, edge.bId, edge.a, edge.b);
+    // A continuation's dashes are as much a target as the line itself: they are drawn, so
+    // they are aimed at. Otherwise a visible dash would be a dead zone — and it carries the
+    // very point the line was continued for.
+    for (const line of projection.continuations) {
+      considerLine(line.aId, line.bId, line.before[0], line.before[1]);
+      considerLine(line.aId, line.bId, line.after[0], line.after[1]);
     }
+    lineCandidates.sort((one, two) => one.distance - two.distance);
+    const nearestLine = lineCandidates[0];
     if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
 
     const bodyId = allowBodies && event.target instanceof Element
@@ -330,10 +338,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   /**
    * Ближайшая сторона сечения под указателем.
    *
-   * Контур — тонкая цель, как линия, и целятся именно в него. Заливка сечения на этом
-   * чертеже щелчок не принимает (`pointer-events: none`): на плоском чертеже нет
-   * глубины, которой заливки соревнуются в сцене, а грань под сечением обязана
-   * остаться доступной.
+   * Контур — тонкая цель, как линия, и целятся именно в него.
    */
   const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const svg = svgRef.current;
@@ -359,13 +364,49 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     return nearest;
   };
 
+  /**
+   * The section the pointer stands inside, if any.
+   *
+   * The fill takes no press of its own (`pointer-events: none`), so the face beneath it
+   * still answers `referenceAt`; what is inside the cut is decided here, geometrically,
+   * and `chooseFlatObject` puts that answer ahead of the face — the same order the spatial
+   * scene now follows, so that one drawing does not name the cut where another names the
+   * face under it (D-092). Thin targets still win: a side, an edge or a point over the
+   * polygon is reached before its area.
+   */
+  const sectionAreaAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>) => {
+    const svg = svgRef.current;
+    if (!svg || props.taskPickActive || props.referencePickActive) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    for (const section of projection.sections) {
+      if (section.at.length < 3) continue;
+      const corners = section.at
+        .map((at) => svgScreenPoint(svg, toSvg(at)))
+        .filter((point): point is Pt2 => point !== null);
+      if (corners.length !== section.at.length) continue;
+      if (pointInPolygon(pointer, corners)) return { id: section.id };
+    }
+    return null;
+  };
+
   const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>, reference: Extract<StatementReference, { kind: 'line' }>) => {
     const svg = svgRef.current;
     if (!svg) return null;
     const source = props.figure.segments.find((segment) => (segment.aId === reference.a && segment.bId === reference.b)
       || (segment.bId === reference.a && segment.aId === reference.b));
     if (!source) return null;
-    const candidates = [{ a: spaceToFlat(projection, source.a), b: spaceToFlat(projection, source.b), spaceA: source.a, spaceB: source.b }];
+    // A continued line's ends are the ends of its dashes: a point is placed along the whole
+    // of what is drawn, and a share past the end reaches the model exactly as it does from
+    // the spatial scene.
+    const continuation = projection.continuations.find((line) => line.sourceId === source.id);
+    const candidates = continuation
+      ? [{
+          a: continuation.before[0],
+          b: continuation.after[1],
+          spaceA: continuation.spaceA,
+          spaceB: continuation.spaceB,
+        }]
+      : [{ a: spaceToFlat(projection, source.a), b: spaceToFlat(projection, source.b), spaceA: source.a, spaceB: source.b }];
     let nearest: { at: Vec; distance: number } | null = null;
     for (const candidate of candidates) {
       const from = svgScreenPoint(svg, toSvg(candidate.a));
@@ -385,6 +426,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       sectionAt(event),
       reference?.kind === 'line' ? lineAt(event, reference) : null,
       props.wantedOperands ?? null,
+      sectionAreaAt(event),
     );
     if (!picked) return null;
     if (picked.kind === 'face') return { kind: 'face', ids: [...picked.refs] };
@@ -695,13 +737,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 {body.segments.map((segment, index) => (
                   <line
                     key={`${body.id}-${index}`}
-                    className="proj-drawn"
+                    className={`proj-drawn${flatBoldClass(style?.bold)}`}
                     x1={toSvg(segment[0])[0]}
                     y1={toSvg(segment[0])[1]}
                     x2={toSvg(segment[1])[0]}
                     y2={toSvg(segment[1])[1]}
                     stroke={style?.color}
-                    strokeWidth={style?.bold ? 4.5 * step : undefined}
                     vectorEffect="non-scaling-stroke"
                   />
                 ))}
@@ -710,12 +751,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   return (
                     <polyline
                       key={`${body.id}-arc-${index}`}
-                      className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                      className={`${hidden ? 'proj-hidden' : 'proj-drawn'}${flatBoldClass(style?.bold)}`}
                       data-testid={hidden ? 'projection-body-hidden' : 'projection-body-arc'}
                       points={arc.at.map((at) => toSvg(at).join(',')).join(' ')}
                       fill="none"
                       stroke={style?.color}
-                      strokeWidth={style?.bold ? 4.5 * step : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
                   );
@@ -763,14 +803,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   return (
                     <line
                       key={`${section.id}-${index}`}
-                      className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                      className={`${hidden ? 'proj-hidden' : 'proj-drawn'}${flatBoldClass(style?.bold)}`}
                       data-testid={hidden ? 'projection-section-hidden' : 'projection-section-side'}
                       x1={toSvg(side.a)[0]}
                       y1={toSvg(side.a)[1]}
                       x2={toSvg(side.b)[0]}
                       y2={toSvg(side.b)[1]}
                       stroke={style?.color}
-                      strokeWidth={style?.bold ? 4.5 * step : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
                   );
@@ -782,12 +821,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   return (
                     <polyline
                       key={`${section.id}-arc-${index}`}
-                      className={hidden ? 'proj-hidden' : 'proj-drawn'}
+                      className={`${hidden ? 'proj-hidden' : 'proj-drawn'}${flatBoldClass(style?.bold)}`}
                       data-testid={hidden ? 'projection-section-hidden' : 'projection-section-side'}
                       points={arc.at.map((at) => toSvg(at).join(',')).join(' ')}
                       fill="none"
                       stroke={style?.color}
-                      strokeWidth={style?.bold ? 4.5 * step : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
                   );
@@ -806,12 +844,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             // Ось Y перевёрнута, поэтому вместе с ней переворачивается и наклон.
             const degrees = (-circle.ellipse.angle * 180) / Math.PI;
             const attributes = {
-              className: hidden ? 'proj-hidden' : 'proj-drawn',
+              className: `${hidden ? 'proj-hidden' : 'proj-drawn'}${flatBoldClass(style?.bold)}`,
               'data-testid': hidden ? 'projection-circle-hidden' : 'projection-circle',
               'data-circle-id': circle.id,
               'data-selected': selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id),
               transform: `translate(${center[0]} ${center[1]}) rotate(${degrees})`,
-              fill: 'none', stroke: style?.color, strokeWidth: style?.bold ? 4.5 : undefined,
+              fill: 'none', stroke: style?.color,
               vectorEffect: 'non-scaling-stroke',
             };
             // SVG omits an ellipse whose minor radius is zero. Its exact edge-on
@@ -819,6 +857,46 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             return circle.ellipse.ry <= circle.ellipse.rx * 1e-7
               ? <line key={circle.id} {...attributes} x1={-circle.ellipse.rx} y1={0} x2={circle.ellipse.rx} y2={0} />
               : <ellipse key={circle.id} {...attributes} cx={0} cy={0} rx={circle.ellipse.rx} ry={circle.ellipse.ry} />;
+          })}
+        </g>
+
+        {/* The continuation of a line: dashes past both ends, drawn the way a teacher draws
+            them at the board and the way the spatial scene already does. It stands before
+            the figure's own lines, so that a dash coinciding with an edge goes under the
+            solid line rather than over it. */}
+        <g>
+          {projection.continuations.map((line) => {
+            const style = props.styles.get(line.sourceId);
+            return (
+              <g
+                key={`continuation-${line.sourceId}`}
+                // A continuation runs past the figure on purpose, so «вписать» does not
+                // measure it — the same reason the sketch page's squared paper is not
+                // measured: the drawing would otherwise be fitted into dashes it drew
+                // itself and shrink with every press. A point on the continuation is a
+                // point of the drawing, stays in the measurement, and keeps its frame.
+                data-ink="none"
+                data-testid="projection-continuation"
+                data-line-a={line.aId}
+                data-line-b={line.bId}
+                data-selected={selectedObjects.some((selection) => line.kind === 'edge'
+                  ? selection.kind === 'edge' && selection.key === canonicalEdgeKey(line.aId, line.bId)
+                  : selection.kind === 'segment' && selection.id === line.sourceId)}
+              >
+                {[line.before, line.after].map(([from, to], index) => (
+                  <line
+                    key={index === 0 ? 'before' : 'after'}
+                    className={`${line.kind === 'drawn' ? 'proj-drawn' : 'proj-edge'} proj-continuation${flatBoldClass(style?.bold)}`}
+                    x1={toSvg(from)[0]}
+                    y1={toSvg(from)[1]}
+                    x2={toSvg(to)[0]}
+                    y2={toSvg(to)[1]}
+                    stroke={style?.color}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+              </g>
+            );
           })}
         </g>
 

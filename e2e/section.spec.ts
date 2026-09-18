@@ -144,20 +144,25 @@ test('пара «ребро и точка» строит сечение, а ег
     await page.locator('[data-catalog-group="aux"] .object-row').first().click();
   });
 
-  // The construction ran on that very click, and both objects stayed chosen: their
-  // inspector names the section by the same letters and no longer offers to build it.
-  const several = page.locator('.column--left .several-inspector');
-  await expect(several).toHaveAttribute('data-inspects', 'several');
+  /*
+   * The construction ran on that very click, and the column is handed the section it
+   * built — not the edge and the point that were named for it (D-093).
+   *
+   * It used to stay on that pair, whose recomputed list answered the finished press
+   * «Такое сечение уже построено»: the words of a refusal at the moment of success, with
+   * the object's own leading action nowhere on screen.
+   */
   await expect(page.locator('.capture-bar')).toHaveCount(0);
-  const built = several.locator('.object-action-entry').filter({ hasText: 'Построить сечение плоскостью ABM' });
-  await expect(built.getByRole('button')).toBeDisabled();
-  await expect(built.locator('.hint')).toContainText('Такое сечение уже построено.');
+  await expect(page.locator('.column--left .several-inspector')).toHaveCount(0);
+  const inspector = page.locator('.column--left .object-inspector');
+  await expect(inspector).toHaveAttribute('data-inspects', 'section');
+  await expect(inspector.locator('.context-panel__head strong')).toHaveText('Сечение ABM');
+  await expect(page.locator('.center-status')).toContainText('Сечение ABM построено');
 
   // Объект появился под тем же именем, каким его назвала кнопка.
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-def')).toHaveText(['сечение ABM']);
   await page.getByTestId('section-row').click();
-  const inspector = page.locator('.column--left .object-inspector');
   await expect(inspector).toHaveAttribute('data-inspects', 'section');
 
   // Ведущее действие даёт буквы, которые можно назвать вслух, и одним шагом отмены.

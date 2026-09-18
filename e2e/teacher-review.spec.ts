@@ -7,7 +7,7 @@ for (const template of ['cylinder', 'cone', 'sphere'] as const) {
   test(`a teacher-created ${template} task states its subject and givens once before reveal`, async ({ page }) => {
     await page.goto('/'); await waitForScene(page);
     await openFigureEditor(page);
-    await page.getByLabel('Шаблон многогранника').selectOption(template);
+    await page.getByLabel('Заготовка фигуры').selectOption(template);
     await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
     await page.getByRole('button', { name: 'Решить', exact: true }).click();
     const text = (await page.locator('.task-summary').textContent())!;

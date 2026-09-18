@@ -19,6 +19,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import { fitDistance as frameFitDistance, reframeScale } from './frame';
+import { standingReach } from '../geometry/continuation';
 import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
@@ -234,6 +235,19 @@ export type ScenePickHit =
   // именованные вершины и стороны — тогда у него появится и место.
   | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
 
+/**
+ * What the fixed introduction asks a teacher to press on the drawing.
+ *
+ * A lesson step waits either for a point or for a whole line — the edge an action starts
+ * from, the second line of an intersection. Both are marked the same way: a ring at the
+ * place to press, and, for a line, the line itself lit along its length.
+ */
+export type PracticeTarget =
+  | { kind: 'point'; id: string }
+  | { kind: 'line'; a: string; b: string };
+const practiceKey = (target: PracticeTarget | null): string =>
+  !target ? '' : target.kind === 'point' ? `p:${target.id}` : `l:${target.a}:${target.b}`;
+
 /** Everything a ray can hit at all: this order answers whether the pointer is over emptiness. */
 const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'body', 'face'];
 
@@ -259,7 +273,7 @@ function shareAlong(a: readonly [number, number], b: readonly [number, number], 
 
 export interface ViewportCallbacks {
   /** Optional guided-workspace filter shared by tap and hover; camera gestures stay untouched. */
-  allowPracticePick?: (hit: { kind: string; id?: string }) => boolean;
+  allowPracticePick?: (hit: { kind: string; id?: string; pointIds?: readonly string[] }) => boolean;
   onPracticeMiss?: () => void;
   onPickPoint(id: string, additive: boolean): void;
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
@@ -457,7 +471,8 @@ export class Viewport {
   private readonly labelsGroup = new THREE.Group();
   private readonly cuesGroup = new THREE.Group();
   private readonly markersGroup = new THREE.Group();
-  private practicePoint: string | null = null;
+  private standingPoints: readonly [number, number, number][] = [];
+  private practiceTarget: PracticeTarget | null = null;
   private practiceMarker: HTMLDivElement | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly pickGroup = new THREE.Group();
@@ -628,7 +643,28 @@ export class Viewport {
   private foldSheetNormal: THREE.Vector3 | null = null;
 
   private frameHandle = 0;
+  /**
+   * Whether the coming frame has anything new to show.
+   *
+   * The scene stands still most of the time it is open — a figure on the board while the
+   * teacher talks about it — and a frame drawn for an unchanged scene costs exactly as
+   * much as a frame that shows something new: on software WebGL, where every browser
+   * check runs, an untouched board kept about five cores busy drawing the same picture
+   * sixty times a second. So the loop draws on request, and everything that changes what
+   * is on screen asks for a frame through `invalidate`.
+   */
+  private needsRender = true;
+  /**
+   * The last pointer movement that has not been resolved into hover yet.
+   *
+   * A mouse sends movements faster than the scene is drawn, and each one costs a ray cast
+   * through the figure and a rebuilt ghost point. One per frame is all the drawing can
+   * show, so the events are collected and the newest is answered when the frame comes.
+   */
+  private hoverPending: PointerEvent | null = null;
   private readonly resizeObserver: ResizeObserver;
+  /** Watches whether the drawing is on screen at all — see `syncLoop`. */
+  private readonly screenObserver: IntersectionObserver;
 
   constructor(
     private readonly container: HTMLElement,
@@ -698,14 +734,24 @@ export class Viewport {
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
-    this.resize();
-    this.animate();
+    // A narrow centre hides the figure behind the flat drawing with `display: none`, and
+    // the panel stays mounted while hidden. Nothing there is worth a frame.
+    this.screenObserver = new IntersectionObserver((entries) => {
+      const onScreen = entries.at(-1)?.isIntersecting ?? this.onScreen;
+      if (this.onScreen === onScreen) return;
+      this.onScreen = onScreen;
+      this.syncLoop();
+    });
+    this.screenObserver.observe(container);
+    this.syncLoop();
   }
 
   dispose(): void {
+    this.looping = false;
     cancelAnimationFrame(this.frameHandle);
     this.cancelLongPress();
     this.resizeObserver.disconnect();
+    this.screenObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
@@ -747,7 +793,12 @@ export class Viewport {
   // ───────────────────────────── публичный API ─────────────────────────────
 
   setFigure(figure: RenderFigure, options: { refit: boolean }): void {
+    this.invalidate();
     this.figure = figure;
+    // Where the drawn points are, for the one question asked of all of them at once: how
+    // far a continued line has to run. Kept beside the figure rather than gathered per
+    // line, because every line asks it and the answer changes only with the figure.
+    this.standingPoints = figure.points.map((point) => point.xyz);
     this.updateBounds();
     this.rebuildGridAndAxes();
     this.rebuildFigure();
@@ -772,11 +823,13 @@ export class Viewport {
 
   /** Prepare an untouched default view once, before any step is revealed. */
   setFramingCues(cues: readonly Cue[]): void {
+    this.invalidate();
     this.framingPoints = cueFramePoints(cues);
     if (!this.fold && this.framePreparation.prepare(this.framingPoints.length > 0)) this.resetView();
   }
 
   setCues(cues: readonly Cue[]): void {
+    this.invalidate();
     this.cues = cues;
     this.clear(this.cuesGroup);
     this.cueLines.length = 0;
@@ -790,6 +843,7 @@ export class Viewport {
   }
 
   setSelection(pointIds: readonly string[]): void {
+    this.invalidate();
     this.selectedIds = [...pointIds];
     this.rebuildMarkers();
   }
@@ -800,6 +854,7 @@ export class Viewport {
    * друг другу.
    */
   setSelectedObjects(selections: readonly SceneObjectSelection[]): void {
+    this.invalidate();
     this.selectedObjects = [...selections];
     this.rebuildSegmentSelection();
     this.rebuildSegmentHover();
@@ -820,6 +875,7 @@ export class Viewport {
    * its place is decided.
    */
   setMeasure(text: string | null): void {
+    this.invalidate();
     if (this.measureText === text) return;
     this.measureText = text;
     this.rebuildMeasure();
@@ -827,11 +883,13 @@ export class Viewport {
 
   /** Вернуть фокус холсту: закрытое меню отдаёт клавиши обратно чертежу. */
   focus(): void {
+    this.invalidate();
     this.renderer.domElement.focus({ preventScroll: true });
   }
 
   /** Fit the current figure without changing document or presentation state. */
   fitView(): void {
+    this.invalidate();
     if (this.fold) this.fitFoldView();
     else this.resetView();
     this.framePreparation.chooseView();
@@ -850,12 +908,14 @@ export class Viewport {
    * there, and silence after a press that visibly landed on the drawing reads as a fault.
    */
   setPickOrder(order: readonly PickKind[], strayIsMiss = false): void {
+    this.invalidate();
     this.pickOrder = [...order];
     this.strayIsMiss = strayIsMiss;
   }
 
   /** Включено ли перетаскивание точек. В остальных режимах зажатие на точке вращает камеру. */
   setDragEnabled(enabled: boolean): void {
+    this.invalidate();
     if (this.dragEnabled === enabled) return;
     this.dragEnabled = enabled;
     if (!enabled) this.cancelDrag();
@@ -864,6 +924,7 @@ export class Viewport {
 
   /** Какие точки можно двигать и по какой поверхности каждая едет. */
   setDraggable(constraints: ReadonlyMap<string, DragConstraint>): void {
+    this.invalidate();
     this.draggable = new Map(constraints);
     if (this.drag && !this.draggable.has(this.drag.id)) this.cancelDrag();
     this.rebuildMarkers();
@@ -875,11 +936,13 @@ export class Viewport {
    * выбор на противоположный — привычная мышиная скоропись.
    */
   setDragAxis(axis: DragAxis): void {
+    this.invalidate();
     this.dragAxis = axis;
   }
 
   /** Показывать ли под курсором, где появится точка или отрезок. */
   setPreviewEnabled(enabled: boolean): void {
+    this.invalidate();
     if (this.previewEnabled === enabled) return;
     this.previewEnabled = enabled;
     if (!enabled) this.showPreview(null);
@@ -887,6 +950,7 @@ export class Viewport {
 
   /** От какой точки тянется будущий отрезок; null — отрезок ещё не начат. */
   setPreviewAnchor(id: string | null): void {
+    this.invalidate();
     if (this.previewAnchor === id) return;
     this.previewAnchor = id;
     // The ghost is recomputed on pointer movement, and the anchor changes without one:
@@ -899,6 +963,7 @@ export class Viewport {
   }
 
   setFlags(flags: Partial<ViewportFlags>): void {
+    this.invalidate();
     const showedCoords = this.flags.coords;
     const showedFaces = this.flags.faces;
     this.flags = { ...this.flags, ...flags };
@@ -926,6 +991,7 @@ export class Viewport {
    * chosen for a small chip puts a large one back on its own marker.
    */
   setLabelScale(scale: LabelScale): void {
+    this.invalidate();
     if (this.labelScale === scale) return;
     this.labelScale = scale;
     this.drawScale = LABEL_SCALE_STEPS[scale].factor;
@@ -950,6 +1016,7 @@ export class Viewport {
   }
 
   resetView(): void {
+    this.invalidate();
     const radius = Math.max(this.framingRadius(), 1);
     this.camera.near = Math.max(0.02, radius / 200);
     this.camera.far = radius * 60;
@@ -978,6 +1045,7 @@ export class Viewport {
    * instead of a random turn of it.
    */
   setStandardView(view: StandardView, automatic = false): void {
+    this.invalidate();
     if (!automatic) this.framePreparation.chooseView();
     const distance = this.fitDistance();
     const directions: Record<StandardView, THREE.Vector3> = {
@@ -1197,18 +1265,14 @@ export class Viewport {
 
       // Продолжение рисуется пунктиром за обоими концами — так его и проводят на доске,
       // чтобы найти пересечение за пределами фигуры. По пунктиру можно щёлкать: пикер
-      // растягивается на ту же длину.
-      const span = segment.extend ? this.extensionSpan(from, to) : 0;
-      if (span > 0) {
-        const step = to.clone().sub(from).normalize().multiplyScalar(span);
-        const tail = from.clone().sub(step);
-        const beyond = to.clone().add(step);
-        this.edgesGroup.add(this.fatLine([tail, from], segment.color, 2, true));
-        this.edgesGroup.add(this.fatLine([to, beyond], segment.color, 2, true));
-        this.pickGroup.add(this.segmentPicker(tail, beyond, segment));
-      } else {
-        this.pickGroup.add(this.segmentPicker(from, to, segment));
+      // растягивается на ту же длину. The dashes carry the line's own thickness: «Сделать
+      // прямую жирной» has to make a line bold, not the middle of one.
+      const [tail, beyond] = this.lineSpan(segment, from, to);
+      if (tail !== from || beyond !== to) {
+        this.edgesGroup.add(this.fatLine([tail, from], segment.color, width, true));
+        this.edgesGroup.add(this.fatLine([to, beyond], segment.color, width, true));
       }
+      this.pickGroup.add(this.segmentPicker(tail, beyond, segment));
     }
 
     this.clear(this.bodyFillGroup);
@@ -1553,7 +1617,9 @@ export class Viewport {
     const from = new THREE.Vector3(...segment.a);
     const to = new THREE.Vector3(...segment.b);
     if (from.distanceToSquared(to) < 1e-12) return;
-    const halo = this.fatLine([from, to], PALETTE.selection, segment.bold ? 8 : 6.5, false, true);
+    // A line is selected, so a line is lit: the halo runs the whole of it, dashes included.
+    const [tail, beyond] = this.lineSpan(segment, from, to);
+    const halo = this.fatLine([tail, beyond], PALETTE.selection, segment.bold ? 8 : 6.5, false, true);
     halo.material.opacity = 0.36;
     halo.material.transparent = true;
     this.segmentSelectionGroup.add(halo);
@@ -1577,7 +1643,9 @@ export class Viewport {
     const from = new THREE.Vector3(...segment.a);
     const to = new THREE.Vector3(...segment.b);
     if (from.distanceToSquared(to) < 1e-12) return;
-    const halo = this.fatLine([from, to], PALETTE.hover, segment.bold ? 6 : 5, false, true);
+    // The pointer is on the dashes, so the whole line lights up: the picker covers it all.
+    const [tail, beyond] = this.lineSpan(segment, from, to);
+    const halo = this.fatLine([tail, beyond], PALETTE.hover, segment.bold ? 6 : 5, false, true);
     halo.material.opacity = 0.4;
     halo.material.transparent = true;
     this.segmentHoverGroup.add(halo);
@@ -1930,6 +1998,7 @@ export class Viewport {
    * координаты которых переписываются на месте, и подписи, которые только двигаются.
    */
   setFold(state: FoldState | null): void {
+    this.invalidate();
     if (!state || state.t <= 0) {
       if (this.fold) this.clearFold();
       return;
@@ -2567,17 +2636,22 @@ export class Viewport {
   }
 
 
-  setPracticePoint(id: string | null): void {
-    if (this.practicePoint === id) return;
-    this.practicePoint = id;
-    if (id && !this.practiceMarker) {
+  setPracticeTarget(target: PracticeTarget | null): void {
+    this.invalidate();
+    if (practiceKey(this.practiceTarget) === practiceKey(target)) return;
+    this.practiceTarget = target;
+    if (target && !this.practiceMarker) {
       this.practiceMarker = document.createElement('div');
       this.practiceMarker.className = 'practice-point-target';
       this.practiceMarker.setAttribute('aria-hidden', 'true');
-      this.labelRenderer.domElement.append(this.practiceMarker);
+      // Beside the label layer rather than inside it: the labels are a layer of their own
+      // and everything in it stays under the strips that float over the drawing. The one
+      // mark that may never be hidden is the one saying where to press — a request asking
+      // for the top edge of a box stands exactly over that edge.
+      this.container.appendChild(this.practiceMarker);
     }
-    if (this.practiceMarker) this.practiceMarker.hidden = !id;
-    if (!id) this.focusPoint(null);
+    if (this.practiceMarker) this.practiceMarker.hidden = !target;
+    if (!target) this.focusPoint(null);
     this.rebuildMarkers();
     this.showPreview(null);
   }
@@ -2607,7 +2681,15 @@ export class Viewport {
     if (this.dragEnabled) {
       for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 1, 2.4, this.coarse);
     }
-    if (this.practicePoint) add(this.practicePoint, 0xffa400, 0.55, 4, 1.6, this.coarse);
+    const asked = this.practiceTarget;
+    if (asked?.kind === 'point') add(asked.id, PALETTE.practice, 0.55, 4, 1.6, this.coarse);
+    // A lesson step that waits for a line lights the whole line: a teacher aims at the
+    // line itself, and the ring over its middle only says where the press is easiest.
+    if (asked?.kind === 'line') {
+      const from = this.positionOf(asked.a);
+      const to = this.positionOf(asked.b);
+      if (from && to) this.markersGroup.add(this.fatLine([from, to], PALETTE.practice, 7, false, true));
+    }
     for (const id of this.selectedIds) add(id, PALETTE.selection, 0.4, 2);
     if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45, 3);
   }
@@ -2970,8 +3052,12 @@ export class Viewport {
    * coordinate row does not fit, only that row is removed; the point name remains.
    */
   private layoutLabels(): void {
-    if (!this.labelsDirty || !this.flags.labels) return;
+    if (!this.labelsDirty) return;
+    // Cleared even with the labels switched off: while the flag stands, the frame counts
+    // as unfinished and the loop never comes to rest. `setFlags` sets it again when the
+    // labels are switched back on.
     this.labelsDirty = false;
+    if (!this.flags.labels) return;
 
     const host = this.labelRenderer.domElement.getBoundingClientRect();
     if (host.width <= 0 || host.height <= 0) return;
@@ -3003,8 +3089,7 @@ export class Viewport {
       && box.top >= host.top + 4
       && box.bottom <= host.bottom - 4
     );
-    const candidates = (element: HTMLElement): [number, number][] => {
-      const box = element.getBoundingClientRect();
+    const candidates = (box: DOMRect): [number, number][] => {
       const dx = Math.sign(box.left + box.width / 2 - (host.left + host.width / 2)) || 1;
       const dy = Math.sign(box.top + box.height / 2 - (host.top + host.height / 2)) || -1;
       return ([
@@ -3039,17 +3124,46 @@ export class Viewport {
     const previous = (element:HTMLElement):[number,number][] => {
       const offset=this.labelOffsets.get(element);return offset?[offset]:[];
     };
-    const tryPlace = (element: HTMLElement, offsets: readonly [number, number][]): DOMRect | null => {
-      for (const [x, y] of offsets) {
+    /**
+     * The chip where it sits with no offset of its own. Every candidate below differs
+     * from it by a translation and nothing else, so one measurement serves them all.
+     */
+    const baseBox = (element: HTMLElement): DOMRect => {
+      element.style.translate = '';
+      return element.getBoundingClientRect();
+    };
+    const shifted = (box: DOMRect, [x, y]: readonly [number, number]): DOMRect =>
+      new DOMRect(box.x + x, box.y + y, box.width, box.height);
+    /**
+     * The first offset that keeps the chip on the canvas and clear of everything placed
+     * before it.
+     *
+     * The candidates are compared arithmetically rather than by writing each one to the
+     * element and measuring it back. A written offset followed by `getBoundingClientRect`
+     * makes the browser recompute the style of the chip, once per candidate, so a frame
+     * cost as much as the search was long — about twenty-three recomputations per frame
+     * with the camera turning, against ten now. That is not where the frame's time goes
+     * (measured: a turning camera costs the same either way), but the work is plainly
+     * unnecessary, and the arithmetic is the shorter way to say it too. The offsets may be
+     * handed over as a list, or as a function of the measured chip where the list depends
+     * on where the chip sits.
+     */
+    const tryPlace = (
+      element: HTMLElement,
+      offsets: readonly [number, number][] | ((box: DOMRect) => readonly [number, number][]),
+    ): DOMRect | null => {
+      const base = baseBox(element);
+      for (const [x, y] of typeof offsets === 'function' ? offsets(base) : offsets) {
+        const box = shifted(base, [x, y]);
+        if (!inside(box) || overlaps(box)) continue;
         element.style.translate = `${x}px ${y}px`;
-        const box = element.getBoundingClientRect();
-        if (inside(box) && !overlaps(box)) {remember(element,[x,y],box);return box;}
+        remember(element,[x,y],box);
+        return box;
       }
+      element.style.translate = '';
       return null;
     };
-    const clampedOffset = (element: HTMLElement): [number, number] => {
-      element.style.translate = '';
-      const box = element.getBoundingClientRect();
+    const clampedOffset = (box: DOMRect): [number, number] => {
       const left = host.left + 4;
       const right = host.right - 4;
       const top = host.top + 4;
@@ -3064,15 +3178,15 @@ export class Viewport {
       element.style.visibility = '';
       element.style.translate = '';
       element.classList.remove('scene-label--compact');
-      let placed = tryPlace(element, [...previous(element),...candidates(element)]);
+      let placed = tryPlace(element, (box) => [...previous(element),...candidates(box)]);
       const coords = element.querySelector<HTMLElement>('.scene-label__coords');
       if (!placed && coords && !coords.hidden) {
         element.classList.add('scene-label--compact');
-        placed = tryPlace(element, candidates(element));
+        placed = tryPlace(element, candidates);
       }
       if(!placed)placed=tryPlace(element,extendedOffsets);
       if (!placed) {
-        const fallback = candidates(element).at(-1) ?? [0, 0];
+        const fallback = candidates(baseBox(element)).at(-1) ?? [0, 0];
         element.style.translate = `${fallback[0]}px ${fallback[1]}px`;
         placed = element.getBoundingClientRect();
         remember(element,fallback,placed);
@@ -3087,26 +3201,28 @@ export class Viewport {
     // visible drawing.
     const placeAnchored = (element: HTMLElement, preferred: readonly [number, number][] = []): void => {
       element.style.visibility = '';
-      element.style.translate = '';
-      const nearby = candidates(element);
-      const clamped = clampedOffset(element);
-      const placed = tryPlace(element, [
-        ...previous(element),
-        ...preferred,
-        ...nearby,
-        ...extendedOffsets,
-        clamped,
-        [clamped[0] - 18 * step, clamped[1]],
-        [clamped[0] + 18 * step, clamped[1]],
-        [clamped[0], clamped[1] - 18 * step],
-        [clamped[0], clamped[1] + 18 * step],
-      ]);
+      const placed = tryPlace(element, (box) => {
+        const clamped = clampedOffset(box);
+        return [
+          ...previous(element),
+          ...preferred,
+          ...candidates(box),
+          ...extendedOffsets,
+          clamped,
+          [clamped[0] - 18 * step, clamped[1]],
+          [clamped[0] + 18 * step, clamped[1]],
+          [clamped[0], clamped[1] - 18 * step],
+          [clamped[0], clamped[1] + 18 * step],
+        ] as [number, number][];
+      });
       if (placed) {
         occupied.push(placed);
         return;
       }
+      const base = baseBox(element);
+      const clamped = clampedOffset(base);
       element.style.translate = `${clamped[0]}px ${clamped[1]}px`;
-      const box=element.getBoundingClientRect();remember(element,clamped,box);occupied.push(box);
+      const box=shifted(base,clamped);remember(element,clamped,box);occupied.push(box);
     };
 
     // The size of the selected object goes before the solution cues: it is written
@@ -3135,7 +3251,7 @@ export class Viewport {
       element.style.visibility = '';
       // Буква оси разводится теми же смещениями, что и подпись точки: на конце оси
       // может стоять вершина или центр основания, и садиться прямо на них нельзя.
-      const placed = tryPlace(element, candidates(element));
+      const placed = tryPlace(element, candidates);
       if (placed) occupied.push(placed);
       else element.style.visibility = 'hidden';
     }
@@ -3143,12 +3259,38 @@ export class Viewport {
 
   /**
    * Насколько продлевать отрезок за концы: до края сцены, но не бесконечно —
-   * иначе пунктир уводит камеру и мешает смотреть на саму фигуру.
+   * иначе пунктир уводит камеру и мешает смотреть на саму фигуру. И в любом случае —
+   * до точек, которые на этой прямой стоят: след секущей плоскости строится как раз за
+   * концом, и пунктир, не дошедший до него, говорит, что точка лежит не на прямой
+   * (`standingReach`).
    */
   private extensionSpan(from: THREE.Vector3, to: THREE.Vector3): number {
     const length = to.distanceTo(from);
     if (length < 1e-6) return 0;
-    return Math.max(this.sceneRadius * 1.2 - length / 2, length * 0.5);
+    const standing = standingReach(toTriple(from), toTriple(to), this.standingPoints);
+    return Math.max(this.sceneRadius * 1.2 - length / 2, length * 0.5, standing * length);
+  }
+
+  /**
+   * The whole line as the drawing shows it: a continued one reaches past both ends.
+   *
+   * Everything that answers for the line asks here — the dashes, the click picker, the
+   * selection halo and the hover halo — so that what is drawn, what takes a press and
+   * what lights up under it are one and the same object. A halo over the middle alone
+   * answered a teacher who pointed at the dashes by lighting up somewhere else.
+   *
+   * The ends themselves come back when there is no continuation, so the caller can tell
+   * the two cases apart without measuring anything.
+   */
+  private lineSpan(
+    segment: RenderSegment,
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+  ): [THREE.Vector3, THREE.Vector3] {
+    const span = segment.extend ? this.extensionSpan(from, to) : 0;
+    if (span <= 0) return [from, to];
+    const step = to.clone().sub(from).normalize().multiplyScalar(span);
+    return [from.clone().sub(step), to.clone().add(step)];
   }
 
   /** Невидимый цилиндр вокруг отрезка — чтобы по ребру можно было щёлкнуть мышью. */
@@ -3209,6 +3351,9 @@ export class Viewport {
   // ───────────────────────────── взаимодействие ─────────────────────────────
 
   private handlePointerDown = (event: PointerEvent): void => {
+    this.invalidate();
+    // A movement collected before the press does not describe the press.
+    this.hoverPending = null;
     this.notePointerKind(event);
     this.cancelLongPress();
     // Прошлое подавление относилось к прошлому нажатию: новое начинает счёт заново.
@@ -3276,6 +3421,7 @@ export class Viewport {
   }
 
   private handlePointerUp = (event: PointerEvent): void => {
+    this.invalidate();
     this.cancelLongPress();
     if (event.button === 2) {
       const moved = Boolean(this.secondaryPointer?.moved);
@@ -3320,6 +3466,7 @@ export class Viewport {
   };
 
   private handleContextMenu = (event: MouseEvent): void => {
+    this.invalidate();
     event.preventDefault();
     if (this.suppressNextContextMenu) {
       this.suppressNextContextMenu = false;
@@ -3393,6 +3540,7 @@ export class Viewport {
     const coarse = event.pointerType !== 'mouse';
     if (this.coarse === coarse) return;
     this.coarse = coarse;
+    this.invalidate();
     this.rebuildMarkers();
   }
 
@@ -3418,6 +3566,24 @@ export class Viewport {
       return;
     }
     if (this.pointerDown) return;
+    // What remains is hover, and one resolution per frame is all of it the drawing can
+    // show. The newest movement is kept; `animate` answers it.
+    this.hoverPending = event;
+  };
+
+  /**
+   * What the pointer is on: the halo, the highlight, and the ghost of the point to come.
+   *
+   * Called from the frame, on the newest collected movement. Neither the halo nor the
+   * ghost asks for a frame here: `focusPoint` and its neighbours do that, each behind its
+   * own «has anything changed» guard, so a pointer crossing an empty part of the drawing
+   * costs no redraw at all.
+   */
+  private applyPendingHover(): void {
+    const event = this.hoverPending;
+    this.hoverPending = null;
+    // A press or a drag owns the pointer; what was collected before it is not about it.
+    if (!event || this.drag || this.pointerDown) return;
     const picked = this.pick(event, this.pickOrder);
     const hit = picked && (!this.callbacks.allowPracticePick || this.callbacks.allowPracticePick(picked)) ? picked : null;
     const bodyPreview = hit?.kind === 'body'
@@ -3436,7 +3602,7 @@ export class Viewport {
       ? { id: hit.id, surface: bodyPreview.surface }
       : null);
     this.updatePreview(hit, bodyPreview);
-  };
+  }
 
   /**
    * Призрак того, что появится по щелчку: точка на своём месте — уже с учётом привязки —
@@ -3471,6 +3637,7 @@ export class Viewport {
       : null;
     if (key === this.previewKey) return;
     this.previewKey = key;
+    this.invalidate();
     this.clear(this.previewGroup);
     if (!at) return;
 
@@ -3506,6 +3673,7 @@ export class Viewport {
   private focusPoint(id: string | null): void {
     if (id === this.hoveredId) return;
     this.hoveredId = id;
+    this.invalidate();
     this.rebuildMarkers();
     this.callbacks.onHoverPoint(id);
   }
@@ -3513,18 +3681,21 @@ export class Viewport {
   private focusSegment(id: string | null): void {
     if (id === this.hoveredSegmentId) return;
     this.hoveredSegmentId = id;
+    this.invalidate();
     this.rebuildSegmentHover();
   }
 
   private focusSection(id: string | null): void {
     if (id === this.hoveredSectionId) return;
     this.hoveredSectionId = id;
+    this.invalidate();
     this.rebuildSectionHover();
   }
 
   private focusFace(key: string | null): void {
     if (key === this.hoveredFaceKey) return;
     this.hoveredFaceKey = key;
+    this.invalidate();
     this.rebuildFaceHover();
   }
 
@@ -3535,6 +3706,7 @@ export class Viewport {
     const nextKey = next ? `${next.id}:${next.surface}` : '';
     if (currentKey === nextKey) return;
     this.hoveredBodySurface = next;
+    this.invalidate();
     if (nextKey) this.renderer.domElement.dataset.hoveredBodySurface = nextKey;
     else delete this.renderer.domElement.dataset.hoveredBodySurface;
     this.rebuildFaceHover();
@@ -3542,6 +3714,8 @@ export class Viewport {
 
   private handlePointerLeave = (event: PointerEvent): void => {
     if (this.drag) return;
+    this.invalidate();
+    this.hoverPending = null;
     this.showPreview(null);
     this.focusSegment(null);
     this.focusSection(null);
@@ -3553,6 +3727,8 @@ export class Viewport {
   };
 
   private handlePointerCancel = (): void => {
+    this.invalidate();
+    this.hoverPending = null;
     this.cancelLongPress();
     this.secondaryPointer = null;
     this.suppressNextContextMenu = false;
@@ -3568,7 +3744,8 @@ export class Viewport {
    * правого щелчка и у долгого нажатия, — иначе без мыши к нему хода нет вовсе.
    */
   private handleKeyDown = (event: KeyboardEvent): void => {
-    if (!this.active) return;
+    if (!this.looping) return;
+    this.invalidate();
     if (event.key === 'Escape') {
       if (this.drag) this.cancelDrag();
       return;
@@ -3723,6 +3900,7 @@ export class Viewport {
   private moveDrag(event: PointerEvent): void {
     const drag = this.drag;
     if (!drag) return;
+    this.invalidate();
 
     this.aim(event);
     const at = this.rayOnPlane(drag.frozen.plane);
@@ -3862,6 +4040,44 @@ export class Viewport {
     return point ? new THREE.Vector3(...point.xyz) : null;
   }
 
+  /**
+   * Where on a line the lesson's ring goes.
+   *
+   * The middle is the natural place and it is the wrong one wherever something else is
+   * drawn over it: at the lesson's own camera the middle of AM lands on the vertex D, and
+   * a press there is answered by the vertex — a point takes a press whatever else was
+   * asked for. A ring that cannot be pressed is worse than no ring, so the mark
+   * asks the picker itself and takes the first place along the line where a press would
+   * reach that line. The places tried run outwards from the middle, so it moves as little
+   * as it has to; with none of them free the middle stands, and the press is refused in
+   * words like any other miss.
+   */
+  private practiceSpot(target: PracticeTarget): THREE.Vector3 | null {
+    if (target.kind === 'point') return this.positionOf(target.id);
+    const from = this.positionOf(target.a);
+    const to = this.positionOf(target.b);
+    if (!from || !to) return null;
+    const middle = from.clone().lerp(to, 0.5);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const size = this.renderer.getSize(new THREE.Vector2());
+    for (const share of [0.5, 0.38, 0.62, 0.26, 0.74, 0.16, 0.84]) {
+      const at = from.clone().lerp(to, share);
+      const projected = at.clone().project(this.camera);
+      if (projected.z < -1 || projected.z > 1) continue;
+      const hit = this.pick({
+        clientX: rect.left + ((projected.x + 1) * size.x) / 2,
+        clientY: rect.top + ((1 - projected.y) * size.y) / 2,
+        // The ring is placed for the hand that will press it: a finger carries a wider
+        // zone than a pointer, and a place free for one of them is not free for the other.
+        pointerType: this.coarse ? 'touch' : 'mouse',
+      }, this.pickOrder);
+      if (hit?.kind === 'segment'
+        && ((hit.pointIds[0] === target.a && hit.pointIds[1] === target.b)
+          || (hit.pointIds[0] === target.b && hit.pointIds[1] === target.a))) return at;
+    }
+    return middle;
+  }
+
   /** Наводим луч по положению указателя. */
   private aim(event: Pick<PointerEvent, 'clientX' | 'clientY'>): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -3968,10 +4184,23 @@ export class Viewport {
       };
     }
 
-    // Заливки соревнуются глубиной: ближайшая закрывает собой остальные, и щелчок
-    // достаётся ей. Отвёрнутая грань выпуклого тела своей области экрана не имеет
-    // вовсе, поэтому щелчок в неё неоднозначен по построению.
-    const surface = hits.find((hit) => filledArea(hit.object.userData.kind as PickKind) || hit.object.userData.area === true);
+    /*
+     * A construction stands over the figure, and the press goes to it.
+     *
+     * Fills otherwise compete by depth — the nearest covers the rest and takes the press —
+     * but a section can never win that contest: the cut lies inside the body, so a near
+     * face is always in front of it. It is nonetheless drawn *over* that face: a
+     * translucent surface hides no polygon, the class is looking at the cut, and not one
+     * press inside the drawn section ever reached it. So the order here is by kind and not
+     * by depth: the nearest section fill first, the figure's own surfaces after it. The
+     * face stays available outside the cut — where it is the thing on view (D-092).
+     *
+     * A face turned away from a convex body has no screen area of its own, so a press into
+     * it is ambiguous by construction.
+     */
+    const sectionArea = hits.find((hit) => hit.object.userData.area === true);
+    const surface = sectionArea
+      ?? hits.find((hit) => filledArea(hit.object.userData.kind as PickKind));
     if (!surface) return null;
     const at: [number, number, number] = [surface.point.x, surface.point.y, surface.point.z];
     if (surface.object.userData.kind === 'body') {
@@ -4118,7 +4347,8 @@ export class Viewport {
   }
 
   private resize(): void {
-    if (!this.active || !this.container.isConnected) return;
+    if (!this.looping || !this.container.isConnected) return;
+    this.invalidate();
     const width = this.width;
     const height = this.height;
     const previousAspect = this.camera.aspect;
@@ -4191,18 +4421,78 @@ export class Viewport {
     }
   }
 
+  /** Whether the owner shows this scene: the practice board is mounted beside the ordinary one. */
   private active = true;
+  /** Whether the drawing is on screen: a hidden canvas is drawn for nobody. */
+  private onScreen = true;
+  /** Whether frames are being asked for at all — `active` and `onScreen` together. */
+  private looping = false;
+
   setActive(active: boolean): void {
+    this.invalidate();
     if (this.active === active) return;
     this.active = active;
-    if (active) { this.resize(); this.animate(); }
-    else { cancelAnimationFrame(this.frameHandle); this.cancelLongPress(); }
+    this.syncLoop();
+  }
+
+  /**
+   * Ask for one drawn frame.
+   *
+   * The loop draws only what has changed (see `needsRender`), so everything that changes
+   * the drawing says so here. Three families do, and together they cover every way the
+   * scene can change: the public API — uniformly, on entry, whether or not that
+   * particular call moves a pixel; the pointer and keyboard handlers; and the hover
+   * helpers the frame's own hover step runs. Camera movement needs no call of its own:
+   * `OrbitControls` answers each `update` with whether it moved the camera, which covers
+   * the inertia that keeps going after the hand has let go.
+   *
+   * `handlePointerMove` is deliberately absent from that list. A pointer crossing the
+   * drawing without touching anything must not cost a frame, and everything it does
+   * change goes through `focusPoint`, its neighbours, or `showPreview`, which do call
+   * this.
+   */
+  invalidate(): void {
+    this.needsRender = true;
+  }
+
+  /**
+   * Start or stop the frame loop to match the two reasons for having one.
+   *
+   * Both conditions are held by other people — the owner mounts a second board for
+   * practice and hands frames to one of them, and the layout hides the figure when the
+   * centre is too narrow for two drawings — so neither may overwrite the other's answer.
+   * A resumed loop measures the container first: it may well have changed shape while
+   * nobody was drawing it.
+   */
+  private syncLoop(): void {
+    const looping = this.active && this.onScreen;
+    if (this.looping === looping) return;
+    this.looping = looping;
+    if (looping) {
+      this.invalidate();
+      this.resize();
+      this.animate();
+      return;
+    }
+    cancelAnimationFrame(this.frameHandle);
+    this.frameHandle = 0;
+    this.hoverPending = null;
+    this.cancelLongPress();
   }
 
   private animate = (): void => {
-    if (!this.active) return;
+    if (!this.looping) return;
     this.frameHandle = requestAnimationFrame(this.animate);
-    this.controls.update();
+    // Hover is resolved once per frame rather than once per movement: there is nothing
+    // to answer a movement with in between two frames.
+    this.applyPendingHover();
+    // The orbit keeps going after the hand has let go, and `update` answers whether that
+    // inertia moved the camera in this frame.
+    if (this.controls.update()) this.needsRender = true;
+    // Labels are laid out inside the frame, so an unfinished layout is a frame to draw.
+    if (this.labelsDirty) this.needsRender = true;
+    if (!this.needsRender) return;
+    this.needsRender = false;
     // Штриховка зависит от того, откуда смотрят, поэтому проверяется каждый кадр —
     // но сам пересчёт идёт, только если камера сдвинулась.
     if (this.flags.dashed) this.applyDashed();
@@ -4210,14 +4500,16 @@ export class Viewport {
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
     this.layoutLabels();
-    if (this.practiceMarker && this.practicePoint) {
-      const at = this.positionOf(this.practicePoint)?.clone().project(this.camera);
+    if (this.practiceMarker && this.practiceTarget) {
+      const asked = this.practiceTarget;
+      const world = this.practiceSpot(asked);
+      const at = world?.clone().project(this.camera);
       const size = this.renderer.getSize(new THREE.Vector2());
       this.practiceMarker.hidden = !at || at.z < -1 || at.z > 1;
       if (at) {
         this.practiceMarker.style.left = `${(at.x + 1) * size.x / 2}px`;
         this.practiceMarker.style.top = `${(1 - at.y) * size.y / 2}px`;
-        this.practiceMarker.dataset.point = this.practicePoint;
+        this.practiceMarker.dataset.point = practiceKey(asked);
       }
     }
   };

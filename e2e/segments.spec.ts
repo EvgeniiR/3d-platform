@@ -137,11 +137,12 @@ test('a segment and an edge build the point they meet at beyond their ends', asy
   await clickScene(page, middle(a1, b1));
 
   // Naming the second line runs the construction, and the platform says what it did:
-  // both lines were continued to reach the point.
+  // both lines were continued to reach the point. The column is then handed that point
+  // rather than the two lines that were named for it (D-093).
   await expect(page.locator('.capture-bar')).toHaveCount(0);
-  await expect(page.locator('.toast')).toContainText('Прямые продолжены; точка пересечения:');
-  const inspector = page.locator('.column--left .several-inspector');
-  await expect(inspector).toBeVisible();
+  await expect(page.locator('.center-status')).toContainText('Прямые продолжены; точка пересечения:');
+  await expect(page.locator('.column--left .several-inspector')).toHaveCount(0);
+  await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'point');
 
   // The point is on the drawing, and it is named: the point on BB₁ took M, so this is N.
   await expect(page.locator('.viewport-labels .scene-label__name', { hasText: /^N$/ })).toBeVisible();

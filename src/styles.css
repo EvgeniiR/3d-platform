@@ -95,6 +95,8 @@
   --z-flat-unavailable: 3;
   --z-capture-bar: 4;
   --z-center-status: 5;
+  /** Метка знакомства: поверх полос, которые висят над чертежом (см. `practice.css`). */
+  --z-practice-mark: 6;
   --center-status-height: calc(var(--target) + 12px);
   --z-drawer: 40;
   --z-popover: 45;
@@ -566,8 +568,16 @@ kbd {
   font-size: 14px;
 }
 
+/*
+ * The way back out of an inspector is a primary control, so it keeps the primary size.
+ *
+ * It used to be 26 px tall with a mouse — the coarse-pointer rule lifted it only at the
+ * board, where every target grows. But «К обзору» is how a teacher leaves an object at a
+ * PC too, and it is the one control in the column that a press must never miss (D-009).
+ */
 .context-panel__head .btn {
   gap: 6px;
+  min-height: 40px;
 }
 
 .context-panel__back-icon {
@@ -1577,10 +1587,22 @@ kbd {
   min-width: 0;
 }
 
+/*
+ * The press that saves the teacher's work keeps the primary size.
+ *
+ * Inside the strip the buttons came out 32 px tall at a PC, smaller than every other
+ * control in the shell — and «Выгрузить файл» is the only way a draft this build cannot
+ * read leaves the machine. A control that rescues work is not a place to save eight
+ * pixels (D-009).
+ */
 .storage-warning__actions {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.storage-warning__actions .btn {
+  min-height: 40px;
 }
 
 /*
@@ -2550,8 +2572,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * The capture prompt sits below the top row of the canvas rather than on top of it: it
  * stays up for a long time — the whole while the teacher keeps clicking the drawing —
  * and the coordinate readout in that corner has to stay readable throughout.
- */
-/*
+ *
+ * Под указатель полоса не попадает вовсе — как и остальные накладки холста
+ * (`.canvas-overlay`): она висит над чертежом, а просит указать объект *на* чертеже, и
+ * верхнее ребро параллелепипеда приходится ровно под неё. Проглоченное нажатие у доски
+ * означает, что до объекта не добраться совсем; поставить же полосу в поток нельзя — от
+ * её появления чертёж сдвинется под рукой, которая как раз в него целится. Нажатия
+ * принимает только кнопка «Остановить выбор».
+ *
  * По ширине полоса стоит посреди видимой части чертежа, а не посреди всей центральной
  * колонки: накладная створка закрывает край области, и полоса, отцентрованная по всей
  * ширине, уезжала под створку вместе с кнопкой «Остановить выбор» — выйти из выбора
@@ -2568,6 +2596,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   width: auto;
   max-width: 520px;
   margin-inline: auto;
+  pointer-events: none;
   min-height: var(--target);
   display: flex;
   align-items: flex-start;
@@ -2610,6 +2639,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .capture-bar .btn {
   flex: none;
   min-height: var(--target);
+  pointer-events: auto;
 }
 
 /* В тесном центре угловым показаниям всё равно негде поместиться рядом: полоса
@@ -3349,6 +3379,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .net-drawn,
 .proj-drawn {
   stroke-width: calc(2.5px * var(--flat-line, 1));
+}
+
+/* A bold line of a flat drawing.
+   The width lives here and not in the element's attribute: a presentation attribute loses
+   to any CSS rule, so «Сделать прямую жирной» quietly failed to reach either flat drawing —
+   the line kept its width while the test saw only the attribute itself. The two-class
+   selector outweighs the base rule rather than merely following it, so the width does not
+   depend on where the next rule lands in this file. */
+.net-cut.flat-bold,
+.net-fold.flat-bold,
+.net-drawn.flat-bold,
+.proj-edge.flat-bold,
+.proj-drawn.flat-bold,
+.proj-hidden.flat-bold {
+  stroke-width: calc(4.5px * var(--flat-line, 1));
 }
 
 /* One selection language across WebGL and both SVG views. The outline is kept
@@ -4218,6 +4263,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
   stroke-width: calc(1.5px * var(--flat-line, 1));
   stroke-dasharray: 6 5;
   stroke-opacity: 0.55;
+}
+
+/* The continuation of a line past its ends. Its dash is finer and denser than a hidden
+   line's: one dash pattern may not mean both «closed by the body» and «the line goes on».
+   The width comes from the line itself — a bold line is bold all the way. */
+.proj-continuation {
+  stroke-dasharray: 3.5 3;
+  stroke-opacity: 0.75;
 }
 
 .proj-face {

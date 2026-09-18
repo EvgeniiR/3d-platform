@@ -29,7 +29,7 @@ for (const template of ['cylinder', 'cone'] as const) {
   test(`a teacher's edited ${template} axis has complete coordinate givens after reload and in presentation`, async ({ page }) => {
     await page.goto('/'); await waitForScene(page);
     await openFigureEditor(page);
-    await page.getByLabel('Шаблон многогранника').selectOption(template);
+    await page.getByLabel('Заготовка фигуры').selectOption(template);
     await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
     await openObjectCatalog(page);
     const name = template === 'cylinder' ? 'O₁' : 'S';

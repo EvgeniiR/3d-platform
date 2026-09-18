@@ -153,7 +153,7 @@ for (const title of ['Правильная четырёхугольная пир
  */
 test('an octahedron measurement explains why the geometric argument is unavailable', async ({ page }) => {
   await openFigureEditor(page);
-  await page.getByLabel('Шаблон многогранника').selectOption('octahedron');
+  await page.getByLabel('Заготовка фигуры').selectOption('octahedron');
   await page.getByLabel('Что найти').selectOption('solid-volume');
   await method(page).selectOption('coordinate');
   await expect(method(page).locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');

@@ -19,6 +19,7 @@ import {
   type FacePreview,
   type LabelScale,
   type PickKind,
+  type PracticeTarget,
   type RenderFigure,
   type ScenePickHit,
   type StandardView,
@@ -55,8 +56,10 @@ export interface SceneController {
 }
 
 export interface ScenePanelProps {
-  practicePoint?: string | null;
-  allowPracticePick?: (hit: { kind: string; id?: string }) => boolean;
+  practiceTarget?: PracticeTarget | null;
+  allowPracticePick?: (hit: { kind: string; id?: string; pointIds?: readonly string[] }) => boolean;
+  /** Stops a request over several objects while the fixed lesson hides its floating strip. */
+  onStopPracticeCapture?: (() => void) | null;
   onPracticeMiss?: () => void;
   active?: boolean;
   /** Через него рельс дотягивается до раскрытия, не поднимая кадры анимации наверх. */
@@ -251,6 +254,21 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     };
   }, []);
 
+  /**
+   * The scene draws on request, and this is the standing request behind all of the ones
+   * below.
+   *
+   * Every effect in this panel tells the scene something, and every one of them has to
+   * ask for a frame; so will the one written next. A forgotten request does not show up
+   * as a red test — it shows up as a drawing frozen on the teacher's board. An effect
+   * with no dependency list runs after every commit of this panel, which is after every
+   * such conversation, and costs one frame per re-render — against the frame sixty times
+   * a second that all of this is for.
+   */
+  useEffect(() => {
+    viewportRef.current?.invalidate();
+  });
+
   useEffect(() => {
     const refit = lastRefit.current !== props.refitToken;
     lastRefit.current = props.refitToken;
@@ -265,7 +283,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setCues(props.cues);
   }, [props.cues]);
 
-  useEffect(() => { viewportRef.current?.setPracticePoint(props.practicePoint ?? null); }, [props.practicePoint]);
+  // The lesson rebuilds its answer on every render, so the scene is told about it by what
+  // it says rather than by the identity of the object that says it.
+  const practiceTargetKey = props.practiceTarget
+    ? props.practiceTarget.kind === 'point' ? `p:${props.practiceTarget.id}` : `l:${props.practiceTarget.a}:${props.practiceTarget.b}`
+    : '';
+  useEffect(() => { viewportRef.current?.setPracticeTarget(props.practiceTarget ?? null); }, [practiceTargetKey]);
 
   // The point ids the task data, an unfinished segment and a statement reference stand on
   // — not the chosen objects, which `selectedObjectsKey` below writes out.
@@ -462,6 +485,17 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                 }}
                 aria-label="Степень раскрытия фигуры"
               />
+            ) : props.onStopPracticeCapture ? (
+              /*
+               * The way out of a running request, where the fixed lesson can show it.
+               *
+               * Its own strip hangs over the drawing, and the lesson asks the teacher to
+               * press an object *on* the drawing — on a laptop the strip lands over the
+               * very edge the step names. The lesson's card already carries the request in
+               * words, so in the lesson the strip stays away and only its button comes
+               * here, beside the one that cancels an unfinished segment.
+               */
+              <Button practiceTarget="capture-stop" onClick={props.onStopPracticeCapture}>Остановить выбор</Button>
             ) : props.awaitingSegmentEnd && props.allowPracticePick ? (
               <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>Отменить отрезок</Button>
             ) : props.awaitingSegmentEnd ? (

@@ -125,7 +125,7 @@ export default defineConfig({
        * проверки раскладки.
        */
       name: 'board',
-      testMatch: /(board|targets|layout|net|projection|sketch|drag)\.spec\.ts$/,
+      testMatch: /(board|targets|layout|net|projection|section-picking|sketch|drag)\.spec\.ts$/,
       // У доски нет hover; мышиные preview/drag проверки остаются в desktop,
       // а здесь проверяются coarse-pointer и touch сценарии.
       grepInvert: /@mouse/,

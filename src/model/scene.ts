@@ -191,12 +191,20 @@ export function updateSection(scene: Scene, id: string, patch: Partial<SceneSect
 export function describeSection(
   scene: Scene,
   section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target'>>,
+  /**
+   * The case the sentence around it needs. The head noun is the only word that declines —
+   * the body stands in the genitive either way, and the letters do not decline at all — so
+   * one parameter carries the whole difference between «выбрано сечение MNK» and «перейти
+   * к сечению MNK», and no caller assembles the phrase for itself.
+   */
+  grammaticalCase: 'nominative' | 'dative' = 'nominative',
 ): string {
   const body = section.target === undefined
     ? null
     : scene.bodies.find((candidate) => candidate.id === section.target);
   const of = body ? `${bodyWordOf(body.kind)} ` : '';
-  return `сечение ${of}${section.plane.map((id) => pointName(scene, id)).join('')}`;
+  const head = grammaticalCase === 'dative' ? 'сечению' : 'сечение';
+  return `${head} ${of}${section.plane.map((id) => pointName(scene, id)).join('')}`;
 }
 
 /**
@@ -348,7 +356,7 @@ function describeRadius(scene: Scene, radius: BodyRadius): string {
 
 /**
  * True when the document has no figure at all — no vertex, no round solid, nothing the 3D
- * stage could show. Reached through «Изменить → Шаблон многогранника → Пустая сцена», and
+ * stage could show. Reached through «Изменить → Заготовка фигуры → Пустая сцена», and
  * the ordinary state of a document a teacher starts on the «Набросок» page.
  *
  * Used to decide whether pairing a flat drawing with the figure is an offer worth making:
@@ -364,7 +372,17 @@ export function isSceneEmpty(scene: Scene): boolean {
 const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 
 export function suggestAuxName(scene: Scene): string {
-  const used = new Set(scene.points.map((p) => p.name));
+  return nextAuxName(new Set(scene.points.map((p) => p.name)));
+}
+
+/**
+ * The same choice asked of a set of names rather than of a scene.
+ *
+ * It exists for the one caller that has to name a point *before* building it: the fixed
+ * introduction says «поставит точку N» while the request is still collecting, and the
+ * letter in that sentence has to be the letter the drawing will then show.
+ */
+export function nextAuxName(used: ReadonlySet<string>): string {
   for (const name of AUX_NAMES) if (!used.has(name)) return name;
   for (let i = 1; i < 100; i += 1) {
     for (const name of AUX_NAMES) {
@@ -372,7 +390,7 @@ export function suggestAuxName(scene: Scene): string {
       if (!used.has(candidate)) return candidate;
     }
   }
-  return `X${scene.points.length + 1}`;
+  return `X${used.size + 1}`;
 }
 
 export function suggestVertexName(scene: Scene): string {
@@ -1056,6 +1074,15 @@ export function withSegment(
   a: string,
   b: string,
   kind: Segment['kind'] = 'drawn',
+  /**
+   * The look a newly drawn line is born with.
+   *
+   * Only a new line takes it: a line that already stands keeps what the teacher gave it,
+   * for the same reason its origin is fixed above. Today one caller uses it — the sides
+   * of a section are born in the section's own colour, so that one object is one colour
+   * on the drawing (D-092).
+   */
+  style?: Pick<Segment, 'color' | 'bold'>,
 ): Scene {
   if (a === b) return scene;
   if (edges.has(canonicalEdgeKey(a, b))) return scene;
@@ -1063,7 +1090,14 @@ export function withSegment(
   // Происхождение существующей линии неизменно: повторное проведение ребра не
   // превращает его в пользовательское построение и наоборот.
   if (exists) return scene;
-  const segment: Segment = { id: segmentId(a, b), a, b, kind };
+  const segment: Segment = {
+    id: segmentId(a, b),
+    a,
+    b,
+    kind,
+    ...(style?.color === undefined ? {} : { color: style.color }),
+    ...(style?.bold === true ? { bold: true } : {}),
+  };
   return { ...scene, segments: [...scene.segments, segment] };
 }
 

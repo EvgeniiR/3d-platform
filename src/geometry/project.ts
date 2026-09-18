@@ -28,6 +28,7 @@
  */
 
 import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
+import { standingReach } from './continuation';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, solidSpan, sphereEquator, type Solid } from './quadric';
 import { insideFlat } from './unfold';
 import { edgeKey, frontFaces, occluded, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
@@ -71,6 +72,8 @@ export interface ProjectionInput {
     kind: 'edge' | 'drawn';
     a: Vec;
     b: Vec;
+    /** Whether the line is continued past its ends — see `ProjectedContinuation`. */
+    extend?: boolean;
   }[];
   faces: readonly { ids: readonly string[]; corners: readonly Vec[]; color?: number }[];
   circles: readonly {
@@ -115,6 +118,38 @@ export interface ProjectedEdge {
   terminal: boolean;
   /** Единственная позиция размерной подписи для всех кусков исходного отрезка. */
   labelAt: Pt2 | null;
+}
+
+/**
+ * The dashed continuation of a continued line, past both of its ends.
+ *
+ * A parallel projection of the continued line *is* the continuation of the projected
+ * line — the picture stays exact, and the drawing that a teacher calls «прямая AC» shows
+ * a line rather than a segment. Without it a point built on the continuation — the first
+ * move of the school trace method — stood on this drawing alone, with nothing reaching it.
+ *
+ * The record is one per line and carries both ends of the *whole* continued line, in the
+ * drawing and in space, because the press that lands on the dashes is located along that
+ * whole line: rendering and picking take the same ends, exactly as the sketch page's
+ * `lineDisplayEnds` already does, so a visible dash never becomes a dead zone.
+ *
+ * The middle of the line is not here: the line itself is already among `edges`, cut by
+ * visibility, and drawing over it would double the ink.
+ */
+export interface ProjectedContinuation {
+  /** Линия, из которой оно растёт: по ней берутся цвет и толщина. Другого ключа у него
+   *  нет и не нужно — продолжение у линии одно. */
+  sourceId: string;
+  aId: string;
+  bId: string;
+  kind: 'edge' | 'drawn';
+  /** The dash before the first end: from the far edge of the continuation to the line. */
+  before: readonly [Pt2, Pt2];
+  /** The dash past the second end. */
+  after: readonly [Pt2, Pt2];
+  /** The ends of the whole continued line in space — `before[0]` and `after[1]` on the drawing. */
+  spaceA: Vec;
+  spaceB: Vec;
 }
 
 export interface ProjectedFace {
@@ -190,6 +225,8 @@ export interface Projection {
   view: Vec;
   points: ProjectedPoint[];
   edges: ProjectedEdge[];
+  /** The dashed continuations of continued lines — one record per line. */
+  continuations: ProjectedContinuation[];
   faces: ProjectedFace[];
   circles: ProjectedCircle[];
   sections: ProjectedSection[];
@@ -330,6 +367,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     view: [0, 0, -1],
     points: [],
     edges: [],
+    continuations: [],
     faces: [],
     circles: [],
     sections: [],
@@ -417,6 +455,7 @@ export function project(input: ProjectionInput, base: ProjectionBase): Projectio
     view,
     points,
     edges: projectEdges(input, faces, center, view, solids, flat, span),
+    continuations: projectContinuations(input, flat, span),
     faces,
     circles,
     sections,
@@ -704,18 +743,97 @@ function projectEdges(
 
   // Заднее ребро куба ложится ровно на переднее. Побеждает видимое: пунктир из-под
   // сплошной линии виден не был бы, а чертёж от него стал бы мохнатым.
-  const best = new Map<string, ProjectedEdge>();
+  //
+  // Whose line stays there is a second question, and it has a different answer: a line
+  // the teacher drew is never the one that goes. Looking at a cube along its base, the
+  // diagonal AB₁ lands exactly on the edge AB, and the edge-on face it lies in makes it
+  // «closed by the body» — so the red bold line a teacher had drawn simply disappeared
+  // from this drawing while the catalogue went on listing it. The place keeps the
+  // visibility the winner gives it, because that is a statement about the figure; the
+  // line drawn there keeps its own colour, thickness and arrow, because those are a
+  // statement of the teacher's. Hiding an object is decided in one place for all three
+  // drawings (`visibility.ts`), and coincidence may not become a second such place.
+  const places = new Map<string, ProjectedEdge[]>();
   for (const edge of drawn) {
     const key = placeKey(edge.a, edge.b);
-    const known = best.get(key);
-    if (!known || rank(edge) < rank(known)) best.set(key, edge);
+    const known = places.get(key);
+    if (known) known.push(edge);
+    else places.set(key, [edge]);
   }
-  return drawn.filter((edge) => best.get(placeKey(edge.a, edge.b)) === edge);
+  const survivors = new Map<string, { edge: ProjectedEdge; hidden: boolean }>();
+  for (const [key, group] of places) {
+    let place = group[0];
+    let own: ProjectedEdge | undefined;
+    for (const edge of group) {
+      if (rank(edge) < rank(place)) place = edge;
+      if (edge.kind === 'drawn' && (!own || rank(edge) < rank(own))) own = edge;
+    }
+    survivors.set(key, { edge: own ?? place, hidden: place.hidden });
+  }
+  return drawn.flatMap((edge) => {
+    const survivor = survivors.get(placeKey(edge.a, edge.b));
+    if (!survivor || survivor.edge !== edge) return [];
+    return [edge.hidden === survivor.hidden ? edge : { ...edge, hidden: survivor.hidden }];
+  });
 }
 
 /** Кто остаётся из совпавших линий: сперва видимые, среди равных — проведённые. */
 function rank(edge: ProjectedEdge): number {
   return (edge.hidden ? 2 : 0) + (edge.kind === 'drawn' ? 0 : 1);
+}
+
+/**
+ * How far past its ends a continued line runs.
+ *
+ * The scene's own rule, in the drawing's own scale: far enough to leave the figure, and
+ * never shorter than half the line, so a short line is continued visibly too. The reach
+ * stays finite on purpose — a drawing shows where the line goes, and an endless one would
+ * only push the figure into a corner of the frame. Whatever stands on the line is reached
+ * in any case (`standingReach`), and by the same share as on the spatial drawing.
+ */
+function continuationReach(length: number, span: number, standing: number): number {
+  return Math.max(span * 0.6 - length / 2, length * 0.5, standing * length);
+}
+
+/**
+ * The continuations of the drawing's lines.
+ *
+ * Computed on the plane and carried back into space by the very same share: a parallel
+ * projection is affine, so a place that lies a share `k` past the end on the drawing lies
+ * the same share `k` past the end in space. A line looked at end-on collapses to a point,
+ * and a point has nothing to continue.
+ */
+function projectContinuations(
+  input: ProjectionInput,
+  flat: (at: Vec) => Pt2,
+  span: number,
+): ProjectedContinuation[] {
+  const result: ProjectedContinuation[] = [];
+  for (const segment of input.segments) {
+    if (!segment.extend) continue;
+    const a = flat(segment.a);
+    const b = flat(segment.b);
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy);
+    if (length <= span * 1e-9) continue;
+    const standing = standingReach(segment.a, segment.b, input.points.map((point) => point.xyz));
+    const share = continuationReach(length, span, standing) / length;
+    const direction = sub(segment.b, segment.a);
+    const tail: Pt2 = [a[0] - dx * share, a[1] - dy * share];
+    const beyond: Pt2 = [b[0] + dx * share, b[1] + dy * share];
+    result.push({
+      sourceId: segment.id,
+      aId: segment.aId,
+      bId: segment.bId,
+      kind: segment.kind,
+      before: [tail, a],
+      after: [b, beyond],
+      spaceA: add(segment.a, scale(direction, -share)),
+      spaceB: add(segment.a, scale(direction, 1 + share)),
+    });
+  }
+  return result;
 }
 
 /** Точка пространства → точка чертежа. */

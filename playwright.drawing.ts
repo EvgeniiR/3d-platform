@@ -8,11 +8,15 @@ import { cpus } from 'node:os';
  * Both Playwright configurations ask the same question, so it is answered here once.
  *
  * Playwright starts Chrome with `--use-angle=swiftshader-webgl`: WebGL is computed on the
- * processor. This scene draws every frame whether or not anything moved, so one such
- * browser keeps about four cores busy by itself — measured here at 6.8 s of processor time
- * per sixty frames. That is the whole reason a second worker used to cost more than it
- * bought: the frames the touch profile measures its gestures in arrived late, and a dozen
- * tests per run failed for the machine rather than for the product.
+ * processor, and sixty frames of this scene cost about 6.8 s of processor time there —
+ * four cores' worth, for one browser. Since D-094 the scene draws only what changed, which
+ * takes the waiting out of that bill: one spec file measured here fell from 550 s of
+ * browser processor time to 176 s, about four and a half cores to two. What a moving scene
+ * costs is unchanged, though, and the checks are made of moving scenes. That is the whole
+ * reason a second worker used to cost more than it bought: the frames the touch profile
+ * measures its gestures in arrived late, and a dozen tests per run failed for the machine
+ * rather than for the product. The count below therefore stays as it was; it is the load
+ * on the machine that changed, not the arithmetic behind the count.
  *
  * A graphics card changes that arithmetic instead of arguing with it. Handed the render
  * node, the same sixty frames cost 0.45 s — a fifteenth — and four browsers then fit on a

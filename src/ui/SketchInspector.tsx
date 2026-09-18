@@ -1096,7 +1096,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
  * `sketchPresetReplacementConfirmation` already uses for inserting a preset over one.
  *
  * There is deliberately no figure-removal action here. A document without a figure is
- * reached only through «Изменить → Шаблон многогранника → Пустая сцена» in the template
+ * reached only through «Изменить → Заготовка фигуры → Пустая сцена» in the template
  * list — that remains the right door for its own, different scenario (building an
  * arbitrary convex polyhedron vertex by vertex, per the in-app help), and is not this
  * page's concern: the sketch works independently of the figure, never reads its points,

@@ -80,8 +80,8 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
                 <div className="help-start__copy">
                   <p className="help-start__eyebrow">Попробуйте вместе с подсказками</p>
                   <h3>Первый чертёж для урока</h3>
-                  <p className="help-lead">Проведите диагональ грани, рассмотрите её на развёртке и выберите вид, удобный для объяснения классу. В конце откройте готовую задачу из задачника.</p>
-                  <p className="help-start__meta">Около 5 минут · Мышь или касание</p>
+                  <p className="help-lead">Проведите диагональ грани, постройте сечение параллелепипеда, рассмотрите чертёж на развёртке и проекции. В конце откройте готовую задачу из задачника и решите её — с шагами и скрытым до времени ответом.</p>
+                  <p className="help-start__meta">Около 10 минут · Мышь или касание</p>
                   {onTry ? <button type="button" className="help-button help-button--primary" onClick={onTry}>{practiceActive || hasPractice ? 'Продолжить знакомство' : 'Начать знакомство'}</button> : null}
                   <p className="help-start__safety">{practiceActive || hasPractice
                     ? 'Продолжите с того места, где остановились. Ваша работа осталась на месте.'
@@ -89,7 +89,7 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
                 </div>
                 <figure className="help-start__visual help-lesson-visual">
                   <IntroDrawing />
-                  <figcaption>Вы построите эту диагональ сами и сравните её вид на фигуре, развёртке и проекции.</figcaption>
+                  <figcaption>Это сечение вы построите сами — так, как его строят у доски: по следу секущей плоскости в точке N.</figcaption>
                 </figure>
               </div>
               <p className="help-start__orientation">В рабочем окне слева — «Построение», в центре — чертёж, справа — «Задача и решение». Закрытые панели открываются одноимёнными кнопками над чертежом.</p>

@@ -318,7 +318,10 @@ export function planSectionParts(
       alongEdges.push(faceRefsForDisplay(next, [from, to]).map((id) => pointName(next, id)).join(''));
       continue;
     }
-    next = withSegment(next, edges, from, to, 'drawn');
+    // Born in the section's own colour: the side a teacher is looking at belongs to the
+    // cut, and one object must not read as two (D-092). Recolouring the section afterwards
+    // carries them along — `withSectionStyle`.
+    next = withSegment(next, edges, from, to, 'drawn', { color: section.color, bold: section.bold });
   }
 
   // Named by the object's own name, not by the polygon walk: the walk may start at any
@@ -680,6 +683,67 @@ export function sectionOwnConstructions(
   };
 }
 
+/**
+ * The section whose side this drawn line is, if it is one.
+ *
+ * Once «Построить вершины и стороны» has run, the outline a class is looking at is drawn
+ * by ordinary segments, and a press on it names the segment — rightly, because its
+ * midpoint is a construction a teacher asks for. But the whole the line belongs to then
+ * has no route from the part: the object's own actions live one click away on a fill that
+ * a teacher has no reason to aim at. This answers «чего это сторона» so that the inspector
+ * can offer the way up (D-092).
+ */
+export function sectionOfSide(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  segment: string,
+): SceneSection | null {
+  for (const section of scene.sections) {
+    if (sectionPartSegments(scene, resolved, faces, section.id).includes(segment)) return section;
+  }
+  return null;
+}
+
+/**
+ * The section's look, carried onto the sides its own press drew.
+ *
+ * «Построить вершины и стороны» turns the sides into ordinary segments, and from that
+ * moment the section stops drawing its own line over them. Without this the object splits
+ * in two: the swatch says «синий», the fill obeys it, and the outline the class is looking
+ * at keeps the colour it was born with. One object is one colour, so a change to the
+ * section reaches the lines that stand for it (D-092).
+ *
+ * Only the sides this section drew are touched — `sectionOwnConstructions`, the same
+ * notion «Убрать вершины и стороны» removes. A side the teacher recoloured by hand is
+ * therefore overwritten too, and deliberately: it is part of the cut, not a line of its
+ * own, and the alternative is a section nobody can paint.
+ */
+export function withSectionStyle(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  id: string,
+): Scene {
+  const section = scene.sections.find((candidate) => candidate.id === id);
+  if (!section) return scene;
+  const sides = new Set(sectionPartSegments(scene, resolved, faces, id));
+  if (sides.size === 0) return scene;
+  let changed = false;
+  const segments = scene.segments.map((segment) => {
+    if (!sides.has(segment.id)) return segment;
+    const color = section.color;
+    const bold = section.bold === true;
+    if (segment.color === color && (segment.bold === true) === bold) return segment;
+    changed = true;
+    const next = { ...segment };
+    if (color === undefined) delete next.color; else next.color = color;
+    if (bold) next.bold = true; else delete next.bold;
+    return next;
+  });
+  return changed ? { ...scene, segments } : scene;
+}
+
 /** How much of this section's own drawing already stands, and whether it still fits. */
 export interface SectionPartsState {
   /** Corners of the current polygon that already have their point. */
@@ -688,6 +752,17 @@ export interface SectionPartsState {
   total: number;
   /** Constructions left over from an earlier shape of the figure. */
   stale: number;
+  /**
+   * How much of what stands is *this section's own* — the count «Убрать вершины и стороны»
+   * would take away.
+   *
+   * It is not `built`. A corner that fell on a vertex of the figure is named by that vertex
+   * and belongs to nobody, so a cut like `ACB₁` of a cube reads `built: 3` the moment it is
+   * created, before a single press. Offering a red «Убрать» there is a promise the press
+   * cannot keep: it would find nothing to remove. `sectionOwnConstructions` is the one
+   * notion of «собственное построение сечения», and this is its size.
+   */
+  own: number;
 }
 
 export function sectionPartsState(
@@ -701,10 +776,12 @@ export function sectionPartsState(
   if (!section || found?.geometry?.kind !== 'polygon') return null;
   const places = sectionCorners(scene, section, found.geometry, resolved);
   const leftovers = staleSectionParts(scene, resolved, faces, id);
+  const own = sectionOwnConstructions(scene, resolved, faces, id);
   return {
     built: places.filter((place) => place.pointId !== null).length,
     total: places.length,
     stale: leftovers.points.length + leftovers.segments.length,
+    own: own.points.length + own.segments.length,
   };
 }
 
