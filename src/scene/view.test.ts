@@ -3,13 +3,13 @@ import { LABEL_SCALES, LABEL_SCALE_STEPS, labelScaleFactor } from './view';
 
 /**
  * The table of drawing sizes is read by the scene, by both flat drawings and by the
- * stylesheet through the renderer. A number that stopped growing, or a first step that
- * no longer meant «as designed», would quietly change every drawing at once.
+ * stylesheet through the renderer. Steps must grow from the readable default, which
+ * can itself be larger than the renderers' base sizes.
  */
 describe('drawing size steps', () => {
-  it('starts at the size the drawings are designed at', () => {
+  it('starts with the normal step without shrinking the base drawing', () => {
     expect(LABEL_SCALES[0]).toBe('normal');
-    expect(labelScaleFactor('normal')).toBe(1);
+    expect(labelScaleFactor('normal')).toBeGreaterThanOrEqual(1);
   });
 
   it('grows with every step and reaches about double at the top', () => {
@@ -25,7 +25,7 @@ describe('drawing size steps', () => {
       const { factor, veil } = LABEL_SCALE_STEPS[scale];
       expect(veil).toBeGreaterThanOrEqual(LABEL_SCALE_STEPS.normal.veil);
       expect(veil).toBeLessThanOrEqual(1);
-      if (factor > 1) expect(veil).toBeGreaterThan(LABEL_SCALE_STEPS.normal.veil);
+      if (factor > LABEL_SCALE_STEPS.normal.factor) expect(veil).toBeGreaterThan(LABEL_SCALE_STEPS.normal.veil);
     }
   });
 });

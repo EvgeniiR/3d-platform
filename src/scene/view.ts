@@ -71,9 +71,9 @@ export interface LabelScaleStep {
  * step is close to double, which is what the last row of a classroom needs.
  */
 export const LABEL_SCALE_STEPS: Readonly<Record<LabelScale, LabelScaleStep>> = {
-  normal: { factor: 1, veil: 0.88 },
-  large: { factor: 1.4, veil: 0.95 },
-  huge: { factor: 1.8, veil: 0.95 },
+  normal: { factor: 1.12, veil: 0.88 },
+  large: { factor: 1.6, veil: 0.95 },
+  huge: { factor: 2, veil: 0.95 },
 };
 
 export function labelScaleFactor(scale: LabelScale): number {

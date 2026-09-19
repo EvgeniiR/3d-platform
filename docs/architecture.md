@@ -4090,7 +4090,9 @@ Font size is set by the `--fs-body / --fs-secondary / --fs-caption / --fs-micro`
 Instructional text is never smaller than `--fs-secondary`: it is read from a classroom
 distance. `--fs-caption` remains for dense tables and numeric cells whose meaning is carried
 by the column, `--fs-micro` only for capitalized section headers. With a coarse pointer, the
-whole scale grows.
+whole scale grows. Construction notices use `--fs-body + 2px` with a bounded width and
+wrapping; capture prompts, drawing status and field errors use `--fs-body`. Field labels,
+task summaries and task-field hints use at least `--fs-secondary`, including on touch boards.
 
 A disabled state is a style, not transparency: on a projector, a semi-transparent button
 turns into a smudge, and telling a working control from a non-working one is still
@@ -4106,7 +4108,8 @@ and it multiplies everything that is read at a distance: label text, the screen-
 offsets that keep a label clear of its own marker, point markers, line widths and
 arrowheads. Enlarging only the letters would leave them standing over hairlines.
 
-The factors live in `LABEL_SCALE_STEPS` (`src/scene/view.ts`) and nowhere else. The scene
+The factors live in `LABEL_SCALE_STEPS` (`src/scene/view.ts`) and nowhere else: 1.12, 1.6
+and 2 relative to the renderers' base sizes. Even the normal step enlarges that base. The scene
 multiplies every `linewidth` by the step in one place, inside `fatLine`/`fatSegments`, so
 a bold line stays exactly as much bolder than a plain one as it was designed to be; a
 point marker and the sphere that takes a click at it grow together, so an enlarged dot

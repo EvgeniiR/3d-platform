@@ -22,11 +22,11 @@ test.beforeEach(async ({ page }) => {
 const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
   [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
 
-/** Where the vertices sit on the canvas: the scene answers that itself, in move mode. */
+/** Probe inside each vertex target: edge midpoints cannot be averaged from hit-area borders. */
 async function vertexSpots(page: Page, names: readonly string[]): Promise<[number, number][]> {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spots: [number, number][] = [];
-  for (const name of names) spots.push(await findPointSpot(page, name));
+  for (const name of names) spots.push(await findPointSpot(page, name, { preferInterior: true }));
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   return spots;
 }

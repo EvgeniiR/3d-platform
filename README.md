@@ -82,10 +82,12 @@ workspace, while Escape returns to the opening button.
   they are not saved, exported, shared or restored after a reload or another task. For a
   drawing that belongs to the lesson, use «Набросок».
 - **The drawing can be sized for the back row.** «Оформление ▾» → «Подписи» → «Размер»
-  offers «обычный», «крупнее» and «крупно». A step enlarges the whole readable drawing —
+  offers «обычный», «крупнее» and «крупно», with readable labels from the default size.
+  A step enlarges the whole readable drawing —
   vertex names, point markers, line widths and arrowheads — on the spatial scene, the net
   and the orthographic drawing alike. It is saved with the lesson and is never applied on
-  its own, so the class sees the drawing the teacher prepared.
+  its own, so the class sees the drawing the teacher prepared. Construction notices use larger,
+  wrapping text; action prompts and input errors remain readable on a touch board.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
   device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
