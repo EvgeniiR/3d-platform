@@ -1042,6 +1042,63 @@ otherwise (`sketchPresetReplacementConfirmation` in the new `app/sketchPresetCha
 `ConfirmModal` from `ui/Modals.tsx`). The picker itself stays open after a decline, so a
 teacher can try another preset without reopening the chooser.
 
+## Temporary drawing over the scene
+
+«Рисовать» in `ScenePanel` opens an explicitly temporary classroom drawing mode, in
+ordinary preparation and in presentation. After a successful capture, `App` enters
+presentation through its normal entry action if necessary. `ScenePanel` keeps the returned
+restoration callback for exit or unmount; an already active presentation stays active.
+A failed capture leaves the workspace mode unchanged. The frozen picture is captured before
+this layout change and scales into the expanded scene area without moving its labels.
+It offers a pencil, translucent marker, text, and whole-mark deletion («Удалить»).
+The tools use an outlined pencil, an empty marker circle, a T and a trash can.
+Native mouse cursors identify the pencil tip, the scaled marker footprint (an empty
+circle), and the deletion target (a crosshair with a trash can); text keeps its standard
+cursor. Contrasting outlines keep drawing cursors readable over the scene. Text is edited by a tap and moved by a drag with the text tool.
+A local history owns Undo, Redo, and reversible Clear; none of these actions reaches the
+lesson reducer. «Стереть и выйти» explicitly discards the session. Escape cancels a
+pending stroke or text edit; otherwise it focuses the explicit exit instead of silently
+erasing completed work. Reload starts with no ink and no active drawing mode (D-016,
+D-042). This mode does not replace the persistent schematic Sketch page.
+
+The surface is a frozen picture, not a world plane in front of a perspective camera.
+A plane and vertices at different depths drift apart under camera translation, including
+the distance adjustment during resize. `Viewport.capturePicture` instead copies the
+freshly rendered canvas and its laid-out CSS labels synchronously; WebGL buffers are not
+assumed to survive a frame. It consumes orbit inertia while preserving the chosen camera
+position and target. The scene loop and unfolding animation pause, and all input goes
+to the drawing surface until exit. The surface fills the available scene area, including
+blank margins around the capture. Ink coordinates belong to the captured picture and may
+extend beyond its bounds. Text records its measured size in this disposable model.
+`fitInkWorkspace` fits a symmetric envelope around the picture centre containing both the
+capture and completed notes; empty margins do not accumulate between resizes. Resizing
+applies one uniform transform to the captured canvas, labels, ink and hit coordinates.
+Returning to the scene uses the existing camera; a real container resize still receives
+the ordinary camera reframing.
+
+`SceneInk.tsx` owns a native modal drawing surface, so the workspace behind it is inert
+and its shortcuts cannot change the lesson. Closing a text editor restores focus to the
+drawing surface. The dialog owns keyboard commands, with a capture-phase fallback for
+keys targeted outside it after browser focus loss; text fields retain native text undo.
+Ctrl/Cmd+S is consumed because temporary ink has no save action. Its toolbar occupies the
+existing tool-rail area without resizing or covering the figure. Only the session heading, exit and tool
+hint sit over the picture. `sceneInk.ts` contains the disposable item/history types,
+frame transform and continuous eraser intersection arithmetic. It has no dependency on
+the document or exact model. Stroke rendering and picking use the same smoothed curve;
+coalesced pointer samples are filtered in screen pixels and drafts repaint at most once
+per animation frame. One stroke, text edit/move or eraser sweep is one history step;
+pointer cancellation, lost capture and resize roll back the unfinished gesture. Secondary
+pointers never turn the camera or start another stroke. Completed text and pencil strokes
+remain above marker strokes. A marker stroke applies opacity once, rather than darkening
+itself every time pointer samples overlap.
+
+The image and all notes are released when the component unmounts. They never enter
+`Scene`, `PresentationState`, document history, draft persistence, exports or shares.
+No document format migration is needed. Property tests sweep frame sizes and eraser
+crossings; `e2e/scene-ink.spec.ts` covers the interaction, resize, touch, presentation,
+independent history and disposal paths. `e2e/board.spec.ts` checks the neutral initial
+and reloaded workspace with the visible drawing entry.
+
 ## Dimensions and the magnitude of length
 
 Geometry is always computed in dimensionless coefficients, and a magnitude is restored at

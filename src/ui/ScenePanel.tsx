@@ -31,6 +31,8 @@ import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { selectionKey, type OperandKind, type SceneObjectSelection } from '../app/selection';
 import { Button, Segmented, Switch, TextInput } from './atoms';
+import type { SceneSnapshot } from '../scene/snapshot';
+import { DrawingIcon, SceneInk } from './SceneInk';
 
 /** Что сцена сообщает наружу — общей строке состояния под чертежами и рельсу. */
 export interface SceneReport {
@@ -62,6 +64,8 @@ export interface ScenePanelProps {
   onStopPracticeCapture?: (() => void) | null;
   onPracticeMiss?: () => void;
   active?: boolean;
+  /** Enters the drawing workspace and returns the action restoring its previous mode. */
+  onStartDrawing: () => () => void;
   /** Через него рельс дотягивается до раскрытия, не поднимая кадры анимации наверх. */
   controller: RefObject<SceneController | null>;
   /** Состояние сцены для общей строки состояния: меняется редко, не покадрово. */
@@ -215,6 +219,15 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // Замерший перенос — тоже состояние вида, а не работы: приходит покадрово.
   const [dragFreeze, setDragFreeze] = useState<DragFreezeReason | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [ink, setInk] = useState<SceneSnapshot | null>(null);
+  const [inkError, setInkError] = useState(false);
+  const finishDrawing = useRef<(() => void) | null>(null);
+  const closeDrawing = () => {
+    setInk(null);
+    finishDrawing.current?.();
+    finishDrawing.current = null;
+  };
+  useEffect(() => () => { finishDrawing.current?.(); }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -417,9 +430,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // Кнопка раскрытия стоит в рельсе снаружи, а кадры анимации остаются здесь:
   // гонять шестьдесят перерисовок страницы в секунду ради ползунка незачем.
   useLayoutEffect(() => {
-    viewportRef.current?.setActive(props.active !== false);
+    viewportRef.current?.setActive(props.active !== false && ink === null);
     if (props.active === false) cancelAnimationFrame(foldPlay.current);
-  }, [props.active]);
+  }, [props.active, ink]);
 
   useImperativeHandle(props.controller, () => ({
     toggleFold: () => {
@@ -451,6 +464,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   return (
     <div className="scene-panel">
       <div className="viewport" ref={hostRef}>
+        {ink && hostRef.current ? <SceneInk snapshot={ink} host={hostRef.current} onClose={closeDrawing} /> : null}
         <div className="canvas-overlay canvas-overlay--top">
           {/* Координаты той точки, о которой сейчас идёт речь: под курсором, под пальцем
               или в переносе. В углу, чтобы не засорять сам чертёж. */}
@@ -462,6 +476,21 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               </div>
             ) : null}
           </div>
+        {!props.allowPracticePick ? <div className="overlay-group overlay-group--plain scene-ink-launch">
+          <Button disabled={dragging} onClick={() => {
+            const viewport = viewportRef.current;
+            if (!viewport) return;
+            cancelAnimationFrame(foldPlay.current);
+            try {
+              const snapshot = viewport.capturePicture();
+              finishDrawing.current = props.onStartDrawing();
+              setInk(snapshot);
+              setInkError(false);
+            }
+            catch { setInkError(true); }
+          }}><DrawingIcon />Рисовать</Button>
+          {inkError ? <span role="alert">Не удалось открыть рисование. Попробуйте ещё раз.</span> : null}
+        </div> : null}
         </div>
 
         <div className="canvas-overlay canvas-overlay--bottom">

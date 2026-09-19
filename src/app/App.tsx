@@ -4166,6 +4166,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   active={active}
                 controller={sceneController}
                 onReport={setSceneReport}
+                onStartDrawing={() => {
+                  if (presentationMode) return () => {};
+                  enterPresentation();
+                  return leavePresentation;
+                }}
                 figure={figure}
                 foldPlan={foldPlan}
                 cues={sceneCues}
