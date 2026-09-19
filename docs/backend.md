@@ -450,6 +450,20 @@ and view receipts use IP even when an optional session is present. Public limits
 classroom behind one school NAT, while account limits remain shared across that account's
 devices. Exceeding it returns `429` with `Retry-After`.
 
+## Anonymous service metrics
+
+`POST /api/telemetry` accepts only one of four fixed event codes and updates one daily
+aggregate row in `telemetry_daily`. It receives no cookie (`credentials: omit`), does not
+look up a session, and its body cannot carry an identifier or arbitrary value. The table has
+only `day`, `event`, and `count`; it has no IP, account, session, device, task, scene, or
+timestamp column. IP can exist transiently in the in-memory rate limiter and short-lived
+operational logs, but is not analytics data.
+
+The endpoint is best effort: the client sends each code once per loaded page and ignores a
+network failure. The offline build makes no request. The private aggregate report is a direct
+SQL query, for example `select day, event, count from telemetry_daily order by day desc,
+event`; it is deliberately not a public API or a user-facing counter. See D-095.
+
 ## Database maintenance
 
 Tombstone collection, session/account cleanup, and expired view-receipt collection run on an in-process timer
@@ -506,6 +520,7 @@ to wait for all of it.
 | `server/routes/catalog.ts` | public profile, catalog discovery, publication, listing status, views |
 | `server/routes/discussion.ts` | public taskbook discussions and authenticated contributions |
 | `server/routes/favorites.ts` | the account's private marks: the whole set, one address at a time |
+| `server/telemetry.ts` | fixed anonymous event validation, daily aggregate write, and public best-effort route |
 | `server/catalog/record.ts` | catalog metadata/payload validation and query-bound cursors |
 | `server/catalog/store.ts` | profiles, immutable catalog snapshots, listing state, transactional view receipts and collection |
 | `server/catalog/discussion.ts` | allowed targets, votes, comment pages, idempotent creation and deletion |

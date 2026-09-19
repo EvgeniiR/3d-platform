@@ -70,6 +70,28 @@ receives this response — it exists for diagnostics.
 neither interprets nor rewrites them: sorting and conflict resolution run on them. Server
 time is recorded separately (`synced_at`) and is never sent back out.
 
+## Anonymous telemetry
+
+### `POST /api/telemetry`
+
+The cloud build may send a best-effort aggregate increment. The request has no credentials
+and its exact JSON body is one of:
+
+```json
+{ "event": "application-opened" }
+```
+
+Allowed `event` values are `application-opened`, `scene-edited`, `solution-prepared`, and
+`share-created`. No other key is accepted. In particular, a client must not send an account,
+session, IP address, cookie, device/browser value, task or scene identifier, timestamp, or
+free text.
+
+The route requires the same-origin headers required by every mutation. It returns `204` on
+acceptance and does not expose the resulting aggregate. `400 invalid-telemetry` means the
+body was not exactly one allowed event. `403 forbidden-origin` and `429 rate-limited` follow
+the general rules. The client ignores every failure and never retries in a way that delays
+teacher work.
+
 ## Authentication
 
 Three ways to sign in: a password by email address, `google`, `yandex`. Any other

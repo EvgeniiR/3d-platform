@@ -16,6 +16,7 @@ export type ApiErrorCode =
   | 'invalid-discussion'
   | 'favorites-limit'
   | 'comment-exists'
+  | 'invalid-telemetry'
   | 'invalid-json'
   | 'unsupported-content-type'
   | 'invalid-document'

@@ -86,6 +86,7 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
                   <p className="help-start__safety">{practiceActive || hasPractice
                     ? 'Продолжите с того места, где остановились. Ваша работа осталась на месте.'
                     : 'Учебный пример откроется отдельно. Ваша работа останется на месте.'} Пример доступен до перезагрузки страницы.</p>
+                  <p className="help-small">В веб-версии площадка считает общие дневные итоги действий без IP-адреса, cookie, учётной записи или идентификатора устройства. Офлайн-версия ничего не отправляет.</p>
                 </div>
                 <figure className="help-start__visual help-lesson-visual">
                   <IntroDrawing />

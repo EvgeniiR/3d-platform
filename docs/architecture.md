@@ -2702,6 +2702,22 @@ storage is unavailable. The server hashes it, deduplicates transactionally by UT
 excludes the authenticated owner, and retains only recent dedup buckets. Counts measure
 openings, not unique people; metrics never affect scene durability or block opening.
 
+### Anonymous service metrics
+
+The cloud build reports four best-effort event codes through `src/app/telemetry.ts`:
+`application-opened`, `scene-edited`, `solution-prepared`, and `share-created`. The reporter
+keeps a page-local sent set, uses `credentials: 'omit'`, and sends no request in the offline
+build. Its body is exactly `{ event }`; there is no place for a scene id, task id, account,
+cookie, IP address, browser attribute, timestamp, or custom value. A failed report is
+ignored, so neither local work nor sharing waits for analytics.
+
+`POST /api/telemetry` checks the platform origin, accepts only that closed set, and increments
+one `(UTC day, event)` row in `telemetry_daily`. It does not read the session. The route's
+in-memory rate limiter may use the source address to resist a flood, but no address reaches
+the aggregate table. Product reporting reads those totals directly from the private database;
+the public API exposes no analytics endpoint. This is intentionally workflow volume rather
+than a count of people; see D-095.
+
 The same discussion target identifies either a checked built-in task id or a catalog
 publication id. Anonymous readers can inspect ratings and paginated comments. A signed-in
 user with a public name can keep one vote (-1/+1), replace it, or remove it (0). Comments

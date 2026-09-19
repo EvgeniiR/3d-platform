@@ -129,6 +129,7 @@ import {
   type CenterView,
 } from './store';
 import { useCloud } from './useCloud';
+import { reportTelemetry } from './telemetry';
 import { CloudConflictError } from './cloud';
 import { useCatalogBackend } from './useCatalog';
 import { useFavorites } from './useFavorites';
@@ -726,6 +727,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       source: taskbookReturn.startsWith('publication:') ? 'community' : 'builtin',
       selectedTask: taskbookReturn === 'publications' ? null : taskbookReturn } : undefined);
   const [hydrated, setHydrated] = useState(false);
+  const telemetryRevision = useRef<number | null>(null);
+  useEffect(() => { if (!practice) reportTelemetry('application-opened'); }, [Boolean(practice)]);
+  useEffect(() => {
+    if (!hydrated || practice) return;
+    if (telemetryRevision.current === null) {
+      telemetryRevision.current = state.revision;
+      return;
+    }
+    if (telemetryRevision.current !== state.revision) reportTelemetry('scene-edited');
+    telemetryRevision.current = state.revision;
+  }, [hydrated, Boolean(practice), state.revision]);
+  useEffect(() => { if (!practice && state.solved) reportTelemetry('solution-prepared'); }, [Boolean(practice), state.solved]);
   const [saveStatus, setSaveStatus] = useState<LocalStage>('saving');
   const [quotaWarning, setQuotaWarning] = useState(false);
   useEffect(() => { onUnavailable?.(saveStatus === 'unavailable'); }, [onUnavailable, saveStatus]);
@@ -2917,6 +2930,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       const url = shareUrlEmbedded(document);
       const assessment = assessEmbeddedLink(url, LONG_LINK_LIMIT);
       if (assessment.kind === 'too-long') return { ok: false, ...assessment };
+      reportTelemetry('share-created');
       return { ok: true, link: { kind: 'embedded', url } };
     }
     if (!cloud.publishShare || !cloud.online) {
@@ -2925,6 +2939,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     try {
       const record = shareAttempt.current ??= shareRecord(document, sceneDisplayTitle(document.scene));
       await cloud.publishShare(record);
+      reportTelemetry('share-created');
       return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
     } catch (error) {
       if (error instanceof CloudConflictError) shareAttempt.current = null;

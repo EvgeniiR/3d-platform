@@ -443,7 +443,9 @@ VITE_CLOUD_ENABLED=true npm run build
 The same-origin Fastify and PostgreSQL service provides password, Google, and Yandex ID
 authentication; synchronized per-account libraries; immutable sharing snapshots; a public
 task book with profiles, opening counts, votes and comments; and server-side validation,
-quotas, and conflict protection.
+quotas, and conflict protection. The hosted build also records four anonymous daily
+workflow totals; it stores no account, IP address, cookie, device identifier, task, scene,
+or free-form value. The offline build does not send telemetry.
 
 Read the [backend architecture](docs/backend.md),
 [HTTP contract](docs/backend-api.md), and [deployment guide](infra/README.md) before

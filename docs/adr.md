@@ -350,6 +350,25 @@ that move no pixel of their own), a test reads the source and names the method t
 it, and `ScenePanel` repeats the request after each of its own commits, which covers the
 whole path from the application to the scene.
 
+## D-095. Service metrics are anonymous daily aggregates
+
+The hosted application may count four fixed events: opening the application, the first
+scene edit, preparing a solution, and creating a share. The client sends only the event
+code and the server stores only its UTC date and incremented total. An event carries no
+account, session, cookie, browser or device identifier, IP address, task or scene id,
+timestamp, free text, or extensible payload. The offline build sends nothing, and an
+unsent event is never retried in a way that could affect a lesson.
+
+The rejected alternative is user-level analytics: joining IP addresses, cookies, devices or
+accounts makes pseudonymous profiles and changes a geometry workspace into a system that
+tracks teachers. Counting raw requests in access logs is rejected too: it mistakes reloads
+and retries for product use and turns short-lived operational records into analytics data.
+
+The accepted cost is that the totals answer questions about use of workflows, not people:
+they cannot report unique visitors, retention, funnels by person, or an account's history.
+A new metric requires an explicit product and privacy decision, a closed event code, and a
+schema migration; adding an arbitrary property to an event is not permitted.
+
 ## Document and persistence
 
 ## D-011. Autosave never edits a named lesson

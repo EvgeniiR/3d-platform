@@ -15,6 +15,7 @@ import { shareRoutes } from './routes/shares';
 import { catalogRoutes, profileRoutes } from './routes/catalog';
 import { discussionRoutes } from './routes/discussion';
 import { favoriteRoutes } from './routes/favorites';
+import { telemetryRoutes } from './telemetry';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -90,6 +91,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(catalogRoutes, { prefix: '/api/catalog' });
   await app.register(discussionRoutes, { prefix: '/api/discussion' });
   await app.register(favoriteRoutes, { prefix: '/api/favorites' });
+  await app.register(telemetryRoutes, { prefix: '/api/telemetry' });
 
   return app;
 }
