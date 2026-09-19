@@ -13,6 +13,17 @@ export const TELEMETRY_EVENTS = [
 
 export type TelemetryEvent = (typeof TELEMETRY_EVENTS)[number];
 
+export interface TelemetryReportRow {
+  readonly day: string;
+  readonly event: TelemetryEvent;
+  readonly count: string;
+}
+
+export interface TelemetryReport {
+  readonly days: number;
+  readonly rows: readonly TelemetryReportRow[];
+}
+
 function isTelemetryEvent(value: unknown): value is TelemetryEvent {
   return typeof value === 'string' && (TELEMETRY_EVENTS as readonly string[]).includes(value);
 }
@@ -35,6 +46,17 @@ export async function recordTelemetry(db: Database, event: TelemetryEvent): Prom
      on conflict (day, event) do update set count = telemetry_daily.count + 1`,
     [event],
   );
+}
+
+export async function readTelemetryReport(db: Database, days: number): Promise<TelemetryReport> {
+  const result = await db.query<TelemetryReportRow>(
+    `select day::text as day, event, count::text as count
+       from telemetry_daily
+      where day >= current_date - ($1::integer - 1)
+      order by day, event`,
+    [days],
+  );
+  return { days, rows: result.rows };
 }
 
 /** Public, origin-checked, credential-free endpoint for one daily aggregate increment. */

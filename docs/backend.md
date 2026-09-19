@@ -460,9 +460,11 @@ timestamp column. IP can exist transiently in the in-memory rate limiter and sho
 operational logs, but is not analytics data.
 
 The endpoint is best effort: the client sends each code once per loaded page and ignores a
-network failure. The offline build makes no request. The private aggregate report is a direct
-SQL query, for example `select day, event, count from telemetry_daily order by day desc,
-event`; it is deliberately not a public API or a user-facing counter. See D-095.
+network failure. The offline build makes no request. A private dashboard at
+`/stereometry/#analytics` reads the same aggregates through `GET /api/admin/telemetry`.
+It requires the ordinary session of the one normalized address in `ADMIN_EMAIL`; leave that
+setting empty to disable the route. The server returns `404` to every other account and
+never exposes a public analytics endpoint. See D-095 and D-096.
 
 ## Database maintenance
 

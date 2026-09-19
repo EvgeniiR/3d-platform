@@ -8,6 +8,8 @@
  * «запустил — узнал про следующую».
  */
 
+import { isEmail, normalizeEmail } from './auth/email';
+
 /** Жёсткий предел тела запроса (2 МиБ) — тот же и в Fastify, и в Caddy. Значение
  * намеренно не равно пределу `payload`: оно с запасом покрывает документ вместе с
  * оболочкой и не меняется при подъёме предела документа. */
@@ -25,6 +27,8 @@ export interface ServerConfig {
    * изменяющих запросов (`403 forbidden-origin`) и сборке redirect URI для OAuth.
    */
   readonly publicOrigin: string;
+  /** The one account allowed to read the private aggregate dashboard, or null to disable it. */
+  readonly adminEmail: string | null;
   /**
    * Отправка писем. `null` — почта не настроена: письма уходят в журнал, а не в сеть.
    * Это рабочее состояние для разработки, но не для боевой машины, где без писем нельзя
@@ -58,6 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     problems.push('PUBLIC_ORIGIN должен быть origin вида https://example.org, без пути и слэша на конце');
   }
 
+  const adminEmail = optionalEmail(env.ADMIN_EMAIL, problems);
+
   const port = parsePort(env.PORT ?? '3000', problems);
   const logLevel = env.LOG_LEVEL ?? 'info';
   if (!LOG_LEVELS.has(logLevel)) {
@@ -78,6 +84,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     logLevel,
     databaseUrl: databaseUrl as string,
     publicOrigin: publicOrigin as string,
+    adminEmail,
     mail,
   };
 }
@@ -110,6 +117,12 @@ function loadMail(env: NodeJS.ProcessEnv, problems: string[]): MailConfig | null
     password: fields.password as string,
     from: fields.from as string,
   };
+}
+
+function optionalEmail(value: string | undefined, problems: string[]): string | null {
+  const normalized = value === undefined || value.trim() === '' ? null : normalizeEmail(value);
+  if (normalized !== null && !isEmail(normalized)) problems.push('ADMIN_EMAIL must be a valid email address');
+  return normalized;
 }
 
 function required(value: string | undefined, name: string, problems: string[]): string | null {

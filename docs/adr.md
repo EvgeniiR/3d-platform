@@ -369,6 +369,20 @@ they cannot report unique visitors, retention, funnels by person, or an account'
 A new metric requires an explicit product and privacy decision, a closed event code, and a
 schema migration; adding an arbitrary property to an event is not permitted.
 
+## D-096. The aggregate dashboard belongs to one configured operator account
+
+The hosted build may expose the anonymous totals through `#analytics`, but only after a
+normal session has been matched to the one normalized email address in the server-only
+`ADMIN_EMAIL` setting. The response contains the same daily event rows as the table and is
+`private, no-store`; it contains no account, session, IP, or raw request data. With no
+configured address the route is indistinguishable from an absent route.
+
+The rejected alternative is a public counter or a new account role stored in the product
+database. A public counter makes traffic data available to every visitor, while a role
+creates administration lifecycle, recovery, and audit requirements that one operator does
+not need. The accepted cost is a manual environment change when the operator account must
+change.
+
 ## Document and persistence
 
 ## D-011. Autosave never edits a named lesson

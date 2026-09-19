@@ -92,6 +92,16 @@ body was not exactly one allowed event. `403 forbidden-origin` and `429 rate-lim
 the general rules. The client ignores every failure and never retries in a way that delays
 teacher work.
 
+### `GET /api/admin/telemetry?days=7|30|90`
+
+This private read route is enabled only when the server has `ADMIN_EMAIL`. It requires a
+normal session for that exact normalized address; all other callers receive `404`, so the
+route does not become an account feature or a public statistics API. Its response is
+`private, no-store` and has the shape `{ days, rows }`, where each row is
+`{ day, event, count }`. The rows are the anonymous `telemetry_daily` aggregates only.
+No identity, session, IP, request timestamp, or raw event payload is returned. Omitting
+`days` selects 30 days; other values receive `400 invalid-telemetry`.
+
 ## Authentication
 
 Three ways to sign in: a password by email address, `google`, `yandex`. Any other

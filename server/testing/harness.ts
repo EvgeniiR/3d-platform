@@ -86,6 +86,7 @@ export const TEST_CONFIG: ServerConfig = {
   logLevel: 'silent',
   databaseUrl: 'postgres://pglite/in-memory',
   publicOrigin: 'http://localhost:5173',
+  adminEmail: null,
   // Почта в тестах не настраивается: письма собирает `collectingMailer`, и настоящий SMTP
   // не понадобился бы даже при желании — сети в прогоне нет.
   mail: null,

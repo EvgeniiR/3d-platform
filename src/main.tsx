@@ -1,6 +1,7 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { AnalyticsPage } from './admin/AnalyticsPage';
 // Шрифты KaTeX встроены в этот файл как data:-URI, чтобы формулы работали офлайн.
 import './vendor/katex-inlined.css';
 import './styles.css';
@@ -8,9 +9,19 @@ import './styles.css';
 const container = document.getElementById('root');
 if (!container) throw new Error('Не найден контейнер приложения');
 
+function Root() {
+  const [analytics, setAnalytics] = useState(() => location.hash === '#analytics');
+  useEffect(() => {
+    const update = () => setAnalytics(location.hash === '#analytics');
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+  return analytics ? <AnalyticsPage /> : <App />;
+}
+
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 );
 

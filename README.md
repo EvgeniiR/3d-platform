@@ -445,7 +445,8 @@ authentication; synchronized per-account libraries; immutable sharing snapshots;
 task book with profiles, opening counts, votes and comments; and server-side validation,
 quotas, and conflict protection. The hosted build also records four anonymous daily
 workflow totals; it stores no account, IP address, cookie, device identifier, task, scene,
-or free-form value. The offline build does not send telemetry.
+or free-form value. The offline build does not send telemetry. The deployment owner can view
+those aggregates at `#analytics` only after signing in with the server-configured account.
 
 Read the [backend architecture](docs/backend.md),
 [HTTP contract](docs/backend-api.md), and [deployment guide](infra/README.md) before

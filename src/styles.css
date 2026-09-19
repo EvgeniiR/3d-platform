@@ -5981,3 +5981,32 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .solution-method__name { margin: 4px 0 8px; font-weight: 600; }
 
 .task-data-hint { width: 100%; margin-top: 8px; }
+
+/* Private service analytics: a separate route keeps teacher-work controls out of an
+   operational report, while the shared button and target-size tokens retain the same input
+   affordances on desktop and an interactive board. */
+.analytics-page { min-height: 100vh; max-width: 1240px; margin: 0 auto; padding: clamp(24px, 5vw, 64px); color: var(--text); background: var(--bg, #f7f7f5); }
+.analytics-page__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 36px; }
+.analytics-page__header h1 { margin: 0; font-size: clamp(30px, 5vw, 48px); line-height: 1.05; }
+.analytics-page__header p:not(.analytics-page__eyebrow) { max-width: 700px; margin: 12px 0 0; color: var(--text-secondary); font-size: 17px; line-height: 1.5; }
+.analytics-page__eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.analytics-page__period { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+.analytics-page__period h2 { margin: 0 12px 0 0; font-size: 20px; }
+.analytics-page__period .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast, white); }
+.analytics-page__notice { max-width: 680px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); line-height: 1.5; }
+.analytics-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 30px; }
+.analytics-card { min-height: 154px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; }
+.analytics-card h2 { margin: 0; color: var(--text-secondary); font-size: 15px; font-weight: 600; line-height: 1.35; }
+.analytics-card strong { margin-top: auto; font-size: 36px; line-height: 1; }
+.analytics-card span { margin-top: 8px; color: var(--text-secondary); font-size: 14px; }
+.analytics-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.analytics-table-wrap table { width: 100%; min-width: 790px; border-collapse: collapse; text-align: right; }
+.analytics-table-wrap caption { padding: 20px; text-align: left; font-size: 20px; font-weight: 700; }
+.analytics-table-wrap th, .analytics-table-wrap td { padding: 13px 16px; border-top: 1px solid var(--border); }
+.analytics-table-wrap thead th { color: var(--text-secondary); font-size: 13px; font-weight: 700; line-height: 1.25; vertical-align: bottom; }
+.analytics-table-wrap th:first-child, .analytics-table-wrap tbody th { text-align: left; }
+.analytics-table-wrap tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.analytics-table-wrap tbody td:last-child { font-weight: 700; }
+@media (max-width: 900px) { .analytics-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .analytics-page { padding: 20px 14px; } .analytics-page__header { flex-direction: column; } .analytics-page__header > .btn { width: 100%; } .analytics-cards { grid-template-columns: 1fr; } .analytics-card { min-height: 126px; } .analytics-page__period .btn { flex: 1 1 auto; } }
+@media (pointer: coarse) { .analytics-page .btn { min-height: 48px; } }
