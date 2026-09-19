@@ -35,6 +35,13 @@ task library — because the audience is Russian school teachers.
 
 - Check the current code and tests first. Historical plans and audits are not a source
   of truth.
+- Keep implementation plans, agent handoff notes, progress logs, and other temporary
+  coordination artifacts in the conversation or in a temporary location outside the
+  repository. A request to plan work does not authorize adding plan files or directories
+  to the repository; add them only when the user explicitly requests them as repository
+  deliverables. Required product documentation and verification artifacts still follow
+  the project's documented workflows. Before committing, review newly added files against
+  this rule.
 - For a substantive product fork, describe the options and check the choice with the
   user. Make ordinary local decisions yourself.
 - Prefer a coherent architecture over a minimal patch that leaves a contradictory model
