@@ -463,8 +463,9 @@ The endpoint is best effort: the client sends each code once per loaded page and
 network failure. The offline build makes no request. A private dashboard at
 `/stereometry/#analytics` reads the same aggregates through `GET /api/admin/telemetry`.
 It requires the ordinary session of the one normalized address in `ADMIN_EMAIL`; leave that
-setting empty to disable the route. The server returns `404` to every other account and
-never exposes a public analytics endpoint. See D-095 and D-096.
+setting empty to disable the route. The server returns `404` to every other account, and
+the client immediately returns such a visitor to the ordinary application without rendering
+a dashboard page. The service never exposes a public analytics endpoint. See D-095 and D-096.
 
 ## Database maintenance
 

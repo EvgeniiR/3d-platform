@@ -2716,8 +2716,9 @@ one `(UTC day, event)` row in `telemetry_daily`. It does not read the session. T
 in-memory rate limiter may use the source address to resist a flood, but no address reaches
 the aggregate table. `AnalyticsPage` at `#analytics` calls the separate, private
 `GET /api/admin/telemetry` route only after the normal session matches the server-only
-`ADMIN_EMAIL` setting. Its response is the same aggregate rows, `private, no-store`, and
-never supplies a public analytics endpoint. This is intentionally workflow volume rather
+`ADMIN_EMAIL` setting. A visitor who is not that account is returned to the ordinary
+application before any dashboard content is rendered. Its response is the same aggregate
+rows, `private, no-store`, and never supplies a public analytics endpoint. This is intentionally workflow volume rather
 than a count of people; see D-095 and D-096.
 
 The same discussion target identifies either a checked built-in task id or a catalog

@@ -374,8 +374,9 @@ schema migration; adding an arbitrary property to an event is not permitted.
 The hosted build may expose the anonymous totals through `#analytics`, but only after a
 normal session has been matched to the one normalized email address in the server-only
 `ADMIN_EMAIL` setting. The response contains the same daily event rows as the table and is
-`private, no-store`; it contains no account, session, IP, or raw request data. With no
-configured address the route is indistinguishable from an absent route.
+`private, no-store`; it contains no account, session, IP, or raw request data. The client
+returns every other visitor to the ordinary application without rendering report content.
+With no configured address the route is indistinguishable from an absent route.
 
 The rejected alternative is a public counter or a new account role stored in the product
 database. A public counter makes traffic data available to every visitor, while a role
