@@ -89,6 +89,8 @@ import { SketchPanel } from '../ui/SketchPanel';
 import { SketchInspector } from '../ui/SketchInspector';
 import { flatStyles } from '../ui/flat';
 import { ScenePanel, type SceneController, type SceneReport } from '../ui/ScenePanel';
+import { NotesToolbar, type NotesController } from '../ui/SceneInk';
+import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
 import { TaskPanel } from '../ui/TaskPanel';
 import { ToolRail, toolOrderFor } from '../ui/ToolRail';
 import { Button, Popover, Segmented, Switch } from '../ui/atoms';
@@ -731,6 +733,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // Displacing the teacher's own work is their decision, asked and answered by the ordinary
     // replacement route, which also preserves what leaves the board.
     if (adopted.replacing) { requestDocument(adopted.document); return; }
+    setSceneNotes(EMPTY_INK_SESSION);
     dispatch({ type: 'apply-document', document: adopted.document });
     dispatch({ type: 'set-message', message: 'Задача из знакомства стала вашей рабочей сценой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.' });
     setNamedRevision(null);
@@ -776,6 +779,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [leftOpen, setLeftOpen] = useState(() => !isCompactShell());
   const [rightOpen, setRightOpen] = useState(() => !isCompactShell());
   const [presentationMode, setPresentationMode] = useState(false);
+  // Temporary live notes belong to this workspace, above the conditionally mounted scene.
+  const [sceneNotes, setSceneNotes] = useState<InkSession>(EMPTY_INK_SESSION);
+  const sceneNotesController = useRef<NotesController | null>(null);
+  const sceneNotesLive = useRef(sceneNotes);
+  sceneNotesLive.current = sceneNotes;
   const [statementReference, setStatementReference] = useState<StatementReference | null>(null);
   const [statementPickActive, setStatementPickActive] = useState(false);
   const [pickedStatementReference, setPickedStatementReference] = useState<StatementReference | null>(null);
@@ -1157,6 +1165,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           if (!active) return;
           const named = await repository.getScene(draft.documentId);
           if (!active) return;
+          setSceneNotes(EMPTY_INK_SESSION);
           dispatch({ type: 'apply-document', document: draft.payload, history: localHistory });
           setNamedRevision(named?.revision ?? null);
           setSaveStatus('saved');
@@ -2507,6 +2516,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (state.templateError) {
       return sceneStatus('Ошибка', state.templateError, 'error');
     }
+    if (sceneNotes.editing) {
+      return sceneStatus('Пометки', 'Пишите поверх фигуры; нажмите «К фигуре», чтобы вернуться к инструментам сцены', 'action');
+    }
     if (statementPickActive) {
       return sceneStatus('Условие', 'Выберите на чертеже точку, линию, грань или круглое тело для вставки', 'action');
     }
@@ -2736,6 +2748,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }
       await repository.saveDraftHistory(emptyDraftHistoryRecord(document));
       dispatch({ type: 'apply-document', document });
+      setSceneNotes(EMPTY_INK_SESSION);
       // Reopening the same library preserves its search. A new working lesson starts
       // from the collection appropriate to that document, rather than an old preview.
       if (document.documentId !== state.documentId) setTasksView(undefined);
@@ -3056,6 +3069,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       if (!activeRef.current || practice) return;
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
+      if (sceneNotesLive.current.editing && !sceneNotesController.current?.run({ kind: 'close' })) return;
       if (!saveShortcut.current.modalOpen) void saveShortcut.current.run();
     };
     window.addEventListener('keydown', onSaveShortcut);
@@ -3333,6 +3347,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!activeRef.current) return;
+      if (sceneNotes.editing) return;
       if (event.key !== 'Escape') return;
       // Открытое меню — верхний слой, и уходит первым. Клавиши возвращаются чертежу:
       // иначе следующее нажатие уходит в никуда, а меню открывалось без мыши.
@@ -3393,6 +3408,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     cancelStatementScenePick,
     pickedStatementReference,
     sceneReport.dragging,
+    sceneNotes.editing,
     collectingActionId,
     state.activeSlot,
     state.dragging,
@@ -3416,6 +3432,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // A list owns its digits and letters: they are how a row is chosen inside it.
     || target instanceof HTMLSelectElement
     || sceneReport.dragging
+    || sceneNotes.editing
     || contextMenu !== null
     || document.querySelector('[aria-modal="true"]') !== null;
 
@@ -3467,6 +3484,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     geometry.faces,
     presentationMode,
     sceneReport.dragging,
+    sceneNotes.editing,
     secondarySelectedObject,
     selectedObject,
     sketchSelections,
@@ -3513,7 +3531,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, presentationMode, sceneReport.dragging, focusView, moveDisabled, sketchRelationPick]);
+  }, [contextMenu, presentationMode, sceneReport.dragging, sceneNotes.editing, focusView, moveDisabled, sketchRelationPick]);
 
   const enterPresentation = (): void => {
     if (practice) return;
@@ -4132,6 +4150,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               foldAvailable={foldAvailable}
               moveDisabled={moveDisabled}
               authoringDisabled={presentationMode}
+              notesToolbar={sceneNotes.editing ? <NotesToolbar session={sceneNotes} controller={sceneNotesController} /> : undefined}
             />
 
             <div className="center-stage">
@@ -4166,10 +4185,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   active={active}
                 controller={sceneController}
                 onReport={setSceneReport}
-                onStartDrawing={() => {
-                  if (presentationMode) return () => {};
-                  enterPresentation();
-                  return leavePresentation;
+                notes={sceneNotes}
+                onNotesChange={setSceneNotes}
+                notesController={sceneNotesController}
+                onCloseNotes={() => { const closed = sceneNotesController.current?.run({ kind: 'close' }); if (closed === undefined) setSceneNotes((current) => ({ ...current, editing: false })); }}
+                onOpenNotes={(frame) => {
+                  dispatch({ type: 'set-mode', mode: 'select' });
+                  dispatch({ type: 'set-active-slot', key: null });
+                  cancelStatementScenePick();
+                  setCollectingActionId(null);
+                  setSceneNotes((current) => ({ ...current, frame: current.frame ?? frame, visible: true, editing: true, tool: 'pencil' }));
                 }}
                 figure={figure}
                 foldPlan={foldPlan}
@@ -4746,7 +4771,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             setPersistenceModal(null);
             // The temporary example has no recovery slot to promise, so the guided lesson
             // dispatches `load-library-task` itself instead of going through `requestDocument`.
-            if (practice) { dispatch({ type: 'load-library-task', task }); return; }
+            if (practice) { setSceneNotes(EMPTY_INK_SESSION); dispatch({ type: 'load-library-task', task }); return; }
             const next = reducer(state, { type: 'load-library-task', task });
             requestDocument(toDocumentState(next));
           }}

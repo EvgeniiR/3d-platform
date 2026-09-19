@@ -74,18 +74,13 @@ workspace, while Escape returns to the opening button.
   Entering presentation prepares a reopened lesson from its saved data; its answer and
   steps remain hidden until requested. The construction drawer keeps a read-only object
   catalogue available; measurements open only when the teacher asks for them.
-- **Explain directly over the scene.** «Рисовать» freezes the current picture, including
-  its vertex labels, for temporary pencil strokes, a translucent marker and text. Tap a
-  text note to edit it or drag it with the text tool; «Удалить» removes whole marks.
-  Drawing automatically enters presentation mode and has its own Undo/Redo and reversible
-  Clear. «Стереть и выйти» discards the marks and restores the previous presentation mode:
-  preparation resumes unless presentation was already enabled before drawing.
-  Tool cursors distinguish drawing and deletion; the marker circle follows stroke width.
-  Camera navigation pauses while drawing; the whole picture scales together if the
-  window changes size. Free space around the picture also accepts strokes and text;
-  resizing keeps the picture and completed notes visible together. After text editing,
-  keyboard Undo/Redo continues to control the notes. These notes are not saved, exported
-  or restored after a reload.
+- **Explain directly over the scene.** «Пометки» opens temporary pencil strokes, a translucent
+  marker and text over the live figure. Notes stay fixed to the screen while the teacher
+  returns to «К фигуре», changes the camera or builds another object. «Скрыть пометки» and
+  «Показать пометки» keep the same notes and history; «Очистить» is reversible. The notes
+  rail occupies the existing tool slot and the scene never resizes. Notes are temporary:
+  they are not saved, exported, shared or restored after a reload or another task. For a
+  drawing that belongs to the lesson, use «Набросок».
 - **The drawing can be sized for the back row.** «Оформление ▾» → «Подписи» → «Размер»
   offers «обычный», «крупнее» and «крупно». A step enlarges the whole readable drawing —
   vertex names, point markers, line widths and arrowheads — on the spatial scene, the net

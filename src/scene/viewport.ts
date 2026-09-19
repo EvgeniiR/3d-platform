@@ -9,7 +9,6 @@
 import * as THREE from 'three';
 import './labels.css';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { SceneSnapshot } from './snapshot';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -4434,41 +4433,6 @@ export class Viewport {
     if (this.active === active) return;
     this.active = active;
     this.syncLoop();
-  }
-
-  /** Capture canvas and laid-out labels together before pausing classroom ink. */
-  capturePicture(): SceneSnapshot {
-    this.invalidate();
-    // Consume residual orbit motion without moving the picture the teacher chose.
-    const position = this.camera.position.clone();
-    const target = this.controls.target.clone();
-    const damping = this.controls.enableDamping;
-    this.controls.enableDamping = false;
-    this.controls.update();
-    this.camera.position.copy(position);
-    this.controls.target.copy(target);
-    this.controls.update();
-    this.controls.enableDamping = damping;
-    this.labelsDirty = true;
-    if (this.flags.dashed) this.applyDashed();
-    if (this.fold) this.hideFoldBodies();
-    this.renderer.render(this.scene, this.camera);
-    this.labelRenderer.render(this.scene, this.camera);
-    this.layoutLabels();
-    // Copy synchronously: a WebGL drawing buffer need not survive the next frame.
-    const source = this.renderer.domElement;
-    const canvas = document.createElement('canvas');
-    canvas.width = source.width;
-    canvas.height = source.height;
-    canvas.style.cssText = 'width:100%;height:100%;display:block';
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Cannot capture the scene canvas');
-    context.drawImage(source, 0, 0);
-    const artwork = document.createElement('div');
-    artwork.append(canvas, this.labelRenderer.domElement.cloneNode(true));
-    artwork.setAttribute('aria-hidden', 'true');
-    const size = this.renderer.getSize(new THREE.Vector2());
-    return { width: size.x, height: size.y, artwork };
   }
 
   /**

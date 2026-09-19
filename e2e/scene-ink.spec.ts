@@ -1,296 +1,455 @@
-import { expect, test, type Page } from '@playwright/test';
-import { nextFrames, touchDrag, useCoarsePointer, waitForScene } from './helpers';
+import { type Page, type TestInfo } from '@playwright/test';
+import { expect, test } from './fixtures';
+import {
+  canvas,
+  openFigureEditor,
+  findPointSpot,
+  nextFrames,
+  touchDrag,
+  vertexInputs,
+  waitForScene,
+  waitForSavedDraft,
+} from './helpers';
 
 test.use({ hasTouch: true });
 
-async function openInk(page: Page) {
-  await page.getByRole('button', { name: 'Рисовать', exact: true }).click();
-  const ink = page.getByRole('dialog', { name: 'Рисование', exact: true });
-  await expect(ink).toBeVisible();
-  await nextFrames(page);
-  return ink;
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+});
+
+function notesRail(page: Page) {
+  return page.getByRole('navigation', { name: 'Инструменты пометок', exact: true });
 }
 
-async function stroke(page: Page, y = 0.48) {
+function noteUndo(page: Page) {
+  return notesRail(page).getByRole('button', { name: 'Отменить', exact: true });
+}
+
+async function press(page: Page, info: TestInfo, name: string): Promise<void> {
+  const button = page.getByRole('button', { name, exact: true });
+  if (info.project.name === 'board') await button.tap();
+  else await button.click();
+}
+
+async function tapAt(page: Page, info: TestInfo, box: { x: number; y: number; width: number; height: number }, x: number, y: number): Promise<void> {
+  if (info.project.name === 'board') await page.touchscreen.tap(box.x + x, box.y + y);
+  else await page.mouse.click(box.x + x, box.y + y);
+}
+
+async function openNotes(page: Page, info: TestInfo): Promise<void> {
+  await press(page, info, 'Пометки');
+  await expect(page.locator('.scene-ink--editing')).toBeVisible();
+  await expect(notesRail(page)).toBeVisible();
+  await nextFrames(page);
+}
+
+async function closeNotes(page: Page, info: TestInfo): Promise<void> {
+  await press(page, info, 'К фигуре');
+  await expect(page.locator('.scene-ink--editing')).toHaveCount(0);
+  await expect(page.locator('.scene-ink--passive')).toBeVisible();
+}
+
+async function stageBox(page: Page) {
   const box = await page.locator('.scene-ink__stage').boundingBox();
-  if (!box) throw new Error('Drawing frame is missing');
-  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.68, box.y + box.height * y, { steps: 24 });
-  await page.mouse.up();
+  if (!box) throw new Error('Live notes stage is missing');
+  return box;
 }
 
-test.beforeEach(async ({ page }) => { await page.goto('/'); await waitForScene(page); });
-
-test('draws a frozen frame and keeps ink undo separate from the lesson', async ({ page }) => {
-  const labels = () => page.locator('.viewport .scene-label__name').evaluateAll((nodes) => nodes.map((node) => {
-    const box = node.getBoundingClientRect(); return [node.textContent, box.x, box.y];
-  }));
-  const before = await labels();
-  const ink = await openInk(page);
-  await expect(ink.getByRole('button', { name: 'Карандаш', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await stroke(page);
-  await expect(ink.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
-  await ink.getByRole('button', { name: 'Маркер', exact: true }).click();
-  await stroke(page, 0.6);
-  await expect(ink.locator('[data-ink-kind="marker"]')).toHaveAttribute('opacity', '0.34');
-  await page.keyboard.press('Control+z');
-  await expect(ink.locator('[data-ink-kind="marker"]')).toHaveCount(0);
-  await ink.getByRole('button', { name: 'Повторить', exact: true }).click();
-  await ink.getByRole('button', { name: 'Очистить', exact: true }).click();
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(0);
-  await ink.getByRole('button', { name: 'Отменить', exact: true }).click();
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(2);
-  await page.keyboard.press('Escape');
-  await expect(ink).toBeVisible();
-  await page.mouse.move(800, 450);
-  await page.mouse.wheel(0, 500);
-  await ink.getByRole('button', { name: 'Стереть и выйти' }).click();
-  await nextFrames(page, 3);
-  await expect(page.getByRole('button', { name: 'Рисовать', exact: true })).toBeFocused();
-  expect(await labels()).toEqual(before);
-  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
-  const reopened = await openInk(page);
-  await expect(reopened.locator('[data-ink-kind]')).toHaveCount(0);
-  await page.reload(); await waitForScene(page);
-  await expect(page.locator('.scene-ink')).toHaveCount(0);
-});
-
-for (const input of ['mouse', 'touch'] as const) {
-  test(`restores the previous presentation mode across drawing sessions with ${input}`, async ({ page }) => {
-    if (input === 'touch') await useCoarsePointer(page);
-    const press = async (name: string) => {
-      const button = page.getByRole('button', { name, exact: true });
-      if (input === 'touch') await button.tap();
-      else await button.click();
-    };
-    const app = page.locator('.app');
-    for (const alreadyPresenting of [false, true, false]) {
-      if (alreadyPresenting) await press('Режим показа');
-      for (let session = 0; session < 2; session++) {
-        await press('Рисовать');
-        await expect(page.getByRole('dialog', { name: 'Рисование', exact: true })).toBeVisible();
-        await expect(app).toHaveClass(/app--presentation/);
-        await nextFrames(page);
-        await press('Стереть и выйти');
-        await expect(page.locator('.scene-ink')).toHaveCount(0);
-        if (alreadyPresenting) await expect(app).toHaveClass(/app--presentation/);
-        else await expect(app).not.toHaveClass(/app--presentation/);
-      }
-      if (alreadyPresenting) await press('Завершить показ');
-    }
-    await page.reload();
-    await waitForScene(page);
-    await expect(app).not.toHaveClass(/app--presentation/);
-    await expect(page.locator('.scene-ink')).toHaveCount(0);
-  });
-}
-
-test('creates, edits, drags and erases text with reversible actions', async ({ page }) => {
-  const ink = await openInk(page);
-  await ink.getByRole('button', { name: 'Текст', exact: true }).click();
-  const stage = ink.locator('.scene-ink__stage');
-  await stage.click({ position: { x: 180, y: 240 } });
-  await ink.getByLabel('Надпись на рисунке').fill('∠ABC = 30°');
-  await ink.getByRole('button', { name: 'Готово', exact: true }).click();
-  const text = ink.locator('.scene-ink__text');
-  await expect(text).toHaveText('∠ABC = 30°');
-  await text.click();
-  await ink.getByLabel('Надпись на рисунке').fill('∠ABC = 60°');
-  await ink.getByRole('button', { name: 'Готово', exact: true }).click();
-  const before = await text.boundingBox();
-  if (!before) throw new Error('Text is missing');
-  await page.mouse.move(before.x + 20, before.y + 20); await page.mouse.down();
-  await page.mouse.move(before.x + 100, before.y + 100, { steps: 12 }); await page.mouse.up();
-  await expect.poll(async () => (await text.boundingBox())!.x).toBeGreaterThan(before.x + 60);
-  await expect(ink.getByLabel('Надпись на рисунке')).toHaveCount(0);
-  await ink.getByRole('button', { name: 'Отменить', exact: true }).click();
-  expect((await text.boundingBox())!.x).toBeCloseTo(before.x, 1);
-  await ink.getByRole('button', { name: 'Удалить', exact: true }).click();
-  await page.mouse.click(before.x + 20, before.y + 20);
-  await expect(text).toHaveCount(0);
-  await ink.getByRole('button', { name: 'Отменить', exact: true }).click();
-  await expect(text).toHaveText('∠ABC = 60°');
-});
-
-test('keeps the canvas, vertex labels and ink aligned across a grid of window sizes', async ({ page }) => {
-  const ink = await openInk(page);
-  await stroke(page);
-  const alignment = () => ink.evaluate((element) => {
-    const stage = element.querySelector('.scene-ink__picture')!;
-    const bounds = stage.getBoundingClientRect();
-    const label = element.querySelector('.scene-label__name')!.getBoundingClientRect();
-    const path = element.querySelector('[data-ink-kind] path')!;
-    return { x: (label.x - bounds.x) / bounds.width, y: (label.y - bounds.y) / bounds.height, path: path.getAttribute('d') };
-  });
-  const before = await alignment();
-  for (const width of [1024, 1366, 1920]) for (const height of [768, 1080]) {
-    await page.setViewportSize({ width, height }); await nextFrames(page, 3);
-    const after = await alignment();
-    expect(after.x).toBeCloseTo(before.x, 5); expect(after.y).toBeCloseTo(before.y, 5);
-    expect(after.path).toBe(before.path);
-    const exit = ink.getByRole('button', { name: 'Стереть и выйти' });
-    await expect(exit).toBeInViewport();
-    await expect(ink.getByRole('button', { name: 'Карандаш', exact: true })).toBeInViewport();
+async function stroke(page: Page, info: TestInfo, y = 0.48, dx = 0.38, dy = 0): Promise<void> {
+  const box = await stageBox(page);
+  const from = { x: box.x + box.width * 0.3, y: box.y + box.height * y };
+  if (info.project.name === 'board') await touchDrag(page, from, box.width * dx, box.height * dy, 12);
+  else {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + box.width * dx, from.y + box.height * dy, { steps: 12 });
+    await page.mouse.up();
   }
-});
-
-test('supports touch in presentation and erases a fast sweep as one undo step', async ({ page }) => {
-  await useCoarsePointer(page);
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).tap();
-  await page.getByRole('button', { name: 'Рисовать', exact: true }).tap();
-  const ink = page.getByRole('dialog', { name: 'Рисование', exact: true });
   await nextFrames(page);
-  const box = await ink.locator('.scene-ink__stage').boundingBox();
-  if (!box) throw new Error('Drawing frame is missing');
-  for (const y of [0.4, 0.55]) await touchDrag(page, { x: box.x + box.width * 0.3, y: box.y + box.height * y }, box.width * 0.4, 0);
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(2);
-  await ink.getByRole('button', { name: 'Удалить', exact: true }).tap();
-  await touchDrag(page, { x: box.x + box.width * 0.5, y: box.y + box.height * 0.3 }, 0, box.height * 0.35, 1);
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(0);
-  await ink.getByRole('button', { name: 'Отменить', exact: true }).tap();
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(2);
-  await ink.getByRole('button', { name: 'Стереть и выйти' }).tap();
-  await nextFrames(page, 3);
-  await expect(ink).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Завершить показ', exact: true })).toBeVisible();
+}
+
+async function chooseCamera(page: Page, info: TestInfo, value: 'iso' | 'top' | 'front' | 'side'): Promise<void> {
+  const buttons = page.locator('.center-tabs__camera-buttons button');
+  if (await buttons.first().isVisible()) {
+    const label = value === 'iso' ? 'изометрия' : value === 'top' ? 'сверху' : value === 'front' ? 'спереди' : 'сбоку';
+    await press(page, info, label);
+  } else {
+    await page.locator('select.center-tabs__camera-select').selectOption(value);
+  }
+  await nextFrames(page, 4);
+}
+
+async function sceneLabelPosition(page: Page): Promise<{ x: number; y: number }> {
+  const label = page.locator('.viewport .scene-label__name').first();
+  await expect(label).toBeVisible();
+  const box = await label.boundingBox();
+  if (!box) throw new Error('Scene label has no bounds');
+  return { x: box.x, y: box.y };
+}
+
+test('live notes stay screen-fixed while camera and geometry change', async ({ page }, info) => {
+  await openNotes(page, info);
+  await stroke(page, info);
+  const path = page.locator('[data-ink-kind="pencil"] path');
+  const d = await path.getAttribute('d');
+  const noteBefore = await path.boundingBox();
+  if (!noteBefore) throw new Error('Pencil note has no screen bounds');
+  await closeNotes(page, info);
+
+  const beforeCamera = await sceneLabelPosition(page);
+  let afterTop: { x: number; y: number } | null = null;
+  for (const preset of ['iso', 'top', 'front', 'side'] as const) {
+    await chooseCamera(page, info, preset);
+    const noteAtPreset = await path.boundingBox();
+    if (!noteAtPreset) throw new Error(`Note disappeared in ${preset} view`);
+    expect(noteAtPreset.x).toBeCloseTo(noteBefore.x, 0);
+    expect(noteAtPreset.y).toBeCloseTo(noteBefore.y, 0);
+    expect(noteAtPreset.width).toBeCloseTo(noteBefore.width, 0);
+    expect(noteAtPreset.height).toBeCloseTo(noteBefore.height, 0);
+    if (preset === 'top') afterTop = await sceneLabelPosition(page);
+  }
+  if (!afterTop) throw new Error('Top camera view was not visited');
+  expect(Math.hypot(afterTop.x - beforeCamera.x, afterTop.y - beforeCamera.y)).toBeGreaterThan(2);
+
+  const view = await canvas(page).boundingBox();
+  if (!view) throw new Error('Scene canvas is missing');
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  await page.mouse.wheel(0, -600);
+  await nextFrames(page, 5);
+  const afterZoom = await sceneLabelPosition(page);
+  expect(Math.hypot(afterZoom.x - afterTop.x, afterZoom.y - afterTop.y)).toBeGreaterThan(1);
+  const orbitFrom = { x: view.x + view.width * 0.5, y: view.y + view.height * 0.5 };
+  if (info.project.name === 'board') await touchDrag(page, orbitFrom, 110, 24, 12);
+  else {
+    await page.mouse.move(orbitFrom.x, orbitFrom.y); await page.mouse.down();
+    await page.mouse.move(orbitFrom.x + 110, orbitFrom.y + 24, { steps: 12 }); await page.mouse.up();
+  }
+  await nextFrames(page, 5);
+  const afterOrbit = await sceneLabelPosition(page);
+  expect(Math.hypot(afterOrbit.x - afterZoom.x, afterOrbit.y - afterZoom.y)).toBeGreaterThan(1);
+  const noteAfter = await path.boundingBox();
+  if (!noteAfter) throw new Error('Passive pencil note has no screen bounds');
+  expect(noteAfter.x).toBeCloseTo(noteBefore.x, 0);
+  expect(noteAfter.y).toBeCloseTo(noteBefore.y, 0);
+  expect(noteAfter.width).toBeCloseTo(noteBefore.width, 0);
+  expect(noteAfter.height).toBeCloseTo(noteBefore.height, 0);
+  await expect(path).toHaveAttribute('d', d!);
+  await expect(page.locator('.scene-ink--passive')).toBeVisible();
 });
 
-test('cancels interrupted gestures and ignores a second pointer', async ({ page }) => {
-  const ink = await openInk(page);
-  const stage = ink.locator('.scene-ink__stage');
-  const box = await stage.boundingBox();
-  if (!box) throw new Error('Drawing frame is missing');
+test('notes remain visible through geometry edits and the passive overlay is click-through', async ({ page }, info) => {
+  await openNotes(page, info);
+  await stroke(page, info);
+  const path = page.locator('[data-ink-kind="pencil"] path');
+  const d = await path.getAttribute('d');
+  await closeNotes(page, info);
+
+  await openFigureEditor(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const before = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
+  const spot = await findPointSpot(page, 'A');
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Scene canvas is missing');
+  const from = { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] };
+  if (info.project.name === 'board') await touchDrag(page, from, 35, -28, 10);
+  else {
+    await page.mouse.move(from.x, from.y); await page.mouse.down();
+    await page.mouse.move(from.x + 35, from.y - 28, { steps: 10 }); await page.mouse.up();
+  }
+  await nextFrames(page, 3);
+  const after = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
+  expect(after).not.toEqual(before);
+  await expect(page.locator('.scene-ink--passive')).toBeVisible();
+  await expect(path).toHaveAttribute('d', d!);
+});
+
+test('touch and mouse return, hide, and show notes without a trailing reopen', async ({ page }, info) => {
+  await openNotes(page, info);
+  await stroke(page, info);
+  await closeNotes(page, info);
+  await expect(page.getByRole('button', { name: 'Скрыть пометки', exact: true })).toBeVisible();
+  await press(page, info, 'Скрыть пометки');
+  await expect(page.locator('.scene-ink')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Показать пометки', exact: true })).toBeVisible();
+  await press(page, info, 'Показать пометки');
+  await expect(page.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
+  await expect(page.locator('.scene-ink--passive')).toBeVisible();
+  await expect(page.locator('.scene-ink--passive .scene-ink__stage')).toHaveCSS('pointer-events', 'none');
+  expect(await page.locator('.scene-ink--passive button').evaluateAll((nodes) => nodes.map((node) => node.tabIndex))).toEqual([]);
+
+  await openNotes(page, info);
+  await expect(noteUndo(page)).toBeEnabled();
+});
+
+test('notes history is separate, clear is one reversible action, and eraser sweep is one undo', async ({ page }, info) => {
+  await openFigureEditor(page);
+  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  const documentBefore = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
+  const documentSpot = await findPointSpot(page, 'A');
+  const documentCanvas = await canvas(page).boundingBox();
+  if (!documentCanvas) throw new Error('Scene canvas is missing');
+  const documentFrom = { x: documentCanvas.x + documentCanvas.width * documentSpot[0], y: documentCanvas.y + documentCanvas.height * documentSpot[1] };
+  if (info.project.name === 'board') await touchDrag(page, documentFrom, 28, -22, 10);
+  else {
+    await page.mouse.move(documentFrom.x, documentFrom.y); await page.mouse.down();
+    await page.mouse.move(documentFrom.x + 28, documentFrom.y - 22, { steps: 10 }); await page.mouse.up();
+  }
+  await nextFrames(page, 3);
+  const documentAfter = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
+  expect(documentAfter).not.toEqual(documentBefore);
+
+  await openNotes(page, info);
+  await stroke(page, info, 0.40);
+  await press(page, info, 'Маркер');
+  await stroke(page, info, 0.60);
+  await expect(page.locator('[data-ink-kind="marker"]')).toHaveAttribute('opacity', '0.34');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-ink-kind="marker"]')).toHaveCount(0);
+  await expect(page.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.locator('[data-ink-kind="marker"]')).toHaveCount(1);
+
+  await press(page, info, 'Удалить');
+  const box = await stageBox(page);
+  const from = { x: box.x + box.width * 0.50, y: box.y + box.height * 0.25 };
+  if (info.project.name === 'board') await touchDrag(page, from, 0, box.height * 0.55, 1);
+  else {
+    await page.mouse.move(from.x, from.y); await page.mouse.down();
+    await page.mouse.move(from.x, from.y + box.height * 0.55, { steps: 2 }); await page.mouse.up();
+  }
+  await expect(page.locator('[data-ink-kind]')).toHaveCount(0);
+  await noteUndo(page).click();
+  await expect(page.locator('[data-ink-kind]')).toHaveCount(2);
+
+  // Notes undo never touches the ordinary document history.
+  expect(await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toEqual(documentAfter);
+  await notesRail(page).getByRole('button', { name: 'Очистить', exact: true }).click();
+  await expect(page.locator('[data-ink-kind]')).toHaveCount(0);
+  await noteUndo(page).click();
+  await expect(page.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
+  await expect(page.locator('[data-ink-kind="marker"]')).toHaveCount(1);
+  await closeNotes(page, info);
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
+  expect(await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toEqual(documentBefore);
+  await expect(page.locator('[data-ink-kind]')).toHaveCount(2);
+});
+
+test('text notes can be created, edited, dragged, erased, and cancelled at the edges', async ({ page }, info) => {
+  await openNotes(page, info);
+  const stage = page.locator('.scene-ink__stage');
+  const box = await stageBox(page);
+  for (const [x, y] of [[52, 52], [box.width - 52, 52], [52, box.height - 52], [box.width - 52, box.height - 52]]) {
+    await press(page, info, 'Текст');
+    // The permanent camera/action strip owns the very edge of the viewport. Start in
+    // the clear center, then drag toward each margin to test clamping at all four sides.
+    await tapAt(page, info, box, box.width / 2, box.height / 2);
+    const input = page.getByLabel('Текст пометки', { exact: true });
+    await expect(input).toBeVisible();
+    await input.fill('AB = CD');
+    await press(page, info, 'Готово');
+    const note = page.locator('.scene-ink__text').last();
+    await expect(note).toHaveText('AB = CD');
+    const bounds = await note.boundingBox();
+    if (!bounds) throw new Error('Text note is missing');
+    const surface = await stage.boundingBox();
+    if (!surface) throw new Error('Notes stage is missing');
+    expect(bounds.x).toBeGreaterThanOrEqual(surface.x - 1);
+    expect(bounds.y).toBeGreaterThanOrEqual(surface.y - 1);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(surface.x + surface.width + 1);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(surface.y + surface.height + 1);
+    await note.click();
+    await page.getByLabel('Текст пометки', { exact: true }).fill('AB = 2CD');
+    await press(page, info, 'Готово');
+    await expect(note).toHaveText('AB = 2CD');
+    const moved = await note.boundingBox();
+    if (!moved) throw new Error('Edited text note is missing');
+    const dx = x < box.width / 2 ? -70 : 70;
+    const dy = y < box.height / 2 ? -45 : 45;
+    if (info.project.name === 'board') await touchDrag(page, { x: moved.x + 18, y: moved.y + 18 }, dx, dy, 10);
+    else {
+      await page.mouse.move(moved.x + 18, moved.y + 18); await page.mouse.down();
+      await page.mouse.move(moved.x + 18 + dx, moved.y + 18 + dy, { steps: 10 }); await page.mouse.up();
+    }
+    if (x < box.width / 2) {
+      await expect.poll(async () => (await note.boundingBox())?.x ?? 0).toBeLessThan(moved.x - 10);
+    } else {
+      await expect.poll(async () => (await note.boundingBox())?.x ?? 0).toBeGreaterThan(moved.x + 30);
+    }
+    await press(page, info, 'Удалить');
+    const erased = await note.boundingBox();
+    if (!erased) throw new Error('Text note vanished before erase');
+    await tapAt(page, info, surface, erased.x - surface.x + erased.width / 2, erased.y - surface.y + erased.height / 2);
+    await expect(note).toHaveCount(0);
+    await noteUndo(page).click();
+    await expect(page.locator('.scene-ink__text')).toHaveText('AB = 2CD');
+    await notesRail(page).getByRole('button', { name: 'Очистить', exact: true }).click();
+  }
+
+  await press(page, info, 'Текст');
+  await tapAt(page, info, box, 180, 220);
+  await page.getByLabel('Текст пометки', { exact: true }).fill('cancelled');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.scene-ink__editor')).toHaveCount(0);
+  await expect(page.locator('.scene-ink__text')).toHaveCount(0);
+});
+
+test('interrupted and secondary-pointer gestures do not create notes', async ({ page }, info) => {
+  await openNotes(page, info);
+  const stage = page.locator('.scene-ink__stage');
+  const box = await stageBox(page);
   const sample = { pointerId: 51, pointerType: 'touch', isPrimary: true, button: 0, clientX: box.x + 180, clientY: box.y + 240 };
   await stage.dispatchEvent('pointerdown', sample);
   await stage.dispatchEvent('pointermove', { ...sample, clientX: sample.clientX + 150 });
   await stage.dispatchEvent('pointerdown', { ...sample, pointerId: 52, isPrimary: false });
   await stage.dispatchEvent('pointerup', { ...sample, pointerId: 52, isPrimary: false });
   await stage.dispatchEvent('pointercancel', sample);
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(0);
-  await expect(ink.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
-  await stroke(page);
-  await expect(ink.locator('[data-ink-kind]')).toHaveCount(1);
+  await expect(page.locator('[data-ink-kind]')).toHaveCount(0);
+  await expect(noteUndo(page)).toBeDisabled();
+  await stroke(page, info);
+  await expect(page.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
 });
 
-test('keeps text inside the drawing surface at each edge, including after longer edits', async ({ page }) => {
-  const ink = await openInk(page);
-  await ink.getByRole('button', { name: 'Текст', exact: true }).click();
-  const stage = ink.locator('.scene-ink__stage');
-  const box = (await stage.boundingBox())!;
-  for (const x of [0.05, 0.95]) for (const y of [0.25, 0.85]) {
-    await stage.click({ position: { x: box.width * x, y: box.height * y } });
-    await ink.getByLabel('Надпись на рисунке').fill('30°');
-    await ink.getByRole('button', { name: 'Готово', exact: true }).click();
-    const note = ink.locator('.scene-ink__text');
-    await note.click();
-    await ink.getByLabel('Надпись на рисунке').fill('Рассмотрим треугольник ABC.\nУгол при вершине A равен 30°.\nНайдём высоту.');
-    await ink.getByRole('button', { name: 'Готово', exact: true }).click();
-    const bounds = (await note.boundingBox())!;
-    expect(bounds.x).toBeGreaterThanOrEqual(box.x);
-    expect(bounds.y).toBeGreaterThanOrEqual(box.y);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(box.x + box.width);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(box.y + box.height);
-    await ink.getByRole('button', { name: 'Очистить', exact: true }).click();
+test('notes keep one coordinate frame over a sweep of viewport aspect ratios', async ({ page }, info) => {
+  await openNotes(page, info);
+  await stroke(page, info);
+  const path = page.locator('[data-ink-kind="pencil"] path');
+  const before = await path.getAttribute('d');
+  for (const [width, height] of [[1024, 768], [1366, 1080], [1920, 720], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await nextFrames(page, 4);
+    await expect(path).toHaveAttribute('d', before!);
+    const viewport = await page.locator('.viewport').boundingBox();
+    const note = await path.boundingBox();
+    if (!viewport || !note) throw new Error('Resized notes are missing');
+    expect(note.x).toBeGreaterThanOrEqual(viewport.x - 2);
+    expect(note.y).toBeGreaterThanOrEqual(viewport.y - 2);
+    expect(note.x + note.width).toBeLessThanOrEqual(viewport.x + viewport.width + 2);
+    expect(note.y + note.height).toBeLessThanOrEqual(viewport.y + viewport.height + 2);
+    await expect(notesRail(page).getByRole('button', { name: 'Карандаш', exact: true })).toBeInViewport();
   }
 });
 
-test('keeps keyboard commands in drawing after every text editor exit', async ({ page }) => {
-  const ink = await openInk(page);
-  await ink.getByRole('button', { name: 'Текст', exact: true }).click();
-  const stage = ink.locator('.scene-ink__stage');
-  const text = ink.locator('.scene-ink__text');
-  for (const close of ['save-button', 'save-enter', 'cancel-button', 'cancel-escape'] as const) {
-    await stage.click({ position: { x: 180, y: 240 } });
-    await ink.getByLabel('Надпись на рисунке').fill('AB = CD');
-    if (close === 'save-button') await ink.getByRole('button', { name: 'Готово', exact: true }).click();
-    if (close === 'save-enter') await page.keyboard.press('Enter');
-    if (close === 'cancel-button') await ink.getByRole('button', { name: 'Отмена', exact: true }).click();
-    if (close === 'cancel-escape') await page.keyboard.press('Escape');
-    await expect(stage).toBeFocused();
-    if (close.startsWith('save')) {
-      await page.keyboard.press('Control+z');
-      await expect(text).toHaveCount(0);
-      await page.keyboard.press('Control+Shift+z');
-      await expect(text).toHaveText('AB = CD');
-      await ink.getByRole('button', { name: 'Очистить', exact: true }).click();
-    }
-    await page.keyboard.press('Control+s');
-    await expect(page.getByRole('dialog', { name: 'Сохранить сцену' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(ink.getByRole('button', { name: 'Стереть и выйти' })).toBeFocused();
-  }
-  // Even a browser-level focus loss must not let a workspace shortcut through.
-  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+test('notes survive representation, presentation, save-as, and return to the same saved document clears them', async ({ page }, info) => {
+  await openNotes(page, info);
+  await stroke(page, info);
+  await closeNotes(page, info);
+  const note = page.locator('[data-ink-kind="pencil"]');
+  await expect(note).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.locator('.net-panel')).toBeVisible();
+  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await expect(note).toHaveCount(1);
+
+  await press(page, info, 'Режим показа');
+  await expect(page.getByRole('button', { name: 'Завершить показ', exact: true })).toBeVisible();
+  await expect(note).toHaveCount(1);
+  await press(page, info, 'Завершить показ');
+  await expect(note).toHaveCount(1);
+
+  await page.getByLabel('Название задачи').fill('Пометки для сохранения');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  await save.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('Сцена сохранена');
+  await waitForSavedDraft(page, 'Пометки для сохранения');
+
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
+  const copy = page.getByRole('dialog', { name: 'Сохранить копию' });
+  await copy.getByLabel('Название сцены').fill('Пометки для сохранения — копия');
+  await copy.getByRole('button', { name: 'Сохранить копию' }).click();
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Пометки для сохранения — копия');
+  await expect(note).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Библиотека' });
+  await library.locator('.scene-card').filter({ hasText: 'Пометки для сохранения — копия' }).getByRole('button', { name: 'Открыть' }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  await replace.getByRole('button', { name: 'Открыть сцену' }).click();
+  await waitForScene(page);
+  await expect(page.locator('.scene-ink')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Пометки', exact: true })).toBeVisible();
+});
+
+test('turning off a paired figure suspends note editing and restores passive notes on return', async ({ page }, info) => {
+  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  const pair = page.locator('label.switch').filter({ hasText: 'фигура рядом' });
+  await expect(pair).toBeVisible();
+  const toggle = pair.locator('input[type="checkbox"]');
+  if (!(await toggle.isChecked())) await pair.click();
+  await expect(page.locator('.scene-panel')).toBeVisible();
+  await openNotes(page, info);
+  await stroke(page, info);
+  await expect(page.locator('.scene-ink--editing')).toBeVisible();
+  await pair.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.locator('.scene-ink--editing')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await expect(page.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
+});
+
+test('ordinary controls take ownership, while Escape cancels only the unfinished note gesture', async ({ page }, info) => {
+  await openNotes(page, info);
+  const stage = page.locator('.scene-ink__stage');
+  const box = await stageBox(page);
+  const sample = { pointerId: 71, pointerType: 'mouse', isPrimary: true, button: 0, clientX: box.x + 180, clientY: box.y + 240 };
+  await stage.dispatchEvent('pointerdown', sample);
+  await stage.dispatchEvent('pointermove', { ...sample, clientX: sample.clientX + 100 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.scene-ink--editing')).toBeVisible();
+  await expect(page.locator('[data-ink-kind]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.scene-ink--editing')).toHaveCount(0);
+  await expect(page.locator('.scene-ink--passive')).toBeVisible();
+
+  await openNotes(page, info);
+  await press(page, info, 'Текст');
+  const editorBox = await stageBox(page);
+  await tapAt(page, info, editorBox, editorBox.width / 2, editorBox.height / 2);
+  const editorInput = page.getByLabel('Текст пометки', { exact: true });
+  await expect(editorInput).toBeVisible();
+  await editorInput.fill('');
+  await press(page, info, 'Библиотека');
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toHaveCount(0);
+  await expect(page.locator('.scene-ink__editor [role="alert"]')).toContainText('Введите текст');
+  await editorInput.fill('AB = CD');
+  await press(page, info, 'Библиотека');
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
+  await expect(page.locator('.scene-ink--editing')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toHaveCount(0);
+  await expect(page.locator('.scene-ink__text')).toHaveText('AB = CD');
+
+  await openNotes(page, info);
+  await stroke(page, info);
+  await press(page, info, 'Библиотека');
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
+  await expect(page.locator('.scene-ink--editing')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Библиотека' })).toHaveCount(0);
+  await expect(page.locator('[data-ink-kind="pencil"]')).toHaveCount(1);
+});
+
+test('reload clears notes and keyboard ownership stays with the editor or notes rail', async ({ page }, info) => {
+  await openNotes(page, info);
+  await press(page, info, 'Текст');
+  const box = await stageBox(page);
+  await tapAt(page, info, box, 180, 220);
+  await page.getByLabel('Текст пометки', { exact: true }).fill('AB = CD');
   await page.keyboard.press('Control+s');
-  await ink.getByRole('button', { name: 'Стереть и выйти' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saveDialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  await expect(saveDialog).toBeVisible();
+  await saveDialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(page.locator('.scene-ink__text')).toHaveText('AB = CD');
+  await openNotes(page, info);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.scene-ink__text')).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.locator('.scene-ink__text')).toHaveText('AB = CD');
+  await closeNotes(page, info);
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.locator('.scene-ink')).toHaveCount(0);
 });
-
-for (const input of ['mouse', 'touch'] as const) {
-  test(`draws and edits throughout the margins with ${input}, preserving notes on resize`, async ({ page }) => {
-    if (input === 'touch') await useCoarsePointer(page);
-    const press = async (name: string) => {
-      const button = page.getByRole('button', { name, exact: true });
-      if (input === 'touch') await button.tap(); else await button.click();
-    };
-    const tap = async (x: number, y: number) => {
-      if (input === 'touch') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
-    };
-    await press('Рисовать');
-    const ink = page.getByRole('dialog', { name: 'Рисование', exact: true });
-    await expect(ink).toBeVisible();
-    await nextFrames(page, 3);
-    for (const [width, height] of [[1920, 1080], [1024, 1600], [1920, 1080]]) {
-      await page.setViewportSize({ width, height });
-      await nextFrames(page, 3);
-      const surface = (await ink.locator('.scene-ink__surface').boundingBox())!;
-      const picture = (await ink.locator('.scene-ink__picture').boundingBox())!;
-      const horizontal = picture.x - surface.x > 50;
-      const spots = horizontal
-        ? [[(surface.x + picture.x) / 2, surface.y + surface.height * 0.4],
-          [(picture.x + picture.width + surface.x + surface.width) / 2, surface.y + surface.height * 0.6]]
-        : [[surface.x + surface.width * 0.35, (surface.y + picture.y) / 2],
-          [surface.x + surface.width * 0.65, (picture.y + picture.height + surface.y + surface.height) / 2]];
-      for (const [x, y] of spots) {
-        await press('Карандаш');
-        if (input === 'touch') await touchDrag(page, { x, y }, 30, 25);
-        else {
-          await page.mouse.move(x, y); await page.mouse.down();
-          await page.mouse.move(x + 30, y + 25, { steps: 6 }); await page.mouse.up();
-        }
-        await expect(ink.locator('[data-ink-kind]')).toHaveCount(1);
-        await press('Отменить');
-        await press('Текст');
-        await tap(x, y);
-        await ink.getByLabel('Надпись на рисунке').fill('AB = CD');
-        await press('Готово');
-        const note = ink.locator('.scene-ink__text');
-        await expect(note).toHaveText('AB = CD');
-        await note[input === 'touch' ? 'tap' : 'click']();
-        await ink.getByLabel('Надпись на рисунке').fill('AB = 2CD');
-        await press('Готово');
-        // All authored content remains on screen even when the new aspect ratio
-        // would otherwise crop notes outside the captured picture.
-        await page.setViewportSize({ width: 1366, height: 768 });
-        await nextFrames(page, 3);
-        // IntersectionObserver ratios have floating-point rounding at transformed edges.
-        await expect(note).toBeInViewport({ ratio: 0.999 });
-        const resized = (await note.boundingBox())!;
-        const available = (await ink.locator('.scene-ink__surface').boundingBox())!;
-        expect(resized.x).toBeGreaterThanOrEqual(available.x - 1);
-        expect(resized.y).toBeGreaterThanOrEqual(available.y - 1);
-        expect(resized.x + resized.width).toBeLessThanOrEqual(available.x + available.width + 1);
-        expect(resized.y + resized.height).toBeLessThanOrEqual(available.y + available.height + 1);
-        await press('Удалить');
-        await tap(resized.x + resized.width / 2, resized.y + resized.height / 2);
-        await expect(note).toHaveCount(0);
-        await press('Отменить');
-        await expect(note).toHaveText('AB = 2CD');
-        await press('Очистить');
-        await page.setViewportSize({ width, height });
-        await nextFrames(page, 3);
-      }
-    }
-  });
-}

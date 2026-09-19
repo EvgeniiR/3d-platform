@@ -202,7 +202,7 @@ test('первое открытие и перезагрузка дают ней�
     // Инструмент — «Выбрать»: щелчок по чертежу разглядывает объект, а не строит.
     await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }), stage)
       .toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'Рисовать', exact: true }), stage).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Пометки', exact: true }), stage).toBeVisible();
     await expect(page.locator('.scene-ink'), stage).toHaveCount(0);
     // Никто ничего не ждёт от учителя: ни выбора данных задачи, ни исправления фигуры.
     await expect(page.locator('.capture-bar'), stage).toHaveCount(0);

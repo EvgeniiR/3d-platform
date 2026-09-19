@@ -167,6 +167,7 @@ export function ToolRail({
   foldAvailable,
   moveDisabled,
   authoringDisabled,
+  notesToolbar,
 }: {
   /** Which tool set to show — see `toolsFor`. */
   view: CenterView;
@@ -181,6 +182,8 @@ export function ToolRail({
   moveDisabled?: boolean;
   /** Presentation is view-only, so the rail drops every tool that would build something. */
   authoringDisabled?: boolean;
+  /** Live scene notes temporarily occupy the existing rail slot. */
+  notesToolbar?: ReactNode;
 }): ReactNode {
   /*
    * Presentation shows no tool it cannot honour. Construction is forbidden there, so on the
@@ -207,6 +210,10 @@ export function ToolRail({
      can hold nothing at all. Then it is a strip of layout and not a landmark: a navigation
      region named «Инструменты» that leads nowhere is worse than no region. */
   const empty = visibleTools.length === 0 && !foldAvailable;
+
+  if (notesToolbar) {
+    return <nav className="toolrail toolrail--notes" aria-label="Инструменты пометок">{notesToolbar}</nav>;
+  }
 
   return (
     // `key={view}` remounts the rail on every view switch. Without it, a tool that exists in

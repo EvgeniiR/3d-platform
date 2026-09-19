@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { commitInk, EMPTY_INK, fitInkFrame, fitInkWorkspace, hitsInkBox, hitsInkStroke, segmentsNear, travelInk, type InkItem, type InkPoint } from './sceneInk';
 
-describe('temporary classroom ink', () => {
-  it('scales the whole captured picture uniformly over a grid of panel sizes', () => {
+describe('temporary classroom notes', () => {
+  it('scales the whole screen reference frame uniformly over a grid of panel sizes', () => {
     for (const width of [240, 640, 1100, 1920]) for (const height of [220, 600, 1080]) {
       for (const availableWidth of [200, 500, 1000, 2560]) for (const availableHeight of [200, 800, 1440]) {
         const frame = fitInkFrame(width, height, availableWidth, availableHeight);
@@ -51,7 +51,7 @@ describe('temporary classroom ink', () => {
 });
 
 describe('drawing over the complete workspace', () => {
-  it('keeps picture and margin notes together across a grid of aspect ratios', () => {
+  it('keeps the reference frame and margin notes together across a grid of aspect ratios', () => {
     const items: InkItem[] = [
       { id: 'left', kind: 'text', at: [-300, 100], size: [180, 80], text: 'AB = CD' },
       { id: 'right', kind: 'marker', points: [[900, 120], [1050, 400]] },
@@ -73,7 +73,7 @@ describe('drawing over the complete workspace', () => {
     }
   });
 
-  it('does not shift the captured figure when marks fit in the existing empty margins', () => {
+  it('does not shift the reference frame when marks fit in the existing empty margins', () => {
     const before = fitInkWorkspace(800, 600, 1600, 600, []);
     const after = fitInkWorkspace(800, 600, 1600, 600, [
       { id: 'left', kind: 'text', at: [-300, 100], size: [180, 80], text: 'AB = CD' },

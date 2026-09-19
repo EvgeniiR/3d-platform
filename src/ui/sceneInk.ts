@@ -1,4 +1,4 @@
-/** Temporary classroom ink. Coordinates belong to the captured picture, not geometry. */
+/** Temporary classroom notes. Coordinates belong to an independent screen frame, not geometry. */
 import { smoothOpenPoints } from './sketchStroke';
 
 export type InkPoint = [number, number];
@@ -9,6 +9,19 @@ export type InkItem =
 export interface InkHistory { past: InkItem[][]; present: InkItem[]; future: InkItem[][] }
 export const EMPTY_INK: InkHistory = { past: [], present: [], future: [] };
 export const INK_WIDTH = { pencil: 3.5, marker: 24 };
+
+/** Workspace-only notes state; it has no document reference by design. */
+export interface InkSession {
+  frame: { width: number; height: number } | null;
+  history: InkHistory;
+  visible: boolean;
+  editing: boolean;
+  tool: InkTool;
+}
+
+export const EMPTY_INK_SESSION: InkSession = {
+  frame: null, history: EMPTY_INK, visible: false, editing: false, tool: 'pencil',
+};
 
 export function commitInk(history: InkHistory, items: InkItem[]): InkHistory {
   if (items === history.present) return history;
@@ -23,14 +36,14 @@ export function travelInk(history: InkHistory, direction: 'undo' | 'redo'): InkH
     : { past: [...history.past, history.present], present: source[source.length - 1], future: source.slice(0, -1) };
 }
 
-/** One uniform transform for the captured canvas, labels, ink, and pointer coordinates. */
+/** One uniform transform for the independent screen frame, labels, notes, and pointer coordinates. */
 export function fitInkFrame(width: number, height: number, availableWidth: number, availableHeight: number) {
   const scale = Math.max(0.001, Math.min(availableWidth / width, availableHeight / height));
   return { scale, x: (availableWidth - width * scale) / 2, y: (availableHeight - height * scale) / 2 };
 }
 
-/** Keep the picture and completed notes visible, with one scale and a fixed picture centre.
- * Extra room belongs to the drawing surface too; note coordinates may lie outside the picture.
+/** Keep the reference frame and completed notes visible, with one scale and a fixed frame centre.
+ * Extra room belongs to the drawing surface too; note coordinates may lie outside the reference frame.
  */
 export function fitInkWorkspace(width: number, height: number, availableWidth: number, availableHeight: number, items: InkItem[]) {
   let halfWidth = width / 2, halfHeight = height / 2;

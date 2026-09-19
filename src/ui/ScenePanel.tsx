@@ -31,8 +31,8 @@ import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { selectionKey, type OperandKind, type SceneObjectSelection } from '../app/selection';
 import { Button, Segmented, Switch, TextInput } from './atoms';
-import type { SceneSnapshot } from '../scene/snapshot';
-import { DrawingIcon, SceneInk } from './SceneInk';
+import { NotesButton, NotesIcon, SceneInk, type NotesController } from './SceneInk';
+import type { InkSession } from './sceneInk';
 
 /** Что сцена сообщает наружу — общей строке состояния под чертежами и рельсу. */
 export interface SceneReport {
@@ -64,8 +64,13 @@ export interface ScenePanelProps {
   onStopPracticeCapture?: (() => void) | null;
   onPracticeMiss?: () => void;
   active?: boolean;
-  /** Enters the drawing workspace and returns the action restoring its previous mode. */
-  onStartDrawing: () => () => void;
+  /** Opens live, screen-fixed temporary notes without changing presentation mode. */
+  onOpenNotes: (frame: { width: number; height: number }) => void;
+  /** Notes session is workspace-owned and survives this panel being unmounted. */
+  notes: InkSession;
+  onNotesChange: (change: (current: InkSession) => InkSession) => void;
+  notesController: RefObject<NotesController | null>;
+  onCloseNotes: () => void;
   /** Через него рельс дотягивается до раскрытия, не поднимая кадры анимации наверх. */
   controller: RefObject<SceneController | null>;
   /** Состояние сцены для общей строки состояния: меняется редко, не покадрово. */
@@ -212,6 +217,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   const viewportRef = useRef<Viewport | null>(null);
   const latest = useRef(props);
   latest.current = props;
+  const suspendNotes = () => {
+    const current = latest.current;
+    const suspended = current.notesController.current?.run({ kind: 'suspend' });
+    if (suspended === undefined) current.onNotesChange((notes) => ({ ...notes, editing: false }));
+  };
   const lastRefit = useRef(-1);
   // Наведение живёт в самой панели: гонять его через общее состояние незачем,
   // а перерисовывать всю страницу на каждое движение мыши тем более.
@@ -219,15 +229,6 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // Замерший перенос — тоже состояние вида, а не работы: приходит покадрово.
   const [dragFreeze, setDragFreeze] = useState<DragFreezeReason | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [ink, setInk] = useState<SceneSnapshot | null>(null);
-  const [inkError, setInkError] = useState(false);
-  const finishDrawing = useRef<(() => void) | null>(null);
-  const closeDrawing = () => {
-    setInk(null);
-    finishDrawing.current?.();
-    finishDrawing.current = null;
-  };
-  useEffect(() => () => { finishDrawing.current?.(); }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -261,6 +262,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     });
     viewportRef.current = viewport;
     return () => {
+      suspendNotes();
       latest.current.onHoverPoint(null);
       viewport.dispose();
       viewportRef.current = null;
@@ -430,9 +432,26 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // Кнопка раскрытия стоит в рельсе снаружи, а кадры анимации остаются здесь:
   // гонять шестьдесят перерисовок страницы в секунду ради ползунка незачем.
   useLayoutEffect(() => {
-    viewportRef.current?.setActive(props.active !== false && ink === null);
-    if (props.active === false) cancelAnimationFrame(foldPlay.current);
-  }, [props.active, ink]);
+    viewportRef.current?.setActive(props.active !== false);
+    if (props.active === false) {
+      cancelAnimationFrame(foldPlay.current);
+      if (latest.current.notes.editing) suspendNotes();
+    }
+  }, [props.active]);
+
+  // Responsive layouts may keep the panel mounted while its paired figure is hidden.
+  // A zero-sized host cannot provide a usable notes surface, so leave note editing
+  // before the top-right controls disappear; completed notes remain in the session.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if ((width <= 0 || height <= 0) && latest.current.notes.editing) suspendNotes();
+    });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
 
   useImperativeHandle(props.controller, () => ({
     toggleFold: () => {
@@ -464,7 +483,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   return (
     <div className="scene-panel">
       <div className="viewport" ref={hostRef}>
-        {ink && hostRef.current ? <SceneInk snapshot={ink} host={hostRef.current} onClose={closeDrawing} /> : null}
+        {props.notes.visible && hostRef.current ? <SceneInk host={hostRef.current} session={props.notes} onChange={props.onNotesChange} controller={props.notesController} /> : null}
         <div className="canvas-overlay canvas-overlay--top">
           {/* Координаты той точки, о которой сейчас идёт речь: под курсором, под пальцем
               или в переносе. В углу, чтобы не засорять сам чертёж. */}
@@ -477,19 +496,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             ) : null}
           </div>
         {!props.allowPracticePick ? <div className="overlay-group overlay-group--plain scene-ink-launch">
-          <Button disabled={dragging} onClick={() => {
-            const viewport = viewportRef.current;
-            if (!viewport) return;
-            cancelAnimationFrame(foldPlay.current);
-            try {
-              const snapshot = viewport.capturePicture();
-              finishDrawing.current = props.onStartDrawing();
-              setInk(snapshot);
-              setInkError(false);
-            }
-            catch { setInkError(true); }
-          }}><DrawingIcon />Рисовать</Button>
-          {inkError ? <span role="alert">Не удалось открыть рисование. Попробуйте ещё раз.</span> : null}
+          {props.notes.editing ? <NotesButton className="btn hit-target btn--default btn--md" onClick={() => props.onCloseNotes()}>К фигуре</NotesButton> : <NotesButton className="btn hit-target btn--default btn--md" onClick={() => { const box = hostRef.current?.getBoundingClientRect(); props.onOpenNotes({ width: box?.width ?? 1, height: box?.height ?? 1 }); }} aria-pressed={false}><NotesIcon />Пометки</NotesButton>}
+          {props.notes.visible && !props.notes.editing && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}>Скрыть пометки</NotesButton> : null}
+          {!props.notes.visible && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}>Показать пометки</NotesButton> : null}
         </div> : null}
         </div>
 
