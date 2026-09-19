@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { randomUUID } from 'node:crypto';
+
+const buildId = randomUUID();
 
 /**
  * Сборка производится в один автономный index.html: его можно положить на флешку
@@ -9,7 +12,14 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
  */
 export default defineConfig({
   base: './',
-  plugins: [react(), viteSingleFile({ removeViteModuleLoader: true })],
+  define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId) },
+  plugins: [react(), viteSingleFile({ removeViteModuleLoader: true }), {
+    name: 'site-version',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ buildId }) });
+    },
+  }],
   // Лицензионные комментарии three.js и KaTeX в готовой странице не нужны:
   // это лишние байты и лишние подсказки о начинке.
   esbuild: { legalComments: 'none' },

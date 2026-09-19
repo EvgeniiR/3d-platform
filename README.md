@@ -356,6 +356,11 @@ When cloud support is enabled, signing in adds synchronization across devices an
 links to immutable lesson snapshots. A shared lesson is a copy: recipients cannot modify
 the teacher's working document.
 
+An open hosted page checks for new builds and offers «Перезагрузить страницу» or «Позже».
+Reload becomes available once the current draft is saved on the device. Lesson content
+survives; temporary drawing notes and solution reveal progress reset. A postponed build
+stays quiet for that page session. Standalone files do not check for updates.
+
 Use Save to name a scene the first time and update it on subsequent saves. Save a copy
 creates a separate scene. Autosave continues to protect the current draft.
 

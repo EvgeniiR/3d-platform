@@ -139,6 +139,7 @@ import { PublicationPreviewModal, PublishCatalogModal } from '../ui/Catalog';
 import { TasksModal, initialTasksView, unreadableDraftTitle, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState, workKey, type LocalStage } from './saveState';
 import { Icon, Topbar } from '../ui/Topbar';
+import { SiteUpdateNotice } from '../ui/SiteUpdateNotice';
 import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
@@ -760,6 +761,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * «не знаю», то есть «Сохраняем на устройстве…» над уже записанной работой.
    */
   const [storedToken, setStoredToken] = useState(0);
+  // An older in-flight write can report 'saved'; reload needs the current draft's identity.
+  const [storedDraftKey, setStoredDraftKey] = useState<string | null>(null);
   const [namedRevision, setNamedRevision] = useState<number | null>(null);
   const [durability, setDurability] = useState<DocumentDurability | null>(null);
   const [queuedRevision, setQueuedRevision] = useState(false);
@@ -1395,6 +1398,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         repository.saveDraft(document),
         repository.saveDraftHistory(toDraftHistoryRecord(state)),
       ]).then(async () => {
+        setStoredDraftKey(`${openWorkKey}:${draftToken}`);
         setSaveStatus('saved');
         setStoredToken((token) => token + 1);
         const usage = await repository.storageUsage();
@@ -3895,6 +3899,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </span>
         </div>
       ) : null}
+      {!practice ? <SiteUpdateNotice
+        canReload={hydrated && saveStatus === 'saved' && storedDraftKey === `${openWorkKey}:${draftToken}` && incomingShareState.kind !== 'ready'}
+        storageUnavailable={saveStatus === 'unavailable'}
+      /> : null}
       {quotaWarning ? (
         <div className="storage-warning" role="status" aria-live="polite">
           Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.

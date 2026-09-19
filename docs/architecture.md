@@ -2010,6 +2010,23 @@ does not guess at it. D-076 makes the case permanent rather than a passing defec
 written by a newer build is what a teacher meets after a rollback, or on the school machine
 after working at home.
 
+## Hosted page updates
+
+Vite embeds a unique build ID in the page and emits the same ID in `version.json`.
+`app/siteVersion.ts` checks this small manifest without HTTP caching on startup, every
+five minutes while visible, and on focus, return to the tab, or network reconnection.
+Focus/visibility checks are throttled to 30 seconds; requests time out after ten seconds.
+Malformed responses, missing manifests, and outages are ignored. The navigation-only
+service worker never caches these requests. Development and `file://` pages do not poll.
+
+`SiteUpdateNotice` offers an explicit reload or postponement; a dismissed build stays
+hidden for the mounted page session, while a different build can be announced again.
+No automatic reload occurs. `App` enables reload only after both draft and draft-history
+writes complete for the current work key and draft token. Storage failure keeps reload
+disabled and asks for export. Lesson preparation survives the ordinary reload; transient
+notes, camera, selection and solution reveal state follow the existing reset rules.
+The temporary practice workspace does not mount the notice.
+
 ## Local and cloud storage
 
 For a signed-in user, the account owns the library, and IndexedDB is its durable offline

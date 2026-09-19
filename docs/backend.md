@@ -44,6 +44,13 @@ reload — the service worker does not rescue them, because its own network-firs
 reads through the same HTTP cache. Opening without a network is unaffected: that copy lives
 in Cache Storage (`public/sw.js`), which no cache header governs.
 
+Already-open pages check the build's adjacent `version.json` with `cache: no-store` and
+offer an explicit reload when its build ID differs from the embedded one. Vite generates
+both together; deploy the entire build directory, including this manifest. This is a
+static-file request, independent of cloud configuration and the API. The service worker
+handles only navigations and does not cache the manifest. See the hosted-update flow in
+`architecture.md` for polling, postponement and draft-preservation behavior.
+
 **Server environment variables.** `DATABASE_URL` and `PUBLIC_ORIGIN` are required; `HOST`
 (default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`. The
 check runs once at startup and fails on the very first gap, collecting every problem at once
