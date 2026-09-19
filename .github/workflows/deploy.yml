@@ -86,6 +86,11 @@ jobs:
             for _ in $(seq 1 30); do
               if docker compose exec -T api wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
                 echo 'сервер отвечает'
+                # An old release loses its tag when `latest` moves. Removing only such
+                # dangling images and stale builder layers bounds disk growth without
+                # touching the image that is running or named volumes with teacher data.
+                docker image prune -f
+                docker builder prune -af --filter 'until=168h'
                 exit 0
               fi
               sleep 2

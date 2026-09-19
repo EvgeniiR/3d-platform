@@ -93,6 +93,23 @@ sudo systemctl start backup.service    # первый прогон сразу, �
 Джоба выката выполняется только при переменной репозитория `DEPLOY_ENABLED=true` — пока её
 нет, выкат пропускается и ветка остаётся зелёной.
 
+## Monitoring and disk budget
+
+`GET /api/health` is the public liveness endpoint. It succeeds only after a database
+query, so an external monitor must check both it and `https://mathplatform.app/stereometry/`.
+The endpoint must be monitored from outside the VPS: a container health check cannot see a
+DNS, TLS, Caddy, or public-network failure.
+
+The Compose services use Docker's `local` log driver with a 10 MiB file and three retained
+files per container. This bounds their total log use to 120 MiB. The deployment workflow
+also removes dangling release images and builder cache older than seven days only after the
+new API has passed its health check. Neither operation touches named volumes, databases,
+or a running image.
+
+Set a disk alert below the point at which PostgreSQL or Docker cannot write. Inspect the
+actual allocation, not only `df`: `docker system df -v` reports release images and builder
+cache separately, while `docker compose logs` retains the bounded recent history.
+
 ## Проверка восстановления
 
 Раз в квартал и после каждой правки схемы:
@@ -112,6 +129,10 @@ sudo systemctl start backup.service    # первый прогон сразу, �
 
 Yandex Object Storage, S3-совместимый доступ через `rclone`. Ключи выдаёт `yc-provision.sh`
 сервисному аккаунту, у которого нет прав ни на машину, ни на реестр.
+
+Each run reads the uploaded object back, decrypts it, and checks that `pg_restore` can list
+its contents. An upload acknowledgement is not treated as proof that the remote backup can
+be used.
 
 **Слабое место, названное вслух.** Хранилище у того же поставщика, что и машина, — а бэкап
 в одном аккаунте с боевой системой не переживает блокировку аккаунта, то есть ровно тот

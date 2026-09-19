@@ -57,6 +57,21 @@ if [[ -n "${BACKUP_REMOTE:-}" ]]; then
   rclone copy "$target" "$BACKUP_REMOTE"
   echo "$(date -Is) выгружен в $BACKUP_REMOTE"
 
+  # A successful upload only proves that rclone sent bytes. Read the exact remote object
+  # back through decryption and pg_restore so a bad remote, wrong object name, or unreadable
+  # upload fails the backup run while the local copy is still available for investigation.
+  remote_objects=$(
+    rclone cat "$BACKUP_REMOTE/$(basename "$target")" |
+      gpg --batch --decrypt --passphrase-fd 3 -o - 3<<<"$BACKUP_PASSPHRASE" 2>/dev/null |
+      docker compose exec -T postgres pg_restore --list 2>/dev/null |
+      grep -c 'TABLE\|SEQUENCE\|INDEX' || true
+  )
+  if [[ "${remote_objects:-0}" -lt 1 ]]; then
+    echo "Remote backup cannot be read back — count this as a failure; the local file remains for investigation: $target" >&2
+    exit 1
+  fi
+  echo "$(date -Is) remote copy verified ($remote_objects objects)"
+
   # Глубина хранения на стороне хранилища. Держим здесь, а не в правилах бакета:
   # срок хранения бэкапов — часть процедуры бэкапа, и читаться он должен там же, где всё
   # остальное про неё, а не в чужой панели.

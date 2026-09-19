@@ -580,10 +580,11 @@ The general testing rules are in `AGENTS.md` and the
 
 The deployment infrastructure is written and works ([`infra/README.md`](../infra/README.md)):
 a compose setup with Caddy, PostgreSQL, and one image with the client and server built
-together, daily encrypted backups to Cloudflare R2 with read verification and a restore
-drill. Not done: automatic rollout — the workflow is written but waits on `DEPLOY_*` secrets
-and the machine's access to GHCR, so for now the image is built by hand on the machine
-itself; there is also no external uptime pinger yet. CI today runs the type check, unit and
-integration tests (on PGlite), the build, and the browser suite; there is no separate job yet
-against the server in a container with real PostgreSQL. There is no account deletion, neither
-in the interface nor in the contract — only the schema's behavior for when it appears.
+together, daily encrypted backups to Yandex Object Storage with read verification and a
+restore drill. Automatic rollout requires the `DEPLOY_*` secrets, `YC_CI_KEY`,
+`YC_REGISTRY_ID`, and `DEPLOY_ENABLED=true` in GitHub; until then the image is built on the
+machine. An external uptime monitor still needs to be configured for both the public page
+and `/api/health`. CI today runs the type check, unit and integration tests (on PGlite), the
+build, and the browser suite; there is no separate job yet against the server in a container
+with real PostgreSQL. There is no account deletion, neither in the interface nor in the
+contract — only the schema's behavior for when it appears.

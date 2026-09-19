@@ -9,6 +9,14 @@
 
 name: mathplatform
 
+x-logging: &bounded-logs
+  # Docker's default json-file log grows forever. The production disk is deliberately
+  # small, so an unexpected request/error loop must not consume the database's space.
+  driver: local
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -24,6 +32,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    logging: *bounded-logs
     # Порт наружу не выставлен намеренно: база доступна только из сети compose.
 
   # Выкладывает статику из образа в общий том и завершается. Отдельный контейнер, потому
@@ -34,6 +43,7 @@ services:
     user: root
     entrypoint: ['/bin/sh', '-c', 'find /export -mindepth 1 -delete; cp -a /app/static/. /export/']
     restart: 'no'
+    logging: *bounded-logs
     volumes:
       - static:/export
 
@@ -48,6 +58,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    logging: *bounded-logs
     # Миграции применяются при старте (`server/index.ts`), отдельного шага выката нет.
 
   caddy:
@@ -71,6 +82,7 @@ services:
         condition: service_started
       static-sync:
         condition: service_completed_successfully
+    logging: *bounded-logs
 
 volumes:
   pgdata:
