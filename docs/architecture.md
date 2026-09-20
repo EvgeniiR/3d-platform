@@ -2699,19 +2699,19 @@ openings, not unique people; metrics never affect scene durability or block open
 The cloud build reports four best-effort event codes through `src/app/telemetry.ts`:
 `application-opened`, `scene-edited`, `solution-prepared`, and `share-created`. The reporter
 keeps a page-local sent set, uses `credentials: 'omit'`, and sends no request in the offline
-build. Its body is exactly `{ event }`; there is no place for a scene id, task id, account,
-cookie, IP address, browser attribute, timestamp, or custom value. A failed report is
-ignored, so neither local work nor sharing waits for analytics.
+build. For meaningful actions it also reads or creates one random UUID in browser local
+storage. A failed report is ignored, so neither local work nor sharing waits for analytics.
 
-`POST /api/telemetry` checks the platform origin, accepts only that closed set, and increments
-one `(UTC day, event)` row in `telemetry_daily`. It does not read the session. The route's
-in-memory rate limiter may use the source address to resist a flood, but no address reaches
-the aggregate table. `AnalyticsPage` at `#analytics` calls the separate, private
-`GET /api/admin/telemetry` route only after the normal session matches the server-only
-`ADMIN_EMAIL` setting. A visitor who is not that account is returned to the ordinary
-application before any dashboard content is rendered. Its response is the same aggregate
-rows, `private, no-store`, and never supplies a public analytics endpoint. This is intentionally workflow volume rather
-than a count of people; see D-095 and D-096.
+`POST /api/telemetry` checks the platform origin and increments one `(UTC day, event)` row
+in `telemetry_daily`. For a meaningful action it hashes the browser UUID and inserts one
+`(UTC day, browser hash)` row in `telemetry_active_browsers`. The API does not read a
+session; the source address may exist only transiently in the rate limiter. Active-browser
+hashes expire after 90 days, and therefore measure distinct browsers, never people.
+`AnalyticsPage` at `#analytics` calls the separate, private `GET /api/admin/telemetry` route
+only after the normal session matches the server-only `ADMIN_EMAIL` setting. A visitor who
+is not that account is returned to the ordinary application before any dashboard content is
+rendered. Its response is `private, no-store` and contains only daily workflow totals and an
+active-browser count. See D-095 and D-096.
 
 The same discussion target identifies either a checked built-in task id or a catalog
 publication id. Anonymous readers can inspect ratings and paginated comments. A signed-in

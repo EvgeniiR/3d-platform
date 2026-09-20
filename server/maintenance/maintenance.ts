@@ -26,6 +26,7 @@
 import { collectViewReceipts } from '../catalog/store';
 import { deleteAbandonedAccounts } from '../auth/accounts';
 import { deleteExpiredSessions } from '../auth/session';
+import { deleteExpiredActiveBrowsers } from '../telemetry';
 import type { Database } from '../db/database';
 import { collectTombstones, type TombstoneCollection, type TombstoneOptions } from './tombstones';
 
@@ -70,6 +71,7 @@ export interface MaintenanceReport {
   readonly sessions: number | null;
   readonly abandoned: number | null;
   readonly viewReceipts: number | null;
+  readonly activeBrowsers: number | null;
 }
 
 /** Один прогон обслуживания. Не бросает никогда: обо всём рассказывают журнал и отчёт. */
@@ -111,7 +113,15 @@ export async function runMaintenance(options: MaintenanceOptions): Promise<Maint
     log.error({ err: error }, 'Publication view receipt collection failed');
   }
 
-  return { tombstones, sessions, abandoned, viewReceipts };
+  let activeBrowsers: number | null = null;
+  try {
+    activeBrowsers = await deleteExpiredActiveBrowsers(db);
+    if (activeBrowsers > 0) log.info({ activeBrowsers }, 'Collected expired active-browser hashes');
+  } catch (error) {
+    log.error({ err: error }, 'Active-browser hash collection failed');
+  }
+
+  return { tombstones, sessions, abandoned, viewReceipts, activeBrowsers };
 }
 
 export interface MaintenanceSchedule {

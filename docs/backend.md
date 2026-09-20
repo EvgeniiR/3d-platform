@@ -452,20 +452,23 @@ devices. Exceeding it returns `429` with `Retry-After`.
 
 ## Anonymous service metrics
 
-`POST /api/telemetry` accepts only one of four fixed event codes and updates one daily
-aggregate row in `telemetry_daily`. It receives no cookie (`credentials: omit`), does not
-look up a session, and its body cannot carry an identifier or arbitrary value. The table has
-only `day`, `event`, and `count`; it has no IP, account, session, device, task, scene, or
-timestamp column. IP can exist transiently in the in-memory rate limiter and short-lived
-operational logs, but is not analytics data.
+`POST /api/telemetry` accepts four fixed event codes and increments one daily aggregate row
+in `telemetry_daily`. It receives no cookie (`credentials: omit`) and never reads a session.
+For a meaningful action — a saved workspace change, solution preparation, or share creation
+— the client additionally sends a random browser token from local storage. The server hashes
+it immediately and stores only `(day, browser_hash)` in `telemetry_active_browsers`; no raw
+token, IP, account, task, scene, or timestamp reaches the database. Duplicate meaningful
+actions from the same browser on one day leave one row. Rows expire after 90 days through
+the ordinary in-process maintenance run.
 
-The endpoint is best effort: the client sends each code once per loaded page and ignores a
+The endpoint is best effort: the client sends each event once per loaded page and ignores a
 network failure. The offline build makes no request. A private dashboard at
-`/stereometry/#analytics` reads the same aggregates through `GET /api/admin/telemetry`.
-It requires the ordinary session of the one normalized address in `ADMIN_EMAIL`; leave that
-setting empty to disable the route. The server returns `404` to every other account, and
-the client immediately returns such a visitor to the ordinary application without rendering
-a dashboard page. The service never exposes a public analytics endpoint. See D-095 and D-096.
+`/stereometry/#analytics` reads daily event totals and the number of distinct active-browser
+hashes for 7, 30, or 90 days through `GET /api/admin/telemetry`. It requires the ordinary
+session of the one normalized address in `ADMIN_EMAIL`; leave that setting empty to disable
+the route. The server returns `404` to every other account, and the client immediately
+returns such a visitor to the ordinary application without rendering a dashboard page. The
+service never exposes a public analytics endpoint. See D-095 and D-096.
 
 ## Database maintenance
 

@@ -5,6 +5,7 @@ import type { Database, Queryable, QueryResult } from '../db/database';
 import { useTestDatabase } from '../testing/harness';
 import { type MaintenanceLogger, runMaintenance, startMaintenance } from './maintenance';
 import { TOMBSTONE_HORIZON_DAYS } from './tombstones';
+import { ACTIVE_BROWSER_RETENTION_DAYS } from '../telemetry';
 
 /**
  * Обслуживание проверяется прямым вызовом, а не ожиданием таймера: расписание существует
@@ -99,9 +100,24 @@ describe('прогон обслуживания', () => {
     const log = recordingLogger();
     const report = await runMaintenance({ db: database.db, log });
 
-    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0, abandoned: 0, viewReceipts: 0 });
+    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0, abandoned: 0, viewReceipts: 0, activeBrowsers: 0 });
     expect(log.lines).toEqual([]);
     expect(log.errors).toEqual([]);
+  });
+
+
+
+  it('keeps active-browser hashes for the report horizon and removes older rows', async () => {
+    await database.db.query(
+      'insert into telemetry_active_browsers (day, browser_hash) values (current_date - $1::integer, $2), (current_date - $3::integer, $4)',
+      [ACTIVE_BROWSER_RETENTION_DAYS - 1, randomBytes(32), ACTIVE_BROWSER_RETENTION_DAYS, randomBytes(32)],
+    );
+
+    const report = await runMaintenance({ db: database.db, log: SILENT });
+
+    expect(report.activeBrowsers).toBe(1);
+    const remaining = await database.db.query<{ count: number }>('select count(*) as count from telemetry_active_browsers');
+    expect(remaining.rows[0]?.count).toBe(1);
   });
 
   it('переживает сбой одной части: вторая выполняется, отказ уходит в журнал', async () => {
@@ -127,12 +143,13 @@ describe('прогон обслуживания', () => {
 
     const report = await runMaintenance({ db: broken, log });
 
-    expect(report).toEqual({ tombstones: null, sessions: null, abandoned: null, viewReceipts: null });
+    expect(report).toEqual({ tombstones: null, sessions: null, abandoned: null, viewReceipts: null, activeBrowsers: null });
     expect(log.errors.map((line) => line.message)).toEqual([
       'сборка tombstone не удалась',
       'уборка просроченных сессий не удалась',
       'уборка брошенных заготовок не удалась',
       'Publication view receipt collection failed',
+      'Active-browser hash collection failed',
     ]);
   });
 });

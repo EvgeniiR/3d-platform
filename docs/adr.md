@@ -343,24 +343,29 @@ that move no pixel of their own), a test reads the source and names the method t
 it, and `ScenePanel` repeats the request after each of its own commits, which covers the
 whole path from the application to the scene.
 
-## D-095. Service metrics are anonymous daily aggregates
+## D-095. Service metrics count workflows and active browsers without accounts
 
-The hosted application may count four fixed events: opening the application, the first
-scene edit, preparing a solution, and creating a share. The client sends only the event
-code and the server stores only its UTC date and incremented total. An event carries no
-account, session, cookie, browser or device identifier, IP address, task or scene id,
-timestamp, free text, or extensible payload. The offline build sends nothing, and an
-unsent event is never retried in a way that could affect a lesson.
+The hosted application counts four fixed events: opening the application, the first saved
+workspace change, preparing a solution, and creating a share. Event totals contain only a
+UTC day, an event code, and an increment. For the three meaningful actions, the web client
+also keeps one random browser token in local storage and sends it without credentials. The
+server immediately stores only its SHA-256 hash paired with the UTC day in
+`telemetry_active_browsers`; raw tokens, accounts, sessions, cookies, IP addresses, tasks,
+scenes, timestamps, and free text are never retained. The hash rows are removed after 90
+days. The dashboard counts distinct retained hashes for its 7-, 30-, and 90-day periods.
+An opening by itself never creates an active-browser row.
 
-The rejected alternative is user-level analytics: joining IP addresses, cookies, devices or
-accounts makes pseudonymous profiles and changes a geometry workspace into a system that
+The rejected alternative is user-level analytics: joining IP addresses, account identities,
+or browser activity creates profiles and changes a geometry workspace into a system that
 tracks teachers. Counting raw requests in access logs is rejected too: it mistakes reloads
-and retries for product use and turns short-lived operational records into analytics data.
+and retries for product use. A new event code or a longer retention period requires an
+explicit product and privacy decision and a schema migration; adding arbitrary payload
+properties is not permitted.
 
-The accepted cost is that the totals answer questions about use of workflows, not people:
-they cannot report unique visitors, retention, funnels by person, or an account's history.
-A new metric requires an explicit product and privacy decision, a closed event code, and a
-schema migration; adding an arbitrary property to an event is not permitted.
+The accepted cost is an estimate of devices, not people: clearing browser storage, changing
+browser, or using another device creates another active browser, and several people sharing
+a browser count once. The retained hash is pseudonymous technical data, so it is visible
+only in the private operator report and has a fixed, short retention period.
 
 ## D-096. The aggregate dashboard belongs to one configured operator account
 

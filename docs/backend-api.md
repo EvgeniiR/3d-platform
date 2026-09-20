@@ -74,22 +74,30 @@ time is recorded separately (`synced_at`) and is never sent back out.
 
 ### `POST /api/telemetry`
 
-The cloud build may send a best-effort aggregate increment. The request has no credentials
-and its exact JSON body is one of:
+The cloud build may send a best-effort aggregate increment. An opening has exactly this
+credential-free body:
 
 ```json
 { "event": "application-opened" }
 ```
 
-Allowed `event` values are `application-opened`, `scene-edited`, `solution-prepared`, and
-`share-created`. No other key is accepted. In particular, a client must not send an account,
-session, IP address, cookie, device/browser value, task or scene identifier, timestamp, or
-free text.
+For `scene-edited`, `solution-prepared`, or `share-created`, the client additionally sends
+one random UUID from browser local storage:
+
+```json
+{ "event": "scene-edited", "browserId": "96311f90-8d5f-4f16-afc2-fd0269db5c3f" }
+```
+
+The server accepts no other keys. It increments the event total and immediately hashes the
+browser id before inserting its daily deduplication row. A raw browser id, account, session,
+IP address, cookie, task or scene identifier, timestamp, and free text are neither stored
+nor returned. The hash row expires after 90 days. An old client may omit `browserId`; its
+event still contributes to the workflow total but not the active-browser estimate.
 
 The route requires the same-origin headers required by every mutation. It returns `204` on
 acceptance and does not expose the resulting aggregate. `400 invalid-telemetry` means the
-body was not exactly one allowed event. `403 forbidden-origin` and `429 rate-limited` follow
-the general rules. The client ignores every failure and never retries in a way that delays
+body was not exactly allowed. `403 forbidden-origin` and `429 rate-limited` follow the
+general rules. The client ignores every failure and never retries in a way that delays
 teacher work.
 
 ### `GET /api/admin/telemetry?days=7|30|90`
@@ -98,10 +106,11 @@ This private read route is enabled only when the server has `ADMIN_EMAIL`. It re
 normal session for that exact normalized address; all other callers receive `404`. The
 client returns those visitors to the ordinary application without rendering the dashboard,
 so the route does not become an account feature or a public statistics API. Its response is
-`private, no-store` and has the shape `{ days, rows }`, where each row is
-`{ day, event, count }`. The rows are the anonymous `telemetry_daily` aggregates only.
-No identity, session, IP, request timestamp, or raw event payload is returned. Omitting
-`days` selects 30 days; other values receive `400 invalid-telemetry`.
+`private, no-store` and has the shape `{ days, activeBrowsers, rows }`, where each row is
+`{ day, event, count }`. `activeBrowsers` is the number of distinct hashed browser tokens
+that made at least one meaningful action in the requested period. No raw identifier,
+account, session, IP, or request timestamp is returned. Omitting `days` selects 30 days;
+other values receive `400 invalid-telemetry`.
 
 ## Authentication
 

@@ -5,6 +5,7 @@ import { recordTelemetry } from './telemetry';
 import { createTestApp, useTestDatabase } from './testing/harness';
 
 const database = useTestDatabase();
+const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
 
 async function signedIn(email: string): Promise<string> {
   const user = await database.db.query<{ id: string }>(
@@ -22,7 +23,7 @@ describe('private analytics report', () => {
   it('returns only daily aggregate rows to the configured signed-in account', async () => {
     await recordTelemetry(database.db, 'application-opened');
     await recordTelemetry(database.db, 'application-opened');
-    await recordTelemetry(database.db, 'scene-edited');
+    await recordTelemetry(database.db, 'scene-edited', BROWSER_ID);
     const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
     const session = await signedIn('admin@example.test');
 
@@ -32,6 +33,7 @@ describe('private analytics report', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(response.json()).toEqual({
       days: 30,
+      activeBrowsers: 1,
       rows: expect.arrayContaining([
         expect.objectContaining({ event: 'application-opened', count: '2' }),
         expect.objectContaining({ event: 'scene-edited', count: '1' }),
