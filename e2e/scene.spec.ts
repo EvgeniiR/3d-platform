@@ -666,6 +666,23 @@ test('a click on empty space clears the selection and leaves a waiting task fiel
   await expect(page.locator('.capture-bar')).toBeVisible();
 });
 
+test('a press on the scene clears accidental browser text selection', async ({ page }) => {
+  const selected = await page.locator('h1').evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return selection?.toString() ?? '';
+  });
+  expect(selected).not.toBe('');
+
+  await clickScene(page, SPOT.faceFree);
+
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ''))
+    .toBe('');
+});
+
 test('task capture and construction tools hand the next click to each other explicitly', async ({ page }) => {
   await openTaskFields(page);
   const firstSlot = page.locator('.slot').first();

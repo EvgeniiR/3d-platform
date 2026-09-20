@@ -78,14 +78,10 @@ multiplicatively before the sign patterns are chosen. Beyond four generators the
 would run to dozens of terms nobody reads, and the division says it did not compute rather
 than suggesting the number lies outside the set.
 
-Numeric substitutions use `valueInContextTex` with an explicit factor, power-base or
-subtrahend context. Exact radical structure and symbolic display metadata determine the
-necessary grouping; a coefficient times a radical is one power base, while a sum is one
-multiplicative factor. Plain labels use the corresponding shared grouping rule. Scale
-restoration receives completed scalar TeX, so it detects only an outer additive operation
-outside existing braces/parentheses and groups the entire coefficient before appending a.
-This is presentation precedence, not symbolic algebra. Tests independently evaluate the
-arithmetic tree rendered by KaTeX, in addition to checking exact solver results.
+Numeric substitutions share context-aware grouping in `valueInContextTex`; plain labels
+use the corresponding grouping rule. Scale restoration groups the completed coefficient
+before appending the common scale. This formatting layer preserves arithmetic precedence
+without introducing symbolic algebra.
 
 `cueFrame.ts` extracts finite points from a prepared explanation, independently of visible
 cues. `ScenePanel` passes these bounds before disclosure. The first preparation can expand
@@ -133,14 +129,10 @@ with not a single vertex, and there the pair is not offered at all (`pairAvailab
 `App.tsx` via `isSceneEmpty` from `model/scene.ts`) — an empty 3D rig would take up half the
 canvas while showing nothing, and a toggle that can only do that must not stand available.
 
-The sketch used to never stand beside the figure at all, and that was recorded as a
-principle: pairing a schematic drawing with an exact one seemed to be exactly the confusion
-the page is supposed to rule out. The confusion actually worth fearing — mistaking a
-schematic for a computed result — is guarded against by something else entirely: its own
-warm palette and hand-drawn language instead of `scene/palette.ts`, its own properties
-column, and above all `model/sketch.ts` having no road to the solver, to
-`StatementReference`, or to coordinate export. Two separate panels side by side do not undo
-any of that.
+The schematic remains separate from exact geometry through its visual language, its own
+properties column, and the model boundary: `model/sketch.ts` does not feed the solver,
+`StatementReference`, or coordinate export. Showing both drawings side by side does not
+change that boundary.
 
 In the pair, one tool serves both drawings, as with the net and the projection: a click on
 the sketch canvas places a sketch point, a click on a face places a figure point, and the
@@ -3570,32 +3562,12 @@ a round solid by angle have nothing on the drawing to point at. The «+ Доба
 forms remain beside the pointing route as the by-name entry for objects that are hard to
 hit.
 
-`objectActions` appends `multiObjectActions(context, [selection])` after everything the
-object can do alone and before its removals, so there is still exactly one list per object
-feeding both the inspector and the context menu. **The list is grouped by whose object an
-action is about**: everything this one object does alone — its constructions, its
-visibility, «Смотреть из этой вершины» — then what it does together with another, then the
-removals. It used to be grouped by «construction or not», which put hiding and the view
-from the object *after* the several-object group; on a vertex that meant seven buttons
-between «Перенести точку» and «Смотреть из этой вершины», and on a 1366 × 768 laptop it
-pushed the object's own actions off the first screen entirely. The order pays back part of
-the cost D-093 accepted: the group is still long, but it is at the end of what the object
-itself offers rather than through the middle of it. Consecutive `several` entries travel
-together: the inspector draws them inside `<section class="action-group"
-data-action-group="several">` under the heading «С другими объектами», and the context menu
-sets the same run off with a separator, so the group reads as a group rather than as three
-more entries of the object's own list. The menu carries only the first four of the table —
-the two sections and the two intersections — and the inspector's group carries all ten. The
-group is where they are meant to be found: it is titled, it is on screen from the first
-click on an object, and it has room for a label that names a whole construction. With all
-ten marked for the menu as well, a vertex's menu measured 780 px, taller than the drawing
-it stood over; a projection, a symmetry and the two questions are therefore one click
-further away, in the column. The inspector of a chosen set
-(`data-inspects="several"`, headed «Два объекта» or «Три объекта») composes nothing of its
-own: it draws that same list over the whole set, and says in one line that Ctrl or Cmd with
-a click removes an object or adds another. There the heading is dropped (`groupSeveral`):
-the whole panel is already about those objects, and «С другими объектами» over the only
-list it has would promise a fourth.
+`objectActions` appends `multiObjectActions(context, [selection])` after the object's
+individual actions and before removal actions. This shared list feeds the inspector and
+context menu. The inspector groups multi-object actions under «С другими объектами»;
+the context menu offers sections and intersections, with the remaining actions available
+in the inspector. An inspector for an already selected set uses the same list without
+that heading.
 
 Pressing a `collect` entry starts an ordinary capture (D-042). `App` keeps only
 `collectingActionId` — the id of the action that is waiting — and everything the request
@@ -3629,20 +3601,11 @@ history step; when the completed action turns out to be refused after all, the o
 chosen and the refusal is said out loud, so the inspector shows the very same sentence
 beside the very same disabled button (D-069).
 
-**A construction that succeeds hands the column what it built.** The reducer names the new
-object in `AppState.created` — workspace memory beside `lastConstruction`, kept out of
-documents and undo snapshots — and `App` moves the selection there. Without it the teacher
-who named three vertices went on looking at those three vertices: the section stood on the
-drawing unselected, its own actions were nowhere on screen, and the list recomputed for the
-operands answered the finished press «Такое сечение уже построено» — the wording meant for
-the refusal above, arriving at the moment of success. Two limits keep the handover from
-taking the teacher somewhere they did not ask to go. It is ignored while the column stands
-in «+ Добавить» or the figure editor, because a selection covers the column whatever route
-it is on and a form for building objects by name is where several are built in a row; the
-form answers for itself in place. And it belongs to constructions over several objects, not
-to a press on the object in front of the teacher: `add-derived-point` builds the centre of
-a face as well, where the same button becomes «Убрать центр грани», so the entry that asks
-for a new object marks its action `reveal: true` and the toggle does not.
+A successful construction records its result in transient `AppState.created`; `App`
+selects it so its own actions become available. The marker is excluded from documents and
+undo snapshots. The handover does not replace an open add form or figure editor, where
+teachers may enter several objects in sequence. Single-object actions opt into this
+handover with `reveal: true`; toggles keep the original selection.
 
 `pairTask` is the one semantic rule for direct questions. Two line-like objects become
 `angle-lines` with canonical `l1` and `l2`; a point and a face in either order become

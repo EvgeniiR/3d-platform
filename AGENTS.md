@@ -54,10 +54,27 @@ task library — because the audience is Russian school teachers.
   result.
 - User-facing terms must be mathematical. Do not expose internal model fields in the
   interface as if they were domain actions.
-- Update the README, the built-in help, and the architecture documents together with any
-  behavior change.
 - Stored data must not depend on language: the document holds codes, and labels are
   chosen at display time. Russian text in the document is only text a person typed in.
+
+## Documentation
+
+- Update documentation when a change makes an existing description inaccurate or leaves
+  a reader without information needed to use or maintain the product. Change only the
+  affected documents; a code change does not require edits to every documentation surface.
+- The README explains the product, its main capabilities and limits, and how to run it.
+  Built-in help explains teacher workflows, meaningful choices, and recovery actions.
+  Neither is a changelog or an inventory of implementation details.
+- Architecture documents explain current responsibilities, data flow, shared invariants,
+  and non-obvious constraints across components. Keep local implementation details and
+  reasons for defensive code beside the code; use tests for executable regression checks.
+  ADR entries must pass the admission test in `docs/adr.md`.
+- An ordinary bug fix that restores intended behavior usually needs no documentation
+  change. Do not document the absence of a defect as a feature or teach a workaround for
+  a defect that has been fixed. Correct any existing description that is now misleading.
+- Integrate new information into the relevant description instead of appending a history
+  of the fix. Remove obsolete or duplicate text; link to the authoritative explanation
+  when another document needs the detail.
 
 ## UX
 

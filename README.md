@@ -30,23 +30,14 @@ English.
    infer mathematics from prose.
 5. **Choose an explanation.** Select «Метод решения». Available methods provide a complete
    derivation for the current data; an unavailable method explains the missing support.
-   The «Решить» button stays at the bottom of the task panel while its contents scroll.
 6. **Present the solution.** Reveal the exact answer and the annotated derivation one
-   step at a time. The control that opens the next step stands below the steps and stays
-   at the bottom of the panel, and the step it opens comes into view above it, so the
-   whole solution is presented from one place on the screen. A step that applies a school
-   formula writes it in letters, substitutes the quantities already found, and prints the
-   result only then, so the class can check the transition. Switch methods to discuss
+   step at a time. Worked formulas include substitutions so the class can check each
+   transition. Switch methods to discuss
    another argument for the same task.
 
 The drawing is part of the explanation, not a decorative preview. Solution steps can
 highlight the points, vectors, planes, angles, perpendiculars, and sections used in the
-current argument. The hint below the drawing names the currently visible route to the
-task: the collapsed «Задача» tab or the «Задача и решение» drawer button. Drawers leave
-this fixed hint and warning row unobstructed, including during presentation. Appearance
-settings open above the panels and scroll within the available workspace. Keyboard opening
-focuses the first available setting; Tab moves through the settings and back into the
-workspace, while Escape returns to the opening button.
+current argument.
 
 ## Designed for teaching
 
@@ -77,8 +68,7 @@ workspace, while Escape returns to the opening button.
 - **Explain directly over the scene.** «Пометки» opens temporary pencil strokes, a translucent
   marker and text over the live figure. Notes stay fixed to the screen while the teacher
   returns to «К фигуре», changes the camera or builds another object. «Скрыть пометки» and
-  «Показать пометки» keep the same notes and history; «Очистить» is reversible. The notes
-  rail occupies the existing tool slot and the scene never resizes. Notes are temporary:
+  «Показать пометки» keep the same notes and history; «Очистить» is reversible. Notes are temporary:
   they are not saved, exported, shared or restored after a reload or another task. For a
   drawing that belongs to the lesson, use «Набросок».
 - **The drawing can be sized for the back row.** «Оформление ▾» → «Подписи» → «Размер»
@@ -86,59 +76,23 @@ workspace, while Escape returns to the opening button.
   A step enlarges the whole readable drawing —
   vertex names, point markers, line widths and arrowheads — on the spatial scene, the net
   and the orthographic drawing alike. It is saved with the lesson and is never applied on
-  its own, so the class sees the drawing the teacher prepared. Construction notices use larger,
-  wrapping text; action prompts and input errors remain readable on a touch board.
+  its own, so the class sees the drawing the teacher prepared.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
   device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
 - **The first drawing comes with practical guidance.** Start from the welcome or open
-  «Справка» → «Первый чертёж» whenever you need it. Choose a rectangular parallelepiped,
-  draw a face diagonal, then build a section the way it is built at a board: mark the
-  midpoint of an edge, draw the cut through it, continue that cut and the top edge until
-  they meet — the trace of the cutting plane, which falls outside the figure — draw the
-  trace line, and take the section through the cut and a vertex; its top side lands on that
-  line. Two of those steps are constructions over several objects, and the chapter shows
-  the route they live on: choose an object, press the action that names the whole result,
-  then point at the second object. Compare the result on the net and on the orthographic
-  drawing — from a vertex, where two of them fall together, and perpendicular to a face,
-  where the figure flattens into the flat drawing of an exercise book — and try «Каркас»,
-  then choose «По умолчанию» for the usual filled view with axes and a grid. Between the
-  section and the net the figure lays itself out flat and folds back, so a class sees what
-  a net is before it becomes a drawing.
-  The example omits incidental dimension labels. The closing chapters open «Библиотека»
-  on «Задачник», put a ready exercise of your own choosing on the board — figure,
-  statement and task data together — and solve it in «Задача и решение»: «Решить», the
-  first step, and the answer, which stays hidden until you open it. The welcome card shows
-  the section the lesson ends with, and the finish offers three reference routes: posing a
-  task of your own, the constructions the lesson did not use, and saving and presenting. Each step gives one action and explains what the
-  drawing can show a class. A compact progress map and a stable instruction panel keep
-  the current step visible without covering the figure; while the collection window is
-  open the instruction moves into it. The actual next control or vertex is highlighted,
-  the single option a list step accepts is coloured inside that list, and a step that
-  offers a choice marks every card you may pick until you pick one. The taskbook opens
-  from the same button, in the same place and with the same icon as in ordinary work.
-  Progress follows your work. Camera gestures, Help and return remain
-  available throughout the introduction. Keyboard focus follows the available appearance
-  command when the guide advances from «Каркас» to «По умолчанию», and moves on to the
-  taskbook when that chapter closes.
-  Your ordinary document and undo history stay intact, including pending autosave.
-  Return and resume during the same page session. The practice disappears on reload;
-  ordinary work follows its usual storage status. On a clean start, «Продолжить работу
-  с этой задачей» keeps the opened exercise as ordinary work, and «Сохранить» brings it
-  back at the next lesson. If you already had a lesson of your own, the introduction
-  returns you to it, and «Взять эту задачу в работу» offers the exercise through the usual
-  question — the replaced lesson waits in «Восстановление».
+  «Справка» → «Первый чертёж» to practise constructions, build a section by the trace
+  method, compare views, and solve a library task. Guidance highlights the next action
+  on the real workspace. Practice preserves your ordinary lesson and undo history;
+  it can be resumed during the same page session but disappears on reload.
 - **Help connects the first drawing to lesson preparation.** Its overview offers direct
   routes to construction, setting and solving a problem, and saving and presenting a
   lesson. Six reference topics cover input, construction, solving, drawings,
   saving/presentation, and troubleshooting. Illustrations and switchable examples work
-  offline, including in `dist/app.html`. The independent input practice uses the real
-  exact parser. Visible recipes include roots (`2*sqrt(3)`, `корень(3)`), absolute value
-  (`abs(-3)`), fractions, decimals, arithmetic, parentheses, integer powers and
-  degree-based trigonometry, with each syntax restriction beside its recipe. Closing
-  and reopening help retains its topic and reading position until reload.
+  offline. Input practice lets you try exact expressions and see errors before using
+  them in a construction.
 - **The library separates personal work and ready-made tasks.** A clean start opens the
   task book; existing work opens the personal collection. Publication management stays
   alongside those collections in the library window.
@@ -208,8 +162,7 @@ workspace, while Escape returns to the opening button.
   cut on the drawing, and a section's own «Найти площадь этого сечения» fills the task the
   other way round. The two know each other afterwards: the section's properties name the
   field that asks about it, and pointing at that field in the statement lights the cut on
-  the drawing. A task that cuts a cylinder, a cone or a sphere says so instead — a round
-  solid's section is a circle, and it appears in the solution rather than as an object;
+  the drawing. Building a section from a task uses that task's selected body;
 - any line can be continued past both ends as a dashed straight line, and points can be
   placed on that continuation — the first move of the school trace method. The dashes are
   drawn, and take a press, both on the figure and on the orthographic drawing; the net
@@ -261,57 +214,19 @@ workspace, while Escape returns to the opening button.
 The built-in task library provides original training tasks covering school geometry and
 computational components of Unified State Exam problems. Search and filters help choose a
 figure, topic, learning level and supported solution method. Previewing a task leaves the
-working lesson intact and keeps the answer hidden. Worked substitutions group compound
-values correctly when multiplying, squaring or restoring the common scale a. In this scale, every displayed coordinate equation uses X = x/a, Y = y/a and Z = z/a, including intermediate planes. On the first
-solution, an untouched default camera reserves room for finite auxiliary constructions.
-Revealing steps and switching methods preserve the camera; Fit includes the prepared
-construction. An earlier orbit, zoom, pan or camera preset prevents automatic reframing.
+working lesson intact and keeps the answer hidden.
 
 Geometric explanations use certified school-theorem arguments; volume explanations compute
-an independent volume before changing the base. The coordinate and vector method remains
-available for broader exact inputs. Auxiliary construction names remain distinct from all
-existing scene points, and a step that builds one says which point it built and what kind
-of point it is — the midpoint of a named segment, a point on it, a point beyond one of its
-ends — before any later step names it. The vertices of a section carry the same letters in
-both explanations: a corner that is already a point of the scene keeps its name, and the
-rest are numbered P₁, P₂, … along the traversal of the polygon, so switching the method
-does not relabel the drawing. For line and plane angles, the coordinate explanation explicitly
-chooses directions that show the requested angle between 0° and 90°; an oriented dihedral
-keeps its acute, right or obtuse angle. Round-body template tasks state their declared radius and height once, with live body
-references. After editing coordinate-defined axis or radius points, the condition supplies those
-authored coordinates. Dependent constructions that need additional givens show a visible
-request to complete the condition and a direct editing action. A constructed body never
-receives an inferred measurement as a given. The compact round-body overview uses the
-same live definition, so an edited body cannot keep displaying an old template radius. Volume, surface-area, and section formula steps derive the dimensions they use from
-explicit coordinate givens. A transverse cylinder section needs its radius, not a numerical
-height: three distinct generator points at one common fraction determine a plane parallel to the bases, or the corresponding base plane at an endpoint. Cone circle radii follow from axial-triangle similarity; sphere circle radii follow from the perpendicular distance and Pythagoras. Axial cylinder and cone sections use the explicit rectangle and triangle area formulas. When a dependent construction has no built-in dimension
-derivation, the exact calculation states that limitation and asks the teacher to justify
-the dimension from the construction.
-«Объём тела» and «Площадь полной поверхности» measure whichever object their field
-holds, and over a polyhedron they offer both arguments. The geometric one is the lesson:
-the platform shows that the figure is a prism or a pyramid, says which face it takes as
-the base, proves the height as a perpendicular, and writes V = S·h, V = ⅓S·h,
-S = 2S_осн + S_бок or S = S_осн + ΣS_бок; a regular hexagonal prism reads
-`S = 2·6√3 + 6·10`. Those volume formulas are what need the reading, so it refuses the
-volume of a figure that is neither — a regular octahedron, or a figure whose vertices were
-moved by hand — naming what is missing instead of answering. A total surface is a sum of
-face areas and needs no such reading: the regular octahedron's eight faces are equal
-equilateral triangles on its edge, and the geometric method adds them up.
-The coordinate one always works: the total surface is the faces and their exact areas
-added up, and the volume is the solid split into pyramids on one of its own vertices, one
-per face that vertex misses. Each piece is measured through the same vector the surface
-uses — the face's area vector, twice its area along its own normal — so a class can check
-every number in the decomposition against the coordinates of the first step instead of
-taking a mixed product nobody wrote. Equal faces and equal pyramids are collected into
-multiples, and every face a step measures carries its name on the drawing. Both give the
-same exact answer, and the same numbers are available before the task is posed, under
-«Показать размеры» on the figure card. Over a round body the same two kinds use their
-school formulas and display «По формулам тела»: the sizes are stated, substituted and only
-then answered, and the step that states them draws the radius, the height and — for a
-cone — the slant, so the right triangle its sentence names is on the screen. Coordinates explain a needed dimension or section position when those data are given. Availability is checked against the actual figure and
-structured task data, including changes made after opening a library task. Choosing a method
-never silently substitutes another argument. The prepared method is saved with the lesson;
-switching methods hides the answer and steps while preserving the construction and camera.
+an independent volume before changing the base. The coordinate and vector method supports
+broader exact inputs, including the volume and surface area of arbitrary supported convex
+polyhedra. Round-body tasks use school formulas and derive dimensions from the supplied
+coordinate givens where supported. If a dependent construction needs an additional
+justification, the solution states that limit explicitly.
+
+Available methods depend on the current figure and task data. An unavailable method explains
+what is missing; choosing it never silently substitutes another argument. The prepared
+method is saved with the lesson. Switching methods hides the answer and steps while
+preserving the construction and camera.
 
 The library does not reproduce official exam papers or claim to generate proofs for arbitrary
 multipart exam questions. Its curricular scope and source references are described in
@@ -366,22 +281,7 @@ stays quiet for that page session. Standalone files do not check for updates.
 Use Save to name a scene the first time and update it on subsequent saves. Save a copy
 creates a separate scene. Autosave continues to protect the current draft.
 
-The top bar centers the editable scene title, Save and the current work state. Library and
-New task open or create work; Undo/Redo remain global, and Presentation sits on the right.
-The status distinguishes a draft, changes to a saved scene, and the revision saved in the
-library, with its device/cloud location underneath. Save is emphasized when meaningful
-work needs an explicit save and becomes neutral after saving. New task retains the current
-figure template and clears constructions and the statement, with confirmation for existing work.
-A segment started from a point action returns to selection when completed or cancelled;
-the explicitly selected drawing tool remains active for repeated construction.
-Notebook windows use two composed rows. At phone widths and on narrow touch boards, title and state stay visible beside
-a compact row with Library, Presentation and an explicit Actions disclosure for the remaining
-commands. Storage errors and their recovery actions always remain visible.
-
-«Библиотека» brings the lesson lifecycle together. The window leads with the task book,
-because choosing an exercise is what it is opened for: one row of destinations, one row of
-source and search, one row of filters, and then the collection itself, which fills the rest
-of the window and reveals the next exercises as it is scrolled.
+«Библиотека» brings together ready-made tasks, saved lessons, and your publications.
 
 - **Task book:** choose between ready-made exercises and teacher-published tasks, narrow
   them by task type, figure, solution method and level, read a preview, and then open an

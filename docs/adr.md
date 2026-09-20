@@ -15,12 +15,13 @@ A decision belongs here only when all three conditions hold:
 Four kinds of writing keep sliding in under that test and do not belong here, however
 carefully reasoned:
 
-- the wording or placement of a single control — that belongs in `architecture.md`'s UI
-  section, or in the control's own code comment;
+- the wording or placement of a single control — document it in help only when needed
+  to find or use the control; explain non-obvious implementation constraints beside the code;
 - an ordinary defect fix — a stale reference cleaned up, a corrupted-state guard added —
-  belongs in `architecture.md` and in the test that pins the fix down;
-- a detail of one feature's own implementation — the walkthrough belongs beside the code
-  and in `architecture.md`, not as a standing decision;
+  belongs in a regression test and, when needed, a code comment. Update architecture only
+  if its description of a shared invariant or component boundary needs to change;
+- a detail of one feature's own implementation — keep local detail beside the code;
+  document responsibilities and interactions in `architecture.md`, not as a standing decision;
 - above all, a decision that merely applies an already-recorded decision to a new field,
   feature, or case. That is implementation of the original decision, not a second one:
   cite the original instead of writing a new number for it.
@@ -92,14 +93,6 @@ a keyboard nor a secondary mouse button (D-009).
 Only constructive actions may opt into repeat. Repeat remembers a semantic construction
 kind and resolves a fresh ordinary action for the new target; it never stores a target,
 label, effect, or closure.
-
-The compact header also applies to coarse-pointer workspaces up to 1000 CSS px wide.
-It keeps Library and Presentation directly visible and places the other global commands
-in the existing labeled Actions disclosure, preserving drawing space without reducing targets.
-
-Starting one segment from an object's contextual action is transient work, not a persistent
-tool preference. Completion or cancellation returns to selection unless the teacher had
-explicitly chosen the standing Draw tool. Document changes clear unfinished ownership.
 
 ## D-073. Picking matches the rendered drawing
 

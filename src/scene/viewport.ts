@@ -3352,6 +3352,9 @@ export class Viewport {
 
   private handlePointerDown = (event: PointerEvent): void => {
     this.invalidate();
+    // The canvas is a clear, non-textual destination: pressing it dismisses an
+    // accidental browser text selection before the gesture becomes a pick or orbit.
+    if (event.button === 0) window.getSelection()?.removeAllRanges();
     // A movement collected before the press does not describe the press.
     this.hoverPending = null;
     this.notePointerKind(event);
