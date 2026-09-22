@@ -1,0 +1,156 @@
+/*
+ * The page that stands in for the board when drawing it failed.
+ *
+ * It is read from the back of a classroom and pressed with a finger on the board, often
+ * by a teacher in front of the class: large type, one column of full-width actions well
+ * above the 40 px minimum, nothing that needs hover or a keyboard. It scrolls by itself,
+ * because the page root is pinned to the window height and a phone may not fit it.
+ */
+.crash {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  padding: 32px 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.crash__card {
+  width: 100%;
+  max-width: 640px;
+  margin: auto;
+  padding: 32px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.crash__title {
+  margin: 0 0 12px;
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.crash__lead {
+  margin: 0 0 16px;
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+.crash__work {
+  margin: 0 0 24px;
+  padding: 12px 16px;
+  font-size: 19px;
+  line-height: 1.5;
+  background: var(--panel-soft);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.crash__work--stored {
+  border-left-color: var(--ok);
+}
+
+.crash__work--unsaved {
+  background: var(--warn-soft);
+  border-color: var(--mark-border);
+  border-left-color: var(--warn);
+  font-weight: 600;
+}
+
+.crash__actions {
+  display: grid;
+  gap: 16px;
+}
+
+.crash__action {
+  display: grid;
+  gap: 6px;
+}
+
+/* Two classes: the shared `.btn` rules load after this file and would otherwise win. */
+.crash .crash__button {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 20px;
+  font-size: 19px;
+  white-space: normal;
+  text-decoration: none;
+}
+
+.crash__hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+/* Read aloud and copied by hand: kept whole on its line and set apart from the words. */
+.crash__address {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.crash__hint--problem {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.crash__details {
+  margin-top: 24px;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+/* The native disclosure triangle stays: it is what says the line opens. */
+.crash__details summary {
+  width: fit-content;
+  padding: 12px 8px 12px 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.crash__details dl {
+  margin: 4px 0 0;
+  padding: 12px 14px;
+  background: var(--panel-soft);
+  border-radius: var(--radius-sm);
+}
+
+.crash__details dt {
+  font-weight: 600;
+}
+
+.crash__details dd {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.crash__details dd:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 520px) {
+  .crash {
+    padding: 16px;
+  }
+
+  .crash__card {
+    padding: 20px 16px;
+  }
+
+  .crash__title {
+    font-size: 25px;
+  }
+
+  .crash__lead,
+  .crash__work {
+    font-size: 17px;
+  }
+}

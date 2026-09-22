@@ -1592,6 +1592,17 @@ kbd {
 }
 
 /*
+ * The same strip reporting back what the teacher asked for — where the work went after a
+ * clean start. Nothing is wrong any more, so it speaks in the ordinary voice.
+ */
+.storage-warning--note {
+  color: var(--text);
+  font-weight: 400;
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent-border);
+}
+
+/*
  * The press that saves the teacher's work keeps the primary size.
  *
  * Inside the strip the buttons came out 32 px tall at a PC, smaller than every other

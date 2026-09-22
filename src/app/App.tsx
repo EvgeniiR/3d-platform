@@ -130,6 +130,8 @@ import {
 } from './store';
 import { useCloud } from './useCloud';
 import { reportTelemetry } from './telemetry';
+import { consumeCleanStart, sessionStore } from './crashRecovery';
+import { publishShownWork } from './lastGoodWork';
 import { CloudConflictError } from './cloud';
 import { useCatalogBackend } from './useCatalog';
 import { useFavorites } from './useFavorites';
@@ -727,6 +729,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       source: taskbookReturn.startsWith('publication:') ? 'community' : 'builtin',
       selectedTask: taskbookReturn === 'publications' ? null : taskbookReturn } : undefined);
   const [hydrated, setHydrated] = useState(false);
+  /**
+   * A clean board asked for on the crash screen, taken from the tab once, at mount.
+   *
+   * The draft it replaces is moved aside by hydration below; the ref marks the request as
+   * spent only when a hydration pass actually acts on it, so a pass abandoned mid-read
+   * leaves it to the pass that replaces it. The practice workspace never takes it.
+   */
+  const [cleanStartRequested] = useState(() => !practice && consumeCleanStart(sessionStore()));
+  const cleanStartPending = useRef(cleanStartRequested);
+  // The clean board the previous work made room for; the notice lasts while it is on screen.
+  const [cleanStartBoard, setCleanStartBoard] = useState<string | null>(null);
   const telemetryRevision = useRef<number | null>(null);
   useEffect(() => { if (!practice) reportTelemetry('application-opened'); }, [Boolean(practice)]);
   useEffect(() => {
@@ -1170,12 +1183,29 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         if (!active) return;
         // Retain known draft eligibility even if a later history or library read fails.
         eligibleForWelcome = !draft || (!draft.incompatible && !isMeaningfulDocument(draft.payload));
+        const cleanStart = cleanStartPending.current;
+        cleanStartPending.current = false;
         if (draft?.incompatible) {
           // Черновик, который разборщик не принял, уже отложен под собственным ключом при
           // чтении: строка `current` сейчас уйдёт под автосохранение чистого документа.
           // Полоса показывает именно эту запись, чтобы файл забирался без похода в
           // библиотеку.
           setIncompatibleDraft(draft);
+        } else if (draft && cleanStart) {
+          // The clean board is the one already on screen. Work on the stored draft leaves
+          // through the ordinary replacement, in one transaction, and so lands in
+          // «Восстановление» like any displaced lesson; a failed write keeps the draft where
+          // it was and stops autosave through the catch below. A draft that is not work
+          // needs no shelf — the autosave of the clean board simply writes over it.
+          if (isMeaningfulDocument(draft.payload)) {
+            const clean = toDocumentState(state);
+            await repository.replaceDraft(clean);
+            await repository.saveDraftHistory(emptyDraftHistoryRecord(clean));
+            setCleanStartBoard(clean.documentId);
+            if (!active) return;
+            setSaveStatus('saved');
+            setStoredDraftKey(`${workKey(clean)}:${draftToken}`);
+          }
         } else if (draft) {
           const localHistory = restoreDraftHistory(draft.payload, await repository.getDraftHistory());
           if (!active) return;
@@ -1185,6 +1215,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           dispatch({ type: 'apply-document', document: draft.payload, history: localHistory });
           setNamedRevision(named?.revision ?? null);
           setSaveStatus('saved');
+          // What was just read is what the first commit shows: the draft holds it from that
+          // commit on, before the autosave that follows writes it once more.
+          setStoredDraftKey(`${workKey(draft.payload)}:${draftToken}`);
         }
         await refreshLibrary();
       } catch {
@@ -1398,6 +1431,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   // Which work the draft is written for: the document, not only its revision — see `workKey`.
   const openWorkKey = workKey(state);
+  /**
+   * The draft holds exactly the work on screen: hydration has just read it, or both writes
+   * for this work key and draft token have completed. A reload for an update waits for it,
+   * and the crash screen tells the teacher by it whether the work they saw is kept.
+   */
+  const workStored = hydrated && saveStatus === 'saved' && storedDraftKey === `${openWorkKey}:${draftToken}`
+    && incomingShareState.kind !== 'ready';
 
   // Авточерновик не обновляет именованную сцену.
   useEffect(() => {
@@ -1421,6 +1461,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }, 300);
     return () => clearTimeout(timer);
   }, [cloud.refresh, cloud.sync, draftToken, hydrated, incomingShareState.kind, openWorkKey, repository]);
+
+  /**
+   * What the crash screen may hand over (`lastGoodWork.ts`), reported after every commit.
+   *
+   * A render that throws never commits, so what stands here is the last state the teacher
+   * saw. The same failure unmounts this session, and the cleanup of the autosave above
+   * cancels its pending write, so the failing state never becomes the draft either. Until
+   * hydration the board shows a placeholder document, not the teacher's work, and the
+   * practice workspace is never the work.
+   */
+  useLayoutEffect(() => {
+    if (practice || !hydrated) return undefined;
+    return publishShownWork({
+      file: () => ({ document: toDocumentState(state), title: sceneDisplayTitle(state.scene) }),
+      stored: workStored,
+    });
+  });
 
   useEffect(() => {
     if (saveStatus !== 'unavailable') return undefined;
@@ -3914,8 +3971,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </span>
         </div>
       ) : null}
+      {cleanStartBoard === state.documentId ? (
+        <div className="storage-warning storage-warning--actions storage-warning--note" role="status" aria-live="polite">
+          <span className="storage-warning__text">
+            Доска открыта чистой. Прежняя работа сохранена в «Библиотека» → «Сохранённые сцены» →
+            «Восстановление», оттуда её можно открыть.
+          </span>
+          <span className="storage-warning__actions">
+            <Button onClick={() => {
+              setTasksView({ ...initialTasksView(true), mine: 'recovery' });
+              setPersistenceModal({ kind: 'scenes' });
+            }}>Открыть «Восстановление»</Button>
+            <Button variant="ghost" onClick={() => setCleanStartBoard(null)}>Скрыть</Button>
+          </span>
+        </div>
+      ) : null}
       {!practice ? <SiteUpdateNotice
-        canReload={hydrated && saveStatus === 'saved' && storedDraftKey === `${openWorkKey}:${draftToken}` && incomingShareState.kind !== 'ready'}
+        canReload={workStored}
         storageUnavailable={saveStatus === 'unavailable'}
       /> : null}
       {quotaWarning ? (

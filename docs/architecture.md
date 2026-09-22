@@ -2013,11 +2013,56 @@ service worker never caches these requests. Development and `file://` pages do n
 
 `SiteUpdateNotice` offers an explicit reload or postponement; a dismissed build stays
 hidden for the mounted page session, while a different build can be announced again.
-No automatic reload occurs. `App` enables reload only after both draft and draft-history
-writes complete for the current work key and draft token. Storage failure keeps reload
-disabled and asks for export. Lesson preparation survives the ordinary reload; transient
-notes, camera, selection and solution reveal state follow the existing reset rules.
-The temporary practice workspace does not mount the notice.
+No automatic reload occurs. `App` enables reload only while the draft holds exactly the
+work on screen (`workStored`): the draft just read by hydration, or both draft and
+draft-history writes completed for the current work key and draft token. Storage failure
+keeps reload disabled and asks for export. Lesson preparation survives the ordinary
+reload; transient notes, camera, selection and solution reveal state follow the existing
+reset rules. The temporary practice workspace does not mount the notice.
+
+## When a render fails
+
+A render that throws makes React unmount the whole tree. One error boundary,
+`CrashBoundary` in `src/ui/CrashScreen.tsx`, wraps the page router in `main.tsx`, so the
+board and the analytics page both fall onto the crash screen instead of a blank page. It
+catches render and commit failures only: an error in an event handler or a promise leaves
+the page mounted and does not reach it. Nothing reloads by itself. The screen imports no
+store and no shared controls, and every action catches its own failure and answers in
+place.
+
+The screen says one thing about the work, and only what it can prove. The ordinary
+workspace reports the last shown work to `app/lastGoodWork.ts` after every commit once
+hydration is done: a lazy builder of the export file (the ordinary export's document and
+file name) and the `workStored` flag above. The practice workspace never reports, and an
+unmounting workspace withdraws only its own report. The boundary reads the report in
+`getDerivedStateFromError`, before the failed tree is torn down, and keeps the first
+failure it saw — a cleanup that throws on the way down arrives as a second one. Stored work
+is described as kept on this device; work the draft has not caught up with makes «Скачать
+работу файлом» the first action; with no report (the failure came before any document was
+shown, or on the analytics page) the screen offers no file and says that the work stored
+earlier was not changed.
+
+A state whose render throws never becomes the draft. Autosave writes a committed state
+300 ms after it appears; a failed render does not commit, and the unmount cancels the
+pending write of the previous state through the autosave's own cleanup. A child's layout
+or passive effect that throws does commit its state, but the boundary's synchronous
+re-render unmounts the session long before the debounce elapses, so that state reaches the
+export file and never the draft. Document replacement is the exception: `replaceDraft`
+stores an incoming document before its first render, so a document that cannot be drawn
+is already the draft when the board fails — and the displaced work is already in
+«Восстановление».
+
+`app/crashRecovery.ts` keeps two notes in `sessionStorage`. The crash time is recorded by
+`componentDidCatch`; the first page loaded after it marks itself as the reload, and a
+failure within two minutes of that reload is reported as repeated, making «Начать с чистой
+доски» the first action, since reloading the same draft is likely to fail the same way.
+Any later page load clears the record. The clean start is a one-shot flag that the
+ordinary workspace takes at mount (never the practice workspace), with the address hash
+dropped so that an incoming link cannot put the same document back. Hydration keeps its
+order — cloud pull, then `getDraft` — and then, instead of applying a meaningful draft,
+moves it into «Восстановление» with `replaceDraft` and the clean board already on screen,
+and says where the work went. A draft that is not work is simply written over. A storage
+failure during the move leaves the draft in place and stops autosave like any failed read.
 
 ## Local and cloud storage
 

@@ -353,7 +353,7 @@ export async function waitForSavedDraft(page: Page, fragment: string): Promise<v
 }
 
 /** Черновик на диске одной строкой — по ней узнают и содержимое, и записанную ревизию. */
-async function readDraft(page: Page): Promise<string> {
+export async function readDraft(page: Page): Promise<string> {
   return await page.evaluate(() => new Promise<string>((resolve) => {
     const opening = indexedDB.open('stereometry-documents-scoped');
     opening.onerror = () => resolve('');

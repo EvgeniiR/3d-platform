@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { AnalyticsPage } from './admin/AnalyticsPage';
+import { notePageStart, sessionStore } from './app/crashRecovery';
+import { CrashBoundary } from './ui/CrashScreen';
 // Шрифты KaTeX встроены в этот файл как data:-URI, чтобы формулы работали офлайн.
 import './vendor/katex-inlined.css';
 import './styles.css';
@@ -9,19 +11,28 @@ import './styles.css';
 const container = document.getElementById('root');
 if (!container) throw new Error('Не найден контейнер приложения');
 
+const ANALYTICS_HASH = '#analytics';
+
 function Root() {
-  const [analytics, setAnalytics] = useState(() => location.hash === '#analytics');
+  const [analytics, setAnalytics] = useState(() => location.hash === ANALYTICS_HASH);
   useEffect(() => {
-    const update = () => setAnalytics(location.hash === '#analytics');
+    const update = () => setAnalytics(location.hash === ANALYTICS_HASH);
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
   return analytics ? <AnalyticsPage /> : <App />;
 }
 
+// Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
+notePageStart(sessionStore(), Date.now());
+
 createRoot(container).render(
   <StrictMode>
-    <Root />
+    {/* Around the router too, so the analytics page fails onto the same screen. A clean
+        board is offered only where a board was on screen. */}
+    <CrashBoundary board={() => location.hash !== ANALYTICS_HASH}>
+      <Root />
+    </CrashBoundary>
   </StrictMode>,
 );
 
