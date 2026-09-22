@@ -71,6 +71,7 @@ describe('миграции', () => {
       '0001_initial.sql', '0002_share_payloads.sql', '0003_shares_outlive_accounts.sql',
       '0004_tombstone_horizon.sql', '0005_catalog.sql', '0006_taskbook_discussion.sql',
       '0007_taskbook_favorites.sql', '0008_telemetry.sql', '0009_active_browsers.sql',
+      '0010_telemetry_visitors.sql',
     ]);
     expect(await migrate(database.db)).toEqual([]);
   });
@@ -85,7 +86,7 @@ describe('миграции', () => {
       );
       expect(tables.rows.map((row) => row.tablename)).toEqual([
         'catalog_publications', 'catalog_view_receipts', 'documents', 'email_tokens', 'identities', 'schema_migrations', 'sessions', 'share_payloads',
-        'shares', 'taskbook_comments', 'taskbook_favorites', 'taskbook_targets', 'taskbook_votes', 'telemetry_active_browsers', 'telemetry_daily', 'users',
+        'shares', 'taskbook_comments', 'taskbook_favorites', 'taskbook_targets', 'taskbook_votes', 'telemetry_daily', 'telemetry_visitors', 'users',
       ]);
     } finally {
       await fresh.close();
@@ -104,13 +105,23 @@ describe('anonymous telemetry schema', () => {
     await expect(database.db.query(
       "insert into telemetry_daily (day, event, count) values (current_date, 'unrecognised', 1)",
     )).rejects.toThrow();
-    const activeColumns = await database.db.query<{ column_name: string }>(
-      "select column_name from information_schema.columns where table_name = 'telemetry_active_browsers' order by ordinal_position",
+  });
+
+  it('keeps a visitor as a hash, a day, and at most a country and region', async () => {
+    const columns = await database.db.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_name = 'telemetry_visitors' order by ordinal_position",
     );
-    expect(activeColumns.rows.map((row) => row.column_name)).toEqual(['day', 'browser_hash']);
-    await expect(database.db.query(
-      "insert into telemetry_active_browsers (day, browser_hash) values (current_date, '\\x00'::bytea)",
-    )).rejects.toThrow();
+    expect(columns.rows.map((row) => row.column_name)).toEqual(['day', 'browser_hash', 'country', 'region']);
+    const hash = `'\\x${'00'.repeat(32)}'::bytea`;
+    for (const values of [
+      "current_date, '\\x00'::bytea, null, null",
+      `current_date, ${hash}, 'ru', null`,
+      `current_date, ${hash}, null, 'Moscow'`,
+      `current_date, ${hash}, 'RU', ''`,
+    ]) {
+      await expect(database.db.query(`insert into telemetry_visitors (day, browser_hash, country, region) values (${values})`)).rejects.toThrow();
+    }
+    await database.db.query(`insert into telemetry_visitors (day, browser_hash, country, region) values (current_date, ${hash}, 'RU', 'Moscow')`);
   });
 });
 

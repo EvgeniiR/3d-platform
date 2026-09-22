@@ -29,6 +29,8 @@ export interface ServerConfig {
   readonly publicOrigin: string;
   /** The one account allowed to read the private aggregate dashboard, or null to disable it. */
   readonly adminEmail: string | null;
+  /** City database in MMDB format for the visitors' country and region, or null to skip location. */
+  readonly geoDatabase: string | null;
   /**
    * Отправка писем. `null` — почта не настроена: письма уходят в журнал, а не в сеть.
    * Это рабочее состояние для разработки, но не для боевой машины, где без писем нельзя
@@ -63,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
 
   const adminEmail = optionalEmail(env.ADMIN_EMAIL, problems);
+  const geoDatabase = env.GEOIP_DATABASE?.trim() || null;
 
   const port = parsePort(env.PORT ?? '3000', problems);
   const logLevel = env.LOG_LEVEL ?? 'info';
@@ -85,6 +88,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     databaseUrl: databaseUrl as string,
     publicOrigin: publicOrigin as string,
     adminEmail,
+    geoDatabase,
     mail,
   };
 }

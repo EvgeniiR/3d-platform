@@ -7,6 +7,7 @@ import type { Database } from './db/database';
 import { registerSessionRefresh } from './auth/session';
 import { registerErrorHandling } from './errors';
 import { createMailer, type Mailer } from './mail/mailer';
+import { noLocation, type Locator } from './geo';
 import { registerOriginCheck } from './requestOrigin';
 import { authRoutes } from './routes/auth';
 import { draftRoutes } from './routes/draft';
@@ -23,6 +24,7 @@ declare module 'fastify' {
     db: Database;
     config: ServerConfig;
     mailer: Mailer;
+    locate: Locator;
   }
 }
 
@@ -31,6 +33,8 @@ export interface AppOptions {
   readonly config: ServerConfig;
   /** Подменяется в тестах: письма собираются в память, а не уходят наружу. */
   readonly mailer?: Mailer;
+  /** Country and region of a telemetry request; without it visitors are counted with no location. */
+  readonly locate?: Locator;
   /** Переопределение журнала; тесты передают `false` либо собственный поток. */
   readonly logger?: FastifyServerOptions['logger'];
 }
@@ -61,6 +65,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   app.decorate('db', options.db);
   app.decorate('config', options.config);
   app.decorate('mailer', options.mailer ?? createMailer(options.config.mail, app.log));
+  app.decorate('locate', options.locate ?? noLocation);
 
   registerErrorHandling(app);
 

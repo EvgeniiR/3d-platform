@@ -52,10 +52,14 @@ jobs:
           username: json_key
           password: ${{ secrets.YC_CI_KEY }}
 
+      # The location database changes monthly; a new month re-runs its cached layer.
+      - run: echo "GEOIP_MONTH=$(date -u +%Y-%m)" >> "$GITHUB_ENV"
+
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: infra/Dockerfile
+          build-args: GEOIP_MONTH=${{ env.GEOIP_MONTH }}
           push: true
           tags: |
             ${{ env.IMAGE }}:latest

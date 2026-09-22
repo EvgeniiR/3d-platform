@@ -344,8 +344,10 @@ The same-origin Fastify and PostgreSQL service provides password, Google, and Ya
 authentication; synchronized per-account libraries; immutable sharing snapshots; a public
 task book with profiles, opening counts, votes and comments; and server-side validation,
 quotas, and conflict protection. The hosted build records four daily workflow totals and
-an active-browser estimate. A random browser token is retained locally and stored on the
-server only as a daily hash for up to 90 days; it is never joined to an account or IP address.
+counts unique visitors per day and over the last week, month, and three months, with their
+country and region. A random browser token is retained locally and stored on the server only
+as a daily hash for up to 90 days; it is never joined to an account. The place is looked up
+from the request address in a local database, and the address itself is not stored.
 The offline build does not send telemetry. The deployment owner can view those aggregates at
 `#analytics` only after signing in with the server-configured account.
 

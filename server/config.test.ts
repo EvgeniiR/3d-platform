@@ -18,6 +18,7 @@ describe('loadConfig', () => {
       databaseUrl: COMPLETE.DATABASE_URL,
       publicOrigin: COMPLETE.PUBLIC_ORIGIN,
       adminEmail: null,
+      geoDatabase: null,
       // Почта не задана — письма уйдут в журнал; на боевой машине так быть не должно.
       mail: null,
     });
@@ -26,6 +27,11 @@ describe('loadConfig', () => {
   it('normalizes the optional analytics administrator address', () => {
     expect(loadConfig({ ...COMPLETE, ADMIN_EMAIL: ' Admin@Example.org ' }).adminEmail).toBe('admin@example.org');
     expect(() => loadConfig({ ...COMPLETE, ADMIN_EMAIL: 'not-an-email' })).toThrow(/ADMIN_EMAIL/);
+  });
+
+  it('treats an empty location database path as no location lookup', () => {
+    expect(loadConfig({ ...COMPLETE, GEOIP_DATABASE: ' /app/geo/city.mmdb ' }).geoDatabase).toBe('/app/geo/city.mmdb');
+    expect(loadConfig({ ...COMPLETE, GEOIP_DATABASE: '  ' }).geoDatabase).toBeNull();
   });
 
   it('падает сразу и называет все недостающие переменные разом', () => {

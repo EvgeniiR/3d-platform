@@ -74,25 +74,19 @@ time is recorded separately (`synced_at`) and is never sent back out.
 
 ### `POST /api/telemetry`
 
-The cloud build may send a best-effort aggregate increment. An opening has exactly this
-credential-free body:
+The cloud build may send a best-effort aggregate increment. The credential-free body names
+one of the four events and one random UUID from browser local storage:
 
 ```json
-{ "event": "application-opened" }
+{ "event": "application-opened", "browserId": "96311f90-8d5f-4f16-afc2-fd0269db5c3f" }
 ```
 
-For `scene-edited`, `solution-prepared`, or `share-created`, the client additionally sends
-one random UUID from browser local storage:
-
-```json
-{ "event": "scene-edited", "browserId": "96311f90-8d5f-4f16-afc2-fd0269db5c3f" }
-```
-
-The server accepts no other keys. It increments the event total and immediately hashes the
-browser id before inserting its daily deduplication row. A raw browser id, account, session,
-IP address, cookie, task or scene identifier, timestamp, and free text are neither stored
-nor returned. The hash row expires after 90 days. An old client may omit `browserId`; its
-event still contributes to the workflow total but not the active-browser estimate.
+`browserId` may be omitted — by an old client, or by a browser that keeps no local
+storage; the event then counts in its total but adds no visitor. The server accepts no other
+keys. It increments the event total, hashes the browser id, and inserts its daily visitor
+row with the country and region resolved from the request address. A raw browser id,
+account, session, IP address, cookie, task or scene identifier, timestamp, and free text are
+neither stored nor returned. The visitor row expires after 90 days.
 
 The route requires the same-origin headers required by every mutation. It returns `204` on
 acceptance and does not expose the resulting aggregate. `400 invalid-telemetry` means the
@@ -106,11 +100,27 @@ This private read route is enabled only when the server has `ADMIN_EMAIL`. It re
 normal session for that exact normalized address; all other callers receive `404`. The
 client returns those visitors to the ordinary application without rendering the dashboard,
 so the route does not become an account feature or a public statistics API. Its response is
-`private, no-store` and has the shape `{ days, activeBrowsers, rows }`, where each row is
-`{ day, event, count }`. `activeBrowsers` is the number of distinct hashed browser tokens
-that made at least one meaningful action in the requested period. No raw identifier,
-account, session, IP, or request timestamp is returned. Omitting `days` selects 30 days;
-other values receive `400 invalid-telemetry`.
+`private, no-store` and has this shape:
+
+```json
+{
+  "days": 30,
+  "rows": [{ "day": "2026-09-22", "event": "application-opened", "count": "41" }],
+  "visitorWindows": [{ "days": 7, "visitors": 84 }, { "days": 30, "visitors": 212 }, { "days": 90, "visitors": 468 }],
+  "dailyVisitors": [{ "day": "2026-09-22", "visitors": 23 }],
+  "places": [{ "country": "RU", "region": "Tatarstan Republic", "visitors": 12 }, { "country": null, "region": null, "visitors": 1 }]
+}
+```
+
+`rows` are the event totals of the requested period; `count` is a decimal string.
+`visitorWindows` always holds the distinct hashed browser tokens of the last 7, 30, and 90
+UTC days including today, whatever `days` is. `dailyVisitors` and `places` cover the
+requested period: `places` counts each visitor once, at the latest place known for them, so
+its sum equals the period's distinct visitors. `country` is an ISO 3166-1 alpha-2 code and
+`region` is the location database's English name; either may be `null` when unknown, and
+`region` is `null` whenever `country` is. No raw identifier, hash, account, session, IP, or
+request timestamp is returned. Omitting `days` selects 30 days; other values receive
+`400 invalid-telemetry`.
 
 ## Authentication
 

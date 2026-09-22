@@ -2698,20 +2698,23 @@ openings, not unique people; metrics never affect scene durability or block open
 
 The cloud build reports four best-effort event codes through `src/app/telemetry.ts`:
 `application-opened`, `scene-edited`, `solution-prepared`, and `share-created`. The reporter
-keeps a page-local sent set, uses `credentials: 'omit'`, and sends no request in the offline
-build. For meaningful actions it also reads or creates one random UUID in browser local
-storage. A failed report is ignored, so neither local work nor sharing waits for analytics.
+sends each event once per page and UTC day, so a board left open overnight is counted again
+on the day it is used. It uses `credentials: 'omit'`, attaches one random UUID read or created
+in browser local storage, and sends no request in the offline build. A failed report is
+ignored, so neither local work nor sharing waits for analytics.
 
 `POST /api/telemetry` checks the platform origin and increments one `(UTC day, event)` row
-in `telemetry_daily`. For a meaningful action it hashes the browser UUID and inserts one
-`(UTC day, browser hash)` row in `telemetry_active_browsers`. The API does not read a
-session; the source address may exist only transiently in the rate limiter. Active-browser
-hashes expire after 90 days, and therefore measure distinct browsers, never people.
-`AnalyticsPage` at `#analytics` calls the separate, private `GET /api/admin/telemetry` route
-only after the normal session matches the server-only `ADMIN_EMAIL` setting. A visitor who
-is not that account is returned to the ordinary application before any dashboard content is
-rendered. Its response is `private, no-store` and contains only daily workflow totals and an
-active-browser count. See D-095 and D-096.
+in `telemetry_daily`. When the UUID is present it hashes it and inserts one
+`(UTC day, browser hash, country, region)` row in `telemetry_visitors`; the place comes from
+the request address through the in-memory locator of `server/geo.ts`, and the address itself
+is not written anywhere. The API does not read a session. Visitor hashes expire after 90
+days, and therefore measure distinct browsers, never people. `AnalyticsPage` at `#analytics`
+calls the separate, private `GET /api/admin/telemetry` route only after the normal session
+matches the server-only `ADMIN_EMAIL` setting. A visitor who is not that account is returned
+to the ordinary application before any dashboard content is rendered. The response is
+`private, no-store` and contains only daily workflow totals, distinct-visitor counts, and
+visitor counts by place; `src/admin/geography.ts` names countries and Russian regions at
+display time. See D-095 and D-096.
 
 The same discussion target identifies either a checked built-in task id or a catalog
 publication id. Anonymous readers can inspect ratings and paginated comments. A signed-in

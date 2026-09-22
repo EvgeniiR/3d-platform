@@ -5996,9 +5996,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .analytics-page__notice { max-width: 680px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); line-height: 1.5; }
 .analytics-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 0 0 30px; }
 .analytics-card { min-height: 154px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; }
-.analytics-card h2 { margin: 0; color: var(--text-secondary); font-size: 15px; font-weight: 600; line-height: 1.35; }
+.analytics-page__section-title { margin: 0 0 14px; font-size: 20px; }
+.analytics-card h3 { margin: 0; color: var(--text-secondary); font-size: 15px; font-weight: 600; line-height: 1.35; }
 .analytics-card strong { margin-top: auto; font-size: 36px; line-height: 1; }
 .analytics-card span { margin-top: 8px; color: var(--text-secondary); font-size: 14px; }
+.analytics-card--visitors { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .analytics-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
 .analytics-table-wrap table { width: 100%; min-width: 790px; border-collapse: collapse; text-align: right; }
 .analytics-table-wrap caption { padding: 20px; text-align: left; font-size: 20px; font-weight: 700; }
@@ -6006,6 +6008,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .analytics-table-wrap thead th { color: var(--text-secondary); font-size: 13px; font-weight: 700; line-height: 1.25; vertical-align: bottom; }
 .analytics-table-wrap th:first-child, .analytics-table-wrap tbody th { text-align: left; }
 .analytics-table-wrap tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.analytics-table-wrap tbody td:last-child { font-weight: 700; }
+.analytics-table-wrap tbody td:last-child, .analytics-table-wrap .analytics-table__visitors { font-weight: 700; }
+.analytics-table-wrap--places { margin-top: 24px; }
+.analytics-table-wrap--places table { min-width: 0; }
+.analytics-table-wrap tbody .analytics-places__region th, .analytics-table-wrap tbody .analytics-places__region td { color: var(--text-secondary); font-weight: 400; }
+.analytics-table-wrap tbody .analytics-places__region th { padding-left: 40px; }
+.analytics-table-wrap__note { margin: 0; padding: 14px 20px 18px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
 @media (max-width: 600px) { .analytics-page { padding: 20px 14px; } .analytics-page__header { flex-direction: column; } .analytics-page__header > .btn { width: 100%; } .analytics-cards { grid-template-columns: 1fr; } .analytics-card { min-height: 126px; } .analytics-page__period .btn { flex: 1 1 auto; } }
 @media (pointer: coarse) { .analytics-page .btn { min-height: 48px; } }

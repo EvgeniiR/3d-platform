@@ -5,6 +5,7 @@ import { createApp } from '../app';
 import type { ServerConfig } from '../config';
 import type { Database } from '../db/database';
 import { migrate } from '../db/migrate';
+import type { Locator } from '../geo';
 import type { Letter, Mailer } from '../mail/mailer';
 import { PgliteDatabase } from './pgliteDatabase';
 
@@ -87,6 +88,7 @@ export const TEST_CONFIG: ServerConfig = {
   databaseUrl: 'postgres://pglite/in-memory',
   publicOrigin: 'http://localhost:5173',
   adminEmail: null,
+  geoDatabase: null,
   // Почта в тестах не настраивается: письма собирает `collectingMailer`, и настоящий SMTP
   // не понадобился бы даже при желании — сети в прогоне нет.
   mail: null,
@@ -124,6 +126,7 @@ export function collectingMailer(): CollectedMail {
 export interface TestAppOptions {
   readonly config?: Partial<ServerConfig>;
   readonly mailer?: Mailer;
+  readonly locate?: Locator;
   /** По умолчанию журнал выключен; тест, проверяющий запись в журнал, передаёт свой поток. */
   readonly logger?: FastifyServerOptions['logger'];
 }
@@ -133,6 +136,7 @@ export function createTestApp(db: Database, options: TestAppOptions = {}): Promi
     db,
     config: { ...TEST_CONFIG, ...options.config },
     mailer: options.mailer,
+    locate: options.locate,
     logger: options.logger ?? false,
   });
 }

@@ -52,7 +52,9 @@ handles only navigations and does not cache the manifest. See the hosted-update 
 `architecture.md` for polling, postponement and draft-preservation behavior.
 
 **Server environment variables.** `DATABASE_URL` and `PUBLIC_ORIGIN` are required; `HOST`
-(default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`. The
+(default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`,
+`ADMIN_EMAIL` and `GEOIP_DATABASE` (see "Anonymous service metrics"; the image sets the
+latter). The
 check runs once at startup and fails on the very first gap, collecting every problem at once
 (`server/config.ts`): a server that comes up without a database looks alive to an uptime
 ping and answers `500` to a teacher — the worst possible failure.
@@ -454,17 +456,27 @@ devices. Exceeding it returns `429` with `Retry-After`.
 
 `POST /api/telemetry` accepts four fixed event codes and increments one daily aggregate row
 in `telemetry_daily`. It receives no cookie (`credentials: omit`) and never reads a session.
-For a meaningful action — a saved workspace change, solution preparation, or share creation
-— the client additionally sends a random browser token from local storage. The server hashes
-it immediately and stores only `(day, browser_hash)` in `telemetry_active_browsers`; no raw
-token, IP, account, task, scene, or timestamp reaches the database. Duplicate meaningful
-actions from the same browser on one day leave one row. Rows expire after 90 days through
-the ordinary in-process maintenance run.
+With each event the client also sends a random browser token from local storage. The server
+hashes it immediately and stores only `(day, browser_hash, country, region)` in
+`telemetry_visitors`; no raw token, IP, account, task, scene, or timestamp reaches the
+database. Every event from the same browser on one day leaves one row, which keeps the first
+place known that day. Rows expire after 90 days through the ordinary in-process maintenance
+run.
 
-The endpoint is best effort: the client sends each event once per loaded page and ignores a
-network failure. The offline build makes no request. A private dashboard at
-`/stereometry/#analytics` reads daily event totals and the number of distinct active-browser
-hashes for 7, 30, or 90 days through `GET /api/admin/telemetry`. It requires the ordinary
+The place is resolved in memory from `request.ip` — the address Caddy forwards — by
+`server/geo.ts`, which reads a city database in MMDB format named by `GEOIP_DATABASE`. The
+image downloads DB-IP Lite (CC BY 4.0) for the month given by the `GEOIP_MONTH` build
+argument and keeps it at that path; the file holds about 130 MB in the server's memory. The
+server records only the country code and the source's English name of the first-level
+region; the dashboard maps Russian region spellings to one Russian name. Without the
+setting, or when the file is missing or unreadable, the server starts, logs a warning, and
+stores visitors with an unknown place. No request ever leaves the machine for geolocation.
+
+The endpoint is best effort: the client sends each event once per loaded page and UTC day
+and ignores a network failure. The offline build makes no request. A private dashboard at
+`/stereometry/#analytics` reads, through `GET /api/admin/telemetry`, daily event totals and
+visitors for 7, 30, or 90 days, distinct visitors over all three windows, and visitors by
+place. It requires the ordinary
 session of the one normalized address in `ADMIN_EMAIL`; leave that setting empty to disable
 the route. The server returns `404` to every other account, and the client immediately
 returns such a visitor to the ordinary application without rendering a dashboard page. The
@@ -472,7 +484,7 @@ service never exposes a public analytics endpoint. See D-095 and D-096.
 
 ## Database maintenance
 
-Tombstone collection, session/account cleanup, and expired view-receipt collection run on an in-process timer
+Tombstone collection, session/account cleanup, and expired view-receipt and visitor-hash collection run on an in-process timer
 (`server/maintenance/maintenance.ts`), not an external cron. Deployment is one container on
 one machine, the same assumption under which migrations run at startup; an external cron
 would add a second copy of the environment and a second way to learn about a failure. The
@@ -526,7 +538,8 @@ to wait for all of it.
 | `server/routes/catalog.ts` | public profile, catalog discovery, publication, listing status, views |
 | `server/routes/discussion.ts` | public taskbook discussions and authenticated contributions |
 | `server/routes/favorites.ts` | the account's private marks: the whole set, one address at a time |
-| `server/telemetry.ts` | fixed anonymous event validation, daily aggregate write, and public best-effort route |
+| `server/telemetry.ts` | fixed anonymous event validation, daily aggregate and visitor writes, the report, and the public best-effort route |
+| `server/geo.ts` | country and region of a request address from the local city database |
 | `server/catalog/record.ts` | catalog metadata/payload validation and query-bound cursors |
 | `server/catalog/store.ts` | profiles, immutable catalog snapshots, listing state, transactional view receipts and collection |
 | `server/catalog/discussion.ts` | allowed targets, votes, comment pages, idempotent creation and deletion |

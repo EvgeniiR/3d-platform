@@ -93,6 +93,22 @@ sudo systemctl start backup.service    # первый прогон сразу, �
 Джоба выката выполняется только при переменной репозитория `DEPLOY_ENABLED=true` — пока её
 нет, выкат пропускается и ветка остаётся зелёной.
 
+## Location database
+
+The image carries DB-IP Lite, a free city database (CC BY 4.0), so the anonymous visitor
+count can show country and region without sending addresses anywhere (D-095). The
+`Dockerfile` downloads the file of the month named by the `GEOIP_MONTH` build argument,
+falling back to the previous month early in a month. Pass the current month on every build —
+the deploy workflow does — or Docker reuses the cached layer and the file ages:
+
+```sh
+docker build -f infra/Dockerfile --build-arg GEOIP_MONTH=$(date -u +%Y-%m) -t <image> .
+```
+
+A failed download prints a warning and still produces a working image; the server then
+counts visitors with an unknown place. The file adds about 130 MB to the image and to the
+server's memory.
+
 ## Monitoring and disk budget
 
 `GET /api/health` is the public liveness endpoint. It succeeds only after a database

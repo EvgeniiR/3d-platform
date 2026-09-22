@@ -343,36 +343,46 @@ that move no pixel of their own), a test reads the source and names the method t
 it, and `ScenePanel` repeats the request after each of its own commits, which covers the
 whole path from the application to the scene.
 
-## D-095. Service metrics count workflows and active browsers without accounts
+## D-095. Service metrics count workflows and unique visitors without accounts
 
 The hosted application counts four fixed events: opening the application, the first saved
 workspace change, preparing a solution, and creating a share. Event totals contain only a
-UTC day, an event code, and an increment. For the three meaningful actions, the web client
-also keeps one random browser token in local storage and sends it without credentials. The
-server immediately stores only its SHA-256 hash paired with the UTC day in
-`telemetry_active_browsers`; raw tokens, accounts, sessions, cookies, IP addresses, tasks,
-scenes, timestamps, and free text are never retained. The hash rows are removed after 90
-days. The dashboard counts distinct retained hashes for its 7-, 30-, and 90-day periods.
-An opening by itself never creates an active-browser row.
+UTC day, an event code, and an increment. With every event the web client also sends one
+random browser token from local storage, without credentials. The server immediately
+stores only its SHA-256 hash in `telemetry_visitors`, paired with the UTC day and the
+country and first-level region resolved from the request address by a local city database.
+The address, raw token, account, session, cookie, city, coordinates, task, scene, timestamp,
+and free text are never retained. The rows are removed after 90 days. The dashboard reports
+distinct visitors per day, over rolling 7-, 30-, and 90-day windows, and by place, where
+each visitor of a period counts once at the latest place known for them.
 
-The rejected alternative is user-level analytics: joining IP addresses, account identities,
-or browser activity creates profiles and changes a geometry workspace into a system that
+This revision replaces the active-browser estimate, which counted only browsers that made a
+meaningful action; the product question is how many teachers come, and the event totals
+already say what they did.
+
+The rejected alternative is user-level analytics: joining addresses, account identities, or
+browser activity creates profiles and changes a geometry workspace into a system that
 tracks teachers. Counting raw requests in access logs is rejected too: it mistakes reloads
-and retries for product use. A new event code or a longer retention period requires an
+and retries for product use. A geolocation web service is rejected because it would send
+every teacher's address to a third party, usually abroad, and make a request depend on a
+foreign service; a stored address or city-level place is rejected as more precise than the
+question needs. A new event code, a finer place, or a longer retention period requires an
 explicit product and privacy decision and a schema migration; adding arbitrary payload
 properties is not permitted.
 
 The accepted cost is an estimate of devices, not people: clearing browser storage, changing
-browser, or using another device creates another active browser, and several people sharing
-a browser count once. The retained hash is pseudonymous technical data, so it is visible
-only in the private operator report and has a fixed, short retention period.
+browser, or using another device creates another visitor, and several people sharing a
+browser count once. Place is only as good as the address: a VPN shows its server's country,
+mobile networks often resolve to a distant regional centre, and the free database is
+refreshed only when the image is built. The retained hash is pseudonymous technical data, so
+it is visible only in the private operator report and has a fixed, short retention period.
 
 ## D-096. The aggregate dashboard belongs to one configured operator account
 
 The hosted build may expose the anonymous totals through `#analytics`, but only after a
 normal session has been matched to the one normalized email address in the server-only
-`ADMIN_EMAIL` setting. The response contains the same daily event rows as the table and is
-`private, no-store`; it contains no account, session, IP, or raw request data. The client
+`ADMIN_EMAIL` setting. The response contains only the aggregates the page shows and is
+`private, no-store`; it contains no account, session, address, hash, or raw request data. The client
 returns every other visitor to the ordinary application without rendering report content.
 With no configured address the route is indistinguishable from an absent route.
 

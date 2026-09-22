@@ -22,6 +22,28 @@ COPY . .
 ENV VITE_CLOUD_ENABLED=true
 RUN npm run build && npm run build:server
 
+# Country and region for the anonymous visitor count (D-095): DB-IP Lite, CC BY 4.0, a new
+# file each month. The month is a build argument so that a new month re-runs this layer
+# instead of reusing the cached file:
+#   docker build --build-arg GEOIP_MONTH=$(date -u +%Y-%m) ...
+# The file for a month appears in its first days, so the previous month is the fallback. A
+# failed download never blocks a release: the server then counts visitors without location.
+FROM node:24-alpine AS geo
+ARG GEOIP_MONTH=
+RUN set -eu; mkdir /geo; \
+    month="${GEOIP_MONTH:-$(date -u +%Y-%m)}"; \
+    year="${month%-*}"; number="${month#*-}"; number="${number#0}"; \
+    if [ "$number" -eq 1 ]; then previous="$((year - 1))-12"; \
+    else previous="$year-$(printf %02d $((number - 1)))"; fi; \
+    for candidate in "$month" "$previous"; do \
+      if wget -qO- "https://download.db-ip.com/free/dbip-city-lite-$candidate.mmdb.gz" | gunzip > /geo/download \
+        && [ -s /geo/download ]; then \
+        mv /geo/download /geo/dbip-city-lite.mmdb; echo "DB-IP Lite $candidate"; exit 0; \
+      fi; \
+    done; \
+    rm -f /geo/download; \
+    echo 'WARNING: DB-IP Lite is unavailable; visitors will be counted without location' >&2
+
 FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
@@ -32,6 +54,8 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/dist ./static
+COPY --from=geo /geo ./geo
+ENV GEOIP_DATABASE=/app/geo/dbip-city-lite.mmdb
 COPY infra/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 USER node

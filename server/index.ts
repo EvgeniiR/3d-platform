@@ -1,5 +1,6 @@
 import { createApp } from './app';
 import { loadConfig } from './config';
+import { noLocation, openLocator, type Locator } from './geo';
 import { migrate } from './db/migrate';
 import { PgDatabase } from './db/pgDatabase';
 import { startMaintenance } from './maintenance/maintenance';
@@ -15,7 +16,25 @@ import { startMaintenance } from './maintenance/maintenance';
  */
 const config = loadConfig();
 const db = PgDatabase.fromUrl(config.databaseUrl);
-const app = await createApp({ db, config });
+
+/**
+ * The image carries the location database only when its build could download it, so a
+ * missing or unreadable file costs the dashboard its geography, never the server its start.
+ */
+let locate: Locator = noLocation;
+let locationProblem: unknown = null;
+if (config.geoDatabase !== null) {
+  try {
+    locate = openLocator(config.geoDatabase);
+  } catch (error) {
+    locationProblem = error;
+  }
+}
+
+const app = await createApp({ db, config, locate });
+if (locationProblem !== null) {
+  app.log.warn({ err: locationProblem, path: config.geoDatabase }, 'Location database unavailable; visitors are counted without country and region');
+}
 
 const applied = await migrate(db);
 if (applied.length > 0) app.log.info({ applied }, 'применены миграции');
