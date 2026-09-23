@@ -40,12 +40,23 @@ test.beforeEach(async ({ page }) => {
 test('the left column starts as a compact overview', async ({ page }) => {
   // «Назад» подписано местом, куда возвращает, поэтому берётся позицией в шапке.
   await page.locator('.column--left .context-panel__head .btn').first().click();
+  const overview = page.locator('.column--left .figure-overview');
   await expect(page.locator('.column--left [data-figure-route]').first())
     .toHaveAttribute('data-figure-route', 'overview');
-  // Фигура, объекты сцены, величина размеров и подсказка для чистой сцены.
-  await expect(page.locator('.column--left .overview-card')).toHaveCount(4);
+  // Two cards, the figure and its constructions; the unit is a row under them, and the
+  // tools stay in the rail rather than repeating in a quick-start card.
+  await expect(overview.locator('.overview-card')).toHaveCount(2);
+  await expect(overview).toContainText('Объекты и построения');
+  await expect(overview).not.toContainText('Быстрый старт');
   await expect(page.locator('.column--left .coords')).toHaveCount(0);
-  await expect(page.locator('.column--left')).toContainText('Объекты и построения');
+  // A clean board has nothing constructed, so no counter stands there reading zero.
+  await expect(overview.locator('.object-counts')).toHaveCount(0);
+  await expect(overview).not.toContainText(': 0');
+  // What the rail cannot show is how an object's menu opens — and that is said here.
+  await expect(overview).toContainText('Пока ничего не построено');
+  await expect(overview).toContainText('правая кнопка мыши');
+  await expect(overview).toContainText('долгое нажатие пальцем');
+  await expect(overview.getByRole('combobox', { name: 'Единица длины' })).toBeVisible();
 });
 
 test('переключатель показывает координаты у каждой точки', async ({ page }) => {

@@ -449,26 +449,15 @@ kbd {
 }
 
 /*
- * Название площадки над карточками обзора. Здесь у него есть ширина, которой не было
- * в верхней панели, и читают его один раз — поэтому оно набрано скромно и не спорит
- * за внимание с названием фигуры.
+ * The platform's name above the overview cards. It has width here that the top bar did
+ * not have, and it is read once — so it is set modestly and does not compete with the
+ * figure's name for attention.
  */
 .app-brand {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
   padding: 0 2px;
   line-height: 1.25;
-}
-
-.app-brand__name {
   font-weight: 650;
   letter-spacing: -0.01em;
-}
-
-.app-brand__tagline {
-  color: var(--text-decorative);
-  font-size: var(--fs-caption);
 }
 
 .overview-card {
@@ -513,17 +502,6 @@ kbd {
   line-height: 1.45;
 }
 
-.overview-card--tips {
-  background: var(--panel-soft);
-}
-
-.overview-card--tips p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
-  line-height: 1.45;
-}
-
 .overview-actions,
 .object-counts {
   display: flex;
@@ -548,6 +526,41 @@ kbd {
   background: var(--panel-soft);
   color: var(--text-secondary);
   font-size: var(--fs-caption);
+}
+
+/*
+ * The document's length unit: one row under the cards, not a card of its own. Its
+ * content lines up with the content of the cards above, so the label reads as part of
+ * the column rather than as a stray line beside it.
+ */
+.overview-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 13px;
+}
+
+.overview-unit__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.overview-unit__label,
+.overview-unit__statement {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+  font-weight: 550;
+}
+
+.overview-unit__statement {
+  margin: 0;
+}
+
+.overview-unit__row .select {
+  width: auto;
+  flex: 0 1 auto;
 }
 
 .context-panel {

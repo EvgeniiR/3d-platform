@@ -309,10 +309,8 @@ test('presentation gives the scene the workspace and keeps read-only inspection 
   await page.getByRole('button', { name: 'Построение', exact: true }).click();
   const overview = page.locator('.column--left .figure-overview');
   await expect(overview).toBeVisible();
-  await expect(overview.getByRole('button', { name: 'Изменить' })).toBeDisabled();
-  await expect(overview.getByRole('button', { name: '+ Добавить', exact: true })).toBeDisabled();
+  // What the overview leaves out in a presentation is checked in `presentation.spec.ts`.
   await expect(overview.getByRole('button', { name: 'Все объекты' })).toBeEnabled();
-  await expect(overview.getByLabel('Единица длины')).toBeDisabled();
   await overview.getByRole('button', { name: 'Все объекты' }).click();
   const catalog = page.locator('[data-figure-route="catalog"]');
   await expect(catalog).toBeVisible();

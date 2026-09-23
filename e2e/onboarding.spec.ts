@@ -322,7 +322,7 @@ test('completion action keeps every word inside its compact button', async ({ pa
 test('blocked draft storage keeps ordinary work distinct', async ({ page }) => {
   await page.addInitScript(() => { IDBFactory.prototype.open = () => { throw new DOMException('blocked', 'SecurityError'); }; });
   await start(page); await drawDiagonal(page); await expect(page.locator('.practice-storage')).toContainText('Перезагрузка может удалить изменения');
-  await click(page, 'Вернуться к работе'); await expect(page.locator('.column--left')).toContainText('отрезки: 0');
+  await click(page, 'Вернуться к работе'); await expect(page.locator('.column--left')).toContainText('Пока ничего не построено');
 });
 test('the real packaged file completes the interface lesson', async ({ page }) => {
   await start(page, pathToFileURL(resolve(process.env.E2E_BUILD_DIR || 'dist', 'app.html')).href); await drawDiagonal(page); await finishPractice(page);

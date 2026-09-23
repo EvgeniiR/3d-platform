@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   addPointByCoords,
+  chooseScale,
   clickScene,
   drawerSettled,
   findPointSpot,
@@ -94,6 +95,42 @@ test('the sketch page in presentation says what it has instead of going silent',
   // Nor may it promise a rotation: the sheet under the pointer here is flat, and moving
   // it belongs to «Обзор». The companion figure is a second drawing, not this one.
   await expect(strip(page)).not.toContainText('повернуть');
+});
+
+test('the «Построение» drawer leaves out what a presentation can never use', async ({ page }) => {
+  const overview = page.locator('.column--left .figure-overview');
+  const unit = overview.getByRole('combobox', { name: 'Единица длины' });
+  const openDrawer = async (): Promise<void> => {
+    await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+    await expect(page.locator('.column--left')).toBeInViewport();
+    await expect(overview).toBeVisible();
+  };
+
+  // A document without a unit: the presentation has nothing to say about it.
+  await enterPresentation(page);
+  await openDrawer();
+  // Neither editing entry is drawn, not even greyed out: a disabled button in front of
+  // the class is a control that can do nothing.
+  await expect(overview.getByRole('button', { name: 'Изменить', exact: true })).toHaveCount(0);
+  await expect(overview.getByRole('button', { name: '+ Добавить', exact: true })).toHaveCount(0);
+  await expect(unit).toHaveCount(0);
+  await expect(overview).not.toContainText('Единица длины');
+  // Looking stays: the list of objects opens as in authoring.
+  await expect(overview.getByRole('button', { name: 'Все объекты', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Завершить показ' }).click();
+
+  // With a unit, the presentation states it instead of offering a list to change it.
+  await chooseScale(page, 'см');
+  await expect(unit).toHaveValue('unit:cm');
+  await enterPresentation(page);
+  await openDrawer();
+  await expect(unit).toHaveCount(0);
+  await expect(overview.locator('.overview-unit')).toHaveText('Единица длины: см');
+
+  // Leaving the presentation gives the control back.
+  await page.getByRole('button', { name: 'Завершить показ' }).click();
+  await expect(overview.getByRole('button', { name: 'Изменить', exact: true })).toBeVisible();
+  await expect(unit).toHaveValue('unit:cm');
 });
 
 test('«Новая задача» asks about starting a task, not about opening a scene', async ({ page }) => {

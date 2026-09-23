@@ -423,22 +423,21 @@ function nextPointPrompt(label: string, chosenIds: readonly string[], total: num
  * чертёж и решение, — а метод остаётся тем, чем и был: способом получить ответ.
  */
 const APP_NAME = 'Стереометрия: чертёж и решение';
+/** Who the platform is for. Only the page's accessible `h1` carries it (see `AppBrand`). */
 const APP_TAGLINE = 'профильная математика, 10–11 класс';
 
 /**
- * Название площадки в обзоре левой колонки.
+ * The platform's name in the overview of the left column.
  *
- * В верхней панели ему место дорого: там оно отнимало ширину у названия задачи и у
- * действий, а прочитать его нужно один раз. Заголовок страницы (`h1`) остаётся в шапке
- * скрытым — он адресован не глазу, а оглавлению и скринридеру.
+ * In the top bar the name was expensive: it took width from the task title and the
+ * actions, while it needs reading once. The page heading (`h1`) stays in the header,
+ * visually hidden — it is addressed to the outline and the screen reader, not the eye.
+ * The visible name goes without the audience line: the teacher at the board already
+ * knows which grades they teach, and on the first screen it was one more line to read
+ * past before the figure.
  */
 function AppBrand(): ReactNode {
-  return (
-    <div className="app-brand">
-      <span className="app-brand__name">{APP_NAME}</span>
-      <span className="app-brand__tagline">{APP_TAGLINE}</span>
-    </div>
-  );
+  return <div className="app-brand">{APP_NAME}</div>;
 }
 
 /** Тот же порог, что и в стилях: ниже него сцена получает ширину, а панели — створки. */

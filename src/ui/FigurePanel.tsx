@@ -146,9 +146,12 @@ export interface FigurePanelProps {
    * mark that value in a list a system popup would have left unmarked.
    */
   taughtTemplate?: string;
-  /** Optional first-visit guidance replaces the generic quick-start card. */
+  /** Optional first-visit guidance, shown under the product name and above the cards. */
   introduction?: ReactNode;
-  /** Presentation keeps the construction summary visible but removes every editing route. */
+  /**
+   * Presentation keeps the construction summary visible but removes every editing route:
+   * a control that can never be used there is left out rather than greyed out.
+   */
   authoringDisabled?: boolean;
   dispatch: (action: Action) => void;
 }
@@ -303,10 +306,19 @@ function FigureOverview({
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const vertices = scene.points.filter((point) => point.role === 'vertex').length;
-  const auxPoints = scene.points.filter((point) => point.role === 'aux').length;
-  const drawnSegments = scene.segments.filter((segment) => segment.kind === 'drawn').length;
-  const constructed = drawnSegments + scene.circles.length + scene.sections.length
-    + scene.bodies.length + auxPoints;
+  /*
+   * Constructions are counted, not everything: the eight vertices of a cube are the
+   * figure and have no place in the scene's count. A kind the scene has none of is not
+   * listed — a row of zeros on a clean board says nothing the hint below does not.
+   */
+  const counts = [
+    { label: 'отрезки', count: scene.segments.filter((segment) => segment.kind === 'drawn').length },
+    { label: 'окружности', count: scene.circles.length },
+    { label: 'сечения', count: scene.sections.length },
+    { label: 'тела', count: scene.bodies.length },
+    { label: 'точки', count: scene.points.filter((point) => point.role === 'aux').length },
+  ].filter(({ count }) => count > 0);
+  const constructed = counts.length > 0;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
   /*
    * Объём и полная поверхность самой фигуры — там же, где её вершины и грани, и под той
@@ -356,7 +368,9 @@ function FigureOverview({
             <span className="overview-card__eyebrow">Фигура</span>
             <h3 id="figure-overview-heading">{overviewTitle}</h3>
           </div>
-          <Button practiceTarget="figure-editor" size="sm" disabled={authoringDisabled} onClick={() => onRoute('editor')}>Изменить</Button>
+          {!authoringDisabled ? (
+            <Button practiceTarget="figure-editor" size="sm" onClick={() => onRoute('editor')}>Изменить</Button>
+          ) : null}
         </div>
         <p className="overview-card__summary">
           {roundOverview
@@ -365,7 +379,7 @@ function FigureOverview({
         </p>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {state.figureEdited && scene.template && !authoringDisabled ? <FigureEditedCallout dispatch={dispatch} /> : null}
-        <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} disabled={authoringDisabled} />
+        <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
       </section>
 
@@ -375,17 +389,15 @@ function FigureOverview({
             <span className="overview-card__eyebrow">Сцена</span>
             <h3 id="objects-overview-heading">Объекты и построения</h3>
           </div>
-          <Button size="sm" variant="primary" disabled={authoringDisabled} onClick={() => onRoute('add')}>+ Добавить</Button>
+          {!authoringDisabled ? (
+            <Button size="sm" variant="primary" onClick={() => onRoute('add')}>+ Добавить</Button>
+          ) : null}
         </div>
-        {/* Считаются построения, а не всё подряд: восемь вершин куба — это фигура,
-            и в счётчике сцены им было не место. */}
-        <div className="object-counts">
-          <span>отрезки: {drawnSegments}</span>
-          <span>окружности: {scene.circles.length}</span>
-          <span>сечения: {scene.sections.length}</span>
-          <span>тела: {scene.bodies.length}</span>
-          <span>точки: {auxPoints}</span>
-        </div>
+        {constructed ? (
+          <div className="object-counts">
+            {counts.map(({ label, count }) => <span key={label}>{label}: {count}</span>)}
+          </div>
+        ) : null}
         {broken.length > 0 ? (
           <Callout kind="warning">
             Не удалось построить: {broken.join(', ')}.
@@ -394,56 +406,81 @@ function FigureOverview({
             </div>
           </Callout>
         ) : null}
+        {/* The tools stand in the rail beside this column, so an empty board is told the
+            one thing the rail cannot show: where the menu of an object comes from. */}
         <p className="hint">
           {authoringDisabled
             ? 'Откройте список, чтобы посмотреть определения объектов. Размеры раскрываются отдельной кнопкой.'
-            : constructed > 0
+            : constructed
             ? 'Выберите объект на чертеже или откройте список, чтобы посмотреть его размеры и оформление.'
-            : 'Выберите вершину, ребро или грань на чертеже либо добавьте новое построение.'}
+            : 'Пока ничего не построено. Выберите вершину, ребро или грань на чертеже — правая кнопка мыши, долгое нажатие пальцем или клавиша Menu покажут, что с ними можно построить.'}
         </p>
         <Button onClick={() => onRoute('catalog')}>Все объекты</Button>
       </section>
 
-      {/* Карточка и её список названы по-разному нарочно: одинаковое имя у области и у
-          поля внутри неё читается скринридером как два элемента с одним названием. */}
-      <section className="overview-card" aria-labelledby="scale-overview-heading">
-        <div className="overview-card__head">
-          <div>
-            <span className="overview-card__eyebrow">Документ</span>
-            <h3 id="scale-overview-heading">Величина размеров</h3>
-          </div>
-        </div>
-        {/* Величина принадлежит документу, а не заготовке: в ней записаны и размеры,
-            и координаты, и ответ решения. Прежде за ней приходилось идти внутрь
-            редактора фигуры, будто это её частная настройка. */}
-        <Field label="Единица длины">
-          <Select
-            value={scaleOptionValue(state.scale)}
-            disabled={authoringDisabled}
-            onChange={(value) => dispatch({ type: 'set-scale', scale: scaleFromOption(value) })}
-            options={SCALE_OPTIONS}
-            ariaLabel="Единица длины"
-          />
-        </Field>
-        <ScaleHint scale={state.scale} />
-      </section>
+      <LengthUnitRow scale={state.scale} readOnly={authoringDisabled} dispatch={dispatch} />
 
+      {/* The mode's own note closes the column: the unit above it is part of what the
+          board shows, and reads with the cards. */}
       {authoringDisabled ? (
         <Callout kind="info">В режиме показа построения и данные задачи доступны только для просмотра.</Callout>
-      ) : constructed === 0 && !introduction ? (
-        <section className="overview-card overview-card--tips">
-          <span className="overview-card__eyebrow">Быстрый старт</span>
-          <p>Щелчок выбирает объект. Меню его действий открывают правая кнопка мыши, долгое нажатие пальцем и клавиша Menu — оно подписано именем объекта и действует там, куда нажали.</p>
-          <div className="overview-actions">
-            <Button size="sm" onClick={() => dispatch({ type: 'set-mode', mode: 'points' })}>Поставить точку</Button>
-            <Button size="sm" onClick={() => dispatch({ type: 'set-mode', mode: 'draw' })}>Построить отрезок</Button>
-          </div>
-        </section>
       ) : null}
     </div>
   );
 }
 
+/**
+ * The document's length unit, one row under the overview's cards.
+ *
+ * The unit belongs to the document rather than to the figure or to any object — sizes,
+ * coordinates and the solution's answer are all written in it (D-081) — so it is neither in
+ * the figure editor nor in the catalogue. It is set once per lesson, if at all, so it is a
+ * single row under the cards rather than a card of its own.
+ *
+ * The row is deliberately not a named region: a region and the list inside it under one
+ * name read to a screen reader as two elements called the same.
+ *
+ * In presentation the list could never be changed, so it becomes a statement of what the
+ * numbers mean, and a document without a unit has nothing to state.
+ */
+function LengthUnitRow({
+  scale,
+  readOnly,
+  dispatch,
+}: {
+  scale: MeasureScale;
+  readOnly: boolean;
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  if (readOnly) {
+    if (scale.kind === 'plain') return null;
+    return (
+      <div className="overview-unit">
+        <p className="overview-unit__statement">Единица длины: {scaleSummary(scale)}</p>
+        {scale.kind === 'symbol' ? <ScaleHint scale={scale} /> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="overview-unit">
+      <label className="overview-unit__row">
+        <span className="overview-unit__label">Единица длины</span>
+        <Select
+          value={scaleOptionValue(scale)}
+          onChange={(value) => dispatch({ type: 'set-scale', scale: scaleFromOption(value) })}
+          options={SCALE_OPTIONS}
+          ariaLabel="Единица длины"
+        />
+      </label>
+      <ScaleHint scale={scale} />
+    </div>
+  );
+}
+
+/**
+ * What the chosen unit means for the numbers on the board. Without a unit there is nothing
+ * to explain — Help («Размеры и единицы») says what each choice does.
+ */
 function ScaleHint({ scale }: { scale: MeasureScale }): ReactNode {
   if (scale.kind === 'symbol') {
     return (
@@ -462,12 +499,7 @@ function ScaleHint({ scale }: { scale: MeasureScale }): ReactNode {
       </p>
     );
   }
-  return (
-    <p className="hint hint--tight">
-      Выберите единицу, чтобы ответ получил размерность, или масштаб a — чтобы задать
-      размеры коэффициентом при одной букве.
-    </p>
-  );
+  return null;
 }
 
 function FigureEditedCallout({ dispatch }: { dispatch: (action: Action) => void }): ReactNode {
@@ -495,12 +527,11 @@ function FigureIssueList({
   issues,
   scene,
   onSelect,
-  disabled = false,
 }: {
   issues: readonly FigureIssue[];
   scene: Scene;
+  /** Opening the named vertex is inspection, so it stays available in presentation too. */
   onSelect: (selection: SceneObjectSelection) => void;
-  disabled?: boolean;
 }): ReactNode {
   if (issues.length === 0) return null;
   return (
@@ -516,7 +547,7 @@ function FigureIssueList({
           {issue.pointIds && issue.pointIds.length > 0 ? (
             <div className="callout__action">
               {issue.pointIds.map((id) => (
-                <Button key={id} size="sm" disabled={disabled} onClick={() => onSelect({ kind: 'point', id })}>
+                <Button key={id} size="sm" onClick={() => onSelect({ kind: 'point', id })}>
                   Открыть {pointName(scene, id)}
                 </Button>
               ))}

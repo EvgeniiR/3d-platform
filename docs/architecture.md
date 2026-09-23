@@ -2366,9 +2366,10 @@ says where the teacher is and pressing it changes nothing. Practice loads the ex
 through the reducer rather than through `replaceDocument`: the temporary example has no
 recovery slot to promise, and a dialog offering one would say something untrue. Both lists retain the
 field's actual options and its taught and current choices.
-Practice omits the inactive task tab, coordinate editor, shared-unit controls and quick-start
-card. Selecting the requested box returns its editor to the figure overview. Completing
-the final display comparison closes the appearance popover so the result is visible.
+Practice omits the inactive task tab, the coordinate editor, and the overview's scene-objects
+card and length-unit row. Selecting the requested box returns its editor to the figure
+overview. Completing the final display comparison closes the appearance popover so the
+result is visible.
 
 Scene taps and hover promises share `practiceEndpointAllowed`; a forbidden face, edge or
 vertex cannot promise or create extra geometry. The filter runs after normal tap/drag
@@ -3578,7 +3579,13 @@ so the column carrying figure, scene objects, and document scale is not called t
 Ownership is split once: the editor route owns the figure itself (template, sizes, vertex
 coordinates), and the catalogue and inspector own scene objects. No object is editable from
 two places by two different means; the document-wide length unit belongs to neither and sits
-in the overview.
+in the overview, as one row under its cards.
+
+The overview is the first screen, so it holds only what the board has: the figure, a count of
+each kind of construction that exists (a kind with none is not listed), and the unit. The
+tools are the rail's, and the overview does not repeat them; what the rail cannot show — how
+an object's menu opens — is said by the hint under «Объекты и построения» while nothing is
+constructed.
 
 A transient ordered `SceneObjectSelections` holds at most `MAX_SELECTED_OBJECTS` = three
 points, drawn segments, topology edges, faces, circles, or round solids — three because a
@@ -4033,9 +4040,11 @@ closes both editors and transient capture — the statement pick and the armed t
 alike, because neither can be answered by a click the mode itself refuses — then restores the
 previous interaction mode on
 exit. The left drawer starts at its overview and permits read-only catalogue navigation
-and object inspection. Its dedicated read-only inspector displays definitions and explicit
-measurement reveal without mounting editors, construction actions, visibility mutations,
-or delete controls. The right drawer presents a statement-and-data summary plus the
+and object inspection. The overview leaves out what could never be used there instead of
+greying it out — «Изменить» and «+ Добавить» are not drawn, and the length unit is stated as
+text, or not at all for a document without one. The drawer's dedicated read-only inspector
+displays definitions and explicit measurement reveal without mounting editors, construction
+actions, visibility mutations, or delete controls. The right drawer presents a statement-and-data summary plus the
 prepared solution. UI controls and the figure-dispatch
 boundary both reject geometry and task-data authoring while active; solution reveal,
 method selection and drawing navigation remain available. Selecting another explanation is

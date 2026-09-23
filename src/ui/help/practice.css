@@ -211,8 +211,7 @@ option[data-practice-wanted] { background-color: #fff3ce; color: #6b4300; font-w
 /* Guided work presents only the editor choice taught by this lesson. Command guards
    still own every mutation, including hidden controls and keyboard shortcuts. */
 [data-workspace="practice"] .figure-overview > [aria-labelledby="objects-overview-heading"],
-[data-workspace="practice"] .figure-overview > [aria-labelledby="scale-overview-heading"],
-[data-workspace="practice"] .overview-card--tips,
+[data-workspace="practice"] .figure-overview > .overview-unit,
 [data-workspace="practice"] .context-panel[data-figure-route="editor"] .section + .section,
 [data-workspace="practice"] .context-panel[data-figure-route="editor"] .params,
 [data-workspace="practice"] .context-panel[data-figure-route="editor"] .hint,
