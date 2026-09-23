@@ -101,11 +101,17 @@ describe('ссылка на сцену', () => {
     expect(hasShareLink('#help')).toBe(false);
   });
 
-  it('meaningful определяется по самому документу, а не по autosave envelope', () => {
-    const clean = toDocumentState(createInitialState());
-    expect(isMeaningfulDocument(clean)).toBe(false);
-    expect(isMeaningfulDocument(toDocumentState(reducer(createInitialState(), { type: 'set-center-view', view: 'projection' })))).toBe(true);
-    expect(isMeaningfulDocument({ ...clean, provenance: { ...clean.provenance, source: 'share' } })).toBe(true);
+  it('meaningful work is decided by the document and its pristine revision, not by the autosave envelope', () => {
+    const fresh = createInitialState();
+    const clean = toDocumentState(fresh);
+    expect(isMeaningfulDocument(clean, fresh.pristineRevision)).toBe(false);
+    // The first revision is the document as created, with or without the marker.
+    expect(isMeaningfulDocument(clean, null)).toBe(false);
+    const looked = reducer(fresh, { type: 'set-center-view', view: 'projection' });
+    expect(isMeaningfulDocument(toDocumentState(looked), looked.pristineRevision)).toBe(false);
+    // Past the first revision, no word about it means work: the question guards replacements.
+    expect(isMeaningfulDocument(toDocumentState(looked), null)).toBe(true);
+    expect(isMeaningfulDocument({ ...clean, provenance: { ...clean.provenance, source: 'share' } }, 1)).toBe(true);
   });
 
   it('state machine различает embedded, повреждение и outcomes облачного fetch', () => {

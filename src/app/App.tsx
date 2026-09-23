@@ -94,6 +94,7 @@ import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
 import { TaskPanel } from '../ui/TaskPanel';
 import { ToolRail, toolOrderFor } from '../ui/ToolRail';
 import { Button, Popover, Segmented, Switch } from '../ui/atoms';
+import { placeMenu, type MenuPlacement } from '../ui/menuPlacement';
 import {
   describeIssues,
   downloadJson,
@@ -124,6 +125,7 @@ import {
   modeForView,
   reducer,
   restoreDraftHistory,
+  restoredPristineRevision,
   toDocumentState,
   toDraftHistoryRecord,
   type CenterView,
@@ -442,6 +444,23 @@ function AppBrand(): ReactNode {
 /** Тот же порог, что и в стилях: ниже него сцена получает ширину, а панели — створки. */
 function isCompactShell(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 1400px)').matches;
+}
+
+/** Moves focus that a column is closing over to the control that opens it again. */
+function focusOpenerOfClosedColumn(column: HTMLElement | null, opener: HTMLElement | null): void {
+  const focused = document.activeElement;
+  if (!column || !opener || !(focused instanceof HTMLElement) || !column.contains(focused)) return;
+  opener.focus({ preventScroll: true });
+}
+
+/**
+ * Moves focus from the stub a wide column has just replaced to the column's own «Скрыть».
+ * The stub is `display: none` once the column stands, and focus left on it would drop to
+ * the page; pressing «Скрыть» brings the stub back and focus with it, so the two ends meet.
+ */
+function focusCollapseOfOpenedColumn(column: HTMLElement | null, stub: HTMLElement | null): void {
+  if (!column || !stub || document.activeElement !== stub) return;
+  column.querySelector<HTMLElement>('.column__collapse')?.focus({ preventScroll: true });
 }
 
 /**
@@ -935,15 +954,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useEffect(() => {
     if (sketchRelationPick || !sketchRelationUi.current) return undefined;
     const ui = sketchRelationUi.current;
+    // The trigger lives in the left drawer, which is inert while closed: reopen it first
+    // and hand focus back on the commit that has it open, not on a frame that may come
+    // before that commit.
+    if (ui.restoreLeftOpen && !leftOpen) {
+      setLeftOpen(true);
+      return undefined;
+    }
     sketchRelationUi.current = null;
-    if (ui.restoreLeftOpen !== null) setLeftOpen(ui.restoreLeftOpen);
+    if (ui.restoreLeftOpen === false) setLeftOpen(false);
     const frame = requestAnimationFrame(() => {
       if (ui.focusAfterClose === 'none') return;
-      if (ui.focusAfterClose === 'trigger' && ui.trigger?.isConnected) ui.trigger.focus();
+      const trigger = ui.trigger;
+      if (ui.focusAfterClose === 'trigger' && trigger?.isConnected && !trigger.closest('[inert]')) trigger.focus();
       else appRoot.current?.querySelector<SVGSVGElement>('[data-testid="sketch"]')?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [sketchRelationPick]);
+  }, [sketchRelationPick, leftOpen]);
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
   const [contextMenu, setContextMenu] = useState<{
     selection: SceneObjectSelection | null;
@@ -956,11 +983,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   } | null>(null);
   const [actionConfirm, setActionConfirm] = useState<ObjectAction | null>(null);
   /**
-   * Where the menu ended up fitting. The click point is only a wish: near the bottom right
-   * corner of the canvas the menu has to step back inside the window, and by how much is
-   * known only once it has been measured with its real entries.
+   * Where the menu ended up standing. The click point is only its anchor: whether the menu
+   * opens below or above it, right or left of it (`placeMenu`), is known only once it has
+   * been measured with its real entries.
    */
-  const [menuPlacement, setMenuPlacement] = useState<{ left: number; top: number } | null>(null);
+  const [menuPlacement, setMenuPlacement] = useState<MenuPlacement | null>(null);
   const sceneController = useRef<SceneController | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const presentationPreviousMode = useRef(state.mode);
@@ -989,9 +1016,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [incompatibleDraft, setIncompatibleDraft] = useState<DocumentEnvelope | null>(null);
 
   /**
-   * The menu is measured before it is painted and moves fully inside the window. Counting
-   * entries would not do: «Убрать диаметрально противоположную (M)» wraps onto two lines,
-   * and near the bottom edge the menu would fall off screen by exactly that line.
+   * The menu is measured before it is painted and placed beside its anchor, inside the
+   * window (`placeMenu`). Counting entries would not do: «Убрать диаметрально
+   * противоположную (M)» wraps onto two lines, and near the bottom edge the menu would fall
+   * off screen by exactly that line.
    */
   useLayoutEffect(() => {
     if (!contextMenu) {
@@ -1001,10 +1029,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const node = contextMenuRef.current;
     if (!node) return;
     const { width, height } = node.getBoundingClientRect();
-    setMenuPlacement({
-      left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - width - 8)),
-      top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - height - 8)),
-    });
+    setMenuPlacement(placeMenu(
+      { x: contextMenu.x, y: contextMenu.y },
+      { width, height },
+      { width: window.innerWidth, height: window.innerHeight },
+    ));
   }, [contextMenu]);
 
   useEffect(() => {
@@ -1181,8 +1210,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         if (!active) return;
         const draft = await repository.getDraft();
         if (!active) return;
-        // Retain known draft eligibility even if a later history or library read fails.
-        eligibleForWelcome = !draft || (!draft.incompatible && !isMeaningfulDocument(draft.payload));
+        const readable = draft && !draft.incompatible ? draft : null;
+        // Retain known draft eligibility even if a later history or library read fails:
+        // without its local companion a draft past its first revision counts as work.
+        eligibleForWelcome = !draft || (readable !== null && !isMeaningfulDocument(readable.payload, null));
+        // The companion is the one witness that a fresh board past its first revision was
+        // only looked at — the drawing on show, its switches — and never changed.
+        const companion = readable ? await repository.getDraftHistory() : null;
+        if (!active) return;
+        const pristineRevision = readable ? restoredPristineRevision(readable.payload, companion) : null;
+        const meaningfulDraft = readable !== null && isMeaningfulDocument(readable.payload, pristineRevision);
+        eligibleForWelcome = !draft || (readable !== null && !meaningfulDraft);
         const cleanStart = cleanStartPending.current;
         cleanStartPending.current = false;
         if (draft?.incompatible) {
@@ -1197,7 +1235,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           // «Восстановление» like any displaced lesson; a failed write keeps the draft where
           // it was and stops autosave through the catch below. A draft that is not work
           // needs no shelf — the autosave of the clean board simply writes over it.
-          if (isMeaningfulDocument(draft.payload)) {
+          if (meaningfulDraft) {
             const clean = toDocumentState(state);
             await repository.replaceDraft(clean);
             await repository.saveDraftHistory(emptyDraftHistoryRecord(clean));
@@ -1207,12 +1245,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             setStoredDraftKey(`${workKey(clean)}:${draftToken}`);
           }
         } else if (draft) {
-          const localHistory = restoreDraftHistory(draft.payload, await repository.getDraftHistory());
-          if (!active) return;
+          const localHistory = restoreDraftHistory(draft.payload, companion);
           const named = await repository.getScene(draft.documentId);
           if (!active) return;
           setSceneNotes(EMPTY_INK_SESSION);
-          dispatch({ type: 'apply-document', document: draft.payload, history: localHistory });
+          dispatch({ type: 'apply-document', document: draft.payload, history: localHistory, pristineRevision });
           setNamedRevision(named?.revision ?? null);
           setSaveStatus('saved');
           // What was just read is what the first commit shows: the draft holds it from that
@@ -2556,6 +2593,38 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // Navigation follows the current visible entry, not just the window breakpoint.
   // Drawers and wide collapsed columns have different opening controls.
   const taskPanelOverlay = compactShell || presentationMode;
+  /**
+   * A closed column is `inert`, and focus standing in it moves to what opens it again.
+   *
+   * As a drawer (compact shell, presentation) the closed column only slides past the edge
+   * and stays mounted, so its scroll and content survive — and without `inert` its
+   * controls would stay in the Tab order at x < 0, where focus vanishes from the screen.
+   * On a wide screen the same column is `display: none` behind its stub, which the
+   * attribute changes nothing about. The attribute lands in React's mutation phase, before
+   * any layout or passive effect of the same commit, so a panel that opens its column and
+   * focuses a field inside it in one update still reaches the field.
+   *
+   * The browser drops focus from an element that has just become inert to the page on its
+   * next rendering step; until then it is still the active element, so these layout
+   * effects hand it on first: to the column's button in the «Панели» row on a drawer
+   * layout, to the stub on a wide one. An opener that cannot take focus — disabled while a
+   * sketch relation pick holds the columns, gated by the practice guide — takes nothing,
+   * and the pick's panel or the guide hands focus on instead.
+   */
+  const leftColumnRef = useRef<HTMLElement>(null);
+  const rightColumnRef = useRef<HTMLElement>(null);
+  const leftToggleRef = useRef<HTMLButtonElement>(null);
+  const rightToggleRef = useRef<HTMLButtonElement>(null);
+  const leftStubRef = useRef<HTMLButtonElement>(null);
+  const rightStubRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (leftOpen) focusCollapseOfOpenedColumn(leftColumnRef.current, leftStubRef.current);
+    else focusOpenerOfClosedColumn(leftColumnRef.current, taskPanelOverlay ? leftToggleRef.current : leftStubRef.current);
+  }, [leftOpen, taskPanelOverlay]);
+  useLayoutEffect(() => {
+    if (rightOpen) focusCollapseOfOpenedColumn(rightColumnRef.current, rightStubRef.current);
+    else focusOpenerOfClosedColumn(rightColumnRef.current, taskPanelOverlay ? rightToggleRef.current : rightStubRef.current);
+  }, [rightOpen, taskPanelOverlay]);
   const taskPanelEntry = taskPanelOverlay ? 'Задача и решение' : 'Задача';
   const taskPanelHint = (action: string): string => rightOpen
     ? `${action} ${taskPanelOverlay ? 'в панели «Задача и решение»' : 'в правой колонке'}`
@@ -2872,10 +2941,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
   };
 
+  /** The one question every replacement, the Save accent and the welcome ask of the board. */
+  const meaningfulWork = (): boolean => isMeaningfulDocument(toDocumentState(state), state.pristineRevision);
+
   const requestPublication = (publication: CatalogDetail) => {
     setPersistenceModal(null);
     setPublicationPreview(null);
-    if (isMeaningfulDocument(toDocumentState(state))) {
+    if (meaningfulWork()) {
       setPendingDocument({ document: publication.payload, named: false, kind: 'scene', publication });
     } else void applyPublication(publication, false);
   };
@@ -2885,7 +2957,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     named = false,
     kind: ReplaceDocumentKind = 'scene',
   ): void => {
-    if (isMeaningfulDocument(toDocumentState(state))) setPendingDocument({ document, named, kind });
+    if (meaningfulWork()) setPendingDocument({ document, named, kind });
     else void replaceDocument(document, named, false);
   };
 
@@ -2916,7 +2988,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (!hydrated || incomingShareState.kind !== 'ready' || acceptingShare.current) return;
     const current = toDocumentState(state);
     const incomingTitle = incomingShareState.title || sceneDisplayTitle(incomingShareState.document.scene);
-    if (isMeaningfulDocument(current)) {
+    if (isMeaningfulDocument(current, state.pristineRevision)) {
       acceptingShare.current = true;
       setPersistenceModal(null);
       setPendingDocument({
@@ -3672,10 +3744,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const showHelpWelcome = !practice && active && !helpOpen && welcomeEligible && welcomeEntryAllowed && !welcomeDismissed && !presentationMode && !persistenceModal
     && !publicationPreview && !pendingDocument && incomingShareState.kind === 'idle'
     && focusView === 'figure' && figureRoute === 'overview' && !selectedObject
-    && !isMeaningfulDocument(toDocumentState(state));
+    && !meaningfulWork();
   const startPractice = () => {
     dismissWelcome(); setHelpOpen(false); setPersistenceModal(null);
-    onStartPractice?.(sceneDisplayTitle(state.scene), isMeaningfulDocument(toDocumentState(state)));
+    onStartPractice?.(sceneDisplayTitle(state.scene), meaningfulWork());
   };
   const helpWelcome = showHelpWelcome ? <HelpWelcome onOpen={startPractice}
     onDismiss={() => { dismissWelcome(); requestAnimationFrame(() => helpReturnRef.current?.focus()); }} /> : null;
@@ -3776,7 +3848,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               void acceptIncomingShare(
                 shareStatus.document,
                 shareStatus.title,
-                isMeaningfulDocument(toDocumentState(state)),
+                meaningfulWork(),
               );
             } else if ('shareId' in shareStatus && shareStatus.shareId) {
               void openSharedById(shareStatus.shareId);
@@ -3929,7 +4001,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         revision={state.revision}
         stage={saveStatus}
         save={saveView}
-        emphasizeSave={isMeaningfulDocument(toDocumentState(state)) && (!saveView.namedSaved || saveView.offerSave)}
+        emphasizeSave={meaningfulWork() && (!saveView.namedSaved || saveView.offerSave)}
         canUndo={canUndo(state)} canRedo={canRedo(state)} auth={cloud.auth}
         onTitle={(title) => dispatch({ type: 'set-scene-title', title })}
         onLibrary={() => setPersistenceModal({ kind: 'scenes' })}
@@ -4011,6 +4083,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         <div className="workspace__tabs">
           <span className="workspace__tabs-label">Панели</span>
           <Button
+            buttonRef={leftToggleRef}
             active={leftOpen}
             disabled={Boolean(sketchRelationPick)}
             onClick={toggleLeftPanel}
@@ -4020,6 +4093,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             Построение
           </Button>
           {!practice ? <Button
+            buttonRef={rightToggleRef}
             active={rightOpen}
             disabled={Boolean(sketchRelationPick)}
             onClick={toggleRightPanel}
@@ -4035,9 +4109,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           ) : null}
         </div>
 
-        {/* Колонка остаётся в дереве и на узком экране только уезжает за край: так
-            переживают её прокрутка, фокус и смонтированное содержимое. */}
-        <aside className="column column--left" id="column-figure">
+        {/* On a narrow screen and in presentation the column stays in the tree and only
+            slides past the edge, so its scroll and mounted content survive; closed, it is
+            inert, so nobody tabs into what nobody can see. */}
+        <aside ref={leftColumnRef} className="column column--left" id="column-figure" inert={!leftOpen}>
           <div className="column__head">
             {sketchPaired ? (
               <Segmented
@@ -4111,6 +4186,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </div>
         </aside>
         <button
+          ref={leftStubRef}
           type="button"
           className="column-stub column-stub--left hit-target"
           onClick={() => setLeftOpen(true)}
@@ -4770,7 +4846,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           revealFigure={(open) => { if (open) setLeftOpen(true); else setFigureRoute('overview'); if (compactShell) { if (!lessonTaskColumn) setRightOpen(false); if (!open) setLeftOpen(false); } }}
           revealTask={(open) => { if (!open) return; setRightOpen(true); if (compactShell) setLeftOpen(false); }}
           onHelp={(topic) => { if (topic) helpSession.selectTopic(topic); setHelpOpen(true); }} /> : null}
-        {!practice || lessonTaskColumn ? <aside className="column column--right" id="column-task">
+        {!practice || lessonTaskColumn ? <aside ref={rightColumnRef} className="column column--right" id="column-task" inert={!rightOpen}>
             <div className="column__head">
               <span>Задача и решение</span>
               <button type="button" className="column__collapse hit-target" onClick={() => {
@@ -4814,6 +4890,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             </div>
         </aside> : null}
         <button
+          ref={rightStubRef}
           type="button"
           className="column-stub column-stub--right hit-target"
           onClick={() => setRightOpen(true)}
@@ -4838,6 +4915,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       {persistenceModal?.kind === 'scenes' ? (
         <TasksModal
           current={toDocumentState(state)}
+          currentMeaningful={meaningfulWork()}
           catalog={catalog} signedIn={auth.status === 'signed-in'} online={cloud.online}
           favorites={favorites}
           viewState={tasksView} onViewStateChange={setTasksView}

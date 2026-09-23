@@ -2,9 +2,12 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   canvas,
+  drawerSettled,
   nextFrames,
   openFigureEditor,
   sceneSwitch,
+  stopsOffScreen,
+  tabRoute,
   waitForScene,
   openTaskFields,
   pointLabelAnchors,
@@ -223,6 +226,61 @@ test('на компактном рабочем месте открыта тол�
   await tabs.getByRole('button', { name: 'Задача и решение' }).click();
   await expect(page.locator('.column--left')).not.toBeInViewport();
   await expect(page.locator('.column--right')).toBeInViewport();
+});
+
+/*
+ * A compact drawer slides past the edge when it closes and keeps its contents mounted.
+ * What cannot be seen must not be reachable either: the route that Tab walks stays on
+ * the screen with both drawers closed, and takes in a drawer again once it is open.
+ */
+test('closed compact drawers are out of the keyboard route and an open one is in it', async ({ page }) => {
+  await open(page, 1280, 800);
+  const tabs = page.locator('.workspace__tabs');
+  const figure = tabs.getByRole('button', { name: 'Построение', exact: true });
+  const task = tabs.getByRole('button', { name: 'Задача и решение', exact: true });
+  await expect(figure).toHaveAttribute('aria-expanded', 'false');
+  await expect(task).toHaveAttribute('aria-expanded', 'false');
+
+  const closed = await tabRoute(page);
+  expect(await stopsOffScreen(page, closed)).toEqual([]);
+  expect(closed.filter((stop) => stop.column !== null).map((stop) => stop.label)).toEqual([]);
+
+  for (const [toggle, side, collapse] of [
+    [figure, 'left', 'Скрыть колонку «Построение»'],
+    [task, 'right', 'Скрыть колонку «Задача и решение»'],
+  ] as const) {
+    await toggle.click();
+    await drawerSettled(page.locator(`.column--${side}`));
+    const route = await tabRoute(page);
+    expect(route.filter((stop) => stop.column === side).map((stop) => stop.label), side).toContain(collapse);
+    expect(route.filter((stop) => stop.column !== null && stop.column !== side).map((stop) => stop.label), side).toEqual([]);
+    expect(await stopsOffScreen(page, route), side).toEqual([]);
+
+    // Closing the drawer from inside hands the keyboard back to the button that opens it.
+    await page.getByRole('button', { name: collapse }).focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle, side).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle, side).toBeFocused();
+  }
+});
+
+test('a wide column folded from inside hands the keyboard to its stub', async ({ page }) => {
+  await open(page, 1680, 1000);
+  await page.getByRole('button', { name: 'Скрыть колонку «Построение»' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.column--left')).toBeHidden();
+  await expect(page.locator('.column-stub--left')).toBeFocused();
+  // And back: the stub vanishes as the column stands, so the keyboard lands on the
+  // column's own «Скрыть» instead of dropping to the page.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.column--left')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скрыть колонку «Построение»' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.column-stub--right')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»' })).toBeFocused();
 });
 
 test('presentation gives the scene the workspace and keeps read-only inspection and an explicit exit', async ({ page }) => {

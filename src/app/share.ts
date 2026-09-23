@@ -172,12 +172,19 @@ export function stateFromShareApplyFailure(document: DocumentState, title: strin
 }
 
 /**
- * Пустой стартовый autosave сам по себе не является работой. Любая содержательная
- * revision, включая только подготовку показа, либо документ осмысленного происхождения —
- * уже работа, которую нельзя заменить за спиной пользователя.
+ * Whether the board holds work that must not be replaced behind the teacher's back.
+ *
+ * Anything that did not start as a fresh board is work: a task, a file, a link, a saved or
+ * recovered lesson. A fresh board becomes work once its content — the figure, the task and
+ * its data, the statement, the scale — changes. Looking at it does not: presentation
+ * preparation bumps the revision too, so the revision alone cannot tell the two apart, and
+ * `pristineRevision` (`AppState.pristineRevision`) is the revision up to which only that
+ * preparation has changed. `null` means changed or unknown, and the answer is then «work»:
+ * this question guards replacements that would otherwise skip «Восстановление».
  */
-export function isMeaningfulDocument(document: DocumentState): boolean {
-  return document.revision > 1 || document.provenance.source !== 'new';
+export function isMeaningfulDocument(document: DocumentState, pristineRevision: number | null): boolean {
+  if (document.provenance.source !== 'new') return true;
+  return document.revision > 1 && document.revision !== pristineRevision;
 }
 
 /** После принятого решения share hash больше не должен повторно импортировать задачу. */

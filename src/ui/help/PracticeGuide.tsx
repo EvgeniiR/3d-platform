@@ -119,6 +119,11 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
           // Its own chapter owns the appearance opener: the panel it opens is the step's
           // answer, and a teacher must be able to close it again and reopen it.
           || ((chapter === 5 || complete) && el.matches('.center-status .popover__button'));
+        // `inert` has one owner per element. React owns it on the side columns (a closed
+        // column is inert), and `cleanup` has just released everything the guide gated, so
+        // an element that is inert now belongs to someone else. Gating either would make the
+        // guide the one to release it later, switching the attribute off under its owner.
+        if (el.inert || el.matches('.column')) return;
         if (el !== current && !always) { el.inert = true; el.dataset.practiceGated = 'true'; el.classList.add('practice-unavailable'); }
       });
       const taught = practiceListChoice(state, step)?.value;

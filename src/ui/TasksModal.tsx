@@ -3,7 +3,6 @@ import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/doc
 import type { CatalogBackend, CatalogDetail, CatalogPublication, TaskbookTarget } from '../app/catalog';
 import { partitionByFavorite } from '../app/favorites';
 import type { FavoritesController } from '../app/useFavorites';
-import { isMeaningfulDocument } from '../app/share';
 import { downloadJson } from '../app/persist';
 import { sceneDisplayTitle } from '../model/scene';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
@@ -41,6 +40,8 @@ export function initialTasksView(hasOwnWork: boolean): TasksViewState {
 
 export interface TasksModalProps {
   current: DocumentState; currentNamed: boolean; currentStatus: string;
+  /** Whether the board holds work (`isMeaningfulDocument`), which only the workspace can answer. */
+  currentMeaningful: boolean;
   scenes: readonly DocumentEnvelope[]; recovery: readonly DocumentEnvelope[];
   /** Черновики, которые площадка не смогла прочитать и отложила, чтобы не потерять. */
   unreadable?: readonly DocumentEnvelope[];
@@ -165,7 +166,7 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
 
 export function TasksModal(props: TasksModalProps): ReactNode {
   const { current, scenes, recovery, unreadable = [], deviceScenes, deviceDraft, catalog = null, signedIn = false, online = true, onSignIn = () => undefined } = props;
-  const hasOwnWork = isMeaningfulDocument(current) || scenes.length > 0 || recovery.length > 0 || unreadable.length > 0 || deviceScenes.length > 0 || deviceDraft !== null;
+  const hasOwnWork = props.currentMeaningful || scenes.length > 0 || recovery.length > 0 || unreadable.length > 0 || deviceScenes.length > 0 || deviceDraft !== null;
   const [localView, setLocalView] = useState(() => initialTasksView(hasOwnWork));
   const view = props.viewState ?? localView;
   const change = (patch: Partial<TasksViewState>) => {

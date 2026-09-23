@@ -3,12 +3,15 @@ import { expect, test } from './fixtures';
 import {
   addPointByCoords,
   clickScene,
+  drawerSettled,
   findPointSpot,
   nextFrames,
   openFigureEditor,
   openObjectCatalog,
   openTaskFields,
   pointDefs,
+  stopsOffScreen,
+  tabRoute,
   waitForScene,
 } from './helpers';
 
@@ -225,4 +228,36 @@ test('a removal notice does not follow the teacher into the lesson', async ({ pa
   await page.getByRole('button', { name: 'Завершить показ' }).click();
   await expect(notice).toBeVisible();
   await expect(undo).toBeVisible();
+});
+
+/*
+ * A drawer closed in a lesson slides past the edge of the screen and stays mounted, so its
+ * scroll and contents survive. The keyboard must not follow it there: Tab used to walk from
+ * «Завершить показ» into the folded «Построение» at x < 0 and lose the focus from sight.
+ */
+test('the keyboard stays on the screen while presentation drawers are closed', async ({ page }) => {
+  await enterPresentation(page);
+  const tabs = page.locator('.workspace__tabs');
+  await expect(tabs.getByRole('button', { name: 'Построение', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(tabs.getByRole('button', { name: 'Задача и решение', exact: true })).toHaveAttribute('aria-expanded', 'false');
+
+  const closed = await tabRoute(page);
+  expect(closed.length).toBeGreaterThan(3);
+  expect(await stopsOffScreen(page, closed)).toEqual([]);
+  expect(closed.filter((stop) => stop.column !== null).map((stop) => stop.label)).toEqual([]);
+
+  // An open drawer is part of the route again, and all of it is on the screen.
+  const toggle = tabs.getByRole('button', { name: 'Построение', exact: true });
+  await toggle.click();
+  await drawerSettled(page.locator('.column--left'));
+  const open = await tabRoute(page);
+  expect(open.filter((stop) => stop.column === 'left').map((stop) => stop.label))
+    .toContain('Скрыть колонку «Построение»');
+  expect(await stopsOffScreen(page, open)).toEqual([]);
+
+  // Focus inside a drawer that closes goes back to the button that opened it, not to the page.
+  await page.getByRole('button', { name: 'Скрыть колонку «Построение»' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
 });

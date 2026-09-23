@@ -213,14 +213,17 @@ test('клавиша Menu открывает меню выделенного о�
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
   const box = await menu.boundingBox();
   if (!box) throw new Error('Меню не отрисовано');
-  // У самой вершины, а не в углу холста. По вертикали меню поднимается ровно настолько,
-  // чтобы целиком поместиться в окно, поэтому расстояние числом не прибивается: список
-  // пунктов зависит от объекта, и от одного добавленного действия меню становится выше.
+  // Beside the vertex, not in a corner of the canvas and not over the vertex either: the
+  // keyboard anchors the menu at the vertex's projection, and the menu opens from there
+  // like one opened by a press — downwards, or upwards with its bottom edge at the vertex.
+  // The click that selected A is near that projection, not on it, hence the tolerance.
   const viewport = page.viewportSize();
   expect(Math.abs(box.x - at.x)).toBeLessThan(60);
-  expect(box.y).toBeLessThanOrEqual(at.y);
-  expect(box.y + box.height).toBeGreaterThan(at.y);
-  expect(box.y + box.height).toBeLessThanOrEqual(viewport?.height ?? 0);
+  const opensDown = Math.abs(box.y - at.y) < 30;
+  const opensUp = Math.abs(box.y + box.height - at.y) < 30;
+  expect(opensDown || opensUp, `menu y ${box.y}…${box.y + box.height}, vertex y ${at.y}`).toBe(true);
+  expect(box.y).toBeGreaterThanOrEqual(8);
+  expect(box.y + box.height).toBeLessThanOrEqual((viewport?.height ?? 0) - 8);
   // Точки нажатия у клавиатуры нет, поэтому и пунктов «здесь» в таком меню нет.
   await expect(menu.getByRole('menuitem', { name: 'Поставить точку здесь' })).toHaveCount(0);
 
@@ -232,6 +235,44 @@ test('клавиша Menu открывает меню выделенного о�
   // Клавиша Menu делает ровно то же.
   await page.keyboard.press('ContextMenu');
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
+});
+
+/*
+ * The menu names the object it was opened on, so it must not cover that object. Near the
+ * bottom of the drawing a menu that only slid back into the window stood over the edge its
+ * title named; it now opens upwards from the press, and to the left near the right edge.
+ */
+test.describe('on a 1920×1080 screen', () => {
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test('a menu opened near the bottom of the drawing opens upwards, clear of the edge it names', async ({ page }) => {
+    // The middle of each vertex's hit zone, which is the vertex itself: the press has to
+    // land on the line between the two.
+    await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+    const a = await findPointSpot(page, 'A', { preferInterior: true });
+    const b = await findPointSpot(page, 'B', { preferInterior: true });
+    await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+    const bounds = (await canvas(page).boundingBox())!;
+    const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+    const viewport = page.viewportSize()!;
+
+    for (const share of [0.35, 0.5, 0.65]) {
+      const x = bounds.x + bounds.width * (a[0] + (b[0] - a[0]) * share);
+      const y = bounds.y + bounds.height * (a[1] + (b[1] - a[1]) * share);
+      await page.mouse.click(x, y, { button: 'right' });
+      await expect(menu.locator('.scene-context-menu__title')).toHaveText(/^Ребро /);
+      const box = (await menu.boundingBox())!;
+      const where = `press (${Math.round(x)}, ${Math.round(y)}), menu x ${Math.round(box.x)}…${Math.round(box.x + box.width)}, y ${Math.round(box.y)}…${Math.round(box.y + box.height)}`;
+      // The edge is in the lower part of the drawing, where a menu of this length does not fit below.
+      expect(y + box.height, where).toBeGreaterThan(viewport.height - 8);
+      // The press arrives in whole pixels, so its anchor is within a pixel of the aimed spot.
+      expect(Math.abs(box.y + box.height - y), where).toBeLessThan(1.5);
+      expect(Math.abs(box.x - x), where).toBeLessThan(1.5);
+      expect(box.y, where).toBeGreaterThanOrEqual(8);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+    }
+  });
 });
 
 /** Ничего не выделено — меню говорит о самом чертеже и встаёт посередине холста. */

@@ -143,6 +143,28 @@ test('topics preserve their own disclosures and scroll across closing without le
 });
 
 
+/*
+ * What the web version collects is disclosed where a teacher looks up saving and sharing,
+ * as a reference entry of its own — not under «Начать знакомство», where the first thing
+ * read after the invitation to the tour was a paragraph about statistics.
+ */
+test('the data notice is a reference entry of saving and showing, not part of the invitation', async ({ page }) => {
+  const dialog = help(page);
+  await expect(dialog.getByRole('tabpanel')).toContainText('Первый чертёж для урока');
+  await expect(dialog.getByRole('tabpanel')).not.toContainText('уникальных посетителей');
+
+  await dialog.getByRole('tab', { name: 'Сохранить и показать', exact: true }).click();
+  const entry = dialog.locator('details').filter({ has: page.locator('summary', { hasText: 'Какие данные собирает площадка' }) });
+  await expect(entry).toHaveCount(1);
+  await expect(entry).not.toHaveAttribute('open', '');
+  await entry.locator('summary').click();
+  await expect(entry).toContainText('уникальных посетителей');
+  await expect(entry).toContainText('Офлайн-версия ничего не отправляет.');
+  // It follows the entry about files, links and the account, whose cloud it is about.
+  const titles = await dialog.locator('details > summary').allTextContents();
+  expect(titles.indexOf('Какие данные собирает площадка')).toBe(titles.indexOf('Файл, ссылка или аккаунт') + 1);
+});
+
 test('teacher routes open the matching reference and return to the introduction without changing work', async ({ page }) => {
   for (const title of ['Построить и изменить', 'Задать и решить задачу', 'Сохранить и показать']) {
     await help(page).getByRole('button', { name: title, exact: true }).click();

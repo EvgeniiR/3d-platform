@@ -106,6 +106,71 @@ export async function nextFrames(page: Page, count = 2): Promise<void> {
   );
 }
 
+/** One stop of the keyboard route: what took focus, where it stands and which column holds it. */
+export interface TabStop {
+  label: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  column: 'left' | 'right' | null;
+}
+
+/**
+ * The whole Tab order of the page, once round.
+ *
+ * Tab is pressed until focus comes back to an element it has already visited, so the
+ * route is complete wherever it started; the page itself (focus leaving the document at
+ * the end of the order) is passed through, not recorded.
+ */
+export async function tabRoute(page: Page, limit = 150): Promise<TabStop[]> {
+  await page.evaluate(() => { (window as unknown as { tabRouteSeen: Set<Element> }).tabRouteSeen = new Set(); });
+  const stops: TabStop[] = [];
+  let outside = 0;
+  for (let press = 0; press < limit; press += 1) {
+    await page.keyboard.press('Tab');
+    const stop = await page.evaluate((): TabStop | 'page' | 'again' => {
+      const seen = (window as unknown as { tabRouteSeen: Set<Element> }).tabRouteSeen;
+      const element = document.activeElement;
+      if (!element || element === document.body || element === document.documentElement) return 'page';
+      if (seen.has(element)) return 'again';
+      seen.add(element);
+      const box = element.getBoundingClientRect();
+      const label = element.getAttribute('aria-label') || element.textContent?.trim().replace(/\s+/g, ' ').slice(0, 60) || element.tagName;
+      const column = element.closest('.column--left') ? 'left' : element.closest('.column--right') ? 'right' : null;
+      return { label, left: box.left, top: box.top, right: box.right, bottom: box.bottom, column };
+    });
+    if (stop === 'again') return stops;
+    if (stop === 'page') {
+      outside += 1;
+      if (outside > 2) return stops;
+      continue;
+    }
+    stops.push(stop);
+  }
+  throw new Error(`the Tab order did not come round within ${limit} presses`);
+}
+
+/**
+ * A drawer that has finished sliding in.
+ *
+ * `toBeInViewport` holds from the first frame the drawer's edge crosses into the window,
+ * while its controls are still at x < 0; the drawer's own transition is what says it
+ * stands where it will stay.
+ */
+export async function drawerSettled(drawer: Locator): Promise<void> {
+  await drawer.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  await expect(drawer).toBeInViewport({ ratio: 1 });
+}
+
+/** Stops of a Tab route that are not wholly inside the window. */
+export async function stopsOffScreen(page: Page, stops: TabStop[]): Promise<string[]> {
+  const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  return stops
+    .filter((stop) => stop.left < -0.5 || stop.top < -0.5 || stop.right > width + 0.5 || stop.bottom > height + 0.5)
+    .map((stop) => `${stop.label} at x ${Math.round(stop.left)}…${Math.round(stop.right)}, y ${Math.round(stop.top)}…${Math.round(stop.bottom)}`);
+}
+
 /**
  * Read the drawing once it has stopped changing.
  *

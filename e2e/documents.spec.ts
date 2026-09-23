@@ -136,6 +136,42 @@ test('Tasks opens Saved scenes when personal work exists', async ({ page }) => {
   await expect(dialog.locator('.scene-card').filter({ hasText: 'Урок про призму' })).toHaveCount(1);
 });
 
+/*
+ * A look is not work. The drawing on show is saved with the lesson, so switching it moves
+ * the revision on — and that alone used to turn a fresh board into «work»: Save lit up over
+ * nothing, the Library opened on an empty shelf, and a task taken from it asked to replace
+ * a lesson nobody had written. The reload in the middle is the same board seen again.
+ */
+test('a fresh board that has only been looked at stays a fresh board, across a reload', async ({ page }) => {
+  const save = page.locator('.topbar').getByRole('button', { name: 'Сохранить', exact: true });
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.getByTestId('net')).toBeVisible();
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  await expect(page.getByTestId('net')).toBeVisible();
+  await waitForStoredWork(page);
+  await expect(save).not.toHaveClass(/btn--primary/);
+
+  await page.reload();
+  await waitForScene(page);
+  // The look itself is kept with the board: it comes back on the net.
+  await expect(page.getByTestId('net')).toBeVisible();
+  await expect(save).not.toHaveClass(/btn--primary/);
+
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await expect(library.getByRole('tab', { name: 'Задачник', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await library.locator('.library-item').first().click();
+  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await expect(library).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Открыть другую сцену?' })).toHaveCount(0);
+  await expect(page.getByLabel('Название задачи')).not.toHaveValue('');
+
+  // Nothing was put aside, because there was nothing to put aside.
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await expect(library.getByRole('tab', { name: 'Восстановление · 0', exact: true })).toBeVisible();
+});
+
 test('Сохранить копию создаёт новый documentId и не удаляет исходную сцену', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Оригинал');
   await saveCurrent(page);

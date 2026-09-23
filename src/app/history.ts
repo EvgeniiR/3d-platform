@@ -24,6 +24,12 @@ export interface DraftHistoryRecord {
   documentId: string;
   revision: number;
   history: DraftHistory;
+  /**
+   * Only presentation had changed since the document was created, as of `revision`
+   * (`AppState.pristineRevision`). Absent in records written before it existed, which is
+   * read as «unknown» and so as work.
+   */
+  pristine?: boolean;
 }
 
 export const DRAFT_HISTORY_LIMIT = 30;

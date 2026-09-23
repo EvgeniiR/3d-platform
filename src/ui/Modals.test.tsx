@@ -205,6 +205,7 @@ const marks = (...tasks: string[]): FavoriteEntry[] =>
   tasks.map((id, index) => ({ source: 'builtin' as const, id, addedAt: `2026-09-1${index + 1}T10:00:00.000Z` }));
 
 function scenesMarkup(override: {
+  currentMeaningful?: boolean;
   scenes?: DocumentEnvelope[];
   recovery?: DocumentEnvelope[];
   deviceDraft?: DocumentEnvelope | null;
@@ -215,6 +216,7 @@ function scenesMarkup(override: {
   return renderToStaticMarkup(
     <ScenesModal
       current={CURRENT}
+      currentMeaningful={override.currentMeaningful ?? false}
       currentNamed={false}
       currentStatus="Только на устройстве"
       scenes={override.scenes ?? []}
@@ -260,6 +262,7 @@ describe('ScenesModal', () => {
     ['недавняя замена', { recovery: [envelope('b')] }],
     ['работа на этом устройстве', { deviceScenes: [envelope('c')] }],
     ['черновик на этом устройстве', { deviceDraft: envelope('d') }],
+    ['work on the board', { currentMeaningful: true }],
   ])('opens Saved scenes when personal work exists: %s', (_name, override) => {
     const markup = scenesMarkup(override);
     expect(openTab(markup)).toBe('mine');

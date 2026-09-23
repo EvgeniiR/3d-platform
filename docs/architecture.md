@@ -1835,8 +1835,9 @@ available alternative inside presentation can prepare the same saved task there 
 
 The boundary is drawn by the intent "continue the lesson," not by reducer convenience.
 Presentation preparation is saved, but is not treated as an edit: it bumps the revision —
-otherwise autosave would not notice it — but it does not lay down a history snapshot and
-does not invalidate the mathematical question (`PRESENTATION_ACTIONS`). Method selection
+otherwise autosave would not notice it — but it does not lay down a history snapshot,
+does not invalidate the mathematical question (`PRESENTATION_ACTIONS`), and does not turn a
+fresh board into work (`AppState.pristineRevision`, see «Scene link»). Method selection
 recomputes a prepared solution synchronously and deliberately clears the answer, revealed
 steps and active cue. Re-selecting the current method is a no-op. The camera, step-reveal progress,
 and answer visibility are deliberately not saved: frame fitting depends on the container's
@@ -2490,10 +2491,21 @@ error offers a retry. If an already-ready snapshot could not be written locally,
 `apply-error` holds the document itself and retries applying it without a new fetch; this is
 not disguised as a network error.
 
-Cleanliness is decided by the `isMeaningfulDocument` function from `DocumentState` itself,
-not by whether an autosave envelope exists. A fresh document with `source: new` at revision
-1 is clean; any meaningful revision change (including presentation preparation) and a
-document of any other provenance count as work. On a clean start, an incoming independent
+Cleanliness is decided by the `isMeaningfulDocument` function from `DocumentState` itself
+and the revision up to which it has only been looked at, not by whether an autosave envelope
+exists. A document of any provenance other than `source: new` is work. A fresh one is clean
+at revision 1 and stays clean while only its presentation changes — the drawing on show,
+its switches, the method — even though each such change is saved and bumps the revision;
+any content revision (the figure, the task and its data, the statement, the scale), an
+undo or redo, or a drag makes it work, and it stays work even if the edit is undone. That
+marker is `AppState.pristineRevision`: set at a document's first revision, carried forward
+by a presentation-only bump, cleared by any other. It is workspace memory and never enters
+a document, a file or a link; across a reload only the local draft companion
+(`DraftHistoryRecord.pristine`) vouches for it, and only for the exact revision it was
+written with, so a draft without that word counts as work. The same answer decides every
+replacement question, the Save accent, whether the Library opens on the task book, the
+automatic welcome and the practice completion route; `TasksModal` receives it from `App`
+rather than asking a `DocumentState` alone. On a clean start, an incoming independent
 copy with a new UUID is written straight away as the draft, with no recovery entry for the
 empty template. Meaningful work stays on screen until a contextual choice is made, and is
 moved to recovery once a link is accepted.
@@ -2746,7 +2758,10 @@ The cloud build reports four best-effort event codes through `src/app/telemetry.
 sends each event once per page and UTC day, so a board left open overnight is counted again
 on the day it is used. It uses `credentials: 'omit'`, attaches one random UUID read or created
 in browser local storage, and sends no request in the offline build. A failed report is
-ignored, so neither local work nor sharing waits for analytics.
+ignored, so neither local work nor sharing waits for analytics. The teacher is told what is
+collected in built-in help, as the «Какие данные собирает площадка» entry of «Сохранить и
+показать», beside the one about files, links and the account; a change to what is
+collected changes that entry and `public/legal/privacy.html` with it.
 
 `POST /api/telemetry` checks the platform origin and increments one `(UTC day, event)` row
 in `telemetry_daily`. When the UUID is present it hashes it and inserts one
@@ -3808,6 +3823,15 @@ so its menu has no «здесь» entries — exactly like the inspector. Escape
 (`SceneController.focusCanvas`, a `tabIndex = -1` canvas that is focusable but not a tab
 stop) without also resetting the tool.
 
+However it was opened, the menu stands beside its anchor — the press, or the projected
+object for the keyboard — and not over it, because its heading names what lies there
+(`placeMenu`, `src/ui/menuPlacement.ts`). It opens right of and below the anchor; upwards,
+its bottom edge at the anchor, when it does not fit below; to the left, its right edge at
+the anchor, when it does not fit to the right. Each axis is decided on its own, 8 px from
+every window edge, and the menu slides along an axis only when neither side of it has room.
+`App` measures the menu with its real entries in a layout effect, before it is painted: an
+entry that wraps onto a second line changes the height that decides the side.
+
 The menu also acts where the pointer landed. `menuTargetAt` in `src/scene/viewport.ts`
 runs a full `pick`, so it hands out the place along with the object as one value —
 `ScenePickHit`, a face with the corners the ray met, a round solid, or a line. That place
@@ -4275,10 +4299,20 @@ drawing gives a slightly different frame each time.
 **The shell** is resolved by the window. Column widths are set by variables rather than a
 separate layout for every combination of collapsed columns. Below 1400 px, the center stays
 in place and is seen first, and the side columns become mutually exclusive slide-out
-panels: they slide past the edge but remain in the tree — their scroll position, focus, and
-mounted WebGL-context scene stay alive. A tab strip opens them, and the panel sits under it
-without covering its own button. Its lower edge ends above the fixed status strip, using
-the same `--center-status-height` as that strip. Both compact authoring and presentation
+panels: they slide past the edge but remain in the tree — their scroll position and
+mounted WebGL-context scene stay alive. A closed column is `inert`, so what nobody can see
+cannot be tabbed to, pressed or read out either; on a wide screen the same attribute stands
+on a column that is already `display: none` behind its stub. Focus that stood inside a
+column as it closed moves in the same commit to the control that brings it back — its
+button in the tab strip, or the stub on a wide screen — instead of dropping to the page, and
+a stub pressed from the keyboard hands focus to the «Скрыть» of the column that replaced it. A
+path that opens a column and focuses something inside it in one update keeps working,
+because React removes the attribute before any effect of that commit runs; a focus
+scheduled for later has to wait for the commit that opens the column, as the sketch
+relation picker does when it reopens the drawer and returns focus to its trigger. A tab
+strip opens the drawers, and a drawer sits under it without covering its own button. Its
+lower edge ends above the fixed status strip, using the same `--center-status-height` as
+that strip. Both compact authoring and presentation
 therefore preserve complete guidance and unique warnings below either drawer. Only the
 overlay changes height: the canvas bounds and camera do not change. «Режим показа» (presentation mode) is turned on with a
 button in the top bar, applies the same model at any width, hides the global top bar, and

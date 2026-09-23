@@ -332,6 +332,19 @@ const undoableAs = (label: string, text: string): AppMessage => ({ text, undo: t
 export interface AppState {
   documentId: string;
   revision: number;
+  /**
+   * The revision up to which this document's content is still what it was created with.
+   *
+   * Presentation preparation — the drawing on show, its switches, the method — is saved, so
+   * it bumps `revision` like any edit (`PRESENTATION_ACTIONS`), and a fresh board somebody
+   * only looked at stands past its first revision without a single change to the figure,
+   * the task, its data, the statement or the scale. This marker keeps that apart: set at
+   * the first revision of a document, carried forward by a presentation-only bump while it
+   * still equals the revision, and cleared by any other revision change — an edit, an undo
+   * or redo, a drag. `null` means changed or unknown, and `isMeaningfulDocument` then errs
+   * towards the board being work. Workspace memory: never part of a document or snapshot.
+   */
+  pristineRevision: number | null;
   scene: Scene;
   templateId: string;
   templateParams: Record<string, string>;
@@ -697,7 +710,11 @@ export type Action =
   | { type: 'set-scale'; scale: MeasureScale }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
-  | { type: 'apply-document'; document: DocumentState; history?: DraftHistory }
+  /**
+   * `pristineRevision` is what the local companion of a restored draft knows about it (see
+   * `restoredPristineRevision`); any other opening leaves it out.
+   */
+  | { type: 'apply-document'; document: DocumentState; history?: DraftHistory; pristineRevision?: number | null }
   /**
    * A completed save carries the original document identity and revision. Copies may
    * return a different identity, so the saved payload cannot identify the source.
@@ -833,6 +850,7 @@ export function createInitialState(): AppState {
   const initial: AppState = {
     documentId: createDocumentId(),
     revision: 1,
+    pristineRevision: 1,
     scene: built.ok ? built.scene : emptyScene(),
     templateId: template.id,
     templateParams: params,
@@ -4075,6 +4093,34 @@ function acknowledgeSavedDocument(state: AppState, document: DocumentState, base
 }
 
 export function reducer(state: AppState, action: Action): AppState {
+  return withPristineRevision(state, reduce(state, action), action);
+}
+
+/**
+ * Carry `AppState.pristineRevision` across one action.
+ *
+ * Every other rule of the reducer is about what an action does; this one is about which
+ * revision it leaves behind, so it looks only at the two states and the action's type and
+ * holds for every path through `reduce` at once. The first revision of a document is the
+ * document as created, whichever way it came; a restored draft past it is pristine only
+ * on the word of its local companion.
+ */
+function withPristineRevision(before: AppState, after: AppState, action: Action): AppState {
+  const pristineRevision = after.revision === 1
+    ? 1
+    : action.type === 'apply-document'
+      ? action.pristineRevision === after.revision ? after.revision : null
+      : after.documentId !== before.documentId
+        ? null
+        : after.revision === before.revision
+          ? before.pristineRevision
+          : PRESENTATION_ACTIONS.has(action.type) && before.pristineRevision === before.revision
+            ? after.revision
+            : null;
+  return after.pristineRevision === pristineRevision ? after : { ...after, pristineRevision };
+}
+
+function reduce(state: AppState, action: Action): AppState {
   // Acknowledgments own no gesture or history entry; do not settle or reject them through
   // the ordinary editing guards below.
   if (action.type === 'apply-saved') return acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId);
@@ -4355,6 +4401,7 @@ export function toDraftHistoryRecord(state: AppState): DraftHistoryRecord {
     documentId: settled.documentId,
     revision: settled.revision,
     history: settled.history,
+    pristine: settled.pristineRevision === settled.revision,
   };
 }
 
@@ -4410,6 +4457,21 @@ export function restoreDraftHistory(
   const future = raw.history.future.slice(-DRAFT_HISTORY_LIMIT).map(validate);
   if (past.some((entry) => entry === null) || future.some((entry) => entry === null)) return EMPTY_HISTORY;
   return { past: past as DraftSnapshot[], future: future as DraftSnapshot[] };
+}
+
+/**
+ * What the local companion knows about a restored draft: its revision when the record was
+ * written for exactly this revision of this document and says only presentation had changed
+ * by then, otherwise `null`. The draft and its companion are written side by side but not
+ * in one transaction, so a record for another revision is no evidence at all.
+ */
+export function restoredPristineRevision(document: DocumentState, raw: DraftHistoryRecord | null): number | null {
+  return raw?.version === 1
+    && raw.documentId === document.documentId
+    && raw.revision === document.revision
+    && raw.pristine === true
+    ? document.revision
+    : null;
 }
 
 /**

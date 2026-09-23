@@ -5126,8 +5126,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
     }
   }
 
-  /* Свёрнутая колонка здесь не исчезает, а уезжает за край: её содержимое остаётся
-     смонтированным, поэтому прокрутка и фокус переживают закрытие. */
+  /* A closed column does not vanish here but slides past the edge: its content stays
+     mounted, so its scroll survives closing. It is `inert` while closed (App.tsx), so the
+     keyboard does not follow it off the screen. */
   .workspace--left-closed > .column--left,
   .workspace--right-closed > .column--right {
     display: flex;
