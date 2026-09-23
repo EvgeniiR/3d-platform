@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, findPointSpot, nextFrames, openFigureRoute, openObjectCatalog, steadyReading, waitForScene } from './helpers';
+import { canvas, nextFrames, openFigureRoute, openObjectCatalog, pointCentres, steadyReading, waitForScene } from './helpers';
 
 /**
  * What a press inside a drawn section names.
@@ -65,14 +65,11 @@ async function chosen(page: Page): Promise<string | null> {
  *
  * In fractions of the canvas, the way every spot in this suite is written: the frame of
  * the camera and the size of the window both move the drawing, and a place written in
- * pixels would mean a different place on the next machine.
+ * pixels would mean a different place on the next machine. They are centred on the corners
+ * (`pointCentres`), because the sides and the grid below are built from them.
  */
-async function cornerSpots(page: Page): Promise<[number, number][]> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const spots: [number, number][] = [];
-  for (const name of CORNERS) spots.push(await findPointSpot(page, name));
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
-  return spots;
+function cornerSpots(page: Page): Promise<[number, number][]> {
+  return pointCentres(page, CORNERS);
 }
 
 /**

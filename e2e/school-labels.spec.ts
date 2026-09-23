@@ -2,6 +2,11 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
 import {chooseCameraView,nextFrames,openObjectCatalog,touchDrag,useCoarsePointer,waitForScene} from './helpers';
+import {LABEL_SCALE_STEPS} from '../src/scene/view';
+// Label offsets are searched in rings of 28…80 px, times the drawing size, and a label moved
+// past the first ring gets a leader back to its marker (`viewport.ts`). The lesson here is at
+// the normal size, which is itself larger than 1, so the bounds scale with it.
+const step=LABEL_SCALE_STEPS.normal.factor,reach=80*step+1,leaderFrom=28*step;
 const evidence='walkthrough/2026-09-13-school-kernel5';
 async function openTask(page:Page,title:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
@@ -44,7 +49,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     for(const dx of [-35,0,35])for(const dy of [-40,0,40]){
       await chooseCameraView(page,view);await nextFrames(page,4);if(dx||dy)await orbit(page,dx,dy,profile==='touch-board');
       await clearLabels(page);const before=await labels(page);
-      for(const label of before){const [x,y]=label.offset.split(' ').map(parseFloat);expect(Math.hypot(x||0,y||0)).toBeLessThanOrEqual(81);if(Math.hypot(x||0,y||0)>28)expect(label.leader).toBe(true);}
+      for(const label of before){const [x,y]=label.offset.split(' ').map(parseFloat);expect(Math.hypot(x||0,y||0)).toBeLessThanOrEqual(reach);if(Math.hypot(x||0,y||0)>leaderFrom)expect(label.leader).toBe(true);}
       const first=anchorOf(before.find(row=>row.name==='M')!);
       await orbit(page,12,12,profile==='touch-board');await clearLabels(page);
       // The orbit is damped — the turn arrives over the frames after the finger has gone,

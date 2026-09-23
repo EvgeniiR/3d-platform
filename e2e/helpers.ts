@@ -837,6 +837,25 @@ export async function findPointSpot(
   throw new Error(`Точку ${name} не удалось поймать под курсором`);
 }
 
+/**
+ * Where the named points are drawn, in fractions of the canvas, for building geometry on.
+ *
+ * `findPointSpot` returns the first place its probe grabs a point, which may be the rim of
+ * a hit area several pixels across. That is right for a drag and wrong for geometry: a spot
+ * extrapolated past a vertex, a midpoint, or a side between two corners inherits the error,
+ * and the error grows with the drawing size — the normal size of 1.12 is what turned those
+ * specs red. So each probe is centred inside its target. A label's anchor would not do: the
+ * label is anchored off its point, outwards from the figure. Leaves «Выбор объектов» in hand.
+ */
+export async function pointCentres(page: Page, names: readonly string[]): Promise<[number, number][]> {
+  const rail = page.locator('.toolrail');
+  await rail.getByRole('button', { name: 'Двигать точки' }).click();
+  const spots: [number, number][] = [];
+  for (const name of names) spots.push(await findPointSpot(page, name, { preferInterior: true }));
+  await rail.getByRole('button', { name: 'Выбор объектов' }).click();
+  return spots;
+}
+
 /** Значения полей таблицы вершин — по ним видно, что именно сдвинулось. */
 export function vertexInputs(page: Page): Locator {
   return page.locator('table.coords input');

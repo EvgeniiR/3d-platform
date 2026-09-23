@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SPOT, canvas, clickScene, findPointSpot, openObjectCatalog, pointDefs, waitForScene } from './helpers';
+import { SPOT, canvas, clickScene, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
 
 /**
  * What a teacher does with one object *together with* another one — through the browser.
@@ -21,15 +21,6 @@ test.beforeEach(async ({ page }) => {
 
 const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
   [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
-
-/** Probe inside each vertex target: edge midpoints cannot be averaged from hit-area borders. */
-async function vertexSpots(page: Page, names: readonly string[]): Promise<[number, number][]> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const spots: [number, number][] = [];
-  for (const name of names) spots.push(await findPointSpot(page, name, { preferInterior: true }));
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
-  return spots;
-}
 
 /** A segment between two places on the canvas: two clicks with the segment tool. */
 async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
@@ -81,7 +72,7 @@ async function additiveClick(page: Page, spot: readonly [number, number], modifi
  * object already tells what can be done with it and something else.
  */
 test('the first click on an edge already offers what it can do with another object', async ({ page }) => {
-  const [a, b] = await vertexSpots(page, ['A', 'B']);
+  const [a, b] = await pointCentres(page, ['A', 'B']);
   await clickScene(page, middle(a, b));
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
 
@@ -133,7 +124,7 @@ for (const drawing of ['figure', 'net', 'projection'] as const) {
       await centerTab(page, 'Фигура').click();
     }
 
-    const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+    const [a, b, b1, a1] = await pointCentres(page, ['A', 'B', 'B1', 'A1']);
     // A line from A to a point on the edge BB₁ leaves the cube's own directions: it meets
     // the line of the top edge A₁B₁ past the vertex B₁ and past its own end.
     const m = middle(b, b1);
@@ -178,7 +169,7 @@ for (const drawing of ['figure', 'net', 'projection'] as const) {
  * points now, and counts the remaining ones out loud.
  */
 test('a section through three points is collected from the first of them', async ({ page }) => {
-  const [a, b, c1] = await vertexSpots(page, ['A', 'B', 'C1']);
+  const [a, b, c1] = await pointCentres(page, ['A', 'B', 'C1']);
 
   await clickScene(page, a);
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'point');
@@ -220,7 +211,7 @@ test('a section through three points is collected from the first of them', async
  * take is answered in words and changes nothing at all.
  */
 test('a click the waiting step cannot take is answered, and the request stands', async ({ page }) => {
-  const [a, b, b1] = await vertexSpots(page, ['A', 'B', 'B1']);
+  const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
   const edgeAB = middle(a, b);
   await clickScene(page, edgeAB);
   await severalGroup(page)
@@ -258,7 +249,7 @@ test('a click the waiting step cannot take is answered, and the request stands',
 
 /** Escape cancels the request, and the drawing goes back to plain selection. */
 test('Escape cancels a running request and the drawing goes back to ordinary selection', async ({ page }) => {
-  const [a, b, b1] = await vertexSpots(page, ['A', 'B', 'B1']);
+  const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
   await clickScene(page, middle(a, b));
   await severalGroup(page)
     .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
@@ -283,7 +274,7 @@ test('Escape cancels a running request and the drawing goes back to ordinary sel
  * are one table (`multiObjectActions`), and this is what says so from the outside.
  */
 test('Ctrl-clicking the two lines offers the very same construction', async ({ page }) => {
-  const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+  const [a, b, b1, a1] = await pointCentres(page, ['A', 'B', 'B1', 'A1']);
   const m = middle(b, b1);
   await drawSegment(page, a, m);
 
@@ -305,7 +296,7 @@ test('Ctrl-clicking the two lines offers the very same construction', async ({ p
 
 /** A third object joins by the same click; a fourth replaces the last, never the first. */
 test('a third Ctrl-click joins the set and a fourth replaces the object added last', async ({ page }) => {
-  const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+  const [a, b, b1, a1] = await pointCentres(page, ['A', 'B', 'B1', 'A1']);
 
   await clickScene(page, middle(a, b));
   await additiveClick(page, middle(b, b1));
@@ -345,7 +336,7 @@ test('a set with no common action says which combinations do have one', async ({
  * one has been answered.
  */
 test('a right press during a request names the object and opens no menu', async ({ page }) => {
-  const [a, b, b1] = await vertexSpots(page, ['A', 'B', 'B1']);
+  const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
   await clickScene(page, middle(a, b));
   await severalGroup(page).getByRole('button', { name: 'Найти угол с другой прямой…', exact: true }).click();
   await expect(captureBar(page)).toBeVisible();

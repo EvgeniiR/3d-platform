@@ -1,20 +1,12 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openObjectCatalog, pointDefs, waitForScene, openTaskFields } from './helpers';
+import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, waitForScene, openTaskFields } from './helpers';
 
 /**
  * Точки на отрезках: по диагонали грани, по отрезку внутри фигуры, в пересечении
  * и на пунктирном продолжении. Всё это не видно модульным тестам — там нет ни луча,
  * ни порядка разбора попаданий.
  */
-
-/** Экранные места вершин ищем по подписям — приём тот же, что в проверках переноса. */
-async function vertexSpots(page: Page, names: string[]): Promise<[number, number][]> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const spots: [number, number][] = [];
-  for (const name of names) spots.push(await findPointSpot(page, name));
-  return spots;
-}
 
 /** Отрезок между двумя вершинами: два щелчка в режиме построения. */
 async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
@@ -34,7 +26,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('точка ставится на проведённой диагонали, а не на грани под ней', async ({ page }) => {
-  const [a, b1] = await vertexSpots(page, ['A', 'B1']);
+  const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
   await expect(drawnRows(page)).toHaveCount(1);
 
@@ -49,7 +41,7 @@ test('точка ставится на проведённой диагонали
 });
 
 test('щелчок в пересечении диагоналей даёт точку пересечения', async ({ page }) => {
-  const [a, b1, b, a1] = await vertexSpots(page, ['A', 'B1', 'B', 'A1']);
+  const [a, b1, b, a1] = await pointCentres(page, ['A', 'B1', 'B', 'A1']);
   await drawSegment(page, a, b1);
   await drawSegment(page, b, a1);
   await expect(drawnRows(page)).toHaveCount(2);
@@ -62,7 +54,7 @@ test('щелчок в пересечении диагоналей даёт то�
 });
 
 test('продолжение включается действием отрезка и по нему ставится точка', async ({ page }) => {
-  const [a, b1] = await vertexSpots(page, ['A', 'B1']);
+  const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
 
   await drawnRows(page).filter({ hasText: 'AB₁' }).click();
@@ -88,7 +80,7 @@ test('продолжение включается действием отрез�
  * ровно как по продолжению построенного отрезка.
  */
 test('ребро продолжается действием, и по продолжению ставится точка', async ({ page }) => {
-  const [a, a1] = await vertexSpots(page, ['A', 'A1']);
+  const [a, a1] = await pointCentres(page, ['A', 'A1']);
 
   await openObjectCatalog(page);
   const edges = page.locator('[data-catalog-group="edges"]');
@@ -121,7 +113,7 @@ test('ребро продолжается действием, и по продо
 test('a segment and an edge build the point they meet at beyond their ends', async ({ page }) => {
   const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
     [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
-  const [a, b, b1, a1] = await vertexSpots(page, ['A', 'B', 'B1', 'A1']);
+  const [a, b, b1, a1] = await pointCentres(page, ['A', 'B', 'B1', 'A1']);
 
   // A line from A to a point on the edge BB₁ leaves the cube's own directions: whatever
   // share of that edge the click lands on, the line meets the line of the top edge A₁B₁
@@ -157,7 +149,7 @@ test('a segment and an edge build the point they meet at beyond their ends', asy
 });
 
 test('точка на отрезке остаётся на нём при переносе вершины', async ({ page }) => {
-  const [a, b1] = await vertexSpots(page, ['A', 'B1']);
+  const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
@@ -184,7 +176,7 @@ test('точка на отрезке остаётся на нём при пер�
  * нажатие возвращает рабочее место в исходное положение.
  */
 test('Esc сначала отменяет начатое, а потом возвращает рабочее место в исходное', async ({ page }) => {
-  const [a] = await vertexSpots(page, ['A']);
+  const [a] = await pointCentres(page, ['A']);
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, a);
   await expect(page.locator('.center-status')).toContainText('Отрезок начат в');
@@ -203,7 +195,7 @@ test('Esc сначала отменяет начатое, а потом возв
 });
 
 test('Esc снимает выделение объекта и закрывает его инспектор', async ({ page }) => {
-  const [a, b1] = await vertexSpots(page, ['A', 'B1']);
+  const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
   await drawnRows(page).last().click();
   await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
@@ -255,7 +247,7 @@ function sameNameEverywhere(names: Record<string, string>): void {
 }
 
 test('проведённый в обратную сторону отрезок назван одинаково на всех поверхностях', async ({ page }) => {
-  const [c, a] = await vertexSpots(page, ['C', 'A']);
+  const [c, a] = await pointCentres(page, ['C', 'A']);
   await drawSegment(page, c, a);
   await expect(drawnRows(page)).toHaveCount(1);
 
@@ -312,7 +304,7 @@ test('проведённый в обратную сторону отрезок �
  * what says the arrow is being followed rather than the canon.
  */
 test('вектор назван по стрелке — и словом, и буквами — в каталоге и в переключателе', async ({ page }) => {
-  const [c, a] = await vertexSpots(page, ['C', 'A']);
+  const [c, a] = await pointCentres(page, ['C', 'A']);
   // Drawn from C to A: the stored order runs against the name, so a surface that spells the
   // stored order out is telling on itself.
   await drawSegment(page, c, a);
@@ -349,7 +341,7 @@ test('вектор назван по стрелке — и словом, и бу
  * line the teacher is told about must be the line they see in the list they clicked.
  */
 test('сообщения о скрытии и удалении называют отрезок так же, как каталог', async ({ page }) => {
-  const [c, a] = await vertexSpots(page, ['C', 'A']);
+  const [c, a] = await pointCentres(page, ['C', 'A']);
   await drawSegment(page, c, a);
   const row = drawnRows(page).first();
   const name = ((await row.locator('.object-row__copy strong').innerText())).trim();

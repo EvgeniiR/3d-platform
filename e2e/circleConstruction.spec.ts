@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, clickScene, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
+import { chooseCameraView, clickScene, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
 
 /** The name a document keeps, from the name a person reads: «B₁» is written «B1». */
 function documentName(shown: string): string {
@@ -31,15 +31,6 @@ async function buildCircle(page: Page, kind: 'face-incircle' | 'face-circumcircl
   await page.getByRole('button', { name: 'Построить окружность' }).click();
   await openObjectCatalog(page);
   return face;
-}
-
-/** Where the named vertices sit on the canvas: the scene answers that itself, in move mode. */
-async function vertexSpots(page: Page, names: readonly string[]): Promise<[number, number][]> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const spots: [number, number][] = [];
-  for (const name of names) spots.push(await findPointSpot(page, name));
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
-  return spots;
 }
 
 /** A place between two spots on the canvas, given as a share of the distance. */
@@ -309,7 +300,7 @@ for (const [through, expectedPoints] of [['diagonal', 3], ['side', 2]] as const)
   test(`a circle and the line along the face ${through} build exact intersection points in one undo step`, async ({ page }) => {
     const face = await buildCircle(page, 'face-incircle');
     const ends = through === 'diagonal' ? [face[0], face[2]] : [face[0], face[1]];
-    const [from, to] = await vertexSpots(page, ends);
+    const [from, to] = await pointCentres(page, ends);
     if (through === 'diagonal') {
       await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
       await clickScene(page, from);
@@ -364,7 +355,7 @@ for (const first of ['face-incircle', 'face-circumcircle'] as const) {
  */
 test('while the request waits for a line, a press near the contact names the side', async ({ page }) => {
   const face = await buildCircle(page, 'face-incircle');
-  const [from, to] = await vertexSpots(page, [face[0], face[1]]);
+  const [from, to] = await pointCentres(page, [face[0], face[1]]);
   const chosen = page.locator('.column--left [data-inspects="several"] .several-inspector__objects li');
   for (const share of [0.2, 0.3, 0.4]) {
     await intersectCircleWithLine(page, along(from, to, share));
@@ -377,7 +368,7 @@ test('while the request waits for a line, a press near the contact names the sid
 for (const first of ['contacts', 'intersection'] as const) {
   test(`tangent intersection and contact constructions reuse the same point with ${first} first`, async ({ page }) => {
     const face = await buildCircle(page, 'face-incircle');
-    const [from, to] = await vertexSpots(page, [face[0], face[1]]);
+    const [from, to] = await pointCentres(page, [face[0], face[1]]);
     const side = along(from, to, SIDE_SHARE);
     const inspector = await inspectCircle(page);
     const contacts = async () => {
