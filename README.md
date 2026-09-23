@@ -345,7 +345,8 @@ authentication; synchronized per-account libraries; immutable sharing snapshots;
 task book with profiles, opening counts, votes and comments; and server-side validation,
 quotas, and conflict protection. The hosted build records four daily workflow totals and
 counts unique visitors per day and over the last week, month, and three months, with their
-country and region. A random browser token is retained locally and stored on the server only
+country and region, and compares each period with the one before it. Visitors are
+browsers, not people; crawlers and the operator's own browser are left out. A random browser token is retained locally and stored on the server only
 as a daily hash for up to 90 days; it is never joined to an account. The place is looked up
 from the request address in a local database, and the address itself is not stored.
 The offline build does not send telemetry. The deployment owner can view those aggregates at

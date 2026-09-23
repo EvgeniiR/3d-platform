@@ -759,7 +759,21 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // The clean board the previous work made room for; the notice lasts while it is on screen.
   const [cleanStartBoard, setCleanStartBoard] = useState<string | null>(null);
   const telemetryRevision = useRef<number | null>(null);
-  useEffect(() => { if (!practice) reportTelemetry('application-opened'); }, [Boolean(practice)]);
+  useEffect(() => {
+    if (practice) return;
+    // A board kept open for days, shown and turned but not edited, is still used each day.
+    // The reporter sends once per day, so the extra calls cost a date comparison.
+    const opened = () => { if (document.visibilityState === 'visible') reportTelemetry('application-opened'); };
+    opened();
+    document.addEventListener('visibilitychange', opened);
+    document.addEventListener('pointerdown', opened, { capture: true, passive: true });
+    document.addEventListener('keydown', opened, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener('visibilitychange', opened);
+      document.removeEventListener('pointerdown', opened, { capture: true });
+      document.removeEventListener('keydown', opened, { capture: true });
+    };
+  }, [Boolean(practice)]);
   useEffect(() => {
     if (!hydrated || practice) return;
     if (telemetryRevision.current === null) {

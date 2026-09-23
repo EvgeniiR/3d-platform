@@ -88,6 +88,9 @@ row with the country and region resolved from the request address. A raw browser
 account, session, IP address, cookie, task or scene identifier, timestamp, and free text are
 neither stored nor returned. The visitor row expires after 90 days.
 
+A request whose `User-Agent` is missing or names a crawler, link preview, or headless
+browser receives the same `204` and changes nothing.
+
 The route requires the same-origin headers required by every mutation. It returns `204` on
 acceptance and does not expose the resulting aggregate. `400 invalid-telemetry` means the
 body was not exactly allowed. `403 forbidden-origin` and `429 rate-limited` follow the
@@ -108,7 +111,15 @@ so the route does not become an account feature or a public statistics API. Its 
   "rows": [{ "day": "2026-09-22", "event": "application-opened", "count": "41" }],
   "visitorWindows": [{ "days": 7, "visitors": 84 }, { "days": 30, "visitors": 212 }, { "days": 90, "visitors": 468 }],
   "dailyVisitors": [{ "day": "2026-09-22", "visitors": 23 }],
-  "places": [{ "country": "RU", "region": "Tatarstan Republic", "visitors": 12 }, { "country": null, "region": null, "visitors": 1 }]
+  "places": [{ "country": "RU", "region": "Tatarstan Republic", "visitors": 12 }, { "country": null, "region": null, "visitors": 1 }],
+  "comparison": {
+    "current": { "from": "2026-08-23", "to": "2026-09-21" },
+    "previous": { "from": "2026-07-24", "to": "2026-08-22" },
+    "values": [
+      { "metric": "visitors", "current": 197, "previous": 164 },
+      { "metric": "application-opened", "current": 1022, "previous": null }
+    ]
+  }
 }
 ```
 
@@ -119,7 +130,15 @@ requested period: `places` counts each visitor once, at the latest place known f
 its sum equals the period's distinct visitors. `country` is an ISO 3166-1 alpha-2 code and
 `region` is the location database's English name; either may be `null` when unknown, and
 `region` is `null` whenever `country` is. No raw identifier, hash, account, session, IP, or
-request timestamp is returned. Omitting `days` selects 30 days; other values receive
+request timestamp is returned.
+
+`comparison` sets the last `days` whole UTC days, ending yesterday, against the `days` days
+before them; both ranges are inclusive. `values` holds `visitors` (distinct browsers in each
+range) when both ranges lie within the 90 retained days — for 7 and 30 — and then every
+event code in the fixed order. `previous` is `null` when the record did not cover the whole
+earlier range.
+
+Omitting `days` selects 30 days; other values receive
 `400 invalid-telemetry`.
 
 ## Authentication

@@ -2756,16 +2756,22 @@ openings, not unique people; metrics never affect scene durability or block open
 
 The cloud build reports four best-effort event codes through `src/app/telemetry.ts`:
 `application-opened`, `scene-edited`, `solution-prepared`, and `share-created`. The reporter
-sends each event once per page and UTC day, so a board left open overnight is counted again
-on the day it is used. It uses `credentials: 'omit'`, attaches one random UUID read or created
-in browser local storage, and sends no request in the offline build. A failed report is
+sends each event once per page and UTC day. `App` reports `application-opened` when the page
+is visible and again on each return to the tab, pointer press, or key press, so a board left
+open for days is counted on every day it is shown, not only on days it is edited. It uses
+`credentials: 'omit'`, attaches one random UUID read or created in browser local storage,
+and sends no request in the offline build. It stays silent in a browser that reports
+`navigator.webdriver` and in one where the dashboard has loaded a report: that browser
+belongs to the operator, whose own checks would otherwise be a large share of a small
+audience. A failed report is
 ignored, so neither local work nor sharing waits for analytics. The teacher is told what is
 collected in built-in help, as the «Какие данные собирает площадка» entry of «Сохранить и
 показать», beside the one about files, links and the account; a change to what is
 collected changes that entry and `public/legal/privacy.html` with it.
 
 `POST /api/telemetry` checks the platform origin and increments one `(UTC day, event)` row
-in `telemetry_daily`. When the UUID is present it hashes it and inserts one
+in `telemetry_daily`; a request whose user agent is missing or names a crawler, link
+preview, or headless browser is answered the same way and recorded nowhere. When the UUID is present it hashes it and inserts one
 `(UTC day, browser hash, country, region)` row in `telemetry_visitors`; the place comes from
 the request address through the in-memory locator of `server/geo.ts`, and the address itself
 is not written anywhere. The API does not read a session. Visitor hashes expire after 90
@@ -2773,8 +2779,11 @@ days, and therefore measure distinct browsers, never people. `AnalyticsPage` at 
 calls the separate, private `GET /api/admin/telemetry` route only after the normal session
 matches the server-only `ADMIN_EMAIL` setting. A visitor who is not that account is returned
 to the ordinary application before any dashboard content is rendered. The response is
-`private, no-store` and contains only daily workflow totals, distinct-visitor counts, and
-visitor counts by place; `src/admin/geography.ts` names countries and Russian regions at
+`private, no-store` and contains only daily workflow totals, distinct-visitor counts,
+visitor counts by place, and a comparison of the last whole UTC days of the period with the
+same number of days before them. Today is outside both halves because it has not ended; a
+previous half the record did not fully cover — it starts before the day after the migration
+that began the record — has no value rather than a partial one; `src/admin/geography.ts` names countries and Russian regions at
 display time. See D-095 and D-096.
 
 The same discussion target identifies either a checked built-in task id or a catalog

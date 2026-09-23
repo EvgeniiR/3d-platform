@@ -47,6 +47,18 @@ describe('private analytics report', () => {
       visitorWindows: [{ days: 7, visitors: 1 }, { days: 30, visitors: 1 }, { days: 90, visitors: 1 }],
       dailyVisitors: [{ day: expect.any(String), visitors: 1 }],
       places: [{ country: 'RU', region: 'Moscow', visitors: 1 }],
+      comparison: {
+        current: { from: expect.any(String), to: expect.any(String) },
+        previous: { from: expect.any(String), to: expect.any(String) },
+        // Everything above happened today, which no comparison includes, and the record began today.
+        values: [
+          { metric: 'visitors', current: 0, previous: null },
+          { metric: 'application-opened', current: 0, previous: null },
+          { metric: 'scene-edited', current: 0, previous: null },
+          { metric: 'solution-prepared', current: 0, previous: null },
+          { metric: 'share-created', current: 0, previous: null },
+        ],
+      },
     });
     expect(response.body).not.toContain('admin@example.test');
     expect(response.body).not.toContain('session-');
@@ -76,6 +88,58 @@ describe('private analytics report', () => {
     ]);
     expect(quarter.places).toContainEqual({ country: null, region: null, visitors: 1 });
     expect(quarter.places.reduce((sum: number, place: { visitors: number }) => sum + place.visitors, 0)).toBe(4);
+  });
+
+  it('compares whole days before today with the same number of days before them', async () => {
+    for (const [name, daysAgo] of [['a', 0], ['a', 1], ['a', 2], ['e', 3], ['b', 7], ['b', 8], ['c', 14], ['d', 15]] as const) {
+      await visitor(name, daysAgo, null, null);
+    }
+    for (const [daysAgo, event, count] of [
+      [0, 'application-opened', 100], [1, 'application-opened', 5], [7, 'application-opened', 3],
+      [8, 'application-opened', 4], [14, 'scene-edited', 2], [15, 'application-opened', 50],
+    ] as const) {
+      await database.db.query(
+        'insert into telemetry_daily (day, event, count) values (current_date - $1::integer, $2, $3)', [daysAgo, event, count],
+      );
+    }
+    const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
+    const session = await signedIn('admin@example.test');
+    const comparison = async (days: number) => (
+      await app.inject({ method: 'GET', url: `/api/admin/telemetry?days=${days}`, cookies: { session } })
+    ).json().comparison;
+    const recordingBegan = (daysAgo: number) => database.db.query(
+      `update schema_migrations set applied_at = now() - make_interval(days => $1::integer)
+        where version in ('0008_telemetry.sql', '0010_telemetry_visitors.sql')`,
+      [daysAgo],
+    );
+
+    try {
+      await recordingBegan(15);
+      const week = await comparison(7);
+      const day = (daysAgo: number) => database.db.query<{ day: string }>(
+        'select (current_date - $1::integer)::text as day', [daysAgo],
+      ).then((result) => result.rows[0].day);
+      expect(week.current).toEqual({ from: await day(7), to: await day(1) });
+      expect(week.previous).toEqual({ from: await day(14), to: await day(8) });
+      expect(week.values).toEqual([
+        { metric: 'visitors', current: 3, previous: 2 },
+        { metric: 'application-opened', current: 8, previous: 4 },
+        { metric: 'scene-edited', current: 0, previous: 2 },
+        { metric: 'solution-prepared', current: 0, previous: 0 },
+        { metric: 'share-created', current: 0, previous: 0 },
+      ]);
+
+      // Recording that began on the previous period's first day saw only part of it.
+      await recordingBegan(14);
+      expect((await comparison(7)).values.map((value: { previous: number | null }) => value.previous)).toEqual([null, null, null, null, null]);
+
+      // Ninety days before the last ninety are past the hashes' retention.
+      await recordingBegan(400);
+      expect((await comparison(90)).values.map((value: { metric: string }) => value.metric)).not.toContain('visitors');
+      expect((await comparison(30)).values[0]).toEqual({ metric: 'visitors', current: 5, previous: 0 });
+    } finally {
+      await recordingBegan(0);
+    }
   });
 
   it('does not reveal the report to another account or an unconfigured server', async () => {

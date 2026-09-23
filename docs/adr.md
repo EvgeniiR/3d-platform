@@ -354,7 +354,9 @@ country and first-level region resolved from the request address by a local city
 The address, raw token, account, session, cookie, city, coordinates, task, scene, timestamp,
 and free text are never retained. The rows are removed after 90 days. The dashboard reports
 distinct visitors per day, over rolling 7-, 30-, and 90-day windows, and by place, where
-each visitor of a period counts once at the latest place known for them.
+each visitor of a period counts once at the latest place known for them. Automated browsers,
+crawlers, and the browser the operator reads the dashboard in are not counted, because each
+would inflate a small audience without being a teacher.
 
 This revision replaces the active-browser estimate, which counted only browsers that made a
 meaningful action; the product question is how many teachers come, and the event totals

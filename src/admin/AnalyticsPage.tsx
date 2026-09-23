@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth/useAuth';
 import { reportSignedOut } from '../auth/authService';
 import { CLOUD_API_BASE } from '../cloud/config';
+import { markOperatorBrowser } from '../app/telemetry';
 import { groupPlaces, type Place } from './geography';
 
 const EVENTS = ['application-opened', 'scene-edited', 'solution-prepared', 'share-created'] as const;
@@ -21,12 +22,17 @@ const WINDOW_LABEL: Readonly<Record<number, string>> = { 7: 'Неделя', 30: 
 interface ReportRow { day: string; event: EventCode; count: string }
 interface VisitorWindow { days: number; visitors: number }
 interface DailyVisitors { day: string; visitors: number }
+type ComparedMetric = 'visitors' | EventCode;
+interface ComparedValue { metric: ComparedMetric; current: number; previous: number | null }
+interface DayRange { from: string; to: string }
+interface Comparison { current: DayRange; previous: DayRange; values: ComparedValue[] }
 interface Report {
   days: number;
   rows: ReportRow[];
   visitorWindows: VisitorWindow[];
   dailyVisitors: DailyVisitors[];
   places: Place[];
+  comparison: Comparison;
 }
 
 type PageState =
@@ -58,6 +64,20 @@ function parseList<T>(value: unknown, item: (raw: Record<string, unknown>) => T 
   return parsed;
 }
 
+function parseRange(value: unknown): DayRange | null {
+  return isRecord(value) && typeof value.from === 'string' && typeof value.to === 'string' ? { from: value.from, to: value.to } : null;
+}
+
+function parseComparison(value: unknown): Comparison | null {
+  if (!isRecord(value)) return null;
+  const current = parseRange(value.current);
+  const previous = parseRange(value.previous);
+  const values = parseList<ComparedValue>(value.values, (row) => (
+    (row.metric === 'visitors' || isEvent(row.metric)) && isCount(row.current) && (row.previous === null || isCount(row.previous))
+      ? { metric: row.metric, current: row.current, previous: row.previous } : null));
+  return current && previous && values ? { current, previous, values } : null;
+}
+
 function parseReport(value: unknown): Report | null {
   if (!isRecord(value) || !isCount(value.days)) return null;
   const rows = parseList<ReportRow>(value.rows, (row) => (
@@ -71,8 +91,9 @@ function parseReport(value: unknown): Report | null {
     (row.country === null || (typeof row.country === 'string' && /^[A-Z]{2}$/.test(row.country)))
     && (row.region === null || typeof row.region === 'string') && isCount(row.visitors)
       ? { country: row.country, region: row.region, visitors: row.visitors } : null));
-  if (!rows || !visitorWindows || !dailyVisitors || !places) return null;
-  return { days: value.days, rows, visitorWindows, dailyVisitors, places };
+  const comparison = parseComparison(value.comparison);
+  if (!rows || !visitorWindows || !dailyVisitors || !places || !comparison) return null;
+  return { days: value.days, rows, visitorWindows, dailyVisitors, places, comparison };
 }
 
 function dateLabel(day: string): string {
@@ -98,9 +119,24 @@ function dayPhrase(days: number): string {
   return `за ${days} дней`;
 }
 
+function rangeLabel(range: DayRange): string {
+  return `${dateLabel(range.from)} – ${dateLabel(range.to)}`;
+}
+
+const signed = new Intl.NumberFormat('ru-RU', { signDisplay: 'exceptZero' });
+const signedPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 0 });
+
+function change(value: ComparedValue): string {
+  if (value.previous === null) return 'нет данных';
+  const difference = value.current - value.previous;
+  if (difference === 0) return 'без изменений';
+  if (value.previous === 0) return signed.format(difference);
+  return `${signed.format(difference)} (${signedPercent.format(difference / value.previous)})`;
+}
+
 function VisitorsSection({ report }: { report: Report }): ReactNode {
   return <section aria-labelledby="analytics-visitors">
-    <h2 id="analytics-visitors" className="analytics-page__section-title">Уникальные пользователи</h2>
+    <h2 id="analytics-visitors" className="analytics-page__section-title">Уникальные браузеры</h2>
     <div className="analytics-cards">
       {report.visitorWindows.map((item) => <section className="analytics-card analytics-card--visitors" key={item.days}>
         <h3>{WINDOW_LABEL[item.days] ?? `${item.days} дней`}</h3>
@@ -111,14 +147,41 @@ function VisitorsSection({ report }: { report: Report }): ReactNode {
   </section>;
 }
 
+function ComparisonTable({ report }: { report: Report }): ReactNode {
+  const { comparison, days } = report;
+  const visitorsCompared = comparison.values.some((value) => value.metric === 'visitors');
+  return <div className="analytics-table-wrap analytics-table-wrap--compare">
+    <table>
+      <caption>Сравнение с предыдущим периодом</caption>
+      <thead><tr>
+        <th scope="col">Показатель</th>
+        <th scope="col">Последние {days} дней<br />{rangeLabel(comparison.current)}</th>
+        <th scope="col">{days} дней до них<br />{rangeLabel(comparison.previous)}</th>
+        <th scope="col">Изменение</th>
+      </tr></thead>
+      <tbody>{comparison.values.map((value) => <tr key={value.metric}>
+        <th scope="row">{value.metric === 'visitors' ? 'Браузеры' : EVENT_LABEL[value.metric]}</th>
+        <td>{count(value.current)}</td>
+        <td>{value.previous === null ? '—' : count(value.previous)}</td>
+        <td>{change(value)}</td>
+      </tr>)}</tbody>
+    </table>
+    <p className="analytics-table-wrap__note">
+      Сравниваются только полные сутки по UTC: сегодняшние ещё не закончились и не входят ни в один
+      из периодов. «Нет данных» — предыдущий период начался раньше, чем статистика стала собираться
+      в нынешнем виде.{visitorsCompared ? null : ' Браузеры за 90 дней не сравниваются: их отметки хранятся только 90 дней.'}
+    </p>
+  </div>;
+}
+
 function PlacesTable({ report }: { report: Report }): ReactNode {
   const groups = useMemo(() => groupPlaces(report.places), [report.places]);
   const visitors = groups.reduce((sum, group) => sum + group.visitors, 0);
   if (groups.length === 0) return null;
   return <div className="analytics-table-wrap analytics-table-wrap--places">
     <table>
-      <caption>География пользователей {dayPhrase(report.days)}</caption>
-      <thead><tr><th scope="col">Страна и регион</th><th scope="col">Пользователи</th><th scope="col">Доля</th></tr></thead>
+      <caption>География браузеров {dayPhrase(report.days)}</caption>
+      <thead><tr><th scope="col">Страна и регион</th><th scope="col">Браузеры</th><th scope="col">Доля</th></tr></thead>
       <tbody>{groups.flatMap((group) => [
         <tr key={`country-${group.country ?? 'unknown'}`} className="analytics-places__country">
           <th scope="row">{group.label}</th><td>{count(group.visitors)}</td><td>{share(group.visitors, visitors)}</td>
@@ -131,7 +194,7 @@ function PlacesTable({ report }: { report: Report }): ReactNode {
       ])}</tbody>
     </table>
     <p className="analytics-table-wrap__note">
-      Каждый пользователь учтён один раз — по последнему месту, где его видели за период. Место
+      Каждый браузер учтён один раз — по последнему месту, где его видели за период. Место
       определяется по IP-адресу, поэтому через VPN видна страна VPN-сервера. Данные о местоположении —{' '}
       <a href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a>, CC BY 4.0.
     </p>
@@ -161,6 +224,8 @@ export function AnalyticsPage(): ReactNode {
       if (response.status === 401) { reportSignedOut(); setState({ kind: 'forbidden' }); return; }
       if (response.status === 404 || response.status === 403) { setState({ kind: 'forbidden' }); return; }
       const report = response.ok ? parseReport(await response.json().catch(() => null)) : null;
+      // Only the operator ever receives a report, so this browser is theirs to leave uncounted.
+      if (report) markOperatorBrowser();
       setState(report ? { kind: 'ready', report } : { kind: 'error' });
     }).catch(() => { if (active) setState({ kind: 'error' }); });
     return () => { active = false; };
@@ -196,7 +261,7 @@ export function AnalyticsPage(): ReactNode {
       <div>
         <p className="analytics-page__eyebrow">Служебная статистика</p>
         <h1>Использование площадки</h1>
-        <p>В отчёте нет IP-адресов и аккаунтов. Пользователь — это браузер со случайной отметкой, которую сервер хранит только в виде хэша. Страна и регион определяются по IP-адресу в момент посещения; сам адрес не сохраняется. Сутки считаются по UTC.</p>
+        <p>В отчёте нет IP-адресов и аккаунтов. Считаются браузеры, а не люди: у каждого есть случайная отметка, которую сервер хранит только в виде хэша. Учитель, открывший площадку дома и на интерактивной доске, — это два браузера; ученики, открывшие ссылку, тоже учитываются. Роботы не учитываются, этот браузер — тоже, с тех пор как в нём открыта статистика. Страна и регион определяются по IP-адресу в момент посещения; сам адрес не сохраняется. Сутки считаются по UTC.</p>
       </div>
       <a className="btn" href={location.pathname}>К площадке</a>
     </header>
@@ -211,11 +276,12 @@ export function AnalyticsPage(): ReactNode {
         <div className="analytics-cards">{EVENTS.map((event) => <section className="analytics-card" key={event}>
           <h3>{EVENT_LABEL[event]}</h3><strong>{count(total(report.rows, event))}</strong><span>{dayPhrase(report.days)}</span>
         </section>)}</div>
+        <ComparisonTable report={report} />
         {grouped.length === 0 ? <p className="analytics-page__notice">За этот период событий пока нет.</p> : <>
           <div className="analytics-table-wrap">
             <table>
               <caption>Ежедневные итоги</caption>
-              <thead><tr><th scope="col">Дата</th><th scope="col">Пользователи</th>{EVENTS.map((event) => <th scope="col" key={event}>{EVENT_LABEL[event]}</th>)}<th scope="col">Всего событий</th></tr></thead>
+              <thead><tr><th scope="col">Дата</th><th scope="col">Браузеры</th>{EVENTS.map((event) => <th scope="col" key={event}>{EVENT_LABEL[event]}</th>)}<th scope="col">Всего событий</th></tr></thead>
               <tbody>{grouped.map((row) => <tr key={row.day}>
                 <th scope="row">{dateLabel(row.day)}</th>
                 <td className="analytics-table__visitors">{count(row.visitors)}</td>

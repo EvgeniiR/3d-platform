@@ -6035,6 +6035,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .analytics-table-wrap tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .analytics-table-wrap tbody td:last-child, .analytics-table-wrap .analytics-table__visitors { font-weight: 700; }
 .analytics-table-wrap--places { margin-top: 24px; }
+.analytics-table-wrap--compare { margin-bottom: 24px; }
+.analytics-table-wrap--compare table { min-width: 560px; }
 .analytics-table-wrap--places table { min-width: 0; }
 .analytics-table-wrap tbody .analytics-places__region th, .analytics-table-wrap tbody .analytics-places__region td { color: var(--text-secondary); font-weight: 400; }
 .analytics-table-wrap tbody .analytics-places__region th { padding-left: 40px; }

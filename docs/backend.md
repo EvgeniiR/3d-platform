@@ -473,10 +473,19 @@ setting, or when the file is missing or unreadable, the server starts, logs a wa
 stores visitors with an unknown place. No request ever leaves the machine for geolocation.
 
 The endpoint is best effort: the client sends each event once per loaded page and UTC day
-and ignores a network failure. The offline build makes no request. A private dashboard at
-`/stereometry/#analytics` reads, through `GET /api/admin/telemetry`, daily event totals and
-visitors for 7, 30, or 90 days, distinct visitors over all three windows, and visitors by
-place. It requires the ordinary
+and ignores a network failure. The offline build makes no request, and neither does an
+automated browser or the operator's browser once it has shown the dashboard. The server
+drops, with the same `204`, a request whose user agent is missing or belongs to a crawler,
+link preview, or headless browser: each of those starts with empty storage and would add a
+visitor per visit. The route allows 600 requests a minute per address, since a school's
+classes share one, and a refused report is lost rather than retried.
+
+A private dashboard at `/stereometry/#analytics` reads, through `GET /api/admin/telemetry`,
+daily event totals and visitors for 7, 30, or 90 days, distinct visitors over all three
+windows, visitors by place, and the period's last whole days against the same number of
+days before them. The earlier half counts only when the table's recording migration in
+`schema_migrations` ran before it began; visitors are compared for 7 and 30 days only,
+because both halves of 90 days exceed the hashes' retention. The dashboard requires the ordinary
 session of the one normalized address in `ADMIN_EMAIL`; leave that setting empty to disable
 the route. The server returns `404` to every other account, and the client immediately
 returns such a visitor to the ordinary application without rendering a dashboard page. The

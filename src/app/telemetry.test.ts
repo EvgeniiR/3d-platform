@@ -1,14 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createTelemetryReporter } from './telemetry';
+import { createTelemetryReporter, markOperatorBrowser } from './telemetry';
 
 const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
+
+function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+  const values = new Map<string, string>();
+  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('anonymous telemetry reporter', () => {
   it('sends each fixed event once per day with the random browser token', async () => {
     const request = vi.fn(async () => new Response(null, { status: 204 }));
     const browserId = vi.fn(() => BROWSER_ID);
-    const report = createTelemetryReporter(true, request, browserId, () => new Date('2026-09-22T10:00:00Z'));
+    const report = createTelemetryReporter({ enabled: true, request, browserId, now: () => new Date('2026-09-22T10:00:00Z'), silenced: () => false });
 
     report('application-opened');
     report('application-opened');
@@ -27,7 +34,7 @@ describe('anonymous telemetry reporter', () => {
   it('reports again after UTC midnight from a page left open', async () => {
     const request = vi.fn(async () => new Response(null, { status: 204 }));
     let now = new Date('2026-09-22T23:59:00Z');
-    const report = createTelemetryReporter(true, request, () => BROWSER_ID, () => now);
+    const report = createTelemetryReporter({ enabled: true, request, browserId: () => BROWSER_ID, now: () => now, silenced: () => false });
 
     report('scene-edited');
     now = new Date('2026-09-22T23:59:59Z');
@@ -41,7 +48,7 @@ describe('anonymous telemetry reporter', () => {
 
   it('still counts the event when the browser keeps no token', async () => {
     const request = vi.fn(async () => new Response(null, { status: 204 }));
-    createTelemetryReporter(true, request, () => null)('application-opened');
+    createTelemetryReporter({ enabled: true, request, browserId: () => null, silenced: () => false })('application-opened');
     await Promise.resolve();
 
     expect(request).toHaveBeenCalledWith('/api/telemetry', expect.objectContaining({ body: '{"event":"application-opened"}' }));
@@ -49,12 +56,36 @@ describe('anonymous telemetry reporter', () => {
 
   it('does nothing in an offline build and ignores a failed best-effort request', async () => {
     const disabled = vi.fn(async () => new Response(null, { status: 204 }));
-    createTelemetryReporter(false, disabled)('application-opened');
+    createTelemetryReporter({ enabled: false, request: disabled, silenced: () => false })('application-opened');
     expect(disabled).not.toHaveBeenCalled();
 
     const failed = vi.fn(async () => { throw new Error('offline'); });
-    createTelemetryReporter(true, failed, () => BROWSER_ID)('scene-edited');
+    createTelemetryReporter({ enabled: true, request: failed, browserId: () => BROWSER_ID, silenced: () => false })('scene-edited');
     await Promise.resolve();
     expect(failed).toHaveBeenCalledOnce();
+  });
+
+  it('stays silent in the operator browser from the moment the dashboard marks it', async () => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    const request = vi.fn(async () => new Response(null, { status: 204 }));
+    const report = createTelemetryReporter({ enabled: true, request, browserId: () => BROWSER_ID });
+
+    report('application-opened');
+    markOperatorBrowser();
+    report('scene-edited');
+    report('share-created');
+    await Promise.resolve();
+
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith('/api/telemetry', expect.objectContaining({ body: expect.stringContaining('application-opened') }));
+  });
+
+  it('stays silent in a browser driven by automation', async () => {
+    const request = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('localStorage', memoryStorage());
+    vi.stubGlobal('navigator', { webdriver: true });
+    createTelemetryReporter({ enabled: true, request, browserId: () => BROWSER_ID })('application-opened');
+    await Promise.resolve();
+    expect(request).not.toHaveBeenCalled();
   });
 });
