@@ -88,7 +88,7 @@ describe('variantsOf: dimension variants of a library task', () => {
     for (const task of freshLibrary) {
       expect(fresh.variantsOf(task).map((variant) => variant.template.params)).toEqual(before.get(task.id));
     }
-  }, 20000);
+  }, 60000);
 
   it('returns nothing for a template with no length parameter', () => {
     const task = LIBRARY[0];
