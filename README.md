@@ -285,7 +285,11 @@ creates a separate scene. Autosave continues to protect the current draft.
 
 - **Task book:** choose between ready-made exercises and teacher-published tasks, narrow
   them by task type, figure, solution method and level, read a preview, and then open an
-  independent editable copy. Built-in tasks remain available offline. «Избранное» on a card
+  independent editable copy. Built-in tasks remain available offline. When an exercise has
+  a numeric dimension, its preview also offers «Другие числа»: it cycles through a fixed
+  list of prepared variants with other numbers — same figure, same question, a checked
+  answer for every method the task advertises — for a quick set of homework variants.
+  «Избранное» on a card
   or in its preview marks an exercise you teach from: marked tasks are starred, lead the
   list the next time it opens, and have a filter of their own beside the other filters.
   Without an account the marks stay on the device; signing in offers to carry them into the

@@ -6,6 +6,7 @@ import type { FavoritesController } from '../app/useFavorites';
 import { downloadJson } from '../app/persist';
 import { sceneDisplayTitle } from '../model/scene';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
+import { variantsOf } from '../tasks/taskVariants';
 import { getTaskSpec, TASK_SPECS, type TaskKind } from '../solve/types';
 import { LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS, libraryLevelLabel, libraryMethods, libraryMethodCode, libraryMethodLabel, matchesLibraryFilters, type LibraryFigure, type LibraryLevel, type LibraryMethodFilter } from '../tasks/catalogMetadata';
 import './schoolCatalog.css';
@@ -269,6 +270,14 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     return () => { window.clearTimeout(timer); favoriteEpoch.current += 1; };
   }, [catalog, favoritesFetched, query, view.taskKind, refresh]);
   const builtin = view.selectedTask?.startsWith('builtin:') ? LIBRARY.find((task) => task.id === view.selectedTask?.slice('builtin:'.length)) : null;
+  // «Другие числа»: a deterministic list of prepared dimension variants for the previewed
+  // task (§ src/tasks/taskVariants.ts). `null` means the original numbers; the index only
+  // ever comes from cycling the button below, so it is transient view state, not part of
+  // `TasksViewState` — switching to another card starts back at the original.
+  const variants = useMemo(() => (builtin ? variantsOf(builtin) : []), [builtin]);
+  const [variantIndex, setVariantIndex] = useState<number | null>(null);
+  useEffect(() => { setVariantIndex(null); }, [view.selectedTask]);
+  const previewed = builtin && variantIndex !== null ? (variants[variantIndex] ?? builtin) : builtin;
   const select = (selectedTask: string) => change({ selectedTask });
   const loadMore = async () => {
     if (!catalog || !cursor || publicLoading) return;
@@ -421,11 +430,15 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   </section>;
   const detail = <aside className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`} aria-label="Просмотр задачи">
     {view.selectedTask ? <Button onClick={() => change({ selectedTask: null })}>Назад к списку</Button> : null}
-    {builtin ? <>
+    {builtin && previewed ? <>
       <article className="catalog-detail school-task-preview">
         <div className="tasks-eyebrow">Готовая задача · {getTaskSpec(builtin.kind).title}</div>
         <h3>{builtin.title}</h3>
-        <p className="catalog-statement">{libraryStatementText(builtin)}</p>
+        {/* The variant is not a catalogue entry of its own — favourites, votes, discussion
+            and opening counts below keep referring to the original task (D-090); only the
+            numbers in the statement change. */}
+        {variantIndex !== null ? <p className="school-task-variant" role="status">Вариант {variantIndex + 2} из {variants.length + 1}</p> : null}
+        <p className="catalog-statement">{libraryStatementText(previewed)}</p>
         <div className="school-task-details">
           <span className="school-task-level">{libraryLevelLabel(builtin)}</span>
           {builtin.focus ? <p>{builtin.focus}</p> : null}
@@ -438,7 +451,8 @@ export function TasksModal(props: TasksModalProps): ReactNode {
         {/* One row, not one column: a second full-width button ate the whole statement
             above it on a 700-pixel-tall screen. */}
         <div className="school-task-preview__row">
-          <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(builtin).includes(libraryMethodCode(view.libraryMethod)) ? { ...builtin, method: libraryMethodCode(view.libraryMethod) } : builtin)}>Открыть задачу</Button>
+          <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(previewed).includes(libraryMethodCode(view.libraryMethod)) ? { ...previewed, method: libraryMethodCode(view.libraryMethod) } : previewed)}>Открыть задачу</Button>
+          {variants.length > 0 ? <Button onClick={() => setVariantIndex((current) => current === null ? 0 : current + 1 >= variants.length ? null : current + 1)}>Другие числа</Button> : null}
           <FavoriteButton target={{ source: 'builtin', id: builtin.id }} favorites={props.favorites} />
         </div>
         <p className="hint">Откроется ваша независимая копия. Ответ можно раскрыть на доске.</p>

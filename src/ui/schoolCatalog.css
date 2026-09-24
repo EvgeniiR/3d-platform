@@ -4,6 +4,8 @@
   color: var(--text-secondary);
 }
 .school-task-level { font-weight: 650; color: var(--text); }
+/* «Другие числа»: which prepared variant the statement below is currently showing. */
+.school-task-variant { margin: 0; font-size: 12px; font-weight: 650; color: var(--accent); }
 .school-task-details { padding: 10px 0; border-top: 1px solid var(--border); }
 .school-task-details p { margin: 8px 0; font-size: 13px; line-height: 1.55; }
 

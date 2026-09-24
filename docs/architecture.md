@@ -2187,6 +2187,28 @@ previews. On a narrow screen the window shows either the collection or the task 
 it: with the list hidden, the search and filters that steer it are hidden too, and the
 statement, its discussion and the open action keep the full height.
 
+A built-in preview with a length parameter also offers «Другие числа», beside «Открыть
+задачу»: it cycles the previewed statement through `variantsOf` (`src/tasks/taskVariants.ts`),
+a deterministic, per-task-id cached list of alternative dimensions for the same template,
+the same points, extras and question. No randomness enters it: a fixed pool of small
+integers and simple fractions is tried in a fixed order, offset per parameter so two
+parameters never move by the same factor, and pressing the button cycles forward through
+the list and back to the original numbers after the last entry. Only a template's `'expr'`
+parameters (a length) are varied — a `'choice'` parameter, such as an n-gon's side count or
+the coordinate origin, is not a dimension and stays exactly as the task wrote it (D-004: no
+second parameter is introduced). A candidate is accepted only once it clears D-069's own
+gates: the template accepts it and the scene resolves, and the task's own method and every
+method it advertises solve it without refusal, through the same `SolveInput` assembly the
+corpus test in `src/tasks/library.test.ts` uses. It is rejected if its answer does not
+differ from the original's — merely rescaling the figure's one shared parameter leaves an
+angle or a dihedral angle unchanged, so a cube's, a regular tetrahedron's or a regular
+octahedron's own angle exercises correctly have no variant at all
+(`src/tasks/taskVariants.test.ts` names the current exceptions and why). A variant is not a
+catalogue entry of its own: it keeps the original task's id, so favourites, votes,
+discussion and opening counts keep referring to the checked built-in exercise, and only
+«Открыть задачу» turns the previewed variant into an independent document, same as opening
+the original.
+
 ## Built-in help and practical introduction
 
 A fresh ordinary visit shows `HelpWelcome` after draft hydration. Starting and skipping
