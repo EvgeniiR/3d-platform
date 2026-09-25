@@ -3873,7 +3873,10 @@ A successful construction records its result in transient `AppState.created`; `A
 selects it so its own actions become available. The marker is excluded from documents and
 undo snapshots. The handover does not replace an open add form or figure editor, where
 teachers may enter several objects in sequence. Single-object actions opt into this
-handover with `reveal: true`; toggles keep the original selection.
+handover with `reveal: true`; toggles keep the original selection. A section is the
+exception among toggles: a round solid's «Построить осевое сечение» and «Построить
+поперечное сечение» hand the new section over too, because its own column — the parallel
+shift, its vertices, its task — is what the teacher needs next.
 
 `pairTask` is the one semantic rule for direct questions. Two line-like objects become
 `angle-lines` with canonical `l1` and `l2`; a point and a face in either order become

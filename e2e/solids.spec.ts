@@ -517,6 +517,13 @@ test('an axial section of a cylinder is an object, and gives its own four letter
 
   const inspector = page.locator('.column--left .object-inspector');
   await inspector.getByRole('button', { name: 'Построить осевое сечение' }).click();
+  // The column is handed the section it built, as after every other route to a section
+  // (D-093) — its properties, not the body's, are what the teacher looks at next.
+  await expect(inspector).toHaveAttribute('data-inspects', 'section');
+  await expect(page.getByTestId('section-shift-refusal')).toContainText('только у сечения поперёк оси');
+  // The body's own toggle turned into the way back, one selection away.
+  await openObjectCatalog(page);
+  await page.getByTestId('body-row').click();
   await expect(inspector.getByRole('button', { name: 'Убрать осевое сечение' })).toBeVisible();
   await expect.poll(() => inspector.locator('.object-inspector__body > .btn').evaluateAll((buttons) =>
     buttons.every((button) => button.scrollWidth <= button.clientWidth + 1),

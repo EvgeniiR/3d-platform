@@ -3043,6 +3043,24 @@ describe('what a construction hands back', () => {
     expect(built.created).toBeNull();
   });
 
+  /**
+   * A round solid's axial and transverse cuts are toggles on the body too, but a section is
+   * not a point: its column holds «Параллельный перенос», its letters and its task, and the
+   * body's «Убрать …» stays one selection away.
+   */
+  it('names the section a round solid\'s own press built', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const bodyId = cylinder.scene.bodies[0].id;
+    for (const type of ['add-axial-section', 'add-transverse-section'] as const) {
+      const built = reducer(cylinder, { type, bodyId });
+      expect(built.created).toEqual({ kind: 'section', id: built.scene.sections[0].id });
+      expect(built.message?.undo).toBe(true);
+      // Asked again, it is refused over its own work and hands nothing new over.
+      const again = reducer({ ...built, created: null }, { type, bodyId });
+      expect(again.created).toBeNull();
+    }
+  });
+
   it('names the point two lines already meet at, with nothing left to build', () => {
     const start = createInitialState();
     const q = reducer(start, {

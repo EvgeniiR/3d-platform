@@ -197,7 +197,7 @@ import {
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { isLineSelection, liveSelections, pairTask, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { planLineIntersection } from './lineIntersections';
-import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle } from './sectionConstructions';
+import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle, type AxialSectionPlan } from './sectionConstructions';
 import { shiftAllowed } from './sectionShift';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 import type { RevealStage } from '../solve/steps';
@@ -1653,6 +1653,18 @@ function builtSection(state: AppState, scene: Scene, id: string): AppState {
   return builtObject(state, scene, { kind: 'section', id }, `${capitalize(name)} построено`);
 }
 
+/**
+ * The axial or the transverse cut of a round solid, built from the body's own list.
+ *
+ * Handed over like every other section, although the press is a toggle on the body: unlike
+ * the centre of a face (`reveal`), a section has a column of its own — «Параллельный
+ * перенос», its letters, its task — and the body's «Убрать …» is one selection away.
+ */
+function builtRoundSection(state: AppState, plan: Extract<AxialSectionPlan, { ok: true }>): AppState {
+  const scene = withSection(plan.scene, plan.plane, plan.target);
+  return builtObject(state, scene, { kind: 'section', id: sectionId(plan.plane, plan.target) }, plan.message);
+}
+
 /** The section's own sides redrawn in the section's colour — one place, two callers. */
 function sectionStyled(scene: Scene, id: string): Scene {
   const resolved = resolveScene(scene);
@@ -2019,11 +2031,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const plan = planAxialSection(state.scene, resolved, action.bodyId);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.existing) return { ...state, message: note('Осевое сечение уже построено') };
-      return {
-        ...state,
-        scene: withSection(plan.scene, plan.plane, plan.target),
-        message: undoableAs('Построено', plan.message),
-      };
+      return builtRoundSection(state, plan);
     }
 
     /**
@@ -2038,11 +2046,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const plan = planTransverseSection(state.scene, action.bodyId);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.existing) return { ...state, message: note('Поперечное сечение уже построено') };
-      return {
-        ...state,
-        scene: withSection(plan.scene, plan.plane, plan.target),
-        message: undoableAs('Построено', plan.message),
-      };
+      return builtRoundSection(state, plan);
     }
 
     case 'add-face-circle': {
