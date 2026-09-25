@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import {
   clickScene,
+  closeDisplayMenu,
   displaySwitch,
   faceSpot,
   openFigureEditor,
@@ -331,6 +332,9 @@ test('подготовленное оформление переживает с�
   // Выключатели показа лежат в створке над сценой — переключаем, пока она на экране.
   await (await displaySwitch(page, 'координаты')).click();
   await (await displaySwitch(page, 'сетка')).click();
+  // The open «Оформление» list reaches over the drawing's header, where «фигура рядом»
+  // lives: close it first, as a teacher would before pressing past it.
+  await closeDisplayMenu(page);
   await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
