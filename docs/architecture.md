@@ -1918,8 +1918,9 @@ otherwise autosave would not notice it — but it does not lay down a history sn
 does not invalidate the mathematical question (`PRESENTATION_ACTIONS`), and does not turn a
 fresh board into work (`AppState.pristineRevision`, see «Scene link»). Method selection
 recomputes a prepared solution synchronously and deliberately clears the answer, revealed
-steps and active cue. Re-selecting the current method is a no-op. The camera, step-reveal progress
-(including the stage of the last revealed step), answer visibility and «Следить за ответом»
+steps and active cue. Re-selecting the current method is a no-op. The camera — a flight to
+a step's viewpoint included — step-reveal progress (including the stage of the last revealed
+step), answer visibility, «Следить за ответом» and a step's plane on the orthographic drawing
 are deliberately not saved: frame fitting depends on the container's aspect ratio, which
 differs between a laptop and a board, and step reveal belongs to the lesson in progress, not
 to its preparation. How steps open is preparation and is saved; how far they have been opened
@@ -2962,6 +2963,41 @@ is checked by the corpus in `src/solve/solvers.test.ts`, which must reach both b
 diverging solvers. The dimension layer (`src/solve/dimensions.ts`) knows nothing about its
 own points: the normalizing step takes the drawing of the solution's first step — the
 coordinates it is actually talking about — and the scale-restoring step takes the final one.
+
+A step can also name where it is best read from (`SolutionStep.view`, D-060 again: the side
+the class looks at a step's picture from is part of the picture). The rule is one per
+geometric situation of the task, in `src/solve/stepViews.ts`, and `solve` applies it to every
+method's solution alike, so the geometric and the coordinate explanation of one angle stand
+the class at one place:
+
+- a dihedral angle and an angle between planes are read along their edge — the line the two
+  planes share — where the linear angle stands in true size and each face is a ray;
+- an angle between two lines is read across both lines: carried to a common point they span
+  a plane facing the camera, and the angle is its true size;
+- an angle between a line and a plane is read across the line and the normal — the plane
+  edge-on, the line and its projection in true size;
+- a distance from a point to a plane is read along the plane, horizontally where the plane
+  allows it (the figure stays upright, as a side view at the board), otherwise across the
+  longest side of the triangle naming the plane — the plane is a line and the perpendicular
+  its own length; a distance to a line is read along the line, and one between two lines
+  along the first of them;
+- a triangle and a section are read face on, and each step of the trace method face on to
+  the face it stands on (`faceView`, declared where `traces.ts` builds the step);
+- a plane equation, a volume and a surface area have no view: the whole figure is their
+  subject.
+
+A step receives its situation's view when its own cues show it, decided in exact arithmetic
+— an angle whose both arms lie across the direction, a polygon in the plane, a stroke from
+the point along the normal — never from a title or an id. The view is `trueShape` when the
+step's figure lies in a plane across the direction (its angles and polygons are then drawn
+undistorted, and `plane.through` is a point of that plane), and `aim` is a point of the line
+the look runs along, where there is one (see «The camera frame»). A direction and its
+opposite show mirror images, so every view is turned to the side of the opening isometric
+view (`fromCameraSide`): two steps that computed their directions in opposite senses still
+agree, and the flight from the opening view is less than a quarter turn. The corpus in
+`stepViews.test.ts` checks every step of every library task and method against an oracle
+computed from the task's own data and against the step's cues, and that reordering the task's
+points changes no view.
 
 A step's title says what its lines actually hold. The coordinate argument for skew lines
 writes three vectors — a direction vector of each line, and the vector joining a point
@@ -4671,6 +4707,58 @@ and `reconcileProgress` carry it, and the reducer resets it to `full` whenever n
 revealed or the option is off — which is why the option changes nothing while it is off.
 Presentation gains no button for it.
 
+### Where a step is read from
+
+A revealed step whose solver named a viewpoint (see «Solvers and visualization») carries two
+presses under its card — under it, because a press inside the card only re-selects the step.
+Both are there from the step's question on, in preparation and in presentation, and both
+make the step the active one, so what is drawn is what the step talks about.
+
+«Взглянуть …» (the words complete it: «вдоль ребра AB», «на плоскость ABC») flies the scene's
+camera to the view (`Viewport.flyAlong`, see «The camera frame»). With no figure on screen
+the figure is first put beside the flat drawing — `set-with-figure`, the saved presentation
+choice, as if «фигура рядом» had been pressed — and `App` starts the flight once the scene
+has mounted. The flight is the teacher's camera and never document state.
+
+«Вынести на плоскость» is offered where the view is `trueShape`: the orthographic drawing
+stands on the plane of the step's figure, beside the figure, so the class sees where the flat
+triangle comes from. The tab and the figure beside it go through their ordinary presentation
+actions (`set-center-view`, `set-with-figure`: saved, no undo entry, no invalidation); the
+step's plane itself is transient `AppState.stepPlaneId`, set with the active step by
+`show-step-plane`. Only the step's id is kept: the plane is that step's `view` read from the
+solution as it is now, so a followed answer carries the drawing along with the moving point,
+and a drag that hides the solution for its duration keeps the plane it started from. The
+drawing leaves the step's plane when a base is chosen in its own list — the saved one
+included, since choosing is the way back to the lesson — or another step's plane is asked
+for, and the reducer's reveal pass drops it with the revealed steps (a changed question, a
+new solve or method, a replaced document, a reload), when the saved base returns.
+
+While it stands on a step's plane, the drawing is built on a `DirectionBase`
+(`src/geometry/project.ts`): an exact direction and a point of the plane, next to the four
+saved kinds of `ProjectionBase`. Only `ProjectionBase` enters `PresentationState`, so the
+document format does not know the fifth kind exists; `project`, `projectionPlaneOf` and
+`projectionLabels` take the wider `DrawingBase`. The layout normalises the direction by the
+rule every base uses (`drawingAxes`: the world vertical up, and where the look is vertical
+the step's `up` or the x-axis rule), and the exact side decides the labels on the step's own
+values, so lengths in the plane are written exactly as on a face base and a point of the
+plane has no height. The list shows the plane as its current entry, «плоскость шага N: …» in
+a «Решение» group, and «Смотреть на эту грань» is offered as usual, since the drawing is not
+standing on a face.
+
+The orthographic drawing draws the active step's cues whenever it has them, not only on the
+step's plane — the rule the scene follows (D-060) — through `projectCues`
+(`src/ui/projectionCues.ts`): points with their letters, segments with their names, polygons
+with a light fill and their sides cut by the visibility rule, vectors with arrowheads, and
+angles. Every mark is the parallel projection of the scene's own mark, never a mark redrawn
+on the paper: an angle arc is a circular arc where the angle faces the look and the
+elliptical arc it really is elsewhere, so a foreshortened angle is not dressed up as its true
+size (D-069); a right angle, decided exactly, is marked by its corner. A letter keeps clear of
+the lines the cues draw out of its point and is not written where the figure already names
+that point; captions carry their halo as a number in drawing units, as the drawing's other
+labels do. Line and plane cues have no finite mark to project and are left to the scene
+beside the drawing. The net draws no step cues: a chord across its faces is not what a step
+talks about.
+
 ## The frame loop
 
 The scene draws a frame when something has changed, not sixty times a second. A board
@@ -4752,6 +4840,21 @@ scene zoomed in by hand keeps the same share of the figure in view, and a panel 
 to its width returns to the same picture; a container that only grows wider does not move
 the camera at all, because the vertical angle was already the tighter side. Moving a camera
 changes no DOM box, so the reframing cannot feed its own `ResizeObserver`.
+
+**A step's viewpoint** is reached by a flight rather than a jump, so the class sees which way
+the figure turned (`src/scene/flight.ts`). The camera turns about its orbit centre the way
+the orbit itself turns — azimuth and elevation together about `Oz` — so it never passes over
+the pole on the way, where an orbit with a fixed up would spin the picture about the line of
+sight; a look straight down or up ends a ten-thousandth off the vertical, turned by the rule
+the flat drawing of the same step is drawn with (`drawingAxes`). A perspective camera shows a
+line end-on only from a point of that line, so where the step looks along a line (`aim`) the
+orbit centre slides onto it, the shortest way, and the camera draws back just enough for the
+sphere the figure stood in to stay as far inside the frame as it was. The flight takes
+`FLIGHT_MS` with a slow start and end, or none under `prefers-reduced-motion`; it is advanced
+by the frame loop, which asks for frames only while it runs (D-094), and a resize during it
+keeps the reach it was given. It is the teacher's choice of camera like a standard view
+(`CueFramePreparation.chooseView`), so a step revealed afterwards does not refit the frame. A
+gesture on the orbit, a standard view, the fit and the fold each end it where it stands.
 
 **The standard views** are the isometry, the four views along an axis — «сверху», «снизу»,
 «спереди», «сбоку» — and «вписать». Looking from below is a viewpoint of its own rather than a

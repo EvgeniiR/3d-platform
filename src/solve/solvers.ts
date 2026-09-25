@@ -75,6 +75,7 @@ import {
 import { FIGURE_TARGET, getTaskSpec, type Cue, type CueColor, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 import { solveSchool } from './school';
 import { solveTraces } from './traces';
+import { withStepViews } from './stepViews';
 import { solutionQuestion } from './question';
 import { cylinderLevelSectionPremises, sectionCenterName } from './roundSectionProof';
 import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionPlaneStep } from './roundSectionDerivation';
@@ -126,65 +127,53 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     }
   }
 
-  let outcome: SolveOutcome;
-  if (input.method === 'traces') {
-    outcome = solveTraces(kind, input);
-    if (!outcome.ok) return outcome;
-    const solution = { ...outcome.solution, question: solutionQuestion(kind, input, outcome.solution.question), method: input.method };
-    return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
-  }
-  if (input.method && input.method !== 'coordinate') {
-    outcome = solveSchool(kind, input, input.method);
-    if (!outcome.ok) return outcome;
-    const solution = { ...outcome.solution, question: solutionQuestion(kind,input,outcome.solution.question), method: input.method };
-    return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
-  }
+  const outcome = input.method === 'traces'
+    ? solveTraces(kind, input)
+    : input.method && input.method !== 'coordinate'
+      ? solveSchool(kind, input, input.method)
+      : solveCoordinate(kind, input);
+  if (!outcome.ok) return outcome;
+  // Every method's steps are looked at by the same rules, so the geometric and the
+  // coordinate explanation of one angle stand the class at one place (`stepViews.ts`).
+  const solution = {
+    ...withStepViews(kind, input.slots, outcome.solution),
+    question: solutionQuestion(kind, input, outcome.solution.question),
+    method: input.method ?? ('coordinate' as const),
+  };
+  return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
+}
+
+function solveCoordinate(kind: TaskKind, input: SolveInput): SolveOutcome {
   switch (kind) {
     case 'angle-lines':
-      outcome = solveAngleLines(input);
-      break;
+      return solveAngleLines(input);
     case 'angle-line-plane':
-      outcome = solveAngleLinePlane(input);
-      break;
+      return solveAngleLinePlane(input);
     case 'angle-planes':
-      outcome = solveAnglePlanes(input);
-      break;
+      return solveAnglePlanes(input);
     case 'dihedral-edge':
-      outcome = solveDihedralEdge(input);
-      break;
+      return solveDihedralEdge(input);
     case 'distance-point-plane':
-      outcome = solveDistancePointPlane(input);
-      break;
+      return solveDistancePointPlane(input);
     case 'distance-point-line':
-      outcome = solveDistancePointLine(input);
-      break;
+      return solveDistancePointLine(input);
     case 'distance-skew-lines':
-      outcome = solveDistanceSkewLines(input);
-      break;
+      return solveDistanceSkewLines(input);
     case 'plane-equation':
-      outcome = solvePlaneEquation(input);
-      break;
+      return solvePlaneEquation(input);
     case 'triangle-area':
-      outcome = solveTriangleArea(input);
-      break;
+      return solveTriangleArea(input);
     case 'tetrahedron-volume':
-      outcome = solveTetrahedronVolume(input);
-      break;
+      return solveTetrahedronVolume(input);
     case 'solid-volume':
-      outcome = solveSolidMeasure(input, 'volume');
-      break;
+      return solveSolidMeasure(input, 'volume');
     case 'solid-surface-area':
-      outcome = solveSolidMeasure(input, 'surface');
-      break;
+      return solveSolidMeasure(input, 'surface');
     case 'section':
-      outcome = solveSection(input);
-      break;
+      return solveSection(input);
     default:
       return { ok: false, error: 'Этот тип задачи пока не поддерживается' };
   }
-  if (!outcome.ok) return outcome;
-  const solution = { ...outcome.solution, question: solutionQuestion(kind,input,outcome.solution.question), method: 'coordinate' as const };
-  return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
 }
 
 /**

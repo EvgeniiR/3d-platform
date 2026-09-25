@@ -37,7 +37,8 @@ English.
 
 The drawing is part of the explanation, not a decorative preview. Solution steps can
 highlight the points, vectors, planes, angles, perpendiculars, and sections used in the
-current argument.
+current argument, and a step with a natural viewpoint turns the camera to it on request —
+along the edge of a dihedral angle, face on to a triangle.
 
 ## Designed for teaching
 
@@ -46,7 +47,9 @@ current argument.
   marked approximation.
 - **One construction in three views.** The spatial scene, net, and orthographic
   projection share the same mathematical objects and keep selection, constructions,
-  labels, and solution cues coherent.
+  labels, and solution cues coherent. «Вынести на плоскость» stands the orthographic
+  drawing on a step's own plane beside the figure, with the step's triangle or angle in
+  true shape, lettered and marked.
 - **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
   view is a flat, non-rotating page for the loose points, hidden-behind-a-plane lines, and
   angle marks a textbook uses to illustrate a problem. It can stand beside the 3D figure —

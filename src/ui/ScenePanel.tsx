@@ -8,6 +8,7 @@
 
 import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import type { FoldPlan } from '../geometry/foldPlan';
+import type { Vec } from '../geometry/vec';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
@@ -53,6 +54,8 @@ export interface SceneController {
   toggleFold: () => void;
   setStandardView: (view: StandardView) => void;
   fitView: () => void;
+  /** Fly the camera to look along a direction — a solution step's viewpoint («Взглянуть …»). */
+  flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => void;
   /** Вернуть клавиши чертежу: после закрытого меню фокус принадлежит холсту. */
   focusCanvas: () => void;
 }
@@ -461,6 +464,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     },
     setStandardView: (view: StandardView) => viewportRef.current?.setStandardView(view),
     fitView: () => viewportRef.current?.fitView(),
+    flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => viewportRef.current?.flyAlong(direction, options),
     focusCanvas: () => viewportRef.current?.focus(),
   }));
 

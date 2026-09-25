@@ -6,7 +6,7 @@ import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import { cssColor, PALETTE } from '../scene/palette';
-import type { Pt, Solution, SolutionMethod, SolveOutcome, TaskKind } from '../solve/types';
+import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
 import { describeSection, sectionOnPlane } from '../model/scene';
@@ -45,6 +45,10 @@ export interface TaskPanelProps {
   /** Presentation exposes the prepared statement and solution, never its authoring form. */
   readOnly?: boolean;
   onEditStatement?: () => void;
+  /** «Взглянуть …»: fly the camera to a step's viewpoint (`SolutionStep.view`). */
+  onLookAlong?: (step: SolutionStep) => void;
+  /** «Вынести на плоскость»: stand the flat drawing on a step's own plane. */
+  onFlatten?: (step: SolutionStep) => void;
   dispatch: (action: Action) => void;
 }
 
@@ -65,6 +69,8 @@ export function TaskPanel({
   onCancelStatementPick,
   readOnly = false,
   onEditStatement,
+  onLookAlong,
+  onFlatten,
   dispatch,
 }: TaskPanelProps): ReactNode {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -456,7 +462,7 @@ export function TaskPanel({
 
       {state.solutionStale ? <Callout kind="info" live="polite">Задача изменилась — решите заново.</Callout> : null}
       {outcome && !outcome.ok && !methodBlocked && !followedRefusal ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
-      {solution || followedRefusal ? <SolutionView state={state} solution={solution} refusal={followedRefusal} dispatch={dispatch} /> : null}
+      {solution || followedRefusal ? <SolutionView state={state} solution={solution} refusal={followedRefusal} onLookAlong={onLookAlong} onFlatten={onFlatten} dispatch={dispatch} /> : null}
     </div>
   );
 }
@@ -541,12 +547,16 @@ function SolutionView({
   state,
   solution,
   refusal,
+  onLookAlong,
+  onFlatten,
   dispatch,
 }: {
   state: AppState;
   /** Null only while the answer is followed and the solver refuses the current position. */
   solution: Solution | null;
   refusal: string | null;
+  onLookAlong?: (step: SolutionStep) => void;
+  onFlatten?: (step: SolutionStep) => void;
   dispatch: (action: Action) => void;
 }): ReactNode {
   const steps = solution?.steps ?? [];
@@ -691,6 +701,29 @@ function SolutionView({
                       </>
                     )}
                   </button>
+                  {/*
+                    Where the step is best read from, under its card rather than inside it: a
+                    press inside the card only re-selects the step. Offered from the question
+                    stage on — the class should look at the figure before it computes — and in
+                    presentation alike.
+                  */}
+                  {step.view && (onLookAlong || onFlatten) ? (
+                    <div className="step__views">
+                      {onLookAlong ? (
+                        <Button size="sm" onClick={() => onLookAlong(step)}>{`Взглянуть ${step.view.along}`}</Button>
+                      ) : null}
+                      {onFlatten && step.view.trueShape ? (
+                        <Button
+                          size="sm"
+                          ariaLabel={`Вынести на плоскость: ${step.view.plane.name}`}
+                          title={`Плоский чертёж рядом с фигурой: ${step.view.plane.name} в истинную величину`}
+                          onClick={() => onFlatten(step)}
+                        >
+                          Вынести на плоскость
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

@@ -416,6 +416,18 @@ export interface AppState {
    * whose answer is shown — `reducer` ends it the moment either stops being true.
    */
   exploring: boolean;
+  /**
+   * «Вынести на плоскость»: the step whose own plane the orthographic drawing stands on,
+   * instead of the base the lesson saved (`projectionBase`).
+   *
+   * The plane itself is not kept here: it is the step's `view`, read from the solution as
+   * it is now, so a followed answer moves the drawing with the point. Workspace state like
+   * `revealed` (D-016): not in the document, the undo history, autosave or a share. It
+   * lasts until another base is chosen in the drawing's own list or another step's plane is
+   * asked for, and the reducer drops it with the revealed steps — a question changed, a
+   * document replaced, a reload — so the saved base comes back.
+   */
+  stepPlaneId: string | null;
   /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
   faceSnap: boolean;
   /**
@@ -740,6 +752,8 @@ export type Action =
   | { type: 'reveal-all'; stepIds: readonly string[] }
   | { type: 'collapse-steps' }
   | { type: 'set-active-step'; id: string | null }
+  /** «Вынести на плоскость»: the step becomes active and its plane the drawing's base — see `AppState.stepPlaneId`. */
+  | { type: 'show-step-plane'; stepId: string }
   | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null; stage: RevealStage }
   | { type: 'toggle-hide-answer' }
   /** «Следить за ответом» — see `AppState.exploring`. */
@@ -928,6 +942,7 @@ export function createInitialState(): AppState {
     activeStepId: null,
     hideAnswer: true,
     exploring: false,
+    stepPlaneId: null,
     faceSnap: true,
     sketchAnchorSnap: true,
     sketchGridSnap: true,
@@ -3413,6 +3428,13 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-active-step':
       return { ...state, activeStepId: action.id };
 
+    // The flat drawing draws the active step's cues, so the step whose plane it stands on
+    // is made the active one in the same action.
+    case 'show-step-plane':
+      return state.stepPlaneId === action.stepId && state.activeStepId === action.stepId
+        ? state
+        : { ...state, stepPlaneId: action.stepId, activeStepId: action.stepId };
+
     // Пересчёт решения переносит раскрытые шаги на новый список: это состояние показа,
     // а не правка документа, поэтому ни истории, ни новой ревизии здесь нет.
     case 'sync-step-progress':
@@ -3506,10 +3528,14 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (state.stepReveal === action.value) return state;
       return { ...state, stepReveal: action.value, revealedStage: action.value === 'full' ? 'full' : state.revealedStage };
 
-    case 'set-projection-base':
-      return JSON.stringify(state.projectionBase) === JSON.stringify(action.base)
-        ? state
-        : { ...state, projectionBase: action.base };
+    // A base chosen in the drawing's own list replaces a step's plane even when it is the
+    // base already saved: the choice is the teacher's way back from the step to the lesson.
+    case 'set-projection-base': {
+      const released = state.stepPlaneId === null ? state : { ...state, stepPlaneId: null };
+      return JSON.stringify(released.projectionBase) === JSON.stringify(action.base)
+        ? released
+        : { ...released, projectionBase: action.base };
+    }
 
     case 'set-projection-lengths':
       return state.projectionLengths === action.value ? state : { ...state, projectionLengths: action.value };
@@ -4289,19 +4315,22 @@ export function reducer(state: AppState, action: Action): AppState {
  *
  * Dozens of transitions clear `solved`, collapse the steps or hide the answer — an edit of
  * the question, a new solve, a method switch, an opened document. Each of them would
- * otherwise have to remember the two transient states that only make sense on top:
+ * otherwise have to remember the transient states that only make sense on top:
  *
  *   · following the answer needs a solved task whose answer is shown, so it ends the
  *     moment either stops being true (D-024);
  *   · only the last revealed step can wait at its question, and only while the lesson
- *     asks for two presses, so nothing revealed or the option turned off means `'full'`.
+ *     asks for two presses, so nothing revealed or the option turned off means `'full'`;
+ *   · a step's plane on the flat drawing belongs to a step on screen, so it goes with the
+ *     revealed steps and the saved base comes back.
  */
 function withRevealInvariants(state: AppState): AppState {
   const exploring = state.exploring && state.solved && !state.hideAnswer;
   const revealedStage = state.revealed > 0 && state.stepReveal === 'question' ? state.revealedStage : 'full';
-  return exploring === state.exploring && revealedStage === state.revealedStage
+  const stepPlaneId = state.solved && state.revealed > 0 ? state.stepPlaneId : null;
+  return exploring === state.exploring && revealedStage === state.revealedStage && stepPlaneId === state.stepPlaneId
     ? state
-    : { ...state, exploring, revealedStage };
+    : { ...state, exploring, revealedStage, stepPlaneId };
 }
 
 /**
@@ -4777,6 +4806,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     activeStepId: null,
     hideAnswer: true,
     exploring: false,
+    stepPlaneId: null,
     pendingSegmentStart: null,
     segmentFromContext: undefined,
     pendingSegmentPointIds: [],

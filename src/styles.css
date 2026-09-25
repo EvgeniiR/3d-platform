@@ -4370,6 +4370,25 @@ body:has(.modal-backdrop) .storage-warning--actions {
   stroke-dasharray: 7 5;
 }
 
+/* A step's angle on the flat drawing: the projected arc over a light sector, as in the scene. */
+.proj-cue-arc {
+  stroke-width: calc(2.2px * var(--flat-line, 1));
+  stroke-linejoin: round;
+}
+
+.proj-cue-sector {
+  fill-opacity: 0.2;
+}
+
+/* The words of a step's cues read over its lines through the same halo as every caption. */
+.proj-cue-label {
+  font-family: var(--sans);
+  font-weight: 650;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+}
+
 /* ────────────────────────── задача и решение ────────────────────────── */
 
 .task-setup,
@@ -4854,6 +4873,22 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
   font-style: italic;
+}
+
+/*
+ * Where a step is read from: under its card, full-size presses that wrap their words
+ * instead of widening the column.
+ */
+.step__views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.step__views .btn {
+  white-space: normal;
+  text-align: left;
 }
 
 .step__note {

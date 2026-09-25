@@ -21,6 +21,7 @@ import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
 import { fitDistance as frameFitDistance, reframeScale } from './frame';
 import { standingReach } from '../geometry/continuation';
 import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
+import { planFlight, type Flight } from './flight';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
@@ -610,8 +611,16 @@ export class Viewport {
   private readonly framePreparation = new CueFramePreparation();
   private cameraGesture: {position: THREE.Vector3; target: THREE.Vector3} | null = null;
   private readonly beginCameraGesture = () => {
+    // A hand on the orbit takes the camera over: a flight in progress stops where it is.
+    this.flight = null;
     this.cameraGesture = {position: this.camera.position.clone(), target: this.controls.target.clone()};
   };
+  /**
+   * The camera's flight to a step's viewpoint while it lasts (`flyAlong`). The frame loop
+   * advances it and asks for frames only while it runs (D-094); every other way of setting
+   * the camera — a gesture, a standard view, the fit, the fold — ends it.
+   */
+  private flight: { plan: Flight; started: number; reach: number } | null = null;
   private readonly trackCameraGesture = () => {
     if (this.cameraGesture && (this.camera.position.distanceToSquared(this.cameraGesture.position) > 1e-16
       || this.controls.target.distanceToSquared(this.cameraGesture.target) > 1e-16)) this.framePreparation.chooseView();
@@ -890,6 +899,7 @@ export class Viewport {
   /** Fit the current figure without changing document or presentation state. */
   fitView(): void {
     this.invalidate();
+    this.flight = null;
     if (this.fold) this.fitFoldView();
     else this.resetView();
     this.framePreparation.chooseView();
@@ -1046,6 +1056,7 @@ export class Viewport {
    */
   setStandardView(view: StandardView, automatic = false): void {
     this.invalidate();
+    this.flight = null;
     if (!automatic) this.framePreparation.chooseView();
     const distance = this.fitDistance();
     const directions: Record<StandardView, THREE.Vector3> = {
@@ -1058,6 +1069,50 @@ export class Viewport {
     this.camera.position.copy(this.sceneCentre).addScaledVector(directions[view], distance);
     this.controls.target.copy(this.sceneCentre);
     this.controls.update();
+  }
+
+  /**
+   * Fly the camera round to look along `direction` — the viewpoint of a solution step
+   * («Взглянуть …»).
+   *
+   * The camera orbits the point it looks at, over `FLIGHT_MS` with a slow start and end
+   * (`planFlight`); a reader who asked the system for reduced motion gets the end at once.
+   * Where the step looks along a line (`aim`), the centre of the orbit slides onto that line
+   * so that it is seen end-on, and the camera draws back just enough to keep the figure as
+   * far inside the frame as it was. Like a standard view it is the teacher's choice of
+   * camera, so a step revealed afterwards does not refit the frame over it. A gesture on
+   * the orbit ends the flight where it stands.
+   */
+  flyAlong(direction: Vec, options: { up?: Vec | null; aim?: Vec | null } = {}): void {
+    this.invalidate();
+    this.framePreparation.chooseView();
+    const reducedMotion = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    const plan = planFlight(
+      { position: this.camera.position.toArray(), target: this.controls.target.toArray() },
+      direction,
+      { ...options, figure: { centre: this.sceneCentre.toArray(), radius: Math.max(this.sceneRadius, 1e-6) }, reducedMotion },
+    );
+    this.flight = plan ? { plan, started: performance.now(), reach: 1 } : null;
+    if (this.flight) this.advanceFlight(this.flight.started);
+  }
+
+  /**
+   * One frame of the flight. A container resized in the middle of it keeps the reach it was
+   * just given (`keepFrameReach` scales `reach`) instead of being pulled back to the
+   * distance the flight had planned.
+   */
+  private advanceFlight(now: number): void {
+    const flight = this.flight;
+    if (!flight) return;
+    const elapsed = now - flight.started;
+    const pose = flight.plan.poseAt(elapsed);
+    this.controls.target.set(...pose.target);
+    this.camera.position.set(...pose.position).sub(this.controls.target).multiplyScalar(flight.reach).add(this.controls.target);
+    this.controls.update();
+    this.labelsDirty = true;
+    this.needsRender = true;
+    if (flight.plan.done(elapsed)) this.flight = null;
   }
 
   // ────────────────────────────── построение ──────────────────────────────
@@ -1999,6 +2054,8 @@ export class Viewport {
    */
   setFold(state: FoldState | null): void {
     this.invalidate();
+    // The fold carries the camera itself and returns it to the frame it recorded.
+    if (state && state.t > 0) this.flight = null;
     if (!state || state.t <= 0) {
       if (this.fold) this.clearFold();
       return;
@@ -4396,6 +4453,7 @@ export class Viewport {
       if (recorded.lengthSq() < 1e-12) continue;
       frame.position.copy(frame.target).addScaledVector(recorded, scale);
     }
+    if (this.flight) this.flight.reach *= scale;
     const offset = this.camera.position.clone().sub(this.controls.target);
     if (offset.lengthSq() < 1e-12) return;
     this.camera.position.copy(this.controls.target).addScaledVector(offset, scale);
@@ -4489,6 +4547,8 @@ export class Viewport {
     // Hover is resolved once per frame rather than once per movement: there is nothing
     // to answer a movement with in between two frames.
     this.applyPendingHover();
+    // A flight to a step's viewpoint draws every frame while it runs, and only then.
+    if (this.flight) this.advanceFlight(performance.now());
     // The orbit keeps going after the hand has let go, and `update` answers whether that
     // inertia moved the camera in this frame.
     if (this.controls.update()) this.needsRender = true;

@@ -12,7 +12,7 @@
  * это равенство скалярного произведения нулю, а не сравнение с epsilon.
  */
 
-import type { ProjectionBase } from '../geometry/project';
+import type { DrawingBase } from '../geometry/project';
 import type { Plane } from '../geometry/section';
 import { angleAnswer, formatNumber, radToPlain } from '../math/format';
 import { radAbs, radDiv, radIsZero, radMul } from '../math/rad';
@@ -56,7 +56,10 @@ function figureCentre(geometry: FigureGeometry): V3 | null {
  * Точная плоскость чертежа. Сторона нормали значения не имеет: расстояние берётся
  * по модулю, а параллельность и прямой угол от направления не зависят.
  */
-export function projectionPlaneOf(geometry: FigureGeometry, base: ProjectionBase): Plane | null {
+export function projectionPlaneOf(geometry: FigureGeometry, base: DrawingBase): Plane | null {
+  // A step's plane arrives exact: the solver derived it from the task, so the labels are
+  // decided on the very values the step computed with.
+  if (base.kind === 'direction') return vIsZero(base.direction) ? null : { point: base.through, normal: base.direction };
   if (base.kind === 'vertex') {
     const point = geometry.points.find((candidate) => candidate.id === base.id);
     const centre = figureCentre(geometry);
@@ -89,7 +92,7 @@ export interface ProjectionLabels {
 
 export function projectionLabels(
   geometry: FigureGeometry,
-  base: ProjectionBase,
+  base: DrawingBase,
 ): ProjectionLabels | null {
   const plane = projectionPlaneOf(geometry, base);
   if (!plane) return null;

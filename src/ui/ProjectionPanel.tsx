@@ -43,25 +43,9 @@ import { pickCircleOnScreen } from '../scene/circlePicking';
 import { chooseFlatObject, pointInPolygon, segmentScreenHit } from './flatPicking';
 import type { RenderFigure } from '../scene/viewport';
 
-/** A solution or statement cue already translated to the drawing. */
-type ProjectionShapeOverlay = {
-  id: string;
-  kind: 'point' | 'segment' | 'polygon';
-  at: Pt2[];
-  color: string;
-  label?: string;
-  dashed?: boolean;
-  /** Линия закрыта телом и зависит от глобального режима «Пунктир». */
-  hidden?: boolean;
-  filled?: boolean;
-};
+import type { ProjectionOverlay } from './projectionCues';
 
-export type ProjectionOverlay = ProjectionShapeOverlay | {
-  id: string;
-  kind: 'body';
-  bodyId: string;
-  color: string;
-};
+export type { ProjectionOverlay };
 
 export interface ProjectionPanelProps {
   projection: Projection;
@@ -1020,43 +1004,80 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           </g>
         ) : null}
 
-        <g>
-          {props.overlay.map((shape) =>
-            shape.kind === 'body' ? null : shape.kind === 'polygon' ? (
-              <polygon
-                key={shape.id}
-                className="proj-cue"
-                points={shape.at.map((p) => toSvg(p).join(',')).join(' ')}
-                fill={shape.filled ? shape.color : 'none'}
-                stroke="none"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : shape.kind === 'segment' ? (
-              <line
-                key={shape.id}
-                className={
-                  shape.dashed || (props.dashed && shape.hidden)
-                    ? 'proj-cue-line proj-cue-line--dashed'
-                    : 'proj-cue-line'
-                }
-                data-testid={shape.hidden ? 'projection-cue-hidden' : undefined}
-                x1={toSvg(shape.at[0])[0]}
-                y1={toSvg(shape.at[0])[1]}
-                x2={toSvg(shape.at[1])[0]}
-                y2={toSvg(shape.at[1])[1]}
-                stroke={shape.color}
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : (
-              <circle
-                key={shape.id}
-                cx={toSvg(shape.at[0])[0]}
-                cy={toSvg(shape.at[0])[1]}
-                r={font * 0.24}
-                fill={shape.color}
-              />
-            ),
-          )}
+        {/* The cues of the active step, the statement and the hovered row, projected like
+            the figure (`projectCues`): the step's own drawing on its own plane. */}
+        <g data-testid="projection-cues">
+          {props.overlay.map((shape) => {
+            switch (shape.kind) {
+              case 'polygon':
+                return (
+                  <polygon
+                    key={shape.id}
+                    className="proj-cue"
+                    data-testid="projection-cue-polygon"
+                    points={shape.at.map((p) => toSvg(p).join(',')).join(' ')}
+                    fill={shape.filled ? shape.color : 'none'}
+                    stroke="none"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              case 'segment': {
+                const className = shape.dashed || (props.dashed && shape.hidden)
+                  ? 'proj-cue-line proj-cue-line--dashed'
+                  : 'proj-cue-line';
+                return shape.arrow ? (
+                  <g key={shape.id} data-testid="projection-cue-vector">
+                    <FlatSegment className={className} a={toSvg(shape.at[0])} b={toSvg(shape.at[1])} style={{ color: shape.color, arrow: true }} head={font * 0.42} />
+                  </g>
+                ) : (
+                  <line
+                    key={shape.id}
+                    className={className}
+                    data-testid={shape.hidden ? 'projection-cue-hidden' : 'projection-cue-segment'}
+                    x1={toSvg(shape.at[0])[0]}
+                    y1={toSvg(shape.at[0])[1]}
+                    x2={toSvg(shape.at[1])[0]}
+                    y2={toSvg(shape.at[1])[1]}
+                    stroke={shape.color}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              }
+              case 'angle':
+                return (
+                  <g key={shape.id} data-testid="projection-cue-angle">
+                    {shape.sector ? (
+                      <polygon
+                        className="proj-cue-sector"
+                        points={shape.sector.map((p) => toSvg(p).join(',')).join(' ')}
+                        fill={shape.color}
+                        stroke="none"
+                      />
+                    ) : null}
+                    <polyline
+                      className="proj-cue-arc"
+                      points={shape.at.map((p) => toSvg(p).join(',')).join(' ')}
+                      fill="none"
+                      stroke={shape.color}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </g>
+                );
+              case 'point':
+                return (
+                  <circle
+                    key={shape.id}
+                    data-testid="projection-cue-point"
+                    cx={toSvg(shape.at)[0]}
+                    cy={toSvg(shape.at)[1]}
+                    r={font * 0.24}
+                    fill={shape.color}
+                  />
+                );
+              default:
+                return null;
+            }
+          })}
         </g>
 
         <g>
@@ -1106,6 +1127,32 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   </text>
                 ) : null}
               </g>
+            );
+          })}
+        </g>
+
+        {/* The words the cues carry, over everything else: a letter clear of the lines
+            out of its point, a side's name across the side, φ outside its arc. */}
+        <g>
+          {props.overlay.map((shape) => {
+            if (shape.kind !== 'label') return null;
+            const spot = toSvg(shape.at);
+            const gap = font * 0.55;
+            return (
+              <text
+                key={shape.id}
+                className="proj-cue-label"
+                data-testid="projection-cue-label"
+                x={spot[0] + shape.away[0] * gap}
+                y={spot[1] - shape.away[1] * gap}
+                fontSize={font * 0.9}
+                strokeWidth={halo}
+                fill={shape.color}
+                textAnchor={shape.away[0] > 0.35 ? 'start' : shape.away[0] < -0.35 ? 'end' : 'middle'}
+                dominantBaseline="middle"
+              >
+                {shape.text}
+              </text>
             );
           })}
         </g>

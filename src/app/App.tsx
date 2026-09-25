@@ -12,19 +12,16 @@ import { tryParseExact } from '../math/parse';
 import { radDiv, radIsZero, radToNumber } from '../math/rad';
 import { rat } from '../math/rational';
 import { vApprox, vDot, vLenSq, vSub, type V3 } from '../math/vec3';
-import { projectedCircle } from '../geometry/circle';
 import { solidNetSegment, unfoldSolid, type NetMeasure, type NetSolid, type NetSurfacePosition, type SolidNet } from '../geometry/solidNet';
 import { mergeConeFoldMarks, type FoldPlan } from '../geometry/foldPlan';
-import type { Pt2 } from '../geometry/vec';
 import { footOnPlane } from '../geometry/section';
 import { surfaceCircles, surfaceMarks, surfaceSegments, unfoldFigure } from '../geometry/unfold';
 import {
   baseExists,
   defaultBase,
   project,
-  projectVisibilitySpans,
   sameProjectionBase,
-  spaceToFlat,
+  type DrawingBase,
   type ProjectionBase,
 } from '../geometry/project';
 import { type DragConstraint, dragConstraintFor } from '../model/drag';
@@ -62,13 +59,13 @@ import {
   resolveScene,
 } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
-import { bodyColor, cssColor, PALETTE, segmentColor } from '../scene/palette';
+import { bodyColor, segmentColor } from '../scene/palette';
 import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
 import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, ScenePickHit } from '../scene/viewport';
 import { solve, type SolveInput } from '../solve/solvers';
 import { getMethodOptions } from '../solve/methods';
 import { reconcileProgress } from '../solve/steps';
-import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
@@ -85,6 +82,7 @@ import {
 } from '../ui/Modals';
 import { NetPanel } from '../ui/NetPanel';
 import { ProjectionPanel, type ProjectionOverlay } from '../ui/ProjectionPanel';
+import { projectCues } from '../ui/projectionCues';
 import { SketchPanel } from '../ui/SketchPanel';
 import { SketchInspector } from '../ui/SketchInspector';
 import { flatStyles } from '../ui/flat';
@@ -243,6 +241,12 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
     })
     .map((axis) => def[axis]);
 }
+
+/**
+ * The key of a step's plane in the list of bases. It is never parsed back into a base: the
+ * entry is the one already standing, and choosing it changes nothing.
+ */
+const STEP_PLANE_KEY = 'step:';
 
 /** База выносного чертежа в строке для списка выбора и обратно. */
 function parseBaseKey(value: string): ProjectionBase | null {
@@ -1915,74 +1919,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [resolved, state.scale],
   );
 
-  /**
-   * Выносной чертёж. База переживает правку фигуры, пока в ней есть то, относительно
-   * чего чертёж построен; исчезла — берём первую грань, чтобы панель не опустела.
-   */
-  const projectionBase = useMemo<ProjectionBase | null>(() => {
-    const chosen = state.projectionBase;
-    if (chosen && baseExists(figure, chosen)) return chosen;
-    return defaultBase(figure);
-  }, [figure, state.projectionBase]);
-
-  const projection = useMemo(() => {
-    const built = project(figure, projectionBase ?? { kind: 'face', ids: [] });
-    // То же, что и у развёртки: у сцены с одним круглым телом причина другая, и
-    // `project` называет её сам.
-    if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
-    const blocked = capabilityError(geometry.analysis, 'projection');
-    return blocked ? { ...built, warning: blocked } : built;
-  }, [figure, projectionBase, geometry.analysis, geometry.faces.length]);
-
-  // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
-  // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
-  const projectionText = useMemo(() => {
-    const labels = projectionBase ? projectionLabels(geometry, projectionBase) : null;
-    if (!labels || !hasLabel(state.scale)) return labels;
-    return {
-      ...labels,
-      heightOf(id: string) {
-        const value = labels.heightOf(id);
-        return value === null ? null : dimensionalPlain(value, 1, state.scale);
-      },
-    };
-  }, [geometry, projectionBase, state.scale]);
-
-  const baseOptions = useMemo(() => {
-    const nameOf = (id: string) => displayName(resolved.byId.get(id)?.name ?? '?');
-    return [
-      // Грань зовётся в списке тем же именем, что в инспекторе, в каталоге и в заголовке
-      // меню: обход у неё один на всю площадку, иначе «Грань ABCD» пришлось бы искать
-      // в списке под именем «DCBA».
-      ...figure.faces.map((face) => {
-        const refs = faceRefsForDisplay(state.scene, face.ids);
-        return { value: `f:${refs.join(',')}`, label: refs.map(nameOf).join(''), group: 'Грани' };
-      }),
-      ...figure.points
-        .filter((point) => point.role === 'vertex')
-        .map((point) => ({ value: `v:${point.id}`, label: displayName(point.name), group: 'Вершины' })),
-      ...solveBodies.flatMap((body) => body.kind === 'sphere'
-        ? [{ value: `bs:${body.id}`, label: `${body.label}: вид шара`, group: 'Круглые тела' }]
-        : [
-            { value: `bs:${body.id}`, label: `${body.label}: поперёк оси`, group: 'Круглые тела' },
-            { value: `ba:${body.id}`, label: `${body.label}: вдоль оси`, group: 'Круглые тела' },
-          ]),
-    ];
-  }, [figure, resolved, solveBodies, state.scene]);
-
-  /**
-   * Какую строку списка считать выбранной. Основание приходит и из документа, и из меню
-   * грани, и обход вершин в нём может быть любым — грань от этого не меняется. Поэтому
-   * строка ищется по самому основанию, а не по совпадению ключей.
-   */
-  const baseKey = useMemo(() => {
-    if (!projectionBase) return '';
-    const match = baseOptions.find((option) => {
-      const base = parseBaseKey(option.value);
-      return base !== null && sameProjectionBase(base, projectionBase);
-    });
-    return match?.value ?? '';
-  }, [baseOptions, projectionBase]);
 
   // Что можно двигать мышью: карта готовых ограничений для сцены.
   const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {
@@ -2232,6 +2168,110 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [solution, state.activeStepId, state.revealed]);
 
   /**
+   * Выносной чертёж. База переживает правку фигуры, пока в ней есть то, относительно
+   * чего чертёж построен; исчезла — берём первую грань, чтобы панель не опустела.
+   */
+  const projectionBase = useMemo<ProjectionBase | null>(() => {
+    const chosen = state.projectionBase;
+    if (chosen && baseExists(figure, chosen)) return chosen;
+    return defaultBase(figure);
+  }, [figure, state.projectionBase]);
+
+  /**
+   * «Вынести на плоскость»: the step whose plane the drawing stands on, while it is a step
+   * on screen with a plane of its own. Its view is read from the solution as it is now, so
+   * a followed answer carries the drawing along with the moving point. A drag that hides
+   * the solution for its duration keeps the plane it started from, instead of flicking to
+   * the saved base and back at every frame.
+   */
+  const lastStepPlane = useRef<{ number: number; view: Extract<StepView, { trueShape: true }> } | null>(null);
+  const stepPlane = useMemo(() => {
+    if (state.stepPlaneId === null) return null;
+    if (!solution) return state.dragging ? lastStepPlane.current : null;
+    const index = solution.steps.findIndex((step) => step.id === state.stepPlaneId);
+    const view = index >= 0 && index < state.revealed ? solution.steps[index].view : undefined;
+    return view?.trueShape ? { number: index + 1, view } : null;
+  }, [solution, state.stepPlaneId, state.revealed, state.dragging]);
+  useEffect(() => { lastStepPlane.current = stepPlane; }, [stepPlane]);
+
+  /** What the drawing is built relative to: the step's plane, or the base the lesson keeps. */
+  const drawingBase = useMemo<DrawingBase | null>(() => stepPlane
+    ? { kind: 'direction', direction: stepPlane.view.direction, ...(stepPlane.view.up ? { up: stepPlane.view.up } : {}), through: stepPlane.view.plane.through }
+    : projectionBase, [projectionBase, stepPlane]);
+
+  const projection = useMemo(() => {
+    const built = project(figure, drawingBase ?? { kind: 'face', ids: [] });
+    // То же, что и у развёртки: у сцены с одним круглым телом причина другая, и
+    // `project` называет её сам.
+    if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
+    const blocked = capabilityError(geometry.analysis, 'projection');
+    return blocked ? { ...built, warning: blocked } : built;
+  }, [figure, drawingBase, geometry.analysis, geometry.faces.length]);
+
+  // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
+  // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
+  const projectionText = useMemo(() => {
+    const labels = drawingBase ? projectionLabels(geometry, drawingBase) : null;
+    if (!labels || !hasLabel(state.scale)) return labels;
+    return {
+      ...labels,
+      heightOf(id: string) {
+        const value = labels.heightOf(id);
+        return value === null ? null : dimensionalPlain(value, 1, state.scale);
+      },
+    };
+  }, [geometry, drawingBase, state.scale]);
+
+  const baseOptions = useMemo(() => {
+    const nameOf = (id: string) => displayName(resolved.byId.get(id)?.name ?? '?');
+    return [
+      // A step's plane stands in the list as the current entry while the drawing is on it;
+      // choosing any other entry — the saved one included — returns to the lesson's bases.
+      ...(stepPlane && state.stepPlaneId
+        ? [{ value: `${STEP_PLANE_KEY}${state.stepPlaneId}`, label: `плоскость шага ${stepPlane.number}: ${stepPlane.view.plane.name}`, group: 'Решение' }]
+        : []),
+      // Грань зовётся в списке тем же именем, что в инспекторе, в каталоге и в заголовке
+      // меню: обход у неё один на всю площадку, иначе «Грань ABCD» пришлось бы искать
+      // в списке под именем «DCBA».
+      ...figure.faces.map((face) => {
+        const refs = faceRefsForDisplay(state.scene, face.ids);
+        return { value: `f:${refs.join(',')}`, label: refs.map(nameOf).join(''), group: 'Грани' };
+      }),
+      ...figure.points
+        .filter((point) => point.role === 'vertex')
+        .map((point) => ({ value: `v:${point.id}`, label: displayName(point.name), group: 'Вершины' })),
+      ...solveBodies.flatMap((body) => body.kind === 'sphere'
+        ? [{ value: `bs:${body.id}`, label: `${body.label}: вид шара`, group: 'Круглые тела' }]
+        : [
+            { value: `bs:${body.id}`, label: `${body.label}: поперёк оси`, group: 'Круглые тела' },
+            { value: `ba:${body.id}`, label: `${body.label}: вдоль оси`, group: 'Круглые тела' },
+          ]),
+    ];
+  }, [figure, resolved, solveBodies, state.scene, state.stepPlaneId, stepPlane]);
+
+  /**
+   * The saved base the drawing stands on right now — none while it stands on a step's plane.
+   * «Смотреть на эту грань» asks it whether pressing would change anything.
+   */
+  const standingBase: ProjectionBase | null = stepPlane ? null : projectionBase;
+
+  /**
+   * Какую строку списка считать выбранной. Основание приходит и из документа, и из меню
+   * грани, и обход вершин в нём может быть любым — грань от этого не меняется. Поэтому
+   * строка ищется по самому основанию, а не по совпадению ключей. A step's plane is its
+   * own entry.
+   */
+  const baseKey = useMemo(() => {
+    if (stepPlane && state.stepPlaneId) return `${STEP_PLANE_KEY}${state.stepPlaneId}`;
+    if (!projectionBase) return '';
+    const match = baseOptions.find((option) => {
+      const base = parseBaseKey(option.value);
+      return base !== null && sameProjectionBase(base, projectionBase);
+    });
+    return match?.value ?? '';
+  }, [baseOptions, projectionBase, state.stepPlaneId, stepPlane]);
+
+  /**
    * Решение пересчитали — переносим раскрытые шаги на новый список по их именам.
    * Иначе включение единицы длины сворачивало бы всё, что учитель уже показал классу.
    *
@@ -2393,63 +2433,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return [{ kind: 'body', id: hoveredObject.id, color: 'focus' }];
   }, [circles, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene]);
 
-  /** Решение видно и на чертеже: сечение, векторы и отмеченные точки падают на него. */
-  const projectionOverlay = useMemo<ProjectionOverlay[]>(() => {
-    const flat = (points: readonly V3[]) => points.map((at) => spaceToFlat(projection, vApprox(at)));
-    const shapes: ProjectionOverlay[] = [];
-
-    for (const [index, cue] of [...cues, ...statementCues, ...hoverCues].entries()) {
-      const id = `cue-${index}`;
-      const color = cssColor(PALETTE.cue[cue.color]);
-      if (cue.kind === 'body') {
-        shapes.push({ id, kind: 'body', bodyId: cue.id, color });
-      } else if (cue.kind === 'circle') {
-        // Круг решения на плоском чертеже — эллипс, как и всякая окружность.
-        const radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
-        const ellipse = projectedCircle(
-          vApprox(cue.center),
-          vApprox(cue.normal),
-          radius,
-          (at) => spaceToFlat(projection, at),
-        );
-        if (ellipse) {
-          const steps = 96;
-          const points: Pt2[] = [];
-          for (let step = 0; step < steps; step += 1) {
-            const t = (2 * Math.PI * step) / steps;
-            const x = ellipse.rx * Math.cos(t);
-            const y = ellipse.ry * Math.sin(t);
-            const cos = Math.cos(ellipse.angle);
-            const sin = Math.sin(ellipse.angle);
-            points.push([ellipse.center[0] + x * cos - y * sin, ellipse.center[1] + x * sin + y * cos]);
-          }
-          shapes.push({ id, kind: 'polygon', at: points, color });
-        }
-      } else if (cue.kind === 'point') {
-        shapes.push({ id, kind: 'point', at: flat([cue.at]), color });
-      } else if (cue.kind === 'vector') {
-        shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color });
-      } else if (cue.kind === 'segment') {
-        shapes.push({ id, kind: 'segment', at: flat([cue.from, cue.to]), color, dashed: cue.dashed });
-      } else if (cue.kind === 'polygon') {
-        shapes.push({ id, kind: 'polygon', at: flat(cue.points), color, filled: cue.filled });
-        for (let side = 0; side < cue.points.length; side += 1) {
-          const from = vApprox(cue.points[side]);
-          const to = vApprox(cue.points[(side + 1) % cue.points.length]);
-          for (const [piece, span] of projectVisibilitySpans(projection, from, to).entries()) {
-            shapes.push({
-              id: `${id}-side-${side}-${piece}`,
-              kind: 'segment',
-              at: [span.a, span.b],
-              color,
-              hidden: span.hidden,
-            });
-          }
-        }
-      }
-    }
-    return shapes;
-  }, [cues, hoverCues, projection, statementCues]);
+  /**
+   * The step's drawing on the orthographic drawing too: its points lettered, its sides
+   * named, its angle marked, projected like the figure (`projectCues`). A letter the figure
+   * already writes at the same place is not written twice.
+   */
+  const projectionOverlay = useMemo<ProjectionOverlay[]>(
+    () => projectCues(projection, [...cues, ...statementCues, ...hoverCues], state.flags.labels ? figure.points : []),
+    [cues, figure.points, hoverCues, projection, state.flags.labels, statementCues],
+  );
 
   /**
    * Лучи проецирования показываются в сцене, а не на чертеже: при ортогональной
@@ -2460,7 +2452,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // Подсказки идут в сцену — считать их, когда сцены рядом с чертежом нет, незачем.
     // This introduction compares views before teaching projection planes and rays.
     const shown = !practice && state.centerView === 'projection' && state.withFigure;
-    const plane = shown && projectionBase ? projectionPlaneOf(geometry, projectionBase) : null;
+    const plane = shown && drawingBase ? projectionPlaneOf(geometry, drawingBase) : null;
     if (!plane) return [];
 
     const outline =
@@ -2475,7 +2467,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       marks.push({ kind: 'point', at: foot, color: 'aux' });
     }
     return marks;
-  }, [geometry, projection, projectionBase, state.centerView, state.withFigure, Boolean(practice)]);
+  }, [geometry, projection, drawingBase, state.centerView, state.withFigure, Boolean(practice)]);
 
   /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
   const sceneCues = useMemo<readonly Cue[]>(
@@ -2533,6 +2525,50 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const focusView: CenterView = sketchPaired ? state.sketchFocus : state.centerView;
 
+  /**
+   * «Взглянуть …» on a step card: the step becomes the active one and the camera flies to
+   * its viewpoint. Where no figure is on screen, the figure is put beside the flat drawing
+   * first — the saved presentation choice «фигура рядом», as if the teacher had pressed it —
+   * and the flight starts once the scene is there. The flight itself is the teacher's
+   * camera, never document state.
+   */
+  const pendingFlight = useRef<StepView | null>(null);
+  const flyTo = useCallback((view: StepView) => {
+    sceneController.current?.flyAlong(vApprox(view.direction), {
+      up: view.up ? vApprox(view.up) : null,
+      aim: view.aim ? vApprox(view.aim) : null,
+    });
+  }, []);
+  const lookAlong = (step: SolutionStep) => {
+    if (!step.view) return;
+    dispatch({ type: 'set-active-step', id: step.id });
+    if (withFigure) {
+      flyTo(step.view);
+      return;
+    }
+    pendingFlight.current = step.view;
+    dispatch({ type: 'set-with-figure', value: true });
+  };
+  useEffect(() => {
+    const view = pendingFlight.current;
+    if (!withFigure || !view) return;
+    pendingFlight.current = null;
+    flyTo(view);
+  }, [flyTo, withFigure]);
+
+  /**
+   * «Вынести на плоскость»: the orthographic drawing stands on the step's own plane, beside
+   * the figure, so the class sees where the flat triangle comes from. Which tab is open and
+   * whether the figure stands beside it are the lesson's saved presentation choices and go
+   * through their ordinary actions; the step's plane itself is transient (`stepPlaneId`).
+   */
+  const flatten = (step: SolutionStep) => {
+    if (!step.view?.trueShape) return;
+    dispatch({ type: 'show-step-plane', stepId: step.id });
+    if (state.centerView !== 'projection') dispatch({ type: 'set-center-view', view: 'projection' });
+    if (!state.withFigure) dispatch({ type: 'set-with-figure', value: true });
+  };
+
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flat();
     if (state.pendingSegmentStart) ids.push(state.pendingSegmentStart);
@@ -2553,7 +2589,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * context menu's, the status strip's and the running request's. Worded in one place, a
    * request cannot ask for something in words the button never said.
    */
-  const actionContext: ObjectActionContext = { state, faces: geometry.faces, projectionBase };
+  const actionContext: ObjectActionContext = { state, faces: geometry.faces, projectionBase: standingBase };
   /**
    * The action over several objects that is waiting for the rest of them, planned against
    * what has been named so far. Recomputed rather than stored (see `collectingActionId`),
@@ -2844,7 +2880,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
     if (state.mode === 'select') {
       const contextual = selectionContextStatus(
-        { state, faces: geometry.faces, projectionBase },
+        { state, faces: geometry.faces, projectionBase: standingBase },
         selectedObjects,
       );
       if (contextual) return sceneStatus(contextual.mode, contextual.message, 'action');
@@ -3822,7 +3858,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </p>
           {(contextMenu.selection
             ? objectMenuActions(
-              { state, faces: geometry.faces, hit: contextMenu.hit, projectionBase },
+              { state, faces: geometry.faces, hit: contextMenu.hit, projectionBase: standingBase },
               contextMenu.selection,
             )
             : sceneMenuActions({
@@ -4201,7 +4237,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 bodies={bodies}
                 figureAnalysis={geometry.analysis}
                 faces={geometry.faces}
-                projectionBase={projectionBase}
+                projectionBase={standingBase}
                 edges={topologyEdges}
                 selections={selectedObjects}
                 onSelect={(selection) => selectObject(selection)}
@@ -4589,9 +4625,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 baseKey={baseKey}
                 baseOptions={baseOptions}
                 taughtBase={taughtChoice?.control === 'projection-base' ? taughtChoice.value : undefined}
-                onBaseChange={(value) =>
-                  dispatch({ type: 'set-projection-base', base: parseBaseKey(value) })
-                }
+                onBaseChange={(value) => {
+                  if (!value.startsWith(STEP_PLANE_KEY)) dispatch({ type: 'set-projection-base', base: parseBaseKey(value) });
+                }}
                 labels={projectionText}
                 styles={flatStyles(figure.segments, [...figure.circles, ...figure.sections, ...figure.bodies])}
                 bodyLabels={projectionBodyLabels}
@@ -4933,6 +4969,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   cancelStatementScenePick();
                 }}
                 readOnly={presentationMode}
+                // The guided first drawing walks a fixed route and has no step views in it.
+                onLookAlong={practice ? undefined : lookAlong}
+                onFlatten={practice ? undefined : flatten}
                 onEditStatement={() => {
                   setPresentationMode(false);
                   setRightOpen(true);

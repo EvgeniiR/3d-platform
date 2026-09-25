@@ -12,7 +12,10 @@
  *   диагонали AC₁ даёт правильный шестиугольник, и шестиугольное сечение перестаёт
  *   быть загадкой;
  * - **круглое тело** — ни грани, ни вершины у него нет, поэтому база своя: поперёк оси
- *   (цилиндр встаёт прямоугольником, конус треугольником — так их и рисуют) и вдоль оси.
+ *   (цилиндр встаёт прямоугольником, конус треугольником — так их и рисуют) и вдоль оси;
+ * - **направление** — взгляд вдоль направления, которое назвал шаг решения («Вынести на
+ *   плоскость»): плоскость его фигуры встаёт поперёк взгляда, и фигура видна в истинную
+ *   величину. Такая база не хранится в документе — её держит идущий урок.
  *
  * Проекция — не движение: длины и углы она сохраняет только у того, что параллельно
  * плоскости чертежа. Поэтому модуль отвечает лишь за раскладку, а решает, что можно
@@ -27,6 +30,7 @@
  * Модуль намеренно не знает ни про three.js, ни про React — только числа.
  */
 
+import { vApprox, type V3 } from '../math/vec3';
 import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
 import { standingReach } from './continuation';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, solidSpan, sphereEquator, type Solid } from './quadric';
@@ -61,6 +65,28 @@ export type ProjectionBase =
   | { kind: 'vertex'; id: string }
   | { kind: 'body-axis'; id: string }
   | { kind: 'body-side'; id: string };
+
+/**
+ * A look along an arbitrary direction: the plane of a solution step (`StepView`).
+ *
+ * The direction and the point are exact, like the step that named them: the layout here
+ * normalises them, and the exact side (`src/model/projection.ts`) decides from the very
+ * same values which lengths the drawing keeps and how far each point stands from the plane
+ * through `through`. It is workspace state and never a saved base — a document holds only
+ * a `ProjectionBase`, so its format does not know this kind exists.
+ */
+export interface DirectionBase {
+  kind: 'direction';
+  /** The viewing direction, from the viewer into the figure; non-zero. */
+  direction: V3;
+  /** Where the drawing's vertical goes when the direction is itself vertical. */
+  up?: V3;
+  /** A point of the plane of the drawing. */
+  through: V3;
+}
+
+/** Everything a drawing can be built relative to: a saved base or a step's own plane. */
+export type DrawingBase = ProjectionBase | DirectionBase;
 
 /** Фигура, как её видит чертёж. Совпадает по форме с `RenderFigure` — лишних сборок нет. */
 export interface ProjectionInput {
@@ -216,7 +242,7 @@ export interface ProjectedBody {
 }
 
 export interface Projection {
-  base: ProjectionBase;
+  base: DrawingBase;
   /** Внутренняя точка выпуклого тела, общая для нормалей и заслонения. */
   centre: Vec;
   /** Начало и орты плоскости чертежа. */
@@ -282,17 +308,36 @@ export function figureCenter(input: ProjectionInput): Vec {
  * вдоль `view` ex смотрит вправо, а ey вверх. Зеркальный чертёж был бы просто неверным.
  */
 function frameOf(origin: Vec, view: Vec, hint: Vec | null): Frame {
+  return { origin, ...drawingAxes(view, hint) };
+}
+
+/**
+ * The right and the up of a look along `view` — the rule of `frameOf`, without an origin.
+ *
+ * Exported for the camera: a flight to a step's viewpoint (`src/scene/flight.ts`) has to
+ * end with the same up the flat drawing of that step is drawn with, and where the world
+ * vertical has no image — a look straight up or down — only this rule decides it.
+ */
+export function drawingAxes(view: Vec, hint: Vec | null): { ex: Vec; ey: Vec } {
   const upright = reject(WORLD_Z, view);
   if (Math.hypot(upright[0], upright[1], upright[2]) > UPRIGHT_MIN) {
     const ey = unit(upright) as Vec;
-    return { origin, ex: cross(view, ey), ey };
+    return { ex: cross(view, ey), ey };
   }
 
   const ex =
     (hint ? unit(reject(hint, view)) : null) ??
     unit(reject(WORLD_X, view)) ??
     (unit(reject(WORLD_Y, view)) as Vec);
-  return { origin, ex, ey: cross(ex, view) };
+  return { ex, ey: cross(ex, view) };
+}
+
+/**
+ * The hint `drawingAxes` takes — the drawing's right — for a wanted up: right is the view
+ * crossed with up, so that the drawing's up comes out as `up` itself.
+ */
+export function rightFor(view: Vec, up: Vec | null): Vec | null {
+  return up ? unit(cross(view, up)) : null;
 }
 
 type Setup =
@@ -308,7 +353,13 @@ function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
 }
 
 /** Направление взгляда и начало отсчёта по выбранной базе. */
-function setupOf(input: ProjectionInput, base: ProjectionBase, center: Vec): Setup {
+function setupOf(input: ProjectionInput, base: DrawingBase, center: Vec): Setup {
+  if (base.kind === 'direction') {
+    const view = unit(vApprox(base.direction));
+    if (!view) return { ok: false, warning: 'Направление взгляда не определено' };
+    const up = base.up ? unit(vApprox(base.up)) : null;
+    return { ok: true, view, origin: vApprox(base.through), hint: rightFor(view, up), baseFace: null };
+  }
   if (base.kind === 'body-axis' || base.kind === 'body-side') {
     const body = input.bodies.find((item) => item.id === base.id);
     if (!body) return { ok: false, warning: 'Тело для чертежа не найдено' };
@@ -359,7 +410,7 @@ function setupOf(input: ProjectionInput, base: ProjectionBase, center: Vec): Set
  * Вырождения не бросаются исключением, а возвращаются в `warning`: фигуру правят
  * на ходу, и панель должна сказать, что не так, а не исчезнуть.
  */
-export function project(input: ProjectionInput, base: ProjectionBase): Projection {
+export function project(input: ProjectionInput, base: DrawingBase): Projection {
   const blank: Projection = {
     base,
     centre: [0, 0, 0],

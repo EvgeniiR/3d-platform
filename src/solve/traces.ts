@@ -30,8 +30,9 @@ import { radIsZero, radSign } from '../math/rad';
 import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { faceRefsForDisplay } from '../model/scene';
 import { labelPolygon, nameLabel, polygonAreaLines, sectionAreaNote, type PolygonLabel } from './helpers';
+import { faceView } from './stepViews';
 import type { SolveInput } from './solvers';
-import { FIGURE_TARGET, getTaskSpec, usesBodyFormulas, type Cue, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { FIGURE_TARGET, getTaskSpec, usesBodyFormulas, type Cue, type Pt, type SolutionStep, type SolveOutcome, type StepView, type TaskKind } from './types';
 
 /** The refusals a caller can recognise (the sweep in `traces.test.ts` tells them apart). */
 export const TRACE_NO_START = 'Ни одна пара из точек';
@@ -435,6 +436,7 @@ export function traceConstruction(input: SolveInput): TraceOutcome {
         note: `Прямая ${traceDisplay} — след секущей плоскости на плоскости грани ${source.name.display}, все её точки лежат в α. Она проходит через вершину ${point.label.display} на ребре ${edge.name.display}, поэтому ${point.label.display} принадлежит секущей плоскости.`,
         cues: [outline(source), ...previousSides(), { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true }, pointCue(point, 'result')],
         defines: point.label.display,
+        view: onFace(source),
       });
       return point;
     }
@@ -452,6 +454,7 @@ export function traceConstruction(input: SolveInput): TraceOutcome {
         pointCue(point, 'result'),
       ],
       defines: point.label.display,
+      view: onFace(source),
     });
     return point;
   };
@@ -554,6 +557,7 @@ export function traceConstruction(input: SolveInput): TraceOutcome {
       lines,
       note,
       cues,
+      view: onFace(face),
       ...(fresh.length > 0 && !fresh[0].given && !known.some((point) => vEq(point.position, fresh[0].at)) ? { defines: fresh[0].label.display } : {}),
     });
     first = false;
@@ -604,6 +608,14 @@ export function traceConstruction(input: SolveInput): TraceOutcome {
     ],
   });
   return { ok: true, steps, polygon, labels: sectionLabels, built };
+}
+
+/**
+ * Each step of the walk stands on one face plane — the trace is argued inside it — so the
+ * step is read face on: the face in true shape, its trace a line of it (D-060).
+ */
+function onFace(face: Face): StepView {
+  return faceView(face.plane.normal, face.name.display, face.vertices[0]);
 }
 
 /**

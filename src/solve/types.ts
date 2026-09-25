@@ -47,6 +47,58 @@ export type Cue =
  */
 export const NOTE_BUDGET = 340;
 
+/**
+ * Where a step is looked at from: along `direction`, which is the same as projecting the
+ * figure onto the plane perpendicular to it.
+ *
+ * A step owns its picture (D-060), and the side the class looks at that picture from is
+ * part of it: the linear angle of a dihedral angle is read along its edge, a triangle is
+ * read face on. The solver derives the direction from the exact data of the task, like a
+ * cue, and one rule per geometric situation (`src/solve/stepViews.ts`) gives every step
+ * about the same thing the same direction and the same side, so two steps never disagree
+ * about where the class stands. It is never stored: a document holds the task, and the view
+ * is recomputed with the solution.
+ */
+interface StepLook {
+  /** Non-zero; the camera looks along it, from the side of the figure the default view stands on. */
+  direction: V3;
+  /**
+   * The drawing's vertical where the direction alone does not decide it — a look straight
+   * up or down, where the world vertical has no image. Elsewhere the vertical stays up.
+   */
+  up?: V3;
+  /**
+   * Russian words completing «Взглянуть …»: «вдоль ребра AB», «на плоскость BDC₁». They name
+   * objects of the task; like `title`, they are display text and never enter a document.
+   */
+  along: string;
+  /**
+   * A point of the line the look runs along, when the step has such a line — the edge of a
+   * dihedral angle, the line of a distance, a plane seen edge-on. The scene's camera is a
+   * perspective one and shows a line end-on, as a point, only from a point of that line, so
+   * the flight carries the centre of its orbit onto the line through `aim`; every plane
+   * through the line then shows as a line too. A look across a plane needs none: a plane
+   * facing the camera keeps its shape wherever the camera stands.
+   */
+  aim?: V3;
+}
+
+/**
+ * The plane, perpendicular to the view, that holds the step's own figure — the linear
+ * angle, the triangle, the section. Seen along the view it is drawn in true shape, which is
+ * what «Вынести на плоскость» puts on the flat drawing.
+ */
+export interface StepPlane {
+  /** A point of the figure: the plane of the flat drawing passes through it. */
+  through: V3;
+  /** What lies in the plane, in the nominative: «линейный угол при ребре AB», «треугольник ABC». */
+  name: string;
+}
+
+export type StepView =
+  | (StepLook & { trueShape: false })
+  | (StepLook & { trueShape: true; plane: StepPlane });
+
 export interface SolutionStep {
   /**
    * Устойчивое имя шага. Заголовок — видимая подпись, id — то, чем шаг остаётся при
@@ -80,6 +132,13 @@ export interface SolutionStep {
    * names it (`defineBeforeUse` in `src/solve/school.ts`).
    */
   defines?: string;
+  /**
+   * The viewpoint this step is best read from, when the school picture has one: the class
+   * may fly the camera there («Взглянуть …») and, when the step's figure lies in a plane
+   * across the view, put that plane on the flat drawing («Вынести на плоскость»). A step
+   * without a natural viewpoint — coordinates, a normal, arithmetic — has none.
+   */
+  view?: StepView;
 }
 
 export type SolutionMethod = 'coordinate' | 'synthetic' | 'volume' | 'traces';
