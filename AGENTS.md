@@ -96,10 +96,22 @@ task library — because the audience is Russian school teachers.
 - For Three.js, raycasting, touch handling, responsive layout, and user scenarios, run
   the relevant Playwright tests directly with `npm exec playwright test [paths to
   tests]`.
+- The browser suite is the expensive check. A run builds the whole application and then
+  drives a real Chromium; without a graphics card the scene is drawn by software WebGL,
+  which alone occupies about four cores, so one spec file takes minutes, the whole suite
+  much longer, and two runs on one machine slow each other down until tests time out for
+  no fault of their own. Treat it as the final check of finished work, not as a step of
+  every edit: iterate on `npm run typecheck` and `npm test`, write the browser spec
+  alongside the change, and run it once when the change is complete. When several
+  changes are made in parallel, one runner checks the merged result once.
 - In an agent environment, do not run Playwright via `npm run test:e2e` or `npm run
   check`: the nested preview server falls into the network sandbox and triggers an extra
   permission request. The direct `npm exec playwright test` prefix is already
   permanently allowed and needs no confirmation in new sessions.
+- Playwright's own options — `--workers`, `--timeout`, `--list` — reach it only after a
+  `--` separator: `npm exec -- playwright test e2e/net.spec.ts --workers 1`. Without the
+  separator npm consumes them silently and the run proceeds with Playwright's defaults;
+  the spec paths pass through either way.
 - If more than one run is happening in the same working tree, set your own `E2E_PORT`,
   `E2E_BUILD_DIR`, and `E2E_OUTPUT_DIR` — otherwise the runs will overwrite each other's
   build and silently check someone else's bundle: `E2E_PORT=4207
