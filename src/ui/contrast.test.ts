@@ -12,8 +12,18 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(fileURLToPath(new URL('../styles.css', import.meta.url)), 'utf-8');
 
-function token(name: string): string {
-  const match = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(css);
+const darkBlockMatch = /:root\[data-theme='dark'\]\s*\{([^}]+)\}/.exec(css);
+if (!darkBlockMatch) throw new Error('Блок тёмной темы не найден');
+const darkBlock = darkBlockMatch[1];
+
+/**
+ * Токен ищется в указанном фрагменте — по умолчанию во всём файле, что для токена,
+ * не переопределённого под тёмную тему (сигнальные цвета сцены — `--cue-a` и другие),
+ * находит его единственное, общее для обеих тем значение. Токен, переопределённый в
+ * `:root[data-theme='dark']`, ищут явно в `darkBlock`.
+ */
+function token(name: string, source = css): string {
+  const match = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(source);
   if (!match) throw new Error(`Токен ${name} не найден`);
   return match[1];
 }
@@ -84,5 +94,57 @@ describe('контраст текста', () => {
     const coarse = /@media \(pointer: coarse\) \{\s*:root \{([^}]+)\}/.exec(css);
     expect(coarse).not.toBeNull();
     expect(/--fs-secondary:\s*14px/.test(coarse![1])).toBe(true);
+  });
+});
+
+describe('контраст текста — тёмная тема', () => {
+  const panel = token('--panel', darkBlock);
+  const panelSoft = token('--panel-soft', darkBlock);
+  const background = token('--bg', darkBlock);
+
+  it('основной и осмысленный вторичный текст проходят AA на всех фонах площадки', () => {
+    for (const surface of [panel, panelSoft, background]) {
+      expect(contrast(token('--text', darkBlock), surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token('--text-secondary', darkBlock), surface)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('декоративные надписи проходят AA на панелях, где они и применяются', () => {
+    for (const surface of [panel, panelSoft]) {
+      expect(contrast(token('--text-decorative', darkBlock), surface)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('статусные цвета остаются читаемым текстом на тёмной панели', () => {
+    // Тёмный «ржавый» и «тёмно-зелёный» светлой темы (--danger, --warn, --ok, --mark)
+    // сами по себе не читаются на тёмном фоне: тёмной теме нужны свои, светлые значения.
+    for (const status of ['--danger', '--warn', '--mark']) {
+      expect(contrast(token(status, darkBlock), panel), status).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('a word of the statement stays readable in the accent of its object', () => {
+    // Сам акцент (--cue-a и другие) общий для обеих тем (`src/scene/palette.ts`); своя
+    // у тёмной темы — только тёмная подложка под него.
+    for (const soft of ['--cue-a-soft', '--cue-b-soft', '--cue-result-soft']) {
+      expect(contrast(token('--text', darkBlock), token(soft, darkBlock)), soft).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('the accent is carried by the border too, not by the fill alone', () => {
+    for (const [accent, soft] of [['--cue-a', '--cue-a-soft'], ['--cue-b', '--cue-b-soft'], ['--cue-result', '--cue-result-soft']]) {
+      expect(contrast(token(accent), token(soft, darkBlock)), accent).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(accent), panel), accent).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('выключенный элемент отличается от работающего цветом', () => {
+    expect(token('--text-disabled', darkBlock)).not.toBe(token('--text-secondary', darkBlock));
+  });
+
+  it('фон сцены совпадает с тёмным фоном холста, как и на светлой теме', () => {
+    // `background` тёмной палитры сцены — то же число, что и здесь; `src/scene/palette.ts`
+    // хранит его как `0x10192a`, а вторая половина инварианта живёт в `palette.test.ts`.
+    expect(token('--scene-surface', darkBlock)).toBe('#10192a');
   });
 });
