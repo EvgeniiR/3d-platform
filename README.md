@@ -84,6 +84,9 @@ along the edge of a dihedral angle, face on to a triangle.
   vertex names, point markers, line widths and arrowheads — on the spatial scene, the net
   and the orthographic drawing alike. It is saved with the lesson and is never applied on
   its own, so the class sees the drawing the teacher prepared.
+- **A dark theme suits a dim classroom or a projector.** «Оформление ▾» → «Тема» switches
+  the whole interface and every drawing at once. It is a device preference, remembered on
+  this browser, not part of the saved lesson.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
   device. An account, synchronization, sharing links, and the public task book are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have

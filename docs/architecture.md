@@ -4363,6 +4363,40 @@ A disabled state is a style, not transparency: on a projector, a semi-transparen
 turns into a smudge, and telling a working control from a non-working one is still
 necessary.
 
+### Theme
+
+«Оформление ▾» → «Тема» offers a light and a dark interface, the whole application at
+once — the panels, the 3D scene, and the net and orthographic drawings. It is a device
+preference like the camera, not lesson preparation (D-016): it is read from and written to
+`localStorage` in `src/app/theme.ts`, never enters the document, `DraftSnapshot`, or undo
+history, and stays a fixed pair of themes rather than an open choice of arbitrary colors, to
+keep the same bounded testing surface as the rest of the platform's colors.
+
+A theme switch does two things at once, from the same `Theme` value: `document.documentElement.dataset.theme`
+selects the CSS token set (`:root[data-theme='dark']` in `styles.css`, mirroring every
+token the light `:root` defines), and `setPaletteTheme` in `src/scene/palette.ts` repaints
+the *same* `PALETTE` object in place — the scene and the flat drawings already read
+`PALETTE.xxx` fresh at every rebuild rather than caching it at import, and `App`'s one
+`figure` memo (the single place a colour name becomes a number, feeding all three
+drawings) simply lists the theme among its dependencies, so a switch reaches every drawing
+through the same recomputation any other recolouring already goes through, without a
+second, parallel repaint path.
+
+The signal colours — `drawn`, the cue colours of a solution step, selection, hover, the
+practice ring, the draggable halo — are the same numbers on both themes: they were already
+tuned for legibility and colour-blind safety against either kind of canvas, so retuning them
+per theme would be a second version of that same analysis without a reason. Only the
+structural colours that read as light-on-dark or dark-on-light — the canvas background,
+the default face and edge colour, vertices, the axis triad, the grid — change with the
+theme. The two CSS `-soft` tokens paired with the shared cue colours (`--cue-a-soft` and
+`--cue-b-soft`; `--cue-result-soft` already had contrast to spare) get their own dark
+values for the same reason: a light tint under a light theme's text becomes a light tint
+under dark text otherwise, and a scene or statement token would stop reading as filled at
+all. `src/ui/contrast.test.ts` runs the same WCAG sweep over both `:root` blocks, and
+`src/scene/palette.test.ts` checks that a theme switch repaints `PALETTE` in place — same
+object, new numbers — and that its dark background matches the dark `--scene-surface`
+token, the way the light pair has always had to be kept in step by hand.
+
 ### The size of the drawing
 
 The drawing has a size of its own, prepared with the lesson and saved with it:

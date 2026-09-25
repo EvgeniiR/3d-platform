@@ -59,6 +59,7 @@ import {
   resolveScene,
 } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
+import { applyTheme, readStoredTheme, storeTheme, type Theme } from './theme';
 import { bodyColor, segmentColor } from '../scene/palette';
 import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
 import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, ScenePickHit } from '../scene/viewport';
@@ -566,6 +567,19 @@ const LABEL_SCALE_LABELS: Record<LabelScale, string> = {
 
 const LABEL_SCALE_TITLE = 'Размер подписей, точек и линий на всех чертежах: крупнее — чтобы чертёж читался с последних парт';
 
+/**
+ * Тема — предпочтение устройства, а не урока (`theme.ts`), поэтому у неё нет кода в
+ * документе рядом с `LABEL_SCALE_LABELS`: слова и значения живут в одном месте здесь.
+ */
+const THEME_OPTIONS: { value: Theme; label: string; title: string }[] = [
+  { value: 'light', label: 'Светлая', title: 'Светлый интерфейс и чертёж' },
+  {
+    value: 'dark',
+    label: 'Тёмная',
+    title: 'Тёмный интерфейс и чертёж — меньше бликов на проекторе и интерактивной доске',
+  },
+];
+
 type SaveRequest = {
   document: DocumentState;
   sourceDocumentId: string;
@@ -623,6 +637,19 @@ interface AdoptedDocument { document: DocumentState; replacing: boolean }
 
 /** Detached portal hosts retain work and pending persistence without a second active UI. */
 function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
+  // Личное предпочтение устройства, а не одного урока (`theme.ts`), поэтому оно стоит
+  // здесь, выше обеих одновременно смонтированных `ScopedApp` — обычной и тренировочной, —
+  // а не внутри одной из них: `PALETTE`, которую оно красит, общая на двоих, и рассинхрон
+  // между их локальными состояниями перекрашивал бы то одну сцену, то другую по очереди.
+  const [theme, setThemeState] = useState<Theme>(() => {
+    const initial = readStoredTheme();
+    applyTheme(initial);
+    return initial;
+  });
+  const onThemeChange = (next: Theme) => {
+    storeTheme(next);
+    setThemeState(next);
+  };
   const [active, setActive] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [origin, setOrigin] = useState<{ title: string; meaningful: boolean } | null>(null);
@@ -644,10 +671,10 @@ function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: Persistenc
     setActive(false);
   };
   return <div ref={mount} className="workspace-session">
-    {createPortal(<ScopedApp auth={auth} scope={scope} active={!active}
+    {createPortal(<ScopedApp auth={auth} scope={scope} active={!active} theme={theme} onThemeChange={onThemeChange}
       hasPractice={origin !== null} onUnavailable={setUnavailable} adopted={adopted}
       onStartPractice={(title, meaningful) => { setOrigin({ title, meaningful }); setActive(true); }} />, ordinaryHost)}
-    {origin ? createPortal(<ScopedApp key={generation} auth={PRACTICE_AUTH} scope="device" active={active}
+    {origin ? createPortal(<ScopedApp key={generation} auth={PRACTICE_AUTH} scope="device" active={active} theme={theme} onThemeChange={onThemeChange}
       practice={{ originalTitle: origin.title, originalMeaningful: origin.meaningful, originalUnavailable: unavailable,
         onReturn: returnToWork, onRestart: () => setGeneration((value) => value + 1),
         /**
@@ -665,10 +692,11 @@ function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: Persistenc
   </div>;
 }
 
-function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasPractice = false, onUnavailable, adopted }: {
+function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasPractice = false, onUnavailable, adopted, theme, onThemeChange }: {
   auth: AuthState; scope: PersistenceScope; active?: boolean; practice?: PracticeControls;
   onStartPractice?: (title: string, meaningful: boolean) => void; hasPractice?: boolean;
   onUnavailable?: (value: boolean) => void; adopted?: AdoptedDocument | null;
+  theme: Theme; onThemeChange: (theme: Theme) => void;
 }): ReactNode {
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -1712,7 +1740,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         return [{ id: body.id, solid, color: bodyColor(body.color), bold: body.bold }];
       }),
     };
-  }, [bodies, circles, sections, geometry, hidden, state.scene, state.scale]);
+    // `theme` changes nothing here by itself; it only forces this one place, where a colour
+    // name already turns into a number, to run again once `setPaletteTheme` has repainted
+    // `PALETTE` — so the scene and both flat drawings pick up the new theme through the same
+    // figure every other recolouring already goes through.
+  }, [bodies, circles, sections, geometry, hidden, state.scene, state.scale, theme]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -4947,6 +4979,21 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                       <p className="hint hint--tight">
                         Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.
                       </p>
+                    </div>
+
+                    {/* Тема — предпочтение устройства и учителя, а не урока (`theme.ts`): она
+                        не входит в документ и не готовится заранее, как всё выше в этом меню.
+                        Стоит последней, а не первой, чтобы не менять, какая кнопка меню
+                        получает фокус при входе с клавиатуры («keyboard activation focuses the
+                        first enabled, visible control» — `docs/architecture.md`, «Layout»). */}
+                    <div className="display-settings__group">
+                      <span className="display-settings__title">Тема</span>
+                      <Segmented
+                        value={theme}
+                        onChange={onThemeChange}
+                        ariaLabel="Тема оформления"
+                        options={THEME_OPTIONS}
+                      />
                     </div>
                   </div>
                 </Popover>

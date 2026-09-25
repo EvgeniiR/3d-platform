@@ -23,6 +23,9 @@
   --accent: #2563eb;
   --accent-soft: #e9effd;
   --accent-border: #b9cdf8;
+  /* Текст поверх `--accent-soft`: сам `--accent` достаточен как рамка или значок (3:1),
+     но как сплошной текст на бледной заливке не проходит AA — нужен более тёмный оттенок. */
+  --accent-strong: #1e3f86;
   --danger: #dc2626;
   --danger-soft: #fdecec;
   --warn: #b45309;
@@ -104,6 +107,53 @@
   --z-modal: 100;
   --z-storage-warning: 110;
   --z-context-menu: 120;
+}
+
+/*
+ * Тёмная тема. Переопределяет только цвет: размеры, отступы и слои остаются те же,
+ * что и на светлой площадке, — тема не другая раскладка, а другой свет в классе.
+ *
+ * Сигнальные цвета — `--drawn`, `--cue-*` (кроме подложек «-soft» ниже) — сюда не входят
+ * нарочно: те же значения проверены в `src/scene/palette.ts` на различимость при
+ * протанопии и дейтеранопии и остаются одними и теми же на обеих темах, а
+ * `statementAccent.test.ts` сверяет их с одной и той же сценой. `--scene-surface` здесь —
+ * то же число, что и тёмный `background` в палитре сцены: `src/scene/palette.test.ts`
+ * держит два места в соответствии друг другу, как и на светлой теме.
+ *
+ * `src/ui/contrast.test.ts` проверяет эти токены на WCAG AA тем же способом, что и
+ * светлые, — оба набора обязаны проходить одну и ту же проверку читаемости.
+ */
+:root[data-theme='dark'] {
+  --bg: #0b1220;
+  --panel: #141b2c;
+  --panel-soft: #1b2438;
+  --scene-surface: #10192a;
+  --border: #26314a;
+  --border-strong: #3a4a68;
+  --text: #e6ebf5;
+  --text-secondary: #a9b6c9;
+  --text-decorative: #8a97ab;
+  --text-disabled: #5b6b80;
+  --accent: #5b9dff;
+  --accent-soft: #132542;
+  --accent-border: #2f4f7d;
+  /* Тот же текст, что и `--accent-strong` на светлой теме, только светлее фона, а не темнее. */
+  --accent-strong: #bcd4ff;
+  --danger: #f37272;
+  --danger-soft: #3a1620;
+  --warn: #f2b866;
+  --warn-soft: #3a2a10;
+  --mark: #f0a860;
+  --mark-border: #5a4626;
+  --ok: #4ade80;
+  /* Подложки под слово задачи в условии — своя пара для тёмной темы: сам акцент
+     (`--cue-a` и другие) общий для обеих тем, а подложка под ним обязана оставаться
+     тёмной, чтобы текст на ней проходил контраст, и достаточно тёмной, чтобы акцент
+     на ней не терялся (тест на 3:1 в `contrast.test.ts`). */
+  --cue-a-soft: #0e1c30;
+  --cue-b-soft: #1a1332;
+  --cue-result-soft: #3a1420;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.55);
 }
 
 /* Доску и планшет читают с расстояния: вся шкала кегля становится крупнее. */
@@ -290,7 +340,10 @@ kbd {
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast);
-  background: var(--text);
+  /* Тёмный чип с белым текстом — фиксированное сочетание, не тема страницы: раньше
+     оно просто переиспользовало `--text`, потому что тот всегда был тёмным, но на
+     тёмной теме `--text` сам становится светлым и текст на нём пропадает. */
+  background: #16202e;
   color: #fff;
   width: max-content;
   max-width: min(680px, calc(100% - 32px));
@@ -1223,7 +1276,7 @@ kbd {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: white;
+  background: var(--panel);
   color: var(--text);
   font: inherit;
   font-size: 13.5px;
@@ -1329,7 +1382,7 @@ kbd {
 }
 .save-status__line { display: block; color: var(--text); font-weight: 600; }
 .save-status__detail { display: block; color: var(--text-secondary); }
-.save-status__line--warn { color: var(--warning, #8a5a00); }
+.save-status__line--warn { color: var(--warn); }
 .save-status__line--danger { color: var(--danger, #a72222); }
 
 /* Значок синхронизации в списке сцен: спокойный, читается издалека, не спорит с названием. */
@@ -1344,13 +1397,13 @@ kbd {
 }
 
 .sync-badge--synced {
-  border-color: #3f8f4f;
-  color: #2f6d3b;
+  border-color: var(--ok);
+  color: var(--ok);
 }
 
 .sync-badge--pending {
-  border-color: #b98a17;
-  color: #8a5a00;
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 .sync-badge--failed {
@@ -1365,7 +1418,7 @@ kbd {
 }
 
 .account__status--pending {
-  color: #8a5a00;
+  color: var(--warn);
   font-weight: 600;
 }
 
@@ -1598,8 +1651,8 @@ kbd {
   /* Системное предупреждение должно оставаться читаемым поверх открытых окон. */
   z-index: var(--z-storage-warning);
   padding: 8px 20px;
-  background: #fff3d6;
-  border-bottom: 1px solid #e1bd62;
+  background: var(--danger-soft);
+  border-bottom: 1px solid var(--danger);
 }
 
 /*
@@ -1757,7 +1810,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .btn.is-active {
   border-color: var(--accent-border);
   background: var(--accent-soft);
-  color: #1e3f86;
+  color: var(--accent-strong);
 }
 
 /* Выключенная кнопка остаётся читаемой: на проекторе прозрачность превращает её
@@ -2225,6 +2278,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: #91231f;
 }
 
+/* `--danger` alone falls just short of AA as text on `--danger-soft` (a pre-existing gap
+   this callout has always worked around with its own darker red, `#91231f`); the dark
+   palette's `--danger` clears it with room to spare, so the override only goes the other
+   way. */
+:root[data-theme='dark'] .callout--error {
+  color: var(--danger);
+}
+
 .callout--warning {
   background: var(--warn-soft);
   border-color: #f0dcb8;
@@ -2234,7 +2295,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .callout--info {
   background: var(--accent-soft);
   border-color: var(--accent-border);
-  color: #1e3f86;
+  color: var(--accent-strong);
 }
 
 .chips {
@@ -2491,7 +2552,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .center-tabs__views .segmented__item.is-active {
   background: var(--panel);
   border-color: var(--border);
-  color: #1e3f86;
+  color: var(--accent-strong);
   box-shadow: inset 0 -3px 0 var(--accent);
 }
 
@@ -2572,7 +2633,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .center-tabs__camera .btn:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: var(--border);
-  color: #1e3f86;
+  color: var(--accent-strong);
 }
 
 /* Five camera commands remain one visible, keyboard-free control when the fourth drawing
@@ -2804,7 +2865,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .status--action .status__mode {
   border-color: var(--accent-border);
   background: var(--accent-soft);
-  color: #1e3f86;
+  color: var(--accent-strong);
 }
 
 .status--warning .status__mode {
@@ -4158,7 +4219,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .sketch-preset-item:hover {
   border-color: var(--accent);
-  background: #fbfdff;
+  background: var(--accent-soft);
 }
 
 .sketch-preset-item__preview {
@@ -4251,6 +4312,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: calc(var(--scene-label-size, 12.5px) * 1.04);
   color: #4a5a6e;
   padding: 0;
+}
+
+/* The one scene label with no veil under it (see `.scene-label` above): its own colour has
+   to carry the contrast against the canvas by itself, and a muted slate tuned for the light
+   canvas reads as almost invisible against the dark one. */
+:root[data-theme='dark'] .scene-label--axis {
+  color: #94a3b8;
 }
 
 /*
@@ -4731,7 +4799,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #1e3f86;
+  color: var(--accent-strong);
 }
 
 .answer__value {
@@ -4858,7 +4926,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .step.is-active {
   border-color: var(--accent);
-  background: #fbfdff;
+  background: var(--accent-soft);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
@@ -4877,7 +4945,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   height: 19px;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: #1e3f86;
+  color: var(--accent-strong);
   font-size: 11.5px;
   font-weight: 700;
   flex: none;
@@ -5090,10 +5158,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .save-scene__warning {
   margin: 10px 0 0;
   padding: 10px 12px;
-  border: 1px solid #d8a035;
+  border: 1px solid var(--warn);
   border-radius: 8px;
-  background: #fff3d6;
-  color: #6d4100;
+  background: var(--warn-soft);
+  color: var(--warn);
   line-height: 1.45;
 }
 
@@ -5182,7 +5250,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .workspace__presentation-exit .btn {
   border-color: var(--accent-border);
-  color: #1e3f86;
+  color: var(--accent-strong);
 }
 
 /* ─────────────────────────── узкие экраны ─────────────────────────── */

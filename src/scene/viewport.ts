@@ -813,6 +813,10 @@ export class Viewport {
 
   setFigure(figure: RenderFigure, options: { refit: boolean }): void {
     this.invalidate();
+    // The clear colour is set once in the constructor otherwise; a theme switch rebuilds
+    // the figure it is fed with (`App`'s `figure` memo depends on the theme), so this is
+    // the one place already guaranteed to run again and pick up the repainted `PALETTE`.
+    this.renderer.setClearColor(PALETTE.background, 1);
     this.figure = figure;
     // Where the drawn points are, for the one question asked of all of them at once: how
     // far a continued line has to run. Kept beside the figure rather than gathered per
