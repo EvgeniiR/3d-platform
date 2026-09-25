@@ -579,6 +579,23 @@ export function polygonAreaLines(names: readonly string[], polygon: readonly V3[
 }
 
 /**
+ * Why half the length of the summed cross products is the area, said once.
+ *
+ * The coordinate argument and the trace method both end at `polygonAreaLines`, and the
+ * sentence under that step is the same mathematics in both: a teacher who switches the
+ * method to compare two explanations must not find the same formula explained in two
+ * different ways.
+ */
+export function sectionAreaNote(firstCornerDisplay: string, corners: number): string {
+  return corners === 3
+    ? 'Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть '
+      + 'удвоенной площади треугольника. Половина этой длины и есть ответ.'
+    : `Сечение разбиваем на треугольники с общей вершиной ${firstCornerDisplay}. Векторное произведение сторон одного `
+      + 'треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые '
+      + 'направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.';
+}
+
+/**
  * A point's name in the two forms it is read in.
  *
  * The same vertex is written twice over because it is read in two places: the line of a

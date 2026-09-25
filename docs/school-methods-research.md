@@ -44,8 +44,12 @@ A geometric solution names an actual construction and derives its quantities fro
 school facts: equal edges of a template, a rectangle's diagonal, a right triangle,
 similarity, a midpoint, Stewart's theorem, Heron's formula, or the cosine rule.
 Projection and linear-angle steps identify why the constructed segment or angle answers
-the question. A number read from the exact coordinate model is not, by itself, a school
-derivation. Internal coordinates may verify and draw a construction, but a displayed
+the question. The trace method is a construction argument rather than a metric one: it
+builds the section face by face, and every point it names is justified by the two planes
+it lies in — the cutting plane, through the trace, and a face plane, through the line of
+an edge — so it covers exactly the sections a board can build without parallel lines or an
+auxiliary plane, and says so where it cannot. A number read from the exact coordinate
+model is not, by itself, a school derivation. Internal coordinates may verify and draw a construction, but a displayed
 proof cannot rely on an unstated scalar, vector, or mixed product.
 
 The volume method calculates one tetrahedron with a useful base and known height or

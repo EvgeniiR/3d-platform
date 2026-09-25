@@ -82,7 +82,7 @@ export interface SolutionStep {
   defines?: string;
 }
 
-export type SolutionMethod = 'coordinate' | 'synthetic' | 'volume';
+export type SolutionMethod = 'coordinate' | 'synthetic' | 'volume' | 'traces';
 
 export interface Solution {
   /** Stable preparation choice; display names are localized by the method registry. */

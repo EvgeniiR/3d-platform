@@ -11,6 +11,7 @@ export interface SolutionMethodSpec {
 
 const METHODS: SolutionMethodSpec[] = [
   { method: 'synthetic', label: 'Геометрический', description: 'Планиметрия: теоремы Пифагора, косинусов и Герона, подобие и перпендикуляры.' },
+  { method: 'traces', label: 'Метод следов', description: 'Строим сечение: след секущей плоскости на грани, продолжение ребра до следа, точка в соседней грани — и так до замыкания.' },
   { method: 'volume', label: 'Метод объёмов', description: 'Вычисляем объём с помощью известного основания и высоты, затем меняем основание.' },
   { method: 'coordinate', label: 'Координатно-векторный', description: 'Координаты точек, направляющие векторы и нормали плоскостей.' },
 ];
@@ -29,7 +30,7 @@ export function getSolutionMethodSpec(method: SolutionMethod, kind?: TaskKind, b
   if (method === 'coordinate' && kind !== undefined && bodyFormulas) {
     return { method, label: 'По формулам тела', description: 'Используем размеры тела и школьные формулы объёма, площади поверхности или сечения.' };
   }
-  return METHODS.find((candidate) => candidate.method === method) ?? METHODS[2];
+  return METHODS.find((candidate) => candidate.method === method) ?? METHODS.find((candidate) => candidate.method === 'coordinate')!;
 }
 
 export interface SolutionMethodOption extends SolutionMethodSpec {

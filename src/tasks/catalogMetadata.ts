@@ -12,7 +12,7 @@ export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
   { id: 'exam', label: 'Повышенный уровень' },
 ];
 export const LIBRARY_METHODS: { id: LibraryMethodFilter; label: string }[] = [
-  ...(['synthetic', 'volume', 'coordinate'] as const).map((id) => ({ id, label: getSolutionMethodSpec(id).label })),
+  ...(['synthetic', 'traces', 'volume', 'coordinate'] as const).map((id) => ({ id, label: getSolutionMethodSpec(id).label })),
   { id: 'formula', label: getSolutionMethodSpec('coordinate', 'solid-volume', true).label },
 ];
 export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [

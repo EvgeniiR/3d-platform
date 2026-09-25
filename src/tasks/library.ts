@@ -220,6 +220,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'section',
     slots: { plane: ['B', 'D', 'A1'] },
+    methods: ['coordinate', 'synthetic', 'traces'],
     expected: 'S = 8\\sqrt{3} \\approx 13,8564',
   },
   {
@@ -235,6 +236,7 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'section',
     slots: { plane: ['M', 'N', 'K'] },
+    methods: ['coordinate', 'synthetic', 'traces'],
     expected: 'S = 12\\sqrt{3} \\approx 20,7846',
   },
   {

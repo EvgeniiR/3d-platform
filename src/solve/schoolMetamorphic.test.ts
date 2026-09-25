@@ -7,14 +7,14 @@ import {radSign,radToNumber,type Rad} from '../math/rad';
 import {vCentroid,vCross,vDot,vEq,vLenSq,vSub} from '../math/vec3';
 import {LIBRARY,loadLibraryTask} from '../tasks/library';
 import {solve,type SolveInput} from './solvers';
-import type {Solution,TaskKind} from './types';
+import type {Solution,SolutionMethod,TaskKind} from './types';
 import {SchoolProof} from './schoolProof';
 import {parseExact} from '../math/parse';
 import katex from 'katex';
 
 function make(id:string,params:Record<string,string>):Scene{const r=sceneFromTemplate(id,params);if(!r.ok)throw Error(r.error);return r.scene;}
 function data(scene:Scene,slots:Record<string,string[]>):SolveInput{const f=computeFigure(scene,resolveScene(scene)),p=toSolvePoints(f);return {scene,allPoints:p,slots:slotsToPoints(slots,p).slots,faces:f.faces.map(f=>f.positions)};}
-function get(kind:TaskKind,input:SolveInput,method:'synthetic'|'volume'='synthetic'):Solution{const r=solve(kind,{...input,method});expect(r.ok,r.ok?'':r.error).toBe(true);if(!r.ok)throw Error(r.error);return r.solution;}
+function get(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>='synthetic'):Solution{const r=solve(kind,{...input,method});expect(r.ok,r.ok?'':r.error).toBe(true);if(!r.ok)throw Error(r.error);return r.solution;}
 function expr(r:Rad):string{return r.terms.length?r.terms.map(t=>`(${t.c.n}/${t.c.d})*√${t.r}`).join('+'):'0';}
 const rendered=(s:Solution)=>s.steps.flatMap(s=>[...s.lines,s.note??'']).join('\n');
 
@@ -35,7 +35,7 @@ function additions(scene:Scene):PointDef[]{
 
 describe('unused-object monotonicity',()=>{
   it('preserves every declared school answer after unrelated valid definitions and storage permutations',()=>{
-    for(const {task,method} of LIBRARY.flatMap(task=>(task.methods??[]).filter((method):method is 'synthetic'|'volume'=>method!=='coordinate').map(method=>({task,method})))){
+    for(const {task,method} of LIBRARY.flatMap(task=>(task.methods??[]).filter((method):method is Exclude<SolutionMethod,'coordinate'>=>method!=='coordinate').map(method=>({task,method})))){
       const loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
       const scene=loaded.loaded.scene,baseline=get(task.kind,data(scene,loaded.loaded.slots),method);
       for(const def of additions(scene)){

@@ -62,6 +62,7 @@ import {
   lengthDerivation,
   polygonAreaLines,
   productOfLengths,
+  sectionAreaNote,
   quotientSubstitutionTex,
   scaleExact,
   sumOfPieces,
@@ -73,6 +74,7 @@ import {
 } from './helpers';
 import { FIGURE_TARGET, getTaskSpec, type Cue, type CueColor, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 import { solveSchool } from './school';
+import { solveTraces } from './traces';
 import { solutionQuestion } from './question';
 import { cylinderLevelSectionPremises, sectionCenterName } from './roundSectionProof';
 import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionPlaneStep } from './roundSectionDerivation';
@@ -125,6 +127,12 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
   }
 
   let outcome: SolveOutcome;
+  if (input.method === 'traces') {
+    outcome = solveTraces(kind, input);
+    if (!outcome.ok) return outcome;
+    const solution = { ...outcome.solution, question: solutionQuestion(kind, input, outcome.solution.question), method: input.method };
+    return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
+  }
   if (input.method && input.method !== 'coordinate') {
     outcome = solveSchool(kind, input, input.method);
     if (!outcome.ok) return outcome;
@@ -1948,12 +1956,7 @@ function solveSection(input: SolveInput): SolveOutcome {
     id: 'section-area',
     title: 'Площадь сечения',
     lines: derivation.lines,
-    note: polygon.length === 3
-      ? 'Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть '
-        + 'удвоенной площади треугольника. Половина этой длины и есть ответ.'
-      : `Сечение разбиваем на треугольники с общей вершиной ${labels[0].display}. Векторное произведение сторон одного `
-        + 'треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые '
-        + 'направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.',
+    note: sectionAreaNote(labels[0].display, polygon.length),
     cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });
 

@@ -6,7 +6,7 @@ radicals, and symbolic `π` stay exact from construction through solution — no
 approximation, no plausible-looking wrong answer. A decimal appears only where it is
 explicitly marked as one.
 
-It keeps the construction, problem statement, exact solutions using school geometry, volumes or coordinates and vectors, and
+It keeps the construction, problem statement, exact solutions using school geometry, the trace method for sections, volumes or coordinates and vectors, and
 classroom presentation in one document. A teacher can prepare a figure, connect the
 statement to its objects, and then reveal the answer and each explained step in front of
 the class.
@@ -216,8 +216,10 @@ computational components of Unified State Exam problems. Search and filters help
 figure, topic, learning level and supported solution method. Previewing a task leaves the
 working lesson intact and keeps the answer hidden.
 
-Geometric explanations use certified school-theorem arguments; volume explanations compute
-an independent volume before changing the base. The coordinate and vector method supports
+Geometric explanations use certified school-theorem arguments; the trace method builds a
+section face by face, continuing edges to the trace of the cutting plane, where the pure
+construction reaches every face; volume explanations compute an independent volume before
+changing the base. The coordinate and vector method supports
 broader exact inputs, including the volume and surface area of arbitrary supported convex
 polyhedra. Round-body tasks use school formulas and derive dimensions from the supplied
 coordinate givens where supported. If a dependent construction needs an additional

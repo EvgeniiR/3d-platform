@@ -3121,6 +3121,38 @@ when neither shortcut applies. The corner is still *found* and then proved to li
 trace, rather than being defined as the intersection of the trace with the edge; defining it
 that way is what would bring the longest sections down to the length a board writes them at.
 
+«Метод следов» (`src/solve/traces.ts`, code `traces`) is that shorter construction, kept
+apart from the geometric argument because it proves nothing metric: it is the school
+method of building a section, and its steps are the drawing. Two of the given points in
+one face plane fix the trace of the cutting plane on that plane — the line through them
+lies in both — and inside the face the trace is a side of the section, its ends the
+section's vertices on the face's edges. Where the trace meets the line of an edge, the
+point lies on a line that the neighbouring face's plane holds too, so that plane gains a
+point of the cutting plane; with a second one its trace is known, and the walk crosses
+into it. The solver first closes this knowledge over all face planes (a plane's trace is
+known once two justified points lie in it; a vertex of the figure on a known trace counts
+for every face at that vertex), then walks the section's sides in their cyclic order,
+writing «След на грани …» for each face from two points already on the board and
+«Продолжаем ребро …» for each auxiliary point outside the figure, each step with its own
+dashed continuation, trace line, new point and the sides found so far (D-060). Every
+meeting point is computed twice — `crossPlane` for the closure, `crossLines` for the step
+— and the polygon the walk closes is compared with `crossSection`: a disagreement is a
+refusal, never a step (D-069). The method is deliberately the pure trace method: it does
+not use the theorem on parallel planes, similarity or an auxiliary plane through a given
+point, so where those are needed — a diagonal section of a box needs `CC₁ ∥ AA₁`, a
+section parallel to a pyramid's base never meets the base plane at all — it refuses by
+naming the face plane it could not reach and the one point it had there, and the reason
+is what `getMethodOptions` shows for the greyed-out method (D-091). It also refuses when
+no pair of the given points shares a face plane, since the first trace would then need an
+auxiliary plane, and refuses contacts in the words the geometric method uses. Section
+corners take their letters from `labelPolygon` in the order of the exact polygon; auxiliary
+points are `X, X₁, X₂, …` from a family whose bare letter the scene does not use, and a
+meeting point that falls on an existing point of the scene is called by that point's name.
+The construction ends with the vertices' coordinates and the same area step the
+coordinate argument prints, so every method answers with one exact value; the sweep in
+`src/solve/traces.test.ts` checks over a grid of figures and point triples that the
+construction either equals the exact section or refuses with the true one of its reasons.
+
 The vertices of a section are named by one rule for both arguments, `labelPolygon`
 (`src/solve/helpers.ts`). A corner that is already a point of the scene keeps the teacher's
 name for it, and the rest are numbered `P₁, P₂, …` along the traversal of the polygon — the

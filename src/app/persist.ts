@@ -1966,7 +1966,7 @@ export function parseDocument(input: unknown): ParseOutcome {
   }
   const taskKind = raw.taskKind as TaskKind;
   const solutionMethod = raw.solutionMethod === undefined ? 'coordinate' : raw.solutionMethod;
-  if (solutionMethod !== 'coordinate' && solutionMethod !== 'synthetic' && solutionMethod !== 'volume') {
+  if (solutionMethod !== 'coordinate' && solutionMethod !== 'synthetic' && solutionMethod !== 'volume' && solutionMethod !== 'traces') {
     issues.error('solutionMethod', `неизвестный метод решения «${String(solutionMethod)}»`);
   }
 
