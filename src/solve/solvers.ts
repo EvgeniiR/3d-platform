@@ -93,6 +93,12 @@ export interface SolveInput {
   faces?: V3[][];
   /** Почему геометрические операции над поверхностью фигуры заблокированы. */
   surfaceError?: string | null;
+  /**
+   * By slot key: a point the slot names that the figure could not place, as the sentence
+   * that says why (`slotsToPoints`). Such a point is missing from `slots`, and the refusal
+   * names it rather than counting the points that are left.
+   */
+  unresolved?: Record<string, string>;
   /** Все точки сцены — по ним подписываются вершины сечения. */
   allPoints?: Pt[];
   /** Круглые тела сцены — их можно выбрать предметом сечения. */
@@ -111,6 +117,9 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     if (slot.target) continue;
     const chosen = input.slots[slot.key] ?? [];
     if (chosen.length !== slot.count) {
+      // A point the teacher named but the figure cannot place is short for its own reason.
+      const unresolved = input.unresolved?.[slot.key];
+      if (unresolved) return { ok: false, error: unresolved };
       return { ok: false, error: `Не заполнено: ${slot.label.toLowerCase()} — нужно точек: ${slot.count}` };
     }
     const ids = new Set(chosen.map((p) => p.id));

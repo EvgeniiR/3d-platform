@@ -18,10 +18,10 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 
 import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
-import { fitDistance as frameFitDistance, reframeScale } from './frame';
+import { fitDistance as frameFitDistance, reframeScale, stripFrame, type SideCover } from './frame';
 import { standingReach } from '../geometry/continuation';
 import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
-import { planFlight, type Flight } from './flight';
+import { applyScreenShift, planFlight, type Flight } from './flight';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
@@ -621,6 +621,16 @@ export class Viewport {
    * the camera — a gesture, a standard view, the fit, the fold — ends it.
    */
   private flight: { plan: Flight; started: number; reach: number } | null = null;
+  /**
+   * How far right of the canvas middle the orbit centre is drawn, in CSS pixels: non-zero
+   * only after a flight that aimed beside an overlay drawer (`flyAlong`).
+   */
+  private screenShift = 0;
+  /**
+   * What the drawers cover of the canvas, read afresh, for as long as the camera stays aimed
+   * into what they leave: a canvas that changes shape is aimed again (`resize`).
+   */
+  private aimCover: (() => SideCover) | null = null;
   private readonly trackCameraGesture = () => {
     if (this.cameraGesture && (this.camera.position.distanceToSquared(this.cameraGesture.position) > 1e-16
       || this.controls.target.distanceToSquared(this.cameraGesture.target) > 1e-16)) this.framePreparation.chooseView();
@@ -900,6 +910,7 @@ export class Viewport {
   fitView(): void {
     this.invalidate();
     this.flight = null;
+    this.aimAtWholeCanvas();
     if (this.fold) this.fitFoldView();
     else this.resetView();
     this.framePreparation.chooseView();
@@ -1057,6 +1068,7 @@ export class Viewport {
   setStandardView(view: StandardView, automatic = false): void {
     this.invalidate();
     this.flight = null;
+    this.aimAtWholeCanvas();
     if (!automatic) this.framePreparation.chooseView();
     const distance = this.fitDistance();
     const directions: Record<StandardView, THREE.Vector3> = {
@@ -1082,19 +1094,52 @@ export class Viewport {
    * far inside the frame as it was. Like a standard view it is the teacher's choice of
    * camera, so a step revealed afterwards does not refit the frame over it. A gesture on
    * the orbit ends the flight where it stands.
+   *
+   * `cover` reads what overlay drawers take of the canvas's width, in CSS pixels from each
+   * edge. The flight then aims at the middle of the rest (`stripFrame`): the orbit centre is
+   * drawn off the canvas middle by the camera's principal point (`screenShift`), and the
+   * camera stands farther where the rest is narrower than the frame. A canvas that changes
+   * shape afterwards is aimed again by the same reading. The ordinary fit, the standard views
+   * and the fold keep aiming at the whole canvas, and put the centre back.
    */
-  flyAlong(direction: Vec, options: { up?: Vec | null; aim?: Vec | null } = {}): void {
+  flyAlong(direction: Vec, options: { up?: Vec | null; aim?: Vec | null; cover?: (() => SideCover) | null } = {}): void {
     this.invalidate();
     this.framePreparation.chooseView();
     const reducedMotion = typeof window !== 'undefined'
       && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    this.aimCover = options.cover ?? null;
+    const strip = this.aimCover ? stripFrame(this.camera.fov, this.width, this.height, this.aimCover()) : null;
     const plan = planFlight(
-      { position: this.camera.position.toArray(), target: this.controls.target.toArray() },
+      { position: this.camera.position.toArray(), target: this.controls.target.toArray(), shift: this.screenShift },
       direction,
-      { ...options, figure: { centre: this.sceneCentre.toArray(), radius: Math.max(this.sceneRadius, 1e-6) }, reducedMotion },
+      {
+        up: options.up,
+        aim: options.aim,
+        figure: { centre: this.sceneCentre.toArray(), radius: Math.max(this.sceneRadius, 1e-6) },
+        reducedMotion,
+        strip,
+      },
     );
     this.flight = plan ? { plan, started: performance.now(), reach: 1 } : null;
     if (this.flight) this.advanceFlight(this.flight.started);
+  }
+
+  /**
+   * Draw the orbit centre `shift` CSS pixels right of the canvas middle (`applyScreenShift`).
+   * Only a flight beside a drawer sets it; everything that frames the figure anew sets it
+   * back to zero.
+   */
+  private setScreenShift(shift: number): void {
+    if (shift === this.screenShift) return;
+    this.screenShift = shift;
+    applyScreenShift(this.camera, shift, this.width, this.height);
+    this.labelsDirty = true;
+  }
+
+  /** Back to the middle of the whole canvas, where everything but a flight aims. */
+  private aimAtWholeCanvas(): void {
+    this.aimCover = null;
+    this.setScreenShift(0);
   }
 
   /**
@@ -1107,6 +1152,7 @@ export class Viewport {
     if (!flight) return;
     const elapsed = now - flight.started;
     const pose = flight.plan.poseAt(elapsed);
+    this.setScreenShift(pose.shift ?? 0);
     this.controls.target.set(...pose.target);
     this.camera.position.set(...pose.position).sub(this.controls.target).multiplyScalar(flight.reach).add(this.controls.target);
     this.controls.update();
@@ -2055,7 +2101,10 @@ export class Viewport {
   setFold(state: FoldState | null): void {
     this.invalidate();
     // The fold carries the camera itself and returns it to the frame it recorded.
-    if (state && state.t > 0) this.flight = null;
+    if (state && state.t > 0) {
+      this.flight = null;
+      this.aimAtWholeCanvas();
+    }
     if (!state || state.t <= 0) {
       if (this.fold) this.clearFold();
       return;
@@ -4418,6 +4467,13 @@ export class Viewport {
     this.labelRenderer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    // The principal point is written in pixels of the canvas it was aimed for: a canvas that
+    // changed shape is aimed again into what the drawers leave of it now — a figure put
+    // beside a flat drawing, clear of the drawer, is drawn in the middle of its own half.
+    if (this.aimCover && !this.flight) {
+      this.screenShift = stripFrame(this.camera.fov, width, height, this.aimCover())?.shift ?? 0;
+    }
+    applyScreenShift(this.camera, this.screenShift, width, height);
     this.keepFrameReach(previousAspect);
     for (const material of this.lineMaterials) material.resolution.set(width, height);
     this.labelsDirty = true;

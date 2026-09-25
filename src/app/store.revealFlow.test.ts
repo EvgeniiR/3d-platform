@@ -28,9 +28,11 @@ function explain(state: AppState): SolveOutcome {
   const resolved = resolveScene(state.scene);
   const figure = computeFigure(state.scene, resolved);
   const points = toSolvePoints(figure);
+  const { slots, unresolved } = slotsToPoints(state.slots, points, resolved);
   return solve(state.taskKind, {
     scene: state.scene,
-    slots: slotsToPoints(state.slots, points).slots,
+    slots,
+    unresolved,
     allPoints: points,
     faces: figure.faces.map((face) => face.positions),
     method: state.solutionMethod,
@@ -163,7 +165,13 @@ describe('«Следить за ответом»: the answer follows a change of
     const start = exploring();
     const refused = run(start, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
     expectAnswerKept(start, refused, 'an unreadable ratio');
-    expect(explain(refused).ok, 'the solver refuses the position').toBe(false);
+    const refusal = explain(refused);
+    expect(refusal.ok, 'the solver refuses the position').toBe(false);
+    // By the point's own reason, the one the status line gives, not by counting the
+    // points the line is left with.
+    const point = resolveScene(refused.scene).byId.get('M');
+    expect(point?.error).toBeTruthy();
+    if (!refusal.ok) expect(refusal.error).toBe(`Точка M: ${point!.error}`);
     const back = run(refused, { type: 'set-point-param', id: 'M', key: 'm', value: '1' });
     expectAnswerKept(start, back, 'back to a readable ratio');
     expect(answer(back)).toBe(answer(start));

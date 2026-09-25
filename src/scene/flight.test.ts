@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { drawingAxes, rightFor } from '../geometry/project';
 import type { Vec } from '../geometry/vec';
-import { easeInOut, FLIGHT_MS, planFlight, POLE_MARGIN, type CameraPose, type Triple } from './flight';
+import { applyScreenShift, easeInOut, FLIGHT_MS, planFlight, POLE_MARGIN, type CameraPose, type Triple } from './flight';
+import { frameReach, stripFrame } from './frame';
 
 /**
  * The flight is checked over a grid of where the camera stands and where it is sent, not on
@@ -143,4 +144,61 @@ describe('the flight to a step viewpoint', () => {
     expect(planFlight({ position: [1, 1, 1], target: [1, 1, 1] }, [1, 0, 0])).toBeNull();
     expect(planFlight({ position: [1, 2, 3], target: [0, 0, 0] }, [0, 0, 0])).toBeNull();
   });
+
+  /**
+   * Beside an overlay drawer the flight aims into what the drawer leaves. Swept over canvas
+   * shapes, covers from either side, and the whole grid of starts and directions, with and
+   * without a line to look along.
+   */
+  it('draws the orbit centre at the middle of the strip a drawer leaves, and keeps the figure inside it', () => {
+    const FOV = 42;
+    const canvases = [{ width: 1480, height: 900 }, { width: 900, height: 900 }, { width: 1200, height: 500 }];
+    let flights = 0;
+    for (const { width, height } of canvases) {
+      const covers = [{ left: 0, right: width * 0.3 }, { left: width * 0.45, right: 0 }, { left: width * 0.1, right: width * 0.4 }];
+      for (const cover of covers) {
+        const strip = stripFrame(FOV, width, height, cover);
+        expect(strip, `${width}×${height} ${JSON.stringify(cover)}`).not.toBeNull();
+        if (!strip) continue;
+        const middle = cover.left + (width - cover.left - cover.right) / 2;
+        expect(strip.shift).toBeCloseTo(middle - width / 2, 9);
+        for (const start of STARTS) for (const direction of DIRECTIONS) for (const aim of [null, [4, 0, 4] as Triple]) {
+          const flight = planFlight(start, direction, { aim, figure: { centre: TARGET, radius: 3.5 }, strip })!;
+          const where = `${width}×${height} ${JSON.stringify(cover)}: ${start.position} → ${direction} at ${aim}`;
+          expect(flight.poseAt(0).shift ?? 0, `${where}: it starts where the camera drew it`).toBe(0);
+          const end = flight.poseAt(FLIGHT_MS);
+          const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.05, 2000);
+          camera.up.set(0, 0, 1);
+          camera.position.set(...end.position);
+          camera.lookAt(...end.target);
+          camera.updateMatrixWorld();
+          applyScreenShift(camera, end.shift ?? 0, width, height);
+          const drawn = new THREE.Vector3(...end.target).project(camera);
+          expect((drawn.x * 0.5 + 0.5) * width, where).toBeCloseTo(middle, 6);
+          expect((-drawn.y * 0.5 + 0.5) * height, where).toBeCloseTo(height / 2, 6);
+          if (!aim) {
+            // Farther by exactly what the strip's narrower frame needs, so the reach the
+            // figure had in the whole frame is its reach in the strip.
+            const before = frameReach(length(offsetOf(start)), FOV, width / height);
+            const after = frameReach(length(offsetOf(end)), FOV, (width - cover.left - cover.right) / height);
+            expect(after, where).toBeGreaterThanOrEqual(before - 1e-9);
+            expect(length(offsetOf(end)) / length(offsetOf(start)), where).toBeCloseTo(strip.scale, 9);
+          }
+          flights += 1;
+        }
+      }
+    }
+    expect(flights).toBeGreaterThan(1000);
+  });
+
+  it('aims at the whole canvas when no drawer covers it or the drawer leaves a sliver', () => {
+    expect(stripFrame(42, 1480, 900, { left: 0, right: 0 })).toBeNull();
+    expect(stripFrame(42, 1480, 900, { left: 0, right: 1480 * 0.8 })).toBeNull();
+    // A strip still wider than the frame is tall needs no drawing back: the height was the
+    // tighter side of the frame already.
+    expect(stripFrame(42, 1480, 900, { left: 0, right: 400 })?.scale).toBe(1);
+    const flight = planFlight(STARTS[0], DIRECTIONS[3], {})!;
+    expect(flight.poseAt(FLIGHT_MS).shift ?? 0).toBe(0);
+  });
 });
+

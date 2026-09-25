@@ -3,7 +3,7 @@ import { planeFromPoints, shiftPlane } from '../geometry/section';
 import { vecToLabel } from '../math/format';
 import { radAdd, radEq, radFromInt, radFromRat, radMul, radSub, type Rad } from '../math/rad';
 import { rat, ratIsZero, type Rat } from '../math/rational';
-import { vDot, vEq, vScale, type V3 } from '../math/vec3';
+import { v3int, vDot, vEq, vScale, type V3 } from '../math/vec3';
 import { shiftStops } from '../app/sectionShift';
 import { computeFigure } from './figure';
 import {
@@ -152,10 +152,16 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
       for (const [index, section] of at.entries()) {
         const end = radEq(radFromRat(stops[index]), range.min) || radEq(radFromRat(stops[index]), range.max);
         if (end) {
+          // A contact, which is an answer and not an error: no polygon, the touched vertex
+          // or edge itself, exactly in the moved plane.
           expect(section.geometry).toBeNull();
-          expect(section.error).toMatch(CONTACT);
+          expect(section.error).toBeNull();
+          expect(section.contact?.text).toMatch(CONTACT);
+          expect(section.contact?.points.length).toBeGreaterThanOrEqual(1);
+          expect(section.contact?.points.length).toBeLessThanOrEqual(2);
         } else {
           expect(section.error).toBeNull();
+          expect(section.contact).toBeNull();
           expect(section.geometry?.kind === 'polygon' && section.geometry.polygon.length).toBeGreaterThanOrEqual(3);
         }
       }
@@ -215,8 +221,11 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
       ...Array<number>(16).fill(3),
       'касание',
     ]);
-    expect(at[0].error).toBe('Плоскость касается многогранника в вершине A');
-    expect(at[at.length - 1].error).toBe('Плоскость касается многогранника в вершине C₁');
+    expect(at[0].contact?.text).toBe('Плоскость касается многогранника в вершине A');
+    expect(at[at.length - 1].contact?.text).toBe('Плоскость касается многогранника в вершине C₁');
+    // The touched vertex itself, to be marked on the drawing: A(0; 0; 0) and C₁(4; 4; 4).
+    expect(at[0].contact?.points.map((point) => vecToLabel(point))).toEqual([vecToLabel(v3int(0, 0, 0))]);
+    expect(at[at.length - 1].contact?.points.map((point) => vecToLabel(point))).toEqual([vecToLabel(v3int(4, 4, 4))]);
   });
 
   it('follows the figure proportionally when its dimensions change', () => {
@@ -272,7 +281,12 @@ describe('a round solid is moved only where every parallel plane is still a cut'
       const moved = { ...scene, sections: [{ ...section, ...(shift === undefined ? {} : { shift }) }] };
       const [resolvedSection] = resolveSections(moved, resolved, faces);
       const end = radEq(radFromRat(stop), range.min) || radEq(radFromRat(stop), range.max);
-      if (end) expect(resolvedSection.error).toMatch(/касается шара/);
+      if (end) {
+        expect(resolvedSection.error).toBeNull();
+        expect(resolvedSection.contact?.text).toMatch(/касается шара/);
+        // The tangent point: on the sphere, where the moved plane meets it.
+        expect(resolvedSection.contact?.points).toHaveLength(1);
+      }
       else expect(resolvedSection.geometry?.kind).toBe('circle');
     }
   });
@@ -296,7 +310,9 @@ describe('a round solid is moved only where every parallel plane is still a cut'
     });
     // At the base plane the cut is the base itself; at the apex it degenerates to a point.
     expect(shapes[0].geometry?.kind).toBe('circle');
-    expect(shapes[shapes.length - 1].error).toMatch(/вершину конуса/);
+    expect(shapes[shapes.length - 1].error).toBeNull();
+    expect(shapes[shapes.length - 1].contact?.text).toMatch(/вершину конуса/);
+    expect(shapes[shapes.length - 1].contact?.points).toHaveLength(1);
     expect(shapes.slice(0, -1).every((shape) => shape.geometry?.kind === 'circle')).toBe(true);
   });
 

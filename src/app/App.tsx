@@ -64,6 +64,7 @@ import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view
 import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, ScenePickHit } from '../scene/viewport';
 import { solve, type SolveInput } from '../solve/solvers';
 import { getMethodOptions } from '../solve/methods';
+import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
 import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
@@ -1636,9 +1637,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }),
       /**
        * Сечения: многоугольник считается заново по текущей фигуре (D-092), а сюда
-       * приходит уже посчитанным. Сечение без геометрии — с касанием в вершине или без
-       * пересечения вовсе — не рисуется ничем: нулевая площадь не сечение (D-069), и
-       * причина стоит в каталоге и в инспекторе, а не на чертеже.
+       * приходит уже посчитанным. Сечение без геометрии многоугольником не рисуется:
+       * нулевая площадь не сечение (D-069). A plane that only touches the figure has its
+       * touched vertex or edge marked instead (`contactCues`); one that misses it draws
+       * nothing, and the reason stands in the catalogue and the inspector.
        */
       sections: sections.flatMap((section) => {
         if (!section.geometry || hidden.sections.has(section.id)) return [];
@@ -2106,7 +2108,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // Capability discovery and the selected explanation receive the same exact task.
   // Scene definitions supply the provenance needed for school-theorem proofs.
   const solveInput = useMemo<SolveInput>(() => {
-    const { slots } = slotsToPoints(state.slots, points);
+    // A point of the task that failed to resolve is refused by its own reason, not by the
+    // count of the points left — which is what a followed answer shows when a ratio is
+    // being typed (D-024).
+    const { slots, unresolved } = slotsToPoints(state.slots, points, resolved);
     const targets: Record<string, string> = {};
     for (const slot of getTaskSpec(state.taskKind).slots) {
       if (slot.target) targets[state.taskKind] = (state.slots[slot.key] ?? [])[0] ?? FIGURE_TARGET;
@@ -2117,10 +2122,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       bodies: solveBodies,
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
+      unresolved,
       allPoints: points,
       scene: state.scene,
     };
-  }, [state.slots, state.taskKind, state.scene, points, geometry, sectionBlocked, solveBodies]);
+  }, [state.slots, state.taskKind, state.scene, points, resolved, geometry, sectionBlocked, solveBodies]);
   // Solver identity follows exact premises, not scene object identity. Styling,
   // visibility, titles, and sketch ink cannot rebuild three complete school proofs.
   const taskKey = useMemo(() => JSON.stringify([state.taskKind, state.slots, questionScene(state.scene)]),
@@ -2227,8 +2233,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return [
       // A step's plane stands in the list as the current entry while the drawing is on it;
       // choosing any other entry — the saved one included — returns to the lesson's bases.
+      // It is named by the plane's short name, so the entry fits the list whole.
       ...(stepPlane && state.stepPlaneId
-        ? [{ value: `${STEP_PLANE_KEY}${state.stepPlaneId}`, label: `плоскость шага ${stepPlane.number}: ${stepPlane.view.plane.name}`, group: 'Решение' }]
+        ? [{ value: `${STEP_PLANE_KEY}${state.stepPlaneId}`, label: stepPlaneLabel(stepPlane.number, stepPlane.view.plane), group: 'Решение' }]
         : []),
       // Грань зовётся в списке тем же именем, что в инспекторе, в каталоге и в заголовке
       // меню: обход у неё один на всю площадку, иначе «Грань ABCD» пришлось бы искать
@@ -2434,13 +2441,29 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [circles, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene]);
 
   /**
+   * A section whose plane only touches the figure draws the touch — the vertex, the edge,
+   * the tangent point — the way a solution draws a contact («Касание в вершине» of the
+   * coordinate method), in the answer's colour: a contact is an answer, and zero area is
+   * no polygon (D-069). It is the object's own drawing, so it leaves the drawing with the
+   * object, as a polygon does.
+   */
+  const contactCues = useMemo<Cue[]>(() => sections.flatMap((section): Cue[] => {
+    if (!section.contact || hidden.sections.has(section.id)) return [];
+    const [from, to] = section.contact.points;
+    return [
+      ...(to ? [{ kind: 'segment' as const, from, to, color: 'result' as const }] : []),
+      ...section.contact.points.map((at): Cue => ({ kind: 'point', at, color: 'result' })),
+    ];
+  }), [hidden, sections]);
+
+  /**
    * The step's drawing on the orthographic drawing too: its points lettered, its sides
    * named, its angle marked, projected like the figure (`projectCues`). A letter the figure
    * already writes at the same place is not written twice.
    */
   const projectionOverlay = useMemo<ProjectionOverlay[]>(
-    () => projectCues(projection, [...cues, ...statementCues, ...hoverCues], state.flags.labels ? figure.points : []),
-    [cues, figure.points, hoverCues, projection, state.flags.labels, statementCues],
+    () => projectCues(projection, [...cues, ...contactCues, ...statementCues, ...hoverCues], state.flags.labels ? figure.points : []),
+    [contactCues, cues, figure.points, hoverCues, projection, state.flags.labels, statementCues],
   );
 
   /**
@@ -2471,8 +2494,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
   const sceneCues = useMemo<readonly Cue[]>(
-    () => [...cues, ...projectionCues, ...statementCues, ...hoverCues],
-    [cues, hoverCues, projectionCues, statementCues],
+    () => [...cues, ...contactCues, ...projectionCues, ...statementCues, ...hoverCues],
+    [contactCues, cues, hoverCues, projectionCues, statementCues],
   );
 
   /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */

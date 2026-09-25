@@ -49,9 +49,11 @@ async function renderPanel(state: AppState, dispatched: Action[] = [], readOnly 
   const resolved = resolveScene(state.scene);
   const figure = computeFigure(state.scene, resolved);
   const points = toSolvePoints(figure);
+  const { slots, unresolved } = slotsToPoints(state.slots, points, resolved);
   const input = {
     scene: state.scene,
-    slots: slotsToPoints(state.slots, points).slots,
+    slots,
+    unresolved,
     allPoints: points,
     faces: figure.faces.map((face) => face.positions),
   };
@@ -142,6 +144,24 @@ describe('«Следить за ответом» in the answer card', () => {
     // Said once, where the answer was — not a second time in an error box beneath it.
     expect(host.querySelector('.callout--error')).toBeNull();
     expect(followSwitch(host)?.checked).toBe(true);
+  });
+
+  it('names the point that cannot be placed, not the count of the points left, and says it once', async () => {
+    const shown = run(solvedPrism(), { type: 'toggle-hide-answer' }, { type: 'set-exploring', value: true });
+    const refused = run(shown, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
+    const cause = resolveScene(refused.scene).byId.get('M')?.error;
+    expect(cause).toBeTruthy();
+    const host = await renderPanel(refused);
+    const refusal = host.querySelector('[data-testid="answer-refusal"]');
+    expect(refusal?.textContent).toBe(`Точка M: ${cause}`);
+    expect(host.textContent).not.toContain('Не заполнено');
+    // Every method refuses in the same words, so the method is not what refuses: the
+    // method field does not repeat the answer card.
+    expect(host.querySelector('.solution-method__reason')).toBeNull();
+    // Once on the page's face: the folded method comparison lists each method's own state.
+    const said = [...host.querySelectorAll<HTMLElement>('*')].filter((node) => node.children.length === 0
+      && node.textContent?.includes(`Точка M: ${cause}`) && !node.closest('details.method-details'));
+    expect(said).toHaveLength(1);
   });
 });
 

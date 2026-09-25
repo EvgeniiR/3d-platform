@@ -6,7 +6,7 @@ import { computeFigure, faceBoundaryEdges, type FigureFace } from './figure';
 import { resolveBodies } from './bodies';
 import { bodySurfacePoint } from './bodySurface';
 import { solidSection } from './solidSection';
-import { radToPlain } from '../math/format';
+import { radToPlain, vecToLabel } from '../math/format';
 import {
   resolveSections,
   sectionOutcome,
@@ -167,7 +167,15 @@ describe('a plane that gives no section says so', () => {
     const { resolved, faces } = figureOf(scene);
     const [section] = resolveSections(withSection(scene, plane), resolved, faces);
     expect(section.geometry).toBeNull();
-    return section.error;
+    // A plane that only touches the figure is not an error: it states its contact instead.
+    expect(section.error === null).toBe(section.contact !== null);
+    return section.error ?? section.contact?.text ?? null;
+  }
+
+  function contactPoints(scene: Scene, plane: [string, string, string]): string[] {
+    const { resolved, faces } = figureOf(scene);
+    const [section] = resolveSections(withSection(scene, plane), resolved, faces);
+    return (section.contact?.points ?? []).map((point) => vecToLabel(point));
   }
 
   it('refuses three points on one line', () => {
@@ -190,12 +198,14 @@ describe('a plane that gives no section says so', () => {
       'Q', { kind: 'coords', x: '0', y: '1', z: '-1' },
     );
     expect(reason(scene, ['A', 'P', 'Q'])).toBe('Плоскость касается многогранника в вершине A');
+    expect(contactPoints(scene, ['A', 'P', 'Q'])).toEqual(['(0; 0; 0)']);
   });
 
   it('names an edge the plane touches along its whole length', () => {
     // y + z = 0 contains the base edge AB and leaves every other vertex above it.
     const scene = withAux(cube, 'P', { kind: 'coords', x: '0', y: '1', z: '-1' });
     expect(reason(scene, ['A', 'B', 'P'])).toBe('Плоскость касается многогранника по ребру AB');
+    expect(contactPoints(scene, ['A', 'B', 'P']).sort()).toEqual(['(0; 0; 0)', '(4; 0; 0)']);
   });
 
   it('accepts the plane of a face and says the section is that face', () => {

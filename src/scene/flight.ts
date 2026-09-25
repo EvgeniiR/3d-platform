@@ -25,8 +25,16 @@
  * centre of the orbit slides onto it, the shortest way, while the camera turns; and since
  * the figure is now framed around another centre, the camera draws back just enough for
  * the sphere the figure stood in to stay as far inside the frame as it was.
+ *
+ * An overlay drawer — the task column in presentation — covers part of the canvas, and a
+ * flight aimed at the middle of the whole canvas would leave the figure against the
+ * drawer's edge. So the flight aims at the middle of what the drawer leaves (`FlightOptions.strip`):
+ * the orbit centre is drawn that many pixels off the canvas middle, by moving the camera's
+ * principal point rather than the camera, since only a camera on the line sees it end-on.
+ * The offset is part of the pose and turns with the flight (`CameraPose.shift`).
  */
 
+import type { PerspectiveCamera } from 'three';
 import { drawingAxes, rightFor } from '../geometry/project';
 import type { Vec } from '../geometry/vec';
 
@@ -42,6 +50,11 @@ export type Triple = readonly [number, number, number];
 export interface CameraPose {
   position: Triple;
   target: Triple;
+  /**
+   * Where the orbit centre is drawn: CSS pixels right of the canvas middle (negative to
+   * the left). Absent means the middle, where every camera but a flight's draws it.
+   */
+  shift?: number;
 }
 
 export interface Flight {
@@ -62,6 +75,12 @@ export interface FlightOptions {
   figure?: { centre: Triple; radius: number } | null;
   /** The reader's system asks for no animation: the first frame is the last. */
   reducedMotion?: boolean;
+  /**
+   * The part of the canvas an overlay drawer leaves (`stripFrame`): the flight ends with
+   * the orbit centre drawn `shift` pixels off the canvas middle, at the middle of that
+   * part, and the camera `scale` times farther so the figure fits it.
+   */
+  strip?: { shift: number; scale: number } | null;
 }
 
 /** Slow out of the start and into the end: nothing jerks at either end of the turn. */
@@ -129,14 +148,16 @@ export function planFlight(from: CameraPose, direction: Triple, options: FlightO
   const target = aim ? along(aim, view, dot(minus(from.target, aim), view)) : from.target;
   const figure = options.figure;
   const reach = (centre: Triple): number => figure ? figure.radius + Math.hypot(...minus(centre, figure.centre)) : 1;
-  const farther = figure && aim ? Math.max(1, reach(target) / reach(from.target)) : 1;
+  const farther = (figure && aim ? Math.max(1, reach(target) / reach(from.target)) : 1) * Math.max(1, options.strip?.scale ?? 1);
+  const shift0 = from.shift ?? 0;
+  const shift1 = options.strip?.shift ?? 0;
   const duration = options.reducedMotion ? 0 : FLIGHT_MS;
 
   return {
     duration,
     poseAt(elapsed) {
       const share = duration > 0 ? easeInOut(elapsed / duration) : 1;
-      if (share <= 0) return { position: from.position, target: from.target };
+      if (share <= 0) return { position: from.position, target: from.target, shift: shift0 };
       const theta = theta0 + turn * share;
       const phi = phi0 + rise * share;
       const at = along(from.target, minus(target, from.target), share);
@@ -148,10 +169,22 @@ export function planFlight(from: CameraPose, direction: Triple, options: FlightO
           at[1] + radius * Math.sin(phi) * Math.sin(theta),
           at[2] + radius * Math.cos(phi),
         ],
+        shift: shift0 + (shift1 - shift0) * share,
       };
     },
     done(elapsed) {
       return elapsed >= duration;
     },
   };
+}
+
+/**
+ * Draw the camera's orbit centre `shift` CSS pixels right of the middle of a `width` ×
+ * `height` canvas — the principal point moves, the camera does not. Zero clears it. The
+ * projection matrix is rebuilt either way, so a caller that changed the aspect gets it
+ * applied with the offset.
+ */
+export function applyScreenShift(camera: PerspectiveCamera, shift: number, width: number, height: number): void {
+  if (Math.abs(shift) < 1e-3 || width <= 0 || height <= 0) camera.clearViewOffset();
+  else camera.setViewOffset(width, height, -shift, 0, width, height);
 }

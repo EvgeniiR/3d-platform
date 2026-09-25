@@ -264,22 +264,39 @@ export function toSolvePoints(geometry: FigureGeometry): Pt[] {
   return geometry.points.map((p) => ({ id: p.id, name: p.name, position: p.position }));
 }
 
-/** Слоты, заполненные идентификаторами, превращаются в точки для решателя. */
+/**
+ * Слоты, заполненные идентификаторами, превращаются в точки для решателя.
+ *
+ * A point a slot names but the figure could not place — its ratio is being typed, its
+ * dependency is gone — is left out of the slot, and the slot is then one point short. The
+ * solver would say so in words about counting («нужно точек: 2»), which is not the cause.
+ * Given the resolved scene, `unresolved` keeps the cause per slot, in the words the point's
+ * own resolution gives it — «Точка M: Допишите выражение.» — for the solver to say instead.
+ */
 export function slotsToPoints(
   slots: Record<string, string[]>,
   points: readonly Pt[],
-): { slots: Record<string, Pt[]>; missing: string[] } {
+  resolved?: ResolvedScene,
+): { slots: Record<string, Pt[]>; missing: string[]; unresolved: Record<string, string> } {
   const byId = new Map(points.map((p) => [p.id, p]));
   const result: Record<string, Pt[]> = {};
   const missing: string[] = [];
+  const unresolved: Record<string, string> = {};
   for (const [key, ids] of Object.entries(slots)) {
     const chosen: Pt[] = [];
     for (const id of ids) {
       const point = byId.get(id);
-      if (point) chosen.push(point);
-      else missing.push(id);
+      if (point) {
+        chosen.push(point);
+        continue;
+      }
+      missing.push(id);
+      const failed = resolved?.byId.get(id);
+      if (failed?.error && unresolved[key] === undefined) {
+        unresolved[key] = `Точка ${displayName(failed.name)}: ${failed.error}`;
+      }
     }
     result[key] = chosen;
   }
-  return { slots: result, missing };
+  return { slots: result, missing, unresolved };
 }

@@ -32,6 +32,14 @@
  * (геометрия — полигоны, линии, дуги — меряется бит-в-бит одинаково). Поэтому обмер
  * делается один раз на чертёж и притом на заранее известном кадре, а не на том,
  * который случайно показан в этот момент.
+ *
+ * An overlay drawer changes what «the canvas» means. In presentation the task column comes
+ * over the drawing without resizing it, and a fit into the whole pane would leave half of a
+ * step's triangle under the drawer. So a fit takes the part of the canvas the drawers leave
+ * (`drawerCover`): the middle of that strip is the middle of the drawing, and the drawing
+ * fits the strip's width. The canvas box itself does not change, so opening or closing a
+ * drawer does not refit by itself — as with the scene's camera — and the next fit, a press
+ * of «вписать» or a new drawing, takes the drawers as they are then.
  */
 
 import {
@@ -43,6 +51,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { drawerCover, NO_COVER, type SideCover } from './drawerCover';
 
 /** Кадр чертежа — то, что попадает в `viewBox` его SVG. */
 export interface ViewBox {
@@ -69,6 +78,22 @@ export interface FloatingControl extends StageRect {
 const MARGIN = 8;
 
 /**
+ * The least share of the canvas a drawer must leave for a fit to aim into it; below it the
+ * strip is a sliver, and the drawing is fitted to the whole canvas as if nothing covered it.
+ */
+const LEAST_VISIBLE_SHARE = 0.25;
+
+/**
+ * The strip of the canvas a fit aims into: what the drawers leave, or the whole canvas when
+ * they leave too little to draw in.
+ */
+export function visibleStrip(width: number, cover: SideCover): { left: number; width: number } {
+  const left = Math.max(0, cover.left);
+  const rest = width - left - Math.max(0, cover.right);
+  return rest >= width * LEAST_VISIBLE_SHARE && rest > 0 ? { left, width: rest } : { left: 0, width };
+}
+
+/**
  * Кадр, в котором нарисованное видно целиком, не заходит под кнопки и стоит по центру.
  *
  * `centre` — середина геометрии в координатах чертежа: она и станет серединой холста.
@@ -82,21 +107,28 @@ const MARGIN = 8;
  * сразу — иначе безопасная область съедет с середины холста и утащит за собой чертёж.
  * Обход конечен: каждая кнопка добавляет не больше одного шага, а после её шага
  * чертёж от неё уже отодвинут.
+ *
+ * `cover` is what an overlay drawer takes of the canvas's width from each edge: the
+ * drawing is then fitted into the strip that remains (`visibleStrip`), centred on its
+ * middle. The frame still spans the whole canvas, so the drawing under the drawer is
+ * there when it closes.
  */
 export function fitFrame(
   centre: { x: number; y: number },
   ink: ViewBox,
   stage: { width: number; height: number },
   controls: readonly FloatingControl[],
+  cover: SideCover = NO_COVER,
 ): ViewBox {
   const reach = reachAbout(centre, ink);
+  const strip = visibleStrip(stage.width, cover);
   let side = { x: MARGIN, y: MARGIN };
-  let frame = frameAbout(centre, reach, stage, side);
+  let frame = frameAbout(centre, reach, stage, side, strip);
   for (let pass = 0; pass <= controls.length; pass += 1) {
     const grown = clearOfControls(side, inkOnStage(ink, frame, stage), stage, controls);
     if (!grown) break;
     side = grown;
-    frame = frameAbout(centre, reach, stage, side);
+    frame = frameAbout(centre, reach, stage, side, strip);
   }
   return frame;
 }
@@ -124,24 +156,30 @@ function reachAbout(centre: { x: number; y: number }, ink: ViewBox): { x: number
   };
 }
 
-/** Кадр вокруг центра: холст целиком, поля с обеих сторон одинаковые. */
+/**
+ * Кадр вокруг центра: холст целиком, поля с обеих сторон одинаковые. The centre stands at
+ * the middle of `strip` — the canvas, or the part of it a drawer leaves — and the reach
+ * fits the strip's width.
+ */
 function frameAbout(
   centre: { x: number; y: number },
   reach: { x: number; y: number },
   stage: { width: number; height: number },
   side: { x: number; y: number },
+  strip: { left: number; width: number } = { left: 0, width: stage.width },
 ): ViewBox {
   // Поля не съедают холст целиком: кнопок бывает больше, чем места под них — в узком
   // окне обе полосы разом выше холста, — и тогда чертёж лучше показать мельче, чем
   // не показать вовсе.
-  const safeW = Math.max(stage.width - 2 * side.x, stage.width * 0.25);
+  const safeW = Math.max(strip.width - 2 * side.x, strip.width * 0.25);
   const safeH = Math.max(stage.height - 2 * side.y, stage.height * 0.25);
   const scale = Math.min(safeW / (2 * reach.x), safeH / (2 * reach.y));
   const w = stage.width / scale;
   const h = stage.height / scale;
   // Кадр покрывает холст целиком и повторяет его пропорции, поэтому `meet` ничего не
-  // добавляет от себя, а середина кадра приходится ровно на середину холста.
-  return { x: centre.x - w / 2, y: centre.y - h / 2, w, h };
+  // добавляет от себя, а середина полосы приходится ровно на центр чертежа.
+  const middle = strip.left + strip.width / 2;
+  return { x: centre.x - middle / scale, y: centre.y - h / 2, w, h };
 }
 
 /** Поля, отодвигающие чертёж от кнопок, которые его накрыли. Ничего не накрыли — null. */
@@ -272,6 +310,7 @@ export function useFlatView(
       measured.current.ink ?? content,
       stage,
       floatingControls(svg),
+      drawerCover(svg),
     );
     fitted.current = frame;
     setBox(frame);

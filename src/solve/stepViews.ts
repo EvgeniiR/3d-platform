@@ -28,7 +28,7 @@ import { footOnPlane } from '../geometry/section';
 import { displayName } from '../math/format';
 import { radCmp, radDiv, radIsZero, radMul, radSign, radSub } from '../math/rad';
 import { type V3, v3int, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vNeg, vScale, vSub } from '../math/vec3';
-import type { Cue, Pt, Solution, StepView, TaskKind } from './types';
+import type { Cue, Pt, Solution, StepPlane, StepView, TaskKind } from './types';
 
 /**
  * The side of the figure the class already looks from.
@@ -63,15 +63,27 @@ export function lookAlong(direction: V3, along: string, aim: V3): StepView {
 /**
  * A look across the plane of the step's figure: the figure is seen, and can be drawn, in
  * true shape. `aim` is given where the look also runs along a line the step has — the edge
- * of the dihedral angle whose linear angle this is.
+ * of the dihedral angle whose linear angle this is. `name` says what lies in the plane,
+ * `short` names the plane itself (`StepPlane`).
  */
-export function lookAcross(direction: V3, along: string, through: V3, name: string, aim?: V3): StepView {
-  return { direction: fromCameraSide(direction), along, ...(aim ? { aim } : {}), trueShape: true, plane: { through, name } };
+export function lookAcross(direction: V3, along: string, through: V3, name: { full: string; short: string }, aim?: V3): StepView {
+  return {
+    direction: fromCameraSide(direction),
+    along,
+    ...(aim ? { aim } : {}),
+    trueShape: true,
+    plane: { through, name: name.full, short: name.short },
+  };
 }
 
 /** The plane of a face, for the trace method's steps that each stand on one face. */
 export function faceView(normal: V3, faceName: string, corner: V3): StepView {
-  return lookAcross(normal, `на плоскость грани ${faceName}`, corner, `грань ${faceName}`);
+  return lookAcross(normal, `на плоскость грани ${faceName}`, corner, { full: `грань ${faceName}`, short: faceName });
+}
+
+/** How the base list of the flat drawing names a step's plane: «шаг 4 · ∠ при AB». */
+export function stepPlaneLabel(number: number, plane: StepPlane): string {
+  return `шаг ${number} · ${plane.short}`;
 }
 
 // ─────────────────────────────── exact predicates ───────────────────────────────
@@ -167,7 +179,7 @@ interface Situation {
  * is then seen end-on, and the faces or the plane through it as lines. Two lines carried to
  * a common point have no such line: their angle faces the camera from anywhere.
  */
-function angleSituation(d: V3, along: string, name: string, aim: V3 | null): Situation | null {
+function angleSituation(d: V3, along: string, name: { full: string; short: string }, aim: V3 | null): Situation | null {
   if (vIsZero(d)) return null;
   return {
     viewOf(cues) {
@@ -207,7 +219,7 @@ function meetingPoint(line: readonly Pt[], plane: readonly Pt[]): V3 {
 }
 
 /** A plane figure seen face on: a triangle, a section. */
-function planeSituation(points: readonly Pt[], along: string, name: string): Situation | null {
+function planeSituation(points: readonly Pt[], along: string, name: { full: string; short: string }): Situation | null {
   const [p, q, r] = points.map((point) => point.position);
   const n = vCross(vSub(q, p), vSub(r, p));
   if (vIsZero(n)) return null;
@@ -230,12 +242,14 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>): Situation | n
     case 'dihedral-edge': {
       const [m, n] = slots.edge;
       const edge = lineName(slots.edge);
-      return angleSituation(vSub(n.position, m.position), `вдоль ребра ${edge}`, `линейный угол при ребре ${edge}`, m.position);
+      return angleSituation(vSub(n.position, m.position), `вдоль ребра ${edge}`, { full: `линейный угол при ребре ${edge}`, short: `∠ при ${edge}` }, m.position);
     }
-    case 'angle-planes':
+    case 'angle-planes': {
       // The linear angle stands across the line both planes share; its direction is the
       // cross product of their normals, whichever points name that line in a proof.
-      return angleSituation(vCross(normalOf(slots.plane1), normalOf(slots.plane2)), 'вдоль линии пересечения плоскостей', 'линейный угол между плоскостями', commonPoint(slots.plane1, slots.plane2));
+      const short = `∠(${lineName(slots.plane1)}, ${lineName(slots.plane2)})`;
+      return angleSituation(vCross(normalOf(slots.plane1), normalOf(slots.plane2)), 'вдоль линии пересечения плоскостей', { full: 'линейный угол между плоскостями', short }, commonPoint(slots.plane1, slots.plane2));
+    }
     case 'angle-lines': {
       const [a1, a2] = slots.l1;
       const [b1, b2] = slots.l2;
@@ -243,14 +257,14 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>): Situation | n
       const second = lineName(slots.l2);
       // Across both directions: carried to a common point, the lines span a plane
       // perpendicular to this, and the angle between them is seen in true size.
-      return angleSituation(vCross(vSub(a2.position, a1.position), vSub(b2.position, b1.position)), `перпендикулярно прямым ${first} и ${second}`, `угол между прямыми ${first} и ${second}`, null);
+      return angleSituation(vCross(vSub(a2.position, a1.position), vSub(b2.position, b1.position)), `перпендикулярно прямым ${first} и ${second}`, { full: `угол между прямыми ${first} и ${second}`, short: `∠(${first}, ${second})` }, null);
     }
     case 'angle-line-plane': {
       const [a1, a2] = slots.line;
       const line = lineName(slots.line);
       // Across the line and the normal: the plane is seen edge-on, and the line with its
       // projection — both in the plane of the line and the normal — in true size.
-      return angleSituation(vCross(vSub(a2.position, a1.position), normalOf(slots.plane)), `перпендикулярно прямой ${line} и её проекции`, `угол между прямой ${line} и её проекцией`, meetingPoint(slots.line, slots.plane));
+      return angleSituation(vCross(vSub(a2.position, a1.position), normalOf(slots.plane)), `перпендикулярно прямой ${line} и её проекции`, { full: `угол между прямой ${line} и её проекцией`, short: `∠(${line}, ${lineName(slots.plane)})` }, meetingPoint(slots.line, slots.plane));
     }
     case 'distance-point-plane':
       return pointPlaneSituation(slots.point[0], slots.plane);
@@ -260,10 +274,12 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>): Situation | n
       return skewSituation(slots.l1, slots.l2);
     case 'triangle-area': {
       const name = lineName(slots.tri);
-      return planeSituation(slots.tri, `на плоскость ${name}`, `треугольник ${name}`);
+      return planeSituation(slots.tri, `на плоскость ${name}`, { full: `треугольник ${name}`, short: name });
     }
-    case 'section':
-      return planeSituation(slots.plane, `на секущую плоскость ${lineName(slots.plane)}`, 'сечение');
+    case 'section': {
+      const name = lineName(slots.plane);
+      return planeSituation(slots.plane, `на секущую плоскость ${name}`, { full: 'сечение', short: name });
+    }
     // The equation of a plane, volumes and surface areas have no view that carries their
     // school picture: the whole figure is the subject, and any side of it will do.
     default:

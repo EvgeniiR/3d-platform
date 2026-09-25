@@ -1558,9 +1558,17 @@ step calls, so the object list and a presented proof can never disagree about wh
 is looking at. The refusals are those functions' own. For the polyhedron they are «Плоскость
 не пересекает фигуру», «Сечение не удаётся вычислить точно для этих координат», «Три точки
 плоскости лежат на одной прямой», «Плоскость касается многогранника в вершине A» and «…по
-ребру AB»; a contact has zero planar area and so is not a section, and the object resolves
-with that sentence and draws nothing (D-069). A plane that coincides with a face *is* a valid
-polygon — that face — and the inspector says so. A scene made only of round solids has no
+ребру AB»; a contact has zero planar area and so is not a section (D-069). It is still an
+answer about the plane rather than a fault of the object — both ends of «Параллельный перенос»
+are contacts — so the object resolves with `contact`, not `error`: the touched point or the two
+ends of the touched edge, exact, and that sentence. No polygon is drawn; the touched vertex or
+edge is marked in the answer's colour, the way a solution draws a contact (`contactCues` in
+`App`, on the scene and the projection), the inspector states the sentence once in the voice
+of the section's other properties, the catalogue row carries it as its detail, and
+«Построить вершины и стороны» is not offered, there being nothing to build. The sphere's
+tangent point and the cone's apex are contacts in the same sense. A form that would build a
+new section on such a plane still refuses it in those words. A plane that coincides with a
+face *is* a valid polygon — that face — and the inspector says so. A scene made only of round solids has no
 polyhedron to cut, and says that rather than «у фигуры не определены грани», which there reads
 as a defect of the cylinder. For a round solid the refusals are `solidSection`'s, and the one
 that matters most is the oblique cut: through a cylinder or a cone it is an ellipse, a
@@ -4469,7 +4477,11 @@ narrow screen and in presentation mode. The area it eats into is recorded in the
 `--drawer-left-inset` and `--drawer-right-inset` variables on the workspace: both the corner
 button groups and the capture strip use them, centered not on the whole column but on
 whatever remains visible. Otherwise a button like «Остановить выбор» ("stop selecting")
-exists but has nothing to press it with. The capture strip itself takes no presses, as the
+exists but has nothing to press it with. The two insets are registered as lengths
+(`@property`), so script reads them computed, in pixels, and the fit of a flat drawing and
+the aim of a camera flight take them from the same place (`src/ui/drawerCover.ts`) — each only
+the part of an inset that reaches its own canvas, since a flat drawing beside the figure
+starts halfway across the centre. The capture strip itself takes no presses, as the
 other canvas overlays do not: it hangs over the drawing while asking for an object *on* the
 drawing, and the top edge of a box lands exactly under it — a swallowed press at a board
 means the object cannot be reached at all. Standing the strip in the layout instead is not
@@ -4480,7 +4492,12 @@ it. Only «Остановить выбор» inside the strip answers a press.
 in screen points, not as a fraction of the drawing's size: floating button groups of fixed
 screen size take up room, and the labels of the outermost vertices extend past the geometry
 itself. `useFlatView` fits everything drawn, together with its labels, into the canvas,
-leaving room for the buttons only when the drawing actually runs into them.
+leaving room for the buttons only when the drawing actually runs into them. Beside an open
+overlay drawer «the canvas» is the strip the drawer leaves: the fit takes the covered width
+from `drawerCover` and centres the drawing in the rest, so opening a step's plane in
+presentation does not put half its triangle under the task column. The canvas box does not
+change when a drawer opens or closes, so that alone refits nothing, as it refits no camera;
+the next fit — «вписать», a new drawing, a resize — takes the drawers as they are.
 
 Two things about this fitting are about position, not size, and both are mandatory.
 
@@ -4616,6 +4633,12 @@ open, one workspace-level inset moves the corresponding controls into the still-
 canvas strip: the scene readout, camera and fit group, and the net/projection zoom, fit, and
 length switches all follow the same drawer edge. The inset changes overlay position only;
 the stage and canvas boxes remain unchanged, so opening a drawer cannot refit the camera.
+The net's and the projection's control rows take the right drawer's inset as padding, so
+their groups wrap onto a second row — the projection's base list shrinking first — rather
+than one group lying over another, which a transform of a single group cannot prevent, since
+it does not reflow the row. Where the drawer leaves a flat drawing less room than its
+controls need, the padding stops there and the whole row moves left over the figure beside
+it.
 
 ## Density and touch targets
 
@@ -4710,20 +4733,30 @@ Presentation gains no button for it.
 ### Where a step is read from
 
 A revealed step whose solver named a viewpoint (see «Solvers and visualization») carries two
-presses under its card — under it, because a press inside the card only re-selects the step.
-Both are there from the step's question on, in preparation and in presentation, and both
-make the step the active one, so what is drawn is what the step talks about.
+presses under its card while it is the active step — the one whose cues are on the drawing.
+Under the card, because a press inside it only re-selects the step; under the active one
+only, because a trace-method solution has a dozen steps and a pair under each would double
+the column. A step becomes active when it is opened or pressed, so the presses are there from the
+step's question on, in preparation and in presentation; «Показать все шаги» shows the final
+drawing, where no step is active, and a press on a card brings them back. Both keep their
+step the active one, so what is drawn is what the step talks about.
 
 «Взглянуть …» (the words complete it: «вдоль ребра AB», «на плоскость ABC») flies the scene's
-camera to the view (`Viewport.flyAlong`, see «The camera frame»). With no figure on screen
+camera to the view (`Viewport.flyAlong`, see «The camera frame»), aimed into the part of the
+canvas an open overlay drawer leaves. With no figure on screen
 the figure is first put beside the flat drawing — `set-with-figure`, the saved presentation
 choice, as if «фигура рядом» had been pressed — and `App` starts the flight once the scene
 has mounted. The flight is the teacher's camera and never document state.
 
-«Вынести на плоскость» is offered where the view is `trueShape`: the orthographic drawing
+«Вынести на плоскость …» is offered where the view is `trueShape`: the orthographic drawing
 stands on the plane of the step's figure, beside the figure, so the class sees where the flat
-triangle comes from. The tab and the figure beside it go through their ordinary presentation
-actions (`set-center-view`, `set-with-figure`: saved, no undo entry, no invalidation); the
+triangle comes from. The press is completed by the plane's short name (`StepPlane.short`),
+one rule for every situation: the named points that span the plane where there are such —
+«ABC», «BDC₁», a face, the section's «MNK» — and otherwise the angle it carries in school
+notation — «∠ при AB», «∠(AB, CD)», «∠(AB, ABC)», «∠(ABC, ABD)». A name longer than twelve
+characters is a phrase rather than a name read at a glance; the press then says «Вынести на
+плоскость» and carries the name in its accessible name and title. The tab and the figure
+beside it go through their ordinary presentation actions (`set-center-view`, `set-with-figure`: saved, no undo entry, no invalidation); the
 step's plane itself is transient `AppState.stepPlaneId`, set with the active step by
 `show-step-plane`. Only the step's id is kept: the plane is that step's `view` read from the
 solution as it is now, so a followed answer carries the drawing along with the moving point,
@@ -4741,8 +4774,9 @@ document format does not know the fifth kind exists; `project`, `projectionPlane
 rule every base uses (`drawingAxes`: the world vertical up, and where the look is vertical
 the step's `up` or the x-axis rule), and the exact side decides the labels on the step's own
 values, so lengths in the plane are written exactly as on a face base and a point of the
-plane has no height. The list shows the plane as its current entry, «плоскость шага N: …» in
-a «Решение» group, and «Смотреть на эту грань» is offered as usual, since the drawing is not
+plane has no height. The list shows the plane as its current entry, «шаг N · …» with the same
+short name in a «Решение» group — short so that it is read whole in the list rather than cut
+at its end — and «Смотреть на эту грань» is offered as usual, since the drawing is not
 standing on a face.
 
 The orthographic drawing draws the active step's cues whenever it has them, not only on the
@@ -4754,8 +4788,14 @@ on the paper: an angle arc is a circular arc where the angle faces the look and 
 elliptical arc it really is elsewhere, so a foreshortened angle is not dressed up as its true
 size (D-069); a right angle, decided exactly, is marked by its corner. A letter keeps clear of
 the lines the cues draw out of its point and is not written where the figure already names
-that point; captions carry their halo as a number in drawing units, as the drawing's other
-labels do. Line and plane cues have no finite mark to project and are left to the scene
+that point. Every cue label is placed by one rule (`cueLabelCentre`), the scene's rule for a
+measured length: its centre steps off its anchor by half its own extent in the chosen
+direction and a quarter of its height more, so a side's name stands beside the side at any
+slope, and an angle's letter, anchored at the middle of its arc and stepped along the
+bisector, stands just outside the arc. Captions carry their halo as a number in drawing
+units, as the drawing's other labels do, and the cue lines are drawn under the drawing's own
+captions: a vector along a diagonal passes under its exact «4√2» rather than striking out the
+radical. Line and plane cues have no finite mark to project and are left to the scene
 beside the drawing. The net draws no step cues: a chord across its faces is not what a step
 talks about.
 
@@ -4855,6 +4895,22 @@ by the frame loop, which asks for frames only while it runs (D-094), and a resiz
 keeps the reach it was given. It is the teacher's choice of camera like a standard view
 (`CueFramePreparation.chooseView`), so a step revealed afterwards does not refit the frame. A
 gesture on the orbit, a standard view, the fit and the fold each end it where it stands.
+
+Beside an open overlay drawer the flight aims at the middle of what the drawer leaves of the
+canvas rather than of the whole canvas, so the figure does not stand against the drawer's
+edge. `ScenePanel`
+reads how much of the canvas the drawers cover (`drawerCover`, see «Layout»), and
+`stripFrame` (`src/scene/frame.ts`) turns it into a screen offset and a distance: the orbit
+centre is drawn that many pixels off the middle by moving the camera's principal point — a
+view offset, `applyScreenShift` — rather than the camera, since only a camera on the line
+sees it end-on, and the camera stands farther where the strip is narrower than the frame's
+tighter side. The offset turns with the flight (`CameraPose.shift`) and stays until the fit,
+a standard view or the fold frames the figure anew; those always aim at the whole canvas, and
+a strip narrower than a quarter of the canvas is aimed past as if nothing covered it. A
+canvas that changes shape meanwhile is aimed again into what the drawers leave of it then —
+the figure put beside a flat drawing, clear of the drawer, stands in the middle of its own
+half. Opening or closing a drawer changes no canvas and moves no camera, so it leaves the
+offset where the flight put it.
 
 **The standard views** are the isometry, the four views along an axis — «сверху», «снизу»,
 «спереди», «сбоку» — and «вписать». Looking from below is a viewpoint of its own rather than a

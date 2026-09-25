@@ -1,7 +1,9 @@
 /**
  * The cues of every step of the library, laid out on the orthographic drawing — for the
  * step's own plane and for the drawing's default base — never reach the SVG as NaN or
- * Infinity, and on the step's own plane its angles are drawn at their true size.
+ * Infinity, on the step's own plane its angles are drawn at their true size, and their
+ * words stand beside what they name: an angle's letter just outside its arc, a side's name
+ * off the side.
  */
 import { describe, expect, it } from 'vitest';
 import { defaultBase, project, type DrawingBase } from '../geometry/project';
@@ -9,7 +11,7 @@ import type { Pt2 } from '../geometry/vec';
 import { radIsZero } from '../math/rad';
 import { vApprox, vDot, vSub } from '../math/vec3';
 import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
-import { projectCues, type NamedPoint, type ProjectionOverlay } from './projectionCues';
+import { cueLabelCentre, projectCues, type NamedPoint, type ProjectionOverlay } from './projectionCues';
 
 const CASES = librarySolutions();
 
@@ -108,5 +110,51 @@ describe('step cues on the orthographic drawing', () => {
         expect(words.sort(), `${task.id} / ${step.id}`).toEqual(expected.sort());
       }
     }
+  });
+
+  it('stands an angle letter just outside its arc and a side name off its side, at any size, over the corpus', () => {
+    let angles = 0;
+    let sides = 0;
+    for (const { task, method, drawing, solution } of CASES) {
+      const fallback = defaultBase(drawing);
+      for (const step of solution.steps) {
+        const bases: DrawingBase[] = [
+          ...(fallback ? [fallback] : []),
+          ...(step.view?.trueShape ? [{ kind: 'direction' as const, direction: step.view.direction, through: step.view.plane.through }] : []),
+        ];
+        for (const base of bases) {
+          const projection = project(drawing, base);
+          const span = Math.max(projection.bounds.max[0] - projection.bounds.min[0], projection.bounds.max[1] - projection.bounds.min[1]);
+          const shapes = projectCues(projection, step.cues);
+          const byId = new Map(shapes.map((shape) => [shape.id, shape]));
+          // The drawing's letters are a share of its size, and the size step multiplies them.
+          for (const size of [0.02, 0.038, 0.076].map((share) => share * span)) {
+            for (const label of shapes) {
+              if (label.kind !== 'label' || !label.id.endsWith('-label')) continue;
+              const owner = byId.get(label.id.slice(0, -'-label'.length));
+              const where = `${task.id} / ${method} / ${step.id} / ${base.kind} / «${label.text}» at ${size.toFixed(3)}`;
+              const centre = cueLabelCentre(label, size);
+              if (owner?.kind === 'angle') {
+                // The arc's middle, or the corner of a right angle.
+                const middle = owner.sector ? owner.at[Math.floor(owner.at.length / 2)] : owner.at[1];
+                expect(Math.hypot(centre[0] - middle[0], centre[1] - middle[1]) / size, where).toBeLessThanOrEqual(1.5);
+                angles += 1;
+              }
+              if (owner?.kind === 'segment') {
+                const [from, to] = owner.at;
+                const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+                // A side seen end-on is a point, and has no line to stand off.
+                if (length < span * 1e-6) continue;
+                const off = Math.abs((to[0] - from[0]) * (centre[1] - from[1]) - (to[1] - from[1]) * (centre[0] - from[0])) / length;
+                expect(off / size, where).toBeGreaterThanOrEqual(0.5);
+                sides += 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(angles).toBeGreaterThan(100);
+    expect(sides).toBeGreaterThan(100);
   });
 });

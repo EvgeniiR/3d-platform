@@ -82,7 +82,11 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   // A ratio the solver cannot read takes the answer's place; reading it again brings the answer back.
   const ratio = page.getByLabel('Вторая часть отношения для точки M', { exact: true });
   await ratio.fill('1/');
-  await expect(taskColumn(page).getByTestId('answer-refusal')).toBeVisible();
+  // It names the point whose ratio cannot be read, not the count of the points left, and
+  // says so once: the method field does not repeat it.
+  await expect(taskColumn(page).getByTestId('answer-refusal')).toHaveText(/^Точка M: /);
+  await expect(taskColumn(page).getByText(/Не заполнено/)).toHaveCount(0);
+  await expect(taskColumn(page).locator('.solution-method__reason')).toHaveCount(0);
   await expect(answerValue(page)).toHaveCount(0);
   await ratio.fill('1');
   await expect(answerValue(page)).toBeVisible();

@@ -47,10 +47,11 @@ export type ProjectionOverlay =
    */
   | { id: string; kind: 'angle'; at: Pt2[]; sector: Pt2[] | null; color: string }
   /**
-   * The words a cue carries — a point's letter, a side's name, `φ`. `away` is the unit
-   * direction the letter steps off its anchor, in drawing coordinates, so that it stands
-   * beside the line or outside the arc rather than on it; how far is the panel's choice,
-   * because it depends on the size the drawing is read at.
+   * The words a cue carries — a point's letter, a side's name, `φ`. `at` is the anchor —
+   * the point, the place on the side, the middle of the arc — and `away` the unit direction
+   * the words step off it, in drawing coordinates, so that they stand beside the line or
+   * outside the arc rather than on it. How far is `cueLabelCentre`, given the size the
+   * drawing writes its words at.
    */
   | { id: string; kind: 'label'; at: Pt2; away: Pt2; text: string; color: string }
   | { id: string; kind: 'body'; bodyId: string; color: string };
@@ -59,6 +60,37 @@ export type ProjectionOverlay =
 export interface NamedPoint {
   name: string;
   xyz: Vec;
+}
+
+/**
+ * How wide a written character is, as a share of the size it is written at: the drawing's
+ * sans-serif letters, digits and signs average a little over half an em. An estimate — the
+ * layout has no font to measure — and a generous one, so a label errs away from its line.
+ */
+const CHARACTER_WIDTH = 0.62;
+
+/** The size a cue's words are written at, as a share of the drawing's letter size. */
+export const CUE_LABEL_SHARE = 0.9;
+
+/** The clear space between a cue's words and what they name, in label heights. */
+const LABEL_GAP = 0.25;
+
+/**
+ * The centre of a cue's words on the drawing, written at `size` drawing units.
+ *
+ * One rule for every cue label, the one the scene places a measured length by
+ * (`Viewport.measureOffsets`): the words step off their anchor along `away` by half their
+ * own extent in that direction, and a little more. A name beside a horizontal side steps by
+ * half its height, beside a vertical one by half its width, and across a diagonal by most
+ * of both — so no corner of it lies on the line it names, and nothing of the line is hidden
+ * under it. An angle's letter is anchored at the middle of its arc, so it stands just
+ * outside the arc, on the bisector, rather than wherever a share of the arms would put it.
+ * The text is drawn centred on this point.
+ */
+export function cueLabelCentre(label: { at: Pt2; away: Pt2; text: string }, size: number): Pt2 {
+  const width = [...label.text].length * CHARACTER_WIDTH * size;
+  const reach = (width * Math.abs(label.away[0]) + size * Math.abs(label.away[1])) / 2 + LABEL_GAP * size;
+  return [label.at[0] + label.away[0] * reach, label.at[1] + label.away[1] * reach];
 }
 
 const ARC_STEPS = 32;
@@ -258,7 +290,9 @@ function angleMark(
   }
   shapes.push({ id, kind: 'angle', at: arc, sector: [vertex, ...arc], color });
   if (cue.label) {
-    const middle = add3(add3(at, d1, radius * 1.5 * Math.cos(angle / 2)), e, radius * 1.5 * Math.sin(angle / 2));
+    // Anchored at the middle of the arc itself, and stepped outwards along the bisector:
+    // the letter stands just outside the arc it names (`cueLabelCentre`).
+    const middle = add3(add3(at, d1, radius * Math.cos(angle / 2)), e, radius * Math.sin(angle / 2));
     shapes.push({ id: `${id}-label`, kind: 'label', at: flat(middle), away: outward(middle), text: cue.label, color });
   }
 }

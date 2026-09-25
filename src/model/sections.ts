@@ -93,6 +93,21 @@ export interface SectionCircleGeometry {
 
 export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry;
 
+/**
+ * A plane that only touches what it cuts: at a vertex or along an edge of the polyhedron,
+ * tangent to a sphere, through the apex of a cone.
+ *
+ * That is an answer about the plane, not a failure of the object: the class moving a plane
+ * across a cube meets it at both ends of the slider. It has zero area, so no polygon is
+ * drawn for it (D-069); what is drawn is the touched point or edge itself, exact.
+ */
+export interface SectionContact {
+  /** The touched point, or the two ends of the touched edge. */
+  points: V3[];
+  /** What the contact is, in the platform's one sentence for it: «Плоскость касается многогранника в вершине C₁». */
+  text: string;
+}
+
 export interface ResolvedSection {
   id: string;
   plane: [string, string, string];
@@ -104,6 +119,9 @@ export interface ResolvedSection {
   bold: boolean;
   /** The geometry of the cut, or null when this plane has none. */
   geometry: SectionGeometry | null;
+  /** The plane only touches what it cuts; set only when `geometry` is null. */
+  contact: SectionContact | null;
+  /** Why this plane gives neither a cut nor a contact; null whenever it gives one. */
   error: string | null;
 }
 
@@ -112,10 +130,14 @@ export type SectionTarget =
   | { kind: 'polyhedron'; faces: readonly FigureFace[] }
   | { kind: 'body'; id: string; geometry: BodyGeometry };
 
-/** Outcome of one cutting plane against its target, before it is named. */
+/**
+ * Outcome of one cutting plane against its target, before it is named. A contact is a
+ * refusal to build a section — a form asked for a new one says why and builds nothing — that
+ * carries the touched points, which an existing object draws (`SectionContact`).
+ */
 export type SectionOutcome =
   | { ok: true; geometry: SectionGeometry }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; contact?: V3[] };
 
 function pointKey(p: V3): string {
   return `${radToPlain(p.x)}|${radToPlain(p.y)}|${radToPlain(p.z)}`;
@@ -263,7 +285,11 @@ function polyhedronOutcome(
   // merely touches — that sentence is the answer to «почему ничего не нарисовалось».
   if (cut.section.kind === 'point') {
     const id = vertexAt(cut.section.point);
-    return { ok: false, reason: `Плоскость касается многогранника в вершине ${id === null ? '?' : pointName(scene, id)}` };
+    return {
+      ok: false,
+      reason: `Плоскость касается многогранника в вершине ${id === null ? '?' : pointName(scene, id)}`,
+      contact: [cut.section.point],
+    };
   }
   if (cut.section.kind === 'segment') {
     // The edge is named by the project's one display rule, so the sentence says «AB»
@@ -272,7 +298,7 @@ function polyhedronOutcome(
     const named = ids.every((id): id is string => id !== null)
       ? faceRefsForDisplay(scene, ids).map((id) => pointName(scene, id)).join('')
       : '?';
-    return { ok: false, reason: `Плоскость касается многогранника по ребру ${named}` };
+    return { ok: false, reason: `Плоскость касается многогранника по ребру ${named}`, contact: [...cut.section.endpoints] };
   }
 
   const supportOf = (support: SectionSupport): SectionVertexSupport | null => {
@@ -316,7 +342,8 @@ function solidOutcome(
     // `solidSection` writes its reasons as clause fragments, because a solution step reads
     // them mid-sentence. The object list reads them as sentences, so the first letter is
     // raised here rather than a second set of strings being kept beside them.
-    return { ok: false, reason: cut.reason.charAt(0).toUpperCase() + cut.reason.slice(1) };
+    const reason = cut.reason.charAt(0).toUpperCase() + cut.reason.slice(1);
+    return cut.contact ? { ok: false, reason, contact: [cut.contact] } : { ok: false, reason };
   }
   if (cut.section.kind === 'circle') {
     return {
@@ -516,6 +543,7 @@ export function resolveSections(
       ...(section.shift === undefined ? {} : { shift: section.shift }),
       color: section.color,
       bold: section.bold === true,
+      contact: null,
     };
 
     const corners: V3[] = [];
@@ -536,8 +564,10 @@ export function resolveSections(
     const plane = cuttingPlane(corners as [V3, V3, V3], section.shift, target, vertices);
     if (typeof plane === 'string') return { ...base, geometry: null, error: plane };
     const outcome = planeOutcome(scene, plane, target);
-    return outcome.ok
-      ? { ...base, geometry: outcome.geometry, error: null }
+    if (outcome.ok) return { ...base, geometry: outcome.geometry, error: null };
+    // A contact is what the plane does, not what went wrong with the object.
+    return outcome.contact
+      ? { ...base, geometry: null, contact: { points: outcome.contact, text: outcome.reason }, error: null }
       : { ...base, geometry: null, error: outcome.reason };
   });
 }

@@ -93,6 +93,15 @@ export interface StepPlane {
   through: V3;
   /** What lies in the plane, in the nominative: «линейный угол при ребре AB», «треугольник ABC». */
   name: string;
+  /**
+   * The plane's short name, written the way a school solution names a plane: by the named
+   * points that span it — «ABC», «BDC₁», «ABCD», the section's «MNK» — and, where no named
+   * points span it, by the angle it carries in school notation — «∠ при AB» for the linear
+   * angle at an edge, «∠(AB, CD)» between lines, «∠(AB, ABC)» between a line and a plane,
+   * «∠(ABC, ABD)» between planes. It completes «Вынести на плоскость …» and names the plane
+   * in the drawing's base list («шаг 4 · ∠ при AB»), where a phrase would not fit.
+   */
+  short: string;
 }
 
 export type StepView =

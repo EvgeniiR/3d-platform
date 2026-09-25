@@ -83,12 +83,19 @@ test('the keyboard walks the plane across the cube, and one run of arrows is one
   await expect.poll(() => corners(page)).toBe(3);
   await expect(inspector(page).locator('.context-panel__head strong')).toHaveText('Сечение BDA₁');
 
-  // At the end of the range the plane only touches the cube — a contact, not a polygon.
+  // At the end of the range the plane only touches the cube — a contact, not a polygon. It
+  // is an answer, not an error: said once, in the neutral voice of the section's other
+  // properties, with no press left to build corners that are not there, and the touched
+  // vertex marked on the drawing.
   await slider(page).focus();
   await slider(page).press('End');
   await expect(slider(page)).toHaveValue('48');
   await expect.poll(() => corners(page)).toBe(0);
-  await expect(inspector(page)).toContainText('Плоскость касается многогранника в вершине C₁');
+  await expect(inspector(page).getByText('Плоскость касается многогранника в вершине C₁', { exact: true })).toHaveCount(1);
+  await expect(inspector(page).locator('.callout--info').filter({ hasText: 'в вершине C₁' })).toHaveCount(1);
+  await expect(inspector(page).locator('.callout--error')).toHaveCount(0);
+  await expect(inspector(page).getByRole('button', { name: 'Построить вершины и стороны' })).toHaveCount(0);
+  await expect(page.getByTestId('projection').getByTestId('projection-cue-point')).toHaveCount(1);
   await expect(inspector(page).getByRole('button', { name: 'Перенести плоскость на шаг вперёд' })).toBeDisabled();
 });
 

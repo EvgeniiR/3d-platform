@@ -27,7 +27,7 @@
 import { capitalize, displayName } from '../math/format';
 import { circlePointFrame } from '../model/onCircle';
 import { constructCircle, ensureCircleCenter, findCircleCenter, pointBelongsToCircle, type CircleConstruction } from './circleConstructions';
-import { axialSectionOf, planSectionCenter, planSectionParts, sectionOfSide, sectionPartsState, sectionShifted, transverseSectionOf } from './sectionConstructions';
+import { axialSectionOf, planSectionCenter, planSectionParts, sectionIsContact, sectionOfSide, sectionPartsState, sectionShifted, transverseSectionOf } from './sectionConstructions';
 import { multiObjectActions } from './multiObjectActions';
 import { taskReplacementConfirmation } from './taskChange';
 import { vApprox, type V3 } from '../math/vec3';
@@ -989,8 +989,13 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
   const plan = planSectionParts(scene, resolved, context.faces, id);
   const parts = sectionPartsState(scene, resolved, context.faces, id);
   const stale = parts !== null && parts.stale > 0;
+  // A plane that only touches the figure has nothing of its own to build: the vertex or
+  // edge it touches is already the figure's. The press is not offered at all, as for the
+  // corners of a circle, and the inspector states the contact once instead of this press
+  // repeating it as the reason it is disabled.
+  const contact = centre === null && sectionIsContact(scene, resolved, context.faces, id);
 
-  const actions: ObjectAction[] = centre === null ? [
+  const actions: ObjectAction[] = contact ? [] : centre === null ? [
     {
       id: 'section-parts',
       label: plan.ok ? plan.label : 'Построить вершины и стороны',

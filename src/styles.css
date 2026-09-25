@@ -302,6 +302,23 @@ kbd {
   box-shadow: var(--shadow);
 }
 
+/*
+ * The two insets are registered as lengths, so that script reads them computed, in
+ * pixels: the fit of a flat drawing and the aim of a camera flight use the same numbers as
+ * the corner controls here (`src/ui/drawerCover.ts`). Registration changes nothing for CSS.
+ */
+@property --drawer-left-inset {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --drawer-right-inset {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* Ширины колонок — переменные, а не отдельные раскладки на каждое сочетание:
    иначе правило для узкого ноутбука перебивало свёрнутую колонку, и она всё равно
    занимала полную ширину. */
@@ -4309,9 +4326,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * невидимые линии, отметки углов и подписи высот.
  */
 
+/*
+ * The base list is as wide as its widest entry, up to a limit, and gives way first when the
+ * header row runs short of room — beside a drawer — rather than pushing the zoom group over
+ * itself. Its entries are names, short by design («шаг 4 · ∠ при AB»), so the limit holds
+ * them whole.
+ */
 .proj-panel .canvas-overlay .select {
+  width: auto;
+  flex: 0 1 auto;
   min-width: 108px;
   max-width: 200px;
+}
+
+.proj-panel > .flat-stage > .canvas-overlay > .overlay-group {
+  max-width: 100%;
 }
 
 .proj-edge {
@@ -5331,15 +5360,32 @@ body:has(.modal-backdrop) .storage-warning--actions {
     flex-wrap: wrap;
   }
 
-  /* A companion flat drawing can sit wholly behind the right drawer while the scene
-     occupies the visible half. Padding cannot move a child beyond its own panel edge;
-     translate the right-hand control group by the workspace inset instead. Overflow stays
-     inside the centre column, so the group lands over the visible drawing strip. */
-  .workspace--presentation.workspace--panel-right .flat-stage .canvas-overlay--top {
+  /*
+   * A companion flat drawing stands at the right of the centre, so the right drawer covers
+   * its right side. Its control rows lay out in what the drawer leaves: the padding takes
+   * the drawer's inset, and the groups wrap onto a second row — the base list shrinking
+   * first — instead of the zoom group lying over the list: a transform of that group alone
+   * would not reflow its row.
+   *
+   * The drawing can also sit almost wholly behind the drawer while the scene occupies the
+   * visible half, and padding cannot move a child past its own panel's edge. So the padding
+   * stops where the row would keep less than `--flat-row-room`, and the whole row moves
+   * left by the rest, over the figure beside it: both percentages are the stage's width
+   * (the row spans the stage, and the stage is its containing block).
+   */
+  .workspace--presentation.workspace--panel-right :is(.net-panel, .proj-panel) > .flat-stage > .canvas-overlay {
+    --flat-row-room: 280px;
+    padding-right: min(calc(8px + var(--drawer-right-inset)), calc(100% - var(--flat-row-room)));
+    transform: translateX(calc(0px - max(0px, 8px + var(--drawer-right-inset) - 100% + var(--flat-row-room))));
+  }
+
+  /* The sketch's rows carry wide pickers of their own; only their right-hand group moves
+     clear of the drawer, as a whole. */
+  .workspace--presentation.workspace--panel-right .sketch-panel .flat-stage .canvas-overlay--top {
     padding-right: 8px;
   }
 
-  .workspace--presentation.workspace--panel-right .flat-stage .canvas-overlay
+  .workspace--presentation.workspace--panel-right .sketch-panel .flat-stage .canvas-overlay
     > .overlay-group:last-child:not(:first-child) {
     transform: translateX(calc(0px - var(--drawer-right-inset)));
   }

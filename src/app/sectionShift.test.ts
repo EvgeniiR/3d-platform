@@ -220,6 +220,26 @@ describe('a moved section and its task', () => {
     expect(entryAtZero?.disabled).toBeFalsy();
   });
 
+  it('meets the figure at both ends of the range as a contact: stated once, drawn, nothing to build', () => {
+    const { state, id } = cubeCut();
+    for (const [shift, vertex] of [['-1/3', 'A'], ['2/3', 'C₁']] as const) {
+      const moved = run(state, { type: 'set-section-shift', id, shift });
+      const resolved = resolveScene(moved.scene);
+      const found = resolveSections(moved.scene, resolved, facesOf(moved.scene)).find((item) => item.id === id)!;
+      // An answer about the plane, not a fault of the object: no error, no polygon, the vertex itself.
+      expect(found.error).toBeNull();
+      expect(found.geometry).toBeNull();
+      expect(found.contact?.text).toBe(`Плоскость касается многогранника в вершине ${vertex}`);
+      const at = resolved.valid.find((point) => point.name === vertex.replace('₁', '1'))!.position;
+      expect(found.contact?.points).toHaveLength(1);
+      expect(vEq(found.contact!.points[0], at)).toBe(true);
+      // No press repeats the sentence as the reason it cannot build corners that are not there.
+      const actions = objectActions({ state: moved, faces: facesOf(moved.scene), projectionBase: null }, { kind: 'section', id });
+      expect(actions.map((action) => action.id)).not.toContain('section-parts');
+      expect(actions.some((action) => action.hint?.includes('касается'))).toBe(false);
+    }
+  });
+
   it('is named as parallel to its plane, not as the plane itself', () => {
     const { state, id } = cubeCut();
     expect(describeSection(state.scene, state.scene.sections[0])).toBe('сечение BDA₁');

@@ -46,9 +46,13 @@ export interface SectionPolygon {
   polygon: V3[];
 }
 
+/**
+ * A refusal carries `contact` where the plane only touches the solid — tangent to a sphere,
+ * through the apex of a cone: the one point it shares with the solid, exact.
+ */
 export type SolidSection =
   | { ok: true; section: SectionCircle | SectionPolygon; note: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; contact?: V3 };
 
 const ONE: Rad = { terms: [{ r: 1n, c: rat(1n) }] };
 
@@ -72,7 +76,14 @@ export function solidSection(body: BodyGeometry, plane: Plane): SolidSection {
     if (distanceSq === null) return { ok: false, reason: 'расстояние до плоскости не выражается точно' };
     const radiusSq = radSub(body.radiusSq, distanceSq);
     if (radSign(radiusSq) < 0) return { ok: false, reason: 'плоскость не пересекает шар' };
-    if (radIsZero(radiusSq)) return { ok: false, reason: 'плоскость касается шара в одной точке; невырожденного сечения нет' };
+    if (radIsZero(radiusSq)) {
+      const touch = footOnPlane(body.center, plane);
+      return {
+        ok: false,
+        reason: 'плоскость касается шара в одной точке; невырожденного сечения нет',
+        ...(touch ? { contact: touch } : {}),
+      };
+    }
     const center = footOnPlane(body.center, plane);
     if (!center) return { ok: false, reason: 'центр сечения не выражается точно' };
     return {
@@ -127,7 +138,7 @@ function crossCut(
   }
 
   if (radIsZero(radSub(t, ONE))) {
-    return { ok: false, reason: 'плоскость проходит через вершину конуса; сечение вырождается в точку' };
+    return { ok: false, reason: 'плоскость проходит через вершину конуса; сечение вырождается в точку', contact: axis.to };
   }
 
   // У конуса радиус убывает вдоль оси линейно: r(t) = r·(1 − t), значит r² = r²·(1 − t)².

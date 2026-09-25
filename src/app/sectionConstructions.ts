@@ -248,6 +248,20 @@ export type SectionPartsPlan =
     };
 
 /**
+ * Whether the section's plane only touches what it cuts (`SectionContact`). There is nothing
+ * to build on a contact — the vertex or edge it touches is the figure's own — so the presses
+ * that build a section's corners are not offered on one.
+ */
+export function sectionIsContact(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  id: string,
+): boolean {
+  return resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id)?.contact != null;
+}
+
+/**
  * The section's polygon, when it has one.
  *
  * A circular section has corners nowhere, so «Построить вершины и стороны» is not the
@@ -265,7 +279,7 @@ function resolvedSection(
   if (!section) return 'Сечение удалено';
   const found = resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id);
   if (!found) return 'Сечение удалено';
-  if (!found.geometry) return found.error ?? 'Сечение не построено';
+  if (!found.geometry) return found.error ?? found.contact?.text ?? 'Сечение не построено';
   if (found.geometry.kind === 'circle') return 'Сечение — круг: у него нет вершин и сторон';
   if (found.geometry.polygon.length < 3) return 'У этого сечения нет многоугольника';
   return { section, geometry: found.geometry };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fitFrame, inkOnStage, type FloatingControl, type ViewBox } from './flatFrame';
+import { coverOf, type SideCover } from './drawerCover';
+import { fitFrame, inkOnStage, visibleStrip, type FloatingControl, type ViewBox } from './flatFrame';
 
 /** Середина чертежа — то, что обязано прийтись на середину холста. */
 function centreOf(box: ViewBox): { x: number; y: number } {
@@ -183,3 +184,92 @@ describe('fitFrame', () => {
     expect(shown.bottom).toBeLessThanOrEqual(stage.height + 0.001);
   });
 });
+
+/**
+ * The fit beside an overlay drawer. The drawer covers the canvas from one edge or both
+ * without resizing it, and the fit aims into what it leaves: a grid of canvas shapes,
+ * drawings and covers rather than the one drawer of one screenshot.
+ */
+describe('fitFrame beside an overlay drawer', () => {
+  const covers = (stage: { width: number }): SideCover[] => [
+    { left: 0, right: stage.width * 0.3 },
+    { left: 0, right: stage.width * 0.5 },
+    { left: 0, right: stage.width * 0.7 },
+    { left: stage.width * 0.4, right: 0 },
+    { left: stage.width * 0.2, right: stage.width * 0.35 },
+  ];
+  /** The corner groups as the workspace lays them out: inside the strip the drawer leaves. */
+  const stripControls = (stage: { width: number; height: number }, cover: SideCover): FloatingControl[] => {
+    const right = stage.width - cover.right;
+    return [
+      { side: 'top', left: cover.left + 8, top: 8, right: cover.left + 234, bottom: 58 },
+      { side: 'top', left: right - 198, top: 66, right: right - 8, bottom: 116 },
+      { side: 'bottom', left: right - 179, top: stage.height - 58, right: right - 8, bottom: stage.height - 8 },
+    ];
+  };
+
+  it('keeps the whole drawing, labels included, inside the strip the drawer leaves', () => {
+    const outside: string[] = [];
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        for (const cover of covers(stage)) {
+          const ink = withLabels(geometry);
+          const shown = inkOnStage(ink, fitFrame(centreOf(geometry), ink, stage, stripControls(stage, cover), cover), stage);
+          if (shown.left < cover.left - 0.001 || shown.right > stage.width - cover.right + 0.001
+            || shown.top < -0.001 || shown.bottom > stage.height + 0.001) {
+            outside.push(`${stage.width}×${stage.height}, чертёж ${geometry.w}×${geometry.h}, cover ${JSON.stringify(cover)}: ${JSON.stringify(shown)}`);
+          }
+          // Two rows of controls over a canvas this low leave it less than a quarter of its
+          // height, and the drawing is then shown smaller under them rather than not at all.
+          if (stage.height < 384) continue;
+          for (const control of stripControls(stage, cover)) {
+            if (overlaps(shown, control)) outside.push(`${stage.width}×${stage.height}, ${JSON.stringify(cover)}: under a control`);
+          }
+        }
+      }
+    }
+    expect(outside).toEqual([]);
+  });
+
+  it('puts the middle of the drawing in the middle of that strip', () => {
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        for (const cover of covers(stage)) {
+          const centre = centreOf(geometry);
+          const frame = fitFrame(centre, withLabels(geometry), stage, [], cover);
+          const scale = stage.width / frame.w;
+          const middle = cover.left + (stage.width - cover.left - cover.right) / 2;
+          expect((centre.x - frame.x) * scale).toBeCloseTo(middle, 6);
+          expect((centre.y - frame.y) * scale).toBeCloseTo(stage.height / 2, 6);
+          // The frame still spans the whole canvas: what is under the drawer is drawn too.
+          expect(frame.w / frame.h).toBeCloseTo(stage.width / stage.height, 6);
+        }
+      }
+    }
+  });
+
+  it('fits the whole canvas when the drawer leaves only a sliver of it, or covers nothing', () => {
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        const whole = fitFrame(centreOf(geometry), geometry, stage, controls(stage));
+        expect(fitFrame(centreOf(geometry), geometry, stage, controls(stage), { left: 0, right: 0 })).toEqual(whole);
+        expect(fitFrame(centreOf(geometry), geometry, stage, controls(stage), { left: 0, right: stage.width * 0.8 })).toEqual(whole);
+      }
+    }
+    expect(visibleStrip(800, { left: 0, right: 700 })).toEqual({ left: 0, width: 800 });
+    expect(visibleStrip(800, { left: 100, right: 300 })).toEqual({ left: 100, width: 400 });
+  });
+
+  it('counts only the part of a drawer that reaches the drawing', () => {
+    const workspace = { left: 0, right: 1680 };
+    const insets = { left: 480, right: 480 };
+    // A drawing in the right half, beside the figure: the left drawer ends before it.
+    expect(coverOf({ left: 900, right: 1668 }, workspace, insets)).toEqual({ left: 0, right: 468 });
+    // A drawing across the whole centre: both drawers take their part.
+    expect(coverOf({ left: 108, right: 1668 }, workspace, insets)).toEqual({ left: 372, right: 468 });
+    // A drawing wholly behind a drawer is covered whole, never more than its width.
+    expect(coverOf({ left: 1300, right: 1668 }, workspace, { left: 0, right: 480 })).toEqual({ left: 0, right: 368 });
+    expect(coverOf({ left: 108, right: 1668 }, workspace, { left: 0, right: 0 })).toEqual({ left: 0, right: 0 });
+  });
+});
+

@@ -66,3 +66,49 @@ export function frameReach(distance: number, fovDegrees: number, aspect: number)
 export function reframeScale(fovDegrees: number, before: number, after: number): number {
   return Math.sin(limitingHalfAngle(fovDegrees, before)) / Math.sin(limitingHalfAngle(fovDegrees, after));
 }
+
+/**
+ * CSS pixels of a canvas's width covered from its left and its right edge by an overlay
+ * drawer (`src/ui/drawerCover.ts` reads them off the page).
+ */
+export interface SideCover {
+  left: number;
+  right: number;
+}
+
+/**
+ * The share of a canvas an open drawer must leave for a flight to aim into it. Below it the
+ * strip is a sliver beside the drawer: the flight aims at the whole canvas as before, and
+ * the class sees the figure the moment the drawer closes.
+ */
+export const LEAST_VISIBLE_SHARE = 0.25;
+
+/**
+ * Where a flight aims when an overlay drawer covers part of the canvas.
+ *
+ * `cover` is how many CSS pixels of the canvas's width the drawers take from its left and
+ * right edges. The orbit centre is drawn at the middle of what they leave — `shift` pixels
+ * right of the canvas middle, which the camera reaches by moving its principal point, not
+ * by moving: a line seen end-on stays end-on only from a point of that line. And the
+ * camera draws back by `scale` where the strip is narrower than the frame's tighter side,
+ * so the figure keeps inside the strip the reach it had inside the whole frame
+ * (`reframeScale` over the strip's proportions; never nearer).
+ *
+ * `null` when nothing is covered, or when the strip is too narrow to aim into.
+ */
+export function stripFrame(
+  fovDegrees: number,
+  width: number,
+  height: number,
+  cover: SideCover,
+): { shift: number; scale: number } | null {
+  const left = Math.max(0, cover.left);
+  const right = Math.max(0, cover.right);
+  if (left + right < 0.5 || width <= 0 || height <= 0) return null;
+  const strip = width - left - right;
+  if (strip < width * LEAST_VISIBLE_SHARE) return null;
+  return {
+    shift: (left - right) / 2,
+    scale: Math.max(1, reframeScale(fovDegrees, width / height, strip / height)),
+  };
+}

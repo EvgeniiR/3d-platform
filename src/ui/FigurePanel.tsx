@@ -866,9 +866,11 @@ function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edge
     const sectionRows: CatalogRow[] = sections.map((section) => ({
       key: `section:${section.id}`,
       title: describeSection(scene, section),
-      detail: 'сечение плоскостью',
-      // A section that cannot be built keeps its row and says why: «плоскость касается
-      // многогранника в вершине A» is the answer to «почему ничего не нарисовалось».
+      // A plane that only touches the figure says so in place of the usual detail — «плоскость
+      // касается многогранника в вершине A» is the answer to «почему ничего не нарисовалось»,
+      // and it is an answer, not an error. A section that cannot be built at all keeps its
+      // row and says why.
+      detail: section.contact?.text ?? 'сечение плоскостью',
       error: section.error,
       color: cssColor(segmentColor('drawn', section.color)),
       selection: { kind: 'section', id: section.id },
@@ -1326,6 +1328,8 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
   const title = describeSelection(scene, props.faces, selection) ?? 'Объект';
   let description: string | null = null;
   let error: string | null = null;
+  /** A property of the object stated in the neutral voice — a section's contact. */
+  let note: string | null = null;
   let measurements: readonly Measurement[] = [];
   /**
    * The one control this inspector mounts: a section's «Параллельный перенос». Moving an
@@ -1364,6 +1368,7 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     const section = props.sections.find((candidate) => candidate.id === selection.id);
     const stored = scene.sections.find((candidate) => candidate.id === selection.id);
     error = section?.error ?? null;
+    note = section?.contact?.text ?? null;
     // The very numbers a face shows, written by the very same call: a section is a
     // polygon, and its area must not be written a second way.
     if (section?.geometry) measurements = sectionMeasures(section.geometry, state.scale);
@@ -1394,6 +1399,7 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
       {description ? <p className="definition-card">{description}</p> : null}
       {exploration}
       {error ? <Callout kind="error">{error}</Callout> : null}
+      {note ? <Callout kind="info">{note}</Callout> : null}
       <MeasureReveal measurements={measurements} />
       <p className="hint">
         {exploration
@@ -1670,6 +1676,11 @@ function ObjectInspector(props: FigurePanelProps & {
           </p>
         ) : null}
         {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
+        {/* A plane that only touches the figure is a correct answer about it — the ends of
+            «Параллельный перенос» always are one — so it is said once, in the voice of the
+            section's other properties, and the touched vertex or edge is marked on the
+            drawing. No press below repeats it: there is nothing to build on a contact. */}
+        {resolved?.contact ? <Callout kind="info">{resolved.contact.text}</Callout> : null}
         {/* Площадь сечения — это, как правило, и есть ответ задачи, поэтому она за
             явным раскрытием, как площадь грани и объём тела (D-059). */}
         <MeasureReveal measurements={resolved?.geometry ? sectionMeasures(resolved.geometry, state.scale) : []} />

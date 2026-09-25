@@ -10,6 +10,7 @@ import { type V3, v3int, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput, librarySolutions } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
+import { stepPlaneLabel } from './stepViews';
 import type { Cue, Pt, StepView, TaskKind } from './types';
 
 const perpendicular = (u: V3, d: V3): boolean => radIsZero(vDot(u, d));
@@ -192,4 +193,33 @@ describe('the viewpoint of a solution step', () => {
       expect(solution.steps.filter((step) => step.view).map((step) => step.id), task.id).toEqual([]);
     }
   });
+
+  /**
+   * The base list of the flat drawing names a step's plane «шаг N · …». The list is at most
+   * 200 px wide at 13 px, room for about 22 characters of such a name beside its arrow, and
+   * narrower beside an open drawer, where it gives way first — so the entry is kept to a
+   * name, never a phrase that the list would cut at its end.
+   */
+  it('names every step plane by one short rule, and the list entry fits', () => {
+    const BUDGET = 22;
+    let named = 0;
+    for (const { task, method, solution } of CASES) {
+      for (const [index, step] of solution.steps.entries()) {
+        if (!step.view?.trueShape) continue;
+        const where = `${task.id} / ${method} / ${step.id}`;
+        const { short } = step.view.plane;
+        // The letters of named points, or an angle in school notation.
+        expect(short, where).toMatch(/^(?:[A-Z][₀-₉]*)+$|^∠/u);
+        if (short.startsWith('∠')) {
+          expect(['dihedral-edge', 'angle-planes', 'angle-lines', 'angle-line-plane'], where).toContain(task.kind);
+        }
+        const label = stepPlaneLabel(index + 1, step.view.plane);
+        expect(label, where).toBe(`шаг ${index + 1} · ${short}`);
+        expect([...label].length, `${where}: «${label}»`).toBeLessThanOrEqual(BUDGET);
+        named += 1;
+      }
+    }
+    expect(named).toBeGreaterThan(100);
+  });
 });
+

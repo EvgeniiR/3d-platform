@@ -6,7 +6,7 @@ import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import { cssColor, PALETTE } from '../scene/palette';
-import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, TaskKind } from '../solve/types';
+import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
 import { describeSection, sectionOnPlane } from '../model/scene';
@@ -100,7 +100,17 @@ export function TaskPanel({
    */
   const followedRefusal = state.exploring && state.solved && outcome && !outcome.ok ? outcome.error : null;
   const selectedMethod = methodOptions.find((option) => option.method === state.solutionMethod);
-  const methodBlocked = ready && selectedMethod?.available === false ? selectedMethod.reason ?? 'Этот метод недоступен для выбранных данных.' : null;
+  /*
+   * A refusal every method gives in the same words is not about the method — a point of
+   * the task that cannot be placed, say, while its ratio is being typed. Under a followed
+   * answer it is said once, in the answer's place, rather than a second time as the reason
+   * the method is unavailable.
+   */
+  const refusedByEveryMethod = followedRefusal !== null && methodOptions.length > 0
+    && methodOptions.every((option) => !option.available && option.reason === followedRefusal);
+  const methodBlocked = ready && selectedMethod?.available === false && !refusedByEveryMethod
+    ? selectedMethod.reason ?? 'Этот метод недоступен для выбранных данных.'
+    : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
   const hasTaskData = Object.values(state.slots).some((ids) => ids.length > 0);
   const [editing, setEditing] = useState(true);
@@ -543,6 +553,32 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }
   );
 }
 
+/**
+ * The longest short name of a step's plane that «Вынести на плоскость …» writes out in full.
+ *
+ * Twelve characters hold every name a plane is given by its points — «BDC₁», «A₁B₁C₁D₁» —
+ * and the angles a school solution writes — «∠ при AB», «∠(AB, CD)». A longer name is no
+ * longer a name read at a glance, and it would stretch the press across a second line of
+ * the column; the press then says «Вынести на плоскость» and carries the name in its
+ * accessible name and title instead.
+ */
+const VISIBLE_PLANE_NAME = 12;
+
+/** «Вынести на плоскость ABC»: the press that stands the flat drawing on a step's plane. */
+function FlattenButton({ plane, onPress }: { plane: StepPlane; onPress: () => void }): ReactNode {
+  const visible = [...plane.short].length <= VISIBLE_PLANE_NAME;
+  return (
+    <Button
+      size="sm"
+      ariaLabel={visible ? undefined : `Вынести на плоскость: ${plane.name}`}
+      title={`Плоский чертёж рядом с фигурой: ${plane.name} в истинную величину`}
+      onClick={onPress}
+    >
+      {visible ? `Вынести на плоскость ${plane.short}` : 'Вынести на плоскость'}
+    </Button>
+  );
+}
+
 function SolutionView({
   state,
   solution,
@@ -679,14 +715,15 @@ function SolutionView({
           <ol className="steps" ref={listRef}>
             {steps.slice(0, revealed).map((step, index) => {
               const atQuestion = waiting && index === revealed - 1;
+              const active = state.activeStepId === step.id;
               return (
                 <li key={step.id}>
                   <button
                     type="button"
                     data-practice-target={step.id === 'distance' ? 'solution-distance' : undefined}
                     data-step-stage={atQuestion ? 'question' : 'full'}
-                    className={`step${state.activeStepId === step.id ? ' is-active' : ''}`}
-                    aria-pressed={state.activeStepId === step.id}
+                    className={`step${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
                     onClick={() => dispatch({ type: 'set-active-step', id: step.id })}
                   >
                     <span className="step__head"><span className="step__number">{index + 1}</span><span className="step__title">{step.title}</span></span>
@@ -703,25 +740,19 @@ function SolutionView({
                   </button>
                   {/*
                     Where the step is best read from, under its card rather than inside it: a
-                    press inside the card only re-selects the step. Offered from the question
-                    stage on — the class should look at the figure before it computes — and in
-                    presentation alike.
+                    press inside the card only re-selects the step. Only under the active step
+                    — the one whose cues are on the drawing — so a long solution does not carry
+                    two presses under every card; pressing a card makes it active, and both
+                    presses keep their step active. Offered from the question stage on — the
+                    class should look at the figure before it computes — and in presentation
+                    alike.
                   */}
-                  {step.view && (onLookAlong || onFlatten) ? (
+                  {step.view && active && (onLookAlong || onFlatten) ? (
                     <div className="step__views">
                       {onLookAlong ? (
                         <Button size="sm" onClick={() => onLookAlong(step)}>{`Взглянуть ${step.view.along}`}</Button>
                       ) : null}
-                      {onFlatten && step.view.trueShape ? (
-                        <Button
-                          size="sm"
-                          ariaLabel={`Вынести на плоскость: ${step.view.plane.name}`}
-                          title={`Плоский чертёж рядом с фигурой: ${step.view.plane.name} в истинную величину`}
-                          onClick={() => onFlatten(step)}
-                        >
-                          Вынести на плоскость
-                        </Button>
-                      ) : null}
+                      {onFlatten && step.view.trueShape ? <FlattenButton plane={step.view.plane} onPress={() => onFlatten(step)} /> : null}
                     </div>
                   ) : null}
                 </li>

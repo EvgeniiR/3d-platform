@@ -9,6 +9,7 @@
 import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import type { FoldPlan } from '../geometry/foldPlan';
 import type { Vec } from '../geometry/vec';
+import { drawerCover } from './drawerCover';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
@@ -464,7 +465,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     },
     setStandardView: (view: StandardView) => viewportRef.current?.setStandardView(view),
     fitView: () => viewportRef.current?.fitView(),
-    flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => viewportRef.current?.flyAlong(direction, options),
+    // The flight aims into what an overlay drawer leaves of the canvas, read off the page.
+    flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => viewportRef.current?.flyAlong(direction, {
+      ...options,
+      cover: () => drawerCover(hostRef.current),
+    }),
     focusCanvas: () => viewportRef.current?.focus(),
   }));
 
