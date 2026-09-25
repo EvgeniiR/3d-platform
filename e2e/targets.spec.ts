@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, openObjectCatalog, SPOT, waitForScene } from './helpers';
+import { clickScene, openFigureRoute, openObjectCatalog, SPOT, waitForScene } from './helpers';
 
 /**
  * Сплошная проверка целей.
@@ -104,6 +104,25 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
       await clickScene(page, SPOT.faceFreeOther);
       await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
       await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
+    },
+  ],
+  [
+    // The section inspector carries a slider, which a browser draws with no ::after to
+    // enlarge — its height is its target — and three buttons around it. The plane is
+    // moved once, so «Вернуть» is enabled and counted too.
+    'открытый инспектор сечения с параллельным переносом',
+    async (page) => {
+      await openFigureRoute(page, 'add');
+      await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+      await page.getByLabel('1-я точка секущей плоскости').selectOption('B');
+      await page.getByLabel('2-я точка секущей плоскости').selectOption('D');
+      await page.getByLabel('3-я точка секущей плоскости').selectOption('A1');
+      await page.getByRole('button', { name: 'Построить сечение' }).click();
+      await openObjectCatalog(page);
+      await page.getByTestId('section-row').click();
+      const row = page.getByTestId('section-shift');
+      await row.getByRole('button', { name: 'Перенести плоскость на шаг вперёд' }).click();
+      await expect(row.getByRole('button', { name: 'Вернуть плоскость на место' })).toBeEnabled();
     },
   ],
   [

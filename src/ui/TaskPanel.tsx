@@ -9,9 +9,10 @@ import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolutionMethod, SolveOutcome, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
-import { describeSection } from '../model/scene';
-import { planSectionFromTask } from '../app/sectionConstructions';
+import { describeSection, sectionOnPlane } from '../model/scene';
+import { planSectionFromTask, sectionShifted } from '../app/sectionConstructions';
 import type { FigureFace } from '../model/figure';
+import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
@@ -404,7 +405,10 @@ export function TaskPanel({
                     </p>
                   ) : sectionFromTask.existing ? (
                     <p className="hint hint--tight">
-                      На чертеже уже стоит {describeSection(state.scene, { plane: sectionFromTask.plane, target: sectionFromTask.target })}.
+                      {/* The object on these three points may have its plane moved: then it
+                          stands on the drawing, but is not the cut this task asks about, and
+                          the sentence says how to make it that cut again. */}
+                      {existingSectionHint(state.scene, sectionFromTask.plane, sectionFromTask.target)}
                     </p>
                   ) : null}
                 </div>
@@ -450,6 +454,21 @@ export function TaskPanel({
     </div>
   );
 }
+/**
+ * «На чертеже уже стоит …» under a disabled «Построить сечение на чертеже».
+ *
+ * The same three points over the same body are the same object (D-039), so the press is
+ * refused either way. When that object's plane has been moved, though, what stands on the
+ * drawing is not the cut the task names, and the sentence says how to make it that cut.
+ */
+function existingSectionHint(scene: Scene, plane: [string, string, string], target: string | undefined): string {
+  const section = sectionOnPlane(scene, plane, target);
+  const named = describeSection(scene, section ?? { plane, target });
+  return section && sectionShifted(section)
+    ? `На чертеже уже стоит ${named}: его плоскость перенесена параллельно, и «Вернуть» в свойствах сечения ставит её на эти три точки.`
+    : `На чертеже уже стоит ${named}.`;
+}
+
 /** Method switching is lesson navigation, available during classroom presentation too. */
 function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }: {
   method: SolutionMethod;

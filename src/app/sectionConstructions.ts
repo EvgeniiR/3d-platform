@@ -41,7 +41,9 @@ import {
   faceRefsForDisplay,
   findPointAt,
   findPointByDefinition,
+  planeShare,
   pointName,
+  sameShare,
   sectionId,
   sectionOnPlane,
   segmentId,
@@ -87,7 +89,21 @@ export function sectionOfTaskField(
 ): SceneSection | null {
   const spec = getTaskSpec(kind).slots.find((slot) => slot.key === key);
   if (!spec?.plane) return null;
-  return sectionOnPlane(scene, slots[key] ?? [], sectionTargetOfTask(taskTarget(kind, slots)));
+  const section = sectionOnPlane(scene, slots[key] ?? [], sectionTargetOfTask(taskTarget(kind, slots)));
+  // The field names the plane through its three points. A section moved off them keeps its
+  // identity (D-039) but is another plane, so the task no longer speaks about its cut: the
+  // statement lights the three points instead, and the inspector names no field.
+  return section && !sectionShifted(section) ? section : null;
+}
+
+/**
+ * Is this section's plane moved off its three points (`SceneSection.shift`)?
+ *
+ * A malformed share counts as moved: whatever it is, it is not the plane the letters name.
+ */
+export function sectionShifted(section: Pick<SceneSection, 'shift'>): boolean {
+  const share = planeShare(section.shift);
+  return share === null || share.n !== 0n;
 }
 
 /** The task field, if any, that names this section — «задача спрашивает про это сечение». */
@@ -102,18 +118,31 @@ export function taskFieldOfSection(
   ) ?? null;
 }
 
-/** The definition a corner lying inside an edge is built from. */
+/**
+ * The definition a corner lying inside an edge is built from.
+ *
+ * Written against the plane the section draws right now: the three points, and the share
+ * the plane is moved by when it is. So a corner of a moved section lies on the moved cut,
+ * and after the next move it is recognised as a leftover by that share (`staleSectionParts`).
+ */
 export function cornerDefinition(section: SceneSection, a: string, b: string): PointDef {
-  return { kind: 'cross-plane', a, b, refs: [...section.plane] };
+  return {
+    kind: 'cross-plane',
+    a,
+    b,
+    refs: [...section.plane],
+    ...(sectionShifted(section) && section.shift !== undefined ? { shift: section.shift } : {}),
+  };
 }
 
 /**
  * Is this point one of *this* section's corners — by its definition, not by its place.
  *
  * A `cross-plane` point written against the same three plane points belongs to this
- * section whichever edge it sits on, and that is what lets the rebuild recognise a corner
- * left over from an earlier shape of the figure. The order of the three does not matter:
- * they name one plane.
+ * section whichever edge it sits on and whatever share it was moved by, and that is what
+ * lets the rebuild recognise a corner left over from an earlier shape of the figure or an
+ * earlier position of the plane. The order of the three does not matter: they name one
+ * plane.
  */
 export function ownedCorner(section: SceneSection, def: PointDef): boolean {
   if (def.kind !== 'cross-plane') return false;
@@ -509,6 +538,16 @@ export function planSectionCenter(
   if (found?.geometry?.kind !== 'circle') return null;
   const body = scene.bodies.find((candidate) => candidate.id === section.target);
   if (!body) return { ok: false, reason: 'Тело этого сечения удалено' };
+  // Both definitions below name the plane by its three points. A corner of a moved polygon
+  // carries its share (`cross-plane.shift`), a share of the *polyhedron*; a circle's share
+  // is a share of the round solid, and no point definition carries that. The press waits
+  // for the plane to come back rather than naming the centre of a different circle.
+  if (sectionShifted(section)) {
+    return {
+      ok: false,
+      reason: `Центр строится у сечения плоскостью ${section.plane.map((ref) => pointName(scene, ref)).join('')}: верните её на место кнопкой «Вернуть»`,
+    };
+  }
 
   const refs = [...section.plane];
   const def: PointDef = body.kind === 'sphere'
@@ -606,10 +645,12 @@ export function staleSectionParts(
     }
   }
 
+  // A corner written against another position of the plane is past as well: after a move
+  // the same edge is crossed elsewhere, and the old point stands where the cut was.
   const points = scene.points
     .filter((point) => point.def.kind === 'cross-plane'
       && ownedCorner(section, point.def)
-      && !wanted.has(canonicalEdgeKey(point.def.a, point.def.b)))
+      && (!wanted.has(canonicalEdgeKey(point.def.a, point.def.b)) || !sameShare(point.def.shift, currentShift(section))))
     .map((point) => point.id);
   const gone = new Set(points);
   /** The sides the current polygon asks for; anything else between own corners is past. */
@@ -628,6 +669,11 @@ export function staleSectionParts(
         || (ownCorner.has(segment.a) && ownCorner.has(segment.b) && !sides.has(segment.id))))
     .map((segment) => segment.id);
   return { points, segments };
+}
+
+/** The share a corner of this section is written with right now; absent while unmoved. */
+function currentShift(section: SceneSection): string | undefined {
+  return sectionShifted(section) ? section.shift : undefined;
 }
 
 /** The segments a «Убрать вершины и стороны» press takes away, with their owned points. */
@@ -750,8 +796,14 @@ export interface SectionPartsState {
   built: number;
   /** Corners of the current polygon in all. */
   total: number;
-  /** Constructions left over from an earlier shape of the figure. */
+  /** Constructions left over from an earlier shape of the figure or position of the plane. */
   stale: number;
+  /**
+   * Some of those leftovers were built on another position of the plane: the section was
+   * moved (`SceneSection.shift`) after its letters were given. The rebuild then says so,
+   * rather than blaming a figure nobody changed.
+   */
+  moved: boolean;
   /**
    * How much of what stands is *this section's own* — the count «Убрать вершины и стороны»
    * would take away.
@@ -777,11 +829,14 @@ export function sectionPartsState(
   const places = sectionCorners(scene, section, found.geometry, resolved);
   const leftovers = staleSectionParts(scene, resolved, faces, id);
   const own = sectionOwnConstructions(scene, resolved, faces, id);
+  const shift = currentShift(section);
   return {
     built: places.filter((place) => place.pointId !== null).length,
     total: places.length,
     stale: leftovers.points.length + leftovers.segments.length,
     own: own.points.length + own.segments.length,
+    moved: scene.points.some((point) => leftovers.points.includes(point.id)
+      && point.def.kind === 'cross-plane' && !sameShare(point.def.shift, shift)),
   };
 }
 

@@ -1525,10 +1525,11 @@ saved task and must not create a history step.
 
 A section (`Scene.sections`) is a construction of the same rank as a face circle, and it is
 stored by the same principle: the scene holds the **cutting plane** — three points, in the
-order the teacher named them — and **what is cut**, while `resolveSections`
-(`src/model/sections.ts`) produces the geometry. The shape is never stored (D-092). The
-`target` field names a round solid; absent means the polyhedron, exactly as an empty task
-field does.
+order the teacher named them, and the share it is moved by when the teacher has moved it
+(`shift`, see «Moving the plane parallel to itself») — and **what is cut**, while
+`resolveSections` (`src/model/sections.ts`) produces the geometry. The shape is never stored
+(D-092). The `target` field names a round solid; absent means the polyhedron, exactly as an
+empty task field does.
 
 **The geometry is a tagged union, because a section is not always a polygon.** Cutting the
 polyhedron gives a polygon. Cutting a round solid gives a circle — perpendicular to the axis
@@ -1650,7 +1651,9 @@ there reads as «удалилось не всё».
 
 The catalogue lists sections beside circles and round solids, showing the reason when there is
 no polygon, and the construction overview counts them. The inspector shows what is cut and by
-which plane, the task field that names it when there is one, the sentence its own mathematics
+which plane, the «Параллельный перенос» row right under that definition — above everything that
+comes and goes while the plane moves, so the slider does not travel under the finger holding
+it — the task field that names it when there is one, the sentence its own mathematics
 gives it, the reason if any, its measurements behind the deliberate reveal — a section's area
 is usually the answer of the task (D-059) — the colour palette, and the thickness, hide and
 delete actions.
@@ -1710,11 +1713,13 @@ bulk cleanup take them away once nothing else needs them. That question — «э
 in the statement or held by a task field survives either press. An axial cut's rim points
 carry the same origin for the same reason.
 
-After a change to the figure the recomputed polygon may no longer match what was built from
-it. A `cross-plane` point written against this plane, on an edge the polygon no longer
-crosses, is this section's own leftover — recognised by its definition, so nothing anyone else
-built is at risk — and «Перестроить вершины и стороны» appears beside the removal, takes those
-leftovers away and builds the current corners, in one step. A point that stands beyond the
+After a change to the figure, or a move of the plane, the recomputed polygon may no longer
+match what was built from it. A `cross-plane` point written against this plane — on an edge
+the polygon no longer crosses, or with another share than the plane now stands at — is this
+section's own leftover, recognised by its definition, so nothing anyone else built is at
+risk; «Перестроить вершины и стороны» appears beside the removal, takes those leftovers away
+and builds the current corners, in one step. Its hint names the cause that happened: «Фигура
+изменилась» or «Плоскость перенесена» (`SectionPartsState.moved`). A point that stands beyond the
 ends of a line the drawing does not continue is reported the way a point that has left its
 face already is: a remark in the catalogue and a warning in its inspector, never a
 prohibition — the line reaches further than the segment drawn along it, and a teacher may want
@@ -1808,9 +1813,82 @@ question is asked. The field holds three points and the object is recognised fro
 recorded twice (D-061, D-039) — so the task panel, the highlight a statement reference draws
 and the section's inspector all read one answer. It is keyed by the task's target as well as by
 the three points, so a task about a cylinder does not recognise a section of the polyhedron in
-them. Hovering a plane reference therefore lights the cut itself when the drawing holds it,
+them, and it answers only for a section standing on those points: a moved plane is another
+plane, so its object is no task's section until «Вернуть» puts it back. Hovering a plane reference therefore lights the cut itself when the drawing holds it,
 rather than the filled triangle on the three named points — a shape the figure does not have.
 The reverse direction is `taskFieldOfSection`, which is what the inspector prints.
+
+### Moving the plane parallel to itself
+
+«Параллельный перенос» in the section's inspector moves the cutting plane across the whole
+body — the lesson «какие многоугольники бывают сечениями куба», where the class watches the
+cut BDA₁ of a cube turn from a triangle into a hexagon and back. The section keeps its id,
+which comes from the three points (D-039); what changes is `SceneSection.shift`, a property
+of the object like its colour.
+
+**The shift is a rational share of the body's extent, not a distance.** With
+n = (P₂ − P₁) × (P₃ − P₁) and lo, hi the least and greatest n·x over the body, the plane
+stands at n·x = n·P₁ + s·(hi − lo). Nothing is normalised and no root is taken, so the moved
+plane stays in the exact field (D-003): `shiftPlane` (`src/geometry/section.ts`) returns the
+same normal through the point P₁ + n·s(hi − lo)/(n·n), and every reader that took the
+unmoved plane takes this one. Because the share is relative, a later change of the figure's
+dimensions moves the plane with it proportionally — a plane half-way across a cube stays
+half-way across it at any edge length. The object is its definition, not the position it
+happened to reach (D-039). `sectionShiftRange` states the range: the shares at which the plane
+last meets the body, which differ by exactly one.
+
+The body the extent is measured over is what is cut. For the polyhedron it is the resolved
+vertices (`polyhedronVertices`) — over a convex body the extremes of n·x are vertices. A
+round solid is moved only where every parallel plane is still a cut the platform draws: any
+plane of a sphere (n·C ± √(n·n·R²), refused when that root is not exact), and a plane across
+the axis of a cylinder or a cone. A plane parallel to an axial one cuts a cylinder in a
+rectangle off the axis and a cone in a hyperbola, neither of which `solidSection` builds, so
+`targetSweep` refuses the move in one sentence and the inspector shows that sentence instead
+of a slider (D-069).
+
+The moved plane is applied in `resolveSections` before either section walk runs, so exactly
+what was recomputed from the plane before follows it: the polygon on the figure, the chords
+on the net, the outline on the projection, the area behind the reveal, and the contact at
+either end of the range, which the platform reports as it reports any contact. Picking is
+untouched — the polygon drawn is the polygon picked (D-073). The section is then named
+«сечение ∥ MNK» (`describeSection`): «сечение MNK» would assert a plane through those points
+(D-013).
+
+**The slider writes only exact stops.** Its position is a screen number; what it dispatches is
+one of `shiftStops` (`src/app/sectionShift.ts`): the multiples of 1/48 inside the range, 0
+among them, and the two ends of the range when they are rational, so the plane can reach the
+contact. An end that is irrational is not a share the document can hold, and the last stop
+then lies inside it. «−» and «+» go to the next stop past the current share, and «Вернуть»
+writes 0 — which the document stores as no field at all (`shareText`), so one plane has one
+spelling. The reducer (`set-section-shift`) accepts any rational share, refuses a non-zero
+one where `sectionShiftRange` refuses the move, and always accepts 0: whatever became of the
+figure, the plane can be put back.
+
+**One gesture is one undo step.** A pointer held on the slider, or a run of arrow keys in one
+visit to it, carries one `gesture` key, numbered over the page's life so a remounted slider
+never continues an old gesture. The history coalesces edits with that key for the whole
+gesture rather than for the typing window (`wholeGesture` in `store.ts`), and closes the step
+again when the gesture comes back to where it started. «−», «+» and «Вернуть» are a step each.
+Moving the plane does not invalidate a prepared solution: sections are not part of the
+question (`questionScene`).
+
+What a moved section keeps and loses follows from it no longer being the plane through its
+three points. The task link applies only at 0 (`sectionOfTaskField`): pointing at the task
+field lights the three points rather than the cut, the inspector names no field, and
+«Найти площадь этого сечения» is disabled with its reason, which the reducer repeats. Its
+letters are built on the moved cut: a corner inside an edge is `cross-plane` with the same
+`shift`, resolved by `resolveScene` against the same vertex sweep, so the point lies on the
+drawn polygon and a later move marks it as a leftover (see «The letters a section is given»).
+«Построить центр» of a moved circular cut waits for the plane to come back: its share is a
+share of the round solid, and no point definition carries that.
+
+In presentation the read-only inspector (D-059) mounts this row and nothing else that edits,
+and the figure-dispatch boundary lets `set-section-shift` through (`allowedWhilePresenting`):
+moving an existing plane builds nothing and discloses nothing, and it is what the class is
+shown. Its edits are ordinary undoable document changes. The field joins the v18 list of
+`MIGRATIONS` in `persist.ts`; a malformed share is an error, like `target` beside it, because
+nobody types it and a section drawn on another plane would change the mathematics silently
+(D-075).
 
 ## State and persistence
 
@@ -1962,7 +2040,8 @@ document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
 Each step rewrites raw JSON before parsing: v18 adds the drawing size, a topology
-edge's own continuation and arrow (`extend`, `arrowTo`), and `scene.sections` — a field
+edge's own continuation and arrow (`extend`, `arrowTo`), `scene.sections` and a section's
+parallel `shift` — a field
 added in this release joins that step's list rather than adding a second number, because
 nothing ships between the additions and one boundary already separates them from
 everything released before;
@@ -4107,9 +4186,11 @@ and object inspection. The overview leaves out what could never be used there in
 greying it out — «Изменить» and «+ Добавить» are not drawn, and the length unit is stated as
 text, or not at all for a document without one. The drawer's dedicated read-only inspector
 displays definitions and explicit measurement reveal without mounting editors, construction
-actions, visibility mutations, or delete controls. The right drawer presents a statement-and-data summary plus the
+actions, visibility mutations, or delete controls; its one control is a section's
+«Параллельный перенос» (D-059, «Moving the plane parallel to itself»). The right drawer presents a statement-and-data summary plus the
 prepared solution. UI controls and the figure-dispatch
-boundary both reject geometry and task-data authoring while active; solution reveal,
+boundary both reject geometry and task-data authoring while active, letting through only the
+move of a section's plane (`allowedWhilePresenting`); solution reveal,
 method selection and drawing navigation remain available. Selecting another explanation is
 an explicit lesson-navigation action: it saves the selected method code and hides the answer
 and steps without changing the question or camera.

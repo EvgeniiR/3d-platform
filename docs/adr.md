@@ -629,7 +629,17 @@ input, not computed results. A measurement deliberately placed on the drawing is
 presentation preparation, while an inspector reveal is transient (D-016). Presentation
 keeps the object catalogue and a dedicated read-only inspector reachable. Browsing an object
 is navigation; construction, styling, visibility changes, and deletion remain authoring.
-The read-only inspector offers an explicit measurement reveal and never mounts edit controls.
+The read-only inspector offers an explicit measurement reveal and mounts one edit control: a
+section's «Параллельный перенос», which moves an existing cutting plane parallel to itself.
+
+This replaces the earlier rule that the read-only inspector never mounts edit controls. Moving
+a plane the teacher already built constructs nothing and discloses nothing — the area stays
+behind the same reveal — and watching the cut change is the point of showing it to a class,
+so hiding it behind «Завершить показ» would take the lesson away. Where the plane stands is
+lesson preparation (D-016) that the teacher may also move during the lesson, so the move is
+the same saved, undoable edit of the section in both modes. The accepted cost is that a
+presentation can now change the document; the workspace's dispatch boundary lets exactly this
+one action through, so the exception cannot widen by accident.
 
 ## D-060. Every solution step names its own drawing cues
 

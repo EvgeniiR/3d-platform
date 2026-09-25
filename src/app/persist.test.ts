@@ -164,6 +164,60 @@ describe('короткая запись документа', () => {
     expect(broken.errors[0].message).toContain('body-9');
   });
 
+  it('keeps a moved section and its moved corners through the document text', () => {
+    const parsed = parseDocument(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'cross-plane', a: 'A', b: 'B', refs: ['B', 'D', 'A1'], shift: '1/6' } }],
+        sections: [{ plane: ['B', 'D', 'A1'], shift: '1/6', color: 'red' }],
+      },
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // The identity is the plane's, not its position's: a moved section keeps its id (D-039).
+    expect(parsed.document.scene.sections).toEqual([
+      { id: 'x:A1|B|D', plane: ['B', 'D', 'A1'], shift: '1/6', color: 'red' },
+    ]);
+    expect(parsed.document.scene.points.at(-1)?.def).toEqual({
+      kind: 'cross-plane', a: 'A', b: 'B', refs: ['B', 'D', 'A1'], shift: '1/6',
+    });
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.document.scene.sections).toEqual(parsed.document.scene.sections);
+    expect(again.document.scene.points).toEqual(parsed.document.scene.points);
+  });
+
+  it('writes a share in one spelling, and 0 as no share at all', () => {
+    const withShift = (shift: unknown) => authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, sections: [{ plane: ['B', 'D', 'A1'], shift }] },
+    });
+    const halved = parseDocument(withShift('8/48'));
+    expect(halved.ok && halved.document.scene.sections[0].shift).toBe('1/6');
+    const zero = parseDocument(withShift('0'));
+    expect(zero.ok && 'shift' in zero.document.scene.sections[0]).toBe(false);
+    const absent = parseDocument(withShift(undefined));
+    expect(absent.ok && 'shift' in absent.document.scene.sections[0]).toBe(false);
+  });
+
+  it('refuses a share that is not a rational number, and says where', () => {
+    const withShift = (shift: unknown) => authored({
+      scene: { template: { id: 'cube', params: { a: '4' } }, sections: [{ plane: ['B', 'D', 'A1'], shift }] },
+    });
+    // Nobody types this value — the slider writes exact stops — so a share that is not one
+    // is the file's mistake, and a section drawn on some other plane would be a silent
+    // change of the mathematics (D-075). The same policy as `target` beside it.
+    expect(errorPaths(withShift('√2'))).toEqual(['scene.sections[0].shift']);
+    expect(errorPaths(withShift('половина'))).toEqual(['scene.sections[0].shift']);
+    expect(errorPaths(withShift(0.5))).toEqual(['scene.sections[0].shift']);
+    expect(errorPaths(authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'cross-plane', a: 'A', b: 'B', refs: ['B', 'D', 'A1'], shift: 'x' } }],
+      },
+    }))).toEqual(['scene.extraPoints[0].def.shift']);
+  });
+
   it('opens a document written before sections existed', () => {
     const older = { ...base(), scene: { ...base().scene, sections: undefined } };
     const parsed = parseDocument(older);

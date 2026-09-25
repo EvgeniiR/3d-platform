@@ -2,11 +2,11 @@
 
 import { displayName, radToPlain } from '../math/format';
 import { cosDeg, ExprError, parseExact, tryParseExact } from '../math/parse';
-import { radDiv, radMul, radSub } from '../math/rad';
-import { bigGcd, rat, ratAdd, ratEq, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
+import { radDiv, radFromRat, radMul, radSub } from '../math/rad';
+import { bigGcd, rat, ratAdd, ratEq, ratIsZero, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
-import { footOnLine, footOnPlane, planeFromPoints } from '../geometry/section';
+import { footOnLine, footOnPlane, planeFromPoints, planeSweep, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
 import { type BodyGeometry, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
@@ -190,7 +190,7 @@ export function updateSection(scene: Scene, id: string, patch: Partial<SceneSect
  */
 export function describeSection(
   scene: Scene,
-  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target'>>,
+  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift'>>,
   /**
    * The case the sentence around it needs. The head noun is the only word that declines —
    * the body stands in the genitive either way, and the letters do not decline at all — so
@@ -204,7 +204,12 @@ export function describeSection(
     : scene.bodies.find((candidate) => candidate.id === section.target);
   const of = body ? `${bodyWordOf(body.kind)} ` : '';
   const head = grammaticalCase === 'dative' ? 'сечению' : 'сечение';
-  return `${head} ${of}${section.plane.map((id) => pointName(scene, id)).join('')}`;
+  // A moved plane no longer passes through the three points, and «сечение MNK» would assert
+  // that it does (D-013). The letters still say which plane it stays parallel to — that is
+  // the object's identity (D-039) — and the sign says the rest without a clause whose
+  // closing comma every sentence around the name would have to supply.
+  const parallel = planeShare(section.shift)?.n === 0n ? '' : '∥ ';
+  return `${head} ${of}${parallel}${section.plane.map((id) => pointName(scene, id)).join('')}`;
 }
 
 /**
@@ -687,6 +692,38 @@ export function parseRationalPart(text: string): { ok: true; value: Rat } | { ok
   return { ok: true, value: asRat };
 }
 
+/**
+ * The share a plane is moved by (`SceneSection.shift`, `cross-plane.shift`), exactly.
+ *
+ * Absent is 0: the plane through its three points. `null` for text that is not a rational
+ * number — the document parser refuses such a value, so it reaches here only from a caller
+ * that skipped it, and the plane then refuses to resolve rather than guessing.
+ */
+export function planeShare(text: string | undefined): Rat | null {
+  if (text === undefined) return rat(0n);
+  const parsed = parseRationalPart(text);
+  return parsed.ok ? parsed.value : null;
+}
+
+/**
+ * The one spelling a share is stored in: `5/24`, `-1/8`, and no field at all for 0.
+ *
+ * Two spellings of one plane would be two records of one state; comparing them would then
+ * take arithmetic every reader of the document had to remember to do.
+ */
+export function shareText(value: Rat): string | undefined {
+  if (ratIsZero(value)) return undefined;
+  return value.d === 1n ? String(value.n) : `${value.n}/${value.d}`;
+}
+
+/** Do two stored shares name the same plane? Compared as numbers, so `2/4` meets `1/2`. */
+export function sameShare(a: string | undefined, b: string | undefined): boolean {
+  if (a === b) return true;
+  const one = planeShare(a);
+  const two = planeShare(b);
+  return one !== null && two !== null && ratEq(one, two);
+}
+
 /** A rational degree value whose sine and cosine are exact in the supported field. */
 export function parseAnglePart(text: string): { ok: true; value: Rat } | { ok: false; error: string } {
   const parsed = parseRationalPart(text);
@@ -735,6 +772,30 @@ export function resolveScene(scene: Scene): ResolvedScene {
     const r = resolve(refId);
     if (!r.position) return { error: `точка ${nameOf(refId)} задана неверно` };
     return { position: r.position };
+  }
+
+  /**
+   * The plane of a moved section, as `resolveSections` moves it: by a share of the
+   * polyhedron's extent across the plane, measured over the vertices of the figure.
+   *
+   * The polyhedron is its vertices (D-030), and the least and greatest n·v over a convex
+   * body are reached at vertices, so this is the same sweep the section takes over the
+   * faces of the hull. A vertex that does not resolve makes the whole figure unresolved,
+   * and the point then says which vertex it waits for.
+   */
+  function movedPlane(plane: Plane, shift: string): Plane | string {
+    const share = planeShare(shift);
+    if (share === null) return 'Перенос плоскости записан неверно';
+    const vertices: V3[] = [];
+    for (const point of scene.points) {
+      if (point.role !== 'vertex') continue;
+      const found = dependency(point.id);
+      if ('error' in found) return found.error;
+      vertices.push(found.position);
+    }
+    const sweep = planeSweep(plane.normal, vertices);
+    if (!sweep) return 'В сцене нет многогранника, поперёк которого переносится плоскость';
+    return shiftPlane(plane, radFromRat(share), sweep) ?? 'Перенесённая плоскость не выражается точно';
   }
 
   /** Resolve the supporting solid once for every surface-point definition. */
@@ -930,8 +991,10 @@ export function resolveScene(scene: Scene): ResolvedScene {
             if ('error' in r) return { position: null, error: r.error };
             corners.push(r.position);
           }
-          const plane = planeFromPoints(corners[0], corners[1], corners[2]);
-          if (!plane) return { position: null, error: 'Три точки плоскости лежат на одной прямой' };
+          const through = planeFromPoints(corners[0], corners[1], corners[2]);
+          if (!through) return { position: null, error: 'Три точки плоскости лежат на одной прямой' };
+          const plane = def.shift === undefined ? through : movedPlane(through, def.shift);
+          if (typeof plane === 'string') return { position: null, error: plane };
 
           const result = crossPlane(p1, vSub(p2, p1), plane);
           if (!result.ok) {
@@ -1350,7 +1413,9 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
         && ((samePair(a.a, a.b, b.a, b.b) && samePair(a.c, a.d, b.c, b.d))
           || (samePair(a.a, a.b, b.c, b.d) && samePair(a.c, a.d, b.a, b.b)));
     case 'cross-plane':
-      return b.kind === 'cross-plane' && samePair(a.a, a.b, b.a, b.b) && sameCycle(a.refs, b.refs);
+      // A moved plane is another plane: the same edge against it is another point.
+      return b.kind === 'cross-plane' && samePair(a.a, a.b, b.a, b.b) && sameCycle(a.refs, b.refs)
+        && sameShare(a.shift, b.shift);
     case 'foot-plane':
     case 'reflect-plane':
       return b.kind === a.kind && a.point === b.point && sameCycle(a.refs, b.refs);
@@ -1704,7 +1769,11 @@ export function describeDefinition(
     case 'cross-lines':
       return `пересечение ${lineNameForDisplay(scene, def.a, def.b)} и ${lineNameForDisplay(scene, def.c, def.d)}`;
     case 'cross-plane':
-      return `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью ${faceName(scene, def.refs)}`;
+      // A corner of a moved section lies on a plane parallel to the one the letters name,
+      // not on that plane: saying «с плоскостью MNK» of it would be false (D-013).
+      return planeShare(def.shift)?.n === 0n
+        ? `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью ${faceName(scene, def.refs)}`
+        : `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью, параллельной ${faceName(scene, def.refs)}`;
     case 'foot-plane':
       return `проекция ${pointName(scene, def.point)} на плоскость ${refNames(scene, def.refs)}`;
     case 'reflect-plane':

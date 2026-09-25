@@ -40,10 +40,13 @@ import {
   findPointByDefinition,
   faceRefsForDisplay,
   lineEndsForDisplay,
+  planeShare,
   pointName,
   resolveScene,
   sameDefinition,
+  sameShare,
   sectionId,
+  shareText,
   rebuildFromTemplate,
   sceneFromTemplate,
   suggestAuxName,
@@ -193,7 +196,8 @@ import {
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { isLineSelection, liveSelections, pairTask, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { planLineIntersection } from './lineIntersections';
-import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, staleSectionParts, withSectionStyle } from './sectionConstructions';
+import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle } from './sectionConstructions';
+import { shiftAllowed } from './sectionShift';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
@@ -298,6 +302,10 @@ export type { CenterView } from './document';
 
 /** За сколько миллисекунд подряд идущие правки одного поля считаются одной. */
 const COALESCE_MS = 600;
+
+/** Why a moved section cannot become the task: one sentence for the button and the reducer. */
+export const SHIFTED_SECTION_TASK =
+  'Плоскость сечения перенесена и не проходит через свои три точки: верните её кнопкой «Вернуть», чтобы задать задачу';
 
 const EMPTY_HISTORY: DraftHistory = { past: [], future: [] };
 
@@ -535,6 +543,15 @@ export type Action =
   | { type: 'remove-section'; id: string }
   | { type: 'set-section-color'; id: string; color: SegmentColor }
   | { type: 'toggle-section-bold'; id: string }
+  /**
+   * «Параллельный перенос»: move the section's plane to this exact share of the body's
+   * extent (`SceneSection.shift`); `'0'` puts it back on its three points.
+   *
+   * `gesture` names one slider gesture — a pointer held down, or a run of arrow keys in one
+   * visit to the slider — and every step of it is one undo step together (`editKey`).
+   * Without it the press is a step of its own: «−», «+» and «Вернуть».
+   */
+  | { type: 'set-section-shift'; id: string; shift: string; gesture?: string }
   | { type: 'intersect-circle'; id: string; a: string; b: string }
   /**
    * Точка пересечения двух выбранных прямых. Продолжения, которые для неё нужно включить,
@@ -2123,6 +2140,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-task-from-section': {
       const section = state.scene.sections.find((candidate) => candidate.id === action.id);
       if (!section) return state;
+      // The task holds three points, and a moved plane does not pass through them: filling
+      // the fields from it would ask about a different section from the one on the drawing.
+      if (sectionShifted(section)) return { ...state, message: note(SHIFTED_SECTION_TASK) };
       const next: AppState = {
         ...state,
         taskKind: 'section',
@@ -2250,6 +2270,34 @@ function baseReducer(state: AppState, action: Action): AppState {
       const section = state.scene.sections.find((item) => item.id === action.id);
       if (!section) return state;
       return { ...state, scene: sectionStyled(updateSection(state.scene, action.id, { bold: !section.bold }), action.id) };
+    }
+
+    /*
+     * «Параллельный перенос»: the section keeps its identity — the id comes from the three
+     * points (D-039) — and only the share it is moved by changes, like its colour does.
+     *
+     * The share is exact; the slider only ever offers such shares (`shiftStops`). Whether a
+     * share other than 0 may stand at all is asked of the same range the slider is drawn
+     * from (D-072), so a stale press cannot move an axial cut the panel refuses to move.
+     */
+    case 'set-section-shift': {
+      const section = state.scene.sections.find((item) => item.id === action.id);
+      const share = planeShare(action.shift);
+      if (!section || share === null) return state;
+      const shift = shareText(share);
+      if (sameShare(section.shift, shift)) return state;
+      if (shift !== undefined) {
+        const resolved = resolveScene(state.scene);
+        const faces = computeFigure(state.scene, resolved).faces;
+        if (!shiftAllowed(state.scene, resolved, faces, section, share)) return state;
+      }
+      const sections = state.scene.sections.map((item) => {
+        if (item.id !== action.id) return item;
+        const next = { ...item };
+        if (shift === undefined) delete next.shift; else next.shift = shift;
+        return next;
+      });
+      return { ...state, scene: { ...state.scene, sections } };
     }
 
     case 'add-body': {
@@ -3708,12 +3756,36 @@ function editKey(action: Action): string | null {
       return action.editKey === undefined ? null : `sketch-circle-geometry:${action.id}:${action.editKey}`;
     case 'set-sketch-blob-geometry':
       return action.editKey === undefined ? null : `sketch-blob-geometry:${action.id}:${action.editKey}`;
+    case 'set-section-shift':
+      return action.gesture === undefined ? null : `section-shift:${action.id}:${action.gesture}`;
     case 'nudge-sketch-objects':
       return `sketch-nudge:${action.refs.map((ref) => `${ref.kind}:${ref.id}`).sort().join(',')}`
         + `:${Math.sign(action.dx)},${Math.sign(action.dy)}`;
     default:
       return null;
   }
+}
+
+/**
+ * Edits whose key names one explicit gesture: coalesced for the whole of it, however long
+ * the teacher holds the slider or pauses between arrow presses. The time window is for
+ * typing, where nothing marks where one edit ends; a gesture marks it itself, and a key it
+ * wrote can never be written by the next one.
+ */
+function wholeGesture(action: Action): boolean {
+  return action.type === 'set-section-shift' && action.gesture !== undefined;
+}
+
+/**
+ * The one document edit a presentation allows: moving a section's plane parallel to itself.
+ *
+ * Presentation is for showing, and every other change is authoring (D-059). This one
+ * constructs nothing and discloses nothing — the same section, its plane moved across the
+ * figure — and it is the point of the control: the class watches a triangle turn into a
+ * hexagon. The workspace asks here before letting an inspector's action through.
+ */
+export function allowedWhilePresenting(action: Action): boolean {
+  return action.type === 'set-section-shift';
 }
 
 /** Presentation edits are saved, but do not create undo entries or invalidate a solution. */
@@ -4307,7 +4379,13 @@ function reduce(state: AppState, action: Action): AppState {
 
   const key = editKey(action);
   const now = Date.now();
-  if (key !== null && state.lastEdit?.key === key && now - state.lastEdit.time < COALESCE_MS) {
+  if (key !== null && state.lastEdit?.key === key && (wholeGesture(action) || now - state.lastEdit.time < COALESCE_MS)) {
+    // A gesture that came back to where it started leaves nothing to undo, and an Undo
+    // that seems to do nothing reads as a broken button. So the step it opened is closed.
+    const origin = state.history.past[state.history.past.length - 1];
+    if (wholeGesture(action) && origin && sameDocumentScene(origin.scene, consistent.scene)) {
+      return { ...consistent, history: { ...state.history, past: state.history.past.slice(0, -1) }, lastEdit: null };
+    }
     return { ...consistent, lastEdit: { key, time: now } };
   }
   return {

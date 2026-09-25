@@ -137,7 +137,10 @@ current argument.
   when you ask for it. A plane that misses the figure, or touches it at a single vertex or
   along one edge, says so instead of drawing something plausible. The shading survives
   «Заливка поверхностей» being switched off — a wireframe figure with a shaded section is
-  how a textbook draws it;
+  how a textbook draws it. «Параллельный перенос» in its properties moves the cutting plane
+  across the whole figure, with a slider or step by step, in presentation too — the cube's
+  cut BDA₁ becomes a hexagon and a triangle again in front of the class — and «Вернуть»
+  puts it back on its three points;
 - one press, «Построить вершины и стороны», gives that section its letters: every corner
   becomes a named point — a vertex of the figure where it is one, and never a second point
   on top of it — and every side an ordinary segment, in a single undoable step. A side that
@@ -145,8 +148,8 @@ current argument.
   exist the section stops drawing its own line over them. Those sides still belong to the
   section: they are drawn in its colour and thickness and follow it when either changes, and
   a side you press on offers «Перейти к сечению MNK» to take you back to the whole. Change
-  the figure and «Перестроить вершины и стороны» appears: it clears what the old shape left
-  behind and builds the corners the new one has;
+  the figure or move the plane and «Перестроить вершины и стороны» appears: it clears what
+  the old shape left behind and builds the corners the new one has;
 - a round solid is cut by the same object: its inspector offers «Построить осевое сечение»
   and «Построить поперечное сечение», and the «Сечение» form's «Что сечём» takes any solid
   for a plane named through three points. The cut of a cylinder or a cone across the axis is

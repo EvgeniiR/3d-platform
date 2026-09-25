@@ -115,9 +115,29 @@ export function segmentLength(
   scale: MeasureScale,
   form: MeasureForm = 'full',
 ): string | null {
-  const lengthSq = vLenSq(vSub(to, from));
+  return lengthText(vLenSq(vSub(to, from)), scale, form);
+}
+
+/**
+ * A length given by its square, written the way every length is: the exact root when it
+ * comes out, `√(…)` when it does not, and the decimal behind «≈» when the exact value is
+ * irrational. `null` for zero — there is nothing to measure.
+ *
+ * The square is what exact geometry produces (a distance is √ of a dot product), so this is
+ * the entry for any length that is not the distance between two stored points — how far a
+ * section's plane has been moved, for one.
+ */
+export function lengthText(lengthSq: Rad, scale: MeasureScale, form: MeasureForm = 'full'): string | null {
   if (radSign(lengthSq) <= 0) return null;
   return measureText(rootValue(lengthSq), 1, scale, form);
+}
+
+/**
+ * A length the exact field could not carry, written as the approximation it is (D-003):
+ * «≈ 1,2345 см», never a bare decimal that would read as exact.
+ */
+export function approximateLengthText(value: number, scale: MeasureScale): string {
+  return `≈ ${dimensionalPlain(formatNumber(value), 1, scale)}`;
 }
 
 /** Длина отрезка. У выродившегося в точку отрезка измерять нечего. */

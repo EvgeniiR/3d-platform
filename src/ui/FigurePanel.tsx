@@ -13,17 +13,18 @@
 
 import { capitalize, displayName, plainName } from '../math/format';
 import { statementBodyText } from '../tasks/bodyStatement';
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
-import { rat, ratCmp, ratSign } from '../math/rational';
+import { rat, ratCmp, ratSign, type Rat } from '../math/rational';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { ResolvedSection } from '../model/sections';
-import { axialSectionOf, planSectionByPoints, taskFieldOfSection, transverseSectionOf } from '../app/sectionConstructions';
-import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName } from '../model/scene';
+import { axialSectionOf, planSectionByPoints, sectionShifted, taskFieldOfSection, transverseSectionOf } from '../app/sectionConstructions';
+import { planSectionShift } from '../app/sectionShift';
+import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName, shareText } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
 import { recognizeFaceCenter } from '../model/faceCenter';
@@ -31,7 +32,7 @@ import { recognizePolyhedronCenter } from '../model/polyhedronCenter';
 import { FACE_KINDS, faceSupport, type FaceKind } from '../model/faceCircles';
 import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasures, sectionMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
-import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, Segment } from '../model/types';
+import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
 import { dimensionalPlain, measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, unitLabel, type LengthUnit } from '../i18n/locale';
@@ -1326,6 +1327,12 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
   let description: string | null = null;
   let error: string | null = null;
   let measurements: readonly Measurement[] = [];
+  /**
+   * The one control this inspector mounts: a section's «Параллельный перенос». Moving an
+   * existing plane builds nothing and discloses nothing, and it is what the class is shown
+   * (D-059); every other change stays authoring.
+   */
+  let exploration: ReactNode = null;
   if (selection.kind === 'point') {
     const point = scene.points.find((candidate) => candidate.id === selection.id);
     if (point) {
@@ -1355,10 +1362,25 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     if (circle?.geometry) measurements = circleMeasures(circle.geometry.radiusSq, state.scale);
   } else if (selection.kind === 'section') {
     const section = props.sections.find((candidate) => candidate.id === selection.id);
+    const stored = scene.sections.find((candidate) => candidate.id === selection.id);
     error = section?.error ?? null;
     // The very numbers a face shows, written by the very same call: a section is a
     // polygon, and its area must not be written a second way.
     if (section?.geometry) measurements = sectionMeasures(section.geometry, state.scale);
+    if (stored) {
+      description = sectionDefinitionText(scene, stored, section);
+      exploration = (
+        <SectionShiftControl
+          scene={scene}
+          resolved={resolved}
+          faces={props.faces}
+          section={stored}
+          drawn={Boolean(section?.geometry)}
+          scale={state.scale}
+          dispatch={props.dispatch}
+        />
+      );
+    }
   } else {
     const body = scene.bodies.find((candidate) => candidate.id === selection.id);
     const item = props.bodies.find((candidate) => candidate.id === selection.id);
@@ -1370,9 +1392,14 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     <ContextPanelHeader title={title} backLabel={backLabel} onBack={onBack} focusTitle />
     <div className="object-inspector__body">
       {description ? <p className="definition-card">{description}</p> : null}
+      {exploration}
       {error ? <Callout kind="error">{error}</Callout> : null}
       <MeasureReveal measurements={measurements} />
-      <p className="hint">Просмотр построения. Чтобы изменить его, завершите показ.</p>
+      <p className="hint">
+        {exploration
+          ? 'Плоскость сечения можно переносить и во время показа. Чтобы изменить построение иначе, завершите показ.'
+          : 'Просмотр построения. Чтобы изменить его, завершите показ.'}
+      </p>
     </div>
   </div>;
 }
@@ -1618,12 +1645,19 @@ function ObjectInspector(props: FigurePanelProps & {
       <>
         {/* Что рассекается, названо вместе с плоскостью: одна плоскость через призму и
             через вписанный в неё цилиндр — два разных сечения. */}
-        <p className="definition-card">
-          Сечение {section.target ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : ''}
-          плоскостью {section.plane.map((id) => nameOf(id)).join('')}.{' '}
-          {resolved?.geometry?.kind === 'circle' ? 'Круг' : 'Многоугольник'} строится заново
-          при каждом изменении фигуры.
-        </p>
+        <p className="definition-card">{sectionDefinitionText(scene, section, resolved)}</p>
+        {/* Right under the definition it changes, and above everything that comes and goes
+            while it moves — the task line, a contact's reason — so the slider does not
+            travel under the finger that holds it. */}
+        <SectionShiftControl
+          scene={scene}
+          resolved={props.resolved}
+          faces={props.faces}
+          section={section}
+          drawn={Boolean(resolved?.geometry)}
+          scale={state.scale}
+          dispatch={dispatch}
+        />
         {/*
           The other half of the bridge the task panel already offers. The task holds three
           points, the object stands on the same three (D-061, D-039) — and until this line
@@ -1712,6 +1746,179 @@ function UnavailableObjectInspector({ backLabel, onBack }: { backLabel: string; 
  * `children` — для того единственного, что тоже выбирается, а не нажимается: направления
  * вектора. Оно стоит в этом же наборе полей, чтобы у линии не было двух «Оформлений».
  */
+/**
+ * What a section is, in the words its definition gives it.
+ *
+ * The plane is named by the letters it was built from; a moved plane is named as parallel
+ * to them — «плоскостью ∥ BDA₁» — because it no longer passes through those points
+ * (D-013). The sign keeps the sentence the same length, so the control right under it does
+ * not move while the plane does.
+ */
+function sectionDefinitionText(
+  scene: Scene,
+  section: SceneSection,
+  resolved: ResolvedSection | undefined,
+): string {
+  const of = section.target ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : '';
+  const parallel = sectionShifted(section) ? '∥ ' : '';
+  const letters = section.plane.map((id) => pointName(scene, id)).join('');
+  const shape = resolved?.geometry?.kind === 'circle' ? 'Круг' : 'Многоугольник';
+  return `Сечение ${of}плоскостью ${parallel}${letters}. ${shape} строится заново при каждом изменении фигуры.`;
+}
+
+/** Gestures on any section's slider, counted over the page's life (`SectionShiftControl`). */
+let shiftGestures = 0;
+
+function nextShiftGesture(): string {
+  shiftGestures += 1;
+  return String(shiftGestures);
+}
+
+/**
+ * «Параллельный перенос»: a slider that moves the section's plane parallel to itself
+ * across the whole body, a step each way, and «Вернуть».
+ *
+ * The slider's position is a screen number; what it writes is always one of the exact
+ * stops `planSectionShift` offers, so the document holds a rational share and never a
+ * decimal (D-003). One gesture is one undo step: a pointer held down on the slider, or a
+ * run of arrow keys in one visit to it, carries one `gesture` key (`editKey` in the store).
+ * «−», «+» and «Вернуть» are a step each.
+ *
+ * Where the plane cannot be moved — an axial cut of a cylinder or a cone, whose parallel
+ * planes the platform does not build — the row says so in one line instead of offering a
+ * control that would only refuse. «Вернуть» stays whenever the plane stands moved, so a
+ * figure that changed under a moved plane can always bring it back.
+ */
+function SectionShiftControl({
+  scene,
+  resolved,
+  faces,
+  section,
+  drawn,
+  scale,
+  dispatch,
+}: {
+  scene: Scene;
+  resolved: ResolvedScene;
+  faces: readonly FigureFace[];
+  section: SceneSection;
+  /** The section resolved to a shape; if not, its own reason already explains the rest. */
+  drawn: boolean;
+  scale: MeasureScale;
+  dispatch: (action: Action) => void;
+}): ReactNode {
+  const legendId = useId();
+  const plan = useMemo(
+    () => planSectionShift(scene, resolved, faces, section, scale),
+    [scene, resolved, faces, section, scale],
+  );
+  // One gesture, one key. A new key starts on arrival (focus) and whenever a pointer goes
+  // down; the pointer's release starts another, so arrow keys pressed after a drag are an
+  // undo step of their own. The key lives in a ref, not in state: it has to change between
+  // two events of one frame — a pointer released, an arrow pressed — without waiting for a
+  // render. Its number comes from the whole page, so a slider mounted again for the same
+  // section can never continue a gesture its previous instance began.
+  const gesture = useRef({ key: '', pointer: false });
+  const nextGesture = (): void => {
+    gesture.current.key = nextShiftGesture();
+  };
+  useEffect(() => {
+    const release = (): void => {
+      if (!gesture.current.pointer) return;
+      gesture.current.pointer = false;
+      gesture.current.key = nextShiftGesture();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+  }, []);
+
+  if (!plan.offered && !plan.shifted && !drawn) return null;
+  const move = (share: string, withGesture: boolean): void => {
+    if (withGesture && gesture.current.key === '') nextGesture();
+    dispatch({
+      type: 'set-section-shift',
+      id: section.id,
+      shift: share,
+      ...(withGesture ? { gesture: gesture.current.key } : {}),
+    });
+  };
+  const shareOf = (value: Rat | null): string => (value ? shareText(value) ?? '0' : '0');
+
+  return (
+    <fieldset className="segment-inspector__fieldset section-shift" data-testid="section-shift">
+      <legend id={legendId}>Параллельный перенос</legend>
+      {plan.offered ? (
+        <>
+          <div className="section-shift__controls">
+            <Button
+              ariaLabel="Перенести плоскость на шаг назад"
+              title="На шаг назад"
+              disabled={plan.lower === null}
+              onClick={() => { if (plan.lower) move(shareOf(plan.lower), false); }}
+            >
+              −
+            </Button>
+            <input
+              type="range"
+              className="section-shift__range"
+              min={0}
+              max={plan.stops.length - 1}
+              step={1}
+              value={plan.index}
+              aria-labelledby={legendId}
+              aria-valuetext={plan.distance ? `на ${plan.distance} от плоскости ${plan.planeName}` : `плоскость ${plan.planeName}`}
+              onFocus={() => { if (!gesture.current.pointer) nextGesture(); }}
+              onPointerDown={() => {
+                gesture.current.pointer = true;
+                nextGesture();
+              }}
+              onChange={(event) => {
+                const stop = plan.stops[Number(event.target.value)];
+                if (stop) move(shareOf(stop), true);
+              }}
+            />
+            <Button
+              ariaLabel="Перенести плоскость на шаг вперёд"
+              title="На шаг вперёд"
+              disabled={plan.higher === null}
+              onClick={() => { if (plan.higher) move(shareOf(plan.higher), false); }}
+            >
+              +
+            </Button>
+          </div>
+          <div className="section-shift__status">
+            <span className="hint hint--tight" data-testid="section-shift-distance">
+              {plan.distance
+                ? `На ${plan.distance} от плоскости ${plan.planeName}`
+                : `Исходное положение: плоскость ${plan.planeName}`}
+            </span>
+            <Button
+              size="sm"
+              ariaLabel="Вернуть плоскость на место"
+              title={`Вернуть плоскость ${plan.planeName}`}
+              disabled={!plan.shifted}
+              onClick={() => move('0', false)}
+            >
+              Вернуть
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="section-shift__status">
+          <span className="hint hint--tight" data-testid="section-shift-refusal">{plan.reason}</span>
+          {plan.shifted ? (
+            <Button size="sm" ariaLabel="Вернуть плоскость на место" onClick={() => move('0', false)}>Вернуть</Button>
+          ) : null}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 function ObjectStyleEditor({
   current,
   label,

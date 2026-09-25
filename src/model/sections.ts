@@ -21,13 +21,23 @@
  * second copy would be free to disagree with the solver about what the class is looking at.
  */
 
-import { crossSection, planeFromPoints, polygonArea, type Plane, type SectionSupport } from '../geometry/section';
+import {
+  crossSection,
+  planeFromPoints,
+  planeSweep,
+  polygonArea,
+  shareAt,
+  shiftPlane,
+  type Plane,
+  type PlaneSweep,
+  type SectionSupport,
+} from '../geometry/section';
 import type { FigureFace } from './figure';
 import { displayName, radToPlain, type RootValue } from '../math/format';
-import { radAsRat, radDiv, radSqrt, type Rad } from '../math/rad';
-import { rat, type Rat } from '../math/rational';
-import { vDot, vEq, vSub, type V3 } from '../math/vec3';
-import { faceRefsForDisplay, pointName } from './scene';
+import { radAdd, radAsRat, radDiv, radFromRat, radMul, radSqrt, radSub, radToNumber, type Rad } from '../math/rad';
+import { rat, ratIsZero, type Rat } from '../math/rational';
+import { vDot, vEq, vLenSq, vParallel, vSub, type V3 } from '../math/vec3';
+import { faceRefsForDisplay, planeShare, pointName } from './scene';
 import { bodyFrame, pointOnBody, pointOnRim, type BodySurfaceDef } from './bodySurface';
 import { solidSection } from './solidSection';
 import { resolveBodies, type BodyGeometry, type ResolvedBody } from './bodies';
@@ -88,6 +98,8 @@ export interface ResolvedSection {
   plane: [string, string, string];
   /** What is cut; absent means the polyhedron, exactly as on the stored object. */
   target?: string;
+  /** The stored share the plane is moved by (`SceneSection.shift`); absent means none. */
+  shift?: string;
   color: SceneSection['color'];
   bold: boolean;
   /** The geometry of the cut, or null when this plane has none. */
@@ -347,10 +359,133 @@ export function sectionOutcome(
   target: SectionTarget,
 ): SectionOutcome {
   const plane = planeFromPoints(corners[0], corners[1], corners[2]);
-  if (!plane) return { ok: false, reason: 'Три точки плоскости лежат на одной прямой' };
+  if (!plane) return { ok: false, reason: COLLINEAR };
+  return planeOutcome(scene, plane, target);
+}
+
+/** The section an already fixed plane cuts out of a target — moved or not. */
+export function planeOutcome(scene: Scene, plane: Plane, target: SectionTarget): SectionOutcome {
   return target.kind === 'polyhedron'
     ? polyhedronOutcome(scene, plane, target.faces)
     : solidOutcome(scene, plane, target);
+}
+
+const COLLINEAR = 'Три точки плоскости лежат на одной прямой';
+
+/**
+ * The vertices a moved plane is swept across: every resolved vertex of the polyhedron.
+ *
+ * The polyhedron is its vertices (D-030), and over a convex body the least and greatest
+ * n·x are reached at vertices — a vertex inside the hull never decides either end. So this
+ * is the hull's sweep, and it is the one `resolveScene` takes for a corner written against
+ * a moved plane (`cross-plane.shift`), which is what keeps the letters on the drawn cut.
+ */
+export function polyhedronVertices(resolved: ResolvedScene): V3[] {
+  return resolved.valid.filter((point) => point.role === 'vertex').map((point) => point.position);
+}
+
+/**
+ * How far a plane with this normal travels across what a section cuts.
+ *
+ * The polyhedron: over its vertices. A round solid: only where every parallel plane is still
+ * a cut the platform draws — any plane of a sphere, and a plane across the axis of a
+ * cylinder or a cone. A plane parallel to an axial one cuts a cylinder in a rectangle off
+ * the axis and a cone in a hyperbola; neither is built (`solidSection`), so moving such a
+ * plane is refused here in one sentence instead of producing a refusal at every stop.
+ */
+export function targetSweep(
+  normal: V3,
+  target: SectionTarget,
+  vertices: readonly V3[],
+): PlaneSweep | string {
+  if (target.kind === 'polyhedron') {
+    return planeSweep(normal, vertices) ?? 'В сцене нет многогранника, поперёк которого переносится плоскость';
+  }
+  const { geometry } = target;
+  if (geometry.kind === 'sphere') {
+    // n·C ± |n|·R, and |n|·R = √(n·n · R²): one root of a product, exact or refused.
+    const middle = vDot(normal, geometry.center);
+    const half = radSqrt(radMul(vLenSq(normal), geometry.radiusSq));
+    if (half === null) return 'Параллельный перенос недоступен: положение касательной плоскости не выражается точно';
+    return { lo: radSub(middle, half), hi: radAdd(middle, half) };
+  }
+  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  if (!vParallel(normal, vSub(end, geometry.base))) {
+    return 'Параллельный перенос есть только у сечения поперёк оси: плоскости, параллельные этой, рассекают тело по фигурам, которые площадка не строит';
+  }
+  return planeSweep(normal, [geometry.base, end]) as PlaneSweep;
+}
+
+/**
+ * The range a section's plane can be moved over, in the units of its stored share.
+ *
+ * `min` and `max` are the shares at which the moved plane last meets the body: through a
+ * vertex or along an edge of the polyhedron (a contact, not a section), in the plane of a
+ * face (that face), tangent to a sphere, through the apex of a cone, or on the cap of a
+ * cylinder or a cone. They are exact and usually rational — a share is a ratio of affine
+ * quantities — but a figure whose coordinates carry independent radicals can make them
+ * irrational, and then no stored share reaches them.
+ *
+ * `extentSq` is (hi − lo)² / (n·n), the square of the body's width across the plane: a
+ * share s moves the plane by |s| times that width. `null` when the quotient is wider than
+ * the platform computes with; the distance is then shown only approximately, from
+ * `extent`, the same width as a screen number.
+ */
+export interface SectionShiftRange {
+  min: Rad;
+  max: Rad;
+  extentSq: Rad | null;
+  extent: number;
+}
+
+export function sectionShiftRange(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  section: Pick<SceneSection, 'plane' | 'target'>,
+): SectionShiftRange | string {
+  const corners: V3[] = [];
+  for (const ref of section.plane) {
+    const point = resolved.byId.get(ref);
+    if (!point?.position) return `Точка ${displayName(point?.name ?? ref)} не вычислена`;
+    corners.push(point.position);
+  }
+  const plane = planeFromPoints(corners[0], corners[1], corners[2]);
+  if (!plane) return COLLINEAR;
+  const target = sectionTarget(scene, resolved, faces, section.target);
+  if (typeof target === 'string') return target;
+  const sweep = targetSweep(plane.normal, target, polyhedronVertices(resolved));
+  if (typeof sweep === 'string') return sweep;
+  const min = shareAt(plane, sweep.lo, sweep);
+  const max = shareAt(plane, sweep.hi, sweep);
+  if (min === null || max === null) return 'Параллельный перенос недоступен: тело не имеет толщины поперёк плоскости';
+  const width = radSub(sweep.hi, sweep.lo);
+  return {
+    min,
+    max,
+    extentSq: radDiv(radMul(width, width), vLenSq(plane.normal)),
+    extent: radToNumber(width) / Math.sqrt(radToNumber(vLenSq(plane.normal))),
+  };
+}
+
+/**
+ * The cutting plane a section stands on right now: through its three points, then moved
+ * by its share when it has one. The reason instead when there is no such plane.
+ */
+function cuttingPlane(
+  corners: readonly [V3, V3, V3],
+  shift: string | undefined,
+  target: SectionTarget,
+  vertices: readonly V3[],
+): Plane | string {
+  const plane = planeFromPoints(corners[0], corners[1], corners[2]);
+  if (!plane) return COLLINEAR;
+  const share = planeShare(shift);
+  if (share === null) return 'Перенос плоскости записан неверно';
+  if (ratIsZero(share)) return plane;
+  const sweep = targetSweep(plane.normal, target, vertices);
+  if (typeof sweep === 'string') return sweep;
+  return shiftPlane(plane, radFromRat(share), sweep) ?? 'Перенесённая плоскость не выражается точно';
 }
 
 /**
@@ -370,11 +505,15 @@ export function resolveSections(
   const bodies = scene.sections.some((section) => section.target !== undefined)
     ? resolveBodies(scene, resolved)
     : [];
+  const vertices = scene.sections.some((section) => section.shift !== undefined)
+    ? polyhedronVertices(resolved)
+    : [];
   return scene.sections.map((section) => {
     const base = {
       id: section.id,
       plane: section.plane,
       ...(section.target === undefined ? {} : { target: section.target }),
+      ...(section.shift === undefined ? {} : { shift: section.shift }),
       color: section.color,
       bold: section.bold === true,
     };
@@ -391,7 +530,12 @@ export function resolveSections(
     const target = sectionTarget(scene, resolved, faces, section.target, bodies);
     if (typeof target === 'string') return { ...base, geometry: null, error: target };
 
-    const outcome = sectionOutcome(scene, corners as [V3, V3, V3], target);
+    // Everything drawn from a section — the polygon on the figure, the chords on the net,
+    // the outline on the projection, its area, its contacts — comes from this one plane,
+    // so a moved plane moves all of them at once.
+    const plane = cuttingPlane(corners as [V3, V3, V3], section.shift, target, vertices);
+    if (typeof plane === 'string') return { ...base, geometry: null, error: plane };
+    const outcome = planeOutcome(scene, plane, target);
     return outcome.ok
       ? { ...base, geometry: outcome.geometry, error: null }
       : { ...base, geometry: null, error: outcome.reason };

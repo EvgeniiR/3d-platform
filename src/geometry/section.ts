@@ -7,7 +7,7 @@
  * вершину, многоугольник не «рвётся» из-за погрешности.
  */
 
-import { type Rad, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
+import { type Rad, radCmp, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { radToPlain, rootValue, type RootValue } from '../math/format';
 import { type V3, V3_ZERO, vAdd, vCross, vDot, vIsZero, vScale, vSub } from '../math/vec3';
@@ -45,6 +45,57 @@ export function planeFromPoints(a: V3, b: V3, c: V3): Plane | null {
   const normal = vCross(vSub(b, a), vSub(c, a));
   if (vIsZero(normal)) return null;
   return { point: a, normal };
+}
+
+/**
+ * How far a family of parallel planes has to travel to cross a body: the least and the
+ * greatest value of n·x over it.
+ *
+ * Nothing here is normalised. `lo` and `hi` are measured in units of |n|, exactly like
+ * n·P of the plane itself, so a share of `hi − lo` added to n·P moves the plane by that
+ * share of the body's extent without a single square root.
+ */
+export interface PlaneSweep {
+  lo: Rad;
+  hi: Rad;
+}
+
+/** The sweep of a normal over a set of points — for a convex body, over its vertices. */
+export function planeSweep(normal: V3, points: readonly V3[]): PlaneSweep | null {
+  if (points.length === 0) return null;
+  let lo = vDot(normal, points[0]);
+  let hi = lo;
+  for (const point of points.slice(1)) {
+    const value = vDot(normal, point);
+    if (radCmp(value, lo) < 0) lo = value;
+    if (radCmp(value, hi) > 0) hi = value;
+  }
+  return { lo, hi };
+}
+
+/**
+ * The plane moved parallel to itself by `share` of the sweep: n·x = n·P + share·(hi − lo).
+ *
+ * The normal stays the same vector, and the new point is P + n·t with
+ * t = share·(hi − lo) / (n·n) — one exact quotient, so the result is a plane of the same
+ * kind every reader already takes. `null` when that quotient leaves the radicals the
+ * platform computes with (`radDiv`); the caller refuses rather than rounds (D-069).
+ */
+export function shiftPlane(plane: Plane, share: Rad, sweep: PlaneSweep): Plane | null {
+  if (radIsZero(share)) return plane;
+  const t = radDiv(radMul(share, radSub(sweep.hi, sweep.lo)), vDot(plane.normal, plane.normal));
+  if (t === null) return null;
+  return { point: vAdd(plane.point, vScale(plane.normal, t)), normal: plane.normal };
+}
+
+/**
+ * The share at which a moved plane passes through the point where n·x = value:
+ * (value − n·P) / (hi − lo). What the two ends of a sweep are, in the units of a shift.
+ */
+export function shareAt(plane: Plane, value: Rad, sweep: PlaneSweep): Rad | null {
+  const width = radSub(sweep.hi, sweep.lo);
+  if (radIsZero(width)) return null;
+  return radDiv(radSub(value, vDot(plane.normal, plane.point)), width);
 }
 
 /**

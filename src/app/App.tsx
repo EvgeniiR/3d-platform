@@ -118,6 +118,7 @@ import {
   type ShareKind,
 } from './share';
 import {
+  allowedWhilePresenting,
   canRedo,
   canUndo,
   createInitialState,
@@ -4191,8 +4192,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onRoute={setFigureRoute}
                 brand={<AppBrand />}
                 authoringDisabled={presentationMode}
+                // Presentation refuses every edit but one: moving a section's plane
+                // parallel to itself, the exploration the class is shown (D-059).
                 dispatch={(action) => {
-                  if (!presentationMode) dispatch(action);
+                  if (!presentationMode || allowedWhilePresenting(action)) dispatch(action);
                 }}
               />
             )}

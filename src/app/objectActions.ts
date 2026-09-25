@@ -27,7 +27,7 @@
 import { capitalize, displayName } from '../math/format';
 import { circlePointFrame } from '../model/onCircle';
 import { constructCircle, ensureCircleCenter, findCircleCenter, pointBelongsToCircle, type CircleConstruction } from './circleConstructions';
-import { axialSectionOf, planSectionCenter, planSectionParts, sectionOfSide, sectionPartsState, transverseSectionOf } from './sectionConstructions';
+import { axialSectionOf, planSectionCenter, planSectionParts, sectionOfSide, sectionPartsState, sectionShifted, transverseSectionOf } from './sectionConstructions';
 import { multiObjectActions } from './multiObjectActions';
 import { taskReplacementConfirmation } from './taskChange';
 import { vApprox, type V3 } from '../math/vec3';
@@ -71,6 +71,7 @@ import {
 } from './visibility';
 import {
   canUndo,
+  SHIFTED_SECTION_TASK,
   type Action,
   type AppState,
   type RepeatableConstructionKind,
@@ -1022,10 +1023,17 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
       id: 'rebuild-section-parts',
       label: 'Перестроить вершины и стороны',
       effect: dispatch({ type: 'rebuild-section-parts', id }),
-      hint: 'Фигура изменилась: часть построенных вершин больше не лежит на своих рёбрах.',
+      // Two causes, one press: the figure changed under the plane, or the plane was moved
+      // across the figure. The hint names the one that happened.
+      hint: parts?.moved
+        ? 'Плоскость перенесена: построенные вершины и стороны остались на прежнем месте.'
+        : 'Фигура изменилась: часть построенных вершин больше не лежит на своих рёбрах.',
       menu: true,
     });
   }
+  // A moved plane no longer passes through the three points a task field would hold, so
+  // the bridge into the task waits for the plane to come back — and says so (D-069).
+  const shifted = sectionShifted(section);
 
   actions.push(
     thicknessAction(
@@ -1037,7 +1045,9 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
       id: 'section-area-task',
       label: 'Найти площадь этого сечения',
       effect: dispatch({ type: 'set-task-from-section', id }),
-      confirm: taskReplacementConfirmation(context.state, 'section') ?? undefined,
+      confirm: shifted ? undefined : taskReplacementConfirmation(context.state, 'section') ?? undefined,
+      disabled: shifted || undefined,
+      hint: shifted ? `${SHIFTED_SECTION_TASK}.` : undefined,
       menu: true,
     },
   );

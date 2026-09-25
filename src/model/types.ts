@@ -97,8 +97,15 @@ export type PointDef =
    * ratio `t : (1-t)`.
    */
   | { kind: 'side-angle'; bodyId: string; angle: string; t: string }
-  /** Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость). */
-  | { kind: 'cross-plane'; a: string; b: string; refs: string[] };
+  /**
+   * Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость).
+   *
+   * `shift` moves that plane parallel to itself, the way a section's «Параллельный перенос»
+   * moves its own (`SceneSection.shift`): the same rational share of the polyhedron's extent
+   * across the plane, so a corner built on a moved section is written against the very
+   * plane the section draws. Absent means the plane through the three points itself.
+   */
+  | { kind: 'cross-plane'; a: string; b: string; refs: string[]; shift?: string };
 
 export interface ScenePoint {
   id: string;
@@ -184,6 +191,17 @@ export interface SceneSection {
    * round cuts existed keeps the section ids it was written with (`sectionId`).
    */
   target?: string;
+  /**
+   * The plane moved parallel to itself: a rational share `s` of the cut body's extent
+   * across the plane, written in the platform's exact notation (`"-1/8"`, `"5/24"`).
+   *
+   * With n = (P₂ − P₁) × (P₃ − P₁) and lo, hi the least and greatest n·x over the body, the
+   * cutting plane is n·x = n·P₁ + s·(hi − lo). A share rather than a distance, so the plane
+   * follows the figure proportionally when its dimensions change: the object is its
+   * definition, not a position (D-039). Absent means 0 — the plane through the three points,
+   * which is the only plane a task field can name (`sectionOfTaskField`).
+   */
+  shift?: string;
   /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */
   color?: SegmentColor;
   bold?: boolean;

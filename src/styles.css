@@ -2133,6 +2133,38 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 700;
 }
 
+/* «Параллельный перенос» of a section. The slider is as tall as a touch target, since a
+   browser draws no ::after on an input; the step buttons are at least a target wide, so
+   their centres stand a whole target apart from the slider's ends. The row keeps its width
+   while the plane moves: nothing appears beside the slider and pushes it under the finger. */
+.section-shift__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.section-shift__controls .btn {
+  min-width: var(--target);
+  font-size: 18px;
+  line-height: 1;
+}
+.section-shift__range {
+  flex: 1;
+  min-width: 0;
+  height: var(--target);
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.section-shift__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.section-shift__status .btn {
+  flex: none;
+}
+
 /* Auto-fit avoids a fixed six-column grid. In a narrow drawer, extra swatches wrap
    instead of being clipped, without coupling the grid to the viewport width. */
 .segment-colors {

@@ -22,7 +22,7 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
-import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, canonicalFaceKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, sectionId, segmentId } from '../model/scene';
+import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, canonicalFaceKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, sectionId, segmentId, shareText } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import {
   canonicalSketchAngleDefinition,
@@ -134,6 +134,29 @@ function ratioPart(value: unknown, path: string, issues: Issues): string | null 
   const parsed = parseRatioPart(text);
   if (!parsed.ok) issues.warn(path, `«${value}»: ${parsed.error}`);
   return text;
+}
+
+/**
+ * The share a plane is moved by (`SceneSection.shift`, `cross-plane.shift`).
+ *
+ * An error rather than a remark, unlike a coordinate typed half-way: nobody types this
+ * value — the slider writes only exact stops — so a share that is not a rational number is
+ * the mistake of whoever wrote the file, and a section drawn on some other plane would be
+ * mathematical content silently changed (D-075). It is returned in the one spelling the
+ * platform writes (`shareText`): 0 is no field at all, and `2/4` is `1/2`.
+ */
+function sharePart(value: unknown, path: string, issues: Issues): { ok: true; value: string | undefined } | { ok: false } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!isString(value)) {
+    issues.error(path, 'перенос плоскости записывается рациональным числом строкой');
+    return { ok: false };
+  }
+  const parsed = parseRationalPart(canonicalExpression(value));
+  if (!parsed.ok) {
+    issues.error(path, `«${value}»: перенос плоскости должен быть рациональным числом`);
+    return { ok: false };
+  }
+  return { ok: true, value: shareText(parsed.value) };
 }
 
 /** A signed rational angle in degrees; southern latitudes are negative. */
@@ -254,7 +277,15 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'cross-plane': {
       if (!isString(value.a) || !isString(value.b)) return issues.error(path, 'нужны концы прямой a и b');
       const list = refs(value.refs, `${path}.refs`, 3);
-      return list ? { kind: 'cross-plane', a: value.a, b: value.b, refs: list } : null;
+      const shift = sharePart(value.shift, `${path}.shift`, issues);
+      if (!list || !shift.ok) return null;
+      return {
+        kind: 'cross-plane',
+        a: value.a,
+        b: value.b,
+        refs: list,
+        ...(shift.value === undefined ? {} : { shift: shift.value }),
+      };
     }
     case 'foot-plane':
     case 'reflect-plane': {
@@ -673,6 +704,10 @@ function parseSections(
       issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
       continue;
     }
+    // «Параллельный перенос»: the same error policy as `target` beside it, because the
+    // share decides which plane is cut — see `sharePart`.
+    const shift = sharePart(item.shift, `${at}.shift`, issues);
+    if (!shift.ok) continue;
     const id = sectionId(plane, target);
     if (seen.has(id)) {
       issues.error(at, 'сечение этой плоскостью уже есть');
@@ -684,6 +719,7 @@ function parseSections(
       id,
       plane,
       ...(target === undefined ? {} : { target }),
+      ...(shift.value === undefined ? {} : { shift: shift.value }),
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
       ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
@@ -1920,6 +1956,9 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   //     points of its cutting plane (D-092).
   //   · `scene.faceStyles` — the colour a teacher painted a face of the hull with, keyed
   //     canonically like `edgeStyles` and, like it, storing presentation only (D-030).
+  //   · `scene.sections[].shift` — the section's plane moved parallel to itself by a
+  //     rational share of the body's extent, and `cross-plane.shift`, the same share on a
+  //     corner built from such a section.
   //
   // A field added to this release joins that list. It does not add a second bump:
   // nothing ships between the additions, so one boundary covers them all, and a second
