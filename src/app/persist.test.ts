@@ -1217,6 +1217,32 @@ describe('подготовка показа', () => {
     expect(parsed.warnings.map((issue) => issue.path)).toContain('presentation.labelScale');
   });
 
+  it('keeps the way steps open through saving and opening', () => {
+    const prepared = { ...base(), presentation: { ...DEFAULT_PRESENTATION, stepReveal: 'question' as const } };
+    const written = JSON.parse(JSON.stringify(canonicalDocument(prepared)));
+    expect(written.presentation.stepReveal).toBe('question');
+    const parsed = parseDocument(written);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.presentation.stepReveal).toBe('question');
+  });
+
+  it('opens steps at once for a document that does not say otherwise', () => {
+    const { stepReveal: _stepReveal, ...presentation } = base().presentation;
+    const parsed = parseDocument({ ...base(), presentation });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.stepReveal).toBe('full');
+    expect(parsed.warnings.map((issue) => issue.path)).not.toContain('presentation.stepReveal');
+  });
+
+  it('names an unknown way of opening steps by its path and opens the task with steps at once', () => {
+    const parsed = parseDocument({ ...base(), presentation: { ...base().presentation, stepReveal: 'по одной формуле' } });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.stepReveal).toBe('full');
+    expect(parsed.warnings.map((issue) => issue.path)).toContain('presentation.stepReveal');
+  });
+
   /**
    * The edge's own presentation: a line continued past the hull's vertices, or read as a
    * vector towards one of them. Neither turns the edge into a construction (D-030) — both
@@ -1277,7 +1303,7 @@ describe('подготовка показа', () => {
 
   it('документ версии 17 открывается версией 18 и остаётся собой', () => {
     const current = base();
-    const { labelScale: _labelScale, ...presentation } = current.presentation;
+    const { labelScale: _labelScale, stepReveal: _stepReveal, ...presentation } = current.presentation;
     const parsed = parseDocument({ ...current, version: 17, presentation });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;

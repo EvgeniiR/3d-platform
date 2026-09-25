@@ -1,0 +1,321 @@
+import { describe, expect, it } from 'vitest';
+import { vApprox } from '../math/vec3';
+import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
+import { resolveScene } from '../model/scene';
+import { solve } from '../solve/solvers';
+import type { SolveOutcome } from '../solve/types';
+import { LIBRARY } from '../tasks/library';
+import { questionShape } from './questionScene';
+import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+
+/**
+ * The two changes to the reveal flow.
+ *
+ * «Следить за ответом» (D-024): an exploration the teacher opens over a shown answer keeps
+ * that answer, the open steps and their stage through a change of the question's values,
+ * and ends — hiding the answer as before — at any change of its structure.
+ *
+ * «Шаг в два касания»: with the option on, «Следующий шаг» opens a step's question before
+ * its formulas; with it off, nothing about the reveal changes.
+ */
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
+
+/** The explanation the workspace would draw for this state, through the same pipeline. */
+function explain(state: AppState): SolveOutcome {
+  const resolved = resolveScene(state.scene);
+  const figure = computeFigure(state.scene, resolved);
+  const points = toSolvePoints(figure);
+  return solve(state.taskKind, {
+    scene: state.scene,
+    slots: slotsToPoints(state.slots, points).slots,
+    allPoints: points,
+    faces: figure.faces.map((face) => face.positions),
+    method: state.solutionMethod,
+    scale: state.scale,
+  });
+}
+
+function answer(state: AppState): string {
+  const outcome = explain(state);
+  if (!outcome.ok) throw new Error(outcome.error);
+  return outcome.solution.answerTex;
+}
+
+function stepIds(state: AppState): string[] {
+  const outcome = explain(state);
+  if (!outcome.ok) throw new Error(outcome.error);
+  return outcome.solution.steps.map((step) => step.id);
+}
+
+/** «Треугольная призма: точка на четверти бокового ребра»: M divides CC₁ as 1 : 3. */
+const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
+
+/** The prism task solved, two steps open, the answer shown, and the answer followed. */
+function exploring(): AppState {
+  const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
+  const ids = stepIds(solved);
+  expect(ids.length).toBeGreaterThanOrEqual(3);
+  const shown = run(solved,
+    { type: 'reveal-next', stepIds: ids },
+    { type: 'reveal-next', stepIds: ids },
+    { type: 'toggle-hide-answer' },
+    { type: 'set-exploring', value: true });
+  expect(shown.exploring).toBe(true);
+  return shown;
+}
+
+function expectAnswerKept(before: AppState, after: AppState, trail: string): void {
+  expect(after.solved, `${trail}: solved`).toBe(true);
+  expect(after.solutionStale, `${trail}: not stale`).toBe(false);
+  expect(after.hideAnswer, `${trail}: the answer stays shown`).toBe(false);
+  expect(after.revealed, `${trail}: the open steps stay open`).toBe(before.revealed);
+  expect(after.revealedStage, `${trail}: the stage stays`).toBe(before.revealedStage);
+  expect(after.activeStepId, `${trail}: the cues stay on their step`).toBe(before.activeStepId);
+  expect(after.exploring, `${trail}: the exploration goes on`).toBe(true);
+}
+
+function expectAnswerHidden(after: AppState, trail: string): void {
+  expect(after.exploring, `${trail}: the exploration ends`).toBe(false);
+  expect(after.revealed, `${trail}: the steps close`).toBe(0);
+  expect(after.solved && !after.hideAnswer, `${trail}: no answer is shown`).toBe(false);
+}
+
+describe('«Следить за ответом»: the answer follows a change of values', () => {
+  it('keeps the answer and the open steps through a typed ratio, and recomputes the answer', () => {
+    const start = exploring();
+    const first = answer(start);
+
+    const moved = run(start, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
+    expectAnswerKept(start, moved, 'CM : MC₁ = 1 : 1');
+    expect(moved.revision).toBe(start.revision + 1);
+    expect(answer(moved)).not.toBe(first);
+
+    const further = run(moved, { type: 'set-point-param', id: 'M', key: 'n', value: '0' });
+    expectAnswerKept(start, further, 'M at C₁');
+    expect(answer(further)).not.toBe(answer(moved));
+  });
+
+  it('keeps the answer through a typed dimension of the figure', () => {
+    const start = exploring();
+    const taller = run(start, { type: 'set-template-param', key: 'h', value: '16' });
+    expect(taller.scene).not.toBe(start.scene);
+    expectAnswerKept(start, taller, 'h = 16');
+    expect(answer(taller)).not.toBe(answer(start));
+  });
+
+  it('keeps the answer through every snapped step of a drag along the edge, and at its end', () => {
+    const start = exploring();
+    const resolved = resolveScene(start.scene);
+    const c = vApprox(resolved.byId.get('C')!.position!);
+    const c1 = vApprox(resolved.byId.get('C1')!.position!);
+    let state = run(start, { type: 'drag-start', id: 'M' });
+    const answers = new Set<string>();
+    for (let share = 0; share <= 1.0001; share += 0.1) {
+      state = run(state, { type: 'drag-move', id: 'M', at: [0, 1, 2].map((axis) => c[axis] + (c1[axis] - c[axis]) * share) as [number, number, number] });
+      expectAnswerKept(start, state, `share ${share.toFixed(1)}`);
+      const outcome = explain(state);
+      if (outcome.ok) answers.add(outcome.solution.answerTex);
+    }
+    expect(answers.size, 'the answer moved with the point').toBeGreaterThan(3);
+    const ended = run(state, { type: 'drag-end' });
+    expectAnswerKept(start, ended, 'drag end');
+    expect(ended.history.past.length).toBe(start.history.past.length + 1);
+  });
+
+  it('follows an undo and a redo of a change of values', () => {
+    const start = exploring();
+    const moved = run(start, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
+    const undone = run(moved, { type: 'undo' });
+    expectAnswerKept(start, undone, 'undo');
+    expect(answer(undone)).toBe(answer(start));
+    const redone = run(undone, { type: 'redo' });
+    expectAnswerKept(start, redone, 'redo');
+    expect(answer(redone)).toBe(answer(moved));
+  });
+
+  it('ends at any change of the structure and hides the answer as before', () => {
+    const start = exploring();
+    const structural: [string, Action][] = [
+      ['a renamed point', { type: 'rename-point', id: 'M', name: 'K' }],
+      ['a new construction', { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'B' } }],
+      ['a removed point', { type: 'remove-point', id: 'M' }],
+      ['another task', { type: 'set-task-kind', kind: 'distance-point-plane' }],
+      ['other task data', { type: 'slot-remove-point', key: 'line', index: 1 }],
+      ['another figure', { type: 'set-template', id: 'cube' }],
+    ];
+    for (const [trail, action] of structural) {
+      const after = run(start, action);
+      expect(questionShape(after.scene) !== questionShape(start.scene) || after.taskKind !== start.taskKind
+        || JSON.stringify(after.slots) !== JSON.stringify(start.slots), `${trail} is a change of structure`).toBe(true);
+      expectAnswerHidden(after, trail);
+      expect(after.solutionStale, `${trail}: the old answer is marked stale`).toBe(true);
+    }
+    // A method switch is a new argument, not a new position: it hides the answer and the
+    // steps, and the exploration ends with them.
+    const method = run(start, { type: 'set-solution-method', method: 'coordinate' });
+    expectAnswerHidden(method, 'another method');
+  });
+
+  it('keeps the exploration over a position the solver refuses, and moving back restores the answer', () => {
+    const start = exploring();
+    const refused = run(start, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
+    expectAnswerKept(start, refused, 'an unreadable ratio');
+    expect(explain(refused).ok, 'the solver refuses the position').toBe(false);
+    const back = run(refused, { type: 'set-point-param', id: 'M', key: 'm', value: '1' });
+    expectAnswerKept(start, back, 'back to a readable ratio');
+    expect(answer(back)).toBe(answer(start));
+  });
+
+  it('returns later edits to the ordinary rule once switched off, hiding nothing by itself', () => {
+    const start = exploring();
+    const off = run(start, { type: 'set-exploring', value: false });
+    expect(off.exploring).toBe(false);
+    expect(off.hideAnswer).toBe(false);
+    expect(off.revealed).toBe(start.revealed);
+    expect(off.revision).toBe(start.revision);
+    const moved = run(off, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
+    expectAnswerHidden(moved, 'a change of values without the exploration');
+    expect(moved.solutionStale).toBe(true);
+  });
+
+  it('is offered over a shown answer only, and hiding the answer ends it', () => {
+    const loaded = run(createInitialState(), { type: 'load-library-task', task: PRISM });
+    expect(run(loaded, { type: 'set-exploring', value: true }).exploring, 'nothing solved').toBe(false);
+    const solved = run(loaded, { type: 'solve' });
+    expect(run(solved, { type: 'set-exploring', value: true }).exploring, 'the answer is hidden').toBe(false);
+    const start = exploring();
+    const hidden = run(start, { type: 'toggle-hide-answer' });
+    expect(hidden.exploring).toBe(false);
+    // A new solve hides the answer, so it ends the exploration too.
+    expect(run(start, { type: 'solve' }).exploring).toBe(false);
+  });
+
+  it('belongs to the running lesson: not to the document, the history or a reopened lesson', () => {
+    const start = exploring();
+    const document = toDocumentState(start);
+    expect(JSON.stringify(document)).not.toContain('exploring');
+    expect(JSON.stringify(document)).not.toContain('revealedStage');
+    expect(applyDocumentState(start, document).exploring).toBe(false);
+    expect(run(start, { type: 'apply-document', document }).exploring).toBe(false);
+    expect(run(start, { type: 'load-library-task', task: PRISM }).exploring).toBe(false);
+    // Neither the switch nor the edits it follows lay down an undo step of their own.
+    expect(start.history.past.length).toBe(run(start, { type: 'set-exploring', value: false }).history.past.length);
+  });
+});
+
+const THREE = ['first', 'second', 'third'];
+
+function walk(state: AppState, presses: number): [number, string, string | null][] {
+  const trail: [number, string, string | null][] = [];
+  let current = state;
+  for (let press = 0; press < presses; press += 1) {
+    current = run(current, { type: 'reveal-next', stepIds: THREE });
+    trail.push([current.revealed, current.revealedStage, current.activeStepId]);
+  }
+  return trail;
+}
+
+describe('«Шаг в два касания»: a step opens its question before its formulas', () => {
+  it('opens each step at once while the option is off', () => {
+    expect(walk(createInitialState(), 4)).toEqual([
+      [1, 'full', 'first'],
+      [2, 'full', 'second'],
+      [3, 'full', 'third'],
+      [3, 'full', null],
+    ]);
+  });
+
+  it('opens the question, then the formulas, step after step, while the option is on', () => {
+    const option = run(createInitialState(), { type: 'set-step-reveal', value: 'question' });
+    expect(walk(option, 7)).toEqual([
+      [1, 'question', 'first'],
+      [1, 'full', 'first'],
+      [2, 'question', 'second'],
+      [2, 'full', 'second'],
+      [3, 'question', 'third'],
+      [3, 'full', 'third'],
+      [3, 'full', 'third'],
+    ]);
+  });
+
+  it('brings the class back to a waiting step when its formulas open', () => {
+    const waiting = run(createInitialState(),
+      { type: 'set-step-reveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE },
+      { type: 'reveal-next', stepIds: THREE },
+      { type: 'reveal-next', stepIds: THREE },
+      { type: 'set-active-step', id: null });
+    expect([waiting.revealed, waiting.revealedStage, waiting.activeStepId]).toEqual([2, 'question', null]);
+    const open = run(waiting, { type: 'reveal-next', stepIds: THREE });
+    expect([open.revealed, open.revealedStage, open.activeStepId]).toEqual([2, 'full', 'second']);
+  });
+
+  it('opens everything in full with «Показать все шаги» and closes everything with «Свернуть шаги»', () => {
+    const waiting = run(createInitialState(),
+      { type: 'set-step-reveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE });
+    const all = run(waiting, { type: 'reveal-all', stepIds: THREE });
+    expect([all.revealed, all.revealedStage, all.activeStepId]).toEqual([3, 'full', null]);
+    const collapsed = run(waiting, { type: 'collapse-steps' });
+    expect([collapsed.revealed, collapsed.revealedStage, collapsed.activeStepId]).toEqual([0, 'full', null]);
+    // After collapsing, the walk starts again from the first question.
+    expect(walk(collapsed, 1)).toEqual([[1, 'question', 'first']]);
+  });
+
+  it('carries the stage over a recomputed solution', () => {
+    const waiting = run(createInitialState(),
+      { type: 'set-step-reveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE });
+    const synced = run(waiting, { type: 'sync-step-progress', revealed: 2, activeStepId: 'first', stage: 'question' });
+    expect([synced.revealed, synced.revealedStage, synced.activeStepId]).toEqual([2, 'question', 'first']);
+    expect(run(synced, { type: 'sync-step-progress', revealed: 2, activeStepId: 'first', stage: 'question' })).toBe(synced);
+  });
+
+  it('opens a waiting step in full when the option is switched off, and never keeps a stage without a step', () => {
+    const waiting = run(createInitialState(),
+      { type: 'set-step-reveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE });
+    const off = run(waiting, { type: 'set-step-reveal', value: 'full' });
+    expect([off.revealed, off.revealedStage]).toEqual([1, 'full']);
+    // A stage reported for an empty reveal, or for a lesson that opens steps at once, is
+    // not a state the workspace can be in.
+    expect(run(waiting, { type: 'sync-step-progress', revealed: 0, activeStepId: null, stage: 'question' }).revealedStage).toBe('full');
+    expect(run(createInitialState(), { type: 'sync-step-progress', revealed: 1, activeStepId: null, stage: 'question' }).revealedStage).toBe('full');
+  });
+
+  it('is lesson preparation: saved with the document, no undo step, and no effect on a solution', () => {
+    const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
+    const option = run(solved, { type: 'set-step-reveal', value: 'question' });
+    expect(option.stepReveal).toBe('question');
+    expect(option.revision).toBe(solved.revision + 1);
+    expect(option.history).toBe(solved.history);
+    expect(option.solved).toBe(true);
+    expect(run(option, { type: 'set-step-reveal', value: 'question' })).toBe(option);
+
+    const document = toDocumentState(option);
+    expect(document.presentation.stepReveal).toBe('question');
+    const reopened = applyDocumentState(createInitialState(), document);
+    expect(reopened.stepReveal).toBe('question');
+    // The way of opening is prepared; how far the steps were opened is not.
+    expect([reopened.revealed, reopened.revealedStage, reopened.solved]).toEqual([0, 'full', false]);
+  });
+
+  it('composes with the exploration: a change of values keeps a step waiting at its question', () => {
+    const start = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'set-step-reveal', value: 'question' }, { type: 'solve' });
+    const ids = stepIds(start);
+    const waiting = run(start,
+      { type: 'reveal-next', stepIds: ids },
+      { type: 'reveal-next', stepIds: ids },
+      { type: 'reveal-next', stepIds: ids },
+      { type: 'toggle-hide-answer' },
+      { type: 'set-exploring', value: true });
+    expect([waiting.revealed, waiting.revealedStage, waiting.exploring]).toEqual([2, 'question', true]);
+    const moved = run(waiting, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
+    expectAnswerKept(waiting, moved, 'a change of values at a question');
+    const structural = run(waiting, { type: 'rename-point', id: 'M', name: 'K' });
+    expect([structural.revealed, structural.revealedStage, structural.exploring]).toEqual([0, 'full', false]);
+  });
+});

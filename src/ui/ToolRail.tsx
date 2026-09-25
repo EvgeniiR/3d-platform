@@ -149,6 +149,18 @@ const SKETCH_TOOLS: ToolSpec[] = [
 /** The tools that create nothing and therefore survive presentation. */
 const VIEWING_TOOLS: readonly InteractionMode[] = ['pan', 'select'];
 
+/**
+ * Whether a presentation keeps this tool — on the rail and on its key alike.
+ *
+ * The tools that create nothing always stay. «Перенести точку» joins them while the teacher
+ * follows the answer (D-024): moving a point is what that exploration is for, a drag never
+ * changes what a point is attached to, and the answer on the board follows it. Without the
+ * exploration a drag in front of the class would silently take the prepared answer away.
+ */
+export function presentationKeeps(mode: InteractionMode, exploring: boolean): boolean {
+  return VIEWING_TOOLS.includes(mode) || (exploring && mode === 'move');
+}
+
 function toolsFor(view: CenterView): readonly ToolSpec[] {
   return view === 'sketch' ? SKETCH_TOOLS : STANDARD_TOOLS;
 }
@@ -167,6 +179,7 @@ export function ToolRail({
   foldAvailable,
   moveDisabled,
   authoringDisabled,
+  exploring = false,
   notesToolbar,
 }: {
   /** Which tool set to show — see `toolsFor`. */
@@ -182,6 +195,8 @@ export function ToolRail({
   moveDisabled?: boolean;
   /** Presentation is view-only, so the rail drops every tool that would build something. */
   authoringDisabled?: boolean;
+  /** «Следить за ответом» is on: a presentation keeps the tool that moves points. */
+  exploring?: boolean;
   /** Live scene notes temporarily occupy the existing rail slot. */
   notesToolbar?: ReactNode;
 }): ReactNode {
@@ -203,7 +218,7 @@ export function ToolRail({
    * exactly the same reason.
    */
   const tools = toolsFor(view);
-  const shown = authoringDisabled ? tools.filter((tool) => VIEWING_TOOLS.includes(tool.value)) : tools;
+  const shown = authoringDisabled ? tools.filter((tool) => presentationKeeps(tool.value, exploring)) : tools;
   // A choice of one is not a choice: where presentation left a single tool, the rail is empty.
   const visibleTools = authoringDisabled && shown.length < 2 ? [] : shown;
   /* A figure with no faces has nothing to unfold either, so during a presentation the rail

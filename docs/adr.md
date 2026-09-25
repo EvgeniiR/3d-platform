@@ -604,8 +604,28 @@ Solving creates a solution with its answer hidden. Only the prominent reveal act
 it, and recalculation hides it again. There is no saved preference or separate sharing
 setting that bypasses this flow.
 
+The one exception is an exploration the teacher opens deliberately during the lesson,
+«Следить за ответом», offered only over an answer that is already shown. While it lasts, a
+change of the question's values — a point moved along its segment, face or surface, a ratio
+or a dimension typed — recomputes the solution in place and keeps the answer and the open
+steps. Any change of the question's structure — a point added, removed, renamed or attached
+to other objects, another construction, other task data, another figure or method — ends
+the exploration and hides the answer as before. The exploration is transient like the reveal
+itself: never saved, shared or undone, and gone with a replaced document or a reload. A
+position the solver refuses shows the refusal in the answer's place, never the previous
+number beside a moved point (D-069).
+
+This replaces the former unconditional rule that every recalculation hides the answer. That
+rule left a revealed answer mute in front of the one classroom question it cannot settle
+without moving a point: where does the angle become 45°?
+
 The rejected automatic or remembered reveal can expose the answer before the class has
-worked on it. Reveal is an act during the lesson, not lesson content (D-016, D-067).
+worked on it. Reveal is an act during the lesson, not lesson content (D-016, D-067). For the
+same reason a saved «always keep the answer live» preference was rejected: it would open the
+answer on the next reopening of the lesson, before the class has seen the question. The
+accepted cost is that the teacher switches the exploration on again in every lesson and after
+every change of structure, and that every new kind of point definition must declare which of
+its fields are values (`questionShape`).
 
 ## D-042. The user starts a capture mode
 

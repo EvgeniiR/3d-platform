@@ -92,7 +92,7 @@ import { ScenePanel, type SceneController, type SceneReport } from '../ui/SceneP
 import { NotesToolbar, type NotesController } from '../ui/SceneInk';
 import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
 import { TaskPanel } from '../ui/TaskPanel';
-import { ToolRail, toolOrderFor } from '../ui/ToolRail';
+import { ToolRail, presentationKeeps, toolOrderFor } from '../ui/ToolRail';
 import { Button, Popover, Segmented, Switch } from '../ui/atoms';
 import { placeMenu, type MenuPlacement } from '../ui/menuPlacement';
 import {
@@ -2193,8 +2193,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const methodOptions = computations.current.methods(taskKey,
     () => getMethodOptions(state.taskKind, solveInput), state.dragging);
   const explanationKey = JSON.stringify([taskKey, state.solutionMethod, state.scale, solveBodies.map((body) => body.label)]);
+  // A drag hides the intermediate explanations — except while the teacher follows the
+  // answer, which is exactly what exploration asks for (D-024). The drag commits one
+  // position per snapped step, already coalesced to one per animation frame, and a library
+  // solution recomputes in milliseconds, so the answer needs no coalescing of its own.
   const outcome = computations.current.explanation(explanationKey,
-    () => solve(state.taskKind, { ...solveInput, method: state.solutionMethod, scale: state.scale }), state.solved, state.dragging);
+    () => solve(state.taskKind, { ...solveInput, method: state.solutionMethod, scale: state.scale }),
+    state.solved, state.dragging && !state.exploring);
 
   // Opening a lesson intentionally forgets reveal progress. Presentation can prepare
   // its saved exact task without sending a teacher back through the authoring screen.
@@ -2204,6 +2209,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       dispatch({ type: 'solve' });
     }
   }, [presentationMode, state.solved, state.dragging, state.solutionMethod, methodOptions]);
+
+  // «Перенести точку» stays on a presentation's rail only while the answer is followed.
+  // When the exploration ends — switched off, or ended by a change of the question — the
+  // tool leaves the rail, and the mode it left behind goes with it.
+  useEffect(() => {
+    if (presentationMode && !state.dragging && !presentationKeeps(state.mode, state.exploring)) {
+      dispatch({ type: 'set-mode', mode: 'select' });
+    }
+  }, [presentationMode, state.mode, state.exploring, state.dragging]);
 
   const solution = outcome?.ok ? outcome.solution : null;
 
@@ -2220,19 +2234,25 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   /**
    * Решение пересчитали — переносим раскрытые шаги на новый список по их именам.
    * Иначе включение единицы длины сворачивало бы всё, что учитель уже показал классу.
+   *
+   * While the answer is followed, a position the solver refuses leaves no steps at all,
+   * and the reveal waits in the store until a position it accepts again. The list to carry
+   * over from is therefore the last one that had steps, not an empty one in between.
    */
   const shownStepIds = useRef<readonly string[]>([]);
   useEffect(() => {
     const nextIds = solution?.steps.map((step) => step.id) ?? [];
     const previousIds = shownStepIds.current;
+    if (nextIds.length === 0 && state.exploring) return;
     shownStepIds.current = nextIds;
     if (previousIds.length === 0 || nextIds.length === 0) return;
 
     const next = reconcileProgress(previousIds, nextIds, {
       revealed: state.revealed,
       activeStepId: state.activeStepId,
+      stage: state.revealedStage,
     });
-    dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId });
+    dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId, stage: next.stage });
     if (next.dropped) {
       dispatch({ type: 'set-message', message: 'Решение пересчитано: часть шагов изменилась' });
     }
@@ -3677,9 +3697,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       if (tool >= 0) {
         const mode = toolOrder[tool];
         // Presentation disables the building tools but not looking around: «Выбрать» and
-        // «Обзор» create nothing, and the rail keeps exactly those two there — the keys have
-        // to agree with it.
-        if (mode !== 'select' && mode !== 'pan' && presentationMode) return;
+        // «Обзор» create nothing, and the rail keeps exactly those two there — with
+        // «Перенести точку» while the answer is followed — and the keys have to agree with it.
+        if (presentationMode && !presentationKeeps(mode, state.exploring)) return;
         if (mode === 'move' && moveDisabled) return;
         event.preventDefault();
         if (sketchRelationPick) cancelSketchRelationPick('canvas');
@@ -3693,7 +3713,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, presentationMode, sceneReport.dragging, sceneNotes.editing, focusView, moveDisabled, sketchRelationPick]);
+  }, [contextMenu, presentationMode, sceneReport.dragging, sceneNotes.editing, focusView, moveDisabled, sketchRelationPick, state.exploring]);
 
   const enterPresentation = (): void => {
     if (practice) return;
@@ -4337,6 +4357,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               foldAvailable={foldAvailable}
               moveDisabled={moveDisabled}
               authoringDisabled={presentationMode}
+              exploring={state.exploring}
               notesToolbar={sceneNotes.editing ? <NotesToolbar session={sceneNotes} controller={sceneNotesController} /> : undefined}
             />
 
@@ -4852,6 +4873,22 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                         />
                       </div>
                     ) : null}
+
+                    {/* How the steps open is prepared with the lesson, like the size above,
+                        and this list stays open during a presentation. The option adds no
+                        button to the lesson screen: «Следующий шаг» simply takes two presses
+                        per step, and says which one comes next. */}
+                    <div className="display-settings__group">
+                      <span className="display-settings__title">Решение</span>
+                      <Switch
+                        checked={state.stepReveal === 'question'}
+                        onChange={(value) => dispatch({ type: 'set-step-reveal', value: value ? 'question' : 'full' })}
+                        label="Шаг в два касания"
+                      />
+                      <p className="hint hint--tight">
+                        Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.
+                      </p>
+                    </div>
                   </div>
                 </Popover>
               </div>

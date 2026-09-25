@@ -21,6 +21,18 @@ export type CenterView = 'figure' | 'net' | 'projection' | 'sketch';
 
 export type DocumentSource = 'new' | 'library' | 'import' | 'share' | 'user' | 'recovery';
 
+/**
+ * How «Следующий шаг» opens a step of the solution.
+ *
+ * `'full'` opens the whole step at once. `'question'` — «Шаг в два касания» — opens it in
+ * two presses: first its title and its cues on the drawing, so the class can say what to
+ * compute, then its formulas and note.
+ */
+export type StepReveal = 'full' | 'question';
+
+/** The codes in the order the document accepts them. */
+export const STEP_REVEALS: readonly StepReveal[] = ['full', 'question'];
+
 export type StatementState =
   | {
       mode: 'plain';
@@ -108,6 +120,13 @@ export interface PresentationState {
    * its own setter, and the flat drawings read it directly.
    */
   labelScale: LabelScale;
+  /**
+   * How the teacher means to walk the class through the solution — see `StepReveal`.
+   *
+   * The way of opening steps is prepared with the lesson; how far they have been opened is
+   * not (D-016): the document never says which step is showing, or at which stage.
+   */
+  stepReveal: StepReveal;
 }
 
 export const DEFAULT_PRESENTATION: PresentationState = {
@@ -120,6 +139,7 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   projectionLengths: true,
   projectionHeights: true,
   labelScale: 'normal',
+  stepReveal: 'full',
 };
 
 /**

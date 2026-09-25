@@ -1897,8 +1897,9 @@ revision, mathematical scene, structured task fields, statement mode, length sca
 provenance, and the marker for a manually edited figure. Presentation preparation
 (`PresentationState`) contains the selected drawing, the side-by-side figure choice,
 projection base, scene switches, the selected-object measurement label in the scene,
-length labels on the flat drawings, and the size the drawings are read at (`labelScale`,
-see «The size of the drawing»). A size is not a member of `ViewportFlags`: that type is
+length labels on the flat drawings, the size the drawings are read at (`labelScale`,
+see «The size of the drawing»), and the way solution steps open (`stepReveal`: `full`, or
+`question` for «Шаг в два касания», see «Solution steps»). A size is not a member of `ViewportFlags`: that type is
 the booleans handed to `Viewport.setFlags`, and a step on a scale has its own field and
 its own setter. The top-level `solutionMethod` code records the
 prepared explanation (`coordinate`, `synthetic`, or `volume`). It belongs to lesson
@@ -1917,11 +1918,13 @@ otherwise autosave would not notice it — but it does not lay down a history sn
 does not invalidate the mathematical question (`PRESENTATION_ACTIONS`), and does not turn a
 fresh board into work (`AppState.pristineRevision`, see «Scene link»). Method selection
 recomputes a prepared solution synchronously and deliberately clears the answer, revealed
-steps and active cue. Re-selecting the current method is a no-op. The camera, step-reveal progress,
-and answer visibility are deliberately not saved: frame fitting depends on the container's
-aspect ratio, which differs between a laptop and a board, and step reveal belongs to the
-lesson in progress, not to its preparation. Hover, selection, open modals, the current
-tool, and the active gesture are, even more so, not saved.
+steps and active cue. Re-selecting the current method is a no-op. The camera, step-reveal progress
+(including the stage of the last revealed step), answer visibility and «Следить за ответом»
+are deliberately not saved: frame fitting depends on the container's aspect ratio, which
+differs between a laptop and a board, and step reveal belongs to the lesson in progress, not
+to its preparation. How steps open is preparation and is saved; how far they have been opened
+is not. Hover, selection, open modals, the current tool, and the active gesture are, even
+more so, not saved.
 
 `expected` exists only in a problem-book fixture as the oracle for a solver-matching test.
 It is never copied into `AppState`, `DocumentState`, IndexedDB, an export, or a share-link
@@ -1931,10 +1934,18 @@ definitions, and selected method (D-012, D-091).
 `questionScene.ts` defines the shared semantic scene key for reducer freshness and runtime
 proof caching. Its whitelist includes point names/roles/definitions, template provenance,
 and exact segment/circle/body definitions; it excludes titles, styling, visibility, and
-sketch ink. `taskComputation.ts` retains only the current task's availability and the current
+sketch ink. Beside it, `questionShape` is the same key with every value left out — free
+coordinates, ratios, positions on a face, circle or line, places on a round surface (by
+surface, since a drag rewrites an angle record as a chart record and back), expression radii
+and template parameters. It exists for «Следить за ответом» (D-024): an edit that changes the
+question key but keeps its shape, the task kind and the task data is a change of values.
+`taskComputation.ts` retains only the current task's availability and the current
 selected explanation. Task kind and structured slots join the scene key; method, scale,
 and displayed body labels also key the selected proof. Pointer gestures freeze availability
-until commit or cancellation and hide intermediate proofs/cues. Changes to visual scene
+until commit or cancellation and hide intermediate proofs/cues — except the selected proof
+while the answer is followed, which follows each committed drag position (one per snapped
+step, at most one per animation frame; a library solution recomputes in milliseconds, so
+nothing else is coalesced). Changes to visual scene
 records therefore do not rebuild school arguments, while exact edits cannot reuse stale
 availability. Formula-only body contexts show a static method label; a document with an
 unsupported saved method still offers explicit recovery to the formula method.
@@ -2040,8 +2051,9 @@ document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
 Each step rewrites raw JSON before parsing: v18 adds the drawing size, a topology
-edge's own continuation and arrow (`extend`, `arrowTo`), `scene.sections` and a section's
-parallel `shift` — a field
+edge's own continuation and arrow (`extend`, `arrowTo`), `scene.sections`, face colours,
+a section's parallel `shift` and the way solution steps open
+(`presentation.stepReveal`) — a field
 added in this release joins that step's list rather than adding a second number, because
 nothing ships between the additions and one boundary already separates them from
 everything released before;
@@ -4189,9 +4201,11 @@ displays definitions and explicit measurement reveal without mounting editors, c
 actions, visibility mutations, or delete controls; its one control is a section's
 «Параллельный перенос» (D-059, «Moving the plane parallel to itself»). The right drawer presents a statement-and-data summary plus the
 prepared solution. UI controls and the figure-dispatch
-boundary both reject geometry and task-data authoring while active, letting through only the
-move of a section's plane (`allowedWhilePresenting`); solution reveal,
-method selection and drawing navigation remain available. Selecting another explanation is
+boundary both reject geometry and task-data authoring while active, letting through only
+the move of a section's plane (`allowedWhilePresenting`) and, while the answer is followed,
+the move of a point (D-024, «Solution steps»): both change values only, and the answer on
+the board follows the point; solution reveal, method selection and drawing navigation
+remain available. Selecting another explanation is
 an explicit lesson-navigation action: it saves the selected method code and hides the answer
 and steps without changing the question or camera.
 
@@ -4482,7 +4496,8 @@ when entering it. The construction tools then disappear, while available camera/
 controls remain. The sketch
 page keeps the two tools that create nothing — «Обзор» and «Выбрать» — because without the
 first there is no way to move the sheet during a lesson. On the pages where «Выбрать» is the
-only non-building tool left, the rail stays empty: a choice of one is not a choice. Every
+only non-building tool left, the rail stays empty: a choice of one is not a choice — unless
+the answer is being followed, when «Перенести точку» stands beside «Выбрать». Every
 icon is accompanied by a label: an interactive whiteboard has no hover tooltip that could
 name a non-obvious pictogram.
 
@@ -4627,6 +4642,34 @@ solution, while switching the length unit `a` does not. It changes how the answe
 recorded, not the task, so the solution recomputes synchronously and never goes stale. For
 the same reason, an undo that did not touch the figure, the task, or the data does not
 invalidate a shown solution.
+
+«Следить за ответом» moves that boundary for one deliberate exploration (D-024). The switch
+stands under a shown answer and sets the transient `AppState.exploring`. While it is on, an
+edit, a drag's end, or an undo or redo whose question keeps its `questionShape`, task kind
+and task data keeps `solved`, the answer, the open steps, their stage and the active cue,
+and the workspace recomputes the explanation from the new values — during a drag too, on
+every snapped step. Any other change of the question invalidates as above. The reducer ends
+the exploration whenever the task stops being solved or its answer is hidden, so a method
+switch, a new solve, «Скрыть ответ» and an opened document end it without each having to
+remember it. A position the solver refuses leaves the exploration on: the answer card shows
+the refusal in the answer's place and the steps disappear, while the reveal progress waits
+in the store and comes back — carried over from the last list that had steps — when the
+point returns to a position the solver accepts. In presentation the rail keeps «Перенести
+точку» while the answer is followed (`presentationKeeps` in `ToolRail`, shared with the tool
+keys); the tool and its mode leave with the exploration.
+
+A step opens in one press or in two. The saved presentation option `stepReveal`
+(«Оформление» → «Решение» → «Шаг в два касания») decides; the transient `revealedStage` says
+how far the last revealed step is open. At its `question` stage a step shows its number,
+title and cues on the drawing — it becomes the active step, so its cues are the ones drawn
+(D-060) — while its formulas and note stay behind a visibly closed area of the same card.
+«Следующий шаг» completes a waiting step to `full` («Показать вычисление» names that press)
+before it opens the next one's question; «Показать все шаги» opens everything in full and
+«Свернуть шаги» closes everything. Only the last revealed step can wait, so one stage beside
+the counter is enough: `reveal-next`, `reveal-all`, `collapse-steps`, `sync-step-progress`
+and `reconcileProgress` carry it, and the reducer resets it to `full` whenever nothing is
+revealed or the option is off — which is why the option changes nothing while it is off.
+Presentation gains no button for it.
 
 ## The frame loop
 

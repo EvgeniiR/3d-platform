@@ -7,10 +7,19 @@
  * Поэтому шаги сопоставляются по устойчивым id, а не по порядковым номерам.
  */
 
+/**
+ * How far the last revealed step is open: `'question'` shows its title and its cues on the
+ * drawing and keeps its formulas closed, `'full'` shows everything. Every earlier step is
+ * always open in full; see «Шаг в два касания» in `AppState.stepReveal`.
+ */
+export type RevealStage = 'question' | 'full';
+
 export interface StepProgress {
   /** Сколько шагов раскрыто — счётчик от начала списка. */
   revealed: number;
   activeStepId: string | null;
+  /** The stage of the last revealed step; meaningless while nothing is revealed. */
+  stage: RevealStage;
 }
 
 export interface Reconciled extends StepProgress {
@@ -43,5 +52,10 @@ export function reconcileProgress(
   const dropped =
     (progress.activeStepId !== null && activeStepId === null) || (shown.length > 0 && positions.length === 0);
 
-  return { revealed, activeStepId, dropped };
+  // Only the step that was waiting at its question keeps waiting. When the new list ends
+  // the revealed range on another step, that step had been opened in full before.
+  const waiting = progress.stage === 'question' && progress.revealed > 0 ? previousIds[progress.revealed - 1] : undefined;
+  const stage: RevealStage = revealed > 0 && waiting !== undefined && nextIds[revealed - 1] === waiting ? 'question' : 'full';
+
+  return { revealed, activeStepId, stage, dropped };
 }

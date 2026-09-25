@@ -41,6 +41,7 @@ import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
   DOCUMENT_VERSION,
+  STEP_REVEALS,
   createDocumentId,
   envelopeDocument,
   type CenterView,
@@ -50,6 +51,7 @@ import {
   type StatementNode,
   type StatementReference,
   type StatementState,
+  type StepReveal,
 } from './document';
 import { compileStatementTemplate } from './statementSource';
 
@@ -1852,6 +1854,14 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     else issues.warn(`${path}.labelScale`, 'неизвестный размер чертежа — взят обычный');
   }
 
+  // The same for the way steps open: a lesson written before the choice existed opens
+  // each step at once, and an unknown code is a remark, not a lost task.
+  let stepReveal = DEFAULT_PRESENTATION.stepReveal;
+  if (value.stepReveal !== undefined) {
+    if (STEP_REVEALS.includes(value.stepReveal as StepReveal)) stepReveal = value.stepReveal as StepReveal;
+    else issues.warn(`${path}.stepReveal`, 'неизвестный способ открывать шаги — шаги открываются целиком');
+  }
+
   return {
     centerView,
     withFigure: boolean('withFigure', DEFAULT_PRESENTATION.withFigure),
@@ -1869,6 +1879,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
     labelScale,
+    stepReveal,
   };
 }
 
@@ -1959,6 +1970,8 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   //   · `scene.sections[].shift` — the section's plane moved parallel to itself by a
   //     rational share of the body's extent, and `cross-plane.shift`, the same share on a
   //     corner built from such a section.
+  //   · `presentation.stepReveal` — whether a solution step opens at once or its question
+  //     first («Шаг в два касания»); absent means at once.
   //
   // A field added to this release joins that list. It does not add a second bump:
   // nothing ships between the additions, so one boundary covers them all, and a second

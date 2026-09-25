@@ -16,7 +16,7 @@ import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
-import { Button, Callout, Chip, Field, Formula, Section, Select } from './atoms';
+import { Button, Callout, Chip, Field, Formula, Section, Select, Switch } from './atoms';
 import { ConfirmModal } from './Modals';
 import { StatementEditor, StatementView } from './StatementEditor';
 
@@ -87,6 +87,12 @@ export function TaskPanel({
     (field) => (field.target ? targetValue(field) !== '' : slotFilled(field, state.slots[field.key])),
   );
   const solution = outcome?.ok ? outcome.solution : null;
+  /*
+   * While the answer is followed, a position the solver refuses takes the answer's own
+   * place (D-024, D-069): the class must not read the previous number next to the moved
+   * point, and the switch that ends the exploration has to stay where it was pressed.
+   */
+  const followedRefusal = state.exploring && state.solved && outcome && !outcome.ok ? outcome.error : null;
   const selectedMethod = methodOptions.find((option) => option.method === state.solutionMethod);
   const methodBlocked = ready && selectedMethod?.available === false ? selectedMethod.reason ?? 'Этот метод недоступен для выбранных данных.' : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
@@ -449,8 +455,8 @@ export function TaskPanel({
       </Section>
 
       {state.solutionStale ? <Callout kind="info" live="polite">Задача изменилась — решите заново.</Callout> : null}
-      {outcome && !outcome.ok && !methodBlocked ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
-      {solution ? <SolutionView state={state} solution={solution} dispatch={dispatch} /> : null}
+      {outcome && !outcome.ok && !methodBlocked && !followedRefusal ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
+      {solution || followedRefusal ? <SolutionView state={state} solution={solution} refusal={followedRefusal} dispatch={dispatch} /> : null}
     </div>
   );
 }
@@ -534,20 +540,34 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }
 function SolutionView({
   state,
   solution,
+  refusal,
   dispatch,
 }: {
   state: AppState;
-  solution: Solution;
+  /** Null only while the answer is followed and the solver refuses the current position. */
+  solution: Solution | null;
+  refusal: string | null;
   dispatch: (action: Action) => void;
 }): ReactNode {
-  const total = solution.steps.length;
+  const steps = solution?.steps ?? [];
+  const total = steps.length;
   const revealed = Math.min(state.revealed, total);
+  /*
+   * «Шаг в два касания»: the last revealed step may stand at its question — its title and
+   * its cues on the drawing — with its formulas and note still closed. Every step before it
+   * is open in full. `revealedStage` is kept `'full'` by the reducer whenever the option is
+   * off, so this reads the same for both ways of opening steps.
+   */
+  const waiting = revealed > 0 && state.revealedStage === 'question';
+  const allOpen = revealed === total && !waiting;
   // Раскрытие считается по устойчивым именам шагов: после пересчёта решения показанное
   // остаётся показанным, даже если список сдвинулся на шаг масштаба.
-  const stepIds = solution.steps.map((step) => step.id);
+  const stepIds = steps.map((step) => step.id);
   const listRef = useRef<HTMLOListElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const openedBefore = useRef(revealed);
+  const waitingBefore = useRef(waiting);
+  const totalBefore = useRef(total);
 
   /*
    * The step that was just opened comes to the teacher, instead of being scrolled to.
@@ -563,14 +583,23 @@ function SolutionView({
    * that inserts the scale-normalizing step at the front — `sync-step-progress` shifting
    * the counter by one — brings back the step the class was reading, which the taller
    * list had just pushed down by that step's own height. A recompute that leaves the
-   * count alone scrolls nothing at all.
+   * count alone scrolls nothing at all — except the press that opens the formulas of a
+   * step waiting at its question: the step grows downwards, and that growth is what the
+   * class is about to read. Nor does a list that comes back after a refused position of a
+   * followed answer: nothing was pressed, and the steps simply stand where they stood.
    */
   useLayoutEffect(() => {
     const opened = openedBefore.current;
+    const wasWaiting = waitingBefore.current;
+    const returned = totalBefore.current === 0 && total > 0;
     openedBefore.current = revealed;
+    waitingBefore.current = waiting;
+    totalBefore.current = total;
+    if (returned) return;
     const list = listRef.current;
-    const first = list?.children[opened];
-    if (revealed <= opened || !list || !(first instanceof HTMLElement)) return;
+    const completed = revealed === opened && wasWaiting && !waiting && revealed > 0;
+    const first = list?.children[completed ? revealed - 1 : opened];
+    if ((revealed <= opened && !completed) || !list || !(first instanceof HTMLElement)) return;
     const controls = controlsRef.current;
     if (controls) list.style.setProperty('--steps-controls-height', `${controls.offsetHeight}px`);
     first.scrollIntoView({ block: 'nearest' });
@@ -582,90 +611,140 @@ function SolutionView({
      * the step it is already on. Focus that went anywhere else is the teacher's own and is
      * left alone, which is why this asks whether it was dropped rather than moving it.
      */
-    if (revealed === total && document.activeElement === document.body) {
+    if (revealed === total && !waiting && document.activeElement === document.body) {
       list.children[revealed - 1]?.querySelector('button')?.focus({ preventScroll: true });
     }
-  }, [revealed, total]);
+  }, [revealed, total, waiting]);
+
+  /*
+   * «Следить за ответом» is offered over a shown answer, and stays in place while it is on
+   * — including over a refusal, which is where the teacher looks for the way out of it.
+   */
+  const followOffered = state.exploring || (solution !== null && !state.hideAnswer);
 
   return (
     <Section title="Решение">
-      <p className="solution__question">{solution.question}</p>
+      {solution ? <p className="solution__question">{solution.question}</p> : null}
 
       <div className="answer" aria-live="polite" data-practice-target="answer">
         <span className="answer__label">Ответ</span>
-        {state.hideAnswer ? <span className="answer__hidden">скрыт</span> : <span className="answer__value"><Formula tex={solution.answerTex} /></span>}
+        {refusal !== null ? (
+          <span className="answer__refusal" data-testid="answer-refusal">{refusal}</span>
+        ) : state.hideAnswer || !solution ? (
+          <span className="answer__hidden">скрыт</span>
+        ) : (
+          <span className="answer__value"><Formula tex={solution.answerTex} /></span>
+        )}
         {/* Раскрытие ответа перед классом — явное основное действие крупной кнопкой,
-            а не переключатель до расчёта или ссылка рядом с самим ответом. */}
-        <Button variant="primary" practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-          {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
-        </Button>
+            а не переключатель до расчёта или ссылка рядом с самим ответом. Over a refusal
+            there is no answer to hide or show. */}
+        {refusal === null ? (
+          <Button variant="primary" practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+            {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
+          </Button>
+        ) : null}
       </div>
 
-      {solution.warnings.length > 0 ? (
-        <Callout kind="info">{solution.warnings.map((warning) => <div key={warning}>{warning}</div>)}</Callout>
-      ) : null}
-
-      <ol className="steps" ref={listRef}>
-        {solution.steps.slice(0, revealed).map((step, index) => (
-          <li key={step.id}>
-            <button
-              type="button"
-              data-practice-target={step.id === 'distance' ? 'solution-distance' : undefined}
-              className={`step${state.activeStepId === step.id ? ' is-active' : ''}`}
-              aria-pressed={state.activeStepId === step.id}
-              onClick={() => dispatch({ type: 'set-active-step', id: step.id })}
-            >
-              <span className="step__head"><span className="step__number">{index + 1}</span><span className="step__title">{step.title}</span></span>
-              <span className="step__lines">{step.lines.map((line, lineIndex) => <Formula key={lineIndex} tex={line} block />)}</span>
-              {step.note ? <span className="step__note">{step.note}</span> : null}
-            </button>
-          </li>
-        ))}
-      </ol>
-
-      {revealed > 0 ? (
-        <div className="steps-footer">
-          <Button size="sm" variant={state.activeStepId === null ? 'default' : 'ghost'} onClick={() => dispatch({ type: 'set-active-step', id: null })}>
-            Итоговый чертёж
-          </Button>
-          <span className="legend">
-            <span className="legend__item" style={{ color: cssColor(PALETTE.cue.a) }}>первый объект</span>
-            <span className="legend__item" style={{ color: cssColor(PALETTE.cue.b) }}>второй объект</span>
-            <span className="legend__item" style={{ color: cssColor(PALETTE.cue.result) }}>ответ</span>
-          </span>
+      {followOffered ? (
+        <div className="answer-follow">
+          <Switch
+            checked={state.exploring}
+            onChange={(value) => dispatch({ type: 'set-exploring', value })}
+            label="Следить за ответом"
+          />
+          {state.exploring ? (
+            <p className="hint hint--tight">
+              Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.
+            </p>
+          ) : null}
         </div>
       ) : null}
 
-      {/*
-        Steps open downwards, so the control that opens them stands below the list and
-        holds on to the bottom edge of the column: the next step appears right where the
-        teacher has just read the previous one, with no scrolling down after the step and
-        back up after the button.
+      {solution && solution.warnings.length > 0 ? (
+        <Callout kind="info">{solution.warnings.map((warning) => <div key={warning}>{warning}</div>)}</Callout>
+      ) : null}
 
-        The places in the row belong to roles, not to whichever button exists now. On the
-        left is the one action that shows more; on the right the jump to the whole
-        solution — «Показать все шаги» while something is still closed, «Свернуть шаги»
-        once everything is open. On the last step the left place holds a caption instead
-        of a button: a teacher presses «Следующий шаг» over and over, and «Свернуть шаги»
-        moving under that press would close the whole solution in front of the class.
-      */}
-      <div className="steps-controls" data-practice-target="solution-next" ref={controlsRef}>
-        {revealed < total ? (
-          <Button size="sm" practiceTarget="solution-step" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
-            {revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
-          </Button>
-        ) : (
-          <span className="steps-controls__done">Все шаги показаны</span>
-        )}
-        <span className="steps-controls__counter" role="status" aria-live="polite">шаг {revealed} из {total}</span>
-        <span className="steps-controls__jump">
-          {revealed < total ? (
-            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>Показать все шаги</Button>
-          ) : (
-            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>Свернуть шаги</Button>
-          )}
-        </span>
-      </div>
+      {solution ? (
+        <>
+          <ol className="steps" ref={listRef}>
+            {steps.slice(0, revealed).map((step, index) => {
+              const atQuestion = waiting && index === revealed - 1;
+              return (
+                <li key={step.id}>
+                  <button
+                    type="button"
+                    data-practice-target={step.id === 'distance' ? 'solution-distance' : undefined}
+                    data-step-stage={atQuestion ? 'question' : 'full'}
+                    className={`step${state.activeStepId === step.id ? ' is-active' : ''}`}
+                    aria-pressed={state.activeStepId === step.id}
+                    onClick={() => dispatch({ type: 'set-active-step', id: step.id })}
+                  >
+                    <span className="step__head"><span className="step__number">{index + 1}</span><span className="step__title">{step.title}</span></span>
+                    {atQuestion ? (
+                      // The same card, visibly closed below its title: the class says what
+                      // to compute before the teacher opens how.
+                      <span className="step__closed">Вычисление пока скрыто</span>
+                    ) : (
+                      <>
+                        <span className="step__lines">{step.lines.map((line, lineIndex) => <Formula key={lineIndex} tex={line} block />)}</span>
+                        {step.note ? <span className="step__note">{step.note}</span> : null}
+                      </>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          {revealed > 0 ? (
+            <div className="steps-footer">
+              <Button size="sm" variant={state.activeStepId === null ? 'default' : 'ghost'} onClick={() => dispatch({ type: 'set-active-step', id: null })}>
+                Итоговый чертёж
+              </Button>
+              <span className="legend">
+                <span className="legend__item" style={{ color: cssColor(PALETTE.cue.a) }}>первый объект</span>
+                <span className="legend__item" style={{ color: cssColor(PALETTE.cue.b) }}>второй объект</span>
+                <span className="legend__item" style={{ color: cssColor(PALETTE.cue.result) }}>ответ</span>
+              </span>
+            </div>
+          ) : null}
+
+          {/*
+            Steps open downwards, so the control that opens them stands below the list and
+            holds on to the bottom edge of the column: the next step appears right where the
+            teacher has just read the previous one, with no scrolling down after the step and
+            back up after the button.
+
+            The places in the row belong to roles, not to whichever button exists now. On the
+            left is the one action that shows more; on the right the jump to the whole
+            solution — «Показать все шаги» while something is still closed, «Свернуть шаги»
+            once everything is open. On the last step the left place holds a caption instead
+            of a button: a teacher presses «Следующий шаг» over and over, and «Свернуть шаги»
+            moving under that press would close the whole solution in front of the class.
+
+            With «Шаг в два касания» the left button says what its next press opens: a step
+            waiting at its question is completed by «Показать вычисление», so the teacher
+            never has to guess whether the press brings formulas or a new step.
+          */}
+          <div className="steps-controls" data-practice-target="solution-next" ref={controlsRef}>
+            {!allOpen ? (
+              <Button size="sm" practiceTarget="solution-step" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
+                {waiting ? 'Показать вычисление' : revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
+              </Button>
+            ) : (
+              <span className="steps-controls__done">Все шаги показаны</span>
+            )}
+            <span className="steps-controls__counter" role="status" aria-live="polite">шаг {revealed} из {total}</span>
+            <span className="steps-controls__jump">
+              {!allOpen ? (
+                <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>Показать все шаги</Button>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>Свернуть шаги</Button>
+              )}
+            </span>
+          </div>
+        </>
+      ) : null}
     </Section>
   );
 }

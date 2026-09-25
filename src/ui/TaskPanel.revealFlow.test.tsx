@@ -1,0 +1,193 @@
+// @vitest-environment happy-dom
+
+/**
+ * The answer card and the step list as the reveal flow leaves them.
+ *
+ * «Следить за ответом» stands under a shown answer; while it is on, a position the solver
+ * refuses takes the answer's own place instead of a stale number (D-024, D-069).
+ * «Шаг в два касания» shows the waiting step's title over a closed computation, and the
+ * press below says what it opens next.
+ */
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
+import { resolveScene } from '../model/scene';
+import { getMethodOptions } from '../solve/methods';
+import { solve } from '../solve/solvers';
+import type { SolveOutcome } from '../solve/types';
+import { LIBRARY } from '../tasks/library';
+import { TaskPanel } from './TaskPanel';
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+afterEach(() => {
+  if (root) act(() => root!.unmount());
+  root = null;
+  container?.remove();
+  container = null;
+  document.body.replaceChildren();
+});
+
+const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
+
+/** The panel as `App` feeds it, with the explanation computed from the state alone. */
+async function renderPanel(state: AppState, dispatched: Action[] = [], readOnly = false): Promise<HTMLElement> {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  if (root) act(() => root!.unmount());
+  container?.remove();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  const resolved = resolveScene(state.scene);
+  const figure = computeFigure(state.scene, resolved);
+  const points = toSolvePoints(figure);
+  const input = {
+    scene: state.scene,
+    slots: slotsToPoints(state.slots, points).slots,
+    allPoints: points,
+    faces: figure.faces.map((face) => face.positions),
+  };
+  const outcome: SolveOutcome | null = state.solved
+    ? solve(state.taskKind, { ...input, method: state.solutionMethod, scale: state.scale })
+    : null;
+  await act(async () => {
+    root!.render(
+      <TaskPanel
+        state={state}
+        points={points}
+        outcome={outcome}
+        methodOptions={getMethodOptions(state.taskKind, input)}
+        solveBlocked={null}
+        faces={figure.faces}
+        resolved={resolved}
+        bodies={[]}
+        sceneHoverPointId={null}
+        onStatementReferenceFocus={() => undefined}
+        statementPickActive={false}
+        pickedStatementReference={null}
+        onStartStatementPick={() => undefined}
+        onCancelStatementPick={() => undefined}
+        readOnly={readOnly}
+        dispatch={(action) => dispatched.push(action)}
+      />,
+    );
+  });
+  return container;
+}
+
+function stepIds(state: AppState): string[] {
+  const resolved = resolveScene(state.scene);
+  const figure = computeFigure(state.scene, resolved);
+  const points = toSolvePoints(figure);
+  const outcome = solve(state.taskKind, {
+    scene: state.scene, slots: slotsToPoints(state.slots, points).slots, allPoints: points,
+    faces: figure.faces.map((face) => face.positions), method: state.solutionMethod,
+  });
+  if (!outcome.ok) throw new Error(outcome.error);
+  return outcome.solution.steps.map((step) => step.id);
+}
+
+function solvedPrism(...actions: Action[]): AppState {
+  const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, ...actions, { type: 'solve' });
+  return solved;
+}
+
+const followSwitch = (host: HTMLElement): HTMLInputElement | null =>
+  [...host.querySelectorAll<HTMLLabelElement>('label.switch')]
+    .find((label) => label.textContent?.includes('Следить за ответом'))?.querySelector('input') ?? null;
+
+const buttonTexts = (host: HTMLElement): string[] =>
+  [...host.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '');
+
+describe('«Следить за ответом» in the answer card', () => {
+  it('is offered over a shown answer only, in preparation and in presentation alike', async () => {
+    const solved = solvedPrism();
+    expect(followSwitch(await renderPanel(solved))).toBeNull();
+    const shown = run(solved, { type: 'toggle-hide-answer' });
+    for (const readOnly of [false, true]) {
+      const dispatched: Action[] = [];
+      const host = await renderPanel(shown, dispatched, readOnly);
+      const input = followSwitch(host);
+      expect(input, `read-only: ${readOnly}`).not.toBeNull();
+      expect(input!.checked).toBe(false);
+      await act(async () => input!.click());
+      expect(dispatched).toContainEqual({ type: 'set-exploring', value: true });
+    }
+  });
+
+  it("shows a refused position in the answer's place and keeps the way out of it", async () => {
+    const shown = run(solvedPrism(), { type: 'toggle-hide-answer' }, { type: 'set-exploring', value: true });
+    const ids = stepIds(shown);
+    const open = run(shown, { type: 'reveal-next', stepIds: ids });
+    const live = await renderPanel(open);
+    expect(live.querySelector('.answer__value')).not.toBeNull();
+    expect(live.querySelectorAll('.steps .step')).toHaveLength(1);
+
+    const refused = run(open, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
+    expect(refused.exploring).toBe(true);
+    const host = await renderPanel(refused);
+    const refusal = host.querySelector('[data-testid="answer-refusal"]');
+    expect(refusal?.textContent).toBeTruthy();
+    expect(host.querySelector('.answer__value')).toBeNull();
+    expect(buttonTexts(host)).not.toContain('Скрыть ответ');
+    expect(host.querySelectorAll('.steps .step')).toHaveLength(0);
+    // Said once, where the answer was — not a second time in an error box beneath it.
+    expect(host.querySelector('.callout--error')).toBeNull();
+    expect(followSwitch(host)?.checked).toBe(true);
+  });
+});
+
+describe('«Шаг в два касания» in the step list', () => {
+  it("shows the waiting step's title over a closed computation, and names the next press", async () => {
+    const solved = solvedPrism({ type: 'set-step-reveal', value: 'question' });
+    const ids = stepIds(solved);
+    const waiting = run(solved, { type: 'reveal-next', stepIds: ids });
+    const host = await renderPanel(waiting);
+    const step = host.querySelector<HTMLElement>('.steps .step')!;
+    expect(step.dataset.stepStage).toBe('question');
+    expect(step.querySelector('.step__title')?.textContent).toBeTruthy();
+    expect(step.querySelector('.step__lines')).toBeNull();
+    expect(step.querySelector('.step__closed')).not.toBeNull();
+    expect(buttonTexts(host)).toContain('Показать вычисление');
+    expect(buttonTexts(host)).toContain('Показать все шаги');
+
+    const full = await renderPanel(run(waiting, { type: 'reveal-next', stepIds: ids }));
+    const opened = full.querySelector<HTMLElement>('.steps .step')!;
+    expect(opened.dataset.stepStage).toBe('full');
+    expect(opened.querySelector('.step__lines .formula')).not.toBeNull();
+    expect(opened.querySelector('.step__closed')).toBeNull();
+    expect(buttonTexts(full)).toContain('Следующий шаг');
+  });
+
+  it("keeps the press open until the last step's computation is shown", async () => {
+    const solved = solvedPrism({ type: 'set-step-reveal', value: 'question' });
+    const ids = stepIds(solved);
+    let state = solved;
+    for (let press = 0; press < ids.length * 2 - 1; press += 1) state = run(state, { type: 'reveal-next', stepIds: ids });
+    const last = await renderPanel(state);
+    expect(buttonTexts(last)).toContain('Показать вычисление');
+    expect(last.textContent).not.toContain('Все шаги показаны');
+    const done = await renderPanel(run(state, { type: 'reveal-next', stepIds: ids }));
+    expect(done.textContent).toContain('Все шаги показаны');
+    expect(buttonTexts(done)).toContain('Свернуть шаги');
+    expect(done.querySelector('.step__closed')).toBeNull();
+  });
+
+  it('changes nothing while the option is off', async () => {
+    const solved = solvedPrism();
+    const ids = stepIds(solved);
+    const host = await renderPanel(run(solved, { type: 'reveal-next', stepIds: ids }));
+    expect(host.querySelector('.step__closed')).toBeNull();
+    expect(host.querySelector('.steps .step .step__lines')).not.toBeNull();
+    expect(buttonTexts(host)).toContain('Следующий шаг');
+    expect(buttonTexts(host)).not.toContain('Показать вычисление');
+  });
+});

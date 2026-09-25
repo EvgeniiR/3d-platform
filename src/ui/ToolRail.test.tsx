@@ -12,7 +12,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CenterView } from '../app/document';
-import { ToolRail, toolOrderFor } from './ToolRail';
+import { ToolRail, presentationKeeps, toolOrderFor } from './ToolRail';
 
 const VIEWS: readonly CenterView[] = ['figure', 'net', 'projection', 'sketch'];
 
@@ -21,13 +21,16 @@ interface RailState {
   foldAvailable: boolean;
   moveDisabled: boolean;
   authoringDisabled: boolean;
+  exploring?: boolean;
 }
 
-/** Every combination of the four flags the rail branches on. */
+/** Every combination of the five flags the rail branches on. */
 const STATES: readonly RailState[] = [false, true].flatMap((folded) =>
   [false, true].flatMap((foldAvailable) =>
     [false, true].flatMap((moveDisabled) =>
-      [false, true].map((authoringDisabled) => ({ folded, foldAvailable, moveDisabled, authoringDisabled })),
+      [false, true].flatMap((authoringDisabled) =>
+        [false, true].map((exploring) => ({ folded, foldAvailable, moveDisabled, authoringDisabled, exploring })),
+      ),
     ),
   ),
 );
@@ -61,6 +64,7 @@ async function renderRail(view: CenterView, state: RailState): Promise<HTMLEleme
         foldAvailable={state.foldAvailable}
         moveDisabled={state.moveDisabled}
         authoringDisabled={state.authoringDisabled}
+        exploring={state.exploring}
       />,
     );
   });
@@ -136,5 +140,26 @@ describe('ToolRail names', () => {
     expect(accessibleName(draw!)).toBe('Линия / ломаная — последовательно соединять точки наброска');
     // The tool is still the fourth key of the sketch rail; renaming touched the name only.
     expect(toolOrderFor('sketch')[3]).toBe('draw');
+  });
+});
+
+describe('ToolRail in presentation', () => {
+  /*
+   * While the teacher follows the answer (D-024) the lesson screen keeps «Перенести точку»,
+   * and only then. The keys obey the same `presentationKeeps`, so the buttons it leaves
+   * on the rail are exactly the tools whose keys still work.
+   */
+  it('shows exactly the tools `presentationKeeps` keeps, in every view, followed or not', async () => {
+    for (const view of VIEWS) {
+      for (const exploring of [false, true]) {
+        const host = await renderRail(view, { folded: false, foldAvailable: false, moveDisabled: false, authoringDisabled: true, exploring });
+        const shown = railButtons(host).map(visibleLabel);
+        const kept = toolOrderFor(view).filter((mode) => presentationKeeps(mode, exploring));
+        // A choice of one is not a choice: a single kept tool leaves the rail empty.
+        expect(shown.length, `${view}, followed: ${exploring}`).toBe(kept.length < 2 ? 0 : kept.length);
+        expect(shown.includes('Перенести точку'), `${view}, followed: ${exploring}`)
+          .toBe(exploring && toolOrderFor(view).includes('move'));
+      }
+    }
   });
 });

@@ -1,6 +1,6 @@
 /** Состояние площадки и все действия над ним. */
 
-import { questionScene } from './questionScene';
+import { questionScene, questionShape } from './questionScene';
 import { capitalize, displayName } from '../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from './circleConstructions';
 import { circlePlacement } from './circlePlacement';
@@ -169,6 +169,7 @@ import {
   type StatementReference,
   type StatementState,
   type StatementNode,
+  type StepReveal,
 } from './document';
 import { canonicalDocument, validateDocumentState } from './persist';
 import { PLAIN_SCALE, sameScale, type MeasureScale } from '../math/dimension';
@@ -199,6 +200,7 @@ import { planLineIntersection } from './lineIntersections';
 import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle } from './sectionConstructions';
 import { shiftAllowed } from './sectionShift';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
+import type { RevealStage } from '../solve/steps';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
 
@@ -389,9 +391,31 @@ export interface AppState {
   solutionStale: boolean;
   /** Сколько шагов решения раскрыто. */
   revealed: number;
+  /**
+   * How far the last revealed step is open: its question alone — the number, the title and
+   * the cues on the drawing — or its formulas and note too. Only the last revealed step can
+   * stand at its question (every step before it has been opened in full), and only while
+   * `stepReveal` asks for two presses; otherwise this is always `'full'`. Transient like
+   * `revealed`: never saved, never undone (D-016, D-024).
+   */
+  revealedStage: RevealStage;
   /** Какой шаг подсвечен в сцене; null — итоговый кадр. */
   activeStepId: string | null;
   hideAnswer: boolean;
+  /**
+   * «Следить за ответом»: the answer stays shown while the teacher moves the question's values.
+   *
+   * An exploration the teacher opens deliberately over a revealed answer (D-024). While it
+   * is on, an edit that keeps the question's structure (`questionShape`) and changes only
+   * its values — a point moved, a ratio or a dimension typed — keeps `solved`, the answer
+   * and the reveal progress, and the solution is recomputed for the new position. An edit
+   * that changes the structure ends it and hides the answer as always.
+   *
+   * Workspace state like `revealed`: not in the document, the undo history, autosave or a
+   * share, and gone with a replaced document or a reload. It holds only over a solved task
+   * whose answer is shown — `reducer` ends it the moment either stops being true.
+   */
+  exploring: boolean;
   /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
   faceSnap: boolean;
   /**
@@ -447,6 +471,11 @@ export interface AppState {
    * Prepared with the lesson and saved with it, like the switches beside it.
    */
   labelScale: LabelScale;
+  /**
+   * Whether «Следующий шаг» opens a step's question before its formulas — see
+   * `PresentationState.stepReveal`. Prepared with the lesson and saved with it.
+   */
+  stepReveal: StepReveal;
   /** Величина, в которой записаны все длины сцены: просто числа, масштаб a или единица длины. */
   scale: MeasureScale;
   /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
@@ -711,8 +740,10 @@ export type Action =
   | { type: 'reveal-all'; stepIds: readonly string[] }
   | { type: 'collapse-steps' }
   | { type: 'set-active-step'; id: string | null }
-  | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null }
+  | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null; stage: RevealStage }
   | { type: 'toggle-hide-answer' }
+  /** «Следить за ответом» — see `AppState.exploring`. */
+  | { type: 'set-exploring'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-flags'; flags: ViewportFlags }
   | { type: 'set-center-view'; view: CenterView }
@@ -724,6 +755,7 @@ export type Action =
   | { type: 'set-projection-lengths'; value: boolean }
   | { type: 'set-projection-heights'; value: boolean }
   | { type: 'set-label-scale'; scale: LabelScale }
+  | { type: 'set-step-reveal'; value: StepReveal }
   | { type: 'set-scale'; scale: MeasureScale }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
@@ -892,8 +924,10 @@ export function createInitialState(): AppState {
     solved: false,
     solutionStale: false,
     revealed: 0,
+    revealedStage: 'full',
     activeStepId: null,
     hideAnswer: true,
+    exploring: false,
     faceSnap: true,
     sketchAnchorSnap: true,
     sketchGridSnap: true,
@@ -908,6 +942,7 @@ export function createInitialState(): AppState {
     projectionLengths: DEFAULT_PRESENTATION.projectionLengths,
     projectionHeights: DEFAULT_PRESENTATION.projectionHeights,
     labelScale: DEFAULT_PRESENTATION.labelScale,
+    stepReveal: DEFAULT_PRESENTATION.stepReveal,
     scale: PLAIN_SCALE,
     refitToken: 0,
     message: null,
@@ -3333,21 +3368,47 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'solve':
       // Каждый новый расчёт начинается безопасно: ответ открывается только отдельной
       // кнопкой уже в готовом решении и не наследует состояние прошлого показа.
-      return { ...state, solved: true, solutionStale: false, revealed: 0, activeStepId: null, hideAnswer: true };
+      return {
+        ...state,
+        solved: true,
+        solutionStale: false,
+        revealed: 0,
+        revealedStage: 'full',
+        activeStepId: null,
+        hideAnswer: true,
+      };
 
-    case 'reveal-next':
+    case 'reveal-next': {
       // Раскрытый шаг сразу становится подсвеченным: класс смотрит именно на него.
+      //
+      // With «Шаг в два касания» a step opens in two presses: its question first — the
+      // title and the cues on the drawing — and its formulas on the next press, which also
+      // brings the class back to that step if the final drawing was chosen in between.
+      if (state.stepReveal === 'question') {
+        if (state.revealed > 0 && state.revealedStage === 'question') {
+          return { ...state, revealedStage: 'full', activeStepId: action.stepIds[state.revealed - 1] ?? state.activeStepId };
+        }
+        if (state.revealed >= action.stepIds.length) return state;
+        return {
+          ...state,
+          revealed: state.revealed + 1,
+          revealedStage: 'question',
+          activeStepId: action.stepIds[state.revealed] ?? null,
+        };
+      }
       return {
         ...state,
         revealed: Math.min(action.stepIds.length, state.revealed + 1),
+        revealedStage: 'full',
         activeStepId: action.stepIds[state.revealed] ?? null,
       };
+    }
 
     case 'reveal-all':
-      return { ...state, revealed: action.stepIds.length, activeStepId: null };
+      return { ...state, revealed: action.stepIds.length, revealedStage: 'full', activeStepId: null };
 
     case 'collapse-steps':
-      return { ...state, revealed: 0, activeStepId: null };
+      return { ...state, revealed: 0, revealedStage: 'full', activeStepId: null };
 
     case 'set-active-step':
       return { ...state, activeStepId: action.id };
@@ -3355,12 +3416,21 @@ function baseReducer(state: AppState, action: Action): AppState {
     // Пересчёт решения переносит раскрытые шаги на новый список: это состояние показа,
     // а не правка документа, поэтому ни истории, ни новой ревизии здесь нет.
     case 'sync-step-progress':
-      return state.revealed === action.revealed && state.activeStepId === action.activeStepId
+      return state.revealed === action.revealed
+        && state.activeStepId === action.activeStepId
+        && state.revealedStage === action.stage
         ? state
-        : { ...state, revealed: action.revealed, activeStepId: action.activeStepId };
+        : { ...state, revealed: action.revealed, activeStepId: action.activeStepId, revealedStage: action.stage };
 
     case 'toggle-hide-answer':
       return { ...state, hideAnswer: !state.hideAnswer };
+
+    // Following the answer is offered over a shown answer only; switching it off hides
+    // nothing by itself — it only returns later edits to the ordinary rule (D-024).
+    case 'set-exploring':
+      if (action.value === state.exploring) return state;
+      if (action.value && (!state.solved || state.hideAnswer)) return state;
+      return { ...state, exploring: action.value };
 
     case 'set-flag':
       return state.flags[action.key] === action.value
@@ -3429,6 +3499,12 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-label-scale':
       return state.labelScale === action.scale ? state : { ...state, labelScale: action.scale };
+
+    // Opening every step at once again closes no question already asked: the step waiting
+    // at its question simply opens in full.
+    case 'set-step-reveal':
+      if (state.stepReveal === action.value) return state;
+      return { ...state, stepReveal: action.value, revealedStage: action.value === 'full' ? 'full' : state.revealedStage };
 
     case 'set-projection-base':
       return JSON.stringify(state.projectionBase) === JSON.stringify(action.base)
@@ -3801,6 +3877,7 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-lengths',
   'set-projection-heights',
   'set-label-scale',
+  'set-step-reveal',
 ]);
 
 function presentationChanged(one: AppState, two: AppState): boolean {
@@ -3812,6 +3889,7 @@ function presentationChanged(one: AppState, two: AppState): boolean {
     || one.projectionLengths !== two.projectionLengths
     || one.projectionHeights !== two.projectionHeights
     || one.labelScale !== two.labelScale
+    || one.stepReveal !== two.stepReveal
     || JSON.stringify(one.flags) !== JSON.stringify(two.flags)
     || JSON.stringify(one.projectionBase) !== JSON.stringify(two.projectionBase);
 }
@@ -3829,6 +3907,44 @@ function sameTaskSlots(one: Record<string, string[]>, two: Record<string, string
     && oneKeys.every((key, index) => key === twoKeys[index]
       && one[key].length === two[key].length
       && one[key].every((id, at) => id === two[key][at]));
+}
+
+/** The parts of a state that make up the mathematical question. */
+type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots'>;
+
+/**
+ * Whether an edit that changed the question from `from` to `to` only moved its values
+ * while the teacher follows the answer (D-024).
+ *
+ * The task and its data must be the same — compared by content, because a rebuild of the
+ * figure for a new dimension hands back fresh slot arrays holding the very same points —
+ * and the scene must keep its shape: the same points attached to the same objects, the
+ * same constructions, the same template (`questionShape`). Anything else is a different
+ * question and ends the exploration the ordinary way.
+ */
+function followsExploration(state: AppState, from: QuestionParts, to: QuestionParts): boolean {
+  return state.exploring
+    && from.taskKind === to.taskKind
+    && sameTaskSlots(from.slots, to.slots)
+    && (from.scene === to.scene || questionShape(from.scene) === questionShape(to.scene));
+}
+
+/**
+ * The answer and the reveal exactly as they stood before a value edit the exploration
+ * follows. The solution itself is not stored: it is recomputed from the new values by
+ * whoever draws it, so keeping `solved` is what keeps it live.
+ */
+function keepingReveal(next: AppState, state: AppState): AppState {
+  return {
+    ...next,
+    solved: state.solved,
+    solutionStale: state.solutionStale,
+    revealed: state.revealed,
+    revealedStage: state.revealedStage,
+    activeStepId: state.activeStepId,
+    hideAnswer: state.hideAnswer,
+    exploring: state.exploring,
+  };
 }
 
 /**
@@ -4165,7 +4281,27 @@ function acknowledgeSavedDocument(state: AppState, document: DocumentState, base
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  return withPristineRevision(state, reduce(state, action), action);
+  return withPristineRevision(state, withRevealInvariants(reduce(state, action)), action);
+}
+
+/**
+ * The rules of the reveal that hold after every action, whichever path produced it.
+ *
+ * Dozens of transitions clear `solved`, collapse the steps or hide the answer — an edit of
+ * the question, a new solve, a method switch, an opened document. Each of them would
+ * otherwise have to remember the two transient states that only make sense on top:
+ *
+ *   · following the answer needs a solved task whose answer is shown, so it ends the
+ *     moment either stops being true (D-024);
+ *   · only the last revealed step can wait at its question, and only while the lesson
+ *     asks for two presses, so nothing revealed or the option turned off means `'full'`.
+ */
+function withRevealInvariants(state: AppState): AppState {
+  const exploring = state.exploring && state.solved && !state.hideAnswer;
+  const revealedStage = state.revealed > 0 && state.stepReveal === 'question' ? state.revealedStage : 'full';
+  return exploring === state.exploring && revealedStage === state.revealedStage
+    ? state
+    : { ...state, exploring, revealedStage };
 }
 
 /**
@@ -4227,8 +4363,12 @@ function reduce(state: AppState, action: Action): AppState {
 
   const phase = dragPhase(action.type);
   // A pointer drag owns the document until end/cancel. Keyboard shortcuts or a stale UI
-  // action cannot create a second history origin inside that transaction.
-  if (state.dragging && phase === null && action.type !== 'set-message') return state;
+  // action cannot create a second history origin inside that transaction. Carrying reveal
+  // progress over to a recomputed solution is not an edit: while the teacher follows the
+  // answer, the solution is recomputed on every snapped step of the drag.
+  if (state.dragging && phase === null && action.type !== 'set-message' && action.type !== 'sync-step-progress') {
+    return state;
+  }
   // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
   // промежуточные кадры историю не трогают.
   if (phase === 'start') {
@@ -4268,9 +4408,13 @@ function reduce(state: AppState, action: Action): AppState {
     }
     if (!last) return next;
     // Classify the result by the actual mathematical projection, not by the action name:
-    // a mixed action may change sketch presentation and exact geometry together.
-    return questionScene(last.scene) === questionScene(next.scene)
-      ? { ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) }
+    // a mixed action may change sketch presentation and exact geometry together. A drag
+    // never changes what a point is attached to, so an exploration always survives it.
+    if (questionScene(last.scene) === questionScene(next.scene)) {
+      return { ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) };
+    }
+    return followsExploration(state, { ...state, scene: last.scene }, next)
+      ? keepingReveal({ ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) }, state)
       : {
           ...next,
           revision: state.revision + 1,
@@ -4367,15 +4511,19 @@ function reduce(state: AppState, action: Action): AppState {
     (next.scene !== state.scene && questionScene(next.scene) !== questionScene(state.scene))
     || next.taskKind !== state.taskKind
     || next.slots !== state.slots;
-  const consistent = invalidatesSolution
-    ? {
-        ...revised,
-        solved: false,
-        solutionStale: state.solved || state.solutionStale,
-        revealed: 0,
-        activeStepId: null,
-      }
-    : revised;
+  // An exploration the teacher opened keeps the answer through a change of values alone;
+  // the solution is recomputed from them where it is drawn (D-024).
+  const consistent = !invalidatesSolution
+    ? revised
+    : followsExploration(state, state, next)
+      ? keepingReveal(revised, state)
+      : {
+          ...revised,
+          solved: false,
+          solutionStale: state.solved || state.solutionStale,
+          revealed: 0,
+          activeStepId: null,
+        };
 
   const key = editKey(action);
   const now = Date.now();
@@ -4420,10 +4568,13 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   // must preserve an already computed solution just like the original hide/show action.
   // The sketch is the same story: it is illustration, not the question,
   // so an undo/redo that only changes `scene.sketch` must not touch a computed solution.
-  const sameQuestion =
+  // An undo or redo inside an exploration that only moves values back or forth is a
+  // change of values like any other, and the answer follows it too (D-024).
+  const keepsAnswer = (
     (entry.scene === state.scene || questionScene(entry.scene) === questionScene(state.scene))
     && entry.taskKind === state.taskKind
-    && sameTaskSlots(entry.slots, state.slots);
+    && sameTaskSlots(entry.slots, state.slots)
+  ) || followsExploration(state, state, entry);
 
   return {
     ...state,
@@ -4455,10 +4606,10 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
-    solved: sameQuestion ? state.solved : false,
-    solutionStale: sameQuestion ? state.solutionStale : state.solved || state.solutionStale,
-    revealed: sameQuestion ? state.revealed : 0,
-    activeStepId: sameQuestion ? state.activeStepId : null,
+    solved: keepsAnswer ? state.solved : false,
+    solutionStale: keepsAnswer ? state.solutionStale : state.solved || state.solutionStale,
+    revealed: keepsAnswer ? state.revealed : 0,
+    activeStepId: keepsAnswer ? state.activeStepId : null,
     message: null,
   };
 }
@@ -4583,6 +4734,7 @@ export function toDocumentState(state: AppState): DocumentState {
       projectionLengths: settled.projectionLengths,
       projectionHeights: settled.projectionHeights,
       labelScale: settled.labelScale,
+      stepReveal: settled.stepReveal,
     },
   });
 }
@@ -4621,8 +4773,10 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     solved: false,
     solutionStale: false,
     revealed: 0,
+    revealedStage: 'full',
     activeStepId: null,
     hideAnswer: true,
+    exploring: false,
     pendingSegmentStart: null,
     segmentFromContext: undefined,
     pendingSegmentPointIds: [],
@@ -4662,6 +4816,7 @@ function presentationOf(document: DocumentState): Pick<
   | 'projectionLengths'
   | 'projectionHeights'
   | 'labelScale'
+  | 'stepReveal'
 > {
   const presentation = document.presentation ?? DEFAULT_PRESENTATION;
   return {
@@ -4674,5 +4829,6 @@ function presentationOf(document: DocumentState): Pick<
     projectionLengths: presentation.projectionLengths,
     projectionHeights: presentation.projectionHeights,
     labelScale: presentation.labelScale,
+    stepReveal: presentation.stepReveal,
   };
 }

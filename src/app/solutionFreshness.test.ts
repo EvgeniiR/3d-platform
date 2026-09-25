@@ -45,6 +45,13 @@ function solvedCube(): AppState {
   return solved;
 }
 
+/** The same task with its answer shown and followed (D-024). */
+function exploringCube(): AppState {
+  const following = run(solvedCube(), { type: 'toggle-hide-answer' }, { type: 'set-exploring', value: true });
+  expect(following.exploring).toBe(true);
+  return following;
+}
+
 /** Every edit the corpus needs a live id for, taken from the state it will be run on. */
 function corpusFor(state: AppState): Action[] {
   const vertex = state.scene.points.find((point) => point.role === 'vertex')!;
@@ -77,6 +84,10 @@ function corpusFor(state: AppState): Action[] {
     { type: 'reveal-all', stepIds: ['coords'] },
     { type: 'collapse-steps' },
     { type: 'toggle-hide-answer' },
+    // Following the answer keeps it through a change of values; it must never keep a
+    // stale one, so the pair it forms with every edit above is walked too.
+    { type: 'set-exploring', value: true },
+    { type: 'set-step-reveal', value: 'question' },
     { type: 'set-scene-title', title: 'Урок' },
     { type: 'set-scale', scale: SYMBOL_SCALE },
     { type: 'set-flag', key: 'labels', value: false },
@@ -96,12 +107,11 @@ function expectConsistent(state: AppState, trail: string): void {
 }
 
 describe('an answer is either current or gone, never both', () => {
-  it('never forms `solved && solutionStale` over a walk of edit pairs from a solved task', () => {
-    const base = solvedCube();
+  it('never forms `solved && solutionStale` over a walk of edit pairs from a solved task, followed or not', () => {
     let sawStale = false;
     let sawSolvedAgain = false;
 
-    for (const first of corpusFor(base)) {
+    for (const base of [solvedCube(), exploringCube()]) for (const first of corpusFor(base)) {
       const after = reducer(base, first);
       expectConsistent(after, first.type);
       if (after.solutionStale) sawStale = true;

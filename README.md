@@ -59,12 +59,16 @@ current argument.
 - **Answers appear deliberately.** Computed measurements, solution steps, and the final
   answer remain hidden until the teacher reveals them. Task-specific conclusions, such as
   the shape of a section or a zero distance, appear inside the revealed steps; method
-  limitations remain visible before disclosure.
+  limitations remain visible before disclosure. Once the answer is shown, «Следить за
+  ответом» keeps it on the board and recomputes it exactly while the teacher moves a point
+  or types a dimension; any other change of the task hides it again.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
   while view navigation, drawings, method selection, solution steps, and answer reveal remain available.
   Entering presentation prepares a reopened lesson from its saved data; its answer and
   steps remain hidden until requested. The construction drawer keeps a read-only object
-  catalogue available; measurements open only when the teacher asks for them.
+  catalogue available; measurements open only when the teacher asks for them. With «Шаг в
+  два касания» a step opens its question first — title and cues — and its computation on
+  the next press.
 - **Explain directly over the scene.** «Пометки» opens temporary pencil strokes, a translucent
   marker and text over the live figure. Notes stay fixed to the screen while the teacher
   returns to «К фигуре», changes the camera or builds another object. «Скрыть пометки» and
