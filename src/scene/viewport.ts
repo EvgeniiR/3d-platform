@@ -529,6 +529,8 @@ export class Viewport {
    * to build them again — and a cue arrives from the solution, not from the figure.
    */
   private cues: readonly Cue[] = [];
+  /** The cue colours the current cues were drawn in; a theme switch replaces the object. */
+  private cuePalette = PALETTE.cue;
   private flags: ViewportFlags = {
     labels: true,
     axes: true,
@@ -825,6 +827,13 @@ export class Viewport {
     this.updateBounds();
     this.rebuildGridAndAxes();
     this.rebuildFigure();
+    // The step colours change with the theme too, but the cues themselves do not: redraw
+    // them here, where the theme switch already arrives, rather than waiting for the
+    // solution to change.
+    if (this.cuePalette !== PALETTE.cue) {
+      this.cuePalette = PALETTE.cue;
+      this.setCues(this.cues);
+    }
     // Сравниваем с размером, под который камера подбиралась в прошлый раз: пока
     // правки координат мелкие, кадр не дёргается, а если фигура выросла или
     // сжалась заметно — подбираем заново. Во время переноса — только после него.

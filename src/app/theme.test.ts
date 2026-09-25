@@ -10,31 +10,24 @@ describe('theme', () => {
   });
   afterEach(() => setPaletteTheme('light'));
 
-  it('defaults to light without a stored preference or a dark system scheme', () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ media: query, matches: false }));
+  it('defaults to light even when the system scheme is dark', () => {
+    // The classroom projector is the main screen; a dark system scheme on the teacher's own
+    // computer must not carry the dark theme onto it unasked.
+    vi.stubGlobal('matchMedia', (query: string) => ({ media: query, matches: true }));
     expect(readStoredTheme()).toBe('light');
     vi.unstubAllGlobals();
   });
 
-  it('follows the system scheme only once, before anything is stored', () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ media: query, matches: true }));
-    expect(readStoredTheme()).toBe('dark');
-    vi.unstubAllGlobals();
-  });
-
-  it('a stored preference wins over the system scheme', () => {
+  it('a stored choice is what the next visit opens with', () => {
     localStorage.setItem('theme', 'dark');
-    vi.stubGlobal('matchMedia', (query: string) => ({ media: query, matches: false }));
     expect(readStoredTheme()).toBe('dark');
-    vi.unstubAllGlobals();
   });
 
-  it('a denied localStorage falls back to the system scheme instead of throwing', () => {
+  it('a denied localStorage falls back to light instead of throwing', () => {
     vi.stubGlobal('localStorage', {
       getItem() { throw new Error('denied'); },
       setItem() { throw new Error('denied'); },
     });
-    vi.stubGlobal('matchMedia', (query: string) => ({ media: query, matches: false }));
     expect(readStoredTheme()).toBe('light');
     vi.unstubAllGlobals();
   });

@@ -34,7 +34,8 @@
   --mark: #c2610a;
   --mark-border: #e7c79a;
   --ok: #15803d;
-  --drawn: #e07b1a;
+  /* The same number as `PALETTE.drawn`. */
+  --drawn: #d06e12;
   /* Тот же цвет, что и `PALETTE.cue.focus` в сцене: подсветка наведённого объекта
      обязана совпадать на всех трёх чертежах. */
   --cue-focus: #c026d3;
@@ -52,6 +53,63 @@
   --cue-result: #e11d48;
   --cue-result-soft: #fde7ec;
   --cue-aux: #64748b;
+  /* Text and icons on a solid `--accent` fill: a primary button, the chosen tool, the
+     active segment. White on the light theme's deep blue; the dark theme's accent is light,
+     so it takes dark text instead (see there). */
+  --on-accent: #fff;
+  --accent-hover: #1d4fd8;
+  /* Text on `--danger-soft`: `--danger` itself falls just short of AA there. */
+  --danger-strong: #91231f;
+  --danger-border: #f3c9c9;
+  --warn-border: #edc58f;
+  /* The kinds of object a statement token can stand for, each with a tint to fill the token
+     and a border that names its kind at a glance. Text on the tint is `--text`. */
+  --token-point: #e9f3ff;
+  --token-point-border: #76a9e0;
+  --token-line: #f1ebff;
+  --token-line-border: #9a78d2;
+  --token-face: #fff0df;
+  --token-face-border: #d8903d;
+  --token-parameter: #e6f6eb;
+  --token-parameter-border: #5b9f70;
+  --token-figure: #edf1f5;
+  --token-figure-border: #8090a1;
+  --token-invalid: #fff0f0;
+  --token-invalid-border: #c63e3e;
+  --token-pending: #f5f7fa;
+  --token-pending-border: #9aa7b5;
+  --token-press: rgb(255 255 255 / 55%);
+  /* A label over the drawing: text on a translucent veil in the canvas's own lightness.
+     The veil is given as channels so a label size can set its own opacity. */
+  --label-text: #16202e;
+  --label-veil: 255 255 255;
+  --label-border: #ccd6e4;
+  --label-axis: #4a5a6e;
+  --label-aux: #0f766e;
+  --label-aux-border: #a7d8d2;
+  /* The same lime as PALETTE.selection, darkened enough to be read as text. */
+  --label-measure: #3f6212;
+  --label-measure-border: #bef264;
+  --label-preview: rgb(15 118 110 / 0.92);
+  --label-preview-border: #0f766e;
+  --label-preview-text: #fff;
+  /* A control that floats over a drawing: nearly opaque, so the drawing under it does not
+     read through the words. */
+  --overlay: rgb(255 255 255 / 0.93);
+  --overlay-shadow: 0 2px 8px rgb(16 24 40 / 0.12);
+  --capture-surface: rgb(248 251 255 / 0.96);
+  /* The toast is the one chip that must stand apart from any panel: the page's own ink
+     inverted, dark on the light theme and light on the dark one. */
+  --toast: #16202e;
+  --toast-text: #fff;
+  --knob: #fff;
+  --swatch-ring: rgb(0 0 0 / 0.18);
+  --shadow-sm: 0 2px 8px rgb(16 24 40 / 0.04);
+  --shadow-raised: 0 4px 14px rgb(35 72 140 / 0.08);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.13);
+  --shadow-modal: 0 20px 60px rgb(10 20 35 / 0.28);
+  --backdrop: rgb(16 26 40 / 0.42);
+  color-scheme: light;
   /* Шкала кегля. Инструктивный текст не бывает мельче --fs-secondary: его читают
      с учебной дистанции, а не с расстояния вытянутой руки. */
   --fs-body: 14px;
@@ -110,18 +168,17 @@
 }
 
 /*
- * Тёмная тема. Переопределяет только цвет: размеры, отступы и слои остаются те же,
- * что и на светлой площадке, — тема не другая раскладка, а другой свет в классе.
+ * The dark theme. It redefines colour only: sizes, spacing and layers stay those of the
+ * light board — a theme is a different light in the room, not a different layout.
  *
- * Сигнальные цвета — `--drawn`, `--cue-*` (кроме подложек «-soft» ниже) — сюда не входят
- * нарочно: те же значения проверены в `src/scene/palette.ts` на различимость при
- * протанопии и дейтеранопии и остаются одними и теми же на обеих темах, а
- * `statementAccent.test.ts` сверяет их с одной и той же сценой. `--scene-surface` здесь —
- * то же число, что и тёмный `background` в палитре сцены: `src/scene/palette.test.ts`
- * держит два места в соответствии друг другу, как и на светлой теме.
+ * `--drawn` stays the same on both themes; the step colours `--cue-*` do not — they are the
+ * numbers of `PALETTE.cue` for the dark canvas, and `statementAccent.test.ts` holds each set
+ * to its own palette. `--scene-surface` is the same number as the dark `background` of the
+ * scene palette (`src/scene/palette.test.ts`).
  *
- * `src/ui/contrast.test.ts` проверяет эти токены на WCAG AA тем же способом, что и
- * светлые, — оба набора обязаны проходить одну и ту же проверку читаемости.
+ * `src/ui/contrast.test.ts` checks these tokens for WCAG AA the same way as the light ones,
+ * and `src/ui/themeTokens.test.ts` keeps colours out of component rules, so that every
+ * colour a component shows is one of the two sets here.
  */
 :root[data-theme='dark'] {
   --bg: #0b1220;
@@ -146,14 +203,63 @@
   --mark: #f0a860;
   --mark-border: #5a4626;
   --ok: #4ade80;
-  /* Подложки под слово задачи в условии — своя пара для тёмной темы: сам акцент
-     (`--cue-a` и другие) общий для обеих тем, а подложка под ним обязана оставаться
-     тёмной, чтобы текст на ней проходил контраст, и достаточно тёмной, чтобы акцент
-     на ней не терялся (тест на 3:1 в `contrast.test.ts`). */
+  /* The step colours of `PALETTE.cue` for the dark canvas, and their token tints: dark
+     enough for the page's light text, and dark enough that the accent border still stands
+     out on them (3:1 in `contrast.test.ts`). */
+  --cue-focus: #e879f9;
+  --cue-a: #3b82f6;
   --cue-a-soft: #0e1c30;
+  --cue-b: #c4b5fd;
   --cue-b-soft: #1a1332;
+  --cue-result: #fb7185;
   --cue-result-soft: #3a1420;
+  --cue-aux: #8391a7;
+  /* The dark accent is light, so what stands on it is dark: white on #5b9dff is 2.7:1. It
+     brightens on hover rather than darkening, the direction a lit control moves in the dark. */
+  --on-accent: #0b1220;
+  --accent-hover: #8ab8ff;
+  --danger-strong: #f37272;
+  --danger-border: #6b2a33;
+  --warn-border: #6b4e22;
+  --token-point: #12243d;
+  --token-point-border: #4f86c6;
+  --token-line: #221a3d;
+  --token-line-border: #8b6fd0;
+  --token-face: #33230f;
+  --token-face-border: #c08038;
+  --token-parameter: #102a1c;
+  --token-parameter-border: #4f9a68;
+  --token-figure: #1c2535;
+  --token-figure-border: #6b7a8e;
+  --token-invalid: #3a1620;
+  --token-invalid-border: #e05a5a;
+  --token-pending: #161f30;
+  --token-pending-border: #5b6b80;
+  --token-press: rgb(255 255 255 / 8%);
+  --label-text: #e6ebf5;
+  --label-veil: 20 27 44;
+  --label-border: #3a4a68;
+  --label-axis: #94a3b8;
+  --label-aux: #34d3ba;
+  --label-aux-border: #1f5f57;
+  --label-measure: #a3e635;
+  --label-measure-border: #4d7c0f;
+  --overlay: rgb(20 27 44 / 0.93);
+  --overlay-shadow: 0 2px 8px rgb(0 0 0 / 0.5);
+  --capture-surface: rgb(19 37 66 / 0.96);
+  --toast: #e6ebf5;
+  --toast-text: #0b1220;
+  --swatch-ring: rgb(255 255 255 / 0.28);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.35);
+  --shadow-raised: 0 4px 14px rgb(0 0 0 / 0.4);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.5);
+  --shadow-modal: 0 20px 60px rgb(0 0 0 / 0.6);
+  /* Darker than the light theme's: over an already dark page a light dimming does not
+     separate the window from what is behind it. */
+  --backdrop: rgb(0 0 0 / 0.6);
+  /* Native controls — scrollbars, the open list of a <select>, number spinners — follow. */
+  color-scheme: dark;
 }
 
 /* Доску и планшет читают с расстояния: вся шкала кегля становится крупнее. */
@@ -340,11 +446,8 @@ kbd {
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast);
-  /* Тёмный чип с белым текстом — фиксированное сочетание, не тема страницы: раньше
-     оно просто переиспользовало `--text`, потому что тот всегда был тёмным, но на
-     тёмной теме `--text` сам становится светлым и текст на нём пропадает. */
-  background: #16202e;
-  color: #fff;
+  background: var(--toast);
+  color: var(--toast-text);
   width: max-content;
   max-width: min(680px, calc(100% - 32px));
   padding: 12px 18px;
@@ -538,7 +641,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 0 2px 8px rgb(16 24 40 / 0.04);
+  box-shadow: var(--shadow-sm);
 }
 
 .overview-card > .btn,
@@ -1158,8 +1261,8 @@ kbd {
 }
 
 .statement-token {
-  --statement-token-bg: #e9f3ff;
-  --statement-token-border: #76a9e0;
+  --statement-token-bg: var(--token-point);
+  --statement-token-border: var(--token-point-border);
   display: inline-flex;
   align-items: stretch;
   vertical-align: middle;
@@ -1172,23 +1275,23 @@ kbd {
 
 .statement-token--line,
 .statement-token--taskField {
-  --statement-token-bg: #f1ebff;
-  --statement-token-border: #9a78d2;
+  --statement-token-bg: var(--token-line);
+  --statement-token-border: var(--token-line-border);
 }
 
 .statement-token--face {
-  --statement-token-bg: #fff0df;
-  --statement-token-border: #d8903d;
+  --statement-token-bg: var(--token-face);
+  --statement-token-border: var(--token-face-border);
 }
 
 .statement-token--parameter {
-  --statement-token-bg: #e6f6eb;
-  --statement-token-border: #5b9f70;
+  --statement-token-bg: var(--token-parameter);
+  --statement-token-border: var(--token-parameter-border);
 }
 
 .statement-token--figure {
-  --statement-token-bg: #edf1f5;
-  --statement-token-border: #8090a1;
+  --statement-token-bg: var(--token-figure);
+  --statement-token-border: var(--token-figure-border);
 }
 
 /*
@@ -1223,13 +1326,13 @@ kbd {
 }
 
 .statement-token.is-invalid {
-  --statement-token-bg: #fff0f0;
-  --statement-token-border: #c63e3e;
+  --statement-token-bg: var(--token-invalid);
+  --statement-token-border: var(--token-invalid-border);
 }
 
 .statement-token.is-pending {
-  --statement-token-bg: #f5f7fa;
-  --statement-token-border: #9aa7b5;
+  --statement-token-bg: var(--token-pending);
+  --statement-token-border: var(--token-pending-border);
   border-style: dashed;
 }
 
@@ -1259,7 +1362,7 @@ kbd {
 .statement-token__value:focus-visible,
 .statement-token__remove:hover,
 .statement-token__remove:focus-visible {
-  background: rgb(255 255 255 / 55%);
+  background: var(--token-press);
   outline: none;
 }
 
@@ -1383,13 +1486,13 @@ kbd {
 .save-status__line { display: block; color: var(--text); font-weight: 600; }
 .save-status__detail { display: block; color: var(--text-secondary); }
 .save-status__line--warn { color: var(--warn); }
-.save-status__line--danger { color: var(--danger, #a72222); }
+.save-status__line--danger { color: var(--danger); }
 
 /* Значок синхронизации в списке сцен: спокойный, читается издалека, не спорит с названием. */
 .sync-badge {
   justify-self: start;
   padding: 1px 8px;
-  border: 1px solid var(--line, #ccc);
+  border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-secondary);
   font-size: calc(var(--fs-secondary) - 1px);
@@ -1407,8 +1510,8 @@ kbd {
 }
 
 .sync-badge--failed {
-  border-color: var(--danger, #a72222);
-  color: var(--danger, #a72222);
+  border-color: var(--danger);
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -1493,7 +1596,7 @@ kbd {
   gap: 12px;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid var(--danger, #a72222);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
   background: var(--panel);
 }
@@ -1514,7 +1617,7 @@ kbd {
 }
 
 .rejected-operation__reason {
-  color: var(--danger, #a72222);
+  color: var(--danger);
   overflow-wrap: anywhere;
 }
 
@@ -1533,7 +1636,7 @@ kbd {
 .share-publish-confirm {
   margin: 12px 0;
   padding: 12px 14px;
-  border: 1px solid var(--danger, #a72222);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
   background: var(--panel);
 }
@@ -1544,7 +1647,7 @@ kbd {
 
 .share-publish-confirm__title {
   font-weight: 600;
-  color: var(--danger, #a72222);
+  color: var(--danger);
 }
 
 .share-publish-confirm .btn {
@@ -1563,9 +1666,9 @@ kbd {
 
 .published-shares__error {
   padding: 10px 12px;
-  border: 1px solid var(--danger, #a72222);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
-  color: var(--danger, #a72222);
+  color: var(--danger);
 }
 
 .published-shares__error p {
@@ -1642,7 +1745,7 @@ kbd {
 }
 
 .storage-warning {
-  color: var(--danger, #a72222);
+  color: var(--danger);
   font-weight: 700;
 }
 
@@ -1837,13 +1940,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: #1d4fd8;
-  border-color: #1d4fd8;
-  color: #fff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .btn--ghost {
@@ -1885,7 +1988,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .icon-btn--danger:hover {
   color: var(--danger);
   background: var(--danger-soft);
-  border-color: #f3c9c9;
+  border-color: var(--danger-border);
 }
 
 .field {
@@ -2067,7 +2170,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   transition: transform 0.15s ease;
 }
 
@@ -2121,7 +2224,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .segmented__item.is-active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .segmented__item:disabled {
@@ -2153,7 +2256,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border: 1px solid var(--accent-border);
   border-radius: var(--radius);
   background: var(--accent-soft);
-  box-shadow: 0 4px 14px rgb(35 72 140 / 0.08);
+  box-shadow: var(--shadow-raised);
 }
 
 .segment-inspector__label {
@@ -2250,7 +2353,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-radius: 999px;
   cursor: pointer;
   padding: 0;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
+  box-shadow: inset 0 0 0 1px var(--swatch-ring);
 }
 
 .segment-color:hover {
@@ -2274,21 +2377,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .callout--error {
   background: var(--danger-soft);
-  border-color: #f3c9c9;
-  color: #91231f;
-}
-
-/* `--danger` alone falls just short of AA as text on `--danger-soft` (a pre-existing gap
-   this callout has always worked around with its own darker red, `#91231f`); the dark
-   palette's `--danger` clears it with room to spare, so the override only goes the other
-   way. */
-:root[data-theme='dark'] .callout--error {
-  color: var(--danger);
+  border-color: var(--danger-border);
+  color: var(--danger-strong);
 }
 
 .callout--warning {
   background: var(--warn-soft);
-  border-color: #f0dcb8;
+  border-color: var(--warn-border);
   color: var(--warn);
 }
 
@@ -2743,7 +2838,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding: 7px 8px 7px 12px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius);
-  background: rgba(248, 251, 255, 0.96);
+  background: var(--capture-surface);
   box-shadow: var(--shadow);
 }
 
@@ -2830,7 +2925,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--text-muted) var(--panel);
+  scrollbar-color: var(--text-decorative) var(--panel);
   scrollbar-gutter: stable;
 }
 
@@ -2869,13 +2964,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .status--warning .status__mode {
-  border-color: #edc58f;
+  border-color: var(--warn-border);
   background: var(--warn-soft);
   color: var(--warn);
 }
 
 .status--error .status__mode {
-  border-color: #f3c9c9;
+  border-color: var(--danger-border);
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -2959,7 +3054,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .tool.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .tool:disabled {
@@ -3029,8 +3124,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding: 4px 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.93);
-  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12);
+  background: var(--overlay);
+  box-shadow: var(--overlay-shadow);
 }
 
 /* Группа без собственной плашки: её содержимое либо само с рамкой, либо его нет. */
@@ -3278,7 +3373,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   margin: 0;
   padding: 10px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   box-shadow: var(--shadow-sm);
   color: var(--text-secondary);
@@ -3311,8 +3406,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.93);
-  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.12);
+  background: var(--overlay);
+  box-shadow: var(--overlay-shadow);
   pointer-events: none;
 }
 
@@ -3666,7 +3761,37 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * снимок посчитанной фигуры (AGENTS.md, «не выдавайте приближённую визуализацию за
  * точную математику»).
  */
-.sketch-panel {
+
+:root {
+  /* The sketch's own warm «pencil on paper» palette, deliberately apart from the scene's
+     cool blues (see above). */
+  --sketch-paper: #fbf7ee;
+  --sketch-ink: #5b4636;
+  --sketch-dot: #6b3f1d;
+  --sketch-sepia: #a67c3d;
+  --sketch-blob: #e8c78a;
+  --sketch-blob-label: #7a5326;
+  --sketch-area: #d59b3d;
+  --sketch-area-edge: #9a6a28;
+  --sketch-accent: #c0392b;
+  --sketch-accent-fill: #e8a08a;
+}
+
+/* The same pencil on dark paper: the ink turns light and the paper dark, and the warm hue
+   that sets a sketch apart from the exact drawing stays. */
+:root[data-theme='dark'] {
+  --sketch-paper: #1c1914;
+  --sketch-ink: #e2d2bd;
+  --sketch-dot: #f0c48c;
+  --sketch-sepia: #b8904f;
+  --sketch-blob: #a8834a;
+  --sketch-blob-label: #e8c78a;
+  --sketch-area-edge: #d2a15a;
+  --sketch-accent: #f07563;
+  --sketch-accent-fill: #c0574a;
+}
+
+sketch-panel {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -3687,7 +3812,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
    * drawing, and had nothing to do with the coordinates «Привязка к сетке» rounds to. The
    * grid is now drawn inside the SVG, in the drawing's own coordinates (`ui/sketchGrid.ts`).
    */
-  background: #fbf7ee;
+  background: var(--sketch-paper);
 }
 
 /*
@@ -3696,13 +3821,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * fourth line a shade stronger so the eye can count cells without following each one.
  */
 .sketch-grid-line {
-  stroke: color-mix(in srgb, #a67c3d 16%, transparent);
+  stroke: color-mix(in srgb, var(--sketch-sepia) 16%, transparent);
   stroke-width: 1;
   pointer-events: none;
 }
 
 .sketch-grid-line--major {
-  stroke: color-mix(in srgb, #a67c3d 32%, transparent);
+  stroke: color-mix(in srgb, var(--sketch-sepia) 32%, transparent);
 }
 
 .sketch-svg--placing,
@@ -3740,7 +3865,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .sketch-transform__handle {
-  fill: #fbf7ee;
+  fill: var(--sketch-paper);
   stroke: var(--accent);
   stroke-width: 2;
 }
@@ -3781,7 +3906,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .sketch-dot {
-  fill: #6b3f1d;
+  fill: var(--sketch-dot);
   stroke: none;
 }
 
@@ -3796,14 +3921,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-family: var(--sans);
   font-style: italic;
   font-weight: 600;
-  fill: #5b4636;
+  fill: var(--sketch-ink);
   paint-order: stroke;
-  stroke: #fbf7ee;
+  stroke: var(--sketch-paper);
   stroke-linejoin: round;
 }
 
 .sketch-line {
-  stroke: #5b4636;
+  stroke: var(--sketch-ink);
   stroke-width: 2;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -3819,7 +3944,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .sketch-mark {
-  stroke: #5b4636;
+  stroke: var(--sketch-ink);
   stroke-width: 2;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -3840,9 +3965,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .sketch-blob {
-  fill: #e8c78a;
+  fill: var(--sketch-blob);
   fill-opacity: 0.4;
-  stroke: #a67c3d;
+  stroke: var(--sketch-sepia);
   stroke-width: 1.6;
   vector-effect: non-scaling-stroke;
 }
@@ -3914,27 +4039,27 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-family: var(--sans);
   font-style: italic;
   font-weight: 700;
-  fill: #7a5326;
+  fill: var(--sketch-blob-label);
   paint-order: stroke;
-  stroke: #fbf7ee;
+  stroke: var(--sketch-paper);
   stroke-linejoin: round;
 }
 
 .sketch-area {
-  fill: color-mix(in srgb, #d59b3d 18%, transparent);
-  stroke: #9a6a28;
+  fill: color-mix(in srgb, var(--sketch-area) 18%, transparent);
+  stroke: var(--sketch-area-edge);
   stroke-width: 1.6;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 
 .sketch-area__hatch-line {
-  stroke: #9a6a28;
+  stroke: var(--sketch-area-edge);
   stroke-width: 1;
 }
 
 .sketch-area__hatch-line.is-accent {
-  stroke: #c0392b;
+  stroke: var(--sketch-accent);
 }
 
 .sketch-area.is-selected {
@@ -3943,8 +4068,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .sketch-area.is-accent {
-  stroke: #c0392b;
-  fill: color-mix(in srgb, #c0392b 16%, transparent);
+  stroke: var(--sketch-accent);
+  fill: color-mix(in srgb, var(--sketch-accent) 16%, transparent);
 }
 
 .sketch-area.is-selected.is-accent {
@@ -3954,15 +4079,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .sketch-label-text {
   font-family: var(--sans);
   font-style: italic;
-  fill: #5b4636;
+  fill: var(--sketch-ink);
   paint-order: stroke;
-  stroke: #fbf7ee;
+  stroke: var(--sketch-paper);
   stroke-linejoin: round;
 }
 
 .sketch-label-empty {
-  fill: color-mix(in srgb, #a67c3d 12%, transparent);
-  stroke: #a67c3d;
+  fill: color-mix(in srgb, var(--sketch-sepia) 12%, transparent);
+  stroke: var(--sketch-sepia);
   stroke-dasharray: 3 2;
   vector-effect: non-scaling-stroke;
 }
@@ -3970,10 +4095,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .sketch-label-placeholder {
   font-family: var(--sans);
   font-style: italic;
-  fill: #a67c3d;
+  fill: var(--sketch-sepia);
   opacity: 0.85;
   paint-order: stroke;
-  stroke: #fbf7ee;
+  stroke: var(--sketch-paper);
   stroke-linejoin: round;
 }
 
@@ -3982,7 +4107,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * построения — это пометка от руки, а не часть схемы.
  */
 .sketch-stroke {
-  stroke: #5b4636;
+  stroke: var(--sketch-ink);
   stroke-width: 1.8;
   fill: none;
   vector-effect: non-scaling-stroke;
@@ -4002,7 +4127,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .sketch-circle {
-  stroke: #5b4636;
+  stroke: var(--sketch-ink);
   stroke-width: 2;
   fill: none;
   vector-effect: non-scaling-stroke;
@@ -4024,7 +4149,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /* Дуга угла и квадратик прямого угла — тоньше самих линий: пометка поверх чертежа. */
 .sketch-angle-mark {
-  stroke: #5b4636;
+  stroke: var(--sketch-ink);
   stroke-width: 1.8;
   fill: none;
   vector-effect: non-scaling-stroke;
@@ -4039,15 +4164,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .sketch-line-caption {
   font-family: var(--sans);
   font-style: italic;
-  fill: #5b4636;
+  fill: var(--sketch-ink);
   paint-order: stroke;
-  stroke: #fbf7ee;
+  stroke: var(--sketch-paper);
   stroke-linejoin: round;
 }
 
 .sketch-angle-label.is-selected {
   fill: var(--accent);
-  stroke: #fbf7ee;
+  stroke: var(--sketch-paper);
 }
 
 /*
@@ -4057,24 +4182,24 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * занят `var(--accent)`, и два разных «выделено» на одном рисунке не различить.
  */
 .sketch-dot.is-accent {
-  fill: #c0392b;
+  fill: var(--sketch-accent);
 }
 
 .sketch-line.is-accent,
 .sketch-stroke.is-accent,
 .sketch-circle.is-accent,
 .sketch-angle-mark.is-accent {
-  stroke: #c0392b;
+  stroke: var(--sketch-accent);
 }
 
 .sketch-blob.is-accent {
-  stroke: #c0392b;
-  fill: #e8a08a;
+  stroke: var(--sketch-accent);
+  fill: var(--sketch-accent-fill);
 }
 
 .sketch-label-text.is-accent,
 .sketch-angle-label.is-accent {
-  fill: #c0392b;
+  fill: var(--sketch-accent);
 }
 
 /* Выбор в приложении перекрывает выделение цветом: это разные вопросы, и «что сейчас
@@ -4186,7 +4311,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /** The segment being drawn right now, following the pointer — not yet a committed line. */
 .sketch-draw-preview {
-  stroke: #5b4636;
+  stroke: var(--sketch-ink);
   stroke-width: 2;
   stroke-dasharray: 5 4;
   stroke-linecap: round;
@@ -4228,7 +4353,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   /* Same warm canvas as the real sketch, so a preview never reads as a different tool. */
-  background: #fbf7ee;
+  background: var(--sketch-paper);
 }
 
 .sketch-preset-item__title {
@@ -4288,9 +4413,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
  */
 .scene-label {
   font: 650 var(--scene-label-size, 12.5px)/1 var(--sans);
-  color: #16202e;
-  background: rgba(255, 255, 255, var(--scene-label-veil, 0.88));
-  border: 1px solid #ccd6e4;
+  color: var(--label-text);
+  background: rgb(var(--label-veil) / var(--scene-label-veil, 0.88));
+  border: 1px solid var(--label-border);
   border-radius: 5px;
   padding: 1px 5px;
   white-space: nowrap;
@@ -4299,9 +4424,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /* Подпись призрака: что появится по щелчку. Приглушённее обычных, чтобы не спорить с ними. */
 .scene-label--preview {
-  background: rgba(15, 118, 110, 0.92);
-  border-color: #0f766e;
-  color: #fff;
+  background: var(--label-preview);
+  border-color: var(--label-preview-border);
+  color: var(--label-preview-text);
   font-weight: 600;
 }
 
@@ -4310,15 +4435,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border: none;
   font-weight: 700;
   font-size: calc(var(--scene-label-size, 12.5px) * 1.04);
-  color: #4a5a6e;
+  /* The one label with no veil under it: its colour carries the contrast by itself. */
+  color: var(--label-axis);
   padding: 0;
-}
-
-/* The one scene label with no veil under it (see `.scene-label` above): its own colour has
-   to carry the contrast against the canvas by itself, and a muted slate tuned for the light
-   canvas reads as almost invisible against the dark one. */
-:root[data-theme='dark'] .scene-label--axis {
-  color: #94a3b8;
 }
 
 /*
@@ -4327,16 +4446,16 @@ body:has(.modal-backdrop) .storage-warning--actions {
  */
 .scene-label--origin {
   font-size: var(--scene-label-size, 12.5px);
-  color: #16202e;
-  background: rgba(255, 255, 255, var(--scene-label-veil, 0.88));
-  border: 1px solid #ccd6e4;
+  color: var(--label-text);
+  background: rgb(var(--label-veil) / var(--scene-label-veil, 0.88));
+  border: 1px solid var(--label-border);
   border-radius: 5px;
   padding: 1px 5px;
 }
 
 .scene-label--aux {
-  color: #0f766e;
-  border-color: #a7d8d2;
+  color: var(--label-aux);
+  border-color: var(--label-aux-border);
 }
 
 /*
@@ -4345,9 +4464,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * selection rather than as one more point name, and the back row finds it by that colour.
  */
 .scene-label--measure {
-  color: #3f6212;
-  border-color: #bef264;
-  background: rgba(255, 255, 255, min(0.97, calc(var(--scene-label-veil, 0.88) + 0.06)));
+  color: var(--label-measure);
+  border-color: var(--label-measure-border);
+  background: rgb(var(--label-veil) / min(0.97, calc(var(--scene-label-veil, 0.88) + 0.06)));
   font-weight: 700;
 }
 
@@ -4363,27 +4482,32 @@ body:has(.modal-backdrop) .storage-warning--actions {
  */
 .scene-label--cue-a {
   color: var(--cue-a);
-  border-color: #b9cdf8;
 }
 
 .scene-label--cue-b {
   color: var(--cue-b);
-  border-color: #d3c2fa;
 }
 
 .scene-label--cue-result {
   color: var(--cue-result);
-  border-color: #f6c6d3;
 }
 
 .scene-label--cue-aux {
   color: var(--cue-aux);
-  border-color: #d3dae4;
 }
 
 .scene-label--cue-focus {
   color: var(--cue-focus);
-  border-color: #edb8f2;
+}
+
+/* The border is the cue colour faded into the panel: a tint of the label's own ink that
+   frames it on either theme without competing with the letters. */
+.scene-label--cue-a,
+.scene-label--cue-b,
+.scene-label--cue-result,
+.scene-label--cue-aux,
+.scene-label--cue-focus {
+  border-color: color-mix(in srgb, currentColor 35%, var(--panel));
 }
 
 /* ───────────────────────── выносной чертёж ───────────────────────── */
@@ -4819,7 +4943,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 /* A refused position of a followed answer stands where the answer stood (D-069). */
 .answer__refusal {
   flex: 1 1 12em;
-  color: var(--danger, #a72222);
+  color: var(--danger);
   font-size: var(--fs-secondary);
   font-weight: 600;
 }
@@ -5055,7 +5179,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(16, 26, 40, 0.42);
+  background: var(--backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5066,7 +5190,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .modal {
   background: var(--panel);
   border-radius: 14px;
-  box-shadow: 0 20px 60px rgba(10, 20, 35, 0.28);
+  box-shadow: var(--shadow-modal);
   width: min(560px, 100%);
   max-height: 100%;
   display: flex;
@@ -5200,7 +5324,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .field-error {
   margin: 8px 0 0;
-  color: var(--danger, #a72222);
+  color: var(--danger);
   font-size: 13px;
   font-weight: 650;
 }
@@ -5501,7 +5625,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
     display: flex; flex-wrap: wrap; gap: 8px; padding: 12px;
     max-height: max(100px, calc(100dvh - 220px)); overflow-y: auto;
     margin-top: 6px; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 8px; box-shadow: 0 8px 24px #0002;
+    border-radius: 8px; box-shadow: var(--shadow-popover);
   }
   .topbar__panel .topbar__history { width: 100%; }
 }
@@ -5604,7 +5728,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--panel);
   color: var(--accent);
   border-color: var(--border);
-  box-shadow: 0 2px 6px rgb(20 40 70 / 7%);
+  box-shadow: var(--shadow-sm);
 }
 .tasks-toolbar,
 .tasks-filters,
@@ -6221,14 +6345,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
 /* Private service analytics: a separate route keeps teacher-work controls out of an
    operational report, while the shared button and target-size tokens retain the same input
    affordances on desktop and an interactive board. */
-.analytics-page { min-height: 100vh; max-width: 1240px; margin: 0 auto; padding: clamp(24px, 5vw, 64px); color: var(--text); background: var(--bg, #f7f7f5); }
+.analytics-page { min-height: 100vh; max-width: 1240px; margin: 0 auto; padding: clamp(24px, 5vw, 64px); color: var(--text); background: var(--bg); }
 .analytics-page__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 36px; }
 .analytics-page__header h1 { margin: 0; font-size: clamp(30px, 5vw, 48px); line-height: 1.05; }
 .analytics-page__header p:not(.analytics-page__eyebrow) { max-width: 700px; margin: 12px 0 0; color: var(--text-secondary); font-size: 17px; line-height: 1.5; }
 .analytics-page__eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .analytics-page__period { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
 .analytics-page__period h2 { margin: 0 12px 0 0; font-size: 20px; }
-.analytics-page__period .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast, white); }
+.analytics-page__period .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .analytics-page__notice { max-width: 680px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); line-height: 1.5; }
 .analytics-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 0 0 30px; }
 .analytics-card { min-height: 154px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; }

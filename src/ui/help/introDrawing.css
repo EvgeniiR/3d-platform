@@ -1,2 +1,41 @@
+:root {
+  /* The introduction's drawing, and the card it hangs on in the welcome and in help. */
+  --illustration-from: #f0f5ff;
+  --illustration-to: #e7eefb;
+  --intro-face-top: #eaf0fb;
+  --intro-face-side: #dfe8f7;
+  --intro-face-front: #f3f6fc;
+  --intro-hidden: #8392ab;
+  --intro-edge: #3c537a;
+  --intro-label: #263c62;
+  --intro-section: #e88b24;
+  --intro-section-fill: #f2c791;
+  --intro-point: #0f766e;
+}
+
+/* The same box lit from the dark side: faces a step above the card, edges and names light. */
+:root[data-theme='dark'] {
+  --illustration-from: #18233b;
+  --illustration-to: #131c30;
+  --intro-face-top: #22324d;
+  --intro-face-side: #1c2b44;
+  --intro-face-front: #273955;
+  --intro-hidden: #7d8ca6;
+  --intro-edge: #a9bcd8;
+  --intro-label: #d5e0f0;
+  --intro-section-fill: #e8a95a;
+  --intro-point: #34d3ba;
+}
+
 .intro-drawing { display: block; width: 100%; height: auto; overflow: visible; }
-.intro-drawing__labels { font-family: inherit; }
+.intro-drawing__labels { font-family: inherit; fill: var(--intro-label); }
+.intro-drawing__labels--point { fill: var(--intro-point); }
+.intro-drawing__face-top { fill: var(--intro-face-top); }
+.intro-drawing__face-side { fill: var(--intro-face-side); }
+.intro-drawing__face-front { fill: var(--intro-face-front); }
+.intro-drawing__hidden { stroke: var(--intro-hidden); }
+.intro-drawing__edges { stroke: var(--intro-edge); }
+.intro-drawing__vertices { fill: var(--intro-edge); }
+.intro-drawing__trace { stroke: var(--intro-section); }
+.intro-drawing__section { fill: var(--intro-section-fill); stroke: var(--intro-section); }
+.intro-drawing__points { fill: var(--intro-point); }

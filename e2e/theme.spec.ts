@@ -1,0 +1,98 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { nextFrames, waitForScene } from './helpers';
+import { illegibleText } from './legibility';
+
+/**
+ * The two themes, as a teacher meets them.
+ *
+ * The theme a first visit opens with, and — on each theme — every piece of text on the main
+ * screens measured against what is really behind it. The contrast unit test reads the token
+ * sets; only the drawn page shows a token laid on the wrong surface, a rule that never used
+ * the tokens, or a label whose veil lets the canvas through.
+ */
+
+async function chooseTheme(page: Page, label: 'Светлая' | 'Тёмная'): Promise<void> {
+  const menu = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
+  if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+  await page.getByRole('group', { name: 'Тема оформления' }).getByRole('button', { name: label, exact: true }).click();
+  await page.keyboard.press('Escape');
+}
+
+async function legible(page: Page, screen: string, scope = 'body'): Promise<void> {
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await nextFrames(page);
+  expect(await illegibleText(page, scope), screen).toEqual([]);
+}
+
+test('a first visit opens light even when the system prefers dark, and a chosen theme is kept', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  await waitForScene(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  await chooseTheme(page, 'Тёмная');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await waitForScene(page, false);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`every visible text reads against what is behind it — ${theme} theme`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.addInitScript((chosen) => localStorage.setItem('theme', chosen), theme);
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
+    await expect(welcome).toBeVisible();
+    await legible(page, 'welcome', '.modal');
+    await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await waitForScene(page, false);
+    // The first board: the statement linked to the figure, with its empty fields.
+    await legible(page, 'board');
+
+    await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+    const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+    await library.getByText('Куб: M — середина CC', { exact: false }).first().click();
+    const open = library.getByRole('button', { name: 'Открыть задачу' }).first();
+    await expect(open).toBeVisible();
+    await legible(page, 'library', '.modal');
+    await open.click();
+    await expect(library).toBeHidden();
+    await page.getByRole('button', { name: 'Решить', exact: true }).click();
+    await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+    await page.locator('.step').nth(1).click();
+    await expect(page.locator('.viewport-labels .scene-label--cue').first()).toBeVisible();
+    // The solved board: primary buttons, statement tokens in their accents, cue labels.
+    await legible(page, 'solved');
+
+    await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
+    await legible(page, 'display menu', '.popover__panel');
+    await page.keyboard.press('Escape');
+
+    for (const [tab, drawing] of [['Развёртка', '.net-svg'], ['Проекция', '.proj-svg'], ['Набросок', '.sketch-svg']] as const) {
+      await page.locator('.center-tabs').getByRole('button', { name: tab }).first().click();
+      await expect(page.locator(drawing)).toBeVisible();
+      await legible(page, tab);
+    }
+    // A ready sketch puts the pencil on the paper.
+    await page.getByRole('button', { name: 'Готовые схемы', exact: true }).click();
+    await page.locator('.sketch-preset-item').first().click();
+    await expect(page.locator('.sketch-svg .sketch-name').first()).toBeVisible();
+    await legible(page, 'sketch');
+
+    await page.locator('.center-tabs').getByRole('button', { name: 'Фигура' }).first().click();
+    await page.getByRole('button', { name: 'Пометки', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'К фигуре', exact: true })).toBeVisible();
+    await legible(page, 'notes');
+    await page.getByRole('button', { name: 'К фигуре', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Справка', exact: true }).click();
+    await legible(page, 'help', '.modal');
+    await page.getByRole('button', { name: 'Начать знакомство', exact: true }).click();
+    await expect(page.locator('.practice-guide')).toBeVisible();
+    await legible(page, 'guided lesson');
+  });
+}

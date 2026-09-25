@@ -26,11 +26,12 @@ export function NotesIcon() {
 type TextItem = Extract<InkItem, { kind: 'text' }>;
 type StrokeItem = Exclude<InkItem, TextItem>;
 const Stroke = memo(function Stroke({ item }: { item: StrokeItem }) {
-  const color = item.kind === 'marker' ? '#efb619' : '#b43e32';
+  // A style rather than a presentation attribute: only a style can name a theme token.
+  const color = item.kind === 'marker' ? 'var(--ink-marker)' : 'var(--ink-pen)';
   return <g data-ink-kind={item.kind} opacity={item.kind === 'marker' ? 0.34 : 1}>
     {item.points.length === 1
-      ? <circle cx={item.points[0][0]} cy={item.points[0][1]} r={INK_WIDTH[item.kind] / 2} fill={color} />
-      : <path d={smoothOpenPathD(item.points)} fill="none" stroke={color} strokeWidth={INK_WIDTH[item.kind]} strokeLinecap="round" strokeLinejoin="round" />}
+      ? <circle cx={item.points[0][0]} cy={item.points[0][1]} r={INK_WIDTH[item.kind] / 2} style={{ fill: color }} />
+      : <path d={smoothOpenPathD(item.points)} fill="none" style={{ stroke: color }} strokeWidth={INK_WIDTH[item.kind]} strokeLinecap="round" strokeLinejoin="round" />}
   </g>;
 });
 

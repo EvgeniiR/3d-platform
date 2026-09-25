@@ -5,7 +5,6 @@ import type { Action, AppState } from '../app/store';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
-import { cssColor, PALETTE } from '../scene/palette';
 import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
@@ -766,9 +765,9 @@ function SolutionView({
                 Итоговый чертёж
               </Button>
               <span className="legend">
-                <span className="legend__item" style={{ color: cssColor(PALETTE.cue.a) }}>первый объект</span>
-                <span className="legend__item" style={{ color: cssColor(PALETTE.cue.b) }}>второй объект</span>
-                <span className="legend__item" style={{ color: cssColor(PALETTE.cue.result) }}>ответ</span>
+                <span className="legend__item" style={{ color: 'var(--cue-a)' }}>первый объект</span>
+                <span className="legend__item" style={{ color: 'var(--cue-b)' }}>второй объект</span>
+                <span className="legend__item" style={{ color: 'var(--cue-result)' }}>ответ</span>
               </span>
             </div>
           ) : null}

@@ -1,32 +1,22 @@
-/** Единая палитра сцены и панелей: чтобы подсветка шага и подписи совпадали по цвету. */
+/** One palette for the scene and the panels, so a step's highlight and its labels match. */
 
 /**
- * Оттенки, общие для обеих тем.
+ * Hues shared by both themes.
  *
- * Это сигнальные цвета — построенный отрезок, наведение, выбор, ореол знакомства, точка,
- * которую можно перенести, — и цвета подсказки шага решения. Они уже подобраны так, чтобы
- * различаться при протанопии и дейтеранопии и не сливаться друг с другом (см. `drawn`,
- * `axisX/Y/Z`, `selection`, `hover` ниже в истории палитры), а тест на контраст сравнивает
- * их с CSS-токенами `--cue-*`, которые от темы тоже не зависят (`statementAccent.test.ts`).
- * Заново подбирать их под тёмный фон означало бы удвоить этот разбор без надобности: все
- * они достаточно яркие и насыщенные, чтобы читаться и на светлом, и на тёмном холсте.
+ * The bright signal colours — a constructed segment, hover, selection, the practice halo, a
+ * point that can be dragged — are saturated and light enough to hold on either canvas: each
+ * clears 4.5:1 against the dark one and keeps the distance to its neighbours it has on the
+ * light one. The step cue colours are not among them (see `THEMED`).
  */
 const SHARED = {
-  drawn: 0xe07b1a,
-  /** Round solids are mathematical objects, not orange user constructions. */
+  /**
+   * Every segment the teacher constructs. A shade deeper than the bright orange it replaced
+   * (#e07b1a), which stood at 2.8:1 against the light canvas — below the 3:1 a line that
+   * carries meaning needs, and the first to wash out on a projector. The deeper shade also
+   * sits further from `hover` and `practice` for a red-green deficient eye.
+   */
+  drawn: 0xd06e12,
   practice: 0xffa400,
-  cue: {
-    a: 0x2563eb,
-    b: 0x7c3aed,
-    /** Малиновый, а не тот же красный, что `--danger` в стилях: подсказка «ответ» —
-     *  не сообщение об ошибке, и в цвете это не должно читаться одинаково. */
-    result: 0xe11d48,
-    /** Приглушённый: держит плоскость проекции и прочий фон шага не громче фигуры. */
-    aux: 0x64748b,
-    /** Отдельный от `aux`: тем же серым красили и объект, на который наведена ссылка
-     *  в условии, — а фигура и так серо-голубая, такая подсветка на ней терялась. */
-    focus: 0xc026d3,
-  },
   /**
    * Лаймовый, а не соседний оттенок красного: рядом с `cue.result` любой розовый
    * или алый почти сливался с ним по светлоте, различить их выручал бы только тон
@@ -43,11 +33,15 @@ const SHARED = {
 };
 
 /**
- * Оттенки, которые меняются вместе с темой: фон сцены и цвета самой фигуры читаются
- * на светлом холсте иначе, чем на тёмном, и должны заново пройти тот же контрастный
- * разбор, что и текст площадки (`src/ui/contrast.test.ts`).
+ * Hues that change with the theme: the canvas, the figure itself, the axes, and the cue
+ * colours of a solution step.
+ *
+ * The cue colours belong here because the light set is tuned against a light canvas: its
+ * blue and violet sit at 3.1–3.4:1 against the dark one, the first lines a projector would
+ * lose. `--cue-*` in `styles.css` carries the same numbers per theme, and
+ * `statementAccent.test.ts` holds each CSS set to its palette.
  */
-const LIGHT_STRUCTURE = {
+const LIGHT = {
   /** Тот же цвет, что и `--scene-surface` в стилях: с ним сливается активная вкладка. */
   background: 0xf4f6fa,
   face: 0xa9c1de,
@@ -68,34 +62,77 @@ const LIGHT_STRUCTURE = {
    *  и почти неотличимым синим их было не развести. */
   axisZ: 0x312e81,
   grid: 0xc9d2e0,
+  cue: {
+    a: 0x2563eb,
+    b: 0x7c3aed,
+    /** Малиновый, а не тот же красный, что `--danger` в стилях: подсказка «ответ» —
+     *  не сообщение об ошибке, и в цвете это не должно читаться одинаково. */
+    result: 0xe11d48,
+    /** Приглушённый: держит плоскость проекции и прочий фон шага не громче фигуры. */
+    aux: 0x64748b,
+    /** Отдельный от `aux`: тем же серым красили и объект, на который наведена ссылка
+     *  в условии, — а фигура и так серо-голубая, такая подсветка на ней терялась. */
+    focus: 0xc026d3,
+  },
+  /** The two segment colours of `SEGMENT_COLORS` that are not cue colours. */
+  segment: {
+    /**
+     * Emerald rather than the bright #22c55e it replaced (2.1:1 against the light canvas):
+     * dark enough for 3:1, and leaning to blue-green so that darkening it did not walk it
+     * onto the Y axis or, for a deuteranope, onto `cue.result`.
+     */
+    green: 0x059669,
+    /** The neutral ink: near-black on the light canvas. */
+    neutral: 0x57534e,
+  },
 };
 
 /**
- * Тёмная тема держит те же различия по светлоте между собой, что и светлая — только
- * перевёрнутые: то, что было тёмным на светлом фоне (рёбра, вершины, оси), становится
- * светлым на тёмном, а то, что уже было ярким сигнальным цветом (`SHARED`), не трогается.
- * `--scene-surface` в тёмной теме стилей хранит то же число, что `background` здесь —
- * `contrast.test.ts` и `palette.test.ts` держат оба места в соответствии друг другу.
+ * The dark theme keeps the light one's differences in lightness, inverted: what was dark on
+ * the light canvas (edges, vertices) turns light on the dark one. `--scene-surface` in the
+ * dark block of the stylesheet holds the same number as `background` here —
+ * `contrast.test.ts` and `palette.test.ts` keep the two in step.
  */
-const DARK_STRUCTURE: typeof LIGHT_STRUCTURE = {
+const DARK: typeof LIGHT = {
   background: 0x10192a,
   face: 0x5b82ad,
   edge: 0x9db3cf,
   solid: 0x22b8c7,
   vertex: 0xe8edf5,
   aux: 0x34d3ba,
-  axisX: 0xf87171,
-  axisY: 0x4ade80,
-  axisZ: 0xa5b4fc,
+  /**
+   * Muted rather than bright: an axis is background, and a light red X axis stood almost on
+   * top of `cue.result` — the answer's colour. Lower lightness keeps all three apart from
+   * the cue colours for a red-green deficient eye too, the way the light triad is kept apart
+   * from `drawn`.
+   */
+  axisX: 0xb45a32,
+  axisY: 0x2f9458,
+  axisZ: 0x7078d0,
   grid: 0x22304a,
+  cue: {
+    /**
+     * The first object is the darker blue and the second the light lavender, not two
+     * equally light tints: blue and violet of one lightness collapse into one colour for a
+     * deuteranope, and on the light theme that pair relies on hue alone. Here the lightness
+     * difference carries it (4.8:1 and 9.5:1 against the canvas).
+     */
+    a: 0x3b82f6,
+    b: 0xc4b5fd,
+    result: 0xfb7185,
+    aux: 0x8391a7,
+    focus: 0xe879f9,
+  },
+  segment: {
+    green: 0x22c55e,
+    /** The neutral ink stays the colour that stands out least from the page: light grey here. */
+    neutral: 0xd6d3d1,
+  },
 };
 
 export type ThemeName = 'light' | 'dark';
 
-const THEMED_PALETTE: Record<ThemeName, typeof LIGHT_STRUCTURE> = {
-  light: LIGHT_STRUCTURE,
-  dark: DARK_STRUCTURE,
-};
+const THEMED: Record<ThemeName, typeof LIGHT> = { light: LIGHT, dark: DARK };
 
 /**
  * Палитра — общий изменяемый объект, а не значение: сцена и оба плоских чертежа читают
@@ -103,11 +140,16 @@ const THEMED_PALETTE: Record<ThemeName, typeof LIGHT_STRUCTURE> = {
  * модуля, поэтому смена темы меняет именно эти поля, не заменяя сам объект и не заставляя
  * никого, кто уже сделал `import { PALETTE }`, получать новую ссылку.
  */
-export const PALETTE = { ...LIGHT_STRUCTURE, ...SHARED };
+export const PALETTE = { ...LIGHT, ...SHARED };
+
+/** The palette of a theme without switching to it — for checks that compare the two. */
+export function themePalette(theme: ThemeName): typeof PALETTE {
+  return { ...THEMED[theme], ...SHARED };
+}
 
 /** Переключает тему на месте: см. комментарий у `PALETTE`. */
 export function setPaletteTheme(theme: ThemeName): void {
-  Object.assign(PALETTE, THEMED_PALETTE[theme]);
+  Object.assign(PALETTE, THEMED[theme]);
 }
 
 export type CueColorKey = keyof typeof PALETTE.cue;
@@ -121,14 +163,16 @@ export type CueColorKey = keyof typeof PALETTE.cue;
  * месте, а сохранённая задача остаётся читаемой.
  */
 export const SEGMENT_COLORS = [
-  { key: 'default', label: 'обычный', value: PALETTE.drawn },
-  { key: 'blue', label: 'синий', value: PALETTE.cue.a },
-  { key: 'violet', label: 'фиолетовый', value: PALETTE.cue.b },
-  { key: 'red', label: 'красный', value: PALETTE.cue.result },
+  { key: 'default', label: 'обычный' },
+  { key: 'blue', label: 'синий' },
+  { key: 'violet', label: 'фиолетовый' },
+  { key: 'red', label: 'красный' },
   // Свои значения, а не PALETTE.axisY / PALETTE.edge: отрезок вдоль оси или рядом
   // с ребром фигуры не должен сливаться с ними в один и тот же цвет.
-  { key: 'green', label: 'зелёный', value: 0x22c55e },
-  { key: 'dark', label: 'тёмный', value: 0x57534e },
+  { key: 'green', label: 'зелёный' },
+  // Stored as `dark`, the code it has always had; the label names what it is on both
+  // themes — near-black ink on the light canvas, light grey on the dark one.
+  { key: 'dark', label: 'серый' },
 ] as const;
 
 export type SegmentColor = (typeof SEGMENT_COLORS)[number]['key'];
@@ -142,8 +186,17 @@ export function isSegmentColor(value: unknown): value is SegmentColor {
  * построенный отрезок оранжевым, — поэтому у нетронутой фигуры ничего не меняется.
  */
 export function segmentColor(kind: 'edge' | 'drawn', color?: SegmentColor): number {
-  if (!color || color === 'default') return kind === 'edge' ? PALETTE.edge : PALETTE.drawn;
-  return (SEGMENT_COLORS.find((option) => option.key === color) as { value: number }).value;
+  switch (color) {
+    case undefined:
+    case 'default': return kind === 'edge' ? PALETTE.edge : PALETTE.drawn;
+    // The value is read from the palette at the call, not captured at import: the cue
+    // colours and the neutral ink change with the theme.
+    case 'blue': return PALETTE.cue.a;
+    case 'violet': return PALETTE.cue.b;
+    case 'red': return PALETTE.cue.result;
+    case 'green': return PALETTE.segment.green;
+    case 'dark': return PALETTE.segment.neutral;
+  }
 }
 
 /** Default bodies have their own colour; an explicit teacher choice still wins. */

@@ -1,3 +1,14 @@
+:root {
+  /* A remark set beside the lesson text: a quiet teal, apart from the blue of actions. */
+  --help-callout: #f0f6f7;
+  --help-callout-border: #6f9895;
+}
+
+:root[data-theme='dark'] {
+  --help-callout: #12262a;
+  --help-callout-border: #4f8a86;
+}
+
 /* The illustrated handbook keeps its own reading layout within the ordinary modal shell. */
 .modal.modal--help {
   width: min(1280px, 100%);
@@ -148,7 +159,7 @@
   cursor: default;
 }
 .help-button--primary {
-  color: #fff;
+  color: var(--on-accent);
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -208,7 +219,7 @@
 }
 .help-step-map button[aria-current] > span:first-child {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 .help-lesson-grid {
@@ -247,8 +258,8 @@
 }
 .help-callout {
   padding: 13px 15px;
-  background: #f0f6f7;
-  border-left: 3px solid #6f9895;
+  background: var(--help-callout);
+  border-left: 3px solid var(--help-callout-border);
   border-radius: 0 7px 7px 0;
   font-size: var(--fs-secondary);
   line-height: 1.55;
@@ -262,7 +273,7 @@
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #f4f6f8;
+  background: var(--panel-soft);
 }
 .help-lesson-visual img {
   display: block;
@@ -351,7 +362,7 @@
   border: 1px solid var(--accent-border);
   border-radius: 12px;
   padding: 18px;
-  background: #f7fafc;
+  background: var(--panel-soft);
 }
 .help-practice__heading {
   display: flex;
@@ -395,7 +406,7 @@
   font-size: var(--help-body);
 }
 .help-practice input[aria-invalid="true"] {
-  border-color: #b05640;
+  border-color: var(--danger);
 }
 .help-practice__result {
   min-height: 60px;
@@ -404,7 +415,7 @@
   font-size: 25px;
 }
 .help-practice__error {
-  color: #924a38;
+  color: var(--danger-strong);
   font-size: var(--fs-secondary);
 }
 .help-practice__arrow {
@@ -686,16 +697,16 @@
 .modal--help .modal__header { padding: 16px 24px; }
 .help-navigation__label { color: var(--text-secondary); font-weight: 600; font-size: 12px; letter-spacing: .055em; text-transform: uppercase; }
 .help-navigation__tab { border-radius: 8px; }
-.help-navigation__tab.is-active { background: #eaf1ff; border-color: #dce6fa; box-shadow: inset 3px 0 #4278d7; }
+.help-navigation__tab.is-active { background: var(--accent-soft); border-color: var(--accent-border); box-shadow: inset 3px 0 var(--accent); }
 .help-start__hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: center; gap: 28px; padding: 12px 0 26px; }
 .help-start__copy { min-width: 0; }
-.help-start__eyebrow { color: #5876a3; font-size: var(--help-small); font-weight: 600; }
+.help-start__eyebrow { color: var(--accent); font-size: var(--help-small); font-weight: 600; }
 .help-start .help-start__copy h3 { font-size: 32px; line-height: 1.13; letter-spacing: -.035em; max-width: 14ch; margin-bottom: 18px; }
 .help-start__copy .help-lead { margin-bottom: 20px !important; }
 .help-start__meta { color: var(--text-secondary); font-size: var(--help-small); }
 .help-start__copy .help-button--primary { width: 100%; max-width: 340px; min-height: 48px; border-radius: 9px; }
 .help-start__safety { color: var(--text-secondary); font-size: var(--help-small); line-height: 1.5; margin: 14px 0 0 !important; }
-.help-start__visual.help-lesson-visual { margin: 0; padding: 22px 18px 16px; background: linear-gradient(145deg, #f1f5fd, #eaf0fa); border: 0; border-radius: 16px; }
+.help-start__visual.help-lesson-visual { margin: 0; padding: 22px 18px 16px; background: linear-gradient(145deg, var(--illustration-from), var(--illustration-to)); border: 0; border-radius: 16px; }
 .help-start__visual .intro-drawing { max-height: 315px; }
 .help-start__visual figcaption { text-align: center; font-size: 13px; padding-top: 12px; }
 .help-start__orientation { padding: 15px 0 22px; margin: 0 !important; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: var(--help-small); line-height: 1.65; }
@@ -703,9 +714,9 @@
 .help-start__routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
 .help-start__route { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; min-height: 112px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); text-align: left; cursor: pointer; font: inherit; color: var(--text); }
 .help-start__route::after { content: '→'; color: var(--accent); font-size: 19px; margin-top: auto; }
-.help-start__route strong { font-size: 15px; line-height: 1.35; color: #31568e; }
+.help-start__route strong { font-size: 15px; line-height: 1.35; color: var(--accent-strong); }
 .help-start__route span { font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
-.help-start__route:hover { border-color: #91b1e6; background: #f7faff; }
+.help-start__route:hover { border-color: var(--accent-border); background: var(--accent-soft); }
 .help-start__route:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (pointer: coarse) { .help-start__route strong { font-size: 17px; } .help-start__route span, .help-start__visual figcaption { font-size: 15px; } .help-navigation__label { font-size: 14px; } }
 @media (max-width: 1100px) { .help-start__hero { gap: 18px; } .help-start .help-start__copy h3 { font-size: 28px; } .help-start__routes { grid-template-columns: 1fr; } .help-start__route { min-height: var(--target); display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr) auto; gap: 16px; align-items: center; padding: 12px 14px; } .help-start__route::after { margin: 0; } }

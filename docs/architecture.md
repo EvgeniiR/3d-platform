@@ -4366,36 +4366,62 @@ necessary.
 ### Theme
 
 «Оформление ▾» → «Тема» offers a light and a dark interface, the whole application at
-once — the panels, the 3D scene, and the net and orthographic drawings. It is a device
-preference like the camera, not lesson preparation (D-016): it is read from and written to
-`localStorage` in `src/app/theme.ts`, never enters the document, `DraftSnapshot`, or undo
-history, and stays a fixed pair of themes rather than an open choice of arbitrary colors, to
-keep the same bounded testing surface as the rest of the platform's colors.
+once — the panels, the 3D scene, the net and orthographic drawings, the sketch, the notes
+over the scene, the guided lesson and help. It is a device preference like the camera, not
+lesson preparation (D-016): it is read from and written to `localStorage` in
+`src/app/theme.ts`, never enters the document, `DraftSnapshot`, or undo history, and stays a
+fixed pair of themes rather than an open choice of arbitrary colors, to keep the same
+bounded testing surface as the rest of the platform's colors.
+
+Without a stored choice the theme is light, whatever the operating system prefers. The
+platform is shown to a class first of all, and a projector cannot draw black: room light
+lifts a dark canvas to grey and takes the contrast with it. Following the system scheme
+would carry a teacher's dark desktop onto the classroom projector without the teacher ever
+choosing it.
 
 A theme switch does two things at once, from the same `Theme` value: `document.documentElement.dataset.theme`
-selects the CSS token set (`:root[data-theme='dark']` in `styles.css`, mirroring every
-token the light `:root` defines), and `setPaletteTheme` in `src/scene/palette.ts` repaints
-the *same* `PALETTE` object in place — the scene and the flat drawings already read
-`PALETTE.xxx` fresh at every rebuild rather than caching it at import, and `App`'s one
-`figure` memo (the single place a colour name becomes a number, feeding all three
-drawings) simply lists the theme among its dependencies, so a switch reaches every drawing
-through the same recomputation any other recolouring already goes through, without a
-second, parallel repaint path.
+selects the CSS token set, and `setPaletteTheme` in `src/scene/palette.ts` repaints the
+*same* `PALETTE` object in place — the scene and the flat drawings read `PALETTE.xxx` fresh
+at every rebuild rather than caching it at import, and `App`'s one `figure` memo (the single
+place a colour name becomes a number, feeding all three drawings) lists the theme among its
+dependencies, so a switch reaches every drawing through the same recomputation any other
+recolouring goes through. The solution cues ride on the same rebuild: the viewport redraws
+them when it sees a new cue palette, and the projection's cue overlay lists the theme too.
 
-The signal colours — `drawn`, the cue colours of a solution step, selection, hover, the
-practice ring, the draggable halo — are the same numbers on both themes: they were already
-tuned for legibility and colour-blind safety against either kind of canvas, so retuning them
-per theme would be a second version of that same analysis without a reason. Only the
-structural colours that read as light-on-dark or dark-on-light — the canvas background,
-the default face and edge colour, vertices, the axis triad, the grid — change with the
-theme. The two CSS `-soft` tokens paired with the shared cue colours (`--cue-a-soft` and
-`--cue-b-soft`; `--cue-result-soft` already had contrast to spare) get their own dark
-values for the same reason: a light tint under a light theme's text becomes a light tint
-under dark text otherwise, and a scene or statement token would stop reading as filled at
-all. `src/ui/contrast.test.ts` runs the same WCAG sweep over both `:root` blocks, and
-`src/scene/palette.test.ts` checks that a theme switch repaints `PALETTE` in place — same
-object, new numbers — and that its dark background matches the dark `--scene-surface`
-token, the way the light pair has always had to be kept in step by hand.
+Every colour a component shows is a token. The numbers live only in `:root` and
+`:root[data-theme='dark']` blocks — the shared set at the top of `styles.css`, and the
+local sets a self-contained part keeps beside its rules (the sketch's pencil palette, the
+teacher's chalk in `sceneInk.css`, the guided lesson's marks in `practice.css`, the
+introduction's drawing in `introDrawing.css`). A component rule names colours only through
+`var(--…)`; `src/ui/themeTokens.test.ts` fails on a colour literal anywhere else, on a dark
+token the light set lacks, and on a variable no stylesheet or component defines. That rule
+exists because the dark theme first shipped with a dozen components still painting light
+literals that no token check could see.
+
+What changes with the theme and what does not:
+
+- The structure — page, panels, borders, text, the canvas, the figure's faces, edges and
+  vertices, the grid — is inverted in lightness.
+- The step cue colours (`PALETTE.cue`, `--cue-*`) have a dark set of their own. The light
+  blue and violet sit at 3.1–3.4:1 against the dark canvas, and a deuteranope cannot tell
+  that pair apart by hue at all; the dark set separates them by lightness (a deeper blue for
+  the first object, a light lavender for the second). The axis triad is muted on the dark
+  canvas, so a light red X axis does not stand on top of the answer's colour. Segment
+  colours a teacher chooses follow the cue colours; the neutral one («серый», stored as
+  `dark`) is near-black on the light canvas and light grey on the dark one.
+- The bright signal colours — `drawn`, selection, hover, the practice halo, the draggable
+  halo — are the same numbers on both themes: they clear 4.5:1 on the dark canvas as they are.
+- On a solid accent fill the dark theme writes dark text (`--on-accent`), since its accent
+  is light, and a hovered accent brightens rather than darkens.
+
+`src/ui/contrast.test.ts` runs one WCAG sweep over both token sets — text on every surface
+and state fill, labels on their translucent veil over the canvas, controls floating over a
+drawing, the sketch's ink on its paper — and `e2e/theme.spec.ts` measures every visible
+piece of text against what is really behind it on the main screens of both themes, which
+catches a token laid on the wrong surface as well. `src/scene/palette.test.ts` holds the
+line colours to 3:1 on the light canvas and 4.5:1 on the dark one and keeps each theme's `background` equal to its
+`--scene-surface`; `statementAccent.test.ts` keeps each theme's `--cue-*` equal to its
+`PALETTE.cue`.
 
 ### The size of the drawing
 

@@ -237,13 +237,13 @@ test('оформление одинаково на развёртке и на в
   await page.getByRole('button', { name: /^Цвет зелёный/ }).click();
 
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await expect(page.locator('.net-drawn').first()).toHaveAttribute('stroke', '#22c55e');
+  await expect(page.locator('.net-drawn').first()).toHaveAttribute('stroke', '#059669');
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   // Смотрим из вершины: при взгляде на основание боковая грань видна с ребра,
   // и лежащий на ней отрезок вырождается в точку — показывать было бы нечего.
   await page.getByLabel('Относительно чего строить чертёж').selectOption({ label: 'A' });
-  await expect(page.locator('.proj-drawn').first()).toHaveAttribute('stroke', '#22c55e');
+  await expect(page.locator('.proj-drawn').first()).toHaveAttribute('stroke', '#059669');
 });
 
 test('оформление переживает ссылку на задачу', async ({ page }) => {

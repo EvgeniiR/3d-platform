@@ -2495,7 +2495,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const projectionOverlay = useMemo<ProjectionOverlay[]>(
     () => projectCues(projection, [...cues, ...contactCues, ...statementCues, ...hoverCues], state.flags.labels ? figure.points : []),
-    [contactCues, cues, figure.points, hoverCues, projection, state.flags.labels, statementCues],
+    // `theme` is not read here, but the cue colours `projectCues` writes down are.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contactCues, cues, figure.points, hoverCues, projection, state.flags.labels, statementCues, theme],
   );
 
   /**

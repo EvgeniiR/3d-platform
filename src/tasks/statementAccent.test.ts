@@ -15,14 +15,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { parseExact } from '../math/parse';
 import { radIsZero } from '../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
-import { PALETTE, cssColor } from '../scene/palette';
+import { cssColor, themePalette } from '../scene/palette';
+import { color } from '../ui/themeTokens.testSupport';
 import { solve } from '../solve/solvers';
 import { TASK_SPECS, type Cue, type Pt, type SlotSpec, type TaskKind } from '../solve/types';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
@@ -229,16 +228,11 @@ describe('the accent of a statement token', () => {
 });
 
 describe('accent colours', () => {
-  const css = readFileSync(fileURLToPath(new URL('../styles.css', import.meta.url)), 'utf-8');
-  const variable = (name: string): string => {
-    const match = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(css);
-    if (!match) throw new Error(`Переменная ${name} не найдена`);
-    return match[1].toLowerCase();
-  };
-
-  it('are the drawing colours themselves, not a second palette', () => {
-    for (const key of ['a', 'b', 'result', 'aux', 'focus'] as const) {
-      expect(variable(`--cue-${key}`), key).toBe(cssColor(PALETTE.cue[key]));
+  it('are the drawing colours themselves, not a second palette, on either theme', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      for (const key of ['a', 'b', 'result', 'aux', 'focus'] as const) {
+        expect(color(`--cue-${key}`, theme), `${theme} ${key}`).toBe(cssColor(themePalette(theme).cue[key]));
+      }
     }
   });
 });
