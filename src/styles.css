@@ -3791,7 +3791,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   --sketch-accent-fill: #c0574a;
 }
 
-sketch-panel {
+.sketch-panel {
   display: flex;
   flex-direction: column;
   height: 100%;
