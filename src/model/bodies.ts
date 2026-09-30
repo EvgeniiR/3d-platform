@@ -13,10 +13,11 @@
  * border where the label is written.
  */
 
+import type { Solid } from '../geometry/quadric';
 import { displayName } from '../math/format';
 import { radMul, radSign, type Rad } from '../math/rad';
 import { ExprError, parseExact } from '../math/parse';
-import { vEq, vLenSq, vSub, type V3 } from '../math/vec3';
+import { vApprox, vEq, vLenSq, vSub, type V3 } from '../math/vec3';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import type { BodyRadius, NewBody, ResolvedScene, Scene, SceneBody } from './types';
 
@@ -61,6 +62,22 @@ export function resolveBodyGeometry(
   return body.kind === 'cylinder'
     ? { kind: 'cylinder', base: bottom, top: other, radiusSq }
     : { kind: 'cone', base: bottom, apex: other, radiusSq };
+}
+
+/**
+ * A resolved round solid in the plain numbers a drawing uses.
+ *
+ * One conversion, asked by the 3D scene, both flat drawings, and a section lying on the
+ * body's own surface. Two copies could put the surface in two different places, and then
+ * a circular cut would dash against the wrong half of its own body.
+ */
+export function solidOfBody(shape: BodyGeometry, radiusSq: number): Solid {
+  const radius = Math.sqrt(Math.max(0, radiusSq));
+  return shape.kind === 'sphere'
+    ? { kind: 'sphere', center: vApprox(shape.center), radius }
+    : shape.kind === 'cylinder'
+      ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
+      : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
 }
 
 export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBody[] {

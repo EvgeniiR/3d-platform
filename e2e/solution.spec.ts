@@ -30,7 +30,7 @@ async function openLibraryTask(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Библиотека' });
   await dialog.getByRole('tab', { name: 'Задачник' }).click();
-  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Все задачи' }).click();
   await dialog.locator('.library-item').filter({ hasText: title }).click();
   await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await waitForScene(page);

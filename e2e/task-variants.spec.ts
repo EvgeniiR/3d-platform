@@ -6,7 +6,7 @@ async function openSchoolBook(page: Page) {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Все задачи' }).click();
   return dialog;
 }
 

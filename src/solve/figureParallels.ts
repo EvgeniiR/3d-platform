@@ -1,0 +1,152 @@
+/**
+ * The parallels a figure states by its definition.
+ *
+ * A school construction may draw a line parallel to another only when the parallelism is
+ * a premise, not an observation: the lateral edges of a prism are parallel because a prism
+ * is what it is, the opposite sides of a square base because the base is a square, two
+ * opposite faces of a box because the box is rectangular. Coordinates could confirm any
+ * parallelism at all, which is exactly why they cannot be its reason (D-091). This module
+ * names the parallels the template figures carry by definition, for the arguments that
+ * build on them: the geometric method (`src/solve/school.ts`) and the trace method
+ * (`src/solve/traces.ts`).
+ *
+ * Only a figure that is still exactly its template qualifies: a polyhedron edited by hand
+ * or built from free vertices has no definition to quote, and its reading is null.
+ */
+
+import { vEq, vParallel, vSub, type V3 } from '../math/vec3';
+import { resolveScene, sceneFromTemplate } from '../model/scene';
+import type { Scene } from '../model/types';
+
+/** A template figure whose vertices are exactly the template's, in the template's order. */
+export interface FigureReading {
+  templateId: 'cube' | 'box' | 'prism' | 'pyramid' | 'tetrahedron' | 'octahedron';
+  /** Sides of the base polygon for a prism or a pyramid; 0 otherwise. */
+  n: number;
+  vertices: V3[];
+}
+
+const TEMPLATES = ['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron'] as const;
+
+/**
+ * The template reading of the polyhedron bounded by `faces`, or null when the polyhedron is
+ * not exactly the scene's template figure — no template, a vertex moved or added.
+ */
+export function readFigure(scene: Scene | undefined, faces: readonly V3[][]): FigureReading | null {
+  const template = scene?.template;
+  const templateId = TEMPLATES.find((id) => id === template?.id);
+  if (!template || !templateId) return null;
+  const built = sceneFromTemplate(template.id, template.params);
+  if (!built.ok) return null;
+  const resolved = resolveScene(built.scene);
+  const vertices: V3[] = [];
+  for (const point of built.scene.points) {
+    if (point.role !== 'vertex') continue;
+    const at = resolved.byId.get(point.id)?.position;
+    if (!at) return null;
+    vertices.push(at);
+  }
+  const corners: V3[] = [];
+  for (const face of faces) for (const at of face) if (!corners.some((p) => vEq(p, at))) corners.push(at);
+  if (corners.length !== vertices.length || !corners.every((p) => vertices.some((v) => vEq(v, p)))) return null;
+  const n = templateId === 'prism' ? vertices.length / 2 : templateId === 'pyramid' ? vertices.length - 1 : 0;
+  return { templateId, n, vertices };
+}
+
+/**
+ * The pairs of faces a figure makes parallel by definition, as vertex indices in the
+ * template's order: the bases of a prism, the opposite faces of a box, and — with `lateral`
+ * — the opposite side faces of a regular prism with an even base.
+ *
+ * Only the pairs that claim parallelism carry the side faces. A caller measuring the
+ * distance between two parallel planes takes it along the segment joining corresponding
+ * vertices, and that segment is perpendicular to both planes only for the bases — between
+ * two opposite side faces of a hexagonal prism it is the long diagonal `AD = 4`, while the
+ * planes are `2√3` apart.
+ */
+export function parallelFaceIndices(templateId: string, vertexCount: number, lateral: boolean): [number[], number[]][] {
+  const pairs: [number[], number[]][] = [];
+  if (templateId === 'prism') {
+    const n = vertexCount / 2;
+    const ring = (offset: number) => Array.from({ length: n }, (_, i) => offset + i);
+    pairs.push([ring(0), ring(n)]);
+    if (lateral && n % 2 === 0) {
+      const face = (k: number) => [k, (k + 1) % n, n + ((k + 1) % n), n + k];
+      for (let i = 0; i < n / 2; i += 1) pairs.push([face(i), face(i + n / 2)]);
+    }
+  }
+  if (templateId === 'cube' || templateId === 'box') {
+    pairs.push([[0, 1, 2, 3], [4, 5, 6, 7]], [[0, 1, 5, 4], [3, 2, 6, 7]], [[0, 3, 7, 4], [1, 2, 6, 5]]);
+  }
+  return pairs;
+}
+
+/** Why a pair from `parallelFaceIndices` is parallel, as the words after «грани … и … параллельны». */
+export function parallelFacesReason(figure: FigureReading, first: readonly number[]): string {
+  if (figure.templateId === 'cube') return 'противоположные грани куба';
+  if (figure.templateId === 'box') return 'противоположные грани прямоугольного параллелепипеда';
+  const base = first.every((index) => index < figure.n) || first.every((index) => index >= figure.n);
+  return base ? 'основания призмы' : 'противоположные боковые грани правильной призмы';
+}
+
+function ngonName(n: number): string {
+  const names: Record<number, string> = { 3: 'правильный треугольник', 4: 'квадрат', 6: 'правильный шестиугольник', 8: 'правильный восьмиугольник', 12: 'правильный двенадцатиугольник' };
+  return names[n] ?? `правильный ${n}-угольник`;
+}
+
+/**
+ * Why two segments between vertices of the figure are parallel by its definition — the
+ * words for «(…)» after «AB ∥ CD» — or null when the figure does not state it. Segments
+ * are pairs of vertex indices in the template's order: edges, or chords of one face such
+ * as a diagonal of a base; `names` gives a vertex its display name.
+ *
+ * These are the parallels `nativeParallel` in `src/solve/school.ts` takes from the figure:
+ * the edges of a box, the lateral edges and the corresponding base segments of a prism,
+ * the parallel chords of a regular base (opposite sides of a square; a long diagonal of a
+ * regular hexagon and two of its sides), and the opposite sides of the three squares of
+ * a regular octahedron.
+ */
+export function parallelSegmentsReason(figure: FigureReading, first: readonly [number, number], second: readonly [number, number], names: (index: number) => string): string | null {
+  const at = figure.vertices;
+  const same = (first[0] === second[0] && first[1] === second[1]) || (first[0] === second[1] && first[1] === second[0]);
+  if (same || !vParallel(vSub(at[first[1]], at[first[0]]), vSub(at[second[1]], at[second[0]]))) return null;
+  const { templateId, n } = figure;
+  const isEdge = (segment: readonly [number, number]) => edgesOf(figure).some(([p, q]) => (p === segment[0] && q === segment[1]) || (p === segment[1] && q === segment[0]));
+  if (templateId === 'cube' || templateId === 'box') {
+    if (!isEdge(first) || !isEdge(second)) return null;
+    return templateId === 'cube' ? 'параллельные рёбра куба' : 'параллельные рёбра прямоугольного параллелепипеда';
+  }
+  if (templateId === 'octahedron') {
+    const squares = [[0, 1, 2, 3], [0, 4, 2, 5], [1, 4, 3, 5]];
+    const square = squares.find((cycle) => [...first, ...second].every((index) => cycle.includes(index)));
+    return square && isEdge(first) && isEdge(second) ? `${square.map(names).join('')} — квадрат` : null;
+  }
+  if (templateId !== 'prism' && templateId !== 'pyramid') return null;
+  const ring = (index: number) => (templateId === 'prism' && index >= n ? 1 : 0);
+  const lateral = (segment: readonly [number, number]) => templateId === 'prism' && ring(segment[0]) !== ring(segment[1]);
+  if (lateral(first) || lateral(second)) return lateral(first) && lateral(second) && isEdge(first) && isEdge(second) ? 'боковые рёбра призмы' : null;
+  if (templateId === 'pyramid' && (first.includes(n) || second.includes(n))) return null;
+  // Two chords of a regular polygon numbered around it are parallel exactly when the sums
+  // of their vertex numbers agree modulo n: the axis of symmetry swapping the ends of one
+  // swaps the ends of the other.
+  const sum = (segment: readonly [number, number]) => ((segment[0] % n) + (segment[1] % n)) % n;
+  if (sum(first) !== sum(second)) return null;
+  const ringName = (segment: readonly [number, number]) => Array.from({ length: n }, (_, i) => names(i + ring(segment[0]) * n)).join('');
+  if (ring(first[0]) === ring(second[0])) return `${ringName(first)} — ${ngonName(n)}`;
+  const corresponding = (first[0] % n === second[0] % n && first[1] % n === second[1] % n) || (first[0] % n === second[1] % n && first[1] % n === second[0] % n);
+  if (corresponding) return 'соответственные отрезки оснований призмы';
+  return `${ringName(second)} — ${ngonName(n)}, а соответственные отрезки оснований призмы параллельны`;
+}
+
+/** The edges of the template figure as vertex index pairs. */
+function edgesOf(figure: FigureReading): [number, number][] {
+  const { templateId, n } = figure;
+  if (templateId === 'cube' || templateId === 'box') {
+    return [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+  }
+  if (templateId === 'octahedron') return [[0, 1], [1, 2], [2, 3], [3, 0], ...[0, 1, 2, 3].flatMap((i): [number, number][] => [[i, 4], [i, 5]])];
+  if (templateId === 'tetrahedron') return [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+  const ring = (offset: number) => Array.from({ length: n }, (_, i): [number, number] => [offset + i, offset + ((i + 1) % n)]);
+  if (templateId === 'pyramid') return [...ring(0), ...Array.from({ length: n }, (_, i): [number, number] => [i, n])];
+  return [...ring(0), ...ring(n), ...Array.from({ length: n }, (_, i): [number, number] => [i, n + i])];
+}

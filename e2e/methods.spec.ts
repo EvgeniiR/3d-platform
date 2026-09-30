@@ -6,7 +6,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await library.getByRole('button', { name: 'Все задачи' }).click();
   // The collection is paged: found by name rather than by being near the top of it.
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();

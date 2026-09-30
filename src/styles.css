@@ -5651,8 +5651,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * exercises rather than one.
  */
 .modal:has(.tasks-workspace) {
-  width: min(1220px, 100%);
-  height: min(920px, 100%);
+  /* Almost the whole viewport: the backdrop's own padding is the 16–24 px inset, and this
+     just stops capping the dialog short of it. A third of a 1920×1080 screen used to go
+     unused, and a 1366×768 laptop fit barely a row and a half of cards. */
+  width: min(1840px, 100%);
+  height: 100%;
 }
 .modal:has(.tasks-workspace) .modal__header {
   padding: 14px 24px;
@@ -5694,11 +5697,114 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: 0;
   overflow: hidden;
 }
-.tasks-workspace > [role="tabpanel"] > .tasks-toolbar,
-.tasks-workspace > [role="tabpanel"] > .tasks-filters,
+/* The taskbook nests its toolbar and filters one level deeper, inside `.tasks-library__main`
+   beside the rail, so these two answer any depth; the other two panels keep them direct. */
+.tasks-workspace > [role="tabpanel"] .tasks-toolbar,
+.tasks-workspace > [role="tabpanel"] .tasks-filters,
 .tasks-workspace > [role="tabpanel"] > .tasks-tabs,
 .tasks-workspace > [role="tabpanel"] > .tasks-current,
 .tasks-workspace > [role="tabpanel"] > .tasks-publications-heading {
+  flex-shrink: 0;
+}
+/*
+ * «Задачник»: a collections rail beside the toolbar, the filters, and the browser — three
+ * physical columns in all, since `.tasks-browser` itself still splits into a card grid and
+ * a preview. The rail is a sibling of `.tasks-library__main`, not of the toolbar it used to
+ * sit above, so it spans the full height of the tab instead of just its top row.
+ */
+.tasks-library {
+  display: flex;
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.tasks-library__main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.tasks-rail {
+  flex: 0 0 240px;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.tasks-rail__heading {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.tasks-rail__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tasks-rail__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.tasks-rail__item[aria-current="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+.tasks-rail__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tasks-rail__count {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+.tasks-rail__item[aria-current="true"] .tasks-rail__count {
+  color: var(--accent-strong);
+}
+.tasks-rail__badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.tasks-rail__subtitle {
+  margin: 2px 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.tasks-rail__item--teachers {
   flex-shrink: 0;
 }
 .tasks-tabs {
@@ -5752,25 +5858,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   flex: 1 1 180px;
   min-width: 0;
 }
-/* Source is a choice between two collections, not a third row of equal blocks. */
-.tasks-segmented {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-}
-.tasks-segmented .btn {
-  min-height: 40px;
-  border-color: transparent;
-  background: transparent;
-}
-.tasks-segmented .btn.is-active {
-  background: var(--panel);
-  border-color: var(--accent-border);
-  color: var(--accent);
-}
 .tasks-search {
   flex: 1 1 240px;
   min-width: 0;
@@ -5793,7 +5880,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 .tasks-browser {
   display: grid;
-  grid-template-columns: minmax(280px, 1.2fr) minmax(330px, 1fr);
+  /* The list takes whatever the dialog's own growth leaves — three or four card columns
+     at 1920 px — while the preview stays a readable column instead of growing with it. */
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
   gap: 20px;
   flex: 1;
   min-height: 0;
@@ -5865,7 +5954,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 .tasks-results {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   align-items: stretch;
   gap: 10px;
   padding: 0;
@@ -6098,6 +6187,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 1.7;
+  /* An explicit, tighter margin than the browser default `1em 0`: on a short preview
+     column every saved pixel is room the statement itself keeps instead of losing to its
+     own whitespace. */
+  margin: 8px 0;
 }
 .catalog-condition h4 {
   font-size: 13px;
@@ -6225,6 +6318,56 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-radius: 5px;
   padding: 3px 6px;
 }
+/*
+ * Below this, the dialog has no room for a 240 px standing column beside a card grid and
+ * a preview: the rail turns into a horizontal row of tabs above the filters instead, in
+ * the same document order it already had, so nothing about it needs to be told to move.
+ */
+@media (max-width: 1140px) {
+  .tasks-library {
+    flex-direction: column;
+    /* A stacked rail is one more row competing for a short window's height than the
+       standing column ever was; the 20 px gap that separated two side-by-side columns
+       is not owed twice over between two stacked rows. */
+    gap: 8px;
+    overflow: visible;
+  }
+  .tasks-library__main {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .tasks-rail {
+    flex: 0 0 auto;
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    overflow: visible;
+  }
+  .tasks-rail__heading {
+    display: none;
+  }
+  .tasks-rail__group {
+    display: flex;
+  }
+  .tasks-rail__list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tasks-rail__list > li {
+    display: flex;
+    flex-direction: column;
+  }
+  .tasks-rail__item {
+    width: auto;
+    min-height: 40px;
+  }
+  .tasks-rail__subtitle {
+    display: none;
+  }
+}
 @media (max-width: 850px) {
   .modal:has(.tasks-workspace) .modal__body {
     padding: 0 16px 16px;
@@ -6239,11 +6382,16 @@ body:has(.modal-backdrop) .storage-warning--actions {
   /*
    * One narrow screen shows one thing: the collection, or the task chosen from it.
    * With the list gone the search and filters steer nothing, and the statement, its
-   * discussion and «Открыть задачу» need every pixel they were taking.
+   * discussion and «Открыть задачу» need every pixel they were taking. By this width the
+   * rail (below) is already the horizontal strip of tabs, and it goes too — a rail a
+   * teacher cannot see the list of is not worth the row it stands on.
    */
-  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-toolbar,
-  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-filters,
+  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) .tasks-toolbar,
+  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) .tasks-filters,
   .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-publications-heading {
+    display: none;
+  }
+  .tasks-library:has(.tasks-browser.has-selection) > .tasks-rail {
     display: none;
   }
   .tasks-current.current-work {
@@ -6256,10 +6404,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   .tasks-tabs > button {
     padding: 8px 10px;
     font-size: 13px;
-  }
-  .tasks-segmented,
-  .tasks-segmented .btn {
-    flex: 1 1 auto;
   }
   .tasks-scene-card.scene-card {
     grid-template-columns: minmax(0, 1fr);
@@ -6311,7 +6455,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .modal__body .catalog-detail > h3 {
   font-size: 22px;
   line-height: 1.35;
-  margin: 10px 0 14px;
+  margin: 8px 0;
 }
 .modal__body .task-discussion > h3,
 .modal__body .catalog-profile > h3 {

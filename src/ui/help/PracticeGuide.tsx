@@ -103,7 +103,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
        * lit: it says where they are, and pressing it changes nothing.
        */
       const besideChapter = (el: HTMLElement) => Boolean(el.closest('.tasks-footer,.task-discussion'))
-        || (Boolean(el.closest('.tasks-tabs,.tasks-segmented')) && el.getAttribute('aria-selected') !== 'true' && el.getAttribute('aria-pressed') !== 'true');
+        || (Boolean(el.closest('.tasks-tabs,.tasks-rail')) && el.getAttribute('aria-selected') !== 'true' && el.getAttribute('aria-current') !== 'true');
       app.querySelectorAll<HTMLElement>('button,input,select,textarea,summary,[contenteditable="true"],[role="button"]').forEach((el) => {
         // The top bar and open dialogs stay reachable, except where they carry this
         // lesson's own action: the taskbook button waits for its chapter.

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { LIBRARY, libraryStatementText } from './library';
-import { LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS, libraryFigure, libraryLevel, libraryMethodLabel, libraryMatchesMethod, matchesLibraryFilters } from './catalogMetadata';
+import { LIBRARY, libraryStatementText, type LibraryTask } from './library';
+import {
+  LIBRARY_COLLECTIONS, LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS,
+  libraryCollection, libraryCollectionLabel, libraryCollectionsPresent,
+  libraryFigure, libraryLevel, libraryMethodLabel, libraryMatchesMethod, matchesLibraryFilters,
+} from './catalogMetadata';
 
 describe('school catalogue filters', () => {
   it('intersects every figure, method, level, and task kind without changing the collection', () => {
@@ -60,5 +64,32 @@ describe('school catalogue filters', () => {
     const structures = authored.map((task) => JSON.stringify([task.template.id, task.template.params.n ?? null, task.kind, task.slots, task.extras ?? []]));
     expect(new Set(structures).size).toBe(structures.length);
     expect(new Set(authored.map((task) => task.topic)).size).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('taskbook collections', () => {
+  // Every shipped task without its own `collection` code — most of them — reads as `core`.
+  it('defaults an unmarked task to the core collection', () => {
+    for (const task of LIBRARY.filter((entry) => entry.collection === undefined)) {
+      expect(libraryCollection(task)).toBe('core');
+    }
+    expect(LIBRARY_COLLECTIONS.map((collection) => collection.id)).toContain('core');
+  });
+  it('labels a task by its own collection, not by the default', () => {
+    const supplement: LibraryTask = { ...LIBRARY[0], collection: 'supplement-1' };
+    expect(libraryCollection(supplement)).toBe('supplement-1');
+    expect(libraryCollectionLabel(supplement)).toBe('Дополнение 1');
+    expect(matchesLibraryFilters(supplement, { collection: 'supplement-1' })).toBe(true);
+    expect(matchesLibraryFilters(supplement, { collection: 'core' })).toBe(false);
+    expect(matchesLibraryFilters(supplement, {})).toBe(true);
+  });
+  // A collection with nothing in it does not appear — the shipped catalogue currently has
+  // no `supplement-1` task, and a synthetic list exercises both sides of that rule at once.
+  it('lists a collection only when a task actually belongs to it', () => {
+    const core: LibraryTask = { ...LIBRARY[0] };
+    expect(libraryCollectionsPresent([core]).map((collection) => collection.id)).toEqual(['core']);
+    const withSupplement: LibraryTask = { ...LIBRARY[0], collection: 'supplement-1' };
+    expect(libraryCollectionsPresent([core, withSupplement]).map((collection) => collection.id)).toEqual(['core', 'supplement-1']);
+    expect(libraryCollectionsPresent([])).toEqual([]);
   });
 });

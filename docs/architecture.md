@@ -2935,7 +2935,19 @@ The list decides its order when it is built, not while it is on screen. Marking 
 changes its star at once and its place only at the next opening, so the row a teacher was
 about to read does not move under their hand; within the marked group the newest mark
 leads. Marks obey the search and the filters instead of overriding them — «Только
-избранные» stands beside figure, method and level, and one reset clears them together.
+избранные» stands beside figure, method and level, and one reset clears them together
+(the collection choice below is a destination, not one of these filters, so it survives
+a reset, the way the built-in/community source already did).
+
+Every built-in task also carries a `collection` code — `core` for the base taskbook,
+`supplement-1` and further ones for a themed addition — read at display time from
+`LIBRARY_COLLECTIONS` (`src/tasks/catalogMetadata.ts`), the same table shape as levels and
+figures (D-021: the document holds a code, and a label is chosen where it is shown). The
+taskbook window's left rail lists «Все задачи», the core collection, and every further
+collection that actually holds a task, each with a live count over the current search and
+filters; a collection nothing has been added to yet stays off the rail. Below about 1100 px
+of the dialog's own width the rail becomes a row of tabs above the filters instead of a
+standing column.
 
 Built-in exercises are grouped in the browser, where the whole collection already lives.
 Published tasks are paged by the server: `GET /api/catalog/favorites` returns the marked
@@ -3264,29 +3276,47 @@ lies in both — and inside the face the trace is a side of the section, its end
 section's vertices on the face's edges. Where the trace meets the line of an edge, the
 point lies on a line that the neighbouring face's plane holds too, so that plane gains a
 point of the cutting plane; with a second one its trace is known, and the walk crosses
-into it. The solver first closes this knowledge over all face planes (a plane's trace is
-known once two justified points lie in it; a vertex of the figure on a known trace counts
-for every face at that vertex), then walks the section's sides in their cyclic order,
-writing «След на грани …» for each face from two points already on the board and
-«Продолжаем ребро …» for each auxiliary point outside the figure, each step with its own
-dashed continuation, trace line, new point and the sides found so far (D-060). Every
-meeting point is computed twice — `crossPlane` for the closure, `crossLines` for the step
-— and the polygon the walk closes is compared with `crossSection`: a disagreement is a
-refusal, never a step (D-069). The method is deliberately the pure trace method: it does
-not use the theorem on parallel planes, similarity or an auxiliary plane through a given
-point, so where those are needed — a diagonal section of a box needs `CC₁ ∥ AA₁`, a
-section parallel to a pyramid's base never meets the base plane at all — it refuses by
-naming the face plane it could not reach and the one point it had there, and the reason
-is what `getMethodOptions` shows for the greyed-out method (D-091). It also refuses when
-no pair of the given points shares a face plane, since the first trace would then need an
-auxiliary plane, and refuses contacts in the words the geometric method uses. Section
+into it. One point is enough where the figure fixes the trace's direction, as at the
+board. If the cutting plane holds a segment between vertices — an edge, or a diagonal of
+a face whose trace it is — that the figure's definition makes parallel to an edge of a
+crossed face, the trace there is drawn through the point parallel to that edge (a plane
+through a line parallel to another plane cuts it in a parallel line); if the figure makes
+two faces parallel and the trace on one is known, the trace on the other is drawn
+parallel to it (two parallel planes are cut by a third in parallel lines). The parallels a
+figure states are read from its template in `src/solve/figureParallels.ts` — the parallel
+faces `parallelByFaces` uses and the edges and base chords `nativeParallel` accepts — and
+only while the polyhedron is still exactly its template: an edited or free-form
+polyhedron states none, and its sections are built from pairs of points alone. The solver
+first closes this knowledge over all face planes (a plane's trace is known once two
+justified points lie in it, or one point and a parallel from a plane known earlier; a
+vertex of the figure on a known trace counts for every face at that vertex), then walks
+the section's sides in their cyclic order, both ways round, and shows the shorter walk —
+between equal ones, the walk that draws fewer faces out of turn. A face is drawn from two
+points already on the board when it has them («След на грани …»), otherwise from one
+point and a parallel («След на грани … параллелен …»), and only otherwise from a point
+that an edge has to be continued to outside the figure («Продолжаем ребро …»); so a
+parallel replaces exactly the auxiliary points it saves. Each step carries its own trace
+line, the parallel line it follows, its new point and the sides found so far (D-060), and
+a side two faces share is drawn once. Every meeting point is computed twice —
+`crossPlane` for the closure, `crossLines` for the step — and the polygon the walk closes
+is compared with `crossSection`: a disagreement is a refusal, never a step (D-069). The
+method draws no auxiliary plane of its own (a diagonal section through a point, an
+internal projection) and proves no parallel by similarity — the midline `MN ∥ AB` of a
+plane through the midpoints of a pyramid's lateral edges is such a proof — so where only
+those would reach a face plane it refuses by naming that face, the one point it had there
+and the constructions that would continue it, and the reason is what `getMethodOptions`
+shows for the greyed-out method (D-091). It also refuses when no pair of the given points
+shares a face plane, since the first trace would then need an auxiliary plane, and
+refuses contacts in the words the geometric method uses. Section
 corners take their letters from `labelPolygon` in the order of the exact polygon; auxiliary
 points are `X, X₁, X₂, …` from a family whose bare letter the scene does not use, and a
 meeting point that falls on an existing point of the scene is called by that point's name.
 The construction ends with the vertices' coordinates and the same area step the
 coordinate argument prints, so every method answers with one exact value; the sweep in
 `src/solve/traces.test.ts` checks over a grid of figures and point triples that the
-construction either equals the exact section or refuses with the true one of its reasons.
+construction either equals the exact section or refuses with the true one of its reasons,
+and a second sweep does the same over the planes through an edge and over the planes
+through a face and the face parallel to it.
 
 The vertices of a section are named by one rule for both arguments, `labelPolygon`
 (`src/solve/helpers.ts`). A corner that is already a point of the scene keeps the teacher's

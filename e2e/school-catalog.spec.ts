@@ -6,7 +6,7 @@ async function openSchoolBook(page: Page) {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Все задачи' }).click();
   return dialog;
 }
 
@@ -118,6 +118,29 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 },
     expect((await open.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 1);
   });
 }
+
+test('the «Дополнение 1» collection lists its nine section tasks and opens one on the board', async ({ page }) => {
+  const dialog = await openSchoolBook(page);
+  const railItem = dialog.locator('.tasks-rail__item').filter({ hasText: 'Дополнение 1' });
+  await expect(railItem).toBeVisible();
+  await expect(railItem.locator('.tasks-rail__count')).toHaveText('9');
+  await railItem.click();
+  const cards = dialog.locator('.library-item');
+  await expect(cards).toHaveCount(9);
+  for (let index = 0; index < 9; index += 1) {
+    await expect(cards.nth(index).locator('.tasks-collection-chip')).toHaveText('Дополнение 1');
+  }
+  await dialog.locator('.library-item').filter({ hasText: 'Пирамида: сечение ABK' }).click();
+  const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
+  await expect(preview).toContainText('Дополнение 1');
+  await expect(preview.locator('.catalog-statement')).toContainText('Постройте сечение пирамиды');
+  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+  await expect(page.locator('.statement-editor__surface')).toContainText('Постройте сечение пирамиды');
+});
 
 for (const exercise of [
   { title: 'Цилиндр: объём по радиусу и высоте', height: '5' },

@@ -16,7 +16,7 @@ for(const profile of ['desktop','touch-board'] as const){
       await page.getByRole('button',{name:'Библиотека',exact:true}).click();
       const library=page.getByRole('dialog',{name:'Библиотека',exact:true});
       await library.getByRole('tab',{name:'Задачник',exact:true}).click();
-      await library.getByRole('button',{name:'Готовые задачи',exact:true}).click();
+      await library.getByRole('button',{name:'Все задачи'}).click();
       if(label==='obtuse-dihedral')await library.getByLabel('Фигура в задачнике',{exact:true}).selectOption('octahedron');
       await library.locator('.library-item').filter({hasText:title}).click();
       await library.getByRole('button',{name:'Открыть задачу',exact:true}).click();

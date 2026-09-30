@@ -492,7 +492,7 @@ test('the classroom board switches prepared methods with visible controls and re
   await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
   const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
   await library.getByRole('tab', { name: 'Задачник', exact: true }).tap();
-  await library.getByRole('button', { name: 'Готовые задачи', exact: true }).tap();
+  await library.getByRole('button', { name: 'Все задачи' }).tap();
   await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Куб: расстояние от A до плоскости BDC₁');

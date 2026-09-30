@@ -4,35 +4,110 @@
   color: var(--text-secondary);
 }
 .school-task-level { font-weight: 650; color: var(--text); }
+/* A chip on a card from a collection other than the core one — «Дополнение 1» and so on. */
+.tasks-collection-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  vertical-align: middle;
+}
+/*
+ * The static figure in the preview panel: a fixed oblique look, drawn once per selected
+ * task (`TaskFigurePreview.tsx`). The component measures this box and draws into a viewBox
+ * of exactly its size, so its labels, dots and lines are real CSS pixels at any figure size.
+ *
+ * The height answers the window, not the column's width: a box sized purely from the
+ * ~400 px-wide column stayed the same height whether the window was 1080 or 768 px tall,
+ * so on a 1366×768 or 1024×768 laptop it alone could claim most of the article's own
+ * scrolling room. The statement now comes before it in reading order, and this only has
+ * to be a picture of a reasonable size, not the thing the teacher reads first.
+ */
+.task-figure-preview {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 26vh, 320px);
+  margin: 0 0 4px;
+}
+.task-figure-preview__edge {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.task-figure-preview__edge--hidden {
+  stroke: var(--text-secondary);
+  stroke-dasharray: 5 4;
+}
+/* Every named point, vertex or extra alike — a bare letter floating near an edge does not
+   say where the point actually is. */
+.task-figure-preview__point {
+  fill: var(--text);
+}
+/* The same halo technique as the workspace's own flat drawings (`.proj-name`): painting the
+   stroke first, in the panel's own background, keeps a label legible where it crosses an
+   edge instead of only where the paper behind it is empty. */
+.task-figure-preview__label {
+  fill: var(--text-secondary);
+  font-weight: 650;
+  font-family: var(--sans);
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+}
 /* «Другие числа»: which prepared variant the statement below is currently showing. */
 .school-task-variant { margin: 0; font-size: 12px; font-weight: 650; color: var(--accent); }
 .school-task-details { padding: 10px 0; border-top: 1px solid var(--border); }
 .school-task-details p { margin: 8px 0; font-size: 13px; line-height: 1.55; }
 
 /*
- * The column scrolls as a whole, and the actions stay pinned to its bottom edge.
+ * The article scrolls in its own area; the actions are an ordinary block below it, sized
+ * to its own content and never shrunk. Nothing is ever allowed to render under or behind
+ * «Открыть задачу» — a sticky bar over the scrolling text used to do exactly that, and on
+ * anything short of a tall monitor (a 1366×768 or 1024×768 laptop, or even a 1920×1080 one
+ * once the figure preview joined the statement) it covered the tail of the statement, or
+ * of the discussion below the actions, with the actions bar's own opaque background.
  *
- * It used to be a fixed box with the statement scrolling inside it, which held only while
- * everything above the list stayed one row high: on a 900 by 700 screen with a filter set,
- * the reserved action block took the column and the statement collapsed to a clipped line.
- * A teacher cannot choose an exercise they cannot read, so the text keeps its height and
- * the column scrolls — while «Открыть задачу» stays visible where it always was.
+ * The overall column (`.tasks-detail.tasks-detail--school`) therefore does not scroll at
+ * all: it overrides the ordinary `.tasks-detail` auto-scroll from `styles.css`, because
+ * that shared rule is what the other preview panel (a teacher's published task) still
+ * uses, and this one does not want it. «Назад к списку» and the actions keep their natural
+ * height (`flex-shrink: 0`); the article between them takes whatever is left
+ * (`flex: 1 1 auto; min-height: 0`) and scrolls only that.
  */
 .tasks-detail.tasks-detail--school {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
+  /* Trimmed from the base panel's 18 px and this column's own former 12 px gap: every
+     pixel here is one the article gets back on a short window, where «Назад к списку»
+     and the actions already claim a fixed share of not very much height. */
+  padding: 8px 18px;
+  gap: 6px;
+  overflow: hidden;
+  min-height: 0;
 }
-.tasks-detail--school > .btn { flex-shrink: 0; margin: 0; }
-.school-task-preview { flex: 0 0 auto; min-height: 0; }
+.tasks-detail.tasks-detail--school > .btn { flex-shrink: 0; margin: 0; }
+.school-task-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* A line at the scroll edge is never left looking sliced: the last 16 px fade out, so
+     whatever the edge crosses reads as running on below, and the padding of the same height
+     keeps the very end of the content clear of the fade once scrolled all the way down.
+     (The mask uses only the alpha of its colour, so a token stands in for «any opaque».) */
+  padding-bottom: 16px;
+  -webkit-mask-image: linear-gradient(to bottom, var(--text) calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to bottom, var(--text) calc(100% - 16px), transparent);
+}
 .school-task-preview__actions {
-  position: sticky;
-  bottom: 0;
   flex-shrink: 0;
   display: grid;
-  gap: 8px;
-  padding-top: 12px;
+  gap: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
   background: var(--panel);
 }

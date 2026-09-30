@@ -81,7 +81,7 @@ async function publish(page: Page, title: string) {
 
 async function openBuiltinPreview(page: Page) {
   await openTasks(page);
-  await tasks(page).getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'Все задачи' }).click();
   await tasks(page).locator('.library-item').filter({ hasText: builtinTitle }).click();
   await expect(preview(page).getByRole('heading', { name: builtinTitle, exact: true })).toBeVisible();
 }
@@ -94,7 +94,7 @@ test.beforeEach(async ({ page }) => {
 test('task previews and combined filters preserve the working board', async ({ page }) => {
   await page.getByLabel('Название задачи', { exact: true }).fill('Lesson already on the board');
   const dialog = await openTasks(page);
-  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Все задачи' }).click();
   await dialog.locator('.library-item').filter({ hasText: builtinTitle }).click();
   await expect(preview(page).getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Lesson already on the board');
@@ -350,7 +350,7 @@ test.describe('Tasks on touch and narrow screens', () => {
       await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
       const dialog = tasks(page);
       await dialog.getByRole('tab', { name: 'Задачник', exact: true }).tap();
-      await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).tap();
+      await dialog.getByRole('button', { name: 'Все задачи' }).tap();
       await expect.poll(() => dialog.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `Dialog overflow at ${width}px` }).toBeLessThanOrEqual(1);
       const shortTargets = await dialog.locator('button:visible, input:visible, select:visible').evaluateAll((elements) => elements.map((element) => ({
         label: element.getAttribute('aria-label') || element.textContent?.trim(),

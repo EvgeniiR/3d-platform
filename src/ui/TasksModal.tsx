@@ -8,12 +8,18 @@ import { sceneDisplayTitle } from '../model/scene';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { variantsOf } from '../tasks/taskVariants';
 import { getTaskSpec, TASK_SPECS, type TaskKind } from '../solve/types';
-import { LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS, libraryLevelLabel, libraryMethods, libraryMethodCode, libraryMethodLabel, matchesLibraryFilters, type LibraryFigure, type LibraryLevel, type LibraryMethodFilter } from '../tasks/catalogMetadata';
+import {
+  LIBRARY_COLLECTIONS, LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS,
+  libraryCollection, libraryCollectionLabel, libraryCollectionsPresent,
+  libraryLevelLabel, libraryMethods, libraryMethodCode, libraryMethodLabel, matchesLibraryFilters,
+  type LibraryCollection, type LibraryFigure, type LibraryLevel, type LibraryMethodFilter,
+} from '../tasks/catalogMetadata';
 import './schoolCatalog.css';
 import { Button } from './atoms';
 import { Modal } from './Modals';
 import { catalogDate, catalogError, CopyPublicationLink, PublicationDetails, TaskDiscussion } from './Catalog';
 import { documentStatement, filterSceneCollection, searchKey } from './taskCollection';
+import { TaskFigurePreview } from './TaskFigurePreview';
 
 /** Rows revealed at once as the list scrolls. */
 const PAGE = 24;
@@ -31,12 +37,19 @@ export interface TasksViewState {
   libraryFigure: LibraryFigure | '';
   libraryMethod: LibraryMethodFilter | '';
   libraryLevel: LibraryLevel | '';
+  /** Which collection the rail has open; `''` is «Все задачи», across every collection. */
+  libraryCollection: LibraryCollection | '';
   sort: 'newest' | 'title';
   selectedTask: string | null;
 }
 
 export function initialTasksView(hasOwnWork: boolean): TasksViewState {
-  return { section: hasOwnWork ? 'mine' : 'library', mine: 'saved', source: 'builtin', favoritesOnly: false, mineQuery: '', libraryQuery: '', publicationsQuery: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', sort: 'newest', selectedTask: null };
+  return {
+    section: hasOwnWork ? 'mine' : 'library', mine: 'saved', source: 'builtin', favoritesOnly: false,
+    mineQuery: '', libraryQuery: '', publicationsQuery: '',
+    taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', libraryCollection: '',
+    sort: 'newest', selectedTask: null,
+  };
 }
 
 export interface TasksModalProps {
@@ -104,6 +117,55 @@ function Tabs<T extends string>({ label, value, items, onChange, id }: {
       event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
     }}>{item.label}</button>)}
   </div>;
+}
+
+/**
+ * The taskbook's left rail: which collection is open, and the shared list of teachers'
+ * tasks. It replaces the former «Готовые задачи / Задачи учителей» switch — that choice
+ * now lives here too, beside the collection it used to stand apart from.
+ *
+ * A navigation list rather than a tablist: the items are destinations («открой мне
+ * Дополнение 1»), not panels of one view swapped for another, and a heading and a
+ * subtitle sit between them without a tablist's flat, single-level structure to answer
+ * for. `aria-current` marks the open one, exactly as a site's own section nav would.
+ *
+ * Below ~1100 px of the dialog's own width, `styles.css` turns this same markup into a
+ * row of tabs above the filters — the counts and the active item stay exactly what they
+ * are here; only the shape changes.
+ */
+function CollectionsRail({ view, change, allCount, counts, present }: {
+  view: TasksViewState;
+  change: (patch: Partial<TasksViewState>) => void;
+  /** Built-in tasks matching the current search and filters, before a collection narrows it. */
+  allCount: number;
+  counts: ReadonlyMap<LibraryCollection, number>;
+  present: readonly (typeof LIBRARY_COLLECTIONS)[number][];
+}): ReactNode {
+  const builtinActive = (value: LibraryCollection | '') => view.source === 'builtin' && view.libraryCollection === value;
+  return <nav className="tasks-rail" aria-label="Разделы задачника">
+    <div className="tasks-rail__group">
+      <h3 className="tasks-rail__heading">Готовые задачи</h3>
+      <ul className="tasks-rail__list">
+        <li>
+          <button type="button" className="tasks-rail__item" aria-current={builtinActive('') ? 'true' : undefined}
+            onClick={() => change({ source: 'builtin', libraryCollection: '', selectedTask: null })}>
+            <span className="tasks-rail__label">Все задачи</span>
+            <span className="tasks-rail__count">{allCount}</span>
+          </button>
+        </li>
+        {present.map((collection) => <li key={collection.id}>
+          <button type="button" className="tasks-rail__item" aria-current={builtinActive(collection.id) ? 'true' : undefined}
+            onClick={() => change({ source: 'builtin', libraryCollection: collection.id, selectedTask: null })}>
+            <span className="tasks-rail__label">{collection.label}{collection.isNew ? <span className="tasks-rail__badge">новое</span> : null}</span>
+            <span className="tasks-rail__count">{counts.get(collection.id) ?? 0}</span>
+          </button>
+          {collection.subtitle ? <p className="tasks-rail__subtitle">{collection.subtitle}</p> : null}
+        </li>)}
+      </ul>
+    </div>
+    <button type="button" className="tasks-rail__item tasks-rail__item--teachers" aria-current={view.source === 'community' ? 'true' : undefined}
+      onClick={() => change({ source: 'community', selectedTask: null })}>Задачи учителей</button>
+  </nav>;
 }
 
 /**
@@ -198,7 +260,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const listRef = useRef<HTMLDivElement | null>(null);
   const query = view.section === 'mine' ? view.mineQuery : view.section === 'library' ? view.libraryQuery : view.publicationsQuery;
   const queryField = view.section === 'mine' ? 'mineQuery' : view.section === 'library' ? 'libraryQuery' : 'publicationsQuery';
-  useEffect(() => { setShown(PAGE); }, [query, view.section, view.source, view.mine, view.sort, view.favoritesOnly, view.taskKind, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
+  useEffect(() => { setShown(PAGE); }, [query, view.section, view.source, view.mine, view.sort, view.favoritesOnly, view.taskKind, view.libraryFigure, view.libraryMethod, view.libraryLevel, view.libraryCollection]);
   useEffect(() => {
     const epoch = ++requestEpoch.current;
     const key = `${view.section}:${view.source}:${view.favoritesOnly}:${view.taskKind}:${query}:${signedIn}`;
@@ -232,13 +294,33 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       .finally(() => { if (epoch === previewEpoch.current) setPreviewLoading(false); });
     return () => { previewEpoch.current += 1; };
   }, [view.selectedTask, catalog, online, refresh]);
-  const library = useMemo(() => LIBRARY.filter((task) => matchesLibraryFilters(task, { kind: view.taskKind, figure: view.libraryFigure, method: view.libraryMethod, level: view.libraryLevel }) && (!searchKey(view.libraryQuery) || searchKey(`${task.title} ${libraryStatementText(task)} ${task.focus ?? ''}`).includes(searchKey(view.libraryQuery)))), [view.taskKind, view.libraryQuery, view.libraryFigure, view.libraryMethod, view.libraryLevel]);
+  // Split in two: the rail's own counts answer the search and the other filters but never
+  // the collection choice itself — otherwise picking «Дополнение 1» would erase the very
+  // rows that would let a teacher find their way back to «Все задачи».
+  const librarySearchMatches = useMemo(
+    () => LIBRARY.filter((task) => matchesLibraryFilters(task, { kind: view.taskKind, figure: view.libraryFigure, method: view.libraryMethod, level: view.libraryLevel })
+      && (!searchKey(view.libraryQuery) || searchKey(`${task.title} ${libraryStatementText(task)} ${task.focus ?? ''}`).includes(searchKey(view.libraryQuery)))),
+    [view.taskKind, view.libraryQuery, view.libraryFigure, view.libraryMethod, view.libraryLevel],
+  );
+  const library = useMemo(
+    () => librarySearchMatches.filter((task) => !view.libraryCollection || libraryCollection(task) === view.libraryCollection),
+    [librarySearchMatches, view.libraryCollection],
+  );
+  const collectionCounts = useMemo(() => {
+    const counts = new Map<LibraryCollection, number>();
+    for (const task of librarySearchMatches) counts.set(libraryCollection(task), (counts.get(libraryCollection(task)) ?? 0) + 1);
+    return counts;
+  }, [librarySearchMatches]);
+  // A collection with no task in the shipped catalogue is not a destination — `supplement-1`
+  // joins the rail only once its first task lands (over the whole library, not just a
+  // filtered slice: an empty result for the current search must not make it vanish).
+  const presentCollections = useMemo(() => libraryCollectionsPresent(LIBRARY), []);
   // Which rows lead the list is decided when the list is built, not while it is on screen:
   // a card that jumped to the top under the teacher's finger would take the row they were
   // about to read with it. The star answers the tap; the order answers the next opening.
   const liveFavorites = useRef(props.favorites.state);
   liveFavorites.current = props.favorites.state;
-  const listKey = `${view.section}:${view.source}:${view.favoritesOnly}:${view.taskKind}:${view.libraryFigure}:${view.libraryMethod}:${view.libraryLevel}:${query}`;
+  const listKey = `${view.section}:${view.source}:${view.favoritesOnly}:${view.taskKind}:${view.libraryFigure}:${view.libraryMethod}:${view.libraryLevel}:${view.libraryCollection}:${query}`;
   const [order, setOrder] = useState(props.favorites.state);
   useEffect(() => { setOrder(liveFavorites.current); }, [listKey, props.favorites.remoteRevision]);
   const builtinGroups = useMemo(
@@ -336,10 +418,6 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const searchLabel = view.section === 'mine' ? 'Поиск по сохранённым сценам' : view.section === 'library' ? 'Поиск по задачнику' : 'Поиск по публикациям';
   const filtersUsed = view.section === 'library' && Boolean(view.taskKind || view.libraryFigure || view.libraryMethod || view.libraryLevel || view.favoritesOnly);
   const toolbar = <div className="tasks-toolbar">
-    {view.section === 'library' ? <div className="tasks-segmented" role="group" aria-label="Источник задач">
-      {([{ value: 'builtin', label: 'Готовые задачи' }, { value: 'community', label: 'Задачи учителей' }] as const).map((source) =>
-        <Button key={source.value} active={view.source === source.value} onClick={() => change({ source: source.value, selectedTask: null })}>{source.label}</Button>)}
-    </div> : null}
     {view.section === 'library' ? <Button active={view.favoritesOnly} onClick={() => change({ favoritesOnly: !view.favoritesOnly, selectedTask: null })}>
       <span className="tasks-mark" aria-hidden="true">{view.favoritesOnly ? '★' : '☆'}</span>Только избранные
     </Button> : null}
@@ -407,7 +485,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     const marked = props.favorites.isFavorite(target);
     return <li key={task.id} className="tasks-publication-card">
       <button type="button" className={`tasks-result library-item${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}>
-        <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">В избранном. </span></> : null}{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}</span>
+        <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">В избранном. </span></> : null}{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}{libraryCollection(task) !== 'core' ? <span className="tasks-collection-chip">{libraryCollectionLabel(task)}</span> : null}</span>
         <strong className="library-item__title">{task.title}</strong>
         <span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span>
         <span className="school-task-meta">{libraryMethods(task).map((method) => libraryMethodLabel(task, method)).join(' · ')}</span>
@@ -438,9 +516,13 @@ export function TasksModal(props: TasksModalProps): ReactNode {
             and opening counts below keep referring to the original task (D-090); only the
             numbers in the statement change. */}
         {variantIndex !== null ? <p className="school-task-variant" role="status">Вариант {variantIndex + 2} из {variants.length + 1}</p> : null}
+        {/* The statement comes first — it is what a teacher reads first — and the picture
+            follows it, smaller, for the figure it names. */}
         <p className="catalog-statement">{libraryStatementText(previewed)}</p>
+        <TaskFigurePreview task={previewed} />
         <div className="school-task-details">
           <span className="school-task-level">{libraryLevelLabel(builtin)}</span>
+          {libraryCollection(builtin) !== 'core' ? <p>Сборник: {libraryCollectionLabel(builtin)}</p> : null}
           {builtin.focus ? <p>{builtin.focus}</p> : null}
           <p><strong>Способы решения:</strong> {libraryMethods(builtin).map((method) => libraryMethodLabel(builtin, method)).join(' · ')}.</p>
           {view.libraryMethod ? <p>На доске будет выбран способ «{libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))}».</p> : null}
@@ -471,25 +553,28 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       {props.guidance}
       <Tabs id={`${id}-main`} label="Раздел библиотеки" value={view.section} items={[{ value: 'library', label: 'Задачник' }, { value: 'mine', label: 'Сохранённые сцены' }, { value: 'publications', label: 'Мои публикации' }]} onChange={(section) => change({ section, selectedTask: null })} />
       <section role="tabpanel" id={`${id}-main-panel`} aria-labelledby={`${id}-main-${view.section}`}>
-        {view.section === 'library' ? <>
-          {toolbar}
-          <div className="tasks-filters">
-            <select className="text-input tasks-kind" aria-label="Тип задачи" value={view.taskKind} onChange={(event) => change({ taskKind: event.target.value as TaskKind | '', selectedTask: null })}><option value="">Все типы задач</option>{TASK_SPECS.map((spec) => <option key={spec.kind} value={spec.kind}>{spec.title}</option>)}</select>
-            {view.source === 'builtin' ? <>
-              <select className="text-input" aria-label="Фигура в задачнике" value={view.libraryFigure} onChange={(event) => change({ libraryFigure: event.target.value as LibraryFigure | '', selectedTask: null })}><option value="">Все фигуры</option>{LIBRARY_FIGURES.map((figure) => <option key={figure.id} value={figure.id}>{figure.label}</option>)}</select>
-              <select className="text-input" aria-label="Способ решения в задачнике" value={view.libraryMethod} onChange={(event) => change({ libraryMethod: event.target.value as LibraryMethodFilter | '', selectedTask: null })}><option value="">Все способы</option>{LIBRARY_METHODS.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}</select>
-              <select className="text-input" aria-label="Уровень в задачнике" value={view.libraryLevel} onChange={(event) => change({ libraryLevel: event.target.value as LibraryLevel | '', selectedTask: null })}><option value="">Все уровни</option>{LIBRARY_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
-            </> : null}
+        {view.section === 'library' ? <div className="tasks-library">
+          <CollectionsRail view={view} change={change} allCount={librarySearchMatches.length} counts={collectionCounts} present={presentCollections} />
+          <div className="tasks-library__main">
+            {toolbar}
+            <div className="tasks-filters">
+              <select className="text-input tasks-kind" aria-label="Тип задачи" value={view.taskKind} onChange={(event) => change({ taskKind: event.target.value as TaskKind | '', selectedTask: null })}><option value="">Все типы задач</option>{TASK_SPECS.map((spec) => <option key={spec.kind} value={spec.kind}>{spec.title}</option>)}</select>
+              {view.source === 'builtin' ? <>
+                <select className="text-input" aria-label="Фигура в задачнике" value={view.libraryFigure} onChange={(event) => change({ libraryFigure: event.target.value as LibraryFigure | '', selectedTask: null })}><option value="">Все фигуры</option>{LIBRARY_FIGURES.map((figure) => <option key={figure.id} value={figure.id}>{figure.label}</option>)}</select>
+                <select className="text-input" aria-label="Способ решения в задачнике" value={view.libraryMethod} onChange={(event) => change({ libraryMethod: event.target.value as LibraryMethodFilter | '', selectedTask: null })}><option value="">Все способы</option>{LIBRARY_METHODS.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}</select>
+                <select className="text-input" aria-label="Уровень в задачнике" value={view.libraryLevel} onChange={(event) => change({ libraryLevel: event.target.value as LibraryLevel | '', selectedTask: null })}><option value="">Все уровни</option>{LIBRARY_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
+              </> : null}
+            </div>
+            {props.favorites.deviceOffer.length ? <div className="catalog-callout tasks-transfer">
+              <strong>Перенести избранное с этого устройства?</strong>
+              <p>До входа в аккаунт здесь отмечено задач: {props.favorites.deviceOffer.length}. Отметки останутся на устройстве; в аккаунте они появятся только после переноса.</p>
+              <Button variant="primary" onClick={props.favorites.transferDevice}>Перенести в аккаунт</Button>
+              <Button onClick={props.favorites.dismissDeviceOffer}>Не переносить</Button>
+            </div> : null}
+            {props.favorites.error ? <p className="field-error" role="alert">{props.favorites.error}</p> : null}
+            {browser(view.source === 'builtin' ? builtinSection : publicSection)}
           </div>
-          {props.favorites.deviceOffer.length ? <div className="catalog-callout tasks-transfer">
-            <strong>Перенести избранное с этого устройства?</strong>
-            <p>До входа в аккаунт здесь отмечено задач: {props.favorites.deviceOffer.length}. Отметки останутся на устройстве; в аккаунте они появятся только после переноса.</p>
-            <Button variant="primary" onClick={props.favorites.transferDevice}>Перенести в аккаунт</Button>
-            <Button onClick={props.favorites.dismissDeviceOffer}>Не переносить</Button>
-          </div> : null}
-          {props.favorites.error ? <p className="field-error" role="alert">{props.favorites.error}</p> : null}
-          {browser(view.source === 'builtin' ? builtinSection : publicSection)}
-        </> : view.section === 'publications' ? <>
+        </div> : view.section === 'publications' ? <>
           <div className="tasks-publications-heading"><p>Ваши задачи в общем задачнике. Ссылки, созданные через «Поделиться сценой», хранятся отдельно в аккаунте.</p>{signedIn ? <Button variant="primary" disabled={!catalog || !online} onClick={() => props.onPublish?.(current)}>Опубликовать текущую сцену</Button> : <Button disabled={!catalog} onClick={onSignIn}>Войти для публикации</Button>}</div>
           {toolbar}
           {browser(publicSection)}

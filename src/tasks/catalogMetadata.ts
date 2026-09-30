@@ -6,10 +6,20 @@ import type { LibraryTask } from './library';
 export type LibraryMethodFilter = SolutionMethod | 'formula';
 export type LibraryLevel = NonNullable<LibraryTask['level']>;
 export type LibraryFigure = 'cube' | 'box' | 'triangular-prism' | 'polygonal-prism' | 'triangular-pyramid' | 'polygonal-pyramid' | 'tetrahedron' | 'octahedron' | 'round';
+export type LibraryCollection = NonNullable<LibraryTask['collection']>;
 export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
   { id: 'foundation', label: 'Основы' },
   { id: 'standard', label: 'Практика' },
   { id: 'exam', label: 'Повышенный уровень' },
+];
+/**
+ * The taskbook's collections, in the order the rail shows them. A task without a stored
+ * `collection` belongs to `core` (D-021: the document holds a code, not a language-bound
+ * label — the label is chosen here, at display time).
+ */
+export const LIBRARY_COLLECTIONS: { id: LibraryCollection; label: string; subtitle?: string; isNew?: boolean }[] = [
+  { id: 'core', label: 'Основной сборник' },
+  { id: 'supplement-1', label: 'Дополнение 1', subtitle: 'Параллельность в пространстве', isNew: true },
 ];
 export const LIBRARY_METHODS: { id: LibraryMethodFilter; label: string }[] = [
   ...(['synthetic', 'traces', 'volume', 'coordinate'] as const).map((id) => ({ id, label: getSolutionMethodSpec(id).label })),
@@ -64,15 +74,37 @@ export function libraryLevel(task: LibraryTask): LibraryLevel {
 export function libraryLevelLabel(task: LibraryTask): string {
   return LIBRARY_LEVELS.find((level) => level.id === libraryLevel(task))!.label;
 }
+export function libraryCollection(task: LibraryTask): LibraryCollection {
+  return task.collection ?? 'core';
+}
+export function libraryCollectionLabel(task: LibraryTask): string {
+  return LIBRARY_COLLECTIONS.find((collection) => collection.id === libraryCollection(task))!.label;
+}
+/**
+ * Collections that actually hold one of the given tasks, in table order. A collection
+ * with nothing in it is not a destination — `supplement-1` stays off the rail until its
+ * first task lands, and this is why the check is against the tasks themselves rather than
+ * a hand-kept flag: the two cannot drift apart.
+ *
+ * Takes the task list as a parameter, rather than reading the global `LIBRARY`, so a test
+ * can ask the question against a synthetic list — the only way to exercise the non-empty
+ * case for a collection the shipped catalogue does not yet fill.
+ */
+export function libraryCollectionsPresent(tasks: readonly LibraryTask[]): typeof LIBRARY_COLLECTIONS {
+  const present = new Set(tasks.map(libraryCollection));
+  return LIBRARY_COLLECTIONS.filter((collection) => present.has(collection.id));
+}
 export interface LibraryFilters {
   kind?: TaskKind | '';
   figure?: LibraryFigure | '';
   method?: LibraryMethodFilter | '';
   level?: LibraryLevel | '';
+  collection?: LibraryCollection | '';
 }
 export function matchesLibraryFilters(task: LibraryTask, filters: LibraryFilters): boolean {
   return (!filters.kind || task.kind === filters.kind)
     && (!filters.figure || libraryFigure(task) === filters.figure)
     && (!filters.method || libraryMatchesMethod(task, filters.method))
-    && (!filters.level || libraryLevel(task) === filters.level);
+    && (!filters.level || libraryLevel(task) === filters.level)
+    && (!filters.collection || libraryCollection(task) === filters.collection);
 }

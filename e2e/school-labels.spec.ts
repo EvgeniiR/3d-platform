@@ -12,7 +12,7 @@ async function openTask(page:Page,title:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
   const modal=page.getByRole('dialog',{name:'Библиотека',exact:true});
   await modal.getByRole('tab',{name:'Задачник',exact:true}).click();
-  await modal.getByRole('button',{name:'Готовые задачи',exact:true}).click();
+  await modal.getByRole('button',{name:'Все задачи'}).click();
   await modal.getByLabel('Фигура в задачнике',{exact:true}).selectOption(title.startsWith('Цилиндр')?'round':'tetrahedron');
   await modal.locator('.library-item').filter({hasText:title}).click();
   await modal.getByRole('button',{name:'Открыть задачу',exact:true}).click();

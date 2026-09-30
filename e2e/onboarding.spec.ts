@@ -253,9 +253,9 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   await expect(page.locator('.practice-callout')).toHaveCount(0);
   await expect(page.locator('.practice-window-note')).toHaveCount(1);
   await expect(library(page).locator('.tasks-tabs > button[aria-selected="true"]')).toHaveText('Задачник');
-  await expect(library(page).locator('.tasks-segmented button[aria-pressed="true"]')).toHaveText('Готовые задачи');
+  await expect(library(page).locator('.tasks-rail__item[aria-current="true"]')).toContainText('Все задачи');
   await expect(library(page).locator('.tasks-tabs > button[aria-selected="true"]')).not.toHaveAttribute('inert', '');
-  for (const away of ['.tasks-tabs > button[aria-selected="false"]', '.tasks-segmented button[aria-pressed="false"]', '.tasks-footer button']) {
+  for (const away of ['.tasks-tabs > button[aria-selected="false"]', '.tasks-rail__item:not([aria-current="true"])', '.tasks-footer button']) {
     const closed = library(page).locator(away);
     expect(await closed.count()).toBeGreaterThan(0);
     for (const control of await closed.all()) await expect(control).toHaveAttribute('inert', '');

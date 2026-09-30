@@ -33,7 +33,7 @@ import {
   toSolvePoints,
   topologyEdgeKeys,
 } from '../model/figure';
-import { resolveBodies, type BodyGeometry } from '../model/bodies';
+import { resolveBodies, solidOfBody, type BodyGeometry } from '../model/bodies';
 import { bodyClickToPointDef, bodyDefChart, bodyNetToPointDef, isBodySurfaceDef } from '../model/bodySurface';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
@@ -62,7 +62,7 @@ import type { PointDef, Scene } from '../model/types';
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from './theme';
 import { bodyColor, segmentColor } from '../scene/palette';
 import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
-import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, RenderSolid, ScenePickHit } from '../scene/viewport';
+import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, ScenePickHit } from '../scene/viewport';
 import { solve, type SolveInput } from '../solve/solvers';
 import { getMethodOptions } from '../solve/methods';
 import { stepPlaneLabel } from '../solve/stepViews';
@@ -259,23 +259,6 @@ function parseBaseKey(value: string): ProjectionBase | null {
   return null;
 }
 
-/** The same exact body converted to the numeric geometry used for net layout. */
-/**
- * A resolved round solid in the numbers the drawings use.
- *
- * One conversion, asked by the body itself and by a section lying on its surface. Two
- * copies could put the surface in two places, and then a circular cut would dash against
- * the wrong half of its own body.
- */
-function renderSolid(shape: BodyGeometry, radiusSq: number): RenderSolid {
-  const radius = Math.sqrt(Math.max(0, radiusSq));
-  return shape.kind === 'sphere'
-    ? { kind: 'sphere', center: vApprox(shape.center), radius }
-    : shape.kind === 'cylinder'
-      ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
-      : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
-}
-
 /**
  * The highlight that points at one section, whatever shape it turned out to be.
  *
@@ -299,6 +282,7 @@ function sectionCue(geometry: SectionGeometry | null | undefined): Cue[] {
     : [];
 }
 
+/** The same exact body converted to the numeric geometry used for net layout. */
 function netSolidOf(body: BodyGeometry): NetSolid {
   const radius = Math.sqrt(Math.max(0, radToNumber(body.radiusSq)));
   if (body.kind === 'sphere') return { kind: 'sphere', radius };
@@ -1695,7 +1679,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               center: vApprox(section.geometry.center),
               normal: vApprox(section.geometry.normal),
               radius,
-              solid: renderSolid(body.geometry, radToNumber(body.geometry.radiusSq)),
+              solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)),
             },
           }];
         }
@@ -1736,7 +1720,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         if (!body.geometry || hidden.bodies.has(body.id)) return [];
         const radiusSq = radToNumber(body.geometry.radiusSq);
         if (radiusSq <= 0) return [];
-        const solid = renderSolid(body.geometry, radiusSq);
+        const solid = solidOfBody(body.geometry, radiusSq);
         return [{ id: body.id, solid, color: bodyColor(body.color), bold: body.bold }];
       }),
     };

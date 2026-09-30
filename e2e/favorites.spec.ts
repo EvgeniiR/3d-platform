@@ -8,7 +8,7 @@ const cards = (page: Page) => tasks(page).locator('.library-item');
 async function openTaskbook(page: Page) {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await tasks(page).getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await tasks(page).getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'Все задачи' }).click();
   return tasks(page);
 }
 async function closeTaskbook(page: Page) {

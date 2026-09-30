@@ -14,6 +14,7 @@ import type { SolutionMethod, TaskKind } from '../solve/types';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
 import { SCHOOL_CORPUS } from './schoolCorpus';
+import { SUPPLEMENT1 } from './supplement1';
 
 export interface LibraryExtraPoint {
   name: string;
@@ -51,6 +52,8 @@ export interface LibraryTask {
   method?: SolutionMethod;
   methods?: SolutionMethod[];
   level?: 'foundation' | 'standard' | 'exam';
+  /** Which collection the task belongs to; absent means the core taskbook (`catalogMetadata.ts`). */
+  collection?: 'core' | 'supplement-1';
   topic?: 'right-triangles' | 'cosine-rule' | 'projections' | 'linear-angle' | 'areas' | 'volumes' | 'similarity' | 'sections' | 'coordinates' | 'round-solids';
   /** A learning objective, shown without disclosing the answer. */
   focus?: string;
@@ -413,6 +416,7 @@ export const LIBRARY: LibraryTask[] = [
       : ['coordinate']),
   })),
   ...SCHOOL_CORPUS,
+  ...SUPPLEMENT1,
 ];
 
 /** Плоский текст нужен карточкам задачника; рабочий документ получает структурированные узлы. */

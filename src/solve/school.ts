@@ -5,6 +5,7 @@ import { type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul,
 import { rat, ratCmp } from '../math/rational';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { vAdd, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
+import { parallelFaceIndices } from './figureParallels';
 import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, ratioSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, texPoint, texSegment, type LengthFact } from './schoolProof';
 import type { SolveInput } from './solvers';
@@ -128,28 +129,10 @@ function divisionProjection(proof:SchoolProof,point:Pt,planePoints:Pt[]):Project
 function givenLength(height:LengthFact):SolutionStep[] {
   return height.steps.length===1&&height.steps[0].group?[]:height.steps;
 }
-/**
- * The pairs of parallel faces the figure's own definition gives.
- *
- * `lateral` adds the opposite side faces of a prism with an even base, which are parallel
- * for the same reason its bases are. They are deliberately absent by default: a caller
- * that measures the distance between two parallel planes takes it along the segment
- * joining corresponding vertices, and that segment is perpendicular to both planes only
- * for the bases — between two opposite side faces of a hexagonal prism it is the long
- * diagonal `AD = 4`, while the planes are `2√3` apart.
- */
+const LETTER_ORDER=new Intl.Collator('ru-RU',{numeric:true,sensitivity:'base'});
+/** The pairs of parallel faces the figure's own definition gives (`parallelFaceIndices`), as points. */
 function parallelFacePairs(proof:SchoolProof,lateral=false):Pt[][][] {
-  const vertices=proof.vertices,pairs:Pt[][][]=[];
-  if(proof.templateId==='prism'){
-    const n=vertices.length/2;
-    pairs.push([vertices.slice(0,n),vertices.slice(n)]);
-    if(lateral&&n%2===0)for(let i=0;i<n/2;i++) {
-      const face=(k:number)=>[vertices[k],vertices[(k+1)%n],vertices[n+(k+1)%n],vertices[n+k]];
-      pairs.push([face(i),face(i+n/2)]);
-    }
-  }
-  if(proof.templateId==='cube'||proof.templateId==='box')for(const [a,b] of [[[0,1,2,3],[4,5,6,7]],[[0,1,5,4],[3,2,6,7]],[[0,3,7,4],[1,2,6,5]]])pairs.push([a.map(i=>vertices[i]),b.map(i=>vertices[i])]);
-  return pairs;
+  return parallelFaceIndices(proof.templateId,proof.vertices.length,lateral).map(pair=>pair.map(face=>face.map(index=>proof.vertices[index])));
 }
 /*
  * Two parallel planes cut by a third meet it in two parallel lines.
@@ -161,7 +144,11 @@ function parallelFacePairs(proof:SchoolProof,lateral=false):Pt[][][] {
  * such steps in the section of a hexagonal prism through `A`, `D₁` and the midpoint of
  * `AB`, which is why that solution reached sixty-nine steps.
  */
-function parallelByFaces(proof:SchoolProof,a:Pt,b:Pt,c:Pt,d:Pt):SolutionStep[]|null {
+function parallelByFaces(proof:SchoolProof,...given:[Pt,Pt,Pt,Pt]):SolutionStep[]|null {
+  // One fact, one wording: each segment is written in the order of its letters, so the
+  // trace step and the area step that both need «A₁P₁ ∥ D₁K» say it once, not also as «P₁A₁ ∥ D₁K».
+  const letters=(p:Pt,q:Pt):[Pt,Pt]=>LETTER_ORDER.compare(plainName(p.name),plainName(q.name))<=0?[p,q]:[q,p];
+  const [a,b]=letters(given[0],given[1]),[c,d]=letters(given[2],given[3]);
   for(const pair of parallelFacePairs(proof,true))for(const [first,second] of [pair,[pair[1],pair[0]]]) {
     const near=[a,b].map(point=>proof.planeMembership(point,first.slice(0,3)));
     if(near.some(witness=>witness===null))continue;
@@ -393,7 +380,8 @@ function triangleArea(proof: SchoolProof,triangle: Pt[]): Area {
     const sq=radMulRat(radMul(first.sq,second.sq),rat(1n,4n));
     const right=proof.step('Обратная теорема Пифагора',[
       `${texSegment(origin,u)}^2+${texSegment(origin,v)}^2=${radToTex(first.sq)}+${radToTex(second.sq)}=${radToTex(hypotenuse.sq)}=${texSegment(u,v)}^2`,
-      `${texSegment(origin,u)}\\perp ${texSegment(origin,v)},\\qquad S=\\dfrac12${texSegment(origin,u)}\\cdot ${texSegment(origin,v)}=${rootValue(sq).tex}`,
+      `${texSegment(origin,u)}\\perp ${texSegment(origin,v)}`,
+      `S=\\dfrac12${texSegment(origin,u)}\\cdot ${texSegment(origin,v)}=${rootValue(sq).tex}`,
     ],'Три стороны найдены независимо. Сумма квадратов двух сторон равна квадрату третьей, поэтому по обратной теореме Пифагора угол между первыми двумя сторонами прямой. Площадь равна половине произведения катетов.',[...cues,segmentCue(origin,u),segmentCue(origin,v)]);
     return {sq,steps:combineSteps(...facts.map(f=>f.steps),[right]),cues:right.cues};
   }
@@ -604,11 +592,19 @@ function triangleAngle(proof: SchoolProof,origin: Pt,a: Pt,b: Pt,acute: boolean)
   const raw=radSub(radAdd(first.sq,second.sq),opposite.sq);
   const denominator=radMul(radFromInt(4),radMul(first.sq,second.sq));
   const cosine=divideByRoot(acute?radAbs(raw):raw,rootValue(denominator));
-  const supplementary=acute&&radSign(raw)<0;
   const originalCosine=divideByRoot(raw,rootValue(denominator));
   const collinear=radEq(square(raw),denominator);
-  const angleName=supplementary?'\\theta':'\\varphi';
-  const originalCues:Cue[]=[segmentCue(origin,a,'a'),segmentCue(origin,b,'b'),{kind:'point',at:origin.position,label:displayName(origin.name),color:'aux'},{kind:'angle',at:origin.position,toward1:a.position,toward2:b.position,color:'result',label:supplementary?'θ':'φ'}];
+  /*
+   * Collinear rays make no angle to mark and no acute angle to look for: the lines are
+   * parallel or one line, whichever way the rays point. The opposite ray of a straight
+   * angle is the first ray itself — built, it landed on a vertex under a second name and
+   * «the acute angle» between a ray and itself was labelled φ on the drawing.
+   */
+  const supplementary=acute&&radSign(raw)<0&&!collinear;
+  // The angle between the rays is θ wherever it is not the answer φ itself.
+  const angleName=supplementary||(acute&&radSign(raw)<0)?'\\theta':'\\varphi';
+  const originalCues:Cue[]=[segmentCue(origin,a,'a'),segmentCue(origin,b,'b'),{kind:'point',at:origin.position,label:displayName(origin.name),color:'aux'},
+    ...(collinear?[]:[{kind:'angle',at:origin.position,toward1:a.position,toward2:b.position,color:'result',label:supplementary?'θ':'φ'} as Cue])];
   const step=proof.step(collinear?`Коллинеарные лучи ${segmentTitle(origin,a)} и ${segmentTitle(origin,b)}`:`Теорема косинусов в треугольнике ${polygonTitle([a,origin,b])}`,[
     `\\cos${angleName}=\\dfrac{${texSegment(origin,a)}^2+${texSegment(origin,b)}^2-${texSegment(a,b)}^2}{2\\,${texSegment(origin,a)}\\cdot ${texSegment(origin,b)}}`,
     `\\cos${angleName}=${quotientSubstitutionTex(
@@ -616,7 +612,7 @@ function triangleAngle(proof: SchoolProof,origin: Pt,a: Pt,b: Pt,acute: boolean)
       ['2',valueInContextTex(rootValue(first.sq),'factor'),valueInContextTex(rootValue(second.sq),'factor')],
     )}`,
     `\\cos${angleName}=${originalCosine.tex}`,
-  ],collinear?'Найденные длины дают равенство в неравенстве треугольника, поэтому лучи лежат на одной прямой. Направление лучей определяет, равен угол нулю или 180°.':'Применяем теорему косинусов к построенному невырожденному треугольнику: подставляем квадраты найденных сторон и произведение двух из них. Знак косинуса сохраняет направление выбранных лучей.',originalCues);
+  ],collinear?'Найденные длины дают равенство в неравенстве треугольника, поэтому лучи лежат на одной прямой. Угол между лучами равен нулю или 180°, а прямые, на которых они лежат, параллельны или совпадают: угол между ними равен нулю.':'Применяем теорему косинусов к построенному невырожденному треугольнику: подставляем квадраты найденных сторон и произведение двух из них. Знак косинуса сохраняет направление выбранных лучей.',originalCues);
   let rays:[Pt,Pt]=[a,b],cues=originalCues,setupSteps:SolutionStep[]=[],conclusion:SolutionStep[]=[];
   if(supplementary) {
     const other=proof.divide(b,origin,TWO,'K');rays=[a,other];
@@ -785,6 +781,10 @@ function parallelProof(proof:SchoolProof,a:Pt,b:Pt,c:Pt,d:Pt):SolutionStep[] {
   const u=first??{a,b,steps:[]},v=second??{a:c,b:d,steps:[]};
   if((u.a.id===v.a.id&&u.b.id===v.b.id)||(u.a.id===v.b.id&&u.b.id===v.a.id))return combineSteps(u.steps,v.steps);
   const native=nativeParallel(proof,u.a,u.b,v.a,v.b);if(native)return combineSteps(u.steps,v.steps,native);
+  // Two traces of one plane on two parallel faces: the theorem gives the parallelism with no
+  // length at all, where the metric route below translates a segment, measures it and reads
+  // a straight angle off the cosine rule.
+  const byFaces=parallelByFaces(proof,a,b,c,d);if(byFaces)return byFaces;
   const angle=lineAngle(proof,[u.a,u.b],[v.a,v.b]);
   if(!angle.cosSq||!radEq(angle.cosSq,radFromInt(1)))throw new SchoolProofError('Параллельность следов сечения не подтвердилась.');
   return combineSteps(u.steps,v.steps,angle.steps);
@@ -1058,7 +1058,8 @@ function quadrilateralArea(proof:SchoolProof,points:Pt[],subject:AreaSubject=SEC
        * asking `lineAngle` for it built a diagonal and applied the cosine rule to
        * rediscover a premise the step above had already stated in words.
        */
-      const given=proof.templateRight(b,a,c);
+      const premise=proof.templateRight(b,a,c);
+      const given=premise?[premise]:proof.templateRightInFace(b,a,c);
       const first=given?null:homothetyDirection(proof,a,b),second=given?null:homothetyDirection(proof,b,c);
       const angle=given?null:lineAngle(proof,first?[first.a,first.b]:[a,b],second?[second.a,second.b]:[b,c]);
       const cosSq=given?ZERO:angle!.cosSq;
@@ -1069,7 +1070,7 @@ function quadrilateralArea(proof:SchoolProof,points:Pt[],subject:AreaSubject=SEC
         `S_{${polygonName(points)}}=${isSquare?`${texSegment(a,b)}^2`:`${texSegment(a,b)}\\cdot ${texSegment(b,c)}${right?'':'\\sin\\varphi'}`}`,
         `S_{${polygonName(points)}}=${isSquare?`${valueInContextTex(rootValue(ab.sq),'power-base')}^2`:productSubstitutionTex([rootValue(ab.sq),rootValue(bc.sq),...(right?[]:[rootValue(radSub(radFromInt(1),cosSq))])])}=${radToTex(value)}`,
       ],`Две противоположные стороны равны и параллельны, поэтому ${subject.nominative} — параллелограмм. `+(isSquare?'Соседние стороны равны, а доказанный угол прямой: это квадрат, и площадь равна квадрату стороны.':right?'Доказанный прямой угол делает его прямоугольником; площадь равна произведению соседних сторон.':'Площадь параллелограмма равна произведению соседних сторон на синус угла между ними.'),[{kind:'polygon',points:points.map(p=>p.position),color:'result',filled:true}]);
-      return {value,steps:combineSteps(parallels,ab.steps,cd.steps,bc.steps,first?.steps??[],second?.steps??[],angle?.steps??[],given?[given]:[],[step]),cues:step.cues};
+      return {value,steps:combineSteps(parallels,ab.steps,cd.steps,bc.steps,first?.steps??[],second?.steps??[],angle?.steps??[],given??[],[step]),cues:step.cues};
     }
     const ad=proof.length(a,d),bc=proof.length(b,c);if(!radEq(ad.sq,bc.sq))continue;
     const first=radSqrt(ab.sq),second=radSqrt(cd.sq);if(!first||!second)continue;
@@ -1165,7 +1166,7 @@ function polygonByTriangles(proof:SchoolProof,points:Pt[],center?:Pt,subject:Are
    * measured it under its own name, so there is nothing left to add up.
    */
   if(areas.length===1)return {value,steps:combineSteps(...areas.map(area=>area.steps)),cues:areas[0].cues};
-  const sum=proof.step(`Площадь ${subject.genitive} ${polygonTitle(points)}`,[`S_{${polygonName(points)}}=${areas.map(area=>rootValue(area.sq).tex).join('+')}=${radToTex(value)}`],'Диагонали из одной вершины делят многоугольник на треугольники без наложений. Складываем их площади.',cues);
+  const sum=proof.step(`Площадь ${subject.genitive} ${polygonTitle(points)}`,[`S=${areas.map(area=>rootValue(area.sq).tex).join('+')}`,`S_{${polygonName(points)}}=${radToTex(value)}`],'Диагонали из одной вершины делят многоугольник на треугольники без наложений. Складываем их площади.',cues);
   return {value,steps:combineSteps(...areas.map(area=>area.steps),[sum]),cues};
 }
 

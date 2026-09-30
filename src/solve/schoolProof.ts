@@ -332,6 +332,37 @@ export class SchoolProof {
     return this.step(`${segmentTitle(origin,a)} ⊥ ${segmentTitle(origin,b)} по определению фигуры`,[`${texSegment(origin,a)}\\perp ${texSegment(origin,b)}`,...lines],note,[segmentCue(origin,a),segmentCue(origin,b)]);
   }
   /**
+   * The same premise when one side of the angle ends at a constructed point: an edge out
+   * of `origin` against a line to a point proved to lie in the plane of a face the figure
+   * makes that edge perpendicular to. The right angle of a section of a box through an
+   * edge is then read off the figure, instead of being rediscovered by the cosine rule over
+   * a space diagonal.
+   */
+  templateRightInFace(origin: Pt,a: Pt,b: Pt): SolutionStep[]|null {
+    const id=this.templateId;
+    const note=id==='cube'||id==='box'
+      ?`Ребро ${id==='cube'?'куба':'прямоугольного параллелепипеда'} перпендикулярно плоскости грани, в которой оно не лежит, а значит, и любой прямой этой плоскости.`
+      :id==='prism'?'Боковое ребро прямой призмы перпендикулярно плоскости основания, а значит, и любой прямой этой плоскости.':null;
+    if(!note)return null;
+    for(const [edgeEnd,other] of [[a,b],[b,a]]) {
+      if(!this.isNative(origin)||!this.isNative(edgeEnd)||this.isNative(other))continue;
+      // Two vertices that span, with `origin`, a face plane the edge is perpendicular to.
+      const across=this.nativeVertices.filter(q=>q.id!==origin.id&&q.id!==edgeEnd.id&&this.templateRightNote(origin,edgeEnd,q)!==null);
+      for(const [i,first] of across.entries())for(const second of across.slice(i+1)) {
+        if(vIsZero(vCross(vSub(first.position,origin.position),vSub(second.position,origin.position))))continue;
+        const face=[origin,first,second];
+        if(!this.isSimpleTemplatePlane(face))continue;
+        const inFace=this.planeMembership(other,face);if(!inFace)continue;
+        const step=this.step(`${segmentTitle(origin,edgeEnd)} ⊥ ${segmentTitle(origin,other)} по определению фигуры`,[
+          `${texSegment(origin,edgeEnd)}\\perp (${face.map(texPoint).join('')}),\\qquad ${texPoint(other)}\\in (${face.map(texPoint).join('')})`,
+          `${texSegment(origin,edgeEnd)}\\perp ${texSegment(origin,other)}`,
+        ],note,[{kind:'polygon',points:face.map(p=>p.position),color:'aux'},segmentCue(origin,edgeEnd),segmentCue(origin,other)]);
+        return combineSteps(inFace,[step]);
+      }
+    }
+    return null;
+  }
+  /**
    * The faces the figure's own definition already gives as rectangles, each as the cycle
    * of its vertices and the sentence that says why.
    *

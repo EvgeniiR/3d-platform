@@ -6,11 +6,10 @@
  * drawing avoid confirming the one example their author happened to pick.
  */
 import type { ProjectionInput } from '../geometry/project';
-import type { Solid } from '../geometry/quadric';
 import type { Vec } from '../geometry/vec';
 import { radToNumber } from '../math/rad';
 import { vApprox, type V3 } from '../math/vec3';
-import { resolveBodies, type BodyGeometry } from '../model/bodies';
+import { resolveBodies, solidOfBody } from '../model/bodies';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints, type FigureGeometry } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { solve, type SolveInput } from '../solve/solvers';
@@ -27,15 +26,6 @@ export interface LibraryCase {
   /** The figure as the orthographic drawing takes it. */
   drawing: ProjectionInput;
   solution: Solution;
-}
-
-function solidOf(shape: BodyGeometry): Solid {
-  const radius = Math.sqrt(Math.max(0, radToNumber(shape.radiusSq)));
-  return shape.kind === 'sphere'
-    ? { kind: 'sphere', center: vApprox(shape.center), radius }
-    : shape.kind === 'cylinder'
-      ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
-      : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
 }
 
 /** The solver input and the drawing input of one library entry. */
@@ -61,7 +51,7 @@ export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 's
     faces: geometry.faces.map((face) => ({ ids: [...face.ids], corners: face.positions.map((position) => vApprox(position) as Vec) })),
     circles: [],
     sections: [],
-    bodies: bodies.map((body) => ({ id: body.id, solid: solidOf(body.geometry) })),
+    bodies: bodies.map((body) => ({ id: body.id, solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) })),
   };
   return {
     geometry,

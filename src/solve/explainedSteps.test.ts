@@ -14,6 +14,7 @@ import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { type V3, vEq } from '../math/vec3';
+import { crossSection, planeFromPoints } from '../geometry/section';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { solve } from './solvers';
 import { getTaskSpec, NOTE_BUDGET, type Solution, type SolutionMethod, type TaskKind } from './types';
@@ -345,6 +346,16 @@ it('numbers the auxiliary points it shows without leaving a gap', () => {
   expect(families).toBeGreaterThan(200);
 });
 
+/*
+ * One set of letters per section across the arguments a teacher compares on one drawing.
+ *
+ * Two halves, each the failure `labelPolygon` was introduced against: a corner of the
+ * section, or a point of the scene, is called the same in every argument; and no letter
+ * stands for two different points across them. An auxiliary construction is each
+ * argument's own — the geometric one may reach a point outside the figure as the fourth
+ * vertex of a parallelogram while the trace method reaches the same place by continuing
+ * an edge — so its letter is not compared by position, only held to the second half.
+ */
 it('names the vertices of a section the same way in both arguments', () => {
   const differing: string[] = [];
   let numbered = 0;
@@ -352,6 +363,15 @@ it('names the vertices of a section the same way in both arguments', () => {
     if (task.kind !== 'section') continue;
     const methods = (task.methods ?? []).filter((method) => method !== 'volume');
     if (!methods.includes('coordinate') || methods.length < 2) continue;
+    const loaded = loadLibraryTask(task);
+    if (!loaded.ok) throw new Error(loaded.error);
+    const figure = computeFigure(loaded.loaded.scene, resolveScene(loaded.loaded.scene));
+    const points = toSolvePoints(figure);
+    const plane = slotsToPoints(loaded.loaded.slots, points).slots.plane;
+    const alpha = plane && plane.length === 3 ? planeFromPoints(plane[0].position, plane[1].position, plane[2].position) : null;
+    const cut = alpha ? crossSection(figure.faces.map((face) => face.positions), alpha) : null;
+    const corners = cut?.ok && cut.section.kind === 'polygon' ? cut.section.polygon : [];
+    const shared = (at: V3) => corners.some((corner) => vEq(corner, at)) || points.some((point) => vEq(point.position, at));
     const named = new Map<SolutionMethod, { at: V3; label: string }[]>();
     for (const method of methods) {
       const solved = solution(task, method);
@@ -362,16 +382,20 @@ it('names the vertices of a section the same way in both arguments', () => {
       }
       named.set(method, labels);
     }
-    const [first, ...rest] = methods;
-    for (const method of rest) {
-      for (const { at, label } of named.get(method)!) {
-        const other = named.get(first)!.find((seen) => vEq(seen.at, at));
-        if (other === undefined) continue;
-        // A corner the scene already names is shared between the two by construction; a
-        // corner the solution had to name itself is what the two rules could disagree
-        // about, so the sweep has to reach some of those.
-        if (/^P[₀-₉]/.test(label)) numbered += 1;
-        if (other.label !== label) differing.push(`${task.id}: ${first} calls it ${other.label}, ${method} calls it ${label}`);
+    for (const [index, first] of methods.entries()) {
+      for (const method of methods.slice(index + 1)) {
+        for (const { at, label } of named.get(method)!) {
+          const byPlace = named.get(first)!.find((seen) => vEq(seen.at, at));
+          if (byPlace && shared(at)) {
+            // A corner the scene already names is shared between the two by construction; a
+            // corner the solution had to name itself is what the two rules could disagree
+            // about, so the sweep has to reach some of those.
+            if (/^P[₀-₉]/.test(label)) numbered += 1;
+            if (byPlace.label !== label) differing.push(`${task.id}: ${first} calls it ${byPlace.label}, ${method} calls it ${label}`);
+          }
+          const byName = named.get(first)!.find((seen) => seen.label === label && !vEq(seen.at, at));
+          if (byName) differing.push(`${task.id}: ${label} is one point in ${first} and another in ${method}`);
+        }
       }
     }
   }
