@@ -494,8 +494,12 @@ kbd {
  */
 .workspace {
   --col-left: 348px;
-  --col-right: 430px;
+  /* `--task-width` is the width the teacher gave the «Задача и решение» panel with its handle
+     (`PanelResizeHandle`); it is set inline only for a remembered choice, so with none the
+     two defaults below are exactly the widths from before the handle. */
+  --col-right: var(--task-width, 430px);
   --drawer-width: min(92vw, 460px);
+  --task-drawer-width: var(--drawer-width);
   --drawer-left-inset: 0px;
   --drawer-right-inset: 0px;
   min-height: 0;
@@ -503,6 +507,13 @@ kbd {
   grid-template-columns: var(--col-left) minmax(0, 1fr) var(--col-right);
   gap: 12px;
   padding: 12px;
+}
+
+/* Under 760 px the drawer is 92 % of the window and the handle is not offered. */
+@media (min-width: 760px) {
+  .workspace {
+    --task-drawer-width: var(--task-width, var(--drawer-width));
+  }
 }
 
 .workspace--left-closed {
@@ -639,6 +650,85 @@ kbd {
 
 /* It fills the column: sized by its content it ended mid-column with few steps open, and a
    row pinned to its bottom edge stood a hundred pixels above where it stands later. */
+/*
+ * The width handle of the task panel stands on its left edge and reaches out of it, so this
+ * column does not clip (`overflow: visible`); its two scrolling parts take the rounded
+ * corners the clip used to give. The press area is `--target` wide: 10 px inside the panel,
+ * over its padding, and the rest outside, over the gap and the drawing's edge. It is only as
+ * tall as a grip needs, because a full-height strip would take the presses of the drawing's
+ * corner buttons, which stand at the same edge. The strip is mounted only while the column
+ * is open, so a closed drawer leaves no active area on the drawing.
+ */
+.column--right {
+  position: relative;
+  overflow: visible;
+}
+
+.column--right > .column__head {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.column--right > .column__scroll {
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.panel-resize {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: calc(10px - var(--target));
+  width: var(--target);
+  height: 160px;
+  max-height: 100%;
+  transform: translateY(-50%);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The grip is the visible part: a small pill centred on the gap between the panel and the
+   drawing, drawn in panel colours so that it reads over the drawing in a drawer as well. */
+.panel-resize__grip {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--target) - 20px);
+  width: 8px;
+  height: 64px;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.panel-resize__grip::before {
+  content: '';
+  position: absolute;
+  inset: 12px 2px;
+  border-left: 1px solid var(--text-decorative);
+  border-right: 1px solid var(--text-decorative);
+}
+
+.panel-resize:hover .panel-resize__grip,
+.panel-resize--dragging .panel-resize__grip {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.panel-resize:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+@media (max-width: 759px) {
+  .panel-resize {
+    display: none;
+  }
+}
+
 .column__scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -5739,6 +5829,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
     transition: transform 0.16s ease;
   }
 
+  .column--right {
+    width: var(--task-drawer-width);
+  }
+
   .column--left {
     left: 12px;
     transform: translateX(calc(-100% - 14px));
@@ -5765,7 +5859,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
     }
 
     .workspace--panel-right {
-      --drawer-right-inset: calc(var(--drawer-width) + 20px);
+      --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
     }
 
     /* The fit and the standard views sit in the drawing's header row, which the task drawer
@@ -5902,6 +5996,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   transition: transform 0.16s ease;
 }
 
+.workspace--presentation .column--right {
+  width: var(--task-drawer-width);
+}
+
 .workspace--presentation .column--left {
   left: 12px;
   transform: translateX(calc(-100% - 14px));
@@ -5976,7 +6074,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 
   .workspace--presentation.workspace--panel-right {
-    --drawer-right-inset: calc(var(--drawer-width) + 20px);
+    --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
   }
 
   .workspace--presentation .column--center .canvas-overlay--top {

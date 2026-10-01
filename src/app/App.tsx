@@ -75,6 +75,7 @@ import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
 import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotPlaneRef, slotTakes, targetTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
+import { PanelResizeHandle, usePanelWidth } from '../ui/PanelResizeHandle';
 import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
 import {
@@ -2801,6 +2802,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // Navigation follows the current visible entry, not just the window breakpoint.
   // Drawers and wide collapsed columns have different opening controls.
   const taskPanelOverlay = compactShell || presentationMode;
+  const taskPanelWidth = usePanelWidth(taskPanelOverlay ? 'drawer' : 'wide');
   /**
    * A closed column is `inert`, and focus standing in it moves to what opens it again.
    *
@@ -4375,6 +4377,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           presentationMode ? 'workspace--presentation' : '',
           razborShown ? 'workspace--razbor' : '',
         ].join(' ')}
+        style={taskPanelWidth.style}
       >
         {/* На узком экране колонки становятся выдвижными, и открывает их эта лента.
             На широком её нет: там колонки стоят рядом, а сворачивает их «‹». */}
@@ -4647,7 +4650,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             {withFigure ? (
               <ScenePanel
                   active={active}
-                  drawers={`${leftOpen}|${rightOpen}|${presentationMode}|${captionKey}`}
+                  drawers={`${leftOpen}|${rightOpen}|${presentationMode}|${captionKey}|${rightOpen && taskPanelOverlay ? taskPanelWidth.width : 0}`}
+                  panelWidth={rightOpen && !taskPanelOverlay ? taskPanelWidth.width : 0}
                   followDrawers={!drawerOpenedByPress}
                   layout={razborShown ? 'razbor' : 'full'}
                 controller={sceneController}
@@ -5293,6 +5297,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 dispatch={dispatch}
               />
             </div>
+            {/* Not in the lesson (its panel is the guide's, at a fixed place) and not while
+                the panel is closed: a closed drawer is inert, and the strip must not stay a
+                press area on the drawing. */}
+            {rightOpen && !practice && !razborShown
+              ? <PanelResizeHandle width={taskPanelWidth.width} min={taskPanelWidth.min} max={taskPanelWidth.max} onCommit={taskPanelWidth.commit} />
+              : null}
         </aside> : null}
         <button
           ref={rightStubRef}

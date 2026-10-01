@@ -73,6 +73,12 @@ export interface ScenePanelProps {
   active?: boolean;
   /** Changes whenever a drawer opens or closes, or presentation starts or ends: an untouched automatic frame follows it. */
   drawers?: string;
+  /**
+   * The width of the task column beside the drawing, 0 where it is a drawer or closed (their
+   * width is part of `drawers`). A change from one width to another — the teacher moved the
+   * handle — refits an automatic frame once for the new canvas.
+   */
+  panelWidth?: number;
   /** False while the drawer that changed was opened by a press on the drawing: the camera then stays where it is. */
   followDrawers?: boolean;
   /** What shape the workspace gives the canvas; a change of it fits an untouched camera once. */
@@ -320,6 +326,17 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   useEffect(() => {
     viewportRef.current?.refitToLayout();
   }, [props.layout]);
+
+  // The column beside the drawing was widened or narrowed: the canvas changed shape, once,
+  // after the handle was let go (the width is committed at the end of the drag). Opening or
+  // closing the column (0 on one side) is not this effect's business.
+  const lastPanelWidth = useRef(props.panelWidth ?? 0);
+  useEffect(() => {
+    const before = lastPanelWidth.current;
+    const now = props.panelWidth ?? 0;
+    lastPanelWidth.current = now;
+    if (before > 0 && now > 0 && before !== now) viewportRef.current?.refitToLayout();
+  }, [props.panelWidth]);
 
   useEffect(() => {
     const refit = lastRefit.current !== props.refitToken;

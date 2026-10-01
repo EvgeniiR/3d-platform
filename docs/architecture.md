@@ -5161,6 +5161,29 @@ means the object cannot be reached at all. Standing the strip in the layout inst
 the answer either: appearing, it would shift the drawing under the hand that is aiming at
 it. Only «Остановить выбор» inside the strip answers a press.
 
+**The width of «Задача и решение».** A strip on the panel's inner edge (`PanelResizeHandle`, an
+ARIA `separator`) changes the panel's width, in the column beside the drawing and in the
+drawer alike (presentation included). The width is a device preference like the theme
+(`src/app/panelWidth.ts`): it lives in `localStorage` under one key per shape, never in the
+document, the history or a link. The two shapes remember separately because they trade
+different things: the column takes room from the drawing, the drawer covers it, and a width
+chosen on a wide monitor would otherwise carry into a presentation on the same machine. Both
+sit between 360 px and 720 px; the column also leaves the drawing at least 480 px beside the
+left column, a drawer leaves it 40 % of the window, and the default width is always inside the
+range. The limits are applied where the width is read, so a window that shrinks and grows back
+returns the panel to the stored choice. The workspace's `--task-width` (inline, only for a
+stored choice) feeds `--col-right` and `--task-drawer-width`, and the right drawer inset is
+computed from the latter, so the corner controls, the flat drawings and the camera cover all
+see the new width from the same two numbers. A drag moves only that variable and commits once at
+the end; the handle is under 760 px not offered (the drawer is 92 % of the window), and is not
+mounted while the panel is closed, in «Разбор» or in the guided lesson. Its press area is
+`--target` wide, 160 px tall strip centred on the edge, reaching 10 px into the panel: a
+full-height strip would take the presses of the drawing's corner buttons. After a commit the
+scene follows the rule for drawers: a drawer's width is part of the `drawers` key (an
+untouched automatic frame is fitted again by `refitToDrawers`), a column's width is a
+`panelWidth` change that makes one `refitToLayout`; a camera the teacher has moved is not
+touched.
+
 **Fitting a flat drawing** («вписать» on the net and the orthographic drawing) is computed
 in screen points, not as a fraction of the drawing's size: floating button groups of fixed
 screen size take up room, and the labels of the outermost vertices extend past the geometry
