@@ -876,6 +876,13 @@ describe('чертёж шага', () => {
   const cubePoints = toSolvePoints(computeFigure(cube.scene, cubeResolved));
   const cubeFaces = computeFigure(cube.scene, cubeResolved).faces.map((face) => face.positions);
 
+  // The centre of the cube as a point of the scene: the construction tasks stand on a scene.
+  const withCentre = addPoint(cube.scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C1' } });
+  const centreFigure = computeFigure(withCentre.scene, resolveScene(withCentre.scene));
+  const centrePoints = toSolvePoints(centreFigure);
+  const centre = centrePoints.find((point) => point.id === withCentre.id) as Pt;
+  const centreBase = { faces: centreFigure.faces.map((face) => face.positions), allPoints: centrePoints, scene: withCentre.scene };
+
   const O = P('O', '0', '0', '0');
   const O1 = P('O1', '0', '0', '5');
   const cylinder = {
@@ -895,6 +902,11 @@ describe('чертёж шага', () => {
     { name: 'расстояние между скрещивающимися', kind: 'distance-skew-lines', input: { slots: { l1: [A, A1], l2: [B, D] } } },
     { name: 'length of a segment', kind: 'segment-length', input: { slots: { segment: [A, C1] } } },
     { name: 'ratio of two lengths', kind: 'segment-ratio', input: { slots: { s1: [A, C1], s2: [A, B] } } },
+    { name: 'proof: parallel lines', kind: 'prove-lines-parallel', input: { slots: { l1: [A, B], l2: [D, C] } } },
+    { name: 'proof: a line parallel to a plane', kind: 'prove-line-plane-parallel', input: { slots: { line: [A, A1], plane: [D, D1, C1] } } },
+    { name: 'proof: parallel planes', kind: 'prove-planes-parallel', input: { slots: { plane1: [A, B, C], plane2: [A1, B1, C1] } } },
+    { name: 'proof: skew lines', kind: 'prove-lines-skew', input: { slots: { l1: [A, B], l2: [C, C1] } } },
+    { name: 'proof: three segments meet', kind: 'prove-segments-concurrent', input: { slots: { s1: [A, C1], s2: [B, D1], s3: [C, A1] } } },
     { name: 'plane divides a segment', kind: 'segment-plane-ratio', input: { slots: { plane: [A1, D, C1], from: [B], to: [D1] } } },
     { name: 'length to the meeting on an extension', kind: 'segment-plane-length', input: { slots: { plane: [A1, D, C1], from: [B], to: [B1] } } },
     { name: 'length to a plane through the start', kind: 'segment-plane-length', input: { slots: { plane: [A, B, C1], from: [A], to: [A1] } } },
@@ -912,8 +924,15 @@ describe('чертёж шага', () => {
     { name: 'объём круглого тела', kind: 'solid-volume', input: { slots: { body: [] }, targets: { 'solid-volume': 'cylinder' }, bodies: [cylinder] } },
     { name: 'поверхность круглого тела', kind: 'solid-surface-area', input: { slots: { body: [] }, targets: { 'solid-surface-area': 'cylinder' }, bodies: [cylinder] } },
     { name: 'сечение многогранника', kind: 'section', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'вид многогранника — куб', kind: 'polyhedron-kind', input: { slots: { body: [] }, faces: cubeFaces, allPoints: cubePoints } },
     { name: 'вид сечения — треугольник', kind: 'section-kind', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
     { name: 'вид сечения — прямоугольник', kind: 'section-kind', input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'построить сечение — треугольник', kind: 'construct-section', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'построить сечение — прямоугольник', kind: 'construct-section', input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'параллельные сечения через скрещивающиеся прямые', kind: 'construct-parallel-sections', input: { slots: { l1: [A, C], l2: [B, C1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'прямая через точку параллельно прямой', kind: 'construct-parallel-line', input: { slots: { point: [centre], line: [A, B] }, ...centreBase } },
+    { name: 'проекция точки на грань вдоль ребра', kind: 'construct-projection', input: { slots: { point: [centre], direction: [A, B], plane: [B, C, C1] }, ...centreBase } },
+    { name: 'точка уже в плоскости проекции', kind: 'construct-projection', input: { slots: { point: [A], direction: [A, A1], plane: [A, B, C] }, ...centreBase } },
     {
       name: 'сечение тела — круг',
       kind: 'section',

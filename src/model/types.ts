@@ -177,6 +177,23 @@ export interface SceneCircle {
 }
 
 /**
+ * A convex polyhedron spanned by chosen points of the scene: stored as those points, its
+ * faces derived (D-030). It is drawn and measured, never cut, unfolded or pointed on
+ * (D-001), so it is not a second figure.
+ */
+export interface ScenePolyhedron {
+  /** Derived from the definition: `polyhedron-` + the ref ids sorted and joined with `+` (D-039). */
+  id: string;
+  /** Point ids, in the order the teacher chose them: the order names it, «многогранник MNKPQR». */
+  refs: string[];
+  /** Имя цвета из `SEGMENT_COLORS`; без него — цвет построения. */
+  color?: SegmentColor;
+  bold?: boolean;
+  /** Убран с чертежей, но остался в документе (D-055). */
+  hidden?: true;
+}
+
+/**
  * A plane section of the figure, stored as the cutting plane rather than as its polygon.
  *
  * The scene keeps what the object *is* — the construction fixing the plane — and the polygon
@@ -603,6 +620,8 @@ export interface Scene {
   points: ScenePoint[];
   segments: Segment[];
   circles: SceneCircle[];
+  /** Многогранники на выбранных точках: хранятся точки, грани считаются заново (D-030). */
+  polyhedra: ScenePolyhedron[];
   /** Сечения плоскостью: хранится плоскость, многоугольник считается заново (D-092). */
   sections: SceneSection[];
   /** Круглые тела рядом с многогранником: он остаётся телом вершин, они — своим. */

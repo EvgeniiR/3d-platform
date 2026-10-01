@@ -31,6 +31,8 @@
  */
 
 import { resolveBodies } from '../model/bodies';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { getTemplate } from '../model/templates';
@@ -90,7 +92,7 @@ function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true;
   const geometry = computeFigure(loaded.loaded.scene, resolved);
   const points = toSolvePoints(geometry);
   const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
-  const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
+  const bodyIds = new Set([...loaded.loaded.scene.bodies, ...loaded.loaded.scene.polyhedra].map((object) => object.id));
   if (missing.some((id) => !bodyIds.has(id))) return { ok: false };
 
   const spec = getTaskSpec(task.kind);
@@ -112,6 +114,7 @@ function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true;
     bodies: resolveBodies(loaded.loaded.scene, resolved).flatMap((body) => body.geometry
       ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
       : []),
+    polyhedra: polyhedronSolveInputs(loaded.loaded.scene, resolvePolyhedra(loaded.loaded.scene, resolved)),
   });
   return result.ok ? { ok: true, answer: answerKey(result.solution) } : { ok: false };
 }

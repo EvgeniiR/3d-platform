@@ -7,9 +7,10 @@ import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
-import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, isPlaneSlotValue, slotFilled, slotHasValue, slotIds, usesBodyFormulas, type SlotSpec } from '../solve/types';
+import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, isPlaneSlotValue, slotFilled, slotHasValue, slotIds, targetTakes, usesBodyFormulas, type SlotSpec } from '../solve/types';
 import { describePlane, describeSection, sectionOnPlane, sectionPlaneRef } from '../model/scene';
 import { planSectionFromTask, sectionShifted, type SectionPlanePlan } from '../app/sectionConstructions';
+import { planTaskConstruction, taskConstructionHint } from '../app/taskConstruction';
 import type { FigureFace } from '../model/figure';
 import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
@@ -35,6 +36,8 @@ export interface TaskPanelProps {
   resolved: ResolvedScene;
   /** Круглые тела сцены — из них выбирается предмет сечения. */
   bodies: readonly { id: string; label: string }[];
+  /** Polyhedra on chosen points — measured and named, never cut; `error` says why one cannot be built. */
+  polyhedra: readonly { id: string; label: string; error: string | null }[];
   sceneHoverPointId: string | null;
   onStatementReferenceFocus: (reference: StatementReference | null) => void;
   statementPickActive: boolean;
@@ -60,6 +63,7 @@ export function TaskPanel({
   faces,
   resolved,
   bodies,
+  polyhedra,
   sceneHoverPointId,
   onStatementReferenceFocus,
   statementPickActive,
@@ -92,7 +96,7 @@ export function TaskPanel({
   const hasFigure = state.scene.points.some((point) => point.role === 'vertex');
   /** Only a field that takes an object at all; a point field holds point ids. */
   const targetValue = (field: SlotSpec): string => (field.target === undefined ? '' :
-    slotIds(state.slots[field.key])[0] ?? (field.target === 'figure-or-body' && hasFigure ? FIGURE_TARGET : ''));
+    slotIds(state.slots[field.key])[0] ?? (targetTakes(field.target, 'figure') && hasFigure ? FIGURE_TARGET : ''));
   const ready = spec.slots.every(
     (field) => (field.target ? targetValue(field) !== '' : slotFilled(field, state.slots[field.key])),
   );
@@ -155,6 +159,16 @@ export function TaskPanel({
     [state.scene, resolved, faces, state.taskKind, state.slots],
   );
 
+  /**
+   * The press of a construction task — a pair of parallel sections, a line through a point
+   * or the projection of a point. Like the section press it is decided by the module the
+   * reducer obeys too (D-072); `null` when the task has none or its fields are not filled yet.
+   */
+  const constructionFromTask = useMemo(
+    () => planTaskConstruction(state.scene, resolved, faces, state.taskKind, state.slots),
+    [state.scene, resolved, faces, state.taskKind, state.slots],
+  );
+
   const summarySlots = spec.slots.filter((field) => !statementNamesTaskField(state, field.key));
   const unnamedFields = taskFieldsMissingFromStatement(state);
 
@@ -183,7 +197,7 @@ export function TaskPanel({
   const dataSummary = summarySlots.map((field) => {
     if (field.target) {
       const value = targetValue(field);
-      const body = bodies.find((item) => item.id === value);
+      const body = [...bodies, ...polyhedra].find((item) => item.id === value);
       return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? 'многогранник' : 'не выбрано');
     }
     const value = fieldText(field.key);
@@ -312,11 +326,16 @@ export function TaskPanel({
                     // «многогранник» is offered only where there is one: on a scene of
                     // round bodies the reducer refuses that value, and a list has no
                     // business showing a choice that cannot be made.
-                    const figureOption = field.target === 'figure-or-body' && hasFigure;
+                    const figureOption = targetTakes(field.target, 'figure') && hasFigure;
+                    // A polyhedron on points is offered only to a field that takes one, and an
+                    // object that cannot be built says so in its option instead of vanishing.
+                    const offeredBodies = targetTakes(field.target, 'body') ? bodies : [];
+                    const offeredPolyhedra = targetTakes(field.target, 'polyhedron') ? polyhedra : [];
                     const options = [
                       ...(figureOption ? [{ value: FIGURE_TARGET, label: 'многогранник' }] : []),
-                      ...(figureOption ? [] : [{ value: '', label: bodies.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' }]),
-                      ...bodies.map((body) => ({ value: body.id, label: body.label })),
+                      ...(figureOption ? [] : [{ value: '', label: offeredBodies.length + offeredPolyhedra.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' }]),
+                      ...offeredBodies.map((body) => ({ value: body.id, label: body.label })),
+                      ...offeredPolyhedra.map((item) => ({ value: item.id, label: item.error ? `${item.label} (не построен)` : item.label })),
                     ];
                     return (
                       <div className={'slot' + (value ? ' is-full' : '')} key={field.key} {...focusField}>
@@ -331,7 +350,7 @@ export function TaskPanel({
                         <Button
                           size="sm"
                           active={state.activeSlot === field.key}
-                          disabled={bodies.length === 0}
+                          disabled={bodies.length + polyhedra.length === 0 && !figureOption}
                           onClick={() => dispatch({ type: 'set-active-slot', key: state.activeSlot === field.key ? null : field.key })}
                         >
                           {state.activeSlot === field.key ? 'Остановить выбор' : 'Выбрать на чертеже'}
@@ -445,6 +464,23 @@ export function TaskPanel({
                           stands on the drawing, but is not the cut this task asks about, and
                           the sentence says how to make it that cut again. */}
                       {existingSectionHint(state.scene, sectionFromTask)}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {/* The answer of a construction task is the construction; only this press puts it on the drawing. */}
+              {constructionFromTask ? (
+                <div className="task-subsection__actions" data-task-action="add-construction">
+                  <Button
+                    size="sm"
+                    disabled={!constructionFromTask.plan.ok || constructionFromTask.plan.done}
+                    onClick={() => dispatch({ type: 'add-construction-from-task' })}
+                  >
+                    {constructionFromTask.label}
+                  </Button>
+                  {taskConstructionHint(state.scene, constructionFromTask) ? (
+                    <p className="hint hint--tight" data-testid="construction-from-task-hint">
+                      {taskConstructionHint(state.scene, constructionFromTask)}
                     </p>
                   ) : null}
                 </div>

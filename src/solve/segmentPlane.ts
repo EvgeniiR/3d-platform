@@ -11,7 +11,7 @@ import type { Plane } from '../geometry/section';
 import { RAD_ONE, type Rad, radCmp, radDiv, radIsZero, radMul, radSign, radSquare, radSub, radToNumber } from '../math/rad';
 import { escapeName, radToTex, rootValue, vecToTex, type RootValue } from '../math/format';
 import { type V3, vAdd, vDot, vEq, vScale, vSub } from '../math/vec3';
-import { dotSubstitutionLines, freshPointName, nameAmong, quotientSubstitutionTex, vectorTex, type ExactOrApprox } from './helpers';
+import { dotSubstitutionLines, freshPointName, MEETING_POINT_NAMES, nameAmong, quotientSubstitutionTex, vectorTex, type ExactOrApprox } from './helpers';
 import { getTaskSpec, type Pt } from './types';
 
 /** The parameter `t` of `A + t·(B − A)` against the segment: `t∈(0,1)`, `t=0`, `t=1`, `t<0`, `t>1`. */
@@ -119,9 +119,6 @@ export function planeMeetingLines(
     `${pointTex}=${start}+t\\,${direction.tex}=${vecToTex(meeting.point)}`,
   ];
 }
-
-/** The letters a point built by a solution is named with, in order of preference. */
-export const MEETING_POINT_NAMES = ['K', 'L', 'M', 'N', 'P', 'Q', 'T', 'X'];
 
 /**
  * The name of the meeting point: the scene's own when a point stands there, else the first

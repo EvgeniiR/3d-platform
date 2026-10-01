@@ -36,7 +36,8 @@ function oracle(kind: TaskKind, slots: Record<string, Pt[]>, planes: Record<stri
     case 'distance-skew-lines': return { along: direction(slots.l1) };
     case 'triangle-area': return { along: normalOf(slots.tri) };
     case 'section':
-    case 'section-kind': return { along: normalOf(slots.plane) };
+    case 'section-kind':
+    case 'construct-section': return { along: normalOf(slots.plane) };
     default: return null;
   }
 }
@@ -93,7 +94,11 @@ describe('the viewpoint of a solution step', () => {
         const view = step.view;
         if (!view) continue;
         viewed += 1;
-        expect(expected, `${where}: this kind of task has no viewpoint`).not.toBeNull();
+        if (expected === null && task.kind.startsWith('construct-')) {
+          // The construction has no line of its own to look along; its trace steps stand on the face they argue on, and only they.
+          const onFace = faces.some((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))));
+          expect(method === 'traces' && onFace, `${where}: a construction's step stands on a face of the figure`).toBe(true);
+        } else expect(expected, `${where}: this kind of task has no viewpoint`).not.toBeNull();
         expect(vIsZero(view.direction), where).toBe(false);
         expect(view.along.trim().length, where).toBeGreaterThan(0);
         expect(onCameraSide(view), `${where}: looks from the side of the opening view`).toBe(true);
@@ -165,7 +170,7 @@ describe('the viewpoint of a solution step', () => {
         if (task.kind.startsWith('distance-') && index === solution.steps.length - 1) {
           expect(step.view, `${where}: the concluding step is read along its subject`).toBeDefined();
         }
-        if ((task.kind === 'triangle-area' || task.kind === 'section' || task.kind === 'section-kind') && index === solution.steps.length - 1) {
+        if ((task.kind === 'triangle-area' || task.kind === 'section' || task.kind === 'section-kind' || task.kind === 'construct-section') && index === solution.steps.length - 1) {
           expect(step.view?.trueShape, `${where}: the area is read face on`).toBe(true);
         }
       }
@@ -202,7 +207,7 @@ describe('the viewpoint of a solution step', () => {
   });
 
   it('leaves equations, volumes and surface areas without a viewpoint', () => {
-    const unviewed: readonly TaskKind[] = ['segment-length', 'segment-ratio', 'lines-position', 'plane-equation', 'tetrahedron-volume', 'solid-volume', 'solid-surface-area'];
+    const unviewed: readonly TaskKind[] = ['segment-length', 'segment-ratio', 'lines-position', 'prove-lines-parallel', 'prove-line-plane-parallel', 'prove-planes-parallel', 'prove-lines-skew', 'prove-segments-concurrent', 'plane-equation', 'tetrahedron-volume', 'solid-volume', 'solid-surface-area', 'polyhedron-kind'];
     for (const { task, solution } of CASES) {
       if (!unviewed.includes(task.kind)) continue;
       expect(solution.steps.filter((step) => step.view).map((step) => step.id), task.id).toEqual([]);

@@ -8,11 +8,12 @@ import { PLAIN_SCALE } from '../math/dimension';
 
 import { displayName } from '../math/format';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
+import { polyhedronId, resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
 import { addPoint, faceRefsForDisplay, mapDefinitionRefs, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import { recognizeFaceCenter, type FaceCenterDefinition } from '../model/faceCenter';
 import { recognizePolyhedronCenter, type PolyhedronCenterDefinition } from '../model/polyhedronCenter';
 import type { PointDef, Scene } from '../model/types';
-import { getTaskSpec, threePointPlaneOnly, type SlotValue, type SolutionMethod, type TaskKind } from '../solve/types';
+import { getTaskSpec, isPolyhedronId, targetTakes, threePointPlaneOnly, type SlotValue, type SolutionMethod, type TaskKind } from '../solve/types';
 import { formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
@@ -58,6 +59,12 @@ export interface LibraryTask {
   extras?: LibraryExtraPoint[];
   /** Отрезки, которые стоит провести для наглядности (по именам точек). */
   drawn?: [string, string][];
+  /**
+   * Polyhedra on chosen points, each as the names of its points in the order the statement
+   * names them. A body field refers to one by `polyhedron-N` (1-based index into this list):
+   * the loader builds the objects after the extras and maps the token to the derived id.
+   */
+  polyhedra?: string[][];
   kind: TaskKind;
   /** Заполнение слотов задачи именами точек. */
   slots: Record<string, LibrarySlotValue>;
@@ -443,10 +450,22 @@ const RECORD_NAMES: PlaneNames = {
   plane: (refs) => refs.map(displayName).join(''),
 };
 
+const POLYHEDRON_TOKEN = /^polyhedron-(\d+)$/;
+
+/** The points of the polyhedron a body field names as `polyhedron-N`, or null when the value is no such token. */
+function polyhedronTokenOf(task: LibraryTask, value: string): string[] | null {
+  const match = POLYHEDRON_TOKEN.exec(value);
+  return match ? task.polyhedra?.[Number(match[1]) - 1] ?? null : null;
+}
+
 /** A field of a record as the card shows it: its points, or its plane in the field style. */
-function libraryFieldText(value: LibrarySlotValue | undefined): string {
+function libraryFieldText(value: LibrarySlotValue | undefined, task: LibraryTask): string {
   if (value === undefined) return '';
-  if (Array.isArray(value)) return value.map(displayName).join('');
+  if (Array.isArray(value)) {
+    const object = value.length === 1 ? polyhedronTokenOf(task, value[0]) : null;
+    if (object) return `многогранник ${object.map(displayName).join('')}`;
+    return value.map(displayName).join('');
+  }
   const def = readPlaneRef(value);
   return typeof def === 'string' ? value.refs.map(displayName).join('') : formatPlane(def, RECORD_NAMES, 'field');
 }
@@ -468,7 +487,7 @@ export function libraryStatementText(task: LibraryTask): string {
       // the magnitude belongs to the document a teacher opens it into.
       return body ? statementBodyText(built.scene, body, PLAIN_SCALE) : 'тело';
     }
-    if (kind === 'field') return libraryFieldText(task.slots[raw]);
+    if (kind === 'field') return libraryFieldText(task.slots[raw], task);
     if (kind === 'param') return task.template.params[raw] ?? '?';
     if (kind === 'point') return displayName(raw);
     if (kind === 'line' || kind === 'face') return raw.split(',').map(displayName).join('');
@@ -589,6 +608,23 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     scene = withSegment(scene, edges, a, b, 'drawn');
   }
 
+  // Polyhedra on chosen points, after the points they stand on; an object that cannot be built never reaches the board.
+  const polyhedronIds: string[] = [];
+  for (const names of task.polyhedra ?? []) {
+    const refs: string[] = [];
+    for (const name of names) {
+      const id = resolveName(name);
+      if (!id) return { ok: false, error: `Не найдена точка «${displayName(name)}» для многогранника ${names.map(displayName).join('')}` };
+      refs.push(id);
+    }
+    const id = polyhedronId(refs);
+    if (polyhedronIds.includes(id)) return { ok: false, error: `Многогранник ${names.map(displayName).join('')} задан дважды` };
+    scene = withPolyhedron(scene, refs);
+    const built = resolvePolyhedra(scene, resolveScene(scene)).find((candidate) => candidate.id === id);
+    if (built?.error) return { ok: false, error: `Многогранник ${names.map(displayName).join('')}: ${built.error}` };
+    polyhedronIds.push(id);
+  }
+
   const slots: Record<string, SlotValue> = {};
   const bodyIds = new Set(scene.bodies.map((body) => body.id));
   const specs = getTaskSpec(task.kind).slots;
@@ -596,11 +632,17 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     const names = Array.isArray(value) ? value : value.refs;
     const ids: string[] = [];
     for (const name of names) {
-      const id = resolveName(name) ?? (bodyIds.has(name) ? name : null);
+      const token = POLYHEDRON_TOKEN.exec(name);
+      const id = resolveName(name) ?? (bodyIds.has(name) ? name : token ? polyhedronIds[Number(token[1]) - 1] ?? null : null);
       if (!id) return { ok: false, error: `В задаче не найден объект ${name}` };
       ids.push(id);
     }
     if (Array.isArray(value)) {
+      // A polyhedron on points goes only where the field takes one: the section is never cut through it (D-001).
+      const field = specs.find((candidate) => candidate.key === key);
+      if (field?.target && ids.some(isPolyhedronId) && !targetTakes(field.target, 'polyhedron')) {
+        return { ok: false, error: `Поле ${key}: многогранник на точках здесь не принимается` };
+      }
       slots[key] = ids;
       continue;
     }

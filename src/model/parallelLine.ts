@@ -119,3 +119,20 @@ export function lineThroughBody(
   found.sort((one, two) => radCmp(vDot(direction, vSub(one.at, through)), vDot(direction, vSub(two.at, through))));
   return { ok: true, ends: [found[0], found[found.length - 1]] };
 }
+
+/**
+ * Where on the surface of the body the place `at` is: a vertex, strictly inside an edge, strictly
+ * inside a face; `null` when it is off the surface (inside the body or outside it). Exact, so
+ * the words a solver says about a constructed point are decided by the figure, not by a name.
+ */
+export function locationOnSurface(faces: readonly FigureFace[], at: V3): ChordEnd | null {
+  for (const face of faces) {
+    if (face.positions.length < 3) continue;
+    const plane = planeOfFace(face);
+    if (!plane) continue;
+    if (!radIsZero(vDot(plane.normal, vSub(at, face.positions[0])))) continue;
+    if (!inClosedFace(face, plane.normal, at)) continue;
+    return classify(face, at);
+  }
+  return null;
+}

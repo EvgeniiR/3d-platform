@@ -217,3 +217,17 @@ describe('a drag moves values only, and every value it writes is exact', () => {
     }
   });
 });
+
+describe('a polyhedron on chosen points in the question', () => {
+  it('is part of the question and of its shape, but its colour and hiding are not', () => {
+    const scene = libraryScenes()[0].scene;
+    const ids = scene.points.slice(0, 4).map((point) => point.id);
+    const withOne: Scene = { ...scene, polyhedra: [{ id: `polyhedron-${[...ids].sort().join('+')}`, refs: ids }] };
+    expect(questionScene(withOne)).not.toBe(questionScene(scene));
+    expect(questionShape(withOne)).not.toBe(questionShape(scene));
+    const styled: Scene = { ...withOne, polyhedra: [{ ...withOne.polyhedra[0], color: 'red', bold: true, hidden: true }] };
+    expect(questionScene(styled)).toBe(questionScene(withOne));
+    // A scene with none keeps the key it had before the object existed.
+    expect(questionScene(scene)).not.toContain('polyhedra');
+  });
+});

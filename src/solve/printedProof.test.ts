@@ -5,6 +5,8 @@ import {printedArithmetic} from '../math/printedArithmetic.testSupport';
 import {resolveScene} from '../model/scene';
 import {computeFigure,slotsToPoints,toSolvePoints} from '../model/figure';
 import {resolveBodies} from '../model/bodies';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import {LIBRARY,loadLibraryTask} from '../tasks/library';
 import type {LibraryTask} from '../tasks/library';
 import {solve} from './solvers';
@@ -14,7 +16,7 @@ function solution(task:LibraryTask,method:SolutionMethod){
   const loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
   const scene=loaded.loaded.scene,resolved=resolveScene(scene),figure=computeFigure(scene,resolved),points=toSolvePoints(figure),planes=slotsToPoints(loaded.loaded.slots,points),slots=planes.slots,targets:Record<string,string>={};
   for(const slot of getTaskSpec(task.kind).slots)if(slot.target&&slotIds(loaded.loaded.slots[slot.key])[0])targets[task.kind]=slotIds(loaded.loaded.slots[slot.key])[0];
-  const result=solve(task.kind,{slots,planes:givenPlanes(planes.planes),allPoints:points,scene,method,targets,faces:figure.faces.map(f=>f.positions),bodies:resolveBodies(scene,resolved).flatMap(b=>b.geometry?[{id:b.id,label:b.kind,geometry:b.geometry}]:[])});
+  const result=solve(task.kind,{slots,planes:givenPlanes(planes.planes),allPoints:points,scene,method,targets,faces:figure.faces.map(f=>f.positions),bodies:resolveBodies(scene,resolved).flatMap(b=>b.geometry?[{id:b.id,label:b.kind,geometry:b.geometry}]:[]),polyhedra:polyhedronSolveInputs(scene,resolvePolyhedra(scene,resolved))});
   expect(result.ok,`${task.id}/${method}: ${result.ok?'':result.error}`).toBe(true);if(!result.ok)throw Error(result.error);return result.solution;
 }
 function checkArithmetic(label:string,lines:string[]):number{

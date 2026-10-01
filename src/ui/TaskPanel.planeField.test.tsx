@@ -42,6 +42,7 @@ async function renderPanel(state: AppState, dispatched: Action[]): Promise<HTMLE
         faces={figure.faces}
         resolved={resolved}
         bodies={[]}
+        polyhedra={[]}
         sceneHoverPointId={null}
         onStatementReferenceFocus={() => undefined}
         statementPickActive={false}

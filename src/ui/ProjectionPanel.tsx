@@ -39,6 +39,7 @@ import { FlatSegment, flatBoldClass, screenSegmentDistance, svgScreenPoint, type
 import { useNativePointerStream } from './nativePointer';
 import { useFlatView, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/scene';
+import { polyhedronOfEdgeId } from '../model/polyhedra';
 import { pickCircleOnScreen } from '../scene/circlePicking';
 import { chooseFlatObject, pointInPolygon, segmentScreenHit } from './flatPicking';
 import type { RenderFigure } from '../scene/viewport';
@@ -422,6 +423,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       || (candidate.aId === picked.b && candidate.bId === picked.a)
     ));
     if (!segment) return null;
+    // A side of a polyhedron on points is drawn from that object, not from a segment.
+    const owner = polyhedronOfEdgeId(segment.sourceId);
+    if (owner !== null) return { kind: 'polyhedron', id: owner };
     return segment.kind === 'edge'
       ? {
           kind: 'edge',

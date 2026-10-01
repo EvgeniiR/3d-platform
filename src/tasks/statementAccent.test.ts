@@ -19,7 +19,7 @@ import { parseExact } from '../math/parse';
 import { radIsZero } from '../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
 import { cssColor, themePalette } from '../scene/palette';
 import { color } from '../ui/themeTokens.testSupport';
 import { solve } from '../solve/solvers';
@@ -47,6 +47,12 @@ if (!cube.ok) throw new Error(cube.error);
 const cubeFigure = computeFigure(cube.scene, resolveScene(cube.scene));
 const cubePoints = toSolvePoints(cubeFigure);
 const cubeFaces = cubeFigure.faces.map((face) => face.positions);
+// The centre of the cube as a point of the scene: a construction task stands on a scene.
+const withCentre = addPoint(cube.scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C1' } });
+const centreFigure = computeFigure(withCentre.scene, resolveScene(withCentre.scene));
+const centrePoints = toSolvePoints(centreFigure);
+const centre = centrePoints.find((point) => point.id === withCentre.id) as Pt;
+const centreBase = { faces: centreFigure.faces.map((face) => face.positions), allPoints: centrePoints, scene: withCentre.scene };
 
 const cylinder = {
   id: 'cylinder',
@@ -70,6 +76,11 @@ const CORPUS: { kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
   { kind: 'distance-skew-lines', input: { slots: { l1: [A, A1], l2: [B, D] } } },
   { kind: 'segment-length', input: { slots: { segment: [A, C1] } } },
   { kind: 'lines-position', input: { slots: { l1: [A, C1], l2: [B, D] } } },
+  { kind: 'prove-lines-parallel', input: { slots: { l1: [A, B], l2: [D, C] } } },
+  { kind: 'prove-line-plane-parallel', input: { slots: { line: [A, A1], plane: [D, D1, C1] } } },
+  { kind: 'prove-planes-parallel', input: { slots: { plane1: [A, B, C], plane2: [A1, B1, C1] } } },
+  { kind: 'prove-lines-skew', input: { slots: { l1: [A, B], l2: [C, C1] } } },
+  { kind: 'prove-segments-concurrent', input: { slots: { s1: [A, C1], s2: [B, D1], s3: [C, A1] } } },
   { kind: 'segment-plane-ratio', input: { slots: { plane: [A1, D, C1], from: [B], to: [D1] } } },
   { kind: 'segment-plane-length', input: { slots: { plane: [A1, D, C1], from: [B], to: [B1] } } },
   { kind: 'segment-ratio', input: { slots: { s1: [A, C1], s2: [A, B] } } },
@@ -99,8 +110,23 @@ const CORPUS: { kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
     },
   },
   {
+    // The figure's own kind: its field carries no accent of its own, and the solution still has to solve.
+    kind: 'polyhedron-kind',
+    input: { slots: { body: [] }, faces: cubeFaces, allPoints: cubePoints },
+  },
+  {
     kind: 'section-kind',
     input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints },
+  },
+  {
+    kind: 'construct-section',
+    input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints },
+  },
+  { kind: 'construct-parallel-line', input: { slots: { point: [centre], line: [A, B] }, ...centreBase } },
+  { kind: 'construct-projection', input: { slots: { point: [centre], direction: [A, B], plane: [B, C, C1] }, ...centreBase } },
+  {
+    kind: 'construct-parallel-sections',
+    input: { slots: { l1: [A, C], l2: [B, C1] }, faces: cubeFaces, allPoints: cubePoints },
   },
 ];
 

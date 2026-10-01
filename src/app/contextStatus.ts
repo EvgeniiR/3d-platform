@@ -46,14 +46,20 @@ export function selectionContextStatus(
     // Only a construction the set was chosen for is quoted. A ready «Спроектировать
     // отрезок…» beside a refused pair of parallel sections is no answer for two skew edges,
     // so then the strip sends the teacher to the list without recommending any of it.
-    const refused = actions[0];
-    const mode = selections.length > 2 ? 'Три объекта' : 'Два объекта';
+    // An open-ended request — the polyhedron on points — only goes on choosing, so it is
+    // quoted after a refusal that has something to say, not before it.
+    const openEnded = (action: (typeof actions)[number]): boolean =>
+      action.effect.kind === 'collect' && action.effect.request.atLeast !== undefined;
+    const refused = actions.find((action) => action.disabled && action.hint);
+    const continuing = actions.find((action) => !action.disabled);
+    const mode = selections.length === 3 ? 'Три объекта' : selections.length > 3 ? 'Выбрано точек' : 'Два объекта';
     const leading = leadingAction(actions);
     if (leading) return { mode, message: `Выбраны: ${names} — в левой колонке «${leading.label}»` };
-    if (actions.some((action) => !action.disabled)) {
+    if (actions.some((action) => !action.disabled && !openEnded(action))) {
       return { mode, message: `Выбраны: ${names} — выберите действие в левой колонке` };
     }
     if (refused?.hint) return { mode, message: `Выбраны: ${names} — ${lowerFirst(refused.hint)}` };
+    if (continuing) return { mode, message: `Выбраны: ${names} — в левой колонке «${continuing.label}»` };
     // One line, and no list of combinations: the inspector of the set has room to name
     // them and does; the strip that tried to do both wrapped and lost its last words.
     return { mode, message: `Выбраны: ${names} — общего действия для них нет` };

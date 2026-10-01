@@ -62,6 +62,7 @@ import {
   type SceneObjectSelection,
   type SceneObjectSelections,
 } from './selection';
+import { LEAST_POLYHEDRON_POINTS, MOST_POLYHEDRON_POINTS, planPolyhedron } from './polyhedronConstructions';
 import { taskReplacementConfirmation } from './taskChange';
 import type { Action } from './store';
 
@@ -87,14 +88,24 @@ function collect(
   prompt: string,
   accepts: readonly OperandKind[],
 ): ObjectActionEffect {
-  const request: OperandRequest = {
+  return { kind: 'collect', request: request(title, total, prompt, accepts) };
+}
+
+function request(
+  title: string,
+  total: number,
+  prompt: string,
+  accepts: readonly OperandKind[],
+  atLeast?: number,
+): OperandRequest {
+  return {
     title,
     total,
     prompt,
     refusal: accepts.map((kind) => REFUSALS[kind]).join('; '),
     accepts,
+    ...(atLeast === undefined ? {} : { atLeast }),
   };
-  return { kind: 'collect', request };
 }
 
 /* ──────────────────────────── the objects in hand ──────────────────────────── */
@@ -814,6 +825,55 @@ const reflectInPlane = derivedPointEntry({
 });
 
 /**
+ * A polyhedron on chosen points — «многогранник с вершинами в центрах граней куба».
+ *
+ * The one entry over an open-ended number of objects: it takes points until the teacher says
+ * «Готово», so its request carries `atLeast` and `total` is only the platform's limit on the
+ * vertices of a body. Started at one point it asks for more; from four points on it is
+ * complete and says so, yet keeps the request open (`more`) — the same button serves the
+ * inspector of a set chosen with Ctrl/Cmd and the bar over the drawing (D-093).
+ *
+ * What the points span, or why they span nothing, is `planPolyhedron`'s to say (D-072).
+ */
+const polyhedronOnPoints: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'point' || operands.points.length !== operands.count) return null;
+  const title = 'Многогранник на точках';
+  const more = request(
+    title,
+    MOST_POLYHEDRON_POINTS,
+    'Укажите ещё точки многогранника, затем нажмите «Готово»',
+    ['point'],
+    LEAST_POLYHEDRON_POINTS,
+  );
+  if (operands.count < LEAST_POLYHEDRON_POINTS) {
+    if (planner.scene.points.length < LEAST_POLYHEDRON_POINTS) return null;
+    return {
+      id: 'polyhedron-points',
+      label: 'Построить многогранник на точках…',
+      effect: { kind: 'collect', request: more },
+      menu: true,
+      several: true,
+      nextStep: 'построить многогранник на точках',
+    };
+  }
+  const plan = planPolyhedron(planner.scene, planner.resolved(), operands.points.map((point) => point.id));
+  return {
+    id: 'polyhedron-points',
+    label: 'Построить многогранник на этих точках',
+    // An object that already stands on this very set is chosen, not built a second time (D-039).
+    effect: plan.ok && plan.existing
+      ? { kind: 'select', selection: { kind: 'polyhedron', id: plan.id } }
+      : dispatch({ type: 'add-polyhedron', refs: operands.points.map((point) => point.id) }),
+    disabled: !plan.ok,
+    hint: plan.ok
+      ? plan.existing ? `Многогранник ${plan.letters} уже построен: нажатие выберет его.` : undefined
+      : plan.reason,
+    more,
+    several: true,
+  };
+};
+
+/**
  * The two questions a pair asks rather than builds. `pairTask` is the one semantic rule
  * for them, and the replacement question is the one every fast route into a task asks.
  */
@@ -900,7 +960,9 @@ const distanceToPlane = taskEntry({
  * sibling already stands there (an edge's menu is then about 740 px at 340 px wide, and scrolls
  * where the window is lower): a section «через …» from a point or a line brings the parallel
  * sections with it, and the intersection of two lines brings the parallel line, the projection
- * along a line and the segment between two lines.
+ * along a line and the segment between two lines. The polyhedron on points is a request that
+ * starts from a point like the sections do, and is the one entry of the point's menu that builds
+ * a body rather than a section.
  */
 const ENTRIES: readonly Entry[] = [
   sectionByPoints,
@@ -918,6 +980,7 @@ const ENTRIES: readonly Entry[] = [
   footOnLine,
   reflectInPoint,
   reflectInPlane,
+  polyhedronOnPoints,
   angleBetweenLines,
   distanceToPlane,
 ];
@@ -979,8 +1042,10 @@ export function collectingAction(
   selections: SceneObjectSelections,
 ): { action: ObjectAction; request: OperandRequest } | null {
   const action = multiObjectActions(context, selections).find((candidate) => candidate.id === id);
-  if (!action || action.effect.kind !== 'collect') return null;
-  return { action, request: action.effect.request };
+  if (!action) return null;
+  if (action.effect.kind === 'collect') return { action, request: action.effect.request };
+  // Complete already, and still taking more: the open-ended request stays until «Готово».
+  return action.more ? { action, request: action.more } : null;
 }
 
 /** The heading both surfaces put above the group, so a teacher sees that it exists. */

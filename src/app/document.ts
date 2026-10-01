@@ -56,6 +56,8 @@ export type StatementReference =
   | { kind: 'face'; refs: string[] }
   /** Круглое тело сцены: цилиндр, конус или шар. */
   | { kind: 'body'; bodyId: string }
+  /** A polyhedron on chosen points: measured, never cut (D-001). */
+  | { kind: 'polyhedron'; polyhedronId: string }
   | { kind: 'parameter'; key: string }
   | { kind: 'taskField'; key: string };
 

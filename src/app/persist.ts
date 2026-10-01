@@ -23,6 +23,7 @@ import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, canonicalFaceKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, sectionId, segmentId, shareText } from '../model/scene';
+import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { PLANE_FORMS, readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
 import {
@@ -34,10 +35,10 @@ import {
   sketchAreaIssue,
 } from '../model/sketch';
 import { getTemplate } from '../model/templates';
-import type { BodyRadius, EdgeStyleOverride, FaceStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
+import type { BodyRadius, EdgeStyleOverride, FaceStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, ScenePolyhedron, SceneSection, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import { LABEL_SCALES, PROJECTIONS, type LabelScale, type Projection, type ViewportFlags } from '../scene/view';
-import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, threePointPlaneOnly, type PlaneSlotValue, type SlotSpec, type SlotValue, type SolutionMethod, type TaskKind } from '../solve/types';
+import { TASK_SPECS, getTaskSpec, targetObjectOf, targetTakes, threePointPlaneOnly, type PlaneSlotValue, type SlotSpec, type SlotValue, type SolutionMethod, type TaskKind } from '../solve/types';
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
@@ -688,6 +689,71 @@ function parseCircles(
     });
   }
   return circles;
+}
+
+/**
+ * Многогранники на выбранных точках. Хранятся точки в том порядке, в каком их назвал учитель;
+ * грани, и то, строится ли многогранник вообще, решает `resolvePolyhedra` по текущим
+ * координатам (D-030), поэтому документ с точкой, ушедшей внутрь тела, обязан открываться.
+ * Проверяется то, что от координат не зависит: точки есть в сцене, не повторяются, а
+ * выведенный id совпадает с записанным (D-039).
+ */
+function parsePolyhedra(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  issues: Issues,
+): ScenePolyhedron[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, 'нужен список многогранников');
+    return [];
+  }
+  const polyhedra: ScenePolyhedron[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, 'нужен объект многогранника');
+      continue;
+    }
+    const refs = refsOf(item.refs, `${at}.refs`, 4, issues);
+    if (!refs) continue;
+    let broken = false;
+    for (const ref of refs) {
+      if (!ids.has(ref)) {
+        issues.error(`${at}.refs`, `точка «${ref}» в сцене не найдена`);
+        broken = true;
+      }
+    }
+    if (new Set(refs).size !== refs.length) {
+      issues.error(`${at}.refs`, 'точки многогранника не должны повторяться');
+      broken = true;
+    }
+    if (item.color !== undefined && !isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, `неизвестный цвет «${String(item.color)}»`);
+      continue;
+    }
+    const id = polyhedronId(refs);
+    if (item.id !== undefined && item.id !== id) {
+      issues.error(`${at}.id`, 'имя многогранника не совпадает с его точками');
+      continue;
+    }
+    if (seen.has(id)) {
+      issues.error(at, 'многогранник на этих точках уже есть');
+      continue;
+    }
+    seen.add(id);
+    if (broken) continue;
+    polyhedra.push({
+      id,
+      refs,
+      ...(item.bold === true ? { bold: true } : {}),
+      ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
+    });
+  }
+  return polyhedra;
 }
 
 /**
@@ -1660,6 +1726,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   // Сверка с оболочкой стоит дороже и живёт на импорте файла (`readDocumentFile`).
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
+  const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
   const circleIds = new Set(circles.map((circle) => circle.id));
   for (const point of points) {
@@ -1704,6 +1771,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     points,
     segments,
     circles,
+    polyhedra,
     sections,
     bodies,
     edgeStyles,
@@ -1725,6 +1793,7 @@ function parseStatementReference(
   path: string,
   ids: ReadonlySet<string>,
   bodies: ReadonlySet<string>,
+  polyhedra: ReadonlySet<string>,
   issues: Issues,
 ): StatementReference | null {
   if (!isRecord(value)) return issues.error(path, 'нужен объект ссылки');
@@ -1757,6 +1826,13 @@ function parseStatementReference(
         issues.warn(path, `ссылка на тело «${value.bodyId}», которого нет в сцене — его нужно заменить или удалить`);
       }
       return { kind: 'body', bodyId: value.bodyId };
+    case 'polyhedron':
+      if (!isString(value.polyhedronId) || value.polyhedronId === '') return issues.error(path, 'нужен polyhedronId');
+      // Like a body: a vanished polyhedron is a state the platform makes itself.
+      if (!polyhedra.has(value.polyhedronId)) {
+        issues.warn(path, `ссылка на многогранник «${value.polyhedronId}», которого нет в сцене — его нужно заменить или удалить`);
+      }
+      return { kind: 'polyhedron', polyhedronId: value.polyhedronId };
     case 'parameter':
       if (!isString(value.key) || value.key === '') return issues.error(path, 'нужен ключ параметра');
       return { kind: 'parameter', key: value.key };
@@ -1773,6 +1849,7 @@ function parseStatementNodes(
   path: string,
   ids: ReadonlySet<string>,
   bodies: ReadonlySet<string>,
+  polyhedra: ReadonlySet<string>,
   issues: Issues,
 ): StatementNode[] | null {
   if (!Array.isArray(raw)) return issues.error(path, 'нужен список узлов условия');
@@ -1804,7 +1881,7 @@ function parseStatementNodes(
       continue;
     }
     if (item.kind === 'reference') {
-      const reference = parseStatementReference(item.reference, `${at}.reference`, ids, bodies, issues);
+      const reference = parseStatementReference(item.reference, `${at}.reference`, ids, bodies, polyhedra, issues);
       if (reference) nodes.push({ id, kind: 'reference', reference });
       continue;
     }
@@ -1817,6 +1894,7 @@ function parseStatementNodes(
 function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues): StatementState | null {
   const ids = new Set(scene.points.map((point) => point.id));
   const bodies = new Set(scene.bodies.map((body) => body.id));
+  const polyhedra = new Set(scene.polyhedra.map((polyhedron) => polyhedron.id));
 
   // Короткая запись: строка с плейсхолдерами — та же, что в задачнике.
   if (isString(raw)) {
@@ -1833,7 +1911,7 @@ function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues
     return { mode: 'plain', text: raw.text, edited };
   }
   if (raw.mode === 'scene') {
-    const nodes = parseStatementNodes(raw.nodes, `${path}.nodes`, ids, bodies, issues);
+    const nodes = parseStatementNodes(raw.nodes, `${path}.nodes`, ids, bodies, polyhedra, issues);
     return nodes ? { mode: 'scene', nodes, edited } : null;
   }
   return issues.error(`${path}.mode`, 'условие бывает plain или scene');
@@ -1864,6 +1942,7 @@ function parseSlots(
   kind: TaskKind,
   ids: ReadonlySet<string>,
   bodyIds: ReadonlySet<string>,
+  polyhedronIds: ReadonlySet<string>,
   issues: Issues,
 ): Record<string, SlotValue> | null {
   const specs = getTaskSpec(kind).slots;
@@ -1890,17 +1969,20 @@ function parseSlots(
       continue;
     }
     const list = value as string[];
-    // Слот выбора тела хранит не точки: там либо `figure`, либо идентификатор тела.
+    // A body field holds no points: `figure`, a round body's id or a polyhedron's id, as its spec allows.
     if (spec.target) {
       if (list.length > spec.count) {
         issues.error(`${path}.${key}`, `в поле «${spec.label}» нужно ${spec.count} тело, указано ${list.length}`);
         continue;
       }
-      const wrong = list.filter((value) =>
-        (value === FIGURE_TARGET && spec.target !== 'figure-or-body')
-        || (value !== FIGURE_TARGET && !bodyIds.has(value)));
+      const wrong = list.filter((value) => {
+        const object = targetObjectOf(value);
+        return !targetTakes(spec.target, object)
+          || (object === 'body' && !bodyIds.has(value))
+          || (object === 'polyhedron' && !polyhedronIds.has(value));
+      });
       if (wrong.length > 0) {
-        issues.error(`${path}.${key}`, `в сцене нет тела: ${wrong.join(', ')}`);
+        issues.error(`${path}.${key}`, `в поле «${spec.label}» нельзя выбрать: ${wrong.join(', ')} (такого объекта нет в сцене или поле его не принимает)`);
         continue;
       }
       slots[key] = [...list];
@@ -2114,11 +2196,19 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   //     the line along[0]along[1]» in place of its second end `b`.
   //   · a plane task field holding `{ refs, form }` — the section task's cutting plane given
   //     by parallelism (`SlotSpec.planeDefinitions`); three points stay a list.
+  //   · `scene.polyhedra` — a polyhedron on chosen points, stored as its point ids (D-030);
+  //     absent in an older document means none.
+  //   · a body task field or a statement reference holding a polyhedron's id (`polyhedron-…`),
+  //     and the reference kind `polyhedron`.
   //   · `presentation.projection` — perspective or the textbook's parallel projection of the
   //     3D scene; absent means perspective.
   //   · the task kinds `segment-length`, `segment-ratio`, `lines-position`, `section-kind`,
-  //     `segment-plane-ratio` and `segment-plane-length` — parsed by the generic task
-  //     table like every kind; an older client refuses the document as an unknown kind.
+  //     the five proof kinds `prove-lines-parallel`, `prove-line-plane-parallel`,
+  //     `prove-planes-parallel`, `prove-lines-skew` and `prove-segments-concurrent`,
+  //     `segment-plane-ratio`, `segment-plane-length`, `construct-section`,
+  //     `construct-parallel-sections`, `construct-parallel-line`, `construct-projection` and
+  //     `polyhedron-kind` — parsed by the generic task table like every kind; an older client
+  //     refuses the document as an unknown kind.
   //
   // A field added to this release joins that list, as with v18.
   18: (raw) => ({ ...raw, version: 19 }),
@@ -2168,7 +2258,7 @@ export function parseDocument(input: unknown): ParseOutcome {
   }
 
   const bodyIds = new Set(scene.bodies.map((body) => body.id));
-  const slots = parseSlots(raw.slots, 'slots', taskKind, ids, bodyIds, issues);
+  const slots = parseSlots(raw.slots, 'slots', taskKind, ids, bodyIds, new Set(scene.polyhedra.map((polyhedron) => polyhedron.id)), issues);
   const statement = raw.statement === undefined
     ? ({ mode: 'plain', text: '', edited: false } as StatementState)
     : parseStatement(raw.statement, 'statement', scene, issues);

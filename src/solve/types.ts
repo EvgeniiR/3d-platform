@@ -214,6 +214,11 @@ export type TaskKind =
   | 'segment-length'
   | 'segment-ratio'
   | 'lines-position'
+  | 'prove-lines-parallel'
+  | 'prove-line-plane-parallel'
+  | 'prove-planes-parallel'
+  | 'prove-lines-skew'
+  | 'prove-segments-concurrent'
   | 'segment-plane-ratio'
   | 'segment-plane-length'
   | 'plane-equation'
@@ -221,13 +226,56 @@ export type TaskKind =
   | 'tetrahedron-volume'
   | 'solid-volume'
   | 'solid-surface-area'
+  | 'polyhedron-kind'
   | 'section'
-  | 'section-kind';
+  | 'section-kind'
+  | 'construct-section'
+  | 'construct-parallel-sections'
+  | 'construct-parallel-line'
+  | 'construct-projection';
 
-export type TaskGroup = 'angles' | 'distances' | 'relations' | 'planes' | 'measures' | 'sections';
+export type TaskGroup = 'angles' | 'distances' | 'relations' | 'proofs' | 'planes' | 'measures' | 'sections' | 'constructions';
 
 /** Значение слота выбора тела, означающее сам многогранник. */
 export const FIGURE_TARGET = 'figure';
+
+/** A polyhedron on chosen points has ids of its own kind, told apart from a body's `body-N` (`model/polyhedra.ts`). */
+export const POLYHEDRON_ID_PREFIX = 'polyhedron-';
+
+export function isPolyhedronId(id: string): boolean {
+  return id.startsWith(POLYHEDRON_ID_PREFIX);
+}
+
+/** Which kind of object a value of a body field names. */
+export function targetObjectOf(value: string): TargetObject {
+  return value === FIGURE_TARGET ? 'figure' : isPolyhedronId(value) ? 'polyhedron' : 'body';
+}
+
+/**
+ * What a body field accepts. `figure-or-body` is the section's «что сечём»: the figure or a
+ * round body, never a polyhedron on points (D-001: it is measured, not cut). `solid` is any
+ * of the three, `polyhedron` the figure or a polyhedron on points, `body` a round body only.
+ */
+export type SlotTarget = 'figure-or-body' | 'body' | 'solid' | 'polyhedron';
+
+/** The three kinds of object a body field can hold. */
+export type TargetObject = 'figure' | 'body' | 'polyhedron';
+
+/** The one rule of what a body field takes; every reader of `SlotSpec.target` goes through it. */
+export function targetTakes(target: SlotTarget | undefined, object: TargetObject): boolean {
+  switch (target) {
+    case undefined:
+      return false;
+    case 'figure-or-body':
+      return object !== 'polyhedron';
+    case 'body':
+      return object === 'body';
+    case 'solid':
+      return true;
+    case 'polyhedron':
+      return object !== 'body';
+  }
+}
 
 export interface SlotSpec {
   key: string;
@@ -248,11 +296,12 @@ export interface SlotSpec {
    */
   planeDefinitions?: true;
   /**
-   * Слот выбирает **тело**, а не точки: значение — либо `figure` (многогранник), либо
-   * идентификатор круглого тела. Отдельный признак нужен потому, что всё остальное
-   * в полях задачи — идентификаторы точек, и разбор документа проверяет их по сцене.
+   * Слот выбирает **тело**, а не точки: значение — `figure` (многогранник фигуры),
+   * идентификатор круглого тела или идентификатор многогранника на точках. Отдельный признак
+   * нужен потому, что всё остальное в полях задачи — идентификаторы точек, и разбор документа
+   * проверяет их по сцене. Что именно поле принимает, решает `targetTakes`.
    */
-  target?: 'figure-or-body' | 'body';
+  target?: SlotTarget;
   /** Подсказка под слотом. */
   hint?: string;
 }
@@ -284,9 +333,11 @@ export const TASK_GROUPS: { id: TaskGroup; title: string }[] = [
   { id: 'angles', title: 'Углы' },
   { id: 'distances', title: 'Расстояния' },
   { id: 'relations', title: 'Отношения и расположение' },
+  { id: 'proofs', title: 'Доказательства' },
   { id: 'planes', title: 'Плоскости' },
   { id: 'measures', title: 'Площади и объёмы' },
   { id: 'sections', title: 'Сечения' },
+  { id: 'constructions', title: 'Построения' },
 ];
 
 const twoPointLine = (key: string, label: string): SlotSpec => ({
@@ -399,6 +450,49 @@ export const TASK_SPECS: TaskSpec[] = [
     slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
   },
   {
+    kind: 'prove-lines-parallel',
+    title: 'Доказать: прямые параллельны',
+    group: 'proofs',
+    method: 'Направляющие векторы коллинеарны, а прямые не совпадают.',
+    formulaTex: '\\overrightarrow{CD}=k\\,\\overrightarrow{AB},\\quad C\\notin AB',
+    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+  },
+  {
+    kind: 'prove-line-plane-parallel',
+    title: 'Доказать: прямая параллельна плоскости',
+    group: 'proofs',
+    method: 'Направляющий вектор прямой перпендикулярен нормали плоскости, а точка прямой не лежит в плоскости.',
+    formulaTex: '\\vec{n}\\cdot\\vec{a}=0,\\quad M\\notin\\alpha',
+    slots: [twoPointLine('line', 'Прямая'), { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true }],
+  },
+  {
+    kind: 'prove-planes-parallel',
+    title: 'Доказать: плоскости параллельны',
+    group: 'proofs',
+    method: 'Нормали плоскостей коллинеарны, а плоскости не совпадают.',
+    formulaTex: '\\vec{n}_2=k\\,\\vec{n}_1,\\quad P\\notin\\alpha',
+    slots: [
+      { ...threePointPlane('plane1', 'Первая плоскость'), planeDefinitions: true },
+      { ...threePointPlane('plane2', 'Вторая плоскость'), planeDefinitions: true },
+    ],
+  },
+  {
+    kind: 'prove-lines-skew',
+    title: 'Доказать: прямые скрещиваются',
+    group: 'proofs',
+    method: 'Смешанное произведение вектора между точками прямых и их направляющих векторов не равно нулю.',
+    formulaTex: '\\left(\\overrightarrow{AC},\\vec{a},\\vec{b}\\right)\\ne 0',
+    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+  },
+  {
+    kind: 'prove-segments-concurrent',
+    title: 'Доказать: три отрезка пересекаются в одной точке',
+    group: 'proofs',
+    method: 'Находим общую точку двух отрезков и проверяем, что третий проходит через неё; параметры показывают отношения деления.',
+    formulaTex: 'AA_1\\cap BB_1\\cap CC_1=G',
+    slots: [segmentEnds('s1', 'Первый отрезок'), segmentEnds('s2', 'Второй отрезок'), segmentEnds('s3', 'Третий отрезок')],
+  },
+  {
     kind: 'segment-plane-ratio',
     title: 'Отношение, в котором плоскость делит отрезок',
     group: 'relations',
@@ -453,7 +547,7 @@ export const TASK_SPECS: TaskSpec[] = [
     group: 'measures',
     method: 'У круглого тела — по радиусу и высоте; у многогранника — разбиением на тетраэдры.',
     formulaTex: 'V_{\\text{цил}}=\\pi r^2h,\\quad V_{\\text{кон}}=\\dfrac{1}{3}\\pi r^2h,\\quad V_{\\text{шара}}=\\dfrac{4}{3}\\pi r^3,\\quad V=\\sum V_{\\text{тетр}}',
-    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'figure-or-body', hint: 'многогранник или круглое тело' }],
+    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'solid', hint: 'многогранник или круглое тело' }],
   },
   {
     kind: 'solid-surface-area',
@@ -461,7 +555,15 @@ export const TASK_SPECS: TaskSpec[] = [
     group: 'measures',
     method: 'У круглого тела — основание и боковая поверхность; у многогранника — сумма площадей граней.',
     formulaTex: 'S_{\\text{цил}}=2\\pi r(r+h),\\quad S_{\\text{кон}}=\\pi r(r+l),\\quad S_{\\text{шара}}=4\\pi r^2,\\quad S=\\sum S_{\\text{грани}}',
-    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'figure-or-body', hint: 'многогранник или круглое тело' }],
+    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'solid', hint: 'многогранник или круглое тело' }],
+  },
+  {
+    kind: 'polyhedron-kind',
+    title: 'Вид многогранника',
+    group: 'measures',
+    method: 'По координатам вершин определяются грани, параллельность, равенство и перпендикулярность рёбер и подбирается самое точное название.',
+    formulaTex: '\\overrightarrow{AA_1}=\\overrightarrow{BB_1}=\\ldots',
+    slots: [{ key: 'body', label: 'Многогранник', count: 1, target: 'polyhedron', hint: 'многогранник фигуры или построенный на точках' }],
   },
   {
     kind: 'section',
@@ -482,6 +584,42 @@ export const TASK_SPECS: TaskSpec[] = [
     formulaTex: '\\overrightarrow{KL}\\parallel\\overrightarrow{MN},\\quad \\overrightarrow{KL}\\cdot\\overrightarrow{LM}=0,\\quad KL^2=LM^2',
     slots: [{ ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true }],
   },
+  {
+    kind: 'construct-section',
+    title: 'Построить сечение',
+    group: 'constructions',
+    method: 'Строится многоугольник, по которому секущая плоскость пересекает многогранник; ответ — само сечение.',
+    formulaTex: '\\alpha\\cap(ABCD\\ldots)',
+    slots: [{ ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true }],
+  },
+  {
+    kind: 'construct-parallel-sections',
+    title: 'Построить параллельные сечения через две прямые',
+    group: 'constructions',
+    method: 'Через каждую из двух скрещивающихся прямых проводится плоскость, параллельная другой; строятся сечения фигуры этими плоскостями.',
+    formulaTex: '\\alpha\\parallel\\beta,\\quad a\\subset\\alpha,\\quad b\\subset\\beta',
+    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+  },
+  {
+    kind: 'construct-parallel-line',
+    title: 'Построить прямую через точку параллельно прямой',
+    group: 'constructions',
+    method: 'Через точку проводится прямая, параллельная данной; ответ — отрезок, который она высекает из фигуры.',
+    formulaTex: 'a\\ni K,\\quad a\\parallel l',
+    slots: [{ key: 'point', label: 'Точка', count: 1 }, twoPointLine('line', 'Прямая')],
+  },
+  {
+    kind: 'construct-projection',
+    title: 'Построить проекцию точки вдоль прямой',
+    group: 'constructions',
+    method: 'Через точку проводится прямая, параллельная направлению проектирования; проекция — точка её пересечения с плоскостью.',
+    formulaTex: 'KK\'\\parallel l,\\quad K\'\\in\\alpha',
+    slots: [
+      { key: 'point', label: 'Точка', count: 1 },
+      twoPointLine('direction', 'Направление проектирования'),
+      { ...threePointPlane('plane', 'Плоскость проекции'), planeDefinitions: true },
+    ],
+  },
 ];
 
 export function getTaskSpec(kind: TaskKind): TaskSpec {
@@ -500,15 +638,16 @@ export function getTaskSpec(kind: TaskKind): TaskSpec {
 export function taskTarget(kind: TaskKind, slots: Readonly<Record<string, SlotValue>>): string | null {
   const spec = getTaskSpec(kind).slots.find((slot) => slot.target);
   if (!spec) return null;
-  return slotIds(slots[spec.key])[0] ?? (spec.target === 'figure-or-body' ? FIGURE_TARGET : null);
+  return slotIds(slots[spec.key])[0] ?? (targetTakes(spec.target, 'figure') ? FIGURE_TARGET : null);
 }
 
 /**
- * The tasks about the section of a polyhedron by a plane: its area and its kind. Both build the
- * same section on the drawing and offer the same «Построить сечение на чертеже».
+ * The tasks about the section of a polyhedron by a plane: its area, its kind, and the
+ * construction itself. All build the same section on the drawing and offer the same
+ * «Построить сечение на чертеже».
  */
 export function isSectionTask(kind: TaskKind): boolean {
-  return kind === 'section' || kind === 'section-kind';
+  return kind === 'section' || kind === 'section-kind' || kind === 'construct-section';
 }
 
 /**
@@ -522,7 +661,8 @@ export function isSectionTask(kind: TaskKind): boolean {
  * ordinary method list.
  */
 export function usesBodyFormulas(kind: TaskKind, target: string | null): boolean {
-  if (!target || target === FIGURE_TARGET) return false;
+  // The figure and a polyhedron on points are measured by their faces, the round bodies by formula.
+  if (!target || target === FIGURE_TARGET || isPolyhedronId(target)) return false;
   return kind === 'solid-volume' || kind === 'solid-surface-area' || kind === 'section';
 }
 
@@ -536,14 +676,15 @@ export function usesBodyFormulas(kind: TaskKind, target: string | null): boolean
  * its own: a vertex must be refused by a plane field in exactly the same words wherever
  * the refusal comes from.
  */
-export type StatementRole = 'point' | 'line' | 'plane' | 'body';
+export type StatementRole = 'point' | 'line' | 'plane' | 'body' | 'polyhedron';
 
 /** The field takes an object of this kind. */
 export function slotTakes(spec: SlotSpec, role: StatementRole): boolean {
   switch (role) {
     // A solid goes only where a solid is asked for; every other field holds point ids.
     case 'body':
-      return spec.target !== undefined;
+    case 'polyhedron':
+      return targetTakes(spec.target, role);
     // A face fixes a plane and nothing else: a field of three triangle vertices also
     // wants three points, but whoever clicked a quadrilateral face did not mean that.
     case 'plane':

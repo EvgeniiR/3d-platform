@@ -206,3 +206,50 @@ describe('a task-book entry given by vertex coordinates', () => {
     expect(refusal(pentagonal({ extras: [{ name: 'S', def: { kind: 'coords', x: '0', y: '0', z: '0' } }] }))).toContain('уже есть');
   });
 });
+
+describe('a task-book entry names polyhedra on chosen points', () => {
+  /** The centre of every face of the cube, named O1…O6. */
+  const CENTRES: LibraryExtraPoint[] = [
+    ['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'], ['A', 'B', 'B1', 'A1'], ['B', 'C', 'C1', 'B1'], ['C', 'D', 'D1', 'C1'], ['D', 'A', 'A1', 'D1'],
+  ].map((refs, index) => ({ name: `O${index + 1}`, def: { kind: 'face-center', refs } }));
+  const OCTAHEDRON = ['O1', 'O2', 'O3', 'O4', 'O5', 'O6'];
+
+  function polyhedral(overrides: Partial<LibraryTask>): LibraryTask {
+    return {
+      ...task(CUBE, CENTRES),
+      statement: 'В кубе {figure} с ребром {param:a} найдите {field:body}.',
+      kind: 'solid-volume',
+      slots: { body: ['polyhedron-1'] },
+      polyhedra: [OCTAHEDRON],
+      ...overrides,
+    };
+  }
+
+  it('loads the object after the points, keeps the order, and maps the token to the derived id', () => {
+    const outcome = loadLibraryTask(polyhedral({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    const { scene, slots } = outcome.loaded;
+    expect(scene.polyhedra).toHaveLength(1);
+    expect(scene.polyhedra[0].refs.map((id) => scene.points.find((point) => point.id === id)!.name)).toEqual(OCTAHEDRON);
+    expect(slots.body).toEqual([scene.polyhedra[0].id]);
+    // The card names it by its points; the loaded statement holds the field itself.
+    expect(libraryStatementText(polyhedral({}))).toBe('В кубе ABCDA₁B₁C₁D₁ с ребром 4 найдите многогранник O₁O₂O₃O₄O₅O₆.');
+    // A kind question takes the same token, and the figure still needs no object at all.
+    expect(loadLibraryTask(polyhedral({ kind: 'polyhedron-kind' })).ok).toBe(true);
+    const figure = polyhedral({ polyhedra: undefined, kind: 'polyhedron-kind', slots: {} });
+    expect(loadLibraryTask(figure).ok).toBe(true);
+  });
+
+  it('refuses an unknown point, a set that spans no body, a repeated set and a token that names nothing', () => {
+    expect(refusal(polyhedral({ polyhedra: [['O1', 'O2', 'O3', 'Z9']] }))).toContain('Не найдена точка');
+    // The centres of the four side faces lie in one plane.
+    expect(refusal(polyhedral({ polyhedra: [['O3', 'O4', 'O5', 'O6']] }))).toContain('в одной плоскости');
+    expect(refusal(polyhedral({ polyhedra: [OCTAHEDRON, [...OCTAHEDRON].reverse()] }))).toContain('дважды');
+    expect(refusal(polyhedral({ slots: { body: ['polyhedron-2'] } }))).toContain('не найден объект');
+  });
+
+  it('is not offered to the field of the section, which is never cut through such an object', () => {
+    const cut = polyhedral({ kind: 'section', slots: { target: ['polyhedron-1'], plane: ['A', 'B', 'C1'] } });
+    expect(refusal(cut)).toContain('не принимается');
+  });
+});

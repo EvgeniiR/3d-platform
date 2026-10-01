@@ -13,9 +13,10 @@
 import { classifyPolygon, polygonKindLabel, polygonName, type PolygonKind } from '../geometry/polygonKind';
 import { radToTex, vecToTex } from '../math/format';
 import { RAD_ONE, radDiv, radNeg, radEq, radAdd, type Rad } from '../math/rad';
-import { type V3, vCross, vDot, vLenSq, vSub } from '../math/vec3';
-import { abbreviatedLabel, abbreviatedName, dotSubstitutionLines, relationChain, type PolygonLabel } from './helpers';
-import type { Cue, SolutionStep } from './types';
+import { type V3, vCross, vDot, vEq, vLenSq, vSub } from '../math/vec3';
+import { abbreviatedLabel, abbreviatedName, dotSubstitutionLines, relationChain, sectionLabels, type PolygonLabel } from './helpers';
+import type { SectionResult } from '../geometry/section';
+import type { Cue, Pt, SolutionStep } from './types';
 
 export interface SectionKindSolution {
   /** «Стороны сечения» and «Вид сечения». */
@@ -203,4 +204,21 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
     cues,
   };
   return { steps: [sides, decided], answerText: `Сечение ${region} — ${label}`, answerTex, cues };
+}
+
+/** The answer of a constructed section, the same for every method: «Сечение ABKL — четырёхугольник». */
+export function constructedSection(polygon: readonly V3[], labels: readonly PolygonLabel[]): { answerText: string; answerTex: string } {
+  return {
+    answerText: `Сечение ${abbreviatedLabel(labels.map((label) => label.display))} — ${polygonName(polygon.length)}`,
+    answerTex: abbreviatedName(labels.map((label) => label.tex)),
+  };
+}
+
+/** «в вершине B» or «по ребру AB»: where a plane that only touches the polyhedron touches it. */
+export function contactPlace(input: { faces?: readonly (readonly V3[])[]; allPoints?: readonly Pt[] }, section: Exclude<SectionResult, { kind: 'polygon' }>): string {
+  const contact = section.kind === 'point' ? [section.point] : section.endpoints;
+  const vertices = (input.faces ?? []).flat().filter((point, index, all) => all.findIndex((other) => vEq(point, other)) === index);
+  const vertexLabels = sectionLabels(vertices, input.allPoints);
+  const names = contact.map((point) => vertexLabels[vertices.findIndex((vertex) => vEq(vertex, point))].display).join('');
+  return section.kind === 'point' ? `в вершине ${names}` : `по ребру ${names}`;
 }

@@ -35,7 +35,7 @@ import {
   sectionTarget,
   type SectionPolygonGeometry,
 } from '../model/sections';
-import { planeParallelThrough, readPlaneRef, samePlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
+import { NOT_SKEW_PAIR, planeParallelThrough, readPlaneRef, samePlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
 import {
   addPoint,
   canonicalEdgeKey,
@@ -1175,7 +1175,7 @@ export function planParallelSectionPair(
   if (at.some((position) => position === null)) return { ok: false, reason: 'У одного из концов прямой нет координат.' };
   const [one, two, three, four] = at as [V3, V3, V3, V3];
   if (coplanar(one, two, three, four)) {
-    return { ok: false, reason: 'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.' };
+    return { ok: false, reason: NOT_SKEW_PAIR };
   }
   const first = edgeName(scene, a, b);
   const second = edgeName(scene, c, d);

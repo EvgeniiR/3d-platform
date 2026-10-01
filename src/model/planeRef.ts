@@ -12,6 +12,13 @@ import { radIsZero } from '../math/rad';
  */
 
 export type PlaneForm = 'parallel-line' | 'parallel-lines' | 'parallel-plane';
+/**
+ * Why a pair of parallel planes through two lines is refused for lines that lie in one plane:
+ * through skew lines there is exactly one such pair, through coplanar ones there is none or
+ * infinitely many. The drawing press and the solver of the construction task say it alike.
+ */
+export const NOT_SKEW_PAIR = 'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.';
+
 export const PLANE_FORMS: readonly PlaneForm[] = ['parallel-line', 'parallel-lines', 'parallel-plane'];
 
 /** How any record writes a plane: point ids, and the form code; absent form = through points. */

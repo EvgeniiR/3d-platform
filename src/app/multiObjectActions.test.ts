@@ -50,6 +50,7 @@ function everyObject(state: AppState): SceneObjectSelection[] {
     ...faces.map((face): SceneObjectSelection => ({ kind: 'face', ids: [...face.ids] })),
     ...state.scene.circles.map((circle): SceneObjectSelection => ({ kind: 'circle', id: circle.id })),
     ...state.scene.sections.map((section): SceneObjectSelection => ({ kind: 'section', id: section.id })),
+    ...state.scene.polyhedra.map((polyhedron): SceneObjectSelection => ({ kind: 'polyhedron', id: polyhedron.id })),
     ...state.scene.segments
       .filter((segment) => segment.kind === 'drawn')
       .map((segment): SceneObjectSelection => ({
@@ -135,12 +136,15 @@ describe('an action over several objects can always be started from one', () => 
         expect(action.effect.request.total).toBeGreaterThan(1);
         expect(action.effect.request.accepts.length).toBeGreaterThan(0);
         const chosen = complete(state, anchor, action);
-        // The offer is never a dead end: the objects it asks for exist in this scene.
-        expect(chosen, `${action.id} from ${anchor.kind}`).toHaveLength(action.effect.request.total);
+        // The offer is never a dead end: the objects it asks for exist in this scene. An
+        // open-ended request is finished by as many as it needs at least, not by its ceiling.
+        const { atLeast, total } = action.effect.request;
+        if (atLeast === undefined) expect(chosen, `${action.id} from ${anchor.kind}`).toHaveLength(total);
+        else expect(chosen.length, `${action.id} from ${anchor.kind}`).toBeGreaterThanOrEqual(atLeast);
         const finished = multiObjectActions(context(state), chosen)
           .find((candidate) => candidate.id === action.id);
         expect(finished, `${action.id} from ${anchor.kind}`).toBeDefined();
-        expect(finished?.effect.kind).toBe('dispatch');
+        expect(['dispatch', 'select']).toContain(finished?.effect.kind);
       }
     }
   });
@@ -286,14 +290,15 @@ describe('the list the inspector and the menu both draw', () => {
       'foot-line',
       'reflect-point',
       'reflect-plane',
+      'polyhedron-points',
       'task-distance-point-plane',
     ]);
     expect(actions.every((action) => action.several)).toBe(true);
     // The menu carries the constructions of a section by a point — through points, a point
-    // and a line, parallel to a line or a plane; the rest live in the inspector's group only,
+    // and a line, parallel to a line or a plane — and the polyhedron on points; the rest live in the inspector's group only,
     // a menu carrying all of them stood taller than the drawing (see `ENTRIES`).
     expect(actions.filter((action) => action.menu).map((action) => action.id))
-      .toEqual(['section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane']);
+      .toEqual(['section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane', 'polyhedron-points']);
   });
 
   it('a line offers, in the menu too, every section and every construction between lines', () => {
@@ -608,5 +613,79 @@ describe('lines and projections along a direction', () => {
     // AB and CC₁ are skew and the direction AD is parallel to neither: the segment is a real one.
     const done = find(state, [edge(state, 'A', 'B'), edge(state, 'C', 'C1'), edge(state, 'A', 'D')], 'segment-along');
     expect(done.effect.kind).toBe('dispatch');
+  });
+});
+
+describe('a polyhedron on chosen points', () => {
+  const cubeWithCentres = (): { state: AppState; centres: string[] } => {
+    let state = cube();
+    const before = state.scene.points.length;
+    for (const face of facesOf(state)) {
+      state = run(state, { type: 'add-derived-point', def: { kind: 'midpoint', a: face.ids[0], b: face.ids[2] } });
+    }
+    return { state, centres: state.scene.points.slice(before).map((point) => point.id) };
+  };
+  const point = (id: string): SceneObjectSelection => ({ kind: 'point', id });
+
+  it('is started from one point and asks for points without a fixed number', () => {
+    const { state, centres } = cubeWithCentres();
+    const started = multiObjectActions(context(state), [point(centres[0])]).find((action) => action.id === 'polyhedron-points');
+    if (started?.effect.kind !== 'collect') throw new Error('one point starts a request');
+    expect(started.label).toBe('Построить многогранник на точках…');
+    expect(started.effect.request).toMatchObject({ atLeast: 4, total: 40, accepts: ['point'] });
+    // Three points are still short of a body: the request stays a request.
+    const three = multiObjectActions(context(state), centres.slice(0, 3).map(point)).find((action) => action.id === 'polyhedron-points');
+    expect(three?.effect.kind).toBe('collect');
+  });
+
+  it('is complete from four points on, keeps the request open, and builds in one undo step', () => {
+    const { state, centres } = cubeWithCentres();
+    const named = centres.map(point);
+    const ready = multiObjectActions(context(state), named).find((action) => action.id === 'polyhedron-points');
+    expect(ready?.label).toBe('Построить многогранник на этих точках');
+    expect(ready?.disabled).toBe(false);
+    expect(ready?.more).toMatchObject({ atLeast: 4, total: 40 });
+    // The workspace keeps collecting while the set can still grow.
+    expect(collectingAction(context(state), 'polyhedron-points', named)?.request.atLeast).toBe(4);
+    if (ready?.effect.kind !== 'dispatch') throw new Error('a complete set builds');
+    const built = run(state, ...ready.effect.actions);
+    expect(built.scene.polyhedra).toHaveLength(1);
+    expect(built.scene.polyhedra[0].refs).toEqual(centres);
+    expect(built.created).toEqual({ kind: 'polyhedron', id: built.scene.polyhedra[0].id });
+    expect(reducer(built, { type: 'undo' }).scene.polyhedra).toEqual([]);
+  });
+
+  it('chooses the existing object for the same set, in any order, instead of building a second', () => {
+    const { state, centres } = cubeWithCentres();
+    const built = run(state, { type: 'add-polyhedron', refs: centres });
+    const again = multiObjectActions(context(built), [...centres].reverse().map(point))
+      .find((action) => action.id === 'polyhedron-points');
+    expect(again?.effect).toEqual({ kind: 'select', selection: { kind: 'polyhedron', id: built.scene.polyhedra[0].id } });
+    expect(again?.hint).toContain('уже построен');
+    const twice = run(built, { type: 'add-polyhedron', refs: [...centres].reverse() });
+    expect(twice.scene.polyhedra).toHaveLength(1);
+    expect(twice.created).toEqual({ kind: 'polyhedron', id: built.scene.polyhedra[0].id });
+  });
+
+  it('is refused in words for a flat set, a point inside, and a repeated point', () => {
+    const { state, centres } = cubeWithCentres();
+    const base = facesOf(state)[0].ids;
+    const flat = multiObjectActions(context(state), base.map(point)).find((action) => action.id === 'polyhedron-points');
+    expect(flat?.disabled).toBe(true);
+    expect(flat?.hint).toBe('Точки лежат в одной плоскости: многогранника нет');
+    const centre = run(state, { type: 'add-derived-point', def: { kind: 'midpoint', a: centres[0], b: centres[1] } });
+    const inside = centre.scene.points[centre.scene.points.length - 1].id;
+    const withInner = multiObjectActions(context(centre), [...centres.slice(0, 5), inside].map(point))
+      .find((action) => action.id === 'polyhedron-points');
+    expect(withInner?.disabled).toBe(true);
+    expect(withInner?.hint).toContain('лежит внутри многогранника');
+    expect(reducer(state, { type: 'add-polyhedron', refs: [centres[0], centres[0], ...centres.slice(1, 4)] }).scene.polyhedra).toEqual([]);
+  });
+
+  it('is not offered where there are fewer than four points to name', () => {
+    const state = run(createInitialState(), { type: 'set-template', id: 'tetrahedron' });
+    const [a] = state.scene.points;
+    const three: typeof state = { ...state, scene: { ...state.scene, points: state.scene.points.slice(0, 3) } };
+    expect(ids(multiObjectActions(context(three), [point(a.id)]))).not.toContain('polyhedron-points');
   });
 });

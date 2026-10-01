@@ -140,7 +140,7 @@ describe('actions over a point', () => {
     const state = cube();
     const actions = objectActions(context(state), vertex(state, 'A'));
     // A template vertex is given by coordinates, so it can be dragged as well.
-    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'view-from-here', 'section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane', 'parallel-line', 'project-along', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'task-distance-point-plane', 'remove-point']);
+    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'view-from-here', 'section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane', 'parallel-line', 'project-along', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'polyhedron-points', 'task-distance-point-plane', 'remove-point']);
     const remove = actionOf(actions, 'remove-point');
     expect(remove.label).toBe('Удалить вершину');
     expect(remove.danger).toBe(true);
@@ -153,7 +153,7 @@ describe('actions over a point', () => {
     const state = run(cube(), { type: 'add-derived-point', def: { kind: 'coords', x: '2', y: '2', z: '2' } });
     const point = state.scene.points[state.scene.points.length - 1];
     const actions = objectActions(context(state), { kind: 'point', id: point.id });
-    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'hidden', 'section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane', 'parallel-line', 'project-along', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'task-distance-point-plane', 'remove-point']);
+    expect(ids(actions)).toEqual(['start-segment', 'move-point', 'hidden', 'section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane', 'parallel-line', 'project-along', 'foot-plane', 'foot-line', 'reflect-point', 'reflect-plane', 'polyhedron-points', 'task-distance-point-plane', 'remove-point']);
     expect(actionOf(actions, 'remove-point').label).toBe('Удалить точку');
     expect(actionOf(actions, 'remove-point').confirm).toBeUndefined();
   });
@@ -707,6 +707,7 @@ describe('the order of menu entries', () => {
       'Построить сечение через эту точку и прямую…',
       'Построить сечение через эту точку параллельно прямой…',
       'Построить сечение через эту точку параллельно плоскости…',
+      'Построить многогранник на точках…',
       'Свойства…',
       'Удалить вершину',
     ]);

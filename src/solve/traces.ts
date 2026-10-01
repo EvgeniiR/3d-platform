@@ -46,7 +46,8 @@ import { faceRefsForDisplay } from '../model/scene';
 import { parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
 import { labelPolygon, lengthDerivation, nameLabel, polygonAreaLines, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, sectionAreaNote, vectorTex, type PolygonLabel } from './helpers';
 import { divisionRatio, meetingDistance, meetingPointName, segmentMeetsPlane } from './segmentPlane';
-import { sectionKindSteps } from './sectionKind';
+import { constructedSection, sectionKindSteps } from './sectionKind';
+import { alphaCorners, constructedPair, pairCues, pairLabels, pairPlaneTitle, parallelSectionsGate, retinted } from './parallelSections';
 import { faceView } from './stepViews';
 import type { SolveInput } from './solvers';
 import { planeOfSlot } from './givenPlane';
@@ -1282,8 +1283,23 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
   }
   if (input.surfaceError) return { ok: false, error: input.surfaceError };
   if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input);
+  if (kind === 'construct-parallel-sections') return solveParallelSections(input);
   const construction = traceConstruction(input);
   if (!construction.ok) return construction;
+  if (kind === 'construct-section') {
+    // The answer of a construction is the section built; the trace construction is the argument.
+    const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, 'Сечение построено: его вершины.');
+    return {
+      ok: true,
+      solution: {
+        question: getTaskSpec(kind).title,
+        steps: [...construction.steps, step],
+        ...constructedSection(construction.polygon, construction.labels),
+        cues: [polygonCue, ...corners],
+        warnings: [],
+      },
+    };
+  }
   if (kind === 'section-kind') {
     // The construction is the method's own; what the polygon is called is read from its exact
     // coordinates, the same metric part the area task has.
@@ -1310,6 +1326,81 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
       steps: [...construction.steps, ...measured.steps],
       answerTex: measured.answerTex,
       cues: measured.cues,
+      warnings: [],
+    },
+  };
+}
+
+/**
+ * «Построить параллельные сечения» by the trace method: through each of the two skew lines a
+ * plane parallel to the other, and the section of the figure by each, built the way the
+ * one-plane section is (`traceConstruction`, whose premises hold the parallel from the start).
+ * The second construction's steps carry the prefix `beta-`, so every step id is unique; its
+ * letters are chosen after the first's, so no two points of the solution share one.
+ */
+function solveParallelSections(input: SolveInput): SolveOutcome {
+  const pair = parallelSectionsGate(input);
+  if (typeof pair === 'string') return { ok: false, error: pair };
+  const { alpha, beta, alphaPolygon, betaPolygon } = pair;
+  const labels = pairLabels(input, pair);
+
+  const run = (given: GivenPlane, known: readonly Pt[] | undefined) => traceConstruction({
+    ...input,
+    allPoints: known === undefined ? input.allPoints : [...(input.allPoints ?? []), ...known],
+    slots: { ...input.slots, plane: given.through },
+    planes: { ...input.planes, plane: given },
+  });
+  const first = run(alpha, undefined);
+  if (!first.ok) return first;
+  // The letters the first construction gave its auxiliary points are taken for the second.
+  const auxiliary: Pt[] = first.built.filter((point) => point.kind === 'aux')
+    .map((point, index) => ({ id: `trace-alpha-aux-${index}`, name: plainName(point.label.display), position: point.at }));
+  const second = run(beta, [...alphaCorners(alphaPolygon, labels.alpha), ...auxiliary]);
+  if (!second.ok) return second;
+
+  const heading = (given: GivenPlane, second: boolean, polygon: readonly V3[]): SolutionStep => {
+    const [p, q] = given.through;
+    const [c, d] = given.lines[0];
+    const own = `${escapeName(p.name)}${escapeName(q.name)}`;
+    const other = `${escapeName(c.name)}${escapeName(d.name)}`;
+    const symbol = second ? '\\beta' : '\\alpha';
+    const cue: Cue = { kind: 'plane', plane: given.plane, outline: [...polygon], color: second ? 'b' : 'a' };
+    return {
+      id: second ? 'plane-beta' : 'plane-alpha',
+      title: pairPlaneTitle(given, second),
+      lines: [`${symbol}\\supset ${own},\\quad ${symbol}\\parallel ${other}`],
+      note: `Плоскость ${second ? 'β' : 'α'} проходит через прямую ${displayName(p.name)}${displayName(q.name)} параллельно прямой ${displayName(c.name)}${displayName(d.name)}. `
+        + 'Для скрещивающихся прямых такая плоскость одна: сечение ею и строим следами.',
+      cues: [cue],
+    };
+  };
+  const block = (construction: { steps: SolutionStep[]; polygon: V3[]; labels: PolygonLabel[] }, second: boolean): SolutionStep[] => {
+    const color = second ? 'b' : 'a';
+    const { step } = verticesStep(construction.polygon, construction.labels, 'Сечение построено: его вершины.');
+    const all = [...construction.steps, step].map((one) => retinted(one, color));
+    // The construction calls its plane α; the second one is β, and its steps must say so.
+    const asBeta = (one: SolutionStep): SolutionStep => ({
+      ...one,
+      id: `beta-${one.id}`,
+      title: one.title.replaceAll('α', 'β'),
+      lines: one.lines.map((line) => line.replaceAll('\\alpha', '\\beta')),
+      ...(one.note === undefined ? {} : { note: one.note.replaceAll('α', 'β') }),
+    });
+    // Both blocks follow the same steps on different planes, so each title says whose section it belongs to.
+    const owned = (one: SolutionStep): SolutionStep => ({ ...one, title: `${one.title} — ${second ? 'второе' : 'первое'} сечение` });
+    return (second ? all.map(asBeta) : all).map(owned);
+  };
+
+  return {
+    ok: true,
+    solution: {
+      question: getTaskSpec('construct-parallel-sections').title,
+      steps: [
+        heading(alpha, false, alphaPolygon), ...block(first, false),
+        heading(beta, true, betaPolygon), ...block(second, true),
+      ],
+      ...constructedPair(labels.alpha, labels.beta),
+      cues: pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
       warnings: [],
     },
   };

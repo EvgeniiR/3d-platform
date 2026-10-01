@@ -12,10 +12,12 @@ import type {Solution,SolutionMethod,TaskKind} from './types';
 import {SchoolProof} from './schoolProof';
 import {parseExact} from '../math/parse';
 import katex from 'katex';
+import {plainName} from '../math/format';
+import {normalizedAnswer} from './constructedLetters.testSupport';
 import { type SlotValue } from './types';
 
 /** A section's answer names its sides from the corner the traversal starts at, and that corner follows the point storage order; the kind itself is what must not move. */
-const answerOf=(kind:string,s:{answerTex:string;answerText?:string}):string=>kind==='section-kind'?(s.answerText??'').split('— ').pop()!:s.answerTex;
+const answerOf=(kind:string,s:{answerTex:string;answerText?:string},own:ReadonlySet<string>):string=>kind==='section-kind'?(s.answerText??'').split('— ').pop()!:normalizedAnswer(kind,s,own);
 function make(id:string,params:Record<string,string>):Scene{const r=sceneFromTemplate(id,params);if(!r.ok)throw Error(r.error);return r.scene;}
 function data(scene:Scene,slots:Record<string, SlotValue>):SolveInput{const f=computeFigure(scene,resolveScene(scene)),p=toSolvePoints(f);return {scene,allPoints:p,slots:slotsToPoints(slots,p).slots,planes:givenPlanes(slotsToPoints(slots,p).planes),faces:f.faces.map(f=>f.positions)};}
 function get(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>='synthetic'):Solution{const r=solve(kind,{...input,method});expect(r.ok,r.ok?'':r.error).toBe(true);if(!r.ok)throw Error(r.error);return r.solution;}
@@ -43,13 +45,13 @@ describe('unused-object monotonicity',()=>{
     const {task,method}=pairs.find(pair=>pair.task.id===id&&pair.method===methodName)!;
     {
       const loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
-      const scene=loaded.loaded.scene,baseline=get(task.kind,data(scene,loaded.loaded.slots),method);
+      const scene=loaded.loaded.scene,own=new Set(scene.points.map(p=>plainName(p.name))),baseline=get(task.kind,data(scene,loaded.loaded.slots),method);
       for(const def of additions(scene)){
         const added=addPoint(scene,{name:'UnusedQ',role:'aux',def}).scene;
         if(resolveScene(added).errors.length)continue;
         for(const points of [added.points,[...added.points].reverse()]){
           const actual=get(task.kind,data({...added,points},loaded.loaded.slots),method);
-          expect(answerOf(task.kind,actual),`${task.id}/${def.kind}`).toBe(answerOf(task.kind,baseline));
+          expect(answerOf(task.kind,actual,own),`${task.id}/${def.kind}`).toBe(answerOf(task.kind,baseline,own));
           expect(actual.question).toBe(baseline.question);
         }
       }

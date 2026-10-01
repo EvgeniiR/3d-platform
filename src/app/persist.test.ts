@@ -106,6 +106,34 @@ describe('короткая запись документа', () => {
     ]);
   });
 
+  it('reads a polyhedron on chosen points, keeps the order it was named in and survives a round trip', () => {
+    const doc = (polyhedra: unknown) => authored({ scene: { template: { id: 'cube', params: { a: '4' } }, polyhedra } });
+    const parsed = parseDocument(doc([{ refs: ['C1', 'A', 'B', 'D1'], color: 'red', bold: true, hidden: true }]));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.polyhedra).toEqual([
+      { id: 'polyhedron-A+B+C1+D1', refs: ['C1', 'A', 'B', 'D1'], color: 'red', bold: true, hidden: true },
+    ]);
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.document.scene.polyhedra).toEqual(parsed.document.scene.polyhedra);
+    // A document written before the object existed has none.
+    const older = parseDocument(authored());
+    expect(older.ok && older.document.scene.polyhedra).toEqual([]);
+  });
+
+  it('refuses a polyhedron with a wrong derived id, an unknown or repeated point, or a twin', () => {
+    const doc = (polyhedra: unknown) => authored({ scene: { template: { id: 'cube', params: { a: '4' } }, polyhedra } });
+    expect(errorPaths(doc([{ id: 'polyhedron-A+B+C+X', refs: ['A', 'B', 'C', 'D'] }]))).toEqual(['scene.polyhedra[0].id']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'C', 'Z'] }]))).toEqual(['scene.polyhedra[0].refs']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'C', 'A'] }]))).toEqual(['scene.polyhedra[0].refs']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'C'] }]))).toEqual(['scene.polyhedra[0].refs']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'C', 'D1'] }, { refs: ['D1', 'C', 'B', 'A'] }]))).toEqual(['scene.polyhedra[1]']);
+    expect(errorPaths(doc(['многогранник']))).toEqual(['scene.polyhedra[0]']);
+    expect(errorPaths(doc('нет'))).toEqual(['scene.polyhedra']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'C', 'D1'], color: 'нет' }]))).toEqual(['scene.polyhedra[0].color']);
+  });
+
   it('survives a round trip through the document text', () => {
     const parsed = parseDocument(authored({
       scene: {
@@ -1001,6 +1029,12 @@ describe('the task kinds that measure and compare segments and lines', () => {
     ['segment-length', { segment: ['A', 'C1'] }],
     ['segment-ratio', { s1: ['A', 'C1'], s2: ['A', 'C'] }],
     ['lines-position', { l1: ['A', 'C1'], l2: ['B', 'D1'] }],
+    ['prove-lines-parallel', { l1: ['A', 'B'], l2: ['D', 'C'] }],
+    ['prove-line-plane-parallel', { line: ['A', 'A1'], plane: ['D', 'D1', 'C1'] }],
+    ['prove-line-plane-parallel', { line: ['A', 'A1'], plane: { refs: ['B', 'C', 'A1', 'D'], form: 'parallel-line' } }],
+    ['prove-planes-parallel', { plane1: ['A', 'B', 'C'], plane2: { refs: ['A1', 'A', 'B', 'C'], form: 'parallel-plane' } }],
+    ['prove-lines-skew', { l1: ['A', 'B'], l2: ['C', 'C1'] }],
+    ['prove-segments-concurrent', { s1: ['A', 'C1'], s2: ['B', 'D1'], s3: ['C', 'A1'] }],
     ['segment-plane-ratio', { plane: ['A1', 'D', 'C1'], from: ['B'], to: ['D1'] }],
     ['segment-plane-length', { plane: ['A1', 'D', 'C1'], from: ['B'], to: ['B1'] }],
   ])('round-trips a document of the kind %s with its fields', (taskKind, slots) => {
@@ -1039,6 +1073,53 @@ describe('the section-kind task', () => {
       taskKind: 'angle-line-plane',
       slots: { line: ['A', 'B'], plane: { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' } },
     })).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the construct-section task', () => {
+  it('round-trips with three points and with a plane given by parallelism', () => {
+    for (const plane of [['B', 'D', 'A1'], { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' }]) {
+      const parsed = parseDocument(authored({ taskKind: 'construct-section', slots: { plane }, statement: undefined }));
+      expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.document.taskKind).toBe('construct-section');
+      const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+      expect(again.ok && again.document.slots).toEqual(parsed.document.slots);
+    }
+  });
+});
+
+describe('the construct-parallel-sections task', () => {
+  it('round-trips two lines and refuses a plane object in a line field', () => {
+    const parsed = parseDocument(authored({ taskKind: 'construct-parallel-sections', slots: { l1: ['A', 'C'], l2: ['B', 'C1'] }, statement: undefined }));
+    expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+    if (!parsed.ok) return;
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok && again.document.slots).toEqual(parsed.document.slots);
+    expect(errorPaths(authored({
+      taskKind: 'construct-parallel-sections',
+      slots: { l1: { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' }, l2: ['B', 'C1'] },
+    })).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the construct-parallel-line and construct-projection tasks', () => {
+  it('round-trips a point and a line', () => {
+    const parsed = parseDocument(authored({ taskKind: 'construct-parallel-line', slots: { point: ['A'], line: ['B', 'C1'] }, statement: undefined }));
+    expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+    if (!parsed.ok) return;
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok && again.document.slots).toEqual(parsed.document.slots);
+  });
+
+  it('round-trips a projection onto three points and onto a plane given by parallelism', () => {
+    for (const plane of [['B', 'C', 'C1'], { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' }]) {
+      const parsed = parseDocument(authored({ taskKind: 'construct-projection', slots: { point: ['A1'], direction: ['A', 'B'], plane }, statement: undefined }));
+      expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+      if (!parsed.ok) continue;
+      const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+      expect(again.ok && again.document.slots).toEqual(parsed.document.slots);
+    }
   });
 });
 

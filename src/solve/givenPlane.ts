@@ -1,6 +1,8 @@
 import { displayName, escapeName } from '../math/format';
 import { planeFromPoints } from '../geometry/section';
-import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneNames, type PlaneRef } from '../model/planeRef';
+import { vSub, vTriple } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { NOT_SKEW_PAIR, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm, type PlaneNames, type PlaneRef } from '../model/planeRef';
 import type { SolveInput } from './solvers';
 import type { GivenPlane, Pt } from './types';
 
@@ -85,4 +87,40 @@ export function planeOfSlot(input: SolveInput, key: string): GivenPlane | string
 export function parallelPlaneSlot(input: SolveInput, key: string): boolean {
   const given = input.planes?.[key];
   return given !== undefined && (typeof given === 'string' || given.form !== 'points');
+}
+
+/**
+ * The two planes of «Построить параллельные сечения»: through each of two skew lines, the plane
+ * parallel to the other one. Through skew lines the pair is unique; the sentence says why it is
+ * not, for the same lines, wherever the pair is asked (`NOT_SKEW_PAIR`, `planParallelSectionPair`).
+ * `alpha` holds the first line and is parallel to the second; `beta` the other way round.
+ */
+export function parallelSectionPlanes(input: SolveInput): { alpha: GivenPlane; beta: GivenPlane } | string {
+  const [a, b] = input.slots.l1 ?? [];
+  const [c, d] = input.slots.l2 ?? [];
+  if (!a || !b || !c || !d) return 'Не заполнено: нужны две прямые, по две точки каждая';
+  const same = (one: Pt, two: Pt) => one.id === two.id;
+  if ((same(a, c) && same(b, d)) || (same(a, d) && same(b, c))) return 'Выберите две разные прямые.';
+  if (radIsZero(vTriple(vSub(b.position, a.position), vSub(c.position, a.position), vSub(d.position, a.position)))) return NOT_SKEW_PAIR;
+  const byId = new Map<string, Pt>([a, b, c, d].map((point) => [point.id, point]));
+  const alpha = givenPlane({ refs: [a.id, b.id, c.id, d.id], form: 'parallel-line' }, byId);
+  if (typeof alpha === 'string') return alpha;
+  const beta = givenPlane({ refs: [c.id, d.id, a.id, b.id], form: 'parallel-line' }, byId);
+  if (typeof beta === 'string') return beta;
+  return { alpha, beta };
+}
+
+/** The plane a field names as a record writes it — the point ids and the form — for the planners that work on the scene. */
+export function planeRecordOf(given: GivenPlane): { refs: string[]; form?: PlaneForm } {
+  const ids = (points: readonly Pt[]) => points.map((point) => point.id);
+  switch (given.form) {
+    case 'points':
+      return { refs: ids(given.through) };
+    case 'parallel-line':
+      return { refs: [...ids(given.through), ...ids(given.lines[0])], form: 'parallel-line' };
+    case 'parallel-lines':
+      return { refs: [given.through[0].id, ...ids(given.lines[0]), ...ids(given.lines[1])], form: 'parallel-lines' };
+    case 'parallel-plane':
+      return { refs: [given.through[0].id, ...ids(given.parallelTo ?? [])], form: 'parallel-plane' };
+  }
 }

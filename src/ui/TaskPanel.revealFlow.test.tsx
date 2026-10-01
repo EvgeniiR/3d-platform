@@ -71,6 +71,7 @@ async function renderPanel(state: AppState, dispatched: Action[] = [], readOnly 
         faces={figure.faces}
         resolved={resolved}
         bodies={[]}
+        polyhedra={[]}
         sceneHoverPointId={null}
         onStatementReferenceFocus={() => undefined}
         statementPickActive={false}

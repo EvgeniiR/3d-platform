@@ -11,6 +11,8 @@ import { radToNumber } from '../math/rad';
 import { vApprox, type V3 } from '../math/vec3';
 import { resolveBodies, solidOfBody } from '../model/bodies';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints, type FigureGeometry } from '../model/figure';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/scene';
 import { solve, type SolveInput } from '../solve/solvers';
 import { getTaskSpec, type GivenPlane, type Solution, type SolutionMethod } from '../solve/types';
@@ -71,6 +73,7 @@ export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 's
       allPoints: points,
       targets,
       bodies: bodies.map((body) => ({ id: body.id, label: body.kind, geometry: body.geometry })),
+      polyhedra: polyhedronSolveInputs(scene, resolvePolyhedra(scene, resolved)),
     },
   };
 }

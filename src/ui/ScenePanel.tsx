@@ -134,7 +134,7 @@ export interface ScenePanelProps {
   dashedAvailable: boolean;
   onPickPoint: (id: string, additive: boolean) => void;
   onHoverPoint: (id: string | null) => void;
-  onPickSegment: (ids: [string, string], at: [number, number, number], additive: boolean) => void;
+  onPickSegment: (ids: [string, string], at: [number, number, number], additive: boolean, polyhedronId?: string) => void;
   onPickCircle: (id: string, at: [number, number, number], additive: boolean) => void;
   onPickSection: (id: string, additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
@@ -251,7 +251,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       allowPracticePick: (hit) => latest.current.allowPracticePick?.(hit) ?? true,
       onPracticeMiss: () => latest.current.onPracticeMiss?.(),
       onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
-      onPickSegment: (ids, at, additive) => latest.current.onPickSegment(ids, at, additive),
+      onPickSegment: (ids, at, additive, polyhedronId) => latest.current.onPickSegment(ids, at, additive, polyhedronId),
       onPickCircle: (id, at, additive) => latest.current.onPickCircle(id, at, additive),
       onPickSection: (id, additive) => latest.current.onPickSection(id, additive),
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),

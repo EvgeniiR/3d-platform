@@ -11,7 +11,10 @@ import { createInitialState, reducer, toDocumentState } from './store';
 import {
   liveSelection,
   liveSelections,
+  MAX_SELECTED_OBJECTS,
+  MAX_SELECTED_POINTS,
   pairTask,
+  selectionLimit,
   selectionMeasure,
   updateSelections,
   type SceneObjectSelection,
@@ -63,12 +66,26 @@ describe('several-object selection operations', () => {
   it('replaces normally, appends while there is room, and then replaces the last member', () => {
     expect(updateSelections([point('A')], point('B'), false)).toEqual([point('B')]);
     expect(updateSelections([point('A')], point('B'), true)).toEqual([point('A'), point('B')]);
-    // Three, because a cutting plane is named by three points.
-    expect(updateSelections([point('A'), point('B')], point('C'), true))
-      .toEqual([point('A'), point('B'), point('C')]);
+    // Three objects of mixed kinds, because a cutting plane is named by three points.
+    const face: SceneObjectSelection = { kind: 'face', ids: ['A', 'B', 'C'] };
+    expect(updateSelections([point('A'), point('B')], face, true)).toEqual([point('A'), point('B'), face]);
     // Full: the object an action was started from stays, the one added last gives way.
-    expect(updateSelections([point('A'), point('B'), point('C')], point('D'), true))
+    expect(updateSelections([point('A'), point('B'), face], point('D'), true))
       .toEqual([point('A'), point('B'), point('D')]);
+  });
+
+  it('lets a set of points alone grow to the limit of a polyhedron, and no further', () => {
+    const points = Array.from({ length: MAX_SELECTED_POINTS }, (_, index) => point(`P${index}`));
+    let chosen: SceneObjectSelection[] = [];
+    for (const one of points) chosen = [...updateSelections(chosen, one, true)];
+    expect(chosen).toEqual(points);
+    // The set is full: the point added last gives way, the first stays.
+    expect(updateSelections(chosen, point('extra'), true)).toEqual([...points.slice(0, -1), point('extra')]);
+    // A set with anything else in it is back at three.
+    const face: SceneObjectSelection = { kind: 'face', ids: ['A', 'B', 'C'] };
+    expect(updateSelections(points.slice(0, 5), face, true)).toEqual([points[0], points[1], face]);
+    expect(selectionLimit(points)).toBe(MAX_SELECTED_POINTS);
+    expect(selectionLimit([point('A'), face])).toBe(MAX_SELECTED_OBJECTS);
   });
 
   it('toggles any selected member and compacts the rest', () => {

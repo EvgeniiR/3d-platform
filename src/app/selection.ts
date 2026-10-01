@@ -21,13 +21,14 @@ export type SceneObjectSelection =
   | { kind: 'edge'; key: string; pointIds: [string, string] }
   | { kind: 'face'; ids: string[] }
   | { kind: 'circle'; id: string }
+  | { kind: 'polyhedron'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'body'; id: string };
 
 /**
  * The one transient selection shared by every drawing and the object inspector.
  *
- * Operations below keep it at no more than `MAX_SELECTED_OBJECTS` members; the array form
+ * Operations below keep it within `selectionLimit` members; the array form
  * makes stale member compaction explicit after deletion, rebuild, and undo.
  */
 export type SceneObjectSelections = readonly SceneObjectSelection[];
@@ -37,8 +38,8 @@ export type SceneObjectSelections = readonly SceneObjectSelection[];
  *
  * Three, because a cutting plane is named by three points and that construction — «сечение
  * через три точки» — is the commonest one of the whole course. Nothing the platform can do
- * takes four, and an unbounded selection would turn a mis-click into a set nobody meant to
- * build.
+ * takes four objects of mixed kinds, and an unbounded selection would turn a mis-click into a
+ * set nobody meant to build. Only a set of points goes further (`MAX_SELECTED_POINTS`).
  *
  * The order carries meaning — the first member is the object an action was started from —
  * but the drawings do not draw it: every member gets the one selection highlight, and what
@@ -47,6 +48,19 @@ export type SceneObjectSelections = readonly SceneObjectSelection[];
  * a class needs to read off the figure.
  */
 export const MAX_SELECTED_OBJECTS = 3;
+
+/**
+ * Points are the one thing a set may grow past three of: a polyhedron on chosen points has
+ * no fixed number of them, and its vertices are only ever points. The bound is the platform's
+ * own limit on the vertices of a body, so a slip of the finger still cannot gather more than
+ * a polyhedron could take. A set with anything else in it stays at `MAX_SELECTED_OBJECTS`.
+ */
+export const MAX_SELECTED_POINTS = 40;
+
+/** How many members this set may hold: the larger bound only for a set made of points alone. */
+export function selectionLimit(selections: SceneObjectSelections): number {
+  return selections.every((selection) => selection.kind === 'point') ? MAX_SELECTED_POINTS : MAX_SELECTED_OBJECTS;
+}
 
 /**
  * The kinds of object an action over several objects takes as an operand.
@@ -115,6 +129,7 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
     case 'point':
     case 'segment':
     case 'circle':
+    case 'polyhedron':
     case 'section':
     case 'body':
       return one.id === (two as typeof one).id;
@@ -139,8 +154,9 @@ export function updateSelections(
   if (!additive) return [selection];
   const existing = current.findIndex((candidate) => sameSelection(candidate, selection));
   if (existing >= 0) return current.filter((_, index) => index !== existing);
-  if (current.length < MAX_SELECTED_OBJECTS) return [...current, selection];
-  return [...current.slice(0, MAX_SELECTED_OBJECTS - 1), selection];
+  const limit = selectionLimit([...current, selection]);
+  if (current.length < limit) return [...current, selection];
+  return [...current.slice(0, limit - 1), selection];
 }
 
 /**
@@ -176,6 +192,8 @@ export function liveSelection(
     }
     case 'circle':
       return scene.circles.some((circle) => circle.id === selection.id) ? selection : null;
+    case 'polyhedron':
+      return scene.polyhedra.some((polyhedron) => polyhedron.id === selection.id) ? selection : null;
     case 'section':
       return scene.sections.some((section) => section.id === selection.id) ? selection : null;
     case 'body':
@@ -203,7 +221,7 @@ export function liveSelections(
     const current = liveSelection(selection, scene, faces);
     if (current && !live.some((candidate) => sameSelection(candidate, current))) live.push(current);
   }
-  return live.slice(0, MAX_SELECTED_OBJECTS);
+  return live.slice(0, selectionLimit(live));
 }
 
 /**

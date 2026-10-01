@@ -35,6 +35,7 @@ export type HideableRef =
   | { kind: 'point'; id: string }
   | { kind: 'segment'; id: string }
   | { kind: 'circle'; id: string }
+  | { kind: 'polyhedron'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'body'; id: string };
 
@@ -43,6 +44,7 @@ export interface HiddenObjects {
   points: ReadonlySet<string>;
   segments: ReadonlySet<string>;
   circles: ReadonlySet<string>;
+  polyhedra: ReadonlySet<string>;
   sections: ReadonlySet<string>;
   bodies: ReadonlySet<string>;
 }
@@ -58,6 +60,7 @@ export const NOTHING_HIDDEN: HiddenObjects = {
   points: new Set(),
   segments: new Set(),
   circles: new Set(),
+  polyhedra: new Set(),
   sections: new Set(),
   bodies: new Set(),
 };
@@ -84,6 +87,10 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
       return scene.circles.some((circle) => circle.id === selection.id)
         ? { kind: 'circle', id: selection.id }
         : null;
+    case 'polyhedron':
+      return scene.polyhedra.some((polyhedron) => polyhedron.id === selection.id)
+        ? { kind: 'polyhedron', id: selection.id }
+        : null;
     case 'section':
       return scene.sections.some((section) => section.id === selection.id)
         ? { kind: 'section', id: selection.id }
@@ -107,6 +114,8 @@ export function flaggedHidden(scene: Scene, ref: HideableRef): boolean {
       return scene.segments.some((segment) => segment.id === ref.id && segment.hidden === true);
     case 'circle':
       return scene.circles.some((circle) => circle.id === ref.id && circle.hidden === true);
+    case 'polyhedron':
+      return scene.polyhedra.some((polyhedron) => polyhedron.id === ref.id && polyhedron.hidden === true);
     case 'section':
       return scene.sections.some((section) => section.id === ref.id && section.hidden === true);
     case 'body':
@@ -178,6 +187,7 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
   const anyFlag = scene.points.some((point) => point.hidden)
     || scene.segments.some((segment) => segment.hidden)
     || scene.circles.some((circle) => circle.hidden)
+    || scene.polyhedra.some((polyhedron) => polyhedron.hidden)
     || scene.sections.some((section) => section.hidden)
     || scene.bodies.some((body) => body.hidden);
   if (!anyFlag) return NOTHING_HIDDEN;
@@ -188,6 +198,7 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
     points: take(scene.points),
     segments: take(scene.segments),
     circles: take(scene.circles),
+    polyhedra: take(scene.polyhedra),
     /*
      * A section stays hidden even while the task speaks about its plane — on purpose.
      *
@@ -217,6 +228,7 @@ export function hasHiddenObjects(input: VisibilityInput): boolean {
   return hidden.points.size > 0
     || hidden.segments.size > 0
     || hidden.circles.size > 0
+    || hidden.polyhedra.size > 0
     || hidden.sections.size > 0
     || hidden.bodies.size > 0;
 }
@@ -234,6 +246,7 @@ export function withEverythingShown(scene: Scene): Scene {
     points: scene.points.map(show),
     segments: scene.segments.map(show),
     circles: scene.circles.map(show),
+    polyhedra: scene.polyhedra.map(show),
     sections: scene.sections.map(show),
     // The cast is the one `updateBody` already uses: spreading a discriminated union
     // loses the tag for the compiler, though not for the value.
@@ -275,6 +288,10 @@ export function withHidden(scene: Scene, ref: HideableRef, hidden: boolean): Sce
     case 'circle': {
       const circles = replace(scene.circles, (circle) => change(circle, true));
       return circles ? { ...scene, circles } : scene;
+    }
+    case 'polyhedron': {
+      const polyhedra = replace(scene.polyhedra, (polyhedron) => change(polyhedron, true));
+      return polyhedra ? { ...scene, polyhedra } : scene;
     }
     case 'section': {
       const sections = replace(scene.sections, (section) => change(section, true));

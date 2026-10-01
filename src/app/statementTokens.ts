@@ -18,7 +18,7 @@
 
 import type { StatementReference } from './document';
 import type { AppState } from './store';
-import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, type SlotSpec } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, targetTakes, type SlotSpec } from '../solve/types';
 
 export type StatementNodeRemoval =
   | { kind: 'reset-slot'; slot: SlotSpec }
@@ -61,7 +61,7 @@ export function statementNamesTaskField(state: AppState, key: string): boolean {
   const value = state.slots[key];
   const ids = slotIds(value);
   const target = slot?.target
-    ? ids[0] ?? (slot.target === 'figure-or-body' ? FIGURE_TARGET : null)
+    ? ids[0] ?? (targetTakes(slot.target, 'figure') ? FIGURE_TARGET : null)
     : null;
   return state.statement.nodes.some((node) => {
     if (node.kind !== 'reference') return false;
@@ -70,6 +70,7 @@ export function statementNamesTaskField(state: AppState, key: string): boolean {
     if (!slot) return false;
     if (slot.target) {
       if (reference.kind === 'body') return reference.bodyId === target;
+      if (reference.kind === 'polyhedron') return reference.polyhedronId === target;
       if (reference.kind === 'figure') return target === FIGURE_TARGET;
       return false;
     }

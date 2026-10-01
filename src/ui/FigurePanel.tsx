@@ -22,10 +22,11 @@ import { planeParallelThrough, type PlaneRef } from '../model/planeRef';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
+import type { ResolvedPolyhedron } from '../model/polyhedra';
 import type { ResolvedSection } from '../model/sections';
 import { axialSectionOf, planSectionByDefinition, sectionShifted, taskFieldOfSection, transverseSectionOf } from '../app/sectionConstructions';
 import { planSectionShift } from '../app/sectionShift';
-import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describePlane, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName, sectionPlaneName, sectionPlaneRef, shareText } from '../model/scene';
+import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describePlane, describePolyhedron, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName, sectionPlaneName, sectionPlaneRef, shareText } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
 import { recognizeFaceCenter } from '../model/faceCenter';
@@ -104,6 +105,8 @@ export interface FigurePanelProps {
   resolved: ResolvedScene;
   /** Разрешённые окружности сцены: считает их App, панель их только показывает. */
   circles: readonly ResolvedCircle[];
+  /** Многогранники на точках: грани уже найдены по текущим координатам, у неудачного — причина. */
+  polyhedra: readonly ResolvedPolyhedron[];
   /** То же для сечений: многоугольник и площадь уже посчитаны по текущей фигуре. */
   sections: readonly ResolvedSection[];
   /** То же для круглых тел. */
@@ -301,6 +304,7 @@ function FigureOverview({
   state,
   resolved,
   circles,
+  polyhedra,
   bodies,
   sections,
   faces,
@@ -323,6 +327,7 @@ function FigureOverview({
   const counts = [
     { label: 'отрезки', count: scene.segments.filter((segment) => segment.kind === 'drawn').length },
     { label: 'окружности', count: scene.circles.length },
+    { label: 'многогранники', count: scene.polyhedra.length },
     { label: 'сечения', count: scene.sections.length },
     { label: 'тела', count: scene.bodies.length },
     { label: 'точки', count: scene.points.filter((point) => point.role === 'aux').length },
@@ -363,6 +368,10 @@ function FigureOverview({
   const broken = [
     ...resolved.points.filter((point) => point.error).map((point) => displayName(point.name)),
     ...circles.filter((circle) => circle.error).map((circle) => describeCircle(scene, circle)),
+    ...polyhedra.filter((polyhedron) => polyhedron.error).flatMap((polyhedron) => {
+      const stored = scene.polyhedra.find((candidate) => candidate.id === polyhedron.id);
+      return stored ? [describePolyhedron(scene, stored)] : [];
+    }),
     ...sections.filter((section) => section.error).map((section) => describeSection(scene, section)),
     ...bodies.filter((body) => body.error).map((body) => bodyWord(body.kind)),
   ];
@@ -772,7 +781,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
 /* ───────────────────────────── каталог объектов ───────────────────────────── */
 
 /** Что объект такое: и значок строки, и подпись группы. */
-type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'section' | 'body';
+type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'section' | 'body';
 
 /** Построен он пользователем или это часть самой фигуры. */
 type CatalogOrigin = 'built' | 'figure';
@@ -823,7 +832,7 @@ interface CatalogGroup {
  * разложены по группам со счётчиками, группы фигуры свёрнуты, а поиск раскрывает те,
  * в которых что-то нашлось.
  */
-function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edges, dispatch, onSelect, onHover, authoringDisabled }: FigurePanelProps): ReactNode {
+function ObjectCatalog({ state, resolved, circles, polyhedra, sections, bodies, faces, edges, dispatch, onSelect, onHover, authoringDisabled }: FigurePanelProps): ReactNode {
   const [origin, setOrigin] = useState<CatalogOrigin | 'all'>('all');
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
@@ -870,6 +879,23 @@ function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edge
       testId: 'circle-row',
       titleTestId: 'circle-def',
     }));
+
+    const polyhedronRows: CatalogRow[] = polyhedra.flatMap((polyhedron) => {
+      const stored = scene.polyhedra.find((candidate) => candidate.id === polyhedron.id);
+      if (!stored) return [];
+      return [{
+        key: `polyhedron:${polyhedron.id}`,
+        title: describePolyhedron(scene, stored),
+        detail: polyhedron.error === null
+          ? `многогранник на точках · вершин: ${stored.refs.length}, граней: ${polyhedron.faces.length}`
+          : 'многогранник на точках',
+        error: polyhedron.error,
+        color: cssColor(segmentColor('drawn', stored.color)),
+        selection: { kind: 'polyhedron', id: polyhedron.id } as const,
+        testId: 'polyhedron-row',
+        titleTestId: 'polyhedron-def',
+      }];
+    });
 
     const sectionRows: CatalogRow[] = sections.map((section) => ({
       key: `section:${section.id}`,
@@ -963,6 +989,7 @@ function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edge
     return [
       { id: 'drawn', title: 'Линии', origin: 'built', kind: 'segment', rows: drawn },
       { id: 'circles', title: 'Окружности', origin: 'built', kind: 'circle', rows: circleRows },
+      { id: 'polyhedra', title: 'Многогранники', origin: 'built', kind: 'polyhedron', rows: polyhedronRows },
       { id: 'sections', title: 'Сечения', origin: 'built', kind: 'section', rows: sectionRows },
       { id: 'bodies', title: 'Круглые тела', origin: 'built', kind: 'body', rows: bodyRows },
       { id: 'aux', title: 'Дополнительные точки', origin: 'built', kind: 'point', rows: auxRows },
@@ -970,7 +997,7 @@ function ObjectCatalog({ state, resolved, circles, sections, bodies, faces, edge
       { id: 'edges', title: 'Рёбра', origin: 'figure', kind: 'segment', rows: edgeRows },
       { id: 'faces', title: 'Грани', origin: 'figure', kind: 'face', rows: faceRows },
     ];
-  }, [bodies, circles, sections, edges, faces, resolved, scene]);
+  }, [bodies, circles, polyhedra, sections, edges, faces, resolved, scene]);
 
   // Поиск идёт по именам в записи документа: «A1» и «A₁» — одно и то же имя, и найтись
   // объект обязан по любому из двух написаний.
@@ -1299,7 +1326,7 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
         />
       ) : null}
       <ContextPanelHeader
-        title={selections.length > 2 ? 'Три объекта' : 'Два объекта'}
+        title={selections.length === 3 ? 'Три объекта' : selections.length > 3 ? `Выбрано точек: ${selections.length}` : 'Два объекта'}
         backLabel={backLabel}
         onBack={onBack}
         focusTitle
@@ -1324,6 +1351,12 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
       </div>
     </div>
   );
+}
+
+/** «Многогранник на выбранных точках: вершин 6, граней 8» — what the hull of the points came to. */
+function polyhedronFacts(found: ResolvedPolyhedron): string {
+  const vertices = new Set(found.faces.flatMap((face) => face.ids)).size;
+  return `Многогранник на выбранных точках: вершин ${vertices}, граней ${found.faces.length}.`;
 }
 
 /**
@@ -1378,6 +1411,10 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     const circle = props.circles.find((candidate) => candidate.id === selection.id);
     error = circle?.error ?? null;
     if (circle?.geometry) measurements = circleMeasures(circle.geometry.radiusSq, state.scale);
+  } else if (selection.kind === 'polyhedron') {
+    const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
+    error = found?.error ?? null;
+    description = found && found.error === null ? polyhedronFacts(found) : null;
   } else if (selection.kind === 'section') {
     const section = props.sections.find((candidate) => candidate.id === selection.id);
     const stored = scene.sections.find((candidate) => candidate.id === selection.id);
@@ -1669,6 +1706,27 @@ function ObjectInspector(props: FigurePanelProps & {
           current={circle.color ?? 'default'}
           label={describeCircle(scene, circle)}
           onColor={(color) => dispatch({ type: 'set-circle-color', id: circle.id, color })}
+        />
+        {actionButtons(true)}
+      </>
+    ));
+  }
+
+  if (selection.kind === 'polyhedron') {
+    const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
+    const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
+    if (!polyhedron) return <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />;
+    // The heading already names the object by the points it stands on; the line below says
+    // what it is — a polyhedron drawn and measured, never cut (D-001) — or why it is not.
+    return shell(title, (
+      <>
+        {found && found.error === null ? <p className="definition-card">{polyhedronFacts(found)}</p> : null}
+        {found?.error ? <Callout kind="error">{found.error}</Callout> : null}
+        {actionButtons(false)}
+        <ObjectStyleEditor
+          current={polyhedron.color ?? 'default'}
+          label={describePolyhedron(scene, polyhedron)}
+          onColor={(color) => dispatch({ type: 'set-polyhedron-color', id: polyhedron.id, color })}
         />
         {actionButtons(true)}
       </>

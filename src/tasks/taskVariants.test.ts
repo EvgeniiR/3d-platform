@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolveBodies } from '../model/bodies';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import { solve } from '../solve/solvers';
@@ -25,7 +27,7 @@ function solveAnswer(task: LibraryTask, method: SolutionMethod): { ok: true; ans
   const geometry = computeFigure(loaded.loaded.scene, resolved);
   const points = toSolvePoints(geometry);
   const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
-  const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
+  const bodyIds = new Set([...loaded.loaded.scene.bodies, ...loaded.loaded.scene.polyhedra].map((object) => object.id));
   const badMissing = missing.filter((id) => !bodyIds.has(id));
   if (badMissing.length > 0) return { ok: false, error: `missing ${badMissing.join(', ')}` };
 
@@ -48,6 +50,7 @@ function solveAnswer(task: LibraryTask, method: SolutionMethod): { ok: true; ans
     bodies: resolveBodies(loaded.loaded.scene, resolved).flatMap((body) => body.geometry
       ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
       : []),
+    polyhedra: polyhedronSolveInputs(loaded.loaded.scene, resolvePolyhedra(loaded.loaded.scene, resolved)),
   });
   return result.ok ? { ok: true, answerTex: answerKey(result.solution) } : { ok: false, error: result.error };
 }
@@ -96,6 +99,15 @@ const NO_VARIANT_REASON: Record<string, string> = {
   'supplement1-pyramid-kind-parallel-sab': 'the section is similar to the face SAB, which is isosceles for every side and height',
   'supplement1-box-kind-a1d1k': 'the section stays a rectangle for every edge lengths; only one special ratio of the edges makes it a square, and no variant offers it',
   'supplement1-prism-kind-parallel-bcc1': 'the section stays a rectangle for every side and height; only one special ratio of them makes it a square, and no variant offers it',
+  // A polyhedron on chosen points, named by the kind of the body: the kind is read from shape, and every task below
+  // has a fixed shape for every dimension the variants offer (a regular kind needs equal edges, which no variant offers).
+  'supplement1-cube-polyhedron-kind-face-centres': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a polyhedron",
+  'supplement1-tetrahedron-polyhedron-kind-edge-midpoints': "regular tetrahedron's only length parameter is its edge; a uniform rescale cannot change the kind of a polyhedron",
+  'supplement1-cube-polyhedron-kind-diagonal-tetrahedron': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a polyhedron",
+  'supplement1-box-polyhedron-kind-face-centres': 'the octahedron on the face centres of a box stays an octahedron for every edges; only equal edges make it regular, and no variant offers them',
+  'supplement1-box-polyhedron-kind-pyramid-c1': 'the pyramid on a face of a box and the vertex above its corner stays a quadrilateral pyramid for every edges',
+  'supplement1-box-polyhedron-kind-triangular-prism': 'the prism cut off a box by a diagonal plane stays a right triangular prism for every edges',
+  'supplement1-prism-polyhedron-kind-midpoints': 'the prism on the midpoints of the sides of both bases stays a regular triangular prism for every side and height',
   // Both chosen lines are diagonals of the hexagonal base itself (the prism's height never
   // enters), and a regular hexagon's own angles do not change when its side does either.
   'prism6-diagonals': 'both lines lie in the hexagonal base; the angle depends on neither the side nor the height',
@@ -115,6 +127,16 @@ const NO_VARIANT_REASON: Record<string, string> = {
 const NO_VARIANT_KINDS: Partial<Record<TaskKind, string>> = {
   'segment-plane-ratio': 'the ratio in which a plane divides a segment is invariant under every affine map, and a length parameter acts on the figure as one',
   'lines-position': 'the mutual position of two lines and their common point are affine notions; no length parameter changes them',
+  'prove-lines-parallel': 'parallelism is an affine notion; no length parameter turns a true claim into another one',
+  'prove-line-plane-parallel': 'parallelism of a line and a plane is an affine notion; no length parameter changes it',
+  'prove-planes-parallel': 'parallelism of planes is an affine notion; no length parameter changes it',
+  'prove-lines-skew': 'skewness of two lines is an affine notion; no length parameter changes it',
+  'prove-segments-concurrent': 'concurrency and the ratios in which segments divide are affine notions; no length parameter changes them',
+  // The section of a figure by a plane through its named points is one polygon, and the number of its sides is affine-invariant.
+  'construct-parallel-sections': 'the pair of sections is named by their corners, and a length parameter is an affine map of the figure: which sections exist does not change',
+  'construct-parallel-line': 'the answer names the segment cut from the figure and where its ends stand; a length parameter is an affine map, which keeps parallelism, edges and faces',
+  'construct-projection': 'the answer names the image and the face it stands in; a length parameter is an affine map, which keeps parallelism and incidence',
+  'construct-section': 'the answer names the polygon built, and a length parameter is an affine map of the figure: the number of its corners does not change',
 };
 
 describe('variantsOf: dimension variants of a library task', () => {
@@ -217,3 +239,37 @@ describe('a kind whose answer no length parameter can change', () => {
   });
 });
 
+
+describe('a polyhedron on chosen points', () => {
+  const octahedron = (kind: TaskKind): LibraryTask => ({
+    id: `test-octahedron-${kind}`,
+    title: 'Куб: многогранник на центрах граней',
+    statement: 'В кубе {figure} с ребром {param:a} найдите {field:body}.',
+    template: { id: 'cube', params: { a: '6' } },
+    extras: [
+      ['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'], ['A', 'B', 'B1', 'A1'], ['B', 'C', 'C1', 'B1'], ['C', 'D', 'D1', 'C1'], ['D', 'A', 'A1', 'D1'],
+    ].map((refs, index) => ({ name: `O${index + 1}`, def: { kind: 'face-center' as const, refs } })),
+    polyhedra: [['O1', 'O2', 'O3', 'O4', 'O5', 'O6']],
+    kind,
+    slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
+    methods: ['coordinate'],
+  });
+
+  it('changes its volume with the edge, and every variant solves', () => {
+    const task = octahedron('solid-volume');
+    const original = solveAnswer(task, 'coordinate');
+    expect(original.ok && original.answerTex).toBe('V = 36');
+    const variants = variantsOf(task);
+    expect(variants.length).toBeGreaterThan(0);
+    for (const variant of variants) {
+      const outcome = solveAnswer(variant, 'coordinate');
+      expect(outcome.ok, outcome.ok ? '' : outcome.error).toBe(true);
+      expect(outcome.ok && outcome.answerTex).not.toBe('V = 36');
+    }
+  });
+
+  it('keeps its name under a change of the edge, so its kind has no variant', () => {
+    expect(variantsOf(octahedron('polyhedron-kind'))).toEqual([]);
+  });
+});

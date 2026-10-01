@@ -107,7 +107,7 @@ export function cuttingPlaneStep(
   scale: MeasureScale | null | undefined,
   outline?: V3[],
   /** How the step is named and, for three points, what its note says; the section's by default. */
-  options: { id: string; title: string; pointsNote: string } = { id: 'cutting-plane', title: 'Секущая плоскость', pointsNote: 'Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.' },
+  options: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' } = { id: 'cutting-plane', title: 'Секущая плоскость', pointsNote: 'Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.' },
 ): { points: Pt[]; normal: V3; step: SolutionStep } | null {
   const [p, q, r] = given.through;
   const name = (point: Pt) => displayName(point.name);
@@ -117,14 +117,14 @@ export function cuttingPlaneStep(
   let note: string;
   switch (given.form) {
     case 'points':
-      derived = normalOfPlane(p, q, r, 'n');
+      derived = normalOfPlane(p, q, r, options.normal ?? 'n');
       points = [p, q, r];
       note = options.pointsNote;
       break;
     case 'parallel-line': {
       const [line] = given.lines;
       derived = normalOfVectors(vSub(q.position, p.position), vSub(line[1].position, line[0].position),
-        vectorTex(p, q), vectorTex(line[0], line[1]), 'n');
+        vectorTex(p, q), vectorTex(line[0], line[1]), options.normal ?? 'n');
       points = [p, q, line[0], line[1]];
       note = `Плоскость проходит через ${name(p)} и ${name(q)} параллельно ${pair(line)}: `
         + `векторы ${name(p)}${name(q)} и ${pair(line)} ей параллельны, их векторное произведение — нормаль.`;
@@ -133,7 +133,7 @@ export function cuttingPlaneStep(
     case 'parallel-lines': {
       const [first, second] = given.lines;
       derived = normalOfVectors(vSub(first[1].position, first[0].position), vSub(second[1].position, second[0].position),
-        vectorTex(first[0], first[1]), vectorTex(second[0], second[1]), 'n');
+        vectorTex(first[0], first[1]), vectorTex(second[0], second[1]), options.normal ?? 'n');
       points = [p, first[0], first[1], second[0], second[1]];
       note = `Плоскость проходит через ${name(p)} параллельно прямым ${pair(first)} и ${pair(second)}: `
         + 'векторы этих прямых ей параллельны, их векторное произведение — нормаль.';
@@ -142,7 +142,7 @@ export function cuttingPlaneStep(
     case 'parallel-plane': {
       const [a, b, c] = given.parallelTo!;
       derived = normalOfVectors(vSub(b.position, a.position), vSub(c.position, a.position),
-        vectorTex(a, b), vectorTex(a, c), 'n');
+        vectorTex(a, b), vectorTex(a, c), options.normal ?? 'n');
       points = [p, ...given.parallelTo!];
       note = `Параллельные плоскости имеют общую нормаль: берём нормаль плоскости ${given.parallelTo!.map(name).join('')} и проводим плоскость через ${name(p)}.`;
       break;

@@ -33,6 +33,7 @@ const REFERENCE_TYPE_LABEL: Record<StatementReference['kind'], string> = {
   line: 'прямая',
   face: 'грань',
   body: 'тело',
+  polyhedron: 'многогранник',
   parameter: 'параметр',
   taskField: 'данные задачи',
 };
@@ -121,6 +122,14 @@ export function referenceOptions(
       label: resolveStatementReference(state, { kind: 'body', bodyId: body.id }).text,
       group: 'Круглые тела',
       reference: { kind: 'body', bodyId: body.id },
+    });
+  }
+  for (const polyhedron of state.scene.polyhedra) {
+    options.push({
+      key: `polyhedron:${polyhedron.id}`,
+      label: resolveStatementReference(state, { kind: 'polyhedron', polyhedronId: polyhedron.id }).text,
+      group: 'Многогранники на точках',
+      reference: { kind: 'polyhedron', polyhedronId: polyhedron.id },
     });
   }
   options.push({ key: 'figure', label: 'Обозначение фигуры', group: 'Фигура', reference: { kind: 'figure' } });

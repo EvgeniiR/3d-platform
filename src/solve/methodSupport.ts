@@ -22,6 +22,13 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'segment-length': BOTH,
   'segment-ratio': BOTH,
   'lines-position': ['coordinate'],
+  // Proofs: the school criteria of parallel lines and planes and of skew lines (`parallelProof.ts`);
+  // the concurrency of three segments has no school argument yet, and its refusal says so.
+  'prove-lines-parallel': BOTH,
+  'prove-line-plane-parallel': BOTH,
+  'prove-planes-parallel': BOTH,
+  'prove-lines-skew': BOTH,
+  'prove-segments-concurrent': ['coordinate'],
   // The trace method answers them where the segment lies on an edge: the meeting point is a vertex of the section.
   'segment-plane-ratio': ['coordinate', 'traces'],
   'segment-plane-length': ['coordinate', 'traces'],
@@ -30,9 +37,18 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'tetrahedron-volume': BOTH,
   'solid-volume': BOTH,
   'solid-surface-area': BOTH,
+  // The kind is read from the coordinates of the vertices; no geometric argument derives it from the condition.
+  'polyhedron-kind': ['coordinate'],
   section: [...BOTH, 'traces'],
   // No geometric argument: parallelism, equality and perpendicularity of sides are not derived from the condition.
   'section-kind': ['coordinate', 'traces'],
+  // A construction is answered by the object built. The school side of it is the trace method:
+  // a section by an auxiliary plane and what is drawn inside it; the geometric method derives
+  // lengths and angles, and refuses.
+  'construct-section': ['coordinate', 'traces'],
+  'construct-parallel-sections': ['coordinate', 'traces'],
+  'construct-parallel-line': ['coordinate', 'traces'],
+  'construct-projection': ['coordinate', 'traces'],
 };
 
 /**

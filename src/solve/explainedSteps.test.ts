@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
 import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { type V3, vEq } from '../math/vec3';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
@@ -43,6 +45,7 @@ function solution(task: LibraryTask, method: SolutionMethod) {
     faces: figure.faces.map((face) => face.positions),
     bodies: resolveBodies(scene, resolved)
       .flatMap((body) => (body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [])),
+    polyhedra: polyhedronSolveInputs(scene, resolvePolyhedra(scene, resolved)),
   });
   expect(result.ok, `${task.id}/${method}: ${result.ok ? '' : result.error}`).toBe(true);
   if (!result.ok) throw new Error(result.error);

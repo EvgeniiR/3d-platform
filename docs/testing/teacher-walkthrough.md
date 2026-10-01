@@ -58,9 +58,10 @@ for a release walkthrough or a broad redesign.
 | Round-solid geometry, visibility, or picking | 3, 4, 5 |
 | Net, projection, labels, or camera framing | 2, 3, 4, 5 |
 | Statement or task workflow | 1, 4, 5 |
+| Proof, construction, or polyhedron-on-points tasks | 8 |
 | Persistence, history, import, or sharing | 5 |
 | Validation, deletion, or recovery | 6 |
-| Release or broad redesign | 1–6 |
+| Release or broad redesign | 1–8 |
 
 If a journey is skipped, list it as out of scope in the report. Do not mark an unrun journey
 as passed.
@@ -269,6 +270,28 @@ misses the figure or only touches it refused in words before the press.
 
 Core screenshots: the «Сечение» form in each mode; the inspector of a parallel section; the
 collect bar during a three-object action.
+
+### 8. Solve proof, construction, and polyhedron tasks from «Дополнение 1»
+
+Goal: judge whether a task of each new kind reads, solves and reveals the way a teacher
+expects, by every method it offers, from the task book to the answer.
+
+1. From «Дополнение 1» open a proof (a line and a plane, or three segments meeting in one
+   point), a construction («Построить … на чертеже») and a polyhedron on chosen points
+   (its kind, then its volume).
+2. Solve each by every method the task offers; compare the certificate under the words.
+3. Reveal the steps and the answer of each; open «Построить … на чертеже» for the
+   construction and check that the sections and traces appear on the figure.
+4. On the polyhedron task, look at its edges inside the cube and at the words naming its kind.
+5. Repeat one task of each kind on the classroom board profile without the keyboard.
+
+Look for: the words above the formula (the verdict, the ratios, the kind) at 1366×768 and
+1920×1080, and that they do not repeat the statement's claim as a given; the «Построить …
+на чертеже» press and the trace steps; the polyhedron's edges drawn inside the figure; the
+whole flow from the task book to the revealed answer without the keyboard.
+
+Core screenshots: the answer of a proof with its words; a construction on the drawing; the
+polyhedron on chosen points with its answer.
 
 ## Optional wide-desktop check
 

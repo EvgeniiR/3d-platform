@@ -79,7 +79,8 @@ test('the mutual position of two lines: edges fill the fields, the answer is a s
   await expect(slot(page, 'Первая прямая').locator('.chip')).toHaveCount(2);
   await expect(slot(page, 'Вторая прямая').locator('.chip')).toHaveCount(2);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
-  await expect(page.getByText('скрещиваются')).toHaveCount(0);
+  // Scoped to the answer: the word also names an option of «Что найти».
+  await expect(page.locator('.answer').getByText('скрещиваются')).toHaveCount(0);
 });
 
 test('the kind of a section: three vertices, two arguments that answer, the geometric one greyed out, the section built on the drawing', async ({ page }) => {

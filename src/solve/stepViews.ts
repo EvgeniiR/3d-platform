@@ -286,7 +286,8 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readon
       return planeSituation(slots.tri, `на плоскость ${name}`, { full: `треугольник ${name}`, short: name });
     }
     case 'section':
-    case 'section-kind': {
+    case 'section-kind':
+    case 'construct-section': {
       // The cutting plane as the field gives it: through three points, or by parallelism —
       // then its normal and name come from the construction, not from points it lacks.
       const given = planes.plane;

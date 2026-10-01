@@ -24,34 +24,35 @@
 
 import { crossLines, crossPlane, crossFailureText } from '../geometry/cross';
 import { planeFromPoints } from '../geometry/section';
-import { capitalize } from '../math/format';
-import { radIsZero, radSign } from '../math/rad';
-import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
-import { topologyEdgeKeys, type FigureFace } from '../model/figure';
-import { lineThroughBody, type ChordEnd } from '../model/parallelLine';
-import { formatPlane, resolvePlaneDef, type PlaneDef } from '../model/planeRef';
+import { radIsZero } from '../math/rad';
+import { vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
+import type { FigureFace } from '../model/figure';
+import {
+  NO_COORDINATES,
+  edgeKeys,
+  planChord,
+  planImage,
+  placePoint,
+  pointStandingAt,
+  positionOf,
+} from '../model/parallelPlans';
+import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from '../model/planeRef';
 import { sectionBasePlane } from '../model/sections';
 import {
-  addPoint,
   canonicalEdgeKey,
+  describePlane,
   faceName,
   faceRefsForDisplay,
-  findPointByDefinition,
   lineNameForDisplay,
   planeNames,
   pointName,
-  resolveScene,
   sectionPlaneName,
   segmentId,
-  suggestAuxName,
   withSegment,
 } from '../model/scene';
-import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
+import type { PointDef, ResolvedScene, Scene } from '../model/types';
 import { planSectionParts, sectionShifted } from './sectionConstructions';
 import type { SceneObjectSelection } from './selection';
-
-/** The words a refusal about a missing coordinate is made of, kept in one place. */
-const NO_COORDINATES = 'У одного из концов прямой или у точки нет координат';
 
 export type ConstructionPlan =
   | { ok: false; reason: string }
@@ -70,79 +71,6 @@ export type ConstructionPlan =
     };
 
 /* ─────────────────────────────── shared helpers ─────────────────────────────── */
-
-function positionOf(resolved: ResolvedScene, id: string): V3 | null {
-  return resolved.byId.get(id)?.position ?? null;
-}
-
-const edgeKeys = (faces: readonly FigureFace[]): Set<string> => new Set(
-  [...topologyEdgeKeys(faces)].map((key) => {
-    const [a, b] = key.split('|');
-    return canonicalEdgeKey(a, b);
-  }),
-);
-
-/** A point the construction stands on: reused where it can be, added where it cannot. */
-interface Placed {
-  scene: Scene;
-  id: string;
-  at: V3;
-  /** A new point had to be added. */
-  fresh: boolean;
-  /** The point stood there already, built by this very definition (not merely at that place). */
-  byDefinition: boolean;
-}
-
-/**
- * The point a definition asks for: the one already built by this very definition, else one
- * that simply stands there (a twin would hide the conflict, D-039; a hidden one is brought
- * back), else a new one. `expected` is the place the planner worked out for the point, and a
- * definition that resolves elsewhere — a division the two formulas do not share the radicals
- * of — is refused rather than trusted.
- */
-function place(
-  scene: Scene,
-  def: PointDef,
-  expected: V3 | null,
-  origin?: ScenePoint['origin'],
-): Placed | string {
-  const probeId = '#probe';
-  const probed = resolveScene({
-    ...scene,
-    points: [...scene.points, { id: probeId, name: '?', role: 'aux', def }],
-  });
-  const target = probed.byId.get(probeId);
-  if (!target?.position) return capitalize(target?.error ?? 'Точка не вычислена');
-  const at = target.position;
-  if (expected && !vEq(at, expected)) return 'Точное положение точки не удалось выразить';
-  const built = findPointByDefinition(scene, def);
-  const existing = built
-    ?? scene.points.find((point) => {
-      const position = positionOf(probed, point.id);
-      return position !== null && vEq(position, at);
-    });
-  if (existing) {
-    const shown = existing.hidden
-      ? { ...scene, points: scene.points.map((point) => (point.id === existing.id ? { ...point, hidden: undefined } : point)) }
-      : scene;
-    return { scene: shown, id: existing.id, at, fresh: false, byDefinition: built !== null };
-  }
-  const added = addPoint(scene, {
-    name: suggestAuxName(scene),
-    role: 'aux',
-    def,
-    ...(origin === undefined ? {} : { origin }),
-  });
-  return { scene: added.scene, id: added.id, at, fresh: true, byDefinition: false };
-}
-
-/** The point standing at this place, if any — to name it in a sentence. */
-function pointStandingAt(scene: Scene, resolved: ResolvedScene, at: V3): ScenePoint | null {
-  return scene.points.find((point) => {
-    const position = positionOf(resolved, point.id);
-    return position !== null && vEq(position, at);
-  }) ?? null;
-}
 
 /** A segment between two points: new, brought back from hidden, or already drawn. */
 function withDrawnSegment(
@@ -173,28 +101,12 @@ const lineName = (scene: Scene, [a, b]: readonly [string, string]): string => li
 
 /* ──────────────────────────── X1: a line through a point ──────────────────────────── */
 
-/** Where on the drawing a place on the body's surface is, in words: «в точке B», «на ребре AB». */
-function surfacePlace(scene: Scene, resolved: ResolvedScene, end: ChordEnd): string {
-  const standing = pointStandingAt(scene, resolved, end.at);
-  if (standing) return `в точке ${pointName(scene, standing.id)}`;
-  switch (end.kind) {
-    case 'vertex':
-      return `в точке ${pointName(scene, end.pointId)}`;
-    case 'edge':
-      return `в точке ребра ${pointName(scene, end.a)}${pointName(scene, end.b)}`;
-    case 'face':
-      return `в точке грани ${faceName(scene, end.refs)}`;
-  }
-}
-
 /**
  * The line through `point` parallel to `line`, drawn as the segment its chord of the body makes.
  *
- * A point outside the body draws the line from itself to the far end of the chord, so what is
- * drawn is what was asked: a line *through this point*. A point inside or on the surface draws
- * the whole chord. The refusals are exactly the ones a teacher would give aloud: the point is
- * on the line itself, the line misses the figure or only touches it, it is an edge already,
- * or it is already drawn.
+ * The chord is `planChord`'s (the model core the construction task shares); what the press adds
+ * are its own refusals — an edge is not drawn as a line, and a line already drawn is not drawn
+ * twice — and the words of the button.
  */
 export function planParallelLine(
   scene: Scene,
@@ -203,76 +115,16 @@ export function planParallelLine(
   point: string,
   line: readonly [string, string],
 ): ConstructionPlan {
-  const fail = (reason: string): ConstructionPlan => ({ ok: false, reason });
-  const k = positionOf(resolved, point);
-  const from = positionOf(resolved, line[0]);
-  const to = positionOf(resolved, line[1]);
-  if (!k || !from || !to) return fail(NO_COORDINATES);
+  const chord = planChord(scene, resolved, faces, point, line);
+  if (!chord.ok) return { ok: false, reason: chord.reason };
+  const [first, second] = chord.ends.map((end) => end.id);
+  if (chord.edge) return { ok: false, reason: `Эта прямая — ребро ${lineNameForDisplay(chord.scene, first, second)}` };
+  const drawnSegment = withDrawnSegment(chord.scene, edgeKeys(faces), first, second);
+  if (drawnSegment.state === 'standing') return { ok: false, reason: 'Эта прямая уже проведена' };
+  if (drawnSegment.state === 'edge') return { ok: false, reason: `Эта прямая — ребро ${lineNameForDisplay(chord.scene, first, second)}` };
+  const next = drawnSegment.scene;
   const kName = pointName(scene, point);
   const lineText = lineName(scene, line);
-  const direction = vSub(to, from);
-  if (vIsZero(direction)) {
-    return fail(`Точки ${pointName(scene, line[0])} и ${pointName(scene, line[1])} совпадают: направление не задано`);
-  }
-  if (vIsZero(vCross(direction, vSub(k, from)))) {
-    return fail(`${kName} лежит на прямой ${lineText}: прямая через ${kName} параллельно ${lineText} — сама ${lineText}`);
-  }
-  const chord = lineThroughBody(faces, k, direction);
-  if (!chord.ok) {
-    switch (chord.reason) {
-      case 'misses':
-        return fail(`Прямая через ${kName} параллельно ${lineText} не проходит через фигуру`);
-      case 'touches':
-        return fail(`Прямая через ${kName} параллельно ${lineText} касается фигуры только ${surfacePlace(scene, resolved, chord.end)}`);
-      case 'inexpressible':
-        return fail('Точки пересечения прямой с фигурой не удалось выразить точно');
-    }
-  }
-  const [near, far] = chord.ends;
-  // The line is what is asked, whatever is drawn of it: an edge is refused as a line.
-  const edges = edgeKeys(faces);
-  if (near.kind === 'vertex' && far.kind === 'vertex' && edges.has(canonicalEdgeKey(near.pointId, far.pointId))) {
-    return fail(`Эта прямая — ребро ${lineNameForDisplay(scene, near.pointId, far.pointId)}`);
-  }
-  // Along the direction the ends run near → far; the point splits the line into three parts.
-  const along = (at: V3) => vDot(direction, vSub(at, k));
-  // A point before the first end: the segment runs from it to the far end; behind the last
-  // end: from the near end to it. Otherwise it is inside the chord and the chord is drawn.
-  const ends: [ChordEnd | 'point', ChordEnd | 'point'] = radSign(along(near.at)) > 0
-    ? ['point', far]
-    : radSign(along(far.at)) < 0
-      ? [near, 'point']
-      : [near, far];
-
-  let next = scene;
-  const ids: string[] = [];
-  for (const end of ends) {
-    if (end === 'point') {
-      ids.push(point);
-      continue;
-    }
-    // K itself where it is an end; then a vertex; otherwise the intersection the end is.
-    if (vEq(end.at, k)) {
-      ids.push(point);
-      continue;
-    }
-    if (end.kind === 'vertex') {
-      ids.push(end.pointId);
-      continue;
-    }
-    const def: PointDef = end.kind === 'edge'
-      ? { kind: 'cross-lines', a: point, along: [line[0], line[1]], c: end.a, d: end.b }
-      : { kind: 'cross-plane', a: point, along: [line[0], line[1]], refs: faceRefsForDisplay(scene, end.refs) };
-    const placed = place(next, def, end.at, 'segment');
-    if (typeof placed === 'string') return fail(placed);
-    next = placed.scene;
-    ids.push(placed.id);
-  }
-  const [first, second] = ids;
-  const drawnSegment = withDrawnSegment(next, edges, first, second);
-  if (drawnSegment.state === 'standing') return fail('Эта прямая уже проведена');
-  if (drawnSegment.state === 'edge') return fail(`Эта прямая — ребро ${lineNameForDisplay(next, first, second)}`);
-  next = drawnSegment.scene;
   return {
     ok: true,
     scene: next,
@@ -291,9 +143,10 @@ export type ProjectionSubject =
   | { kind: 'segment'; ends: readonly [string, string] }
   | { kind: 'section'; id: string };
 
-/** The plane projected onto: a face of the figure, or the plane of a section. */
+/** The plane projected onto: a face of the figure, a plane a task field holds, or the plane of a section. */
 export type ProjectionTarget =
   | { kind: 'face'; refs: readonly string[] }
+  | { kind: 'plane'; refs: readonly string[]; form?: PlaneForm }
   | { kind: 'section'; id: string };
 
 /** Refused for a moved section of a round solid: the resolver moves a point-defined plane over the polyhedron. */
@@ -324,6 +177,26 @@ function targetPlane(
     }
     return 'Грань вырождена: все её вершины лежат на одной прямой';
   }
+  if (target.kind === 'plane') {
+    const ref = target.form === undefined ? { refs: target.refs } : { refs: target.refs, form: target.form };
+    const read = readPlaneRef(ref);
+    if (typeof read === 'string') return read;
+    const of = resolvePlaneDef(
+      read,
+      (id) => {
+        const position = positionOf(resolved, id);
+        return position ? { position } : { error: NO_COORDINATES };
+      },
+      (id) => pointName(scene, id),
+      planeNames(scene),
+    );
+    if (!of.ok) return of.reason;
+    return {
+      def: { refs: [...target.refs], ...(target.form === undefined ? {} : { form: target.form }) },
+      normal: of.plane.normal,
+      name: target.form === undefined ? faceName(scene, target.refs) : describePlane(scene, ref, 'field'),
+    };
+  }
   const section = scene.sections.find((candidate) => candidate.id === target.id);
   if (!section) return 'Такого сечения нет';
   const shifted = sectionShifted(section);
@@ -342,33 +215,12 @@ function targetPlane(
 }
 
 /** The image of one point, computed in a scene that may already carry earlier images. */
-type Image =
-  | { ok: false; reason: string }
-  | { ok: true; scene: Scene; id: string; at: V3; fresh: boolean; inPlane: boolean; byDefinition: boolean };
-
-function imageOf(
+const imageOf = (
   scene: Scene,
   id: string,
   along: readonly [string, string],
   plane: TargetPlane,
-): Image {
-  const resolved = resolveScene(scene);
-  const at = positionOf(resolved, id);
-  if (!at) return { ok: false, reason: NO_COORDINATES };
-  const def: PointDef = {
-    kind: 'cross-plane',
-    a: id,
-    along: [along[0], along[1]],
-    refs: plane.def.refs,
-    ...(plane.def.form === undefined ? {} : { form: plane.def.form }),
-    ...(plane.def.shift === undefined ? {} : { shift: plane.def.shift }),
-  };
-  const placed = place(scene, def, null);
-  if (typeof placed === 'string') return { ok: false, reason: placed };
-  // A point already in the plane is its own image — no second point on top of it.
-  if (vEq(placed.at, at)) return { ok: true, scene, id, at, fresh: false, inPlane: true, byDefinition: false };
-  return { ok: true, scene: placed.scene, id: placed.id, at: placed.at, fresh: placed.fresh, inPlane: false, byDefinition: placed.byDefinition };
-}
+) => planImage(scene, id, along, plane.def);
 
 /**
  * The projection of a point, a segment or a section onto a plane along a direction.
@@ -559,9 +411,9 @@ export function planSegmentAlong(
       ? `Прямые ${firstName} и ${secondName} пересекаются в точке ${pointName(scene, standing.id)}: отрезок вырождается в точку`
       : `Прямые ${firstName} и ${secondName} пересекаются: отрезок вырождается в точку`);
   }
-  const foot = place(scene, { kind: 'cross-plane', a, b, refs: [c, d, e, f], form: 'parallel-line' }, p);
+  const foot = placePoint(scene, { kind: 'cross-plane', a, b, refs: [c, d, e, f], form: 'parallel-line' }, p);
   if (typeof foot === 'string') return fail(foot);
-  const head = place(foot.scene, { kind: 'cross-lines', a: foot.id, along: [e, f], c, d }, q);
+  const head = placePoint(foot.scene, { kind: 'cross-lines', a: foot.id, along: [e, f], c, d }, q);
   if (typeof head === 'string') return fail(head);
   const drawn = withDrawnSegment(head.scene, edgeKeys(faces), foot.id, head.id);
   const next = drawn.scene;

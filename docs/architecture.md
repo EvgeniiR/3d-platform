@@ -56,6 +56,28 @@ a separate refusal. School
 section proofs currently require a nondegenerate polygon and explain that limit for contacts.
 Context intersections use the same classification, including when another body is the target.
 
+A polyhedron on chosen points (`Scene.polyhedra`, `src/model/polyhedra.ts`) is a second polyhedral
+body beside the figure — «многогранник с вершинами в центрах граней куба». It is stored as the
+point ids it is spanned by, in the order the teacher named them (the order names it,
+«многогранник MNKPQR»), and its id is derived from the sorted set (`polyhedron-` + ids joined
+with `+`, D-039). `resolvePolyhedra` recomputes the faces with the same exact hull on every
+pass (D-030) and returns, per object, either faces or the sentence that says why there are
+none: fewer than four points, a coincident pair, all points in one plane, or a point that is
+not a corner (inside the body, on a face or on an edge). Such an object stays in the document
+with its reason, like a section that misses the figure (D-092, D-069). It is drawn and
+measured and is **not a figure**: no sections, net, face picking or points on its surface
+(D-001); the figure's own capabilities never read it. Its sides join the render model as
+derived `drawn` segments (`polyhedronEdges`, ids `polyhedron-edge|<id>|<edge key>`), so the
+spatial and flat drawings and the hit test take them with the other lines; a press on one
+selects the polyhedron, and a side the figure or a drawn line already has is drawn once.
+It is built from the object catalogue's point list or from any point («Построить многогранник
+на точках…»): an open-ended request over points (`OperandRequest.atLeast`) that the request bar
+finishes with «Готово», or from four points chosen with Ctrl/Cmd. `planPolyhedron` is the one
+planner behind the button, the several-object entry and the reducer (D-072, D-093); a set that
+already is an object is selected, not duplicated. Deleting one of its points asks first and
+removes it (D-047). It is asked its kind, volume and surface area from its own inspector (three
+task entries that fill the task's body field); see «Solvers and visualization».
+
 Non-convex topology, concave faces, multiple section contours, and holes are deliberately
 not modeled.
 
@@ -1170,7 +1192,7 @@ a line the statement or a task field names is drawn whatever its flag says, and 
 crossings.
 
 Hidden-ness is a field of the object itself (`hidden?: true` on a point, segment, circle,
-section, and body), so it survives saving, a share link, and a file, and is undone by the ordinary
+polyhedron on points, section, and body), so it survives saving, a share link, and a file, and is undone by the ordinary
 Ctrl+Z. The `set-object-hidden` and `show-all-objects` actions change the document and bump
 the revision, but belong to `VISIBILITY_ACTIONS` and therefore do not reset a completed
 solution: removing a construction from the drawing is not the same as solving the task
@@ -1389,6 +1411,13 @@ and the face planes). It has no dashed style of its own: a dash means «hidden f
 (D-070), so only the part of a chord that runs behind a face is dashed, by the ordinary
 visibility rule, and a line standing in front of the body is solid. An edge, a line already
 drawn and a K on the line itself are each refused before the press.
+
+The pure part of this planner and of the projection lives in `model/parallelPlans.ts`: `planChord`
+(the chord, its ends as points already standing or to be added, whether it is an edge) and `planImage`
+(the image of one point on a plane a record writes, or that it is its own image). It has no words of the
+press: the press (`planParallelLine`, `planProjection`) adds «уже проведена», «Эта прямая — ребро», the
+button's label and the selection, and the construction tasks (`solve/constructionTasks.ts`) add the
+answer. The geometry's refusals are the core's sentences, so the press and the task cannot disagree.
 
 **Projection along a direction** is the same intersection turned round: the image of a point X on a
 plane π along SC is `cross-plane {a: X, along: [S, C], …π}`, where π is a face, or a section's plane
@@ -1896,8 +1925,8 @@ existing member is not built twice. The four stand in the inspector's group and 
 menu of the object they start from — a point or a line — beside «Построить сечение через …»;
 started from a face or a section, «…параллельно этой грани через точку…» is in the group only.
 
-The **task** and the object reach each other both ways. While the task is «Сечение плоскостью»
-and its plane field is full, the data block offers «Построить сечение на чертеже» on the plane
+The **task** and the object reach each other both ways. While the task is a section task —
+«Сечение плоскостью», «Вид сечения» or «Построить сечение» — and its plane field is full, the data block offers «Построить сечение на чертеже» on the plane
 the field holds; and the section's own inspector offers «Найти площадь этого сечения»,
 filling the task's fields and asking first, with the same confirmation every fast route into a
 task asks (`taskReplacementConfirmation`). A section clicked while a plane field waits fills
@@ -2052,7 +2081,7 @@ definitions, and selected method (D-012, D-091).
 
 `questionScene.ts` defines the shared semantic scene key for reducer freshness and runtime
 proof caching. Its whitelist includes point names/roles/definitions, template provenance,
-and exact segment/circle/body definitions; it excludes titles, styling, visibility, and
+and exact segment/circle/polyhedron/body definitions; it excludes titles, styling, visibility, and
 sketch ink. Beside it, `questionShape` is the same key with every value left out — free
 coordinates, ratios, positions on a face, circle or line, places on a round surface (by
 surface, since a drag rewrites an angle record as a chart record and back), expression radii
@@ -2173,7 +2202,9 @@ Each step rewrites raw JSON before parsing: v19 adds planes given by parallelism
 section's `form` and the `form` of a `cross-plane`, `foot-plane` or `reflect-plane`
 definition (D-097), and `along` on `cross-plane` and `cross-lines` — and, v18 having shipped, is its own identity step, so a v18 client
 refuses a v19 lesson instead of erasing those fields on its next save (D-076); a field added
-in this release joins v19's list rather than adding a second number, because nothing ships
+in this release joins v19's list — among them `scene.polyhedra`, a polyhedron on chosen points
+stored as its point ids (absent in an older document means none), a body task field or a
+statement reference holding a polyhedron's id, and the `polyhedron-kind` task kind — rather than adding a second number, because nothing ships
 between the additions and one boundary already separates them from everything released
 before. v18 adds the drawing size, a topology edge's own continuation and arrow (`extend`,
 `arrowTo`), `scene.sections`, face colours, a section's parallel `shift` and the way
@@ -3169,9 +3200,9 @@ refusals of the newer kinds with the other arguments that kind has (`otherMethod
 Whether a particular configuration is answerable stays with `solve`. Segment length and the
 ratio of two lengths have a coordinate and a geometric solution — the ratio of parallel
 segments is the factor between their vectors, otherwise a quotient of two lengths. The
-mutual position of two lines is coordinate only: the geometric argument would need a
-parallelism or skewness criterion derived from the premises, which it does not build, and it
-says so. Some answers are words — «Прямые AB и CC₁ скрещиваются» — and KaTeX has no Cyrillic,
+mutual position of two lines is coordinate only: the geometric argument would have to find the
+relation before proving it, and the school criteria (`parallelProof.ts`) prove a claim the task
+names rather than classify two lines; the refusal says so. Some answers are words — «Прямые AB и CC₁ скрещиваются» — and KaTeX has no Cyrillic,
 so `Solution.answerText` carries the sentence and `answerTex` the facts that decide it: the
 parallelism, the mixed product, the common point and its place on the segment. The words
 follow the answer's disclosure (D-024, D-059) and are never stored; `answerKey` compares
@@ -3202,6 +3233,61 @@ argument refuses: parallelism, equality and perpendicularity of the sides are no
 from the condition, and the section is not built by the school proof. The section on the
 drawing can be built from this task exactly as from the area task (`isSectionTask`).
 
+**A construction task's answer is the constructed object** (group «Построения»). «Построить
+сечение» asks for the section itself: both methods print the same sentence and certificate —
+«Сечение ABKL — четырёхугольник», `ABKL` — from the polygon's exact vertices (`constructedSection`),
+the coordinate method as the section of the area task without a measurement, the trace method as
+its construction ending in «Вершины сечения»; it shares the gate of «Вид сечения» and is a
+section task. «Построить параллельные сечения через две прямые» takes two lines (`l1`, `l2`),
+reads the plane through each parallel to the other with `givenPlane` (the same reading a plane
+field of the same construction gets, D-097) and answers «Сечения ACD₁ и A₁BC₁ лежат в параллельных
+плоскостях»: the coordinate argument is two plane steps with their normals `n_1`, `n_2`, two
+polygons and the step «Плоскости параллельны» (proportional normals, a point of the second plane
+outside the first); the trace argument builds each section by `traceConstruction`, whose premises
+hold the parallel from the start, the second one's step ids prefixed `beta-` and its letters
+chosen after the first's. Lines that are not skew, no polyhedron, and a plane that misses or only
+touches the figure are refused once, before any method, in the sentences of the drawing press
+(`parallelSectionsGate`, `NOT_SKEW_PAIR`; D-072). The geometric method refuses: it derives
+lengths and angles, and the school side of a construction is the trace method. Nothing is built
+when the answer is revealed — the sections are cues and appear on the drawing only through the
+press «Построить сечения на чертеже» in «Данные задачи» (`planTaskConstruction`, the action
+`add-construction-from-task`): one history step, refused for a pair already there, with the drawing
+action's own reasons under the disabled button.
+
+«Построить прямую через точку параллельно прямой» and «Построить проекцию точки вдоль прямой» answer the
+same way, from the cores of `model/parallelPlans.ts` (`solve/constructionTasks.ts`; a projection task
+projects one point): «Искомая прямая — KM: точка M на ребре BC», «Проекция точки O — точка M в грани …»,
+or «она сама» for a point already in the plane, the places decided from the exact geometry of the figure.
+The coordinate argument lists the given points, finds each end or the image in a `derive-` step of the
+point (a copy of the point carrying its definition, D-091) and closes with the proportional vectors. The
+trace argument (`constructionTraces.ts`) is the textbook's construction in an auxiliary plane through the
+point and the line: a face when the definitions of the point put it, and the line, in one face; otherwise
+the section by that plane built by `traceConstruction`. The parallel through the point meets that
+polygon's boundary in the ends; for a projection the side of the polygon lying in the plane of
+projection is the trace, and the parallel meets it in the image. It refuses, naming the coordinate
+method, where the plane of projection is not a face of the figure, the point is on the direction line,
+the auxiliary section cannot be built by traces, or the auxiliary plane has no trace on the face.
+
+«Вид многогранника» names a convex polyhedron — the figure or a polyhedron on chosen points — from
+the exact coordinates of its vertices, coordinate method only (`KIND_METHODS`). The name comes
+from the exact classifier `classifyPolyhedron` (`src/geometry/polyhedronKind.ts`): equal lengths
+are `radEq` of squared lengths, parallelism and translation exact vector equality and right angles
+a zero scalar product, so no tolerance ever decides a name. The most specific name wins: a
+tetrahedron is regular, or a regular triangular pyramid (an equilateral base and equal lateral
+edges that are not the base's), or just a tetrahedron; a pyramid has a face of n ≥ 4 corners
+and one vertex off it; a prism has two faces that are one translation of each other and
+parallelograms between them, right when the translation is perpendicular to the base and regular
+when it is right over a regular polygon, with the parallelepipeds ranked cube, regular prism (a
+square base), rectangular, right, general; an octahedron has six vertices, eight triangular faces
+and four edges at every vertex, regular when all twelve edges are equal; anything else is
+«многогранник с N вершинами и F гранями». The solution (`src/solve/polyhedronKind.ts`) is the
+coordinates, «Грани многогранника» (the faces of the hull) and «Признаки вида», the facts the
+classifier used: equal squared edges, the translation chain
+`\overrightarrow{AA_1}=\overrightarrow{BB_1}=…`, the zero scalar products of a right prism. The
+sentence is `answerText` («Многогранник MNKPQR — правильный октаэдр»), the certificate is
+`answerTex`, and the vertices' name stands where nothing but the name is true. The geometric
+argument refuses: the kind is not derived from a condition.
+
 «Отношение, в котором плоскость делит отрезок» and «Длина отрезка до точки пересечения с
 плоскостью» are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
 not one kind with a form field: the solver reads only the kind and the structured fields
@@ -3223,6 +3309,51 @@ the scene names it, or by the next free letter. Steps that draw the segment are 
 the plane edge-on and the segment at true length (`segmentPlaneSituation`), aimed at the meeting
 point, which is not drawn before the step that finds it. The geometric argument refuses: the
 parallel-projection or similar-triangle proof of such a ratio is not built (D-091).
+
+Proof tasks — «Доказать: прямые параллельны», «…прямая параллельна плоскости», «…плоскости
+параллельны», «…прямые скрещиваются», «…три отрезка пересекаются в одной точке» — are five
+kinds of their own group «Доказательства», one per claim, because the slots differ per claim
+(a line and a plane; two planes; three segments) and a kind's slots are static (D-012). The
+claim is decided once, exactly, before any method runs (`claims.ts`, `claimRefusal` behind the
+gate in `solve`, beside `segmentPlaneGate`): lines by `relateLines`, a line against a plane by
+`segmentMeetsPlane`, planes by `planeOfSlot` (every plane form, D-097), three segments by the
+common point of the first two and its parameter on each. A false or degenerate claim is refused
+at authoring time, as every method's reason, in the sentence that says what is true instead
+(«прямая MN пересекает плоскость α в точке K»); «parallel» never includes «lies in», and
+segments meet only at a point strictly inside each. Every method therefore sees a true claim and
+nothing is «disproved» as an answer. The coordinate proof (`proofSolvers.ts`) exhibits the
+certificate: the factor `k` with `CD = k·AB` and a point off the line, `n·a = 0` and a point off
+the plane, `n₂ = k·n₁` and a point of the second plane off the first, a non-zero mixed product, or
+the meeting point with the division ratio of each segment. `answerText` is the claim as proved and
+`answerTex` the certificate of the argument that printed it, so the printed facts are the exact
+ones; the words are the same for every method, the formula is each argument's own (a task-book
+entry pins the formula of its own method).
+
+The school proofs of the first four claims (`parallelProof.ts`) apply the textbook's criteria:
+two lines are parallel by a chain of parallels; a line is parallel to a plane by the criterion of
+§7 — it is parallel to a line PQ of the plane and a point of it is off the plane, the secant plane
+through both lines meeting the plane along PQ (step `criterion-7`); two planes are parallel by the
+criterion of §9 — two lines of one through a common point, parallel to two lines of the other, and
+a point of one off the other (`criterion-9`); two lines are skew by the criterion of skew lines —
+one lies in a plane the other meets at a point off the first (`skew-criterion`). Every fact has a
+reason from a closed list: a parallel the figure states by definition (`figureParallels.ts`);
+equal, parallel, equally directed segments by definition (the edges of a box, the lateral edges of
+a prism, the opposite sides of a square or a regular hexagon); a parallelogram from one pair of
+such sides, and the pieces two such sides are cut into in one ratio; the midline and the converse
+of the theorem on proportional segments (`SchoolProof.similarityOf`), with the share of the third
+side a condition point marks; the theorem on three parallel lines through one intermediate line;
+membership by `SchoolProof.planeMembership`, a face's own points, or a line through a point of the
+plane parallel to a line of it; and short lemmas for «off a plane» and «off a line» — a vertex off a
+face, a line that leaves the plane meets it once, two distinct planes meet along one line, three
+vertices of a face are not collinear, parallel lines share no point. The bases of a prism are
+parallel by the definition of a prism and may be a premise; a cube's opposite faces are not, since
+their parallelism is itself a textbook exercise (§9) proved by the criterion, and no claimed
+parallelism of planes is ever its own premise. Coordinates choose the candidates and confirm every
+fact exactly before it is asserted; each proof returns the facts it asserts beside its steps, and a
+sweep checks every one of them. The searches are bounded — the points the proof knows, a fixed depth
+of chains and lemmas — and where nothing is found the method refuses and names the coordinate one
+(D-091). A plane given by parallelism is refused by the school method for now, and so is the
+concurrency of three segments, whose school proof needs midline chains through medians.
 
 A point the scene defines as an intersection is found inside the coordinate solution rather
 than listed with the given ones (`src/solve/constructedPoints.ts`): a `cross-plane` without
@@ -3922,8 +4053,13 @@ that gap over the same corpus and its advertised answers: a word used as a comma
 must not appear bare anywhere, and the vocabulary is collected from the corpus itself
 rather than listed by hand.
 
-The two measurement task kinds take a `figure-or-body` field, exactly as the section task
-does, and their stored kind codes are unchanged. Their generated statement names the
+The two measurement task kinds take a `solid` field: the figure, a round body, or a polyhedron
+on chosen points (`SlotSpec.target`; `targetTakes` in `src/solve/types.ts` is the one rule of
+what a body field holds, and every reader of the field goes through it). The section's «что
+сечём» is `figure-or-body` and never takes such an object, and «Вид многогранника» takes the
+figure or a polyhedron on points. The stored kind codes of the older kinds are unchanged, and a
+field value is `figure`, a round body's id or a polyhedron's id (`isPolyhedronId`); a
+statement names the last as a `polyhedron` reference. Their generated statement names the
 measured object through that field rather than in fixed words, so switching the field on a
 scene that holds both a polyhedron and a round body rewrites the sentence instead of
 leaving it asserting the wrong object. The figure is therefore not named a second time
@@ -3951,6 +4087,14 @@ grouped by the figure's own premises and measured once, so a twelve-gonal prism 
 areas rather than fourteen. Every face area and the total are checked against
 `polygonArea` and `measuresOfPolyhedron` before they are shown: the geometric method never
 returns a number the coordinate method would not agree with.
+
+A polyhedron on chosen points is measured by the figure's own argument over its own faces:
+`SolveInput.polyhedra` (`polyhedronSolveInputs`, one helper for the workspace, the corpus and
+the variants) carries each object's faces or the sentence that says why it has none, and
+`solveSolidMeasure` hands those faces to `solvePolyhedronMeasure`, so the figure and an object
+are measured by one exact computation. Only the coordinate method answers for an object: the
+geometric proof reads a template's figure, and it and the volume method refuse with a sentence
+that names the coordinate one.
 
 A regular octahedron is neither a prism nor a pyramid, so the geometric method refuses its
 volume by name and points at the coordinate one (D-069); `getMethodOptions` shows that

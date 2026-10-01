@@ -36,6 +36,8 @@ export function questionScene(scene: Scene): string {
     points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def })),
     segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
     circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
+    // Only when there are any, so the key of a scene without one stays what it always was.
+    ...(scene.polyhedra.length > 0 ? { polyhedra: scene.polyhedra.map(({ id, refs }) => ({ id, refs })) } : {}),
     // `scene.sections` is deliberately absent. Nothing a solver reads can name a section
     // yet, so adding one is a change to the drawing and not to the mathematical question;
     // including it here would throw away a prepared solution every time a teacher marks a
@@ -128,6 +130,8 @@ export function questionShape(scene: Scene): string {
     points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def: definitionShape(def) })),
     segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
     circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
+    // Only when there are any, so the key of a scene without one stays what it always was.
+    ...(scene.polyhedra.length > 0 ? { polyhedra: scene.polyhedra.map(({ id, refs }) => ({ id, refs })) } : {}),
     bodies: scene.bodies.map(bodyShape),
   });
   shapeKeys.set(scene, key);

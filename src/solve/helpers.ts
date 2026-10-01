@@ -646,6 +646,17 @@ export function labelPolygon(
   });
 }
 
+/**
+ * The vertices of a section, named by the rule both arguments share.
+ *
+ * The rule itself is `labelPolygon`, because the geometric argument builds the same vertices
+ * out of the figure and has to call them the same thing: a teacher who switches the method to
+ * compare two explanations of one task is looking at one drawing.
+ */
+export function sectionLabels(polygon: readonly V3[], known: readonly Pt[] | undefined): PolygonLabel[] {
+  return labelPolygon(polygon, nameAmong(known), new Set((known ?? []).map((point) => plainName(point.name))));
+}
+
 /** Resolve a position against a list of points, for `labelPolygon`'s first question. */
 export function nameAmong(points: readonly Pt[] | undefined): (position: V3) => string | null {
   return (position) => points?.find((point) => vEq(point.position, position))?.name ?? null;
@@ -661,6 +672,9 @@ export function ratioAnswerTex(firstTex: string, secondTex: string, value: Exact
   if (q !== null && q.n > 0n) return `${firstTex}:${secondTex} = ${q.n}:${q.d}`;
   return `\\dfrac{${firstTex}}{${secondTex}} = ${valueAnswerTex(value)}`;
 }
+
+/** The letters a point built by a solution is named with, in order of preference. */
+export const MEETING_POINT_NAMES = ['K', 'L', 'M', 'N', 'P', 'Q', 'T', 'X'];
 
 /**
  * The name for a point the solution itself builds: the first of `preferred` that no known

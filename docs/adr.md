@@ -128,6 +128,16 @@ The rejected alternatives are pretending that a vertex set describes an arbitrar
 surface or forcing a smooth solid into polyhedron topology. Both would make the saved
 model claim geometry it does not contain.
 
+A polyhedron on chosen points of the scene — «многогранник с вершинами в центрах граней куба» — is a
+second polyhedral body of the same kind: convex, stored as the points it is spanned by, its faces derived
+by the same exact hull (D-030). It is drawn and measured — its kind, volume and surface — and is not a
+figure: no sections, net, face picking or points on its surface. The rejected alternatives were a full
+second figure, which multiplies every figure-level operation and its refusals by the number of such
+bodies, and drawing its edges as ordinary segments, which stores a snapshot of an answer (D-092). The
+accepted cost is that a teacher who wants to cut the inner body must build that body as the figure itself.
+This revision extends the earlier text, under which the only polyhedron of a scene was the figure of its
+vertices.
+
 ## D-030. Topology is derived from vertices and is not stored
 
 Faces and topology edges are recomputed from the exact convex hull after every geometric

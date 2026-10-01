@@ -22,6 +22,7 @@ import { resolveScene } from '../model/scene';
 import { resolveSections } from '../model/sections';
 import type { MeasureScale } from '../math/dimension';
 import { FigurePanel } from './FigurePanel';
+import { resolvePolyhedra } from '../model/polyhedra';
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -53,6 +54,7 @@ async function renderOverview(
         state={state}
         resolved={resolved}
         circles={resolveCircles(state.scene, resolved)}
+        polyhedra={resolvePolyhedra(state.scene, resolved)}
         sections={resolveSections(state.scene, resolved, geometry.faces)}
         bodies={resolveBodies(state.scene, resolved)}
         figureAnalysis={geometry.analysis}

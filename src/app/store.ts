@@ -3,6 +3,8 @@
 import { questionScene, questionShape } from './questionScene';
 import { capitalize, displayName } from '../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from './circleConstructions';
+import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../model/polyhedra';
+import { planPolyhedron } from './polyhedronConstructions';
 import { circlePlacement } from './circlePlacement';
 import { constructCircleIntersections } from './circleIntersections';
 import { circleClickToPointDef, circlePointFrame } from '../model/onCircle';
@@ -33,6 +35,7 @@ import {
   definitionCircleId,
   definitionRefs,
   describeCircle,
+  describePolyhedron,
   describeRemoval,
   describeSection,
   emptyScene,
@@ -150,7 +153,6 @@ import type {
 } from '../model/types';
 import { isSegmentColor, type SegmentColor } from '../scene/palette';
 import {
-  FIGURE_TARGET,
   getTaskSpec,
   isPlaneSlotValue,
   sameSlotValue,
@@ -160,6 +162,8 @@ import {
   isSectionTask,
   slotPlaneRef,
   slotTakes,
+  targetObjectOf,
+  targetTakes,
   threePointPlaneOnly,
   type SlotValue,
   type StatementRole,
@@ -209,7 +213,8 @@ import {
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { isLineSelection, liveSelections, pairTask, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { planLineIntersection } from './lineIntersections';
-import { planAxialSection, planTransverseSection, planSectionByDefinition, planSectionCenter, planParallelSectionPair, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle, type AxialSectionPlan } from './sectionConstructions';
+import { planAxialSection, planTransverseSection, planSectionByDefinition, planSectionCenter, planParallelSectionPair, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle, type AxialSectionPlan, type ParallelSectionPairPlan } from './sectionConstructions';
+import { planTaskConstruction } from './taskConstruction';
 import { planParallelLine, planProjection, planSegmentAlong, type ConstructionPlan, type ProjectionSubject, type ProjectionTarget } from './parallelConstructions';
 import { shiftAllowed } from './sectionShift';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
@@ -561,6 +566,10 @@ export type RepeatableConstructionKind =
   | 'sphere-south'
   | 'sphere-equator';
 
+/** The questions a polyhedron on points is asked from its own menu. */
+export type PolyhedronTaskKind = 'polyhedron-kind' | 'solid-volume' | 'solid-surface-area';
+const POLYHEDRON_TASK_KINDS: readonly TaskKind[] = ['polyhedron-kind', 'solid-volume', 'solid-surface-area'];
+
 export type Action =
   | { type: 'set-template'; id: string }
   | { type: 'set-template-param'; key: string; value: string }
@@ -586,6 +595,10 @@ export type Action =
   | { type: 'add-transverse-section'; bodyId: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
+  | { type: 'add-polyhedron'; refs: readonly string[] }
+  | { type: 'remove-polyhedron'; id: string }
+  | { type: 'set-polyhedron-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-polyhedron-bold'; id: string }
   /**
    * Сечение плоскостью, заданной так, как её задал учитель (D-092, D-097): три точки сцены
    * или точки вместе с прямыми либо плоскостью, которым она параллельна (`PlaneRef`).
@@ -627,8 +640,11 @@ export type Action =
   | { type: 'add-section-from-pair'; selections: SceneObjectSelections }
   /** Сечение по плоскости, уже заполненной в поле задачи. */
   | { type: 'add-section-from-task' }
+  | { type: 'add-construction-from-task' }
   /** Спросить площадь этого сечения: тип задачи и её поля — по самому объекту. */
   | { type: 'set-task-from-section'; id: string }
+  /** Ask the kind, volume or surface of a polyhedron on points: the task kind and its body field, from the object. */
+  | { type: 'set-task-from-polyhedron'; id: string; kind: PolyhedronTaskKind }
   /**
    * A section clicked while a plane field waits: the field takes that section's plane, in
    * the construction the section was given by (D-097).
@@ -876,6 +892,10 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
     case 'circle': {
       const circle = scene.circles.find((item) => item.id === ref.id);
       return circle ? capitalize(describeCircle(scene, circle)) : 'Окружность';
+    }
+    case 'polyhedron': {
+      const polyhedron = scene.polyhedra.find((item) => item.id === ref.id);
+      return polyhedron ? capitalize(describePolyhedron(scene, polyhedron)) : 'Многогранник';
     }
     case 'section': {
       const section = scene.sections.find((item) => item.id === ref.id);
@@ -1639,6 +1659,7 @@ function sectionSlotValue(section: SceneSection): SlotValue {
 function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, SlotValue> {
   const points = new Set(scene.points.map((point) => point.id));
   const bodies = new Set(scene.bodies.map((body) => body.id));
+  const polyhedra = new Set(scene.polyhedra.map((polyhedron) => polyhedron.id));
   const slots: Record<string, SlotValue> = {};
   for (const spec of getTaskSpec(state.taskKind).slots) {
     const values = state.slots[spec.key] ?? [];
@@ -1649,9 +1670,11 @@ function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, Slo
       continue;
     }
     slots[spec.key] = spec.target
-      ? values.filter((value) => value === FIGURE_TARGET
-        ? spec.target === 'figure-or-body'
-        : bodies.has(value))
+      ? values.filter((value) => {
+        const object = targetObjectOf(value);
+        return targetTakes(spec.target, object)
+          && (object === 'figure' || (object === 'body' ? bodies : polyhedra).has(value));
+      })
       : values.filter((id) => points.has(id));
   }
   return slots;
@@ -1729,6 +1752,33 @@ function builtObject(state: AppState, scene: Scene, selection: SceneObjectSelect
     message: undoableAs('Построено', sentence),
     created: selection,
   };
+}
+
+/**
+ * The result of a construction plan that is possible: nothing to build says so and hands over
+ * what already stands there; otherwise one history step holds the whole new scene.
+ */
+function builtConstruction(state: AppState, plan: Extract<ConstructionPlan, { ok: true }>): AppState {
+  if (plan.done) return { ...state, message: note(plan.message), created: plan.select };
+  return plan.select
+    ? builtObject(state, plan.scene, plan.select, plan.message)
+    : { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+}
+
+/**
+ * The two parallel sections of a possible plan, in one history step. What is already an object
+ * of the scene is left alone; the new section standing first is handed over.
+ */
+function builtSectionPair(state: AppState, plan: Extract<ParallelSectionPairPlan, { ok: true }>): AppState {
+  if (plan.done) return { ...state, message: note('Оба сечения уже построены') };
+  const fresh = plan.sections.filter((section) => !section.plan.existing);
+  let scene = state.scene;
+  for (const section of fresh) scene = withSection(scene, section.ref);
+  const built = fresh.map((section) => describeSection(scene, { plane: [...section.ref.refs], form: section.ref.form }));
+  const sentence = fresh.length === 2
+    ? `${capitalize(built[0])} и ${built[1]} построены`
+    : `${capitalize(built[0])} построено`;
+  return builtObject(state, scene, { kind: 'section', id: sectionId(fresh[0].ref) }, sentence);
 }
 
 /** The same, for the object a plane section is. */
@@ -2241,16 +2291,24 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!known(action.a) || !known(action.b)) return state;
       const plan = planParallelSectionPair(state.scene, resolved, faces, [action.a, action.b]);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
-      if (plan.done) return { ...state, message: note('Оба сечения уже построены') };
-      const fresh = plan.sections.filter((section) => !section.plan.existing);
-      let scene = state.scene;
-      for (const section of fresh) scene = withSection(scene, section.ref);
-      const built = fresh.map((section) => describeSection(scene, { plane: [...section.ref.refs], form: section.ref.form }));
-      const first = fresh[0].ref;
-      const sentence = fresh.length === 2
-        ? `${capitalize(built[0])} и ${built[1]} построены`
-        : `${capitalize(built[0])} построено`;
-      return builtObject(state, scene, { kind: 'section', id: sectionId(first) }, sentence);
+      return builtSectionPair(state, plan);
+    }
+
+    /**
+     * The press of a construction task, «Построить … на чертеже»: what `planTaskConstruction`
+     * plans for the task's own fields — the panel asked the same function whether to offer it
+     * (D-072). Nothing else builds a task's construction: revealing the answer draws it only
+     * as cues.
+     */
+    case 'add-construction-from-task': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const built = planTaskConstruction(state.scene, resolved, faces, state.taskKind, state.slots);
+      if (!built) return state;
+      const { plan } = built;
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if ('sections' in plan) return builtSectionPair(state, plan);
+      return builtConstruction(state, plan);
     }
 
     /**
@@ -2278,15 +2336,12 @@ function baseReducer(state: AppState, action: Action): AppState {
           && (subject.kind === 'point' ? known([subject.id])
             : subject.kind === 'segment' ? known(subject.ends)
               : state.scene.sections.some((section) => section.id === subject.id))
-          && (onto.kind === 'face' ? known(onto.refs) : state.scene.sections.some((section) => section.id === onto.id));
+          && (onto.kind === 'section' ? state.scene.sections.some((section) => section.id === onto.id) : known(onto.refs));
         if (!alive) return state;
         plan = planProjection(state.scene, resolved, faces, subject, action.along, onto);
       }
       if (!plan.ok) return { ...state, message: note(plan.reason) };
-      if (plan.done) return { ...state, message: note(plan.message), created: plan.select };
-      return plan.select
-        ? builtObject(state, plan.scene, plan.select, plan.message)
-        : { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+      return builtConstruction(state, plan);
     }
 
     /**
@@ -2363,6 +2418,27 @@ function baseReducer(state: AppState, action: Action): AppState {
         message: null,
       };
       return { ...next, statement: createSceneStatement(next, 'section') };
+    }
+
+    /**
+     * The bridge into the task from a polyhedron on points: its own task fields, filled from
+     * the object. The confirmation of replacing a prepared task is asked by the panel with
+     * the same words as every other route into a task (`taskReplacementConfirmation`).
+     */
+    case 'set-task-from-polyhedron': {
+      const polyhedron = state.scene.polyhedra.find((candidate) => candidate.id === action.id);
+      if (!polyhedron || !POLYHEDRON_TASK_KINDS.includes(action.kind)) return state;
+      const next: AppState = {
+        ...state,
+        taskKind: action.kind,
+        slots: { body: [polyhedron.id] },
+        activeSlot: null,
+        solved: false,
+        revealed: 0,
+        activeStepId: null,
+        message: null,
+      };
+      return { ...next, statement: createSceneStatement(next, action.kind) };
     }
 
     /**
@@ -2546,6 +2622,58 @@ function baseReducer(state: AppState, action: Action): AppState {
       const body = state.scene.bodies.find((item) => item.id === action.id);
       if (!body) return state;
       return { ...state, scene: updateBody(state.scene, action.id, { bold: !body.bold }) };
+    }
+
+    /*
+     * A polyhedron on chosen points: one step of history, and the object is handed over.
+     *
+     * Whether the points span one is asked of `planPolyhedron`, the very function that words
+     * the button (D-072), so a dispatch that arrives any other way meets the same refusal.
+     * The same set asked twice is the same object (D-039): it is handed over again, not built
+     * twice, and the status line says so.
+     */
+    case 'add-polyhedron': {
+      const plan = planPolyhedron(state.scene, resolveScene(state.scene), action.refs);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      const selection = { kind: 'polyhedron', id: plan.id } as const;
+      if (plan.existing) {
+        return { ...state, created: selection, message: note(`Многогранник ${plan.letters} уже построен`) };
+      }
+      return builtObject(state, withPolyhedron(state.scene, plan.refs), selection, `Многогранник ${plan.letters} построен`);
+    }
+
+    /*
+     * A polyhedron on points leaves the scene with nothing after it: it owns no points or
+     * segments (its edges are derived, D-092), so the removal asks nothing beyond itself.
+     */
+    case 'remove-polyhedron': {
+      const polyhedron = state.scene.polyhedra.find((candidate) => candidate.id === action.id);
+      if (!polyhedron) return state;
+      const scene = withoutPolyhedron(state.scene, action.id);
+      // A task field that held the object is emptied, and an answer about it is no longer on screen.
+      const slots = dropMissingFromSlots(state, scene);
+      const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
+      return {
+        ...state,
+        scene,
+        slots,
+        solved: changedTask ? false : state.solved,
+        revealed: changedTask ? 0 : state.revealed,
+        activeStepId: changedTask ? null : state.activeStepId,
+        message: undoable(`${capitalize(describePolyhedron(state.scene, polyhedron))} удалён`),
+      };
+    }
+
+    case 'set-polyhedron-color': {
+      const polyhedron = state.scene.polyhedra.find((item) => item.id === action.id);
+      if (!isSegmentColor(action.color) || !polyhedron || polyhedron.color === action.color) return state;
+      return { ...state, scene: updatePolyhedron(state.scene, action.id, { color: action.color }) };
+    }
+
+    case 'toggle-polyhedron-bold': {
+      const polyhedron = state.scene.polyhedra.find((item) => item.id === action.id);
+      if (!polyhedron) return state;
+      return { ...state, scene: updatePolyhedron(state.scene, action.id, { bold: !polyhedron.bold }) };
     }
 
     case 'set-circle-color': {
@@ -3520,10 +3648,14 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-slot-target': {
       const spec = getTaskSpec(state.taskKind).slots.find((slot) => slot.key === action.key);
       if (!spec?.target) return state;
+      const object = targetObjectOf(action.value);
       const liveTarget = action.value === ''
-        || (action.value === FIGURE_TARGET
-          ? spec.target === 'figure-or-body' && state.scene.points.some((point) => point.role === 'vertex')
-          : state.scene.bodies.some((body) => body.id === action.value));
+        || (targetTakes(spec.target, object)
+          && (object === 'figure'
+            ? state.scene.points.some((point) => point.role === 'vertex')
+            : object === 'polyhedron'
+              ? state.scene.polyhedra.some((polyhedron) => polyhedron.id === action.value)
+              : state.scene.bodies.some((body) => body.id === action.value)));
       if (!liveTarget) return state;
       const held = slotIds(state.slots[action.key]);
       if (held[0] === action.value || (action.value === '' && held.length === 0)) return state;
@@ -3995,7 +4127,7 @@ function withOnlyBody(slots: Record<string, SlotValue>, kind: TaskKind, scene: S
   const bodyOnly = !scene.points.some((point) => point.role === 'vertex');
   const filled = { ...slots };
   for (const slot of getTaskSpec(kind).slots) {
-    if (slot.target === 'body' || (bodyOnly && slot.target === 'figure-or-body')) {
+    if (slot.target === 'body' || (bodyOnly && targetTakes(slot.target, 'figure'))) {
       filled[slot.key] = [scene.bodies[0].id];
     }
   }

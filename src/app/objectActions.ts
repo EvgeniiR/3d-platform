@@ -40,6 +40,7 @@ import {
   bodyWordOf,
   circleId,
   describeCircle,
+  describePolyhedron,
   describeRemoval,
   describeSection,
   faceEdges,
@@ -74,6 +75,7 @@ import {
   SHIFTED_SECTION_TASK,
   type Action,
   type AppState,
+  type PolyhedronTaskKind,
   type RepeatableConstructionKind,
 } from './store';
 
@@ -123,6 +125,12 @@ export interface OperandRequest {
   refusal: string;
   /** What the step now waiting can be filled with — data, so an action stays comparable. */
   accepts: readonly OperandKind[];
+  /**
+   * An open-ended request: `total` is then the most it takes, and the action can be finished
+   * as soon as this many are named. The request bar shows «Готово» from that moment; the
+   * actions that take an exact number leave it out (D-093).
+   */
+  atLeast?: number;
 }
 
 /** Does this object fit the step now waiting? */
@@ -169,6 +177,12 @@ export interface ObjectAction {
    * discovering it by having selected the right combination by accident.
    */
   several?: true;
+  /**
+   * The action is already complete for these objects and would still take more: the
+   * request the workspace keeps open until «Готово» — the polyhedron on chosen points, which
+   * has no fixed number of them. The button itself runs the construction.
+   */
+  more?: OperandRequest;
   confirm?: ActionConfirmation;
   /** The object's leading action, emphasised in the inspector. */
   primary?: boolean;
@@ -285,6 +299,11 @@ export function selectionDescription(
       if (!circle) return null;
       return { label: describeCircle(scene, circle), gender: 'feminine' };
     }
+    case 'polyhedron': {
+      const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
+      if (!polyhedron) return null;
+      return { label: describePolyhedron(scene, polyhedron), gender: 'masculine' };
+    }
     case 'section': {
       const section = scene.sections.find((candidate) => candidate.id === selection.id);
       if (!section) return null;
@@ -339,6 +358,8 @@ export function objectActions(
         return faceActions(context, selection.ids, place);
       case 'circle':
         return circleActions(scene, selection.id, place);
+      case 'polyhedron':
+        return polyhedronActions(context, selection.id);
       case 'section':
         return sectionActions(context, selection.id);
       case 'body':
@@ -389,7 +410,7 @@ function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'circle') return describeRemoval(scene, withoutCircle(scene, ref.id), ref.id);
   // Nothing leans on a section yet — it names no points of its own until part 2 — so the
   // question «что исчезнет вместе с ним» has no answer to give.
-  if (ref.kind === 'section') return null;
+  if (ref.kind === 'section' || ref.kind === 'polyhedron') return null;
   if (ref.kind === 'body') {
     return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
   }
@@ -409,6 +430,8 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
     }
     case 'circle':
       return 'окружность';
+    case 'polyhedron':
+      return 'многогранник';
     case 'section':
       return 'сечение';
     case 'body': {
@@ -1196,6 +1219,40 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
   ];
 }
 
+/**
+ * A polyhedron on chosen points is drawn and measured, never cut or unfolded (D-001), so
+ * its own list is short: how heavy the edges are drawn, and the removal. Hiding stands
+ * beside them as for every construction; the questions about it are the task entries.
+ */
+function polyhedronActions(context: ObjectActionContext, id: string): ObjectAction[] {
+  const polyhedron = context.state.scene.polyhedra.find((candidate) => candidate.id === id);
+  if (!polyhedron) return [];
+  const ask = (actionId: string, label: string, kind: PolyhedronTaskKind): ObjectAction => ({
+    id: actionId,
+    label,
+    effect: dispatch({ type: 'set-task-from-polyhedron', id, kind }),
+    confirm: taskReplacementConfirmation(context.state, kind) ?? undefined,
+    menu: true,
+  });
+  return [
+    ask('polyhedron-kind-task', 'Определить вид этого многогранника', 'polyhedron-kind'),
+    ask('polyhedron-volume-task', 'Найти объём этого многогранника', 'solid-volume'),
+    ask('polyhedron-surface-task', 'Найти площадь поверхности этого многогранника', 'solid-surface-area'),
+    thicknessAction(
+      { one: 'многогранник', of: 'многогранника', bold: 'жирным' },
+      polyhedron.bold,
+      { type: 'toggle-polyhedron-bold', id },
+    ),
+    {
+      id: 'remove-polyhedron',
+      label: 'Удалить многогранник',
+      effect: dispatch({ type: 'remove-polyhedron', id }),
+      danger: true,
+      menu: true,
+    },
+  ];
+}
+
 function bodyActions(state: AppState, id: string, place: ScenePickHit | null): ObjectAction[] {
   const scene = state.scene;
   const body = scene.bodies.find((candidate) => candidate.id === id);
@@ -1415,6 +1472,8 @@ export function statementReferenceFor(selection: SceneObjectSelection): Statemen
       return { kind: 'face', refs: [...selection.ids] };
     case 'body':
       return { kind: 'body', bodyId: selection.id };
+    case 'polyhedron':
+      return { kind: 'polyhedron', polyhedronId: selection.id };
     case 'circle':
     case 'section':
       return null;

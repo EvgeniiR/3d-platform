@@ -39,6 +39,16 @@ describe('solution conclusions follow step disclosure', () => {
     expect(result.solution.warnings).toEqual([]);
     expect(result.solution.steps.map(step => step.note).join(' ')).toContain(conclusion);
   });
+  it.each([
+    ['prove-lines-parallel', { l1: [a, b], l2: [d, c] }, 'параллельны'],
+    ['prove-lines-skew', { l1: [a, b], l2: [c, point('C1', '4', '4', '4')] }, 'скрещиваются'],
+  ] as [TaskKind, Record<string, Pt[]>, string][])('keeps the conclusion of %s in a revealed step and out of the warnings', (kind, slots, conclusion) => {
+    const result = solve(kind, { slots });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.warnings).toEqual([]);
+    expect(result.solution.steps.map(step => step.note).join(' ')).toContain(conclusion);
+  });
   it('keeps catalogue section classifications in revealed construction steps', () => {
     for (const task of LIBRARY.filter(task => task.kind === 'section')) {
       const loaded = loadLibraryTask(task); expect(loaded.ok).toBe(true); if (!loaded.ok) continue;

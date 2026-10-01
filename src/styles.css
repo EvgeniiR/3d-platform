@@ -1029,6 +1029,13 @@ kbd {
   transform: skewX(-18deg);
 }
 
+.object-row__icon--polyhedron {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent-border);
+  transform: rotate(45deg) scale(0.85);
+}
+
 .object-row__icon--body {
   background: var(--accent-soft);
   box-shadow: inset -3px -2px 0 var(--accent-border);
@@ -1299,7 +1306,8 @@ kbd {
   --statement-token-border: var(--token-parameter-border);
 }
 
-.statement-token--figure {
+.statement-token--figure,
+.statement-token--polyhedron {
   --statement-token-bg: var(--token-figure);
   --statement-token-border: var(--token-figure-border);
 }

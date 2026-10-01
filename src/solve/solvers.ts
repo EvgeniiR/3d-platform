@@ -32,7 +32,6 @@ import {
   vecToTex,
   displayName,
   escapeName,
-  plainName,
   exactValue,
   lengthAnswer,
   piAnswer,
@@ -48,8 +47,8 @@ import {
   abbreviatedLabel,
   absTex,
   productSubstitutionTex,
-  labelPolygon,
   nameAmong,
+  sectionLabels,
   type PolygonLabel,
   angleFromValue,
   areaFromVectorLines,
@@ -58,6 +57,7 @@ import {
   divideRoots,
   type ExactOrApprox,
   freshPointName,
+  MEETING_POINT_NAMES,
   dotSubstitutionLines,
   factorTex,
   lengthDerivation,
@@ -74,17 +74,23 @@ import {
   signedSumTex,
   substitutedTerm,
 } from './helpers';
-import { FIGURE_TARGET, getTaskSpec, threePointPlaneOnly, type Cue, type CueColor, type GivenPlane, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
-import { sectionKindSteps } from './sectionKind';
+import { FIGURE_TARGET, getTaskSpec, isPolyhedronId, threePointPlaneOnly, type Cue, type CueColor, type GivenPlane, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { constructedSection, contactPlace, sectionKindSteps } from './sectionKind';
+import { constructedPair, pairCues, pairLabels, pairPlaneStep, parallelPlanesStep, parallelSectionsGate, recoloured, retinted } from './parallelSections';
 import { meetingLines, meetingPlace, relateLines } from './lineMeeting';
-import { divisionRatio, MEETING_POINT_NAMES, meetingDistance, meetingPointName, planeMeetingLines, segmentMeetsPlane, segmentPlaneRefusal } from './segmentPlane';
+import { divisionRatio, meetingDistance, meetingPointName, planeMeetingLines, segmentMeetsPlane, segmentPlaneRefusal } from './segmentPlane';
 import { coordinateSteps } from './constructedPoints';
 import { cuttingPlaneStep, normalOfPlane, planeOutline, vectorLine } from './planeSteps';
+import { claimRefusal, isClaimKind } from './claims';
+import { solveProof } from './proofSolvers';
+import { solveConstructionCoordinate } from './constructionTasks';
+import { solveConstructionTraces } from './constructionTraces';
 import { solveSchool } from './school';
 import { solveTraces } from './traces';
 import { withStepViews } from './stepViews';
 import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
 import { solutionQuestion } from './question';
+import { polyhedronKindSteps } from './polyhedronKind';
 import { cylinderLevelSectionPremises, sectionCenterName } from './roundSectionProof';
 import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionPlaneStep } from './roundSectionDerivation';
 import type { Scene } from '../model/types';
@@ -111,7 +117,9 @@ export interface SolveInput {
   allPoints?: Pt[];
   /** Круглые тела сцены — их можно выбрать предметом сечения. */
   bodies?: { id: string; label: string; geometry: BodyGeometry }[];
-  /** Что именно сечём: `figure` или идентификатор тела. */
+  /** Polyhedra on chosen points (`polyhedronSolveInputs`): measured and named, never cut (D-001). */
+  polyhedra?: { id: string; label: string; /** The letters of its vertices in the order they were chosen. */ name: string; faces: V3[][]; error: string | null }[];
+  /** Что именно сечём: `figure`, идентификатор тела или многогранника на точках. */
   targets?: Record<string, string>;
   /** Величина, в которой записаны длины сцены; координаты — её безразмерные коэффициенты. */
   scale?: MeasureScale | null;
@@ -163,15 +171,20 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
     }
   }
 
-  if (kind === 'section-kind') {
+  if (kind === 'section-kind' || kind === 'construct-section') {
     const refusal = sectionKindGate(input);
     if (refusal) return { ok: false, error: refusal };
   }
-  const refusal = segmentPlaneGate(kind, input);
+  if (kind === 'construct-parallel-sections') {
+    const pair = parallelSectionsGate(input);
+    if (typeof pair === 'string') return { ok: false, error: pair };
+  }
+  // A proof task is refused unless its claim holds; every method then proves a true claim (`claims.ts`).
+  const refusal = segmentPlaneGate(kind, input) ?? (isClaimKind(kind) ? claimRefusal(kind, input) : null);
   if (refusal !== null) return { ok: false, error: refusal };
 
   const outcome = input.method === 'traces'
-    ? solveTraces(kind, input)
+    ? (isConstructionTask(kind) ? solveConstructionTraces(kind, input) : solveTraces(kind, input))
     : input.method && input.method !== 'coordinate'
       ? solveSchool(kind, input, input.method)
       : solveCoordinate(kind, input);
@@ -202,6 +215,9 @@ function segmentPlaneGate(kind: TaskKind, input: SolveInput): string | null {
     plane: given.name.display,
   });
 }
+
+/** The two tasks whose answer is a point construction: a line through a point, the projection of a point. */
+const isConstructionTask = (kind: TaskKind): boolean => kind === 'construct-parallel-line' || kind === 'construct-projection';
 
 /** Every plane field of the task that fixes a plane, read by `planeOfSlot`. */
 function planesOf(kind: TaskKind, input: SolveInput): Record<string, GivenPlane> {
@@ -236,6 +252,12 @@ function solveCoordinate(kind: TaskKind, input: SolveInput): SolveOutcome {
       return solveSegmentRatio(input);
     case 'lines-position':
       return solveLinesPosition(input);
+    case 'prove-lines-parallel':
+    case 'prove-line-plane-parallel':
+    case 'prove-planes-parallel':
+    case 'prove-lines-skew':
+    case 'prove-segments-concurrent':
+      return solveProof(kind, input);
     case 'segment-plane-ratio':
     case 'segment-plane-length':
       return solveSegmentPlane(input, kind);
@@ -249,10 +271,19 @@ function solveCoordinate(kind: TaskKind, input: SolveInput): SolveOutcome {
       return solveSolidMeasure(input, 'volume');
     case 'solid-surface-area':
       return solveSolidMeasure(input, 'surface');
+    case 'polyhedron-kind':
+      return solvePolyhedronKind(input);
     case 'section':
       return solveSection(input);
     case 'section-kind':
       return solveSectionKind(input);
+    case 'construct-section':
+      return solveConstructSection(input);
+    case 'construct-parallel-sections':
+      return solveConstructParallelSections(input);
+    case 'construct-parallel-line':
+    case 'construct-projection':
+      return solveConstructionCoordinate(kind, input);
     default:
       return { ok: false, error: 'Этот тип задачи пока не поддерживается' };
   }
@@ -304,6 +335,12 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
   // empty field means the polyhedron too — that is what a figure scene starts with.
   const target = input.targets?.[task] ?? FIGURE_TARGET;
   if (target === FIGURE_TARGET) return solvePolyhedronMeasure(input, requested);
+  if (isPolyhedronId(target)) {
+    // A polyhedron on chosen points is measured exactly as the figure is: the same argument over its own faces.
+    const found = polyhedronOf(input, target);
+    if (typeof found === 'string') return { ok: false, error: found };
+    return solvePolyhedronMeasure({ ...input, faces: found.faces, surfaceError: null }, requested);
+  }
   const body = input.bodies?.find((candidate) => candidate.id === target);
   if (!body) return { ok: false, error: 'Выбранное тело больше не существует или не вычисляется' };
   const measures = measuresOfSolid(body.geometry);
@@ -483,6 +520,61 @@ function measuredFaceCues(groups: readonly { name: string; faces: readonly (read
     color: index % 2 === 0 ? 'a' : 'b',
     ...(at === 0 ? { label: group.name } : {}),
   })));
+}
+
+/** The polyhedron on points a task names, or the sentence that says why there is none to measure. */
+function polyhedronOf(input: SolveInput, id: string): NonNullable<SolveInput['polyhedra']>[number] | string {
+  const found = input.polyhedra?.find((candidate) => candidate.id === id);
+  if (!found) return 'Выбранный многогранник больше не существует';
+  if (found.error !== null) return found.error;
+  return found;
+}
+
+/**
+ * The name of a polyhedron: the school kind, read off the exact coordinates of its vertices.
+ *
+ * The figure and a polyhedron on chosen points are named by one argument
+ * (`polyhedronKindSteps`); what differs is only where the faces come from.
+ */
+function solvePolyhedronKind(input: SolveInput): SolveOutcome {
+  const target = input.targets?.['polyhedron-kind'] ?? FIGURE_TARGET;
+  let faces = input.faces ?? [];
+  let name: string | null = null;
+  if (target !== FIGURE_TARGET) {
+    if (!isPolyhedronId(target)) return { ok: false, error: 'Вид определяется у многогранника: выберите фигуру или многогранник на точках' };
+    const found = polyhedronOf(input, target);
+    if (typeof found === 'string') return { ok: false, error: found };
+    faces = found.faces;
+    name = found.name;
+  }
+  if (faces.length === 0) {
+    return {
+      ok: false,
+      error: input.surfaceError ?? 'Для определения вида нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин',
+    };
+  }
+  const order = polyhedronVertices(faces, input.allPoints);
+  const indexed = faces.map((face) => face.map((corner) => order.positions.findIndex((seen) => vEq(seen, corner))));
+  const labels = order.positions.map((position) => order.labelAt(position));
+  // The figure is named by its vertices in scene order, and only when every corner is a named point.
+  if (name === null) {
+    const named = (input.allPoints ?? []).filter((point, index, all) =>
+      order.positions.some((position) => vEq(position, point.position))
+      && all.findIndex((other) => vEq(other.position, point.position)) === index);
+    name = named.length === order.positions.length ? named.map((point) => displayName(point.name)).join('') : '';
+  }
+  const kind = polyhedronKindSteps(order.positions, indexed, labels, name);
+  return {
+    ok: true,
+    solution: {
+      question: `Вид многогранника${name ? ` ${name}` : ''}`,
+      steps: [...coordinateSteps(input, order.points), ...kind.steps],
+      answerTex: kind.answerTex,
+      answerText: kind.answerText,
+      cues: kind.cues,
+      warnings: [],
+    },
+  };
 }
 
 /**
@@ -745,17 +837,6 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
   };
 }
 
-/**
- * The vertices of a section, named by the rule both arguments share.
- *
- * The rule itself lives in `labelPolygon` (`./helpers`), because the geometric argument
- * builds the same vertices out of the figure and has to call them the same thing: a
- * teacher who switches the method to compare two explanations of one task is looking at
- * one drawing.
- */
-function sectionLabels(polygon: readonly V3[], known: Pt[] | undefined): PolygonLabel[] {
-  return labelPolygon(polygon, nameAmong(known), new Set((known ?? []).map((point) => plainName(point.name))));
-}
 
 // ─────────────────────────── общие части решения ───────────────────────────
 
@@ -2351,13 +2432,20 @@ type FigureSectionHead =
  * plane step, the crossing itself. `section`'s printed output is pinned by a snapshot
  * (`sectionOutput.test.ts`) — this is one code path for both tasks, not a copy.
  */
-function figureSectionHead(input: SolveInput, given: GivenPlane): FigureSectionHead {
+function figureSectionHead(
+  input: SolveInput,
+  given: GivenPlane,
+  /** How the plane step is named, and whether the coordinates open the solution (the second plane of a pair adds none). */
+  look?: { step: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' }; coordinates: boolean },
+): FigureSectionHead {
   const plane = given.plane;
   const outcome = crossSection(input.faces ?? [], plane);
   if (!outcome.ok) return { ok: false, error: outcome.error };
   const section = outcome.section;
-  const cutting = cuttingPlaneStep(given, input.scale, section.kind === 'polygon' ? section.polygon : undefined);
-  const steps: SolutionStep[] = coordinateSteps(input, given.through.length === 3 ? given.through : cutting?.points ?? given.through);
+  const cutting = cuttingPlaneStep(given, input.scale, section.kind === 'polygon' ? section.polygon : undefined, look?.step);
+  const steps: SolutionStep[] = look?.coordinates === false
+    ? []
+    : coordinateSteps(input, given.through.length === 3 ? given.through : cutting?.points ?? given.through);
   // The steps that open the solution: the coordinates, and the points a scene derives before them.
   const opening = steps.length;
   if (cutting) steps.push(cutting.step);
@@ -2395,11 +2483,7 @@ function sectionKindGate(input: SolveInput): string | null {
   if (!outcome.ok) return outcome.error;
   const { section } = outcome;
   if (section.kind === 'polygon') return null;
-  const contact = section.kind === 'point' ? [section.point] : section.endpoints;
-  const vertices = input.faces.flat().filter((point, index, all) => all.findIndex((other) => vEq(point, other)) === index);
-  const vertexLabels = sectionLabels(vertices, input.allPoints);
-  const names = contact.map((point) => vertexLabels[vertices.findIndex((vertex) => vEq(vertex, point))].display).join('');
-  return `Плоскость касается многогранника ${section.kind === 'point' ? `в вершине ${names}` : `по ребру ${names}`}: сечения-многоугольника нет.`;
+  return `Плоскость касается многогранника ${contactPlace(input, section)}: сечения-многоугольника нет.`;
 }
 
 /** «Вид сечения» by the coordinate method: the section of the area task, then the kind of its polygon. */
@@ -2427,6 +2511,79 @@ function solveSectionKind(input: SolveInput): SolveOutcome {
         { kind: 'polygon', points: polygon, color: 'result', filled: true },
       ],
       warnings: context.warnings,
+    },
+  };
+}
+
+/**
+ * «Построить сечение» by the coordinate method: the section of the area task and its corners —
+ * the answer is the section itself, named by its corners and by the kind of polygon it is.
+ * The specific kind (a rectangle, a trapezoid) is another task's question (`section-kind`).
+ */
+function solveConstructSection(input: SolveInput): SolveOutcome {
+  const given = planeOfSlot(input, 'plane');
+  if (typeof given === 'string') return { ok: false, error: given };
+  const head = figureSectionHead(input, given);
+  if (!head.ok) return head;
+  const { plane, section, cutting, steps, context } = head;
+  if (section.kind !== 'polygon') return { ok: false, error: sectionKindGate(input) ?? 'Сечения-многоугольника нет.' };
+  const { polygon } = section;
+  const labels = sectionLabels(polygon, input.allPoints);
+  steps.push(sectionPolygonStep(polygon, labels, section.coincidesWithFace));
+  return {
+    ok: true,
+    solution: {
+      question: `Сечение плоскостью ${given.name.display}`,
+      steps,
+      ...constructedSection(polygon, labels),
+      cues: [
+        cutting?.step.cues[0] ?? { kind: 'plane', plane, color: 'a' },
+        ...context.cues,
+        { kind: 'polygon', points: polygon, color: 'result', filled: true },
+      ],
+      warnings: context.warnings,
+    },
+  };
+}
+
+/**
+ * «Построить параллельные сечения через две прямые» by the coordinate method: the plane
+ * through each line parallel to the other, the polygon each cuts out of the figure, and the
+ * fact that the two planes are parallel. The answer is the pair of sections, the same for
+ * every method.
+ */
+function solveConstructParallelSections(input: SolveInput): SolveOutcome {
+  const pair = parallelSectionsGate(input);
+  if (typeof pair === 'string') return { ok: false, error: pair };
+  const { alpha, beta, alphaPolygon, betaPolygon } = pair;
+  const first = figureSectionHead(input, alpha, { step: pairPlaneStep(alpha, false), coordinates: true });
+  if (!first.ok) return first;
+  const second = figureSectionHead(input, beta, { step: pairPlaneStep(beta, true), coordinates: false });
+  if (!second.ok) return second;
+  if (!first.cutting || !second.cutting || first.section.kind !== 'polygon' || second.section.kind !== 'polygon') {
+    return { ok: false, error: 'Сечения-многоугольника нет.' };
+  }
+  const labels = pairLabels(input, pair);
+
+  const alphaCue = first.cutting.step.cues[0];
+  const betaCue = recoloured(second.cutting.step.cues, 'a', 'b')[0];
+  const steps: SolutionStep[] = [
+    ...first.steps,
+    { ...retinted(sectionPolygonStep(alphaPolygon, labels.alpha, first.section.coincidesWithFace), 'a'), title: 'Вершины первого сечения' },
+    { ...second.cutting.step, cues: [betaCue] },
+    { ...retinted(sectionPolygonStep(betaPolygon, labels.beta, second.section.coincidesWithFace), 'b'), id: 'beta-section-polygon', title: 'Вершины второго сечения' },
+    parallelPlanesStep(alpha, beta, first.cutting.normal, second.cutting.normal, alphaCue, betaCue,
+      pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta).filter((cue) => cue.kind === 'polygon')),
+  ];
+
+  return {
+    ok: true,
+    solution: {
+      question: getTaskSpec('construct-parallel-sections').title,
+      steps,
+      ...constructedPair(labels.alpha, labels.beta),
+      cues: [alphaCue, betaCue, ...pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta), ...first.context.cues, ...second.context.cues],
+      warnings: [...first.context.warnings, ...second.context.warnings],
     },
   };
 }

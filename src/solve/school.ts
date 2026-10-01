@@ -11,7 +11,8 @@ import { SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, 
 import type { SolveInput } from './solvers';
 import { parallelPlaneSlot } from './givenPlane';
 import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
-import { FIGURE_TARGET, getTaskSpec, usesBodyFormulas, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { claimProof, isParallelClaimKind } from './parallelProof';
+import { FIGURE_TARGET, getTaskSpec, isPolyhedronId, usesBodyFormulas, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 
 const ZERO = radFromInt(0), TWO = radFromInt(2), MINUS_ONE = radFromInt(-1);
 const QUARTER = rat(1n, 4n), HALF_RAD = radMulRat(radFromInt(1), rat(1n, 2n)), QUARTER_RAD = radMulRat(radFromInt(1), QUARTER);
@@ -1635,8 +1636,22 @@ function skewVolumeSteps(proof:SchoolProof,line1:[Pt,Pt],line2:[Pt,Pt],translate
 let lastProof: SchoolProof | null = null;
 function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>,allCandidates=false):Solution {
   if(kind==='plane-equation')throw new SchoolProofError('Уравнение плоскости записывается в системе координат. Для этой задачи выберите координатно-векторный метод.');
+  if(kind==='construct-section'||kind==='construct-parallel-sections'||kind==='construct-parallel-line'||kind==='construct-projection')throw new SchoolProofError('Геометрический метод не решает задачи на построение: он находит длины и углы. '+otherMethodsSentence(kind,'synthetic'));
+  /*
+   * A polyhedron on chosen points has no figure in the school proof to argue on: the proof's
+   * constructor reads the scene's template, and the object's volume, surface and kind are
+   * found from the coordinates of its vertices (D-001). Refused before anything is built.
+   */
+  if(kind==='polyhedron-kind')throw new SchoolProofError((method==='volume'?'Метод объёмов':'Геометрический метод')+' не определяет вид многогранника: его находят по координатам вершин. '+otherMethodsSentence(kind,method));
+  {
+    const target=input.targets?.[kind];
+    if((kind==='solid-volume'||kind==='solid-surface-area')&&target!==undefined&&isPolyhedronId(target))
+      throw new SchoolProofError('Этот метод не находит объём и площадь многогранника на выбранных точках: их считают по координатам вершин. Выберите координатно-векторный метод.');
+  }
   if(kind==='section-kind')throw new SchoolProofError('Геометрический метод не определяет вид сечения: параллельность и равенство его сторон он из условия не выводит. '+otherMethodsSentence(kind,'synthetic'));
   if(kind==='segment-plane-ratio'||kind==='segment-plane-length')throw new SchoolProofError('Геометрический метод не находит, где плоскость пересекает отрезок: для этого нужно параллельное проектирование, а его в этом методе нет. '+otherMethodsSentence(kind,'synthetic'));
+  // The concurrency of three segments has no school argument yet: medians and bimedians need midline chains.
+  if(kind==='prove-segments-concurrent')throw new SchoolProofError('Геометрический метод не доказывает, что три отрезка пересекаются в одной точке: школьного вывода для этого пока нет. '+otherMethodsSentence(kind,'synthetic'));
   if(kind==='lines-position')throw new SchoolProofError('Геометрический метод не определяет взаимное расположение прямых: он находит длины и углы, а параллельность и скрещивание не доказывает. '+otherMethodsSentence(kind,'synthetic'));
   /*
    * A round body wears the same task kind and is answered by its own formula: there is
@@ -1663,6 +1678,7 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
   const proof=new SchoolProof(input.scene,input.allPoints,allCandidates?undefined:new Set(Object.values(input.slots).flat().map(p=>p.id)));
   lastProof=proof;
   const s=input.slots;
+  if(isParallelClaimKind(kind))return claimProof(kind,proof,input).solution;
   if(kind==='solid-volume')return solidVolumeSolution(proof,input);
   if(kind==='solid-surface-area')return solidSurfaceSolution(proof,input);
   if(kind==='angle-lines') {

@@ -11,7 +11,7 @@ describe('the method table', () => {
   it('keeps the arguments the gates of the three methods used to hard-code', () => {
     const withMethod = (method: SolutionMethod) => TASK_SPECS.map((spec) => spec.kind).filter((kind) => KIND_METHODS[kind].includes(method));
     expect(withMethod('volume')).toEqual(['distance-point-plane', 'distance-skew-lines']);
-    expect(withMethod('traces')).toEqual(['segment-plane-ratio', 'segment-plane-length', 'section', 'section-kind']);
+    expect(withMethod('traces')).toEqual(['segment-plane-ratio', 'segment-plane-length', 'section', 'section-kind', 'construct-section', 'construct-parallel-sections', 'construct-parallel-line', 'construct-projection']);
     expect(withMethod('synthetic')).not.toContain('plane-equation');
   });
 

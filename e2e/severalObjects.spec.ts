@@ -123,6 +123,33 @@ test('the menu of an edge offers the parallel constructions and starts the same 
 });
 
 /**
+ * The menu of a point carries the polyhedron on points beside the sections, at the window of a
+ * laptop: the menu must fit or scroll inside the window, and the entry starts the request with
+ * no fixed number of points.
+ */
+test('the menu of a point offers the polyhedron on points and starts its request', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const [a] = await pointCentres(page, ['A']);
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  await page.mouse.click(box.x + box.width * a[0], box.y + box.height * a[1], { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu).toBeVisible();
+  const item = menu.getByRole('menuitem', { name: 'Построить многогранник на точках…', exact: true });
+  await item.scrollIntoViewIfNeeded();
+  await expect(item).toBeVisible();
+  // The menu stays inside the window; a tall one scrolls instead of running off the screen.
+  const frame = await menu.boundingBox();
+  if (!frame) throw new Error('Меню не отрисовано');
+  expect(frame.y).toBeGreaterThanOrEqual(0);
+  expect(frame.y + frame.height).toBeLessThanOrEqual(768 + 1);
+  await page.screenshot({ path: process.env.MENU_SHOT ?? 'test-results-s5m/point-menu.png' });
+  await item.click();
+  await expect(captureBar(page)).toBeVisible();
+  await expect(captureBar(page).locator('strong')).toHaveText('Многогранник на точках');
+});
+
+/**
  * Where the second object is named is exactly where a defect would live, so all three
  * drawings answer the same request. The figure is the drawing a teacher aims at with the
  * mouse; the net and the outline drawing are the ones the request bar promises as well.

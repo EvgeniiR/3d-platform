@@ -119,6 +119,13 @@ along the edge of a dihedral angle, face on to a triangle.
   octahedron;
 - manually entered closed convex polyhedra;
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
+- a polyhedron on chosen points — «многогранник с вершинами в центрах граней куба»: select a
+  point, press «Построить многогранник на точках…», point at the others and press «Готово»
+  (four at least; Ctrl/Cmd + click gathers them directly too). It is stored as its points and
+  redrawn from their coordinates, listed with the other constructions, and can be coloured,
+  thickened, hidden and deleted; points that span no body — one plane, a point inside — are
+  refused with the reason. It is not a second figure: it is never cut, unfolded or given
+  points on its surface, but its kind, volume and surface area can be found;
 - dependent points on segments, faces, circles, and round-solid surfaces;
 - face-circle tangency points, radii, diametrically opposite points, and exact
   intersections with a line named by pointing at it; click a circle to place a point or an
@@ -228,13 +235,22 @@ along the edge of a dihedral angle, face on to a triangle.
 - segment lengths and ratios of two lengths; the mutual position of two lines, with their
   common point when they meet; the ratio in which a plane — given by three points or by
   parallelism — divides a segment, and the length to the point where it meets a line;
+- proofs that two lines are parallel or skew, that a line is parallel to a plane, that two
+  planes are parallel, and that three segments meet in one point (with the ratios in which they
+  are divided) — with a school proof by the criteria of parallel lines and planes and of skew
+  lines where one exists; a false claim is refused in words, with what is true instead;
 - plane equations;
 - triangle areas and tetrahedron volumes;
+- the kind of a convex polyhedron — the figure or one built on chosen points — the name
+  a school gives it («правильный октаэдр», «прямая треугольная призма»), argued from the exact
+  coordinates of its vertices;
 - the kind of a section polygon — «равнобедренная трапеция», «правильный шестиугольник» — argued from
   the exact coordinates of its corners;
 - plane sections and their areas, with point and edge contacts identified separately and assigned zero planar area;
-- volumes and total surface areas: of a polyhedron — prism, pyramid, parallelepiped — and
-  of cylinders, cones, and spheres.
+- construction tasks: a section, a pair of parallel sections through two skew lines, a line through
+  a point parallel to a line, the projection of a point along a line — answered by the construction itself, which the teacher can then put on the drawing;
+- volumes and total surface areas: of a polyhedron — prism, pyramid, parallelepiped, or one
+  built on chosen points — and of cylinders, cones, and spheres.
 
 The built-in task library provides original training tasks covering school geometry and
 computational components of Unified State Exam problems. Search and filters help choose a

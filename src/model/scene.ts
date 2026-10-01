@@ -17,7 +17,7 @@ import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { emptySketch } from './sketch';
 import { formatPlane, planeRefKey, readPlaneRef, resolvePlaneDef, samePlaneRef, type PlaneDef, type PlaneForm, type PlaneNames, type PlaneRef } from './planeRef';
-import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment } from './types';
+import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, ScenePolyhedron, SceneSection, Segment } from './types';
 
 /**
  * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
@@ -101,6 +101,14 @@ export function describeCircle(
 ): string {
   const face = faceName(scene, circle.refs);
   return `${circle.kind === 'face-incircle' ? 'вписанная' : 'описанная'} окружность грани ${face}`;
+}
+
+/**
+ * «многогранник MNKPQR»: the points in the order the teacher chose them. The plane of a
+ * section is named the same way — identity forgets the order, the words keep it.
+ */
+export function describePolyhedron(scene: Scene, polyhedron: Pick<ScenePolyhedron, 'refs'>): string {
+  return `многогранник ${polyhedron.refs.map((ref) => pointName(scene, ref)).join('')}`;
 }
 
 /**
@@ -500,7 +508,7 @@ export function suggestVertexName(scene: Scene): string {
  * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
  */
 export function emptyScene(title = ''): Scene {
-  return { title, template: null, points: [], segments: [], circles: [], sections: [], bodies: [], edgeStyles: [], faceStyles: [], sketch: emptySketch() };
+  return { title, template: null, points: [], segments: [], circles: [], polyhedra: [], sections: [], bodies: [], edgeStyles: [], faceStyles: [], sketch: emptySketch() };
 }
 
 /** Что показать вместо названия, пока учитель его не ввёл. */
@@ -581,7 +589,7 @@ export function sceneFromTemplate(
   return {
     ok: true,
     // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], sections: [], bodies, edgeStyles: [], faceStyles: [], sketch: emptySketch() },
+    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], polyhedra: [], sections: [], bodies, edgeStyles: [], faceStyles: [], sketch: emptySketch() },
   };
 }
 
@@ -733,6 +741,7 @@ export function rebuildFromTemplate(
         points: [...anchors, ...extras],
         segments: drawn,
         circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+        polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
         bodies: [...templateBodies, ...extraBodies],
         edgeStyles: scene.edgeStyles.filter((style) => {
           const [a, b] = style.key.split('|');
@@ -1318,6 +1327,9 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
     circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
+    // A polyhedron on chosen points is those points: without one of them it is another set,
+    // not the same object with a corner missing (D-039), so it goes with the point.
+    polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => !dependants.has(ref))),
     // A section is its cutting plane, and the plane is its construction: take one of its
     // points away and there is no plane left to recompute the polygon from (D-092).
     sections: scene.sections.filter((section) => section.plane.every((ref) => !dependants.has(ref))),
@@ -1372,6 +1384,12 @@ export function describeRemoval(scene: Scene, after: Scene, removedId: string): 
   for (const section of scene.sections) {
     if (section.id === removedId || after.sections.some((kept) => kept.id === section.id)) continue;
     parts.push(describeSection(scene, section));
+  }
+  // A polyhedron on points is named for the same reason: «многогранник MNKPQR» tells which
+  // of two is about to go, a count would not.
+  for (const polyhedron of scene.polyhedra) {
+    if (polyhedron.id === removedId || after.polyhedra.some((kept) => kept.id === polyhedron.id)) continue;
+    parts.push(describePolyhedron(scene, polyhedron));
   }
   const bodies = scene.bodies.filter((body) => !after.bodies.some((kept) => kept.id === body.id));
   for (const body of bodies) parts.push(bodyWord(body.kind));

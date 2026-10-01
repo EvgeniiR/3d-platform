@@ -16,7 +16,7 @@
 
 import type { StatementReference } from './document';
 import type { Action } from './store';
-import { FIGURE_TARGET, slotTakes, type SlotSpec, type StatementRole } from '../solve/types';
+import { FIGURE_TARGET, slotTakes, targetTakes, type SlotSpec, type StatementRole } from '../solve/types';
 
 /**
  * What the reference is in the language of a task field. A parameter of a template and a
@@ -31,9 +31,11 @@ export function referenceRole(reference: StatementReference): StatementRole | nu
     case 'face':
       return 'plane';
     case 'body':
-    // The polyhedron is chosen where a solid is chosen — «что сечём» takes either.
+    // The figure is chosen where a solid is chosen; `slotAcceptsReference` tells the two apart.
     case 'figure':
       return 'body';
+    case 'polyhedron':
+      return 'polyhedron';
     case 'parameter':
     case 'taskField':
       return null;
@@ -44,9 +46,9 @@ export function referenceRole(reference: StatementReference): StatementRole | nu
 export function slotAcceptsReference(spec: SlotSpec, reference: StatementReference): boolean {
   const role = referenceRole(reference);
   if (role === null) return false;
-  // A field of a round solid is not filled by the polyhedron: «объём круглого тела» has no
-  // answer for a cube. Only the field that offers both alternatives accepts the figure.
-  if (reference.kind === 'figure') return spec.target === 'figure-or-body';
+  // A field of a round solid is not filled by the figure: «объём круглого тела» has no
+  // answer for a cube. Only a field that offers the figure accepts it (`targetTakes`).
+  if (reference.kind === 'figure') return targetTakes(spec.target, 'figure');
   return slotTakes(spec, role);
 }
 
@@ -65,6 +67,8 @@ export function fillSlotActions(spec: SlotSpec, reference: StatementReference): 
       return [{ type: 'set-active-slot', key: spec.key }, { type: 'pick-face', ids: [...reference.refs] }];
     case 'body':
       return [{ type: 'set-slot-target', key: spec.key, value: reference.bodyId }];
+    case 'polyhedron':
+      return [{ type: 'set-slot-target', key: spec.key, value: reference.polyhedronId }];
     case 'figure':
       return [{ type: 'set-slot-target', key: spec.key, value: FIGURE_TARGET }];
     case 'parameter':

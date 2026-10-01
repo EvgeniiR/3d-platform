@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/scene';
+import { isClaimKind } from '../solve/claims';
 import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
 import { LIBRARY, libraryStatementText, loadLibraryTask, type LibraryTask } from './library';
@@ -26,7 +29,7 @@ describe('authored task collection', () => {
     const geometry = computeFigure(loaded.loaded.scene, resolved);
     const points = toSolvePoints(geometry);
     const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
-    const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
+    const bodyIds = new Set([...loaded.loaded.scene.bodies, ...loaded.loaded.scene.polyhedra].map((object) => object.id));
     expect(missing.filter((id) => !bodyIds.has(id))).toEqual([]);
 
     const spec = getTaskSpec(task.kind);
@@ -55,6 +58,7 @@ describe('authored task collection', () => {
       bodies: resolveBodies(loaded.loaded.scene, resolved).flatMap((body) => body.geometry
         ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
         : []),
+      polyhedra: polyhedronSolveInputs(loaded.loaded.scene, resolvePolyhedra(loaded.loaded.scene, resolved)),
     });
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
@@ -68,7 +72,10 @@ describe('authored task collection', () => {
     expect(result.solution.answerTex).not.toMatch(/[А-Яа-яЁё]/);
 
     if (task.expected) {
-      expect(result.solution.answerTex).toBe(task.expected);
+      // A proof's formula is the certificate of the argument that printed it — the vector
+      // relation of the coordinate proof, the premises of the criterion of the school one — so
+      // `expected` pins the formula of the task's own method, and every method the words.
+      if (!isClaimKind(task.kind) || method === (task.method ?? 'coordinate')) expect(result.solution.answerTex).toBe(task.expected);
       expect(result.solution.answerText ?? null).toBe(task.expectedText ?? null);
     }
   });

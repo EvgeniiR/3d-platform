@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
 import { faceRefsForDisplay, resolveScene } from '../model/scene';
-import { TASK_SPECS, slotFilled, slotHasValue, slotTakes } from '../solve/types';
+import { TASK_SPECS, slotFilled, slotHasValue, slotTakes, targetTakes } from '../solve/types';
 import type { StatementReference } from './document';
 import { fillSlotActions, referenceRole, slotAcceptsReference } from './slotFill';
 import { createInitialState, reducer, type Action, type AppState } from './store';
@@ -25,11 +25,12 @@ describe('чем объект становится для поля задачи'
   });
 
   it('приём объекта полем — то же правило, что у щелчка по чертежу', () => {
-    const cases: { reference: StatementReference; role: 'point' | 'line' | 'plane' | 'body' }[] = [
+    const cases: { reference: StatementReference; role: 'point' | 'line' | 'plane' | 'body' | 'polyhedron' }[] = [
       { reference: { kind: 'point', pointId: 'p' }, role: 'point' },
       { reference: { kind: 'line', a: 'p', b: 'q' }, role: 'line' },
       { reference: { kind: 'face', refs: ['p', 'q', 'r'] }, role: 'plane' },
       { reference: { kind: 'body', bodyId: 'b' }, role: 'body' },
+      { reference: { kind: 'polyhedron', polyhedronId: 'polyhedron-a+b+c+d' }, role: 'polyhedron' },
     ];
     for (const spec of TASK_SPECS) {
       for (const slot of spec.slots) {
@@ -40,12 +41,27 @@ describe('чем объект становится для поля задачи'
     }
   });
 
-  it('многогранник идёт только в поле, которое предлагает выбор между ним и телом', () => {
+  it('фигура идёт только в поле, которое её предлагает, а многогранник на точках — в поле, которое его принимает', () => {
     for (const spec of TASK_SPECS) {
       for (const slot of spec.slots) {
-        expect(slotAcceptsReference(slot, { kind: 'figure' })).toBe(slot.target === 'figure-or-body');
+        expect(slotAcceptsReference(slot, { kind: 'figure' })).toBe(targetTakes(slot.target, 'figure'));
+        expect(slotAcceptsReference(slot, { kind: 'polyhedron', polyhedronId: 'polyhedron-a+b+c+d' }))
+          .toBe(targetTakes(slot.target, 'polyhedron'));
       }
     }
+  });
+
+  it('what each body field takes: the section never takes a polyhedron on points', () => {
+    const taken = (kind: string) => {
+      const slot = TASK_SPECS.find((spec) => spec.kind === kind)!.slots.find((field) => field.target)!;
+      return (['figure', 'body', 'polyhedron'] as const).filter((object) => targetTakes(slot.target, object));
+    };
+    expect(taken('section')).toEqual(['figure', 'body']);
+    expect(taken('solid-volume')).toEqual(['figure', 'body', 'polyhedron']);
+    expect(taken('solid-surface-area')).toEqual(['figure', 'body', 'polyhedron']);
+    expect(taken('polyhedron-kind')).toEqual(['figure', 'polyhedron']);
+    expect(targetTakes('body', 'figure')).toBe(false);
+    expect(targetTakes(undefined, 'figure')).toBe(false);
   });
 
   it('заполнение из списка кладёт в поле ровно то же, что щелчок по чертежу', () => {

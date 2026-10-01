@@ -39,6 +39,9 @@ import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
 import { resolveSections, type SectionGeometry } from '../model/sections';
+import { polyhedronEdges, resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
+import { pointsProgress } from './polyhedronConstructions';
 import { sectionOfTaskField, sectionOwnSides } from './sectionConstructions';
 import { planeFieldCues } from './planeFieldCues';
 import { readPlaneRef } from '../model/planeRef';
@@ -69,7 +72,7 @@ import { solve, type SolveInput } from '../solve/solvers';
 import { getMethodOptions } from '../solve/methods';
 import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
-import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotPlaneRef, slotTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotPlaneRef, slotTakes, targetTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
@@ -1475,6 +1478,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * (D-092). Поэтому пересчёт висит на фигуре, а не только на сцене: сдвинули вершину —
    * и сечение пошло по другим рёбрам, не изменившись при этом в документе.
    */
+  /** Многогранники на точках: грани от текущих координат, ошибка — в самом объекте (D-030). */
+  const polyhedra = useMemo(() => resolvePolyhedra(state.scene, resolved), [state.scene, resolved]);
   const sections = useMemo(
     () => resolveSections(state.scene, resolved, geometry.faces),
     [state.scene, resolved, geometry.faces],
@@ -1491,6 +1496,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       : [])),
     [bodies, state],
   );
+  const solvePolyhedra = useMemo(() => polyhedronSolveInputs(state.scene, polyhedra), [state.scene, polyhedra]);
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
   /**
    * Что сечёт задача сейчас. Запрет на сечение принадлежит многограннику, и к телу он
@@ -1626,6 +1632,30 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }
     }
 
+    /*
+     * The edges of a polyhedron on chosen points join the same list as every other line, so
+     * the drawing, both flat drawings and the hit test need nothing of their own. They are
+     * derived on every pass (D-030) and never stored: an edge the figure already has, or a
+     * segment already drawn between the same points, is left to that line — two coincident
+     * strokes read as one thicker, unexplained line.
+     */
+    const occupied = segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId));
+    for (const side of polyhedronEdges(state.scene, polyhedra, hidden.polyhedra, occupied)) {
+      segments.push({
+        id: side.id,
+        kind: 'drawn' as const,
+        aId: side.a,
+        bId: side.b,
+        a: at(side.a),
+        b: at(side.b),
+        faceIds: undefined,
+        extend: undefined,
+        color: segmentColor('drawn', side.polyhedron.color),
+        bold: side.polyhedron.bold,
+        arrow: undefined,
+      });
+    }
+
     return {
       points: geometry.points.filter((p) => !hidden.points.has(p.id)).map((p) => ({
         id: p.id,
@@ -1730,7 +1760,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // name already turns into a number, to run again once `setPaletteTheme` has repainted
     // `PALETTE` — so the scene and both flat drawings pick up the new theme through the same
     // figure every other recolouring already goes through.
-  }, [bodies, circles, sections, geometry, hidden, state.scene, state.scale, theme]);
+  }, [bodies, circles, polyhedra, sections, geometry, hidden, state.scene, state.scale, theme]);
 
   // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
   // математически точна, но экранная раскладка численная: нормали и двугранные углы
@@ -2139,13 +2169,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       planes,
       targets,
       bodies: solveBodies,
+      polyhedra: solvePolyhedra,
       faces: geometry.faces.map((face) => face.positions),
       surfaceError: sectionBlocked,
       unresolved,
       allPoints: points,
       scene: state.scene,
     };
-  }, [state.slots, state.taskKind, state.scene, points, resolved, geometry, sectionBlocked, solveBodies]);
+  }, [state.slots, state.taskKind, state.scene, points, resolved, geometry, sectionBlocked, solveBodies, solvePolyhedra]);
   // Solver identity follows exact premises, not scene object identity. Styling,
   // visibility, titles, and sketch ink cannot rebuild three complete school proofs.
   const taskKey = useMemo(() => JSON.stringify([state.taskKind, state.slots, questionScene(state.scene)]),
@@ -2439,6 +2470,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       (hiddenRef.kind === 'point' && hidden.points.has(hiddenRef.id))
       || (hiddenRef.kind === 'segment' && hidden.segments.has(hiddenRef.id))
       || (hiddenRef.kind === 'circle' && hidden.circles.has(hiddenRef.id))
+      || (hiddenRef.kind === 'polyhedron' && hidden.polyhedra.has(hiddenRef.id))
       || (hiddenRef.kind === 'section' && hidden.sections.has(hiddenRef.id))
       || (hiddenRef.kind === 'body' && hidden.bodies.has(hiddenRef.id))
     );
@@ -2464,11 +2496,20 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         ? [{ kind: 'circle', center: circle.center, normal: circle.normal, radiusSq: circle.radiusSq, color: 'focus' }]
         : [];
     }
+    if (hoveredObject.kind === 'polyhedron') {
+      const found = polyhedra.find((candidate) => candidate.id === hoveredObject.id);
+      if (!found || found.error !== null) return [];
+      return faceBoundaryEdges(found.faces).flatMap(([a, b]): Cue[] => {
+        const from = positionOf(a);
+        const to = positionOf(b);
+        return from && to ? [{ kind: 'segment', from, to, color: 'focus' }] : [];
+      });
+    }
     if (hoveredObject.kind === 'section') {
       return sectionCue(sections.find((candidate) => candidate.id === hoveredObject.id)?.geometry);
     }
     return [{ kind: 'body', id: hoveredObject.id, color: 'focus' }];
-  }, [circles, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene]);
+  }, [circles, polyhedra, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene]);
 
   /**
    * A section whose plane only touches the figure draws the touch — the vertex, the edge,
@@ -2673,7 +2714,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [wantedOperandsKey],
   );
   const allSlotsFilled = spec.slots.every(
-    (slot) => slot.target === 'figure-or-body' || slotFilled(slot, state.slots[slot.key]),
+    (slot) => targetTakes(slot.target, 'figure') || slotFilled(slot, state.slots[slot.key]),
   );
   const selectedMethodUnavailable = allSlotsFilled
     && methodOptions.some((option) => option.method === state.solutionMethod && !option.available);
@@ -2973,7 +3014,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       return {
         title: collecting.request.title,
         message: `${collecting.request.prompt} на фигуре, развёртке или проекции`,
-        progress: `${selectedObjects.length} из ${collecting.request.total}`,
+        progress: collecting.request.atLeast === undefined
+          ? `${selectedObjects.length} из ${collecting.request.total}`
+          : pointsProgress(selectedObjects.length, collecting.request.atLeast),
       };
     }
     if (!activeSlotSpec) return null;
@@ -3499,17 +3542,45 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setCollectingActionId(null);
     const ready = multiObjectActions(actionContext, named)
       .find((candidate) => candidate.id === collecting.action.id);
-    if (!ready || ready.effect.kind !== 'dispatch') return true;
+    if (!ready) return true;
+    runReadyAction(ready);
+    return true;
+  };
+  /**
+   * Carry out the action a request has collected everything for: a document action goes to
+   * the store, a refusal is said out loud, a deletion asks first, and an object that already
+   * stands on these very objects is chosen instead of being built twice.
+   */
+  const runReadyAction = (ready: ObjectAction): void => {
     if (ready.disabled) {
       dispatch({ type: 'set-message', message: ready.hint ?? 'Это построение здесь невозможно' });
-      return true;
+      return;
     }
+    if (ready.effect.kind === 'select') {
+      setSelectedObjects([ready.effect.selection]);
+      return;
+    }
+    if (ready.effect.kind !== 'dispatch') return;
     if (ready.confirm) {
       setActionConfirm(ready);
-      return true;
+      return;
     }
     runObjectAction(ready.effect, dispatch, ready.repeatable);
-    return true;
+  };
+  /**
+   * «Готово» of an open-ended request. A refusal keeps the request open: the points named so
+   * far are still there to be added to, and a request that closed on a flat set would throw
+   * away the teacher's choice for a mistake one more point would mend.
+   */
+  const finishCollecting = (): void => {
+    if (!collecting || collecting.request.atLeast === undefined) return;
+    if (selectedObjects.length < collecting.request.atLeast || collecting.action.effect.kind === 'collect') return;
+    if (collecting.action.disabled) {
+      dispatch({ type: 'set-message', message: collecting.action.hint ?? 'Это построение здесь невозможно' });
+      return;
+    }
+    setCollectingActionId(null);
+    runReadyAction(collecting.action);
   };
   const clearSelectionOnMiss = (): void => {
     if (collecting) {
@@ -4303,6 +4374,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 state={state}
                 resolved={resolved}
                 circles={circles}
+                polyhedra={polyhedra}
                 sections={sections}
                 bodies={bodies}
                 figureAnalysis={geometry.analysis}
@@ -4477,6 +4549,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 <span>{captureRequest.message}</span>
               </span>
               {captureRequest.progress ? <span className="capture-bar__progress">{captureRequest.progress}</span> : null}
+              {collectingActionId && collecting?.request.atLeast !== undefined
+                && selectedObjects.length >= collecting.request.atLeast ? (
+                <Button size="sm" variant="primary" onClick={finishCollecting}>
+                  Готово
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 onClick={() => {
@@ -4550,13 +4628,30 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   }
                 }}
                 onHoverPoint={setSceneHoverPointId}
-                onPickSegment={(ids, at, additive) => {
+                onPickSegment={(ids, at, additive, polyhedronId) => {
+                  // A side of a polyhedron on points names the polyhedron, wherever a press is waiting for an object.
+                  if (polyhedronId !== undefined && statementPickActive) {
+                    pickStatementReference({ kind: 'polyhedron', polyhedronId });
+                    return;
+                  }
+                  if (polyhedronId !== undefined && bodyTargetPickActive && activeSlotSpec) {
+                    if (targetTakes(activeSlotSpec.target, 'polyhedron')) {
+                      dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: polyhedronId });
+                    }
+                    return;
+                  }
                   if (statementPickActive) {
                     pickStatementReference({ kind: 'line', a: ids[0], b: ids[1] });
                     return;
                   }
                   const segment = segmentBetween(ids);
                   if (state.mode === 'select' && state.activeSlot === null) {
+                    // A side of a polyhedron on points is not a line of the scene: the press is on
+                    // the polyhedron, which is what the class sees there.
+                    if (polyhedronId !== undefined) {
+                      selectObject({ kind: 'polyhedron', id: polyhedronId }, true, additive);
+                      return;
+                    }
                     if (segment) {
                       selectObject({ kind: 'segment', id: segment.id, pointIds: ids }, state.activeSlot === null, additive);
                     } else {
@@ -5065,6 +5160,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 faces={geometry.faces}
                 resolved={resolved}
                 bodies={solveBodies}
+                polyhedra={solvePolyhedra}
                 sceneHoverPointId={sceneHoverPointId}
                 onStatementReferenceFocus={setStatementReference}
                 statementPickActive={statementPickActive}

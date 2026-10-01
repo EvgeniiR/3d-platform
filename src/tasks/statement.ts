@@ -9,11 +9,11 @@ import type { AppState } from '../app/store';
 import { roundBodyGivens, statementBodyText } from './bodyStatement';
 import { displayName } from '../math/format';
 import { dimensionalPlain } from '../math/dimension';
-import { describePlane, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
+import { describePlane, describePolyhedron, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
 import { getTemplate } from '../model/templates';
 import type { CueColor, TaskKind } from '../solve/types';
-import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, slotIds, taskTarget } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronId, slotIds, targetTakes, taskTarget } from '../solve/types';
 
 export interface ResolvedStatementReference {
   text: string;
@@ -70,6 +70,12 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'segment-length': {},
   'segment-ratio': { s1: 'a', s2: 'b' },
   'lines-position': { l1: 'a', l2: 'b' },
+  'prove-lines-parallel': { l1: 'a', l2: 'b' },
+  'prove-line-plane-parallel': { plane: 'a', line: 'b' },
+  'prove-planes-parallel': { plane1: 'a', plane2: 'b' },
+  'prove-lines-skew': { l1: 'a', l2: 'b' },
+  // The third segment is drawn muted (`aux`): it has no accent to promise.
+  'prove-segments-concurrent': { s1: 'a', s2: 'b' },
   'segment-plane-ratio': { plane: 'a' },
   'segment-plane-length': { plane: 'a' },
   'plane-equation': { plane: 'a' },
@@ -77,8 +83,14 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'tetrahedron-volume': {},
   'solid-volume': { body: 'result' },
   'solid-surface-area': { body: 'result' },
+  // The kind is a word, not a picture: the faces are drawn as auxiliary polygons, no single accent to promise.
+  'polyhedron-kind': {},
   section: { plane: 'a' },
   'section-kind': { plane: 'a' },
+  'construct-section': { plane: 'a' },
+  'construct-parallel-sections': {},
+  'construct-parallel-line': { point: 'b', line: 'a' },
+  'construct-projection': { point: 'b', direction: 'a' },
 };
 
 /**
@@ -174,6 +186,28 @@ export function resolveStatementReference(
         type: reference.kind,
       };
     }
+    case 'polyhedron': {
+      const polyhedron = state.scene.polyhedra.find((item) => item.id === reference.polyhedronId);
+      if (!polyhedron) {
+        return {
+          text: 'удалённый многогранник',
+          label: 'Многогранник больше не существует',
+          valid: false,
+          broken: true,
+          pointIds: [],
+          type: reference.kind,
+        };
+      }
+      const text = describePolyhedron(state.scene, polyhedron);
+      return {
+        text,
+        label: text.charAt(0).toUpperCase() + text.slice(1),
+        valid: true,
+        broken: false,
+        pointIds: polyhedron.refs.filter((id) => byId.has(id)),
+        type: reference.kind,
+      };
+    }
     case 'point': {
       const point = byId.get(reference.pointId);
       return {
@@ -237,9 +271,13 @@ export function resolveStatementReference(
       const ids = slotIds(state.slots[reference.key]);
       const accent = accentOf(state, reference.key);
       if (field?.target) {
-        const target = ids[0] ?? (field.target === 'figure-or-body' ? 'figure' : null);
+        const target = ids[0] ?? (targetTakes(field.target, 'figure') ? 'figure' : null);
         if (target === 'figure') {
           const resolved = resolveStatementReference(state, { kind: 'figure' }, validFaces);
+          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
+        }
+        if (target && isPolyhedronId(target)) {
+          const resolved = resolveStatementReference(state, { kind: 'polyhedron', polyhedronId: target }, validFaces);
           return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
         }
         if (target) {
@@ -310,6 +348,11 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
   'segment-length': [' найдите длину отрезка ', { kind: 'taskField', key: 'segment' }, '.'],
   'segment-ratio': [' найдите отношение длин отрезков ', { kind: 'taskField', key: 's1' }, ' и ', { kind: 'taskField', key: 's2' }, '.'],
   'lines-position': [' определите взаимное расположение прямых ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, '.'],
+  'prove-lines-parallel': [' докажите, что прямые ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, ' параллельны.'],
+  'prove-line-plane-parallel': [' докажите, что прямая ', { kind: 'taskField', key: 'line' }, ' параллельна плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
+  'prove-planes-parallel': [' докажите, что плоскости ', { kind: 'taskField', key: 'plane1' }, ' и ', { kind: 'taskField', key: 'plane2' }, ' параллельны.'],
+  'prove-lines-skew': [' докажите, что прямые ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, ' скрещиваются.'],
+  'prove-segments-concurrent': [' докажите, что отрезки ', { kind: 'taskField', key: 's1' }, ', ', { kind: 'taskField', key: 's2' }, ' и ', { kind: 'taskField', key: 's3' }, ' пересекаются в одной точке.'],
   'segment-plane-ratio': [' найдите, в каком отношении плоскость ', { kind: 'taskField', key: 'plane' }, ' делит отрезок ', { kind: 'taskField', key: 'from' }, { kind: 'taskField', key: 'to' }, ', считая от точки ', { kind: 'taskField', key: 'from' }, '.'],
   'segment-plane-length': [' найдите длину отрезка от точки ', { kind: 'taskField', key: 'from' }, ' до точки пересечения прямой ', { kind: 'taskField', key: 'from' }, { kind: 'taskField', key: 'to' }, ' с плоскостью ', { kind: 'taskField', key: 'plane' }, '.'],
   'plane-equation': [' составьте уравнение плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
@@ -324,8 +367,13 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
    */
   'solid-volume': [' найдите объём тела.'],
   'solid-surface-area': [' найдите площадь полной поверхности тела.'],
+  'polyhedron-kind': [' определите вид многогранника ', { kind: 'taskField', key: 'body' }, '.'],
   section: [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.'],
   'section-kind': [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и определите его вид.'],
+  'construct-section': [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, '.'],
+  'construct-parallel-sections': [' постройте две параллельные плоскости, проходящие через прямые ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, ', и сечения ими фигуры.'],
+  'construct-parallel-line': [' постройте прямую, проходящую через точку ', { kind: 'taskField', key: 'point' }, ' параллельно прямой ', { kind: 'taskField', key: 'line' }, '.'],
+  'construct-projection': [' постройте проекцию точки ', { kind: 'taskField', key: 'point' }, ' на плоскость ', { kind: 'taskField', key: 'plane' }, ' вдоль прямой ', { kind: 'taskField', key: 'direction' }, '.'],
 };
 
 function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
@@ -364,11 +412,18 @@ function templateParameterChunks(state: AppState): TemplateChunk[] {
  * A figure with no template sizes has no first sentence to write, and the question stands
  * alone: «Найдите объём тела: ABCD.»
  */
-function measuredSolidNodes(state: AppState, kind: 'solid-volume' | 'solid-surface-area'): StatementNode[] {
+/** The questions asked of the object a body field holds. */
+type BodyQuestionKind = 'solid-volume' | 'solid-surface-area' | 'polyhedron-kind';
+const isBodyQuestion = (kind: TaskKind): kind is BodyQuestionKind =>
+  kind === 'solid-volume' || kind === 'solid-surface-area' || kind === 'polyhedron-kind';
+
+function measuredSolidNodes(state: AppState, kind: BodyQuestionKind): StatementNode[] {
   const parameters = templateParameterChunks(state);
   const ask = kind === 'solid-volume'
     ? 'Найдите объём тела: '
-    : 'Найдите площадь полной поверхности тела: ';
+    : kind === 'solid-surface-area'
+      ? 'Найдите площадь полной поверхности тела: '
+      : 'Определите вид тела: ';
   return nodesFromChunks([
     ...(parameters.length > 0 ? ['Дана фигура с параметрами ', ...parameters, `. ${ask}`] : [ask]),
     { kind: 'taskField', key: 'body' },
@@ -401,7 +456,7 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
   }
   // A scene with a polyhedron, with or without round bodies beside it: the field names
   // the object, so the sentence follows whichever one the teacher measures.
-  if (hasVertices && (kind === 'solid-volume' || kind === 'solid-surface-area')) {
+  if (hasVertices && isBodyQuestion(kind)) {
     return measuredSolidNodes(state, kind);
   }
   const chunks: TemplateChunk[] = figureless

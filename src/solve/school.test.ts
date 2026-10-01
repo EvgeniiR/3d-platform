@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { radEq, type Rad } from '../math/rad';
 import { vEq, vLenSq, vSub } from '../math/vec3';
 import { resolveBodies } from '../model/bodies';
+import { resolvePolyhedra } from '../model/polyhedra';
+import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
 import type { Scene } from '../model/types';
@@ -226,7 +228,47 @@ describe('school proof parameter invariants',()=>{
     expect(lengths).toBeGreaterThan(80);
     expect(ratios).toBeGreaterThan(620);
   });
-
+  it('proves four claims by the school criteria and refuses the concurrency of segments, offering the coordinate proof',()=>{
+    const built=sceneFromTemplate('cube',{a:'4'});if(!built.ok)throw new Error(built.error);
+    const claims:[TaskKind,Record<string,string[]>,string][]=[
+      ['prove-lines-parallel',{l1:['A','B'],l2:['D','C']},'lines-parallel-conclusion'],
+      ['prove-line-plane-parallel',{line:['A','A1'],plane:['D','D1','C1']},'criterion-7'],
+      ['prove-planes-parallel',{plane1:['A','B','C'],plane2:['A1','B1','C1']},'criterion-9'],
+      ['prove-lines-skew',{l1:['A','B'],l2:['C','C1']},'skew-criterion'],
+    ];
+    for(const [kind,fields,last] of claims){
+      const school=solve(kind,{...sceneInput(built.scene,fields),method:'synthetic'}),coordinate=solve(kind,{...sceneInput(built.scene,fields),method:'coordinate'});
+      expect(school.ok,school.ok?kind:school.error).toBe(true);
+      expect(coordinate.ok,kind).toBe(true);
+      if(!school.ok||!coordinate.ok)continue;
+      expect(school.solution.steps.at(-1)?.id,kind).toBe(last);
+      expect(school.solution.answerText,kind).toBe(coordinate.solution.answerText);
+      expect(school.solution.steps.flatMap(step=>step.lines).join(' '),kind).not.toMatch(/\\vec|\\overrightarrow|\\begin\{vmatrix\}/);
+    }
+    const fields={s1:['A','C1'],s2:['B','D1'],s3:['C','A1']};
+    const refused=solve('prove-segments-concurrent',{...sceneInput(built.scene,fields),method:'synthetic'});
+    expect(refused.ok).toBe(false);
+    if(!refused.ok)expect(refused.error).toBe('Геометрический метод не доказывает, что три отрезка пересекаются в одной точке: школьного вывода для этого пока нет. Выберите координатно-векторный метод.');
+    expect(solve('prove-segments-concurrent',{...sceneInput(built.scene,fields),method:'coordinate'}).ok).toBe(true);
+  });
+  it('never takes a claimed parallelism of planes as its own premise',()=>{
+    // A cube's opposite faces are the claim of §9 пр. 1, and a prism's bases are parallel by definition —
+    // but not when their parallelism is what is being proved.
+    for(const [template,params,plane1,plane2] of [
+      ['cube',{a:'4'},['A','B','C'],['A1','B1','C1']],
+      ['cube',{a:'4'},['A','D','D1'],['B','C','C1']],
+      ['prism',{n:'3',a:'6',h:'6'},['A','B','C'],['A1','B1','C1']],
+      ['prism',{n:'6',a:'2',h:'3'},['A','B','C'],['A1','B1','C1']],
+    ] as [string,Record<string,string>,string[],string[]][]){
+      const built=sceneFromTemplate(template,params);if(!built.ok)throw new Error(built.error);
+      const result=solve('prove-planes-parallel',{...sceneInput(built.scene,{plane1,plane2}),method:'synthetic'});
+      expect(result.ok,result.ok?'':result.error).toBe(true);
+      if(!result.ok)continue;
+      const said=result.solution.steps.slice(0,-1).map(step=>[step.title,...step.lines,step.note??''].join(' ')).join(' ');
+      expect(said,`${template} ${plane1.join('')} ${plane2.join('')}`).not.toMatch(/противоположные грани|Основания призмы лежат в параллельных плоскостях|\(ABC\)\\parallel|\(A_\{1\}B_\{1\}C_\{1\}\)\\parallel/);
+      expect(result.solution.steps.at(-1)?.id).toBe('criterion-9');
+    }
+  });
   it('refuses the arguments a kind does not have, naming the ones it does',()=>{
     const built=sceneFromTemplate('cube',{a:'4'});if(!built.ok)throw new Error(built.error);
     const lines=sceneInput(built.scene,{l1:['A','B'],l2:['C','C1']});
@@ -346,7 +388,7 @@ function schoolCorpus():Proved[] {
     for(const slot of getTaskSpec(task.kind).slots)if(slot.target&&slotIds(loaded.loaded.slots[slot.key])[0])targets[task.kind]=slotIds(loaded.loaded.slots[slot.key])[0];
     const input:SolveInput={scene,allPoints:points,targets,slots:slotsToPoints(loaded.loaded.slots,points).slots,planes:givenPlanes(slotsToPoints(loaded.loaded.slots,points).planes),
       faces:figure.faces.map(face=>face.positions),
-      bodies:resolveBodies(scene,resolved).flatMap(body=>body.geometry?[{id:body.id,label:body.kind,geometry:body.geometry}]:[])};
+      bodies:resolveBodies(scene,resolved).flatMap(body=>body.geometry?[{id:body.id,label:body.kind,geometry:body.geometry}]:[]),polyhedra:polyhedronSolveInputs(scene,resolvePolyhedra(scene,resolved))};
     for(const method of task.methods??['coordinate']) {
       const result=solve(task.kind,{...input,method});
       expect(result.ok,`${task.id}/${method}: ${result.ok?'':result.error}`).toBe(true);

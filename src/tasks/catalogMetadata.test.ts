@@ -7,19 +7,33 @@ import {
   libraryFigure, libraryLevel, libraryMethodLabel, libraryMatchesMethod, matchesLibraryFilters,
 } from './catalogMetadata';
 
+/**
+ * Tasks that advertise one method although their kind has two, each with the reason. A reason that
+ * belongs to a whole family of tasks is a rule in the test below instead: a plane given by parallelism,
+ * a point built by a construction, a body on chosen points.
+ */
+const SINGLE_METHOD: Record<string, string> = {
+  'supplement1-prism-proof-a1l-abc': 'the school criterion finds no line of the plane ABC that the figure and the givens make parallel to A₁L: L is a point on B₁C₁ that no property of the prism ties to the base, so only the coordinate proof solves it',
+  'supplement1-cube-construct-projection-centre': 'the centre lies inside the cube, so the auxiliary plane through it meets the first face in a single known point with no direction of the trace, and the trace method has nothing to continue from',
+};
+
 describe('school catalogue filters', () => {
-  it('intersects every figure, method, level, and task kind without changing the collection', () => {
-    const originalIds = LIBRARY.map((task) => task.id);
-    const kinds = [...new Set(LIBRARY.map((task) => task.kind))];
-    for (const figure of LIBRARY_FIGURES) for (const method of LIBRARY_METHODS) for (const level of LIBRARY_LEVELS) for (const kind of kinds) {
-      const result = LIBRARY.filter((task) => matchesLibraryFilters(task, { figure: figure.id, method: method.id, level: level.id, kind }));
-      for (const task of LIBRARY) {
-        const expected = libraryFigure(task) === figure.id && libraryMatchesMethod(task, method.id) && libraryLevel(task) === level.id && task.kind === kind;
-        expect(result.includes(task)).toBe(expected);
+  // One test per figure: the sweep is figures x methods x levels x kinds x the whole library, and the
+  // library is long enough that a single test for all of them nears the time limit.
+  const kinds = [...new Set(LIBRARY.map((task) => task.kind))];
+  for (const figure of LIBRARY_FIGURES) {
+    it(`intersects every method, level, and task kind for the figure «${figure.label}» without changing the collection`, () => {
+      const originalIds = LIBRARY.map((task) => task.id);
+      for (const method of LIBRARY_METHODS) for (const level of LIBRARY_LEVELS) for (const kind of kinds) {
+        const result = LIBRARY.filter((task) => matchesLibraryFilters(task, { figure: figure.id, method: method.id, level: level.id, kind }));
+        for (const task of LIBRARY) {
+          const expected = libraryFigure(task) === figure.id && libraryMatchesMethod(task, method.id) && libraryLevel(task) === level.id && task.kind === kind;
+          expect(result.includes(task)).toBe(expected);
+        }
       }
-    }
-    expect(LIBRARY.map((task) => task.id)).toEqual(originalIds);
-  });
+      expect(LIBRARY.map((task) => task.id)).toEqual(originalIds);
+    }, 30000);
+  }
   it('gives every advertised family, method, and level a discoverable task', () => {
     for (const figure of LIBRARY_FIGURES) expect(LIBRARY.some((task) => libraryFigure(task) === figure.id), figure.label).toBe(true);
     for (const method of LIBRARY_METHODS) expect(LIBRARY.some((task) => libraryMatchesMethod(task, method.id)), method.label).toBe(true);
@@ -63,8 +77,10 @@ describe('school catalogue filters', () => {
       const byParallelism = Object.values(task.slots).some((value) => !Array.isArray(value));
       const byConfiguration = task.kind === 'segment-plane-ratio' || task.kind === 'segment-plane-length'
         || (task.extras ?? []).some((extra) => extra.def.kind === 'cross-plane' || extra.def.kind === 'cross-lines');
+      // The volume, surface and kind of a polyhedron on chosen points are read from its vertices' coordinates only.
+      const onPolyhedronObject = (task.polyhedra ?? []).length > 0 && Object.values(task.slots).some((value) => Array.isArray(value) && value.some((name) => /^polyhedron-\d+$/.test(name)));
       if (byParallelism) expect(task.methods).toContain('coordinate');
-      expect(task.methods?.length).toBeGreaterThanOrEqual(byConfiguration || byParallelism ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
+      expect(task.methods?.length).toBeGreaterThanOrEqual(byConfiguration || byParallelism || onPolyhedronObject || SINGLE_METHOD[task.id] !== undefined ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
       expect(task.expected).toBeTruthy();
       expect(task.oracleReason).toBeTruthy();
       expect(task.focus).toBeTruthy();
@@ -73,7 +89,7 @@ describe('school catalogue filters', () => {
   });
   it('includes genuinely different constructions instead of scale-only duplicates', () => {
     const authored = LIBRARY.filter((task) => task.sourceFamily === 'platform-school');
-    const structures = authored.map((task) => JSON.stringify([task.template.id, task.template.params.n ?? null, task.kind, task.slots, task.extras ?? []]));
+    const structures = authored.map((task) => JSON.stringify([task.template.id, task.template.params.n ?? null, task.kind, task.slots, task.extras ?? [], task.polyhedra ?? []]));
     expect(new Set(structures).size).toBe(structures.length);
     expect(new Set(authored.map((task) => task.topic)).size).toBeGreaterThanOrEqual(8);
   });

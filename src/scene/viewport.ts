@@ -79,6 +79,7 @@ import {
 import { radToNumber } from '../math/rad';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
+import { polyhedronOfEdgeId } from '../model/polyhedra';
 import type { Cue } from '../solve/types';
 import type { SceneObjectSelection } from '../app/selection';
 import { PALETTE } from './palette';
@@ -295,7 +296,12 @@ export interface ViewportCallbacks {
   allowPracticePick?: (hit: { kind: string; id?: string; pointIds?: readonly string[] }) => boolean;
   onPracticeMiss?: () => void;
   onPickPoint(id: string, additive: boolean): void;
-  onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean): void;
+  /**
+   * `polyhedronId` is set when the line is a side of a polyhedron on chosen points: such a
+   * side is drawn from the object and is no segment of the scene, so what a press selects
+   * is the object.
+   */
+  onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean, polyhedronId?: string): void;
   onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
   onPickSection(id: string, additive: boolean): void;
   onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
@@ -1777,6 +1783,22 @@ export class Viewport {
       this.segmentSelectionGroup.add(
         this.fatLine([...corners, corners[0]], PALETTE.selection, section.bold ? 8 : 6.5, false, true),
       );
+      return;
+    }
+    if (selection.kind === 'polyhedron') {
+      // Every side is lit, exactly as a selected section lights its whole outline.
+      for (const side of this.polyhedronSides(selection.id)) {
+        const halo = this.fatLine(
+          [new THREE.Vector3(...side.a), new THREE.Vector3(...side.b)],
+          PALETTE.selection,
+          side.bold ? 8 : 6.5,
+          false,
+          true,
+        );
+        halo.material.opacity = 0.36;
+        halo.material.transparent = true;
+        this.segmentSelectionGroup.add(halo);
+      }
       return;
     }
     if (selection.kind === 'body') {
@@ -3683,7 +3705,12 @@ export class Viewport {
     else if (hit.kind === 'circle') this.callbacks.onPickCircle(hit.id, hit.at, additive);
     else if (hit.kind === 'section') this.callbacks.onPickSection(hit.id, additive);
     else if (hit.kind === 'segment') {
-      this.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at, additive);
+      this.callbacks.onPickSegment(
+        hit.pointIds as [string, string],
+        hit.at,
+        additive,
+        polyhedronOfEdgeId(hit.segmentId) ?? undefined,
+      );
     }
     else this.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at }, additive);
   };
@@ -3728,7 +3755,9 @@ export class Viewport {
       : hit.kind === 'point'
         ? { kind: 'point', id: hit.id }
         : hit.kind === 'segment'
-          ? hit.segmentKind === 'edge'
+          ? polyhedronOfEdgeId(hit.segmentId) !== null
+            ? { kind: 'polyhedron', id: polyhedronOfEdgeId(hit.segmentId) as string }
+            : hit.segmentKind === 'edge'
             ? {
                 kind: 'edge',
                 key: hit.segmentId.replace(/^topology-/, ''),
@@ -4009,6 +4038,11 @@ export class Viewport {
     );
   }
 
+  /** The drawn sides of one polyhedron on points, found by the id they were given (`polyhedronEdgeId`). */
+  private polyhedronSides(id: string): RenderSegment[] {
+    return this.figure.segments.filter((segment) => polyhedronOfEdgeId(segment.id) === id);
+  }
+
   /** Точка чертежа, о которой объект: по ней меню находит своё место на экране. */
   private anchorOf(selection: SceneObjectSelection): THREE.Vector3 | null {
     switch (selection.kind) {
@@ -4034,6 +4068,13 @@ export class Viewport {
       case 'circle': {
         const circle = this.figure.circles.find((candidate) => candidate.id === selection.id);
         return circle ? new THREE.Vector3(...circle.center) : null;
+      }
+      case 'polyhedron': {
+        const sides = this.polyhedronSides(selection.id);
+        if (sides.length === 0) return null;
+        const centre = new THREE.Vector3();
+        for (const side of sides) centre.add(new THREE.Vector3(...side.a)).add(new THREE.Vector3(...side.b));
+        return centre.multiplyScalar(1 / (2 * sides.length));
       }
       case 'section': {
         const section = this.figure.sections.find((candidate) => candidate.id === selection.id);
