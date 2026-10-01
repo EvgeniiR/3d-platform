@@ -41,8 +41,10 @@ import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
+import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
 import { getTaskSpec, type SolutionMethod, type SolutionStep, type TaskKind } from './types';
+import { slotIds } from './types';
 
 const TERM = String.raw`(?:\d+|\\sqrt\{\d+\}|\d+\\sqrt\{\d+\})`;
 const BODY = String.raw`-?${TERM}(?:[+-]${TERM})*`;
@@ -196,13 +198,14 @@ function solution(task: LibraryTask, method: SolutionMethod) {
   const resolved = resolveScene(scene);
   const figure = computeFigure(scene, resolved);
   const points = toSolvePoints(figure);
-  const { slots } = slotsToPoints(loaded.loaded.slots, points);
+  const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
   const targets: Record<string, string> = {};
   for (const slot of getTaskSpec(task.kind).slots) {
-    if (slot.target && loaded.loaded.slots[slot.key]?.[0]) targets[task.kind] = loaded.loaded.slots[slot.key][0];
+    if (slot.target && slotIds(loaded.loaded.slots[slot.key])[0]) targets[task.kind] = slotIds(loaded.loaded.slots[slot.key])[0];
   }
   const result = solve(task.kind, {
     slots,
+    planes: givenPlanes(planes),
     allPoints: points,
     scene,
     method,

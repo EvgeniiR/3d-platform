@@ -579,7 +579,7 @@ export class SchoolProof {
     const namedCenter=this.source.points.find(point=>{
       const definition=point.def;
       if(['face-center','face-incenter','face-circumcenter','face-common-circle-center'].includes(definition.kind)&&'refs' in definition&&definition.refs.length===base.length&&base.every(p=>definition.refs.includes(p.id)))return true;
-      if(definition.kind==='foot-plane'&&kind==='pyramid'&&definition.point===vertices[n].id&&definition.refs.every(id=>base.some(p=>p.id===id)))return true;
+      if(definition.kind==='foot-plane'&&definition.form===undefined&&kind==='pyramid'&&definition.point===vertices[n].id&&definition.refs.every(id=>base.some(p=>p.id===id)))return true;
       if(definition.kind!=='midpoint')return false;
       const first=base.findIndex(p=>p.id===definition.a),second=base.findIndex(p=>p.id===definition.b);
       return first>=0&&second>=0&&n%2===0&&Math.abs(first-second)===n/2;

@@ -1,5 +1,5 @@
 import type { TaskKind } from '../solve/types';
-import { getTaskSpec } from '../solve/types';
+import { getTaskSpec, slotHasValue } from '../solve/types';
 import type { AppState } from './store';
 
 /** The confirmation shared by every shortcut that replaces the current task setup. */
@@ -10,7 +10,7 @@ export interface TaskReplacementConfirmation {
 }
 
 export function hasMeaningfulTaskWork(state: AppState): boolean {
-  return state.statement.edited || Object.values(state.slots).some((ids) => ids.length > 0);
+  return state.statement.edited || Object.values(state.slots).some(slotHasValue);
 }
 
 /**

@@ -8,30 +8,40 @@ import { PLAIN_SCALE } from '../math/dimension';
 
 import { displayName } from '../math/format';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
-import type { Scene } from '../model/types';
-import type { SolutionMethod, TaskKind } from '../solve/types';
+import { addPoint, faceRefsForDisplay, mapDefinitionRefs, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
+import { recognizeFaceCenter, type FaceCenterDefinition } from '../model/faceCenter';
+import { recognizePolyhedronCenter, type PolyhedronCenterDefinition } from '../model/polyhedronCenter';
+import type { PointDef, Scene } from '../model/types';
+import { getTaskSpec, threePointPlaneOnly, type SlotValue, type SolutionMethod, type TaskKind } from '../solve/types';
+import { formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
 import { SCHOOL_CORPUS } from './schoolCorpus';
 import { SUPPLEMENT1 } from './supplement1';
 
+/**
+ * A point definition as a task-book entry writes it: every reference is a name, either a
+ * vertex or an extra listed earlier. The circle-based kinds are absent: the task book
+ * authors no circles. A centre may omit its `definition`; the loader recognises it exactly
+ * as the editor does and refuses a mismatch.
+ */
+export type LibraryPointDef =
+  | Exclude<PointDef, { kind: 'face-center' | 'polyhedron-center' | 'on-circle' | 'cross-circle' }>
+  | (Omit<Extract<PointDef, { kind: 'face-center' }>, 'definition'> & { definition?: FaceCenterDefinition })
+  | (Omit<Extract<PointDef, { kind: 'polyhedron-center' }>, 'definition'> & { definition?: PolyhedronCenterDefinition });
+
 export interface LibraryExtraPoint {
   name: string;
-  def:
-    | { kind: 'midpoint'; a: string; b: string }
-    | { kind: 'ratio'; a: string; b: string; m: string; n: string }
-    | { kind: 'coords'; x: string; y: string; z: string }
-    | {
-        kind: 'on-body';
-        bodyId: string;
-        surface: 'base' | 'top' | 'side' | 'sphere';
-        chart?: 'positive' | 'negative';
-        u: string;
-        v: string;
-        t?: string;
-      };
+  def: LibraryPointDef;
 }
+
+/**
+ * A field of a task-book record, in point names: the list every field holds, or — in a plane
+ * field that accepts it (`SlotSpec.planeDefinitions`) — a plane given by parallelism, `refs`
+ * in the flat layout of its form: «(K, L ∥ SC)» is `{ refs: ['K', 'L', 'S', 'C'], form:
+ * 'parallel-line' }`.
+ */
+export type LibrarySlotValue = string[] | { refs: string[]; form: PlaneForm };
 
 export interface LibraryTask {
   id: string;
@@ -39,22 +49,29 @@ export interface LibraryTask {
   /** Авторская формулировка с явными предметными плейсхолдерами `{figure}`, `{field:key}` и т. п. */
   statement: string;
   template: { id: string; params: Record<string, string> };
+  /**
+   * A polyhedron given by its vertices; only with `template: { id: 'empty', params: {} }`.
+   * The loaded scene has no template, so no premises by definition apply (D-030).
+   */
+  vertices?: { name: string; x: string; y: string; z: string }[];
   /** Вспомогательные точки (середины рёбер и т. п.), задаются по именам вершин. */
   extras?: LibraryExtraPoint[];
   /** Отрезки, которые стоит провести для наглядности (по именам точек). */
   drawn?: [string, string][];
   kind: TaskKind;
   /** Заполнение слотов задачи именами точек. */
-  slots: Record<string, string[]>;
+  slots: Record<string, LibrarySlotValue>;
   /** Oracle fixture: используется только тестом соответствия задач решателю. */
   expected?: string;
+  /** Oracle fixture for `Solution.answerText`, the answer in words; absent when the answer has none. */
+  expectedText?: string;
   /** Preferred classroom method; advertised alternatives are covered by corpus checks. */
   method?: SolutionMethod;
   methods?: SolutionMethod[];
   level?: 'foundation' | 'standard' | 'exam';
   /** Which collection the task belongs to; absent means the core taskbook (`catalogMetadata.ts`). */
   collection?: 'core' | 'supplement-1';
-  topic?: 'right-triangles' | 'cosine-rule' | 'projections' | 'linear-angle' | 'areas' | 'volumes' | 'similarity' | 'sections' | 'coordinates' | 'round-solids';
+  topic?: 'right-triangles' | 'cosine-rule' | 'projections' | 'linear-angle' | 'areas' | 'volumes' | 'similarity' | 'sections' | 'coordinates' | 'round-solids' | 'parallelism';
   /** A learning objective, shown without disclosing the answer. */
   focus?: string;
   sourceFamily?: 'platform-school';
@@ -419,11 +436,28 @@ export const LIBRARY: LibraryTask[] = [
   ...SUPPLEMENT1,
 ];
 
+/** Names written in a task-book record, spoken the way the board speaks them. */
+const RECORD_NAMES: PlaneNames = {
+  point: displayName,
+  line: (a, b) => displayName(a) + displayName(b),
+  plane: (refs) => refs.map(displayName).join(''),
+};
+
+/** A field of a record as the card shows it: its points, or its plane in the field style. */
+function libraryFieldText(value: LibrarySlotValue | undefined): string {
+  if (value === undefined) return '';
+  if (Array.isArray(value)) return value.map(displayName).join('');
+  const def = readPlaneRef(value);
+  return typeof def === 'string' ? value.refs.map(displayName).join('') : formatPlane(def, RECORD_NAMES, 'field');
+}
+
 /** Плоский текст нужен карточкам задачника; рабочий документ получает структурированные узлы. */
 export function libraryStatementText(task: LibraryTask): string {
   // Preview text needs names, not a resolved hull or lesson constructions.
   const built = sceneFromTemplate(task.template.id, task.template.params);
-  const figure = built.ok
+  const figure = task.vertices
+    ? task.vertices.map((vertex) => displayName(vertex.name)).join('')
+    : built.ok
     ? built.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
     : 'фигура';
   return task.statement.replace(/\{(figure|body|field|param|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
@@ -434,7 +468,7 @@ export function libraryStatementText(task: LibraryTask): string {
       // the magnitude belongs to the document a teacher opens it into.
       return body ? statementBodyText(built.scene, body, PLAIN_SCALE) : 'тело';
     }
-    if (kind === 'field') return (task.slots[raw] ?? []).map(displayName).join('');
+    if (kind === 'field') return libraryFieldText(task.slots[raw]);
     if (kind === 'param') return task.template.params[raw] ?? '?';
     if (kind === 'point') return displayName(raw);
     if (kind === 'line' || kind === 'face') return raw.split(',').map(displayName).join('');
@@ -446,7 +480,7 @@ export interface LoadedTask {
   scene: Scene;
   method: SolutionMethod;
   /** Слоты задачи, заполненные идентификаторами точек. */
-  slots: Record<string, string[]>;
+  slots: Record<string, SlotValue>;
   statement: StatementNode[];
 }
 
@@ -463,24 +497,84 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
   const idByName = new Map(scene.points.map((p) => [p.name, p.id]));
   const resolveName = (name: string): string | null => idByName.get(name) ?? null;
 
-  for (const extra of task.extras ?? []) {
-    const def = extra.def;
-    let converted;
-    if (def.kind === 'midpoint') {
-      const a = resolveName(def.a);
-      const b = resolveName(def.b);
-      if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${displayName(extra.name)}` };
-      converted = { kind: 'midpoint' as const, a, b };
-    } else if (def.kind === 'ratio') {
-      const a = resolveName(def.a);
-      const b = resolveName(def.b);
-      if (!a || !b) return { ok: false, error: `Не найдена вершина для точки ${displayName(extra.name)}` };
-      converted = { kind: 'ratio' as const, a, b, m: def.m, n: def.n };
-    } else if (def.kind === 'coords') {
-      converted = { kind: 'coords' as const, x: def.x, y: def.y, z: def.z };
-    } else {
-      converted = { ...def };
+  if (task.vertices) {
+    if (task.template.id !== 'empty' || Object.keys(task.template.params).length > 0) {
+      return { ok: false, error: 'Многогранник по координатам задаётся только с пустой заготовкой' };
     }
+    for (const vertex of task.vertices) {
+      if (idByName.has(vertex.name)) {
+        return { ok: false, error: `Вершина ${displayName(vertex.name)} названа дважды` };
+      }
+      const added = addPoint(scene, {
+        name: vertex.name,
+        role: 'vertex',
+        def: { kind: 'coords', x: vertex.x, y: vertex.y, z: vertex.z },
+      });
+      scene = added.scene;
+      idByName.set(vertex.name, added.id);
+    }
+    // Typed-in vertices are no template's figure: nothing about them is true by definition.
+    scene = { ...scene, template: null };
+  }
+
+  const extras = task.extras ?? [];
+  const hullFaces = extras.length > 0 ? computeFigure(scene, resolveScene(scene)).faces : [];
+  const vertexPositions = resolveScene(scene).byId;
+
+  for (const extra of extras) {
+    if (idByName.has(extra.name)) {
+      return { ok: false, error: `Точка ${displayName(extra.name)} уже есть в фигуре` };
+    }
+    const unknown: string[] = [];
+    const mapRef = (name: string): string => {
+      const id = idByName.get(name);
+      if (!id) unknown.push(name);
+      return id ?? name;
+    };
+    let converted = mapDefinitionRefs(extra.def as PointDef, mapRef);
+    if (unknown.length > 0) {
+      return { ok: false, error: `Не найдена точка «${displayName(unknown[0])}» для точки ${displayName(extra.name)}` };
+    }
+
+    if (
+      converted.kind === 'face-center' || converted.kind === 'face-incenter' || converted.kind === 'face-circumcenter'
+      || converted.kind === 'face-common-circle-center' || converted.kind === 'on-face'
+    ) {
+      const refs = converted.refs;
+      const face = hullFaces.find((candidate) => sameSet(candidate.ids, refs));
+      const notFace = { ok: false as const, error: `Точка ${displayName(extra.name)}: ${refs.map((id) => displayName(nameOfId(scene, id))).join('')} — не грань фигуры` };
+      if (!face) return notFace;
+      if (converted.kind === 'on-face') {
+        // u and v are measured from the first, second and last vertex: the order is the author's, but must go round the face.
+        if (!isCyclicOrder(refs, face.ids)) return notFace;
+      } else {
+        const shown = faceRefsForDisplay(scene, face.ids);
+        converted = { ...converted, refs: shown };
+        if (converted.kind === 'face-center') {
+          const positions = shown.map((id) => vertexPositions.get(id)!.position!);
+          const recognized = recognizeFaceCenter(positions);
+          if (!recognized.supported) return { ok: false, error: `Точка ${displayName(extra.name)}: ${recognized.reason}` };
+          const given = (extra.def as { definition?: string }).definition;
+          if (given !== undefined && given !== recognized.definition) {
+            return { ok: false, error: `Точка ${displayName(extra.name)}: центр грани не «${given}», а «${recognized.definition}»` };
+          }
+          converted = { ...converted, definition: recognized.definition };
+        }
+      }
+    } else if (converted.kind === 'polyhedron-center') {
+      const positions = converted.refs.map((id) => vertexPositions.get(id)?.position ?? null);
+      if (positions.some((position) => position === null)) {
+        return { ok: false, error: `Точка ${displayName(extra.name)}: у вершины нет координат` };
+      }
+      const recognized = recognizePolyhedronCenter(positions as NonNullable<(typeof positions)[number]>[]);
+      if (!recognized.supported) return { ok: false, error: `Точка ${displayName(extra.name)}: ${recognized.reason}` };
+      const given = (extra.def as { definition?: string }).definition;
+      if (given !== undefined && given !== recognized.definition) {
+        return { ok: false, error: `Точка ${displayName(extra.name)}: центр многогранника не «${given}», а «${recognized.definition}»` };
+      }
+      converted = { ...converted, definition: recognized.definition };
+    }
+
     const added = addPoint(scene, { name: extra.name, role: 'aux', def: converted });
     scene = added.scene;
     idByName.set(extra.name, added.id);
@@ -495,21 +589,33 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     scene = withSegment(scene, edges, a, b, 'drawn');
   }
 
-  const slots: Record<string, string[]> = {};
+  const slots: Record<string, SlotValue> = {};
   const bodyIds = new Set(scene.bodies.map((body) => body.id));
-  for (const [key, names] of Object.entries(task.slots)) {
+  const specs = getTaskSpec(task.kind).slots;
+  for (const [key, value] of Object.entries(task.slots)) {
+    const names = Array.isArray(value) ? value : value.refs;
     const ids: string[] = [];
     for (const name of names) {
       const id = resolveName(name) ?? (bodyIds.has(name) ? name : null);
       if (!id) return { ok: false, error: `В задаче не найден объект ${name}` };
       ids.push(id);
     }
-    slots[key] = ids;
+    if (Array.isArray(value)) {
+      slots[key] = ids;
+      continue;
+    }
+    // A plane given by parallelism: the same checks the document parser makes, so a record
+    // that no saved lesson could hold never reaches the board.
+    const spec = specs.find((candidate) => candidate.key === key);
+    if (!spec?.planeDefinitions) return { ok: false, error: spec ? threePointPlaneOnly(spec) : `В задаче нет поля ${key}` };
+    const read = readPlaneRef({ refs: ids, form: value.form });
+    if (typeof read === 'string') return { ok: false, error: `Поле ${key}: ${read}` };
+    slots[key] = { refs: ids, form: value.form };
   }
 
   const resolved = resolveScene(scene);
   if (resolved.errors.length > 0) {
-    return { ok: false, error: `Ошибка в координатах: ${resolved.errors[0].message}` };
+    return { ok: false, error: `Ошибка в координатах точки ${displayName(resolved.errors[0].name)}: ${resolved.errors[0].message}` };
   }
 
   const statement = compileStatementTemplate(task.statement, (name) => idByName.get(name) ?? null);
@@ -520,4 +626,24 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
 
 export function findLibraryTask(id: string): LibraryTask | undefined {
   return LIBRARY.find((task) => task.id === id);
+}
+
+function sameSet(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && new Set(left).size === left.length && left.every((id) => right.includes(id));
+}
+
+function nameOfId(scene: Scene, id: string): string {
+  return scene.points.find((point) => point.id === id)?.name ?? id;
+}
+
+/** `order` visits the face's vertices round its boundary, from any start and in either direction. */
+function isCyclicOrder(order: readonly string[], face: readonly string[]): boolean {
+  const n = face.length;
+  if (order.length !== n) return false;
+  for (const direction of [1, n - 1]) {
+    const start = face.indexOf(order[0]);
+    if (start < 0) return false;
+    if (order.every((id, index) => face[(start + index * direction) % n] === id)) return true;
+  }
+  return false;
 }

@@ -121,3 +121,26 @@ describe('a point beyond the ends of a line', () => {
     expect(lines.map((line) => unreachedLinePhrase(state.scene, line))).toEqual(['отрезка DM', 'ребра BC']);
   });
 });
+
+/** A line «through A, parallel to BC» is not drawn, so it has no ends the point could pass. */
+describe('a point on a line given by a direction', () => {
+  const cube = createInitialState();
+
+  it('names no line for a projection along a direction', () => {
+    const id = (name: string) => idOf(cube, name);
+    const state = run(cube, {
+      type: 'add-derived-point',
+      def: { kind: 'cross-plane', a: id('A'), along: [id('B'), id('C1')], refs: [id('A1'), id('B1'), id('C1')] },
+    });
+    expect(ask(state)).toEqual([]);
+  });
+
+  it('names only the drawn second line of a crossing', () => {
+    const id = (name: string) => idOf(cube, name);
+    const state = run(cube, {
+      type: 'add-derived-point',
+      def: { kind: 'cross-lines', a: id('A'), along: [id('B'), id('C1')], c: id('D'), d: id('D1') },
+    });
+    for (const line of ask(state)) expect([line.a, line.b].sort()).toEqual([id('D'), id('D1')].sort());
+  });
+});

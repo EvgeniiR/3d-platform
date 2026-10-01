@@ -7,15 +7,17 @@ import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
 import type { Scene } from '../model/types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { SchoolProof } from './schoolProof';
+import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
 import { solve, type SolveInput } from './solvers';
 import { getTaskSpec, type Cue, type Pt, type SolutionMethod, type SolutionStep, type TaskKind } from './types';
+import { slotIds, type SlotValue } from './types';
 
 function inputFor(id: string): {kind:typeof LIBRARY[number]['kind'];input:SolveInput} {
   const task=LIBRARY.find(task=>task.id===id)!;
   const loaded=loadLibraryTask(task);
   if(!loaded.ok)throw new Error(loaded.error);
   const scene=loaded.loaded.scene,resolved=resolveScene(scene),figure=computeFigure(scene,resolved),points=toSolvePoints(figure);
-  return {kind:task.kind,input:{scene,slots:slotsToPoints(loaded.loaded.slots,points).slots,allPoints:points,faces:figure.faces.map(face=>face.positions)}};
+  return {kind:task.kind,input:{scene,slots:slotsToPoints(loaded.loaded.slots,points).slots,planes:givenPlanes(slotsToPoints(loaded.loaded.slots,points).planes),allPoints:points,faces:figure.faces.map(face=>face.positions)}};
 }
 
 describe('independent school proofs',()=>{
@@ -46,7 +48,7 @@ describe('independent school proofs',()=>{
   });
 });
 
-function sceneInput(scene:Scene,slots:Record<string,string[]>):SolveInput {
+function sceneInput(scene:Scene,slots:Record<string, SlotValue>):SolveInput {
   const figure=computeFigure(scene,resolveScene(scene)),points=toSolvePoints(figure);
   return {scene,allPoints:points,faces:figure.faces.map(face=>face.positions),slots:slotsToPoints(slots,points).slots};
 }
@@ -168,11 +170,12 @@ describe('school proof parameter invariants',()=>{
     }
     expect(checked).toBeGreaterThan(20);
   },30000);
-  it('answers every pair of lines of a figure the way the coordinate argument does',()=>{
-    const figures:[string,Record<string,string>][]=[['cube',{a:'4'}],['box',{a:'3',b:'4',c:'12'}],
+  const lineFigures:[string,Record<string,string>][]=[['cube',{a:'4'}],['box',{a:'3',b:'4',c:'12'}],
       ['prism',{n:'3',a:'6',h:'8',origin:'vertex'}],['prism',{n:'6',a:'2',h:'3',origin:'vertex'}],
       ['pyramid',{n:'4',a:'6',h:'4',origin:'center'}],['tetrahedron',{a:'6'}]];
-    for(const [template,params] of figures) {
+  it.each(lineFigures.map(([template,params],index)=>[index,template,JSON.stringify(params)] as const))('answers every pair of lines of a figure the way the coordinate argument does: figure %i, %s %s',(index)=>{
+    {
+      const [template,params]=lineFigures[index];
       const built=sceneFromTemplate(template,params);if(!built.ok)throw new Error(built.error);
       const names=built.scene.points.filter(point=>point.role==='vertex').map(point=>point.name).slice(0,8);
       const lines=names.flatMap((a,index)=>names.slice(index+1).map(b=>[a,b]));
@@ -186,6 +189,63 @@ describe('school proof parameter invariants',()=>{
       }
     }
   },30000);
+  const measureFigures:[string,Record<string,string>][]=[['cube',{a:'4'}],['box',{a:'3',b:'4',c:'12'}],
+      ['prism',{n:'3',a:'6',h:'8',origin:'vertex'}],['prism',{n:'6',a:'2',h:'3',origin:'vertex'}],
+      ['pyramid',{n:'4',a:'6',h:'4',origin:'center'}],['pyramid',{n:'3',a:'6',h:'6',origin:'center'}],['tetrahedron',{a:'6'}]];
+  let lengths=0,ratios=0,figuresRun=0;
+  it.each(measureFigures.map(([template,params],index)=>[index,template,JSON.stringify(params)] as const))('measures every segment and every pair of segments as the coordinate argument does: figure %i, %s %s',(index)=>{
+    figuresRun++;
+    {
+      const [template,params]=measureFigures[index];
+      const built=sceneFromTemplate(template,params);if(!built.ok)throw new Error(built.error);
+      const names=built.scene.points.filter(point=>point.role==='vertex').map(point=>point.name).slice(0,8);
+      const segments=names.flatMap((a,index)=>names.slice(index+1).map(b=>[a,b]));
+      for(const segment of segments) {
+        const input=sceneInput(built.scene,{segment});
+        const synthetic=solve('segment-length',{...input,method:'synthetic'});
+        if(!synthetic.ok)continue;
+        lengths++;
+        const coordinate=solve('segment-length',{...input,method:'coordinate'});
+        expect(coordinate.ok).toBe(true);
+        if(coordinate.ok)expect(synthetic.solution.answerTex,`${template}: ${segment.join('')}`).toBe(coordinate.solution.answerTex);
+      }
+      for(let first=0;first<segments.length;first++)for(let second=0;second<segments.length;second+=3) {
+        if(first===second)continue;
+        const input=sceneInput(built.scene,{s1:segments[first],s2:segments[second]});
+        const synthetic=solve('segment-ratio',{...input,method:'synthetic'});
+        if(!synthetic.ok)continue;
+        ratios++;
+        const coordinate=solve('segment-ratio',{...input,method:'coordinate'});
+        expect(coordinate.ok).toBe(true);
+        if(coordinate.ok)expect(synthetic.solution.answerTex,`${template}: ${segments[first].join('')} / ${segments[second].join('')}`).toBe(coordinate.solution.answerTex);
+      }
+    }
+  },60000);
+  it('has measured every figure, and enough segments and pairs of segments',()=>{
+    expect(figuresRun).toBe(measureFigures.length);
+    expect(lengths).toBeGreaterThan(80);
+    expect(ratios).toBeGreaterThan(620);
+  });
+
+  it('refuses the arguments a kind does not have, naming the ones it does',()=>{
+    const built=sceneFromTemplate('cube',{a:'4'});if(!built.ok)throw new Error(built.error);
+    const lines=sceneInput(built.scene,{l1:['A','B'],l2:['C','C1']});
+    const geometric=solve('lines-position',{...lines,method:'synthetic'});
+    expect(geometric.ok).toBe(false);
+    if(!geometric.ok)expect(geometric.error).toMatch(/^Геометрический метод не определяет взаимное расположение прямых: .* Выберите координатно-векторный метод\.$/);
+    for(const method of ['traces','volume'] as const) {
+      const refused=solve('lines-position',{...lines,method});
+      expect(refused.ok,method).toBe(false);
+      if(!refused.ok)expect(refused.error,method).toMatch(/Выберите координатно-векторный метод\.$/);
+    }
+    const segment=sceneInput(built.scene,{segment:['A','C1']});
+    const traces=solve('segment-length',{...segment,method:'traces'});
+    expect(traces.ok).toBe(false);
+    if(!traces.ok)expect(traces.error).toBe('Метод следов только строит сечение многогранника и эту задачу не решает. Выберите геометрический или координатно-векторный метод.');
+    const volume=solve('segment-ratio',{...sceneInput(built.scene,{s1:['A','C1'],s2:['A','C']}),method:'volume'});
+    expect(volume.ok).toBe(false);
+    if(!volume.ok)expect(volume.error).toMatch(/Выберите геометрический или координатно-векторный метод\.$/);
+  });
   it('sweeps rational divisions and extensions with similarity and volume ratios',()=>{
     const built=sceneFromTemplate('tetrahedron',{a:'6'});if(!built.ok)throw new Error(built.error);
     for(const t of ['-2','-1/10','1/1000000','1/3','1/2','2/3','11/10','3']) {
@@ -283,8 +343,8 @@ function schoolCorpus():Proved[] {
     const loaded=loadLibraryTask(task);if(!loaded.ok)throw new Error(loaded.error);
     const scene=loaded.loaded.scene,resolved=resolveScene(scene),figure=computeFigure(scene,resolved);
     const points=toSolvePoints(figure),targets:Record<string,string>={};
-    for(const slot of getTaskSpec(task.kind).slots)if(slot.target&&loaded.loaded.slots[slot.key]?.[0])targets[task.kind]=loaded.loaded.slots[slot.key][0];
-    const input:SolveInput={scene,allPoints:points,targets,slots:slotsToPoints(loaded.loaded.slots,points).slots,
+    for(const slot of getTaskSpec(task.kind).slots)if(slot.target&&slotIds(loaded.loaded.slots[slot.key])[0])targets[task.kind]=slotIds(loaded.loaded.slots[slot.key])[0];
+    const input:SolveInput={scene,allPoints:points,targets,slots:slotsToPoints(loaded.loaded.slots,points).slots,planes:givenPlanes(slotsToPoints(loaded.loaded.slots,points).planes),
       faces:figure.faces.map(face=>face.positions),
       bodies:resolveBodies(scene,resolved).flatMap(body=>body.geometry?[{id:body.id,label:body.kind,geometry:body.geometry}]:[])};
     for(const method of task.methods??['coordinate']) {

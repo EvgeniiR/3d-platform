@@ -64,6 +64,33 @@ describe('ссылка на сцену', () => {
     expect(incoming.document.scene.points.find((candidate) => candidate.id === point.id)?.hidden).toBe(true);
   });
 
+  it('carries a section and points given by parallelism unchanged', () => {
+    atLocation();
+    const start = createInitialState();
+    const id = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
+    const withMids = [['A', 'B'], ['B', 'C']].reduce((state, [a, b]) => reducer(state, {
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: id(a), b: id(b) },
+    }), start);
+    const [k, l] = withMids.scene.points.slice(-2).map((point) => point.id);
+    const plane = { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' as const };
+    const cut = reducer(withMids, { type: 'add-section', plane });
+    const built = reducer(reducer(cut, { type: 'add-section-parts', id: cut.scene.sections[0].id }), {
+      type: 'add-derived-point',
+      def: { kind: 'reflect-plane', point: k, refs: [id('D1'), id('A'), id('B'), id('C')], form: 'parallel-plane' },
+    });
+    expect(built.scene.sections[0].form).toBe('parallel-line');
+    expect(built.scene.points.filter((point) => 'form' in point.def)).toHaveLength(3);
+
+    const document = toDocumentState(built);
+    const incoming = readShare(new URL(shareUrlEmbedded(document)).hash);
+    expect(incoming?.kind).toBe('embedded');
+    if (incoming?.kind !== 'embedded') return;
+    expect(incoming.document.scene.sections).toStrictEqual(document.scene.sections);
+    expect(incoming.document.scene.points).toStrictEqual(document.scene.points);
+    expect(incoming.document.scene).toEqual(document.scene);
+  });
+
   it('ссылка на облачный снимок несёт только идентификатор', () => {
     atLocation();
     const record = shareRecord(toDocumentState(createInitialState()), 'Куб');

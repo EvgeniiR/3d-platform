@@ -13,16 +13,18 @@ import {LIBRARY,loadLibraryTask} from '../tasks/library';
 import {SchoolProof} from './schoolProof';
 import {solve,type SolveInput} from './solvers';
 import type {Solution,TaskKind} from './types';
+import { type SlotValue } from './types';
 
 function make(id:string,params:Record<string,string>):Scene{const result=sceneFromTemplate(id,params);if(!result.ok)throw Error(result.error);return result.scene;}
-function input(scene:Scene,slots:Record<string,string[]>):SolveInput{const resolved=resolveScene(scene);expect(resolved.errors).toEqual([]);const figure=computeFigure(scene,resolved),points=toSolvePoints(figure);return {scene,allPoints:points,slots:slotsToPoints(slots,points).slots,faces:figure.faces.map(f=>f.positions)};}
+function input(scene:Scene,slots:Record<string, SlotValue>):SolveInput{const resolved=resolveScene(scene);expect(resolved.errors).toEqual([]);const figure=computeFigure(scene,resolved),points=toSolvePoints(figure);return {scene,allPoints:points,slots:slotsToPoints(slots,points).slots,faces:figure.faces.map(f=>f.positions)};}
 function result(kind:TaskKind,data:SolveInput):Solution{const answer=solve(kind,{...data,method:'synthetic'});expect(answer.ok,answer.ok?'':answer.error).toBe(true);if(!answer.ok)throw Error(answer.error);return answer.solution;}
 function permutations<T>(items:T[]):T[][]{return items.length?items.flatMap((item,index)=>permutations(items.filter((_,i)=>i!==index)).map(rest=>[item,...rest])):[[]];}
 const lines=(solution:Solution)=>solution.steps.flatMap(step=>step.lines).join('\n');
 
-it('keeps signed positions separate from nonnegative lengths for feet on every regular-base edge',()=>{
-  const locations=new Set<string>();
-  for(const n of ['3','4','6','8','12'])for(const a of ['1/3','3','6'])for(const h of ['1','4']){
+describe('signed positions of feet on regular-base edges',()=>{
+const locations=new Set<string>();
+it.each(['3','4','6','8','12'])('keeps signed positions separate from nonnegative lengths for feet on every regular-base edge: n=%s',n=>{
+  for(const a of ['1/3','3','6'])for(const h of ['1','4']){
     const scene=make('prism',{n,a,h,origin:'vertex'}),proof=new SchoolProof(scene,input(scene,{}).allPoints),base=proof.vertices.slice(0,Number(n));
     for(let i=0;i<base.length;i++)for(const point of base)for(const reversed of [false,true]){
       const endpoints=[base[i],base[(i+1)%base.length]], [first,second]=reversed?endpoints.reverse():endpoints;
@@ -42,12 +44,15 @@ it('keeps signed positions separate from nonnegative lengths for feet on every r
       for(const line of position.lines)expect(()=>katex.renderToString(line,{throwOnError:true})).not.toThrow();
     }
   }
+},20000);
+it('shows a foot before, between and after the edge',()=>{
   const interiorScene=make('prism',{n:'3',a:'6',h:'8',origin:'vertex'}),interiorProof=new SchoolProof(interiorScene,input(interiorScene,{}).allPoints);
   const interior=interiorProof.footLine(interiorProof.point('A'),interiorProof.point('B'),interiorProof.point('C1'));
   const interiorPosition=interior.positionSteps!.find(step=>step.title==='Положение основания высоты')!;
   expect(interiorPosition.note).toContain('между');expect(interiorPosition.lines.at(-1)).toContain('=|t|=');locations.add('between');
   expect([...locations].sort()).toEqual(['after','before','between']);
-},20000);
+});
+});
 
 it('preserves selected axial planes through endpoint aliases, all argument orders and reordered storage',()=>{
   for(const n of ['4','6','8','12'])for(const origin of ['center','vertex']){

@@ -125,7 +125,8 @@ export default defineConfig({
        * проверки раскладки.
        */
       name: 'board',
-      testMatch: /(board|targets|layout|net|projection|section-picking|sketch|drag|scene-ink)\.spec\.ts$/,
+      // Anchored at the file name: `parallel-projection.spec.ts` is not `projection.spec.ts`.
+      testMatch: /(^|[\\/])(board|targets|layout|net|projection|front-face|section-picking|sketch|drag|scene-ink)\.spec\.ts$/,
       // У доски нет hover; мышиные preview/drag проверки остаются в desktop,
       // а здесь проверяются coarse-pointer и touch сценарии.
       grepInvert: /@mouse/,

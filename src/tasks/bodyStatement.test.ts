@@ -3,6 +3,7 @@ import { createInitialState, reducer } from '../app/store';
 import { givenRoundBodyHeight } from './bodyStatement';
 import { generatedStatementWarning, statementParts, statementText } from './statement';
 import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
+import { slotIds } from '../solve/types';
 
 for (const template of ['cylinder', 'cone', 'sphere'] as const) {
   describe(`generated ${template} task givens`, () => {
@@ -121,7 +122,7 @@ it('asks only for necessary givens when a cylinder section is fixed by generator
     expect(generatedStatementWarning(volume)).toContain('положение центров');
     const missingRadius = { ...state, scene: { ...state.scene, bodies: state.scene.bodies.map(body => ({ ...body, radius: { kind: 'to-point' as const, from: 'O', to: 'O1' } })) } };
     expect(generatedStatementWarning(missingRadius)).toContain('длину радиуса');
-    const undefinedPlane = { ...state, slots: { ...state.slots, plane: state.slots.plane.slice(0, 2) } };
+    const undefinedPlane = { ...state, slots: { ...state.slots, plane: slotIds(state.slots.plane).slice(0, 2) } };
     expect(generatedStatementWarning(undefinedPlane)).toContain('положение центров');
   }
 });

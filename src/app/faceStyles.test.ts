@@ -132,7 +132,7 @@ describe('the colour reaches every drawing that draws a face', () => {
     const painted = run(
       state,
       { type: 'set-face-color', key: baseKey(state), color: 'red' },
-      { type: 'add-section', plane: [idOf('A'), idOf('B'), idOf('C1')] },
+      { type: 'add-section', plane: { refs: [idOf('A'), idOf('B'), idOf('C1')] } },
       { type: 'set-flag', key: 'faces', value: false },
     );
     expect(painted.flags.faces).toBe(false);

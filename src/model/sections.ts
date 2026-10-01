@@ -1,7 +1,8 @@
 /**
  * Sections of the scene, resolved from their definitions.
  *
- * A section is stored as the cutting plane — three points — and what it cuts (`SceneSection`);
+ * A section is stored as the cutting plane — the construction the teacher gave it by, read
+ * through `planeRef.ts` (D-097) — and what it cuts (`SceneSection`);
  * here that turns into geometry, the same way a face circle turns into a centre and a squared
  * radius (`resolveCircles`). The shape is never stored: the figure changes, the plane stays,
  * and the cut is computed again (D-092). A plane that produces no section produces a reason
@@ -37,7 +38,8 @@ import { displayName, radToPlain, type RootValue } from '../math/format';
 import { radAdd, radAsRat, radDiv, radFromRat, radMul, radSqrt, radSub, radToNumber, type Rad } from '../math/rad';
 import { rat, ratIsZero, type Rat } from '../math/rational';
 import { vDot, vEq, vLenSq, vParallel, vSub, type V3 } from '../math/vec3';
-import { faceRefsForDisplay, planeShare, pointName } from './scene';
+import { faceRefsForDisplay, planeNames, planeShare, pointName, sectionPlaneRef } from './scene';
+import { readPlaneRef, resolvePlaneDef, type PlaneForm } from './planeRef';
 import { bodyFrame, pointOnBody, pointOnRim, type BodySurfaceDef } from './bodySurface';
 import { solidSection } from './solidSection';
 import { resolveBodies, type BodyGeometry, type ResolvedBody } from './bodies';
@@ -110,7 +112,9 @@ export interface SectionContact {
 
 export interface ResolvedSection {
   id: string;
-  plane: [string, string, string];
+  plane: string[];
+  /** How `plane` fixes the plane, exactly as on the stored object; absent means three points. */
+  form?: PlaneForm;
   /** What is cut; absent means the polyhedron, exactly as on the stored object. */
   target?: string;
   /** The stored share the plane is moved by (`SceneSection.shift`); absent means none. */
@@ -469,18 +473,14 @@ export function sectionShiftRange(
   scene: Scene,
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
-  section: Pick<SceneSection, 'plane' | 'target'>,
+  section: Pick<SceneSection, 'plane' | 'form' | 'target'>,
 ): SectionShiftRange | string {
-  const corners: V3[] = [];
-  for (const ref of section.plane) {
-    const point = resolved.byId.get(ref);
-    if (!point?.position) return `Точка ${displayName(point?.name ?? ref)} не вычислена`;
-    corners.push(point.position);
-  }
-  const plane = planeFromPoints(corners[0], corners[1], corners[2]);
-  if (!plane) return COLLINEAR;
+  const unresolved = unresolvedPlanePoint(resolved, section);
+  if (unresolved) return unresolved;
   const target = sectionTarget(scene, resolved, faces, section.target);
   if (typeof target === 'string') return target;
+  const plane = sectionBasePlane(scene, resolved, section);
+  if (typeof plane === 'string') return plane;
   const sweep = targetSweep(plane.normal, target, polyhedronVertices(resolved));
   if (typeof sweep === 'string') return sweep;
   const min = shareAt(plane, sweep.lo, sweep);
@@ -496,17 +496,54 @@ export function sectionShiftRange(
 }
 
 /**
- * The cutting plane a section stands on right now: through its three points, then moved
+ * The first point of the section's plane that has no coordinates, as the sentence saying so.
+ *
+ * Asked before the target and the plane itself: a cause one step earlier is reported as
+ * that cause, for every point of the construction, whatever form the plane is given in.
+ */
+function unresolvedPlanePoint(resolved: ResolvedScene, section: Pick<SceneSection, 'plane'>): string | null {
+  for (const ref of section.plane) {
+    const point = resolved.byId.get(ref);
+    if (!point?.position) return `Точка ${displayName(point?.name ?? ref)} не вычислена`;
+  }
+  return null;
+}
+
+/**
+ * The plane of a section's definition, before any move: through its three points, or
+ * through its points parallel to its lines or plane (`resolvePlaneDef`). The normal is the
+ * definition's own, and it is the normal a stored share is measured along — for three points
+ * exactly the (P₂ − P₁) × (P₃ − P₁) every share was written against.
+ */
+export function sectionBasePlane(
+  scene: Scene,
+  resolved: ResolvedScene,
+  section: Pick<SceneSection, 'plane' | 'form'>,
+): Plane | string {
+  const def = readPlaneRef(sectionPlaneRef(section), { exactlyThree: section.form === undefined });
+  if (typeof def === 'string') return def;
+  const outcome = resolvePlaneDef(
+    def,
+    (id) => {
+      const point = resolved.byId.get(id);
+      return point?.position ? { position: point.position } : { error: `Точка ${displayName(point?.name ?? id)} не вычислена` };
+    },
+    (id) => pointName(scene, id),
+    planeNames(scene),
+  );
+  return outcome.ok ? outcome.plane : outcome.reason;
+}
+
+/**
+ * The cutting plane a section stands on right now: the plane of its definition, then moved
  * by its share when it has one. The reason instead when there is no such plane.
  */
 function cuttingPlane(
-  corners: readonly [V3, V3, V3],
+  plane: Plane,
   shift: string | undefined,
   target: SectionTarget,
   vertices: readonly V3[],
 ): Plane | string {
-  const plane = planeFromPoints(corners[0], corners[1], corners[2]);
-  if (!plane) return COLLINEAR;
   const share = planeShare(shift);
   if (share === null) return 'Перенос плоскости записан неверно';
   if (ratIsZero(share)) return plane;
@@ -539,6 +576,7 @@ export function resolveSections(
     const base = {
       id: section.id,
       plane: section.plane,
+      ...(section.form === undefined ? {} : { form: section.form }),
       ...(section.target === undefined ? {} : { target: section.target }),
       ...(section.shift === undefined ? {} : { shift: section.shift }),
       color: section.color,
@@ -546,22 +584,18 @@ export function resolveSections(
       contact: null,
     };
 
-    const corners: V3[] = [];
-    for (const ref of section.plane) {
-      const point = resolved.byId.get(ref);
-      if (!point?.position) {
-        return { ...base, geometry: null, error: `Точка ${displayName(point?.name ?? ref)} не вычислена` };
-      }
-      corners.push(point.position);
-    }
+    const unresolved = unresolvedPlanePoint(resolved, section);
+    if (unresolved) return { ...base, geometry: null, error: unresolved };
 
     const target = sectionTarget(scene, resolved, faces, section.target, bodies);
     if (typeof target === 'string') return { ...base, geometry: null, error: target };
 
+    const through = sectionBasePlane(scene, resolved, section);
+    if (typeof through === 'string') return { ...base, geometry: null, error: through };
     // Everything drawn from a section — the polygon on the figure, the chords on the net,
     // the outline on the projection, its area, its contacts — comes from this one plane,
     // so a moved plane moves all of them at once.
-    const plane = cuttingPlane(corners as [V3, V3, V3], section.shift, target, vertices);
+    const plane = cuttingPlane(through, section.shift, target, vertices);
     if (typeof plane === 'string') return { ...base, geometry: null, error: plane };
     const outcome = planeOutcome(scene, plane, target);
     if (outcome.ok) return { ...base, geometry: outcome.geometry, error: null };

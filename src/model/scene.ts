@@ -6,7 +6,7 @@ import { radDiv, radFromRat, radMul, radSub } from '../math/rad';
 import { bigGcd, rat, ratAdd, ratEq, ratIsZero, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
-import { footOnLine, footOnPlane, planeFromPoints, planeSweep, shiftPlane, type Plane } from '../geometry/section';
+import { footOnLine, footOnPlane, planeSweep, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { type BuildContext, getTemplate } from './templates';
 import { type BodyGeometry, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
@@ -16,6 +16,7 @@ import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { emptySketch } from './sketch';
+import { formatPlane, planeRefKey, readPlaneRef, resolvePlaneDef, samePlaneRef, type PlaneDef, type PlaneForm, type PlaneNames, type PlaneRef } from './planeRef';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment } from './types';
 
 /**
@@ -103,65 +104,98 @@ export function describeCircle(
 }
 
 /**
- * A section's id comes from the whole of its definition: what is cut, and the three points
- * of the cutting plane.
+ * A section's id comes from the whole of its definition: what is cut, and the plane.
  *
- * The order of the points does not reach the name — MNK and NKM are one plane, and a
- * section asked for twice must come out the same object rather than a second one (D-039).
- * The order is still stored: it is what lets the object be called «сечение MNK».
+ * The plane enters by `planeRefKey`, which forgets what the construction does not mean — MNK
+ * and NKM are one plane, «K, L ∥ SC» is «L, K ∥ CS» — so a section asked for twice comes out
+ * the same object rather than a second one (D-039). The order is still stored: it is what
+ * lets the object be called «сечение MNK». A plane given by parallelism adds its form code,
+ * so it can never meet a key of three points; a plane through three points adds nothing,
+ * and every id written before the forms existed stays the id it was.
  *
  * The target enters the name for the reason a radius enters a round solid's
  * (`bodyDefinitionKey`): one plane cuts a prism and the cylinder inscribed in it along two
- * different figures, and those are two objects. Only one target is legal today, the
- * polyhedron, and its spelling is unchanged — an absent `target` gives the name it always
- * gave, so no stored document notices.
+ * different figures, and those are two objects. The polyhedron's spelling is unchanged — an
+ * absent `target` gives the name it always gave, so no stored document notices.
  */
-export function sectionId(plane: readonly string[], target?: string): string {
-  const key = [...plane].sort().join('|');
-  return target === undefined ? `x:${key}` : `x:${target}:${key}`;
+export function sectionId(plane: SectionPlaneInput, target?: string): string {
+  const ref = asPlaneRef(plane);
+  return `x:${target === undefined ? '' : `${target}:`}${ref.form ? `${ref.form}:` : ''}${planeRefKey(ref)}`;
+}
+
+/**
+ * A plane as a caller may hand it to the section functions: a `PlaneRef`, or a bare list of
+ * three point ids — the one spelling a plane through three points has everywhere it is
+ * written as a list (a stored section, a task field), so it is not a second notation.
+ */
+export type SectionPlaneInput = PlaneRef | readonly string[];
+
+function asPlaneRef(plane: SectionPlaneInput): PlaneRef {
+  return Array.isArray(plane) ? { refs: plane } : plane as PlaneRef;
+}
+
+/** The plane a stored section stands on, in the one shape every plane reader takes. */
+export function sectionPlaneRef(section: Pick<SceneSection, 'plane' | 'form'>): PlaneRef {
+  return section.form === undefined ? { refs: section.plane } : { refs: section.plane, form: section.form };
+}
+
+/**
+ * Can this plane be a section's plane at all — before any geometry?
+ *
+ * The structure `readPlaneRef` checks, with exactly three points when no form is given (a
+ * section is never named by a whole face cycle), and every point present in the scene.
+ * Whether the plane exists for these coordinates, and what it cuts, is `resolveSections`'
+ * question.
+ */
+function sectionPlaneReadable(ref: PlaneRef): boolean {
+  return typeof readPlaneRef(ref, { exactlyThree: ref.form === undefined }) !== 'string';
 }
 
 /**
  * The section standing on this plane — one answer for every surface that asks.
  *
  * The task panel asks it, so does the highlight a statement reference draws, and so does
- * the inspector: a task field holds three points while the drawing may hold an object on
- * them, and the link between those two facts has to be a single one. The key is the pair
- * «what is cut, which plane», never the plane alone, or a task about a cylinder would
- * recognise a section of the polyhedron in its own three points.
+ * the inspector: a task field holds a plane while the drawing may hold an object on it, and
+ * the link between those two facts has to be a single one. The key is the pair «what is
+ * cut, which plane», never the plane alone, or a task about a cylinder would recognise a
+ * section of the polyhedron in its own three points.
  */
 export function sectionOnPlane(
   scene: Scene,
-  plane: readonly string[],
+  plane: SectionPlaneInput,
   target?: string,
 ): SceneSection | null {
-  if (plane.length !== 3 || new Set(plane).size !== 3) return null;
-  const id = sectionId(plane, target);
+  const ref = asPlaneRef(plane);
+  if (!sectionPlaneReadable(ref)) return null;
+  const id = sectionId(ref, target);
   return scene.sections.find((section) => section.id === id) ?? null;
 }
 
 /**
- * Годится ли эта тройка точек в определение сечения — до всякой геометрии.
+ * Годится ли эта плоскость в определение сечения — до всякой геометрии.
  *
- * Три различных имени: совпавшие точки плоскости не задают, а «лежат на одной прямой»
- * — это уже про координаты, и отвечает на него `resolveSections`.
+ * Structurally whole (`readPlaneRef`: three different points, or a well-formed parallel
+ * construction) and made of points the scene holds. «Лежат на одной прямой», «прямая лежит
+ * в плоскости» — это уже про координаты, и отвечает на это `resolveSections`.
  */
-export function validSectionPlane(scene: Scene, plane: readonly string[]): plane is [string, string, string] {
-  if (plane.length !== 3) return false;
-  if (new Set(plane).size !== 3) return false;
-  return plane.every((id) => scene.points.some((point) => point.id === id));
+export function validSectionPlaneRef(scene: Scene, plane: SectionPlaneInput): boolean {
+  const ref = asPlaneRef(plane);
+  if (!sectionPlaneReadable(ref)) return false;
+  return ref.refs.every((id) => scene.points.some((point) => point.id === id));
 }
 
 export function withSection(
   scene: Scene,
-  plane: readonly [string, string, string],
+  plane: SectionPlaneInput,
   target?: string,
 ): Scene {
-  const id = sectionId(plane, target);
+  const ref = asPlaneRef(plane);
+  const id = sectionId(ref, target);
   if (scene.sections.some((section) => section.id === id)) return scene;
   const section: SceneSection = {
     id,
-    plane: [...plane] as [string, string, string],
+    plane: [...ref.refs],
+    ...(ref.form === undefined ? {} : { form: ref.form }),
     ...(target === undefined ? {} : { target }),
   };
   return { ...scene, sections: [...scene.sections, section] };
@@ -179,7 +213,46 @@ export function updateSection(scene: Scene, id: string, patch: Partial<SceneSect
 }
 
 /**
- * Читаемое описание сечения — «сечение MNK», «сечение цилиндра MNK».
+ * The names a plane is spoken with in this scene: points as the board writes them, a plane
+ * by its face traversal (`faceName`) — and a line in the order the teacher gave its ends,
+ * not by the figure's traversal (`lineNameForDisplay`). Inside a plane's definition the
+ * line is part of what was typed, just as a section keeps the teacher's point order
+ * («сечение MNK»): «через K и L ∥ SC» is the plane given by A = S, B = C. Identity stays
+ * order-insensitive (`planeRefKey`); only the words follow the refs.
+ */
+export function planeNames(scene: Scene): PlaneNames {
+  return {
+    point: (id) => pointName(scene, id),
+    line: (a, b) => edgeName(scene, a, b),
+    plane: (refs) => faceName(scene, refs),
+  };
+}
+
+/**
+ * A plane as words: «MNK», «(K, L ∥ SC)» in the `'field'` style of a task chip or of «с
+ * плоскостью X», «через K и L ∥ SC» in the `'phrase'` a section's name is made of. The one
+ * adapter from the scene to `formatPlane`; a record the parser would refuse is spelled by
+ * its letters rather than hidden.
+ */
+export function describePlane(scene: Scene, ref: PlaneRef, style: 'field' | 'phrase'): string {
+  const def = readPlaneRef(ref);
+  if (typeof def === 'string') return ref.refs.map((id) => pointName(scene, id)).join('');
+  return formatPlane(def, planeNames(scene), style);
+}
+
+/**
+ * The plane of a section as it follows «плоскостью»: the three letters in the order the
+ * teacher named them, or the parallel construction in its field style — «плоскостью MNK»,
+ * «плоскостью (K, L ∥ SC)».
+ */
+export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plane' | 'form'>): string {
+  return section.form === undefined
+    ? section.plane.map((id) => pointName(scene, id)).join('')
+    : describePlane(scene, sectionPlaneRef(section), 'field');
+}
+
+/**
+ * Читаемое описание сечения — «сечение MNK», «сечение цилиндра MNK», «сечение через K и L ∥ SC».
  *
  * Буквы идут в том порядке, в каком учитель назвал точки: плоскость от порядка не
  * зависит, а произносимое имя — зависит, и класс слышит ровно то, что было сказано.
@@ -190,7 +263,7 @@ export function updateSection(scene: Scene, id: string, patch: Partial<SceneSect
  */
 export function describeSection(
   scene: Scene,
-  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift'>>,
+  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift' | 'form'>>,
   /**
    * The case the sentence around it needs. The head noun is the only word that declines —
    * the body stands in the genitive either way, and the letters do not decline at all — so
@@ -204,12 +277,20 @@ export function describeSection(
     : scene.bodies.find((candidate) => candidate.id === section.target);
   const of = body ? `${bodyWordOf(body.kind)} ` : '';
   const head = grammaticalCase === 'dative' ? 'сечению' : 'сечение';
-  // A moved plane no longer passes through the three points, and «сечение MNK» would assert
-  // that it does (D-013). The letters still say which plane it stays parallel to — that is
-  // the object's identity (D-039) — and the sign says the rest without a clause whose
-  // closing comma every sentence around the name would have to supply.
-  const parallel = planeShare(section.shift)?.n === 0n ? '' : '∥ ';
-  return `${head} ${of}${parallel}${section.plane.map((id) => pointName(scene, id)).join('')}`;
+  // A moved plane no longer passes through the points it was given by, and «сечение MNK» or
+  // «сечение через K и L ∥ SC» would assert that it does (D-013). The definition still says
+  // which plane it stays parallel to — that is the object's identity (D-039) — and the sign
+  // says the rest without a clause whose closing comma every sentence around the name would
+  // have to supply. A parallel construction is then written in its bracketed field style,
+  // so the two signs cannot be read as one: «сечение ∥ (K, L ∥ SC)».
+  const moved = planeShare(section.shift)?.n !== 0n;
+  if (section.form !== undefined) {
+    const ref = sectionPlaneRef({ plane: section.plane, form: section.form });
+    return moved
+      ? `${head} ${of}∥ ${describePlane(scene, ref, 'field')}`
+      : `${head} ${of}${describePlane(scene, ref, 'phrase')}`;
+  }
+  return `${head} ${of}${moved ? '∥ ' : ''}${section.plane.map((id) => pointName(scene, id)).join('')}`;
 }
 
 /**
@@ -739,6 +820,25 @@ export function parseAnglePart(text: string): { ok: true; value: Rat } | { ok: f
   }
 }
 
+/** The plane a point definition writes, in the one shape every plane reader takes (D-097). */
+export function definitionPlaneRef(def: { refs: readonly string[]; form?: PlaneForm }): PlaneRef {
+  return def.form === undefined ? { refs: def.refs } : { refs: def.refs, form: def.form };
+}
+
+/**
+ * A definition's plane read into its roles, or why it cannot be read.
+ *
+ * Without a form the refs are a face cycle or three points, and only the first three fix the
+ * plane — read as they always were, so a record written before the forms resolves to the
+ * very plane it did. A form is read by `readPlaneRef`, structure first.
+ */
+function definitionPlane(def: { refs: readonly string[]; form?: PlaneForm }): PlaneDef | string {
+  if (def.form === undefined) {
+    return def.refs.length < 3 ? 'Для плоскости нужны три точки' : { form: 'points', points: def.refs };
+  }
+  return readPlaneRef(definitionPlaneRef(def));
+}
+
 /** Вычисление координат всех точек с учётом зависимостей (середина середины и т. п.). */
 export function resolveScene(scene: Scene): ResolvedScene {
   const byId = new Map<string, ScenePoint>();
@@ -970,33 +1070,35 @@ export function resolveScene(scene: Scene): ResolvedScene {
             : { position, error: null };
         }
         case 'cross-lines': {
-          const ends = [def.a, def.b, def.c, def.d].map(dependency);
+          const ends = [def.a, ...(def.b === undefined ? def.along : [def.b]), def.c, def.d].map(dependency);
           for (const end of ends) if ('error' in end) return { position: null, error: end.error };
-          const [p1, p2, p3, p4] = ends.map((end) => (end as { position: V3 }).position);
-          const result = crossLines(p1, vSub(p2, p1), p3, vSub(p4, p3));
+          const positions = ends.map((end) => (end as { position: V3 }).position);
+          const [p1, p3, p4] = [positions[0], positions[positions.length - 2], positions[positions.length - 1]];
+          const first = lineThrough(def, positions, nameOf);
+          if (typeof first === 'string') return { position: null, error: first };
+          const result = crossLines(p1, first, p3, vSub(p4, p3));
           if (!result.ok) {
             return { position: null, error: `Пересечения нет: ${crossFailureText(result.why)}` };
           }
           return { position: result.at, error: null };
         }
         case 'cross-plane': {
-          if (def.refs.length < 3) return { position: null, error: 'Для плоскости нужны три точки' };
-          const line = [def.a, def.b].map(dependency);
+          const read = definitionPlane(def);
+          if (typeof read === 'string') return { position: null, error: read };
+          const line = [def.a, ...(def.b === undefined ? def.along : [def.b])].map(dependency);
           for (const end of line) if ('error' in end) return { position: null, error: end.error };
-          const [p1, p2] = line.map((end) => (end as { position: V3 }).position);
+          const linePositions = line.map((end) => (end as { position: V3 }).position);
+          const p1 = linePositions[0];
+          const direction = lineThrough(def, linePositions, nameOf);
+          if (typeof direction === 'string') return { position: null, error: direction };
 
-          const corners: V3[] = [];
-          for (const refId of def.refs.slice(0, 3)) {
-            const r = dependency(refId);
-            if ('error' in r) return { position: null, error: r.error };
-            corners.push(r.position);
-          }
-          const through = planeFromPoints(corners[0], corners[1], corners[2]);
-          if (!through) return { position: null, error: 'Три точки плоскости лежат на одной прямой' };
+          const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
+          const through = resolvedPlane.plane;
           const plane = def.shift === undefined ? through : movedPlane(through, def.shift);
           if (typeof plane === 'string') return { position: null, error: plane };
 
-          const result = crossPlane(p1, vSub(p2, p1), plane);
+          const result = crossPlane(p1, direction, plane);
           if (!result.ok) {
             return { position: null, error: `Пересечения нет: ${crossFailureText(result.why)}` };
           }
@@ -1006,15 +1108,11 @@ export function resolveScene(scene: Scene): ResolvedScene {
         case 'reflect-plane': {
           const from = dependency(def.point);
           if ('error' in from) return { position: null, error: from.error };
-          if (def.refs.length < 3) return { position: null, error: 'Для плоскости нужны три точки' };
-          const corners: V3[] = [];
-          for (const refId of def.refs.slice(0, 3)) {
-            const r = dependency(refId);
-            if ('error' in r) return { position: null, error: r.error };
-            corners.push(r.position);
-          }
-          const plane = planeFromPoints(corners[0], corners[1], corners[2]);
-          if (!plane) return { position: null, error: 'Три точки плоскости лежат на одной прямой' };
+          const read = definitionPlane(def);
+          if (typeof read === 'string') return { position: null, error: read };
+          const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
+          const plane = resolvedPlane.plane;
           const foot = footOnPlane(from.position, plane);
           if (!foot) return { position: null, error: 'Точное значение проекции не выражается' };
           // Симметрия — та же проекция, продолженная на столько же за плоскость.
@@ -1220,13 +1318,31 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
     circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
-    // A section is its cutting plane, and the plane is those three points: take one of
-    // them away and there is no plane left to recompute the polygon from (D-092).
+    // A section is its cutting plane, and the plane is its construction: take one of its
+    // points away and there is no plane left to recompute the polygon from (D-092).
     sections: scene.sections.filter((section) => section.plane.every((ref) => !dependants.has(ref))),
     bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
     faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => !dependants.has(corner))),
   };
+}
+
+/**
+ * The direction of the first line of a `cross-lines` / `cross-plane` definition, given the
+ * positions of its point ids in `definitionRefs` order: `b − a`, or `along[1] − along[0]` for
+ * a line «through a, parallel to `along`», which refuses when the two ends coincide.
+ */
+function lineThrough(
+  def: { a: string; b?: string; along?: [string, string] },
+  positions: readonly V3[],
+  nameOf: (id: string) => string,
+): V3 | string {
+  const [from, second, third] = positions;
+  if (def.b !== undefined) return vSub(second, from);
+  const direction = vSub(third, second);
+  return vIsZero(direction)
+    ? `Точки ${nameOf(def.along?.[0] ?? '')} и ${nameOf(def.along?.[1] ?? '')} совпадают: направление не задано`
+    : direction;
 }
 
 /**
@@ -1287,9 +1403,9 @@ export function definitionRefs(def: PointDef): string[] {
     case 'cross-circle':
       return [def.a, def.b];
     case 'cross-lines':
-      return [def.a, def.b, def.c, def.d];
+      return [def.a, ...(def.b === undefined ? def.along : [def.b]), def.c, def.d];
     case 'cross-plane':
-      return [def.a, def.b, ...def.refs];
+      return [def.a, ...(def.b === undefined ? def.along : [def.b]), ...def.refs];
     case 'foot-plane':
     case 'reflect-plane':
       return [def.point, ...def.refs];
@@ -1302,6 +1418,56 @@ export function definitionRefs(def: PointDef): string[] {
     case 'side-angle':
       // A surface point depends on the solid itself; see `definitionBodyId`.
       return [];
+  }
+}
+
+/**
+ * The same definition with every point reference passed through `map`.
+ *
+ * Body and circle ids are not point references and stay as written. The `never` default
+ * makes a new definition kind fail to compile until it says which of its fields are points.
+ */
+export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): PointDef {
+  switch (def.kind) {
+    case 'coords':
+    case 'on-circle':
+    case 'on-body':
+    case 'rim-angle':
+    case 'sphere-angle':
+    case 'side-angle':
+      return def;
+    case 'midpoint':
+    case 'ratio':
+    case 'on-line':
+      return { ...def, a: map(def.a), b: map(def.b) };
+    case 'polyhedron-center':
+    case 'face-center':
+    case 'face-incenter':
+    case 'face-common-circle-center':
+    case 'face-circumcenter':
+    case 'on-face':
+      return { ...def, refs: def.refs.map(map) };
+    case 'cross-circle':
+      return { ...def, a: map(def.a), b: map(def.b) };
+    case 'cross-lines':
+      return def.b === undefined
+        ? { ...def, a: map(def.a), along: [map(def.along[0]), map(def.along[1])], c: map(def.c), d: map(def.d) }
+        : { ...def, a: map(def.a), b: map(def.b), c: map(def.c), d: map(def.d) };
+    case 'cross-plane':
+      return def.b === undefined
+        ? { ...def, a: map(def.a), along: [map(def.along[0]), map(def.along[1])], refs: def.refs.map(map) }
+        : { ...def, a: map(def.a), b: map(def.b), refs: def.refs.map(map) };
+    case 'foot-plane':
+    case 'reflect-plane':
+      return { ...def, point: map(def.point), refs: def.refs.map(map) };
+    case 'foot-line':
+      return { ...def, point: map(def.point), a: map(def.a), b: map(def.b) };
+    case 'reflect-point':
+      return { ...def, point: map(def.point), center: map(def.center) };
+    default: {
+      const unhandled: never = def;
+      return unhandled;
+    }
   }
 }
 
@@ -1409,16 +1575,24 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
     case 'cross-lines':
       // Neither line is directed and neither of them is the first: AB×CD, BA×CD and CD×AB
       // are one and the same crossing, and two lines meet in at most one point anyway.
-      return b.kind === 'cross-lines'
+      if (a.b === undefined) {
+        // Through A parallel to `along`: the first line is not the line A alone, so the
+        // crossing is the same only with the same A, the same direction and the same second line.
+        return b.kind === 'cross-lines' && b.b === undefined && a.a === b.a
+          && samePair(a.along[0], a.along[1], b.along[0], b.along[1]) && samePair(a.c, a.d, b.c, b.d);
+      }
+      return b.kind === 'cross-lines' && b.b !== undefined
         && ((samePair(a.a, a.b, b.a, b.b) && samePair(a.c, a.d, b.c, b.d))
           || (samePair(a.a, a.b, b.c, b.d) && samePair(a.c, a.d, b.a, b.b)));
     case 'cross-plane':
       // A moved plane is another plane: the same edge against it is another point.
-      return b.kind === 'cross-plane' && samePair(a.a, a.b, b.a, b.b) && sameCycle(a.refs, b.refs)
-        && sameShare(a.shift, b.shift);
+      if (b.kind !== 'cross-plane' || !samePlaneOf(a, b) || !sameShare(a.shift, b.shift)) return false;
+      return a.b === undefined
+        ? b.b === undefined && a.a === b.a && samePair(a.along[0], a.along[1], b.along[0], b.along[1])
+        : b.b !== undefined && samePair(a.a, a.b, b.a, b.b);
     case 'foot-plane':
     case 'reflect-plane':
-      return b.kind === a.kind && a.point === b.point && sameCycle(a.refs, b.refs);
+      return b.kind === a.kind && a.point === b.point && samePlaneOf(a, b);
     case 'foot-line':
       return b.kind === 'foot-line' && a.point === b.point && samePair(a.a, a.b, b.a, b.b);
     case 'reflect-point':
@@ -1433,6 +1607,17 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
     case 'side-angle':
       return b.kind === 'side-angle' && a.bodyId === b.bodyId && a.angle === b.angle && a.t === b.t;
   }
+}
+
+/**
+ * The same plane in two definitions: a face cycle walked any way (`sameCycle`) when neither
+ * carries a form, the plane's own identity (`samePlaneRef`) when both carry the same one, and
+ * never a plane given by points against one given by parallelism — those are two assertions
+ * even where they happen to fix one plane (D-097).
+ */
+function samePlaneOf(a: { refs: readonly string[]; form?: PlaneForm }, b: { refs: readonly string[]; form?: PlaneForm }): boolean {
+  if (a.form !== b.form) return false;
+  return a.form === undefined ? sameCycle(a.refs, b.refs) : samePlaneRef(definitionPlaneRef(a), definitionPlaneRef(b));
 }
 
 /** A stored centre assertion that guarantees this circle's centre whenever it resolves. */
@@ -1636,10 +1821,13 @@ function onFaceForDisplay(
   };
 }
 
-/** Читаемое описание способа задания точки — показывается в таблице. */
-/** Имена вершин подряд: «ABCD» — так грань называют и в условии, и в решении. */
-function refNames(scene: Scene, refs: readonly string[]): string {
-  return faceName(scene, refs);
+/**
+ * The plane of a point definition as it follows «плоскостью»: a face or three points by the
+ * face traversal — «ABCD», as a statement and a solution name it — and a plane given by
+ * parallelism in its bracketed field style, «(K, L ∥ CS)».
+ */
+function definitionPlaneName(scene: Scene, def: { refs: readonly string[]; form?: PlaneForm }): string {
+  return def.form === undefined ? faceName(scene, def.refs) : describePlane(scene, definitionPlaneRef(def), 'field');
 }
 
 /**
@@ -1767,17 +1955,25 @@ export function describeDefinition(
       return `на ${surface} ${which}`;
     }
     case 'cross-lines':
-      return `пересечение ${lineNameForDisplay(scene, def.a, def.b)} и ${lineNameForDisplay(scene, def.c, def.d)}`;
+      return def.b === undefined
+        ? `пересечение прямой через ${pointName(scene, def.a)} ∥ ${lineNameForDisplay(scene, ...def.along)} с прямой ${lineNameForDisplay(scene, def.c, def.d)}`
+        : `пересечение ${lineNameForDisplay(scene, def.a, def.b)} и ${lineNameForDisplay(scene, def.c, def.d)}`;
     case 'cross-plane':
       // A corner of a moved section lies on a plane parallel to the one the letters name,
       // not on that plane: saying «с плоскостью MNK» of it would be false (D-013).
+      if (def.b === undefined) {
+        const along = lineNameForDisplay(scene, ...def.along);
+        return planeShare(def.shift)?.n === 0n
+          ? `проекция ${pointName(scene, def.a)} на плоскость ${definitionPlaneName(scene, def)} вдоль ${along}`
+          : `проекция ${pointName(scene, def.a)} на плоскость, параллельную ${definitionPlaneName(scene, def)}, вдоль ${along}`;
+      }
       return planeShare(def.shift)?.n === 0n
-        ? `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью ${faceName(scene, def.refs)}`
-        : `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью, параллельной ${faceName(scene, def.refs)}`;
+        ? `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью ${definitionPlaneName(scene, def)}`
+        : `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью, параллельной ${definitionPlaneName(scene, def)}`;
     case 'foot-plane':
-      return `проекция ${pointName(scene, def.point)} на плоскость ${refNames(scene, def.refs)}`;
+      return `проекция ${pointName(scene, def.point)} на плоскость ${definitionPlaneName(scene, def)}`;
     case 'reflect-plane':
-      return `симметрична ${pointName(scene, def.point)} относительно плоскости ${refNames(scene, def.refs)}`;
+      return `симметрична ${pointName(scene, def.point)} относительно плоскости ${definitionPlaneName(scene, def)}`;
     case 'foot-line':
       // The foot of a perpendicular is not tied to either end, so the line takes the
       // figure's name. It is «прямая» and not «ребро»: the foot is the one on the whole

@@ -35,7 +35,7 @@ import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import { solve } from '../solve/solvers';
-import { getTaskSpec, type SolutionMethod } from '../solve/types';
+import { answerKey, getTaskSpec, slotIds, type SolutionMethod } from '../solve/types';
 import { loadLibraryTask, type LibraryTask } from './library';
 
 /**
@@ -80,7 +80,7 @@ function paramSignature(params: Record<string, string>, keys: readonly string[])
  * corpus test use: build the scene, resolve it, fill the slots, and hand the solver its
  * full input (faces, all points, round-body geometry, and the target for a body slot).
  */
-function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true; answerTex: string } | { ok: false } {
+function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true; answer: string } | { ok: false } {
   const loaded = loadLibraryTask(task);
   if (!loaded.ok) return { ok: false };
 
@@ -89,7 +89,7 @@ function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true;
 
   const geometry = computeFigure(loaded.loaded.scene, resolved);
   const points = toSolvePoints(geometry);
-  const { slots, missing } = slotsToPoints(loaded.loaded.slots, points);
+  const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
   const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
   if (missing.some((id) => !bodyIds.has(id))) return { ok: false };
 
@@ -97,12 +97,13 @@ function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true;
   const targets: Record<string, string> = {};
   for (const slot of spec.slots) {
     if (!slot.target) continue;
-    const value = loaded.loaded.slots[slot.key]?.[0];
+    const value = slotIds(loaded.loaded.slots[slot.key])[0];
     if (value) targets[task.kind] = value;
   }
 
   const result = solve(task.kind, {
     slots,
+    planes,
     scene: loaded.loaded.scene,
     method,
     faces: geometry.faces.map((face) => face.positions),
@@ -112,7 +113,7 @@ function solveWithMethod(task: LibraryTask, method: SolutionMethod): { ok: true;
       ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
       : []),
   });
-  return result.ok ? { ok: true, answerTex: result.solution.answerTex } : { ok: false };
+  return result.ok ? { ok: true, answer: answerKey(result.solution) } : { ok: false };
 }
 
 /**
@@ -128,7 +129,7 @@ function solvedEverywhere(task: LibraryTask): string | null {
   for (const method of methods) {
     const outcome = solveWithMethod(task, method);
     if (!outcome.ok) return null;
-    if (method === primary) primaryAnswer = outcome.answerTex;
+    if (method === primary) primaryAnswer = outcome.answer;
   }
   return primaryAnswer;
 }

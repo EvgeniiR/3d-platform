@@ -92,6 +92,8 @@ export interface NetPanelProps {
   mode: InteractionMode;
   referencePickActive?: boolean;
   taskPickActive?: boolean;
+  /** The waiting field is a plane field: a section on the drawing answers it. */
+  planePickActive?: boolean;
   onPickReference?: (reference: StatementReference) => void;
   /**
    * Everything selected right now, in the order it was chosen. The drawing marks every
@@ -535,7 +537,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   /** Ближайшая хорда сечения под указателем — та же тонкая цель, что и линия. */
   const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const svg = svgRef.current;
-    if (!svg || props.taskPickActive || props.referencePickActive) return null;
+    if (!svg || (props.taskPickActive && !props.planePickActive) || props.referencePickActive) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
     const radius = pickRadiusPx(event.pointerType);
     let nearest: { id: string; distance: number } | null = null;

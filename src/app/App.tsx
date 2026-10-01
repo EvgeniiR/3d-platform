@@ -40,6 +40,8 @@ import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
 import { resolveSections, type SectionGeometry } from '../model/sections';
 import { sectionOfTaskField, sectionOwnSides } from './sectionConstructions';
+import { planeFieldCues } from './planeFieldCues';
+import { readPlaneRef } from '../model/planeRef';
 import { circlePointFrame } from '../model/onCircle';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
@@ -67,7 +69,7 @@ import { solve, type SolveInput } from '../solve/solvers';
 import { getMethodOptions } from '../solve/methods';
 import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
-import { FIGURE_TARGET, getTaskSpec, slotFilled, type Cue, type SolutionStep, type StepView } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotPlaneRef, slotTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
@@ -1495,7 +1497,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * отношения не имеет: у сцены с одним цилиндром многогранника нет вовсе, а цилиндр
    * при этом секётся прекрасно.
    */
-  const sectionTarget = (state.slots.target ?? [])[0] ?? FIGURE_TARGET;
+  const sectionTarget = slotIds(state.slots.target)[0] ?? FIGURE_TARGET;
 
   // Which work the draft is written for: the document, not only its revision — see `workKey`.
   const openWorkKey = workKey(state);
@@ -2127,13 +2129,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // A point of the task that failed to resolve is refused by its own reason, not by the
     // count of the points left — which is what a followed answer shows when a ratio is
     // being typed (D-024).
-    const { slots, unresolved } = slotsToPoints(state.slots, points, resolved);
+    const { slots, planes, unresolved } = slotsToPoints(state.slots, points, resolved);
     const targets: Record<string, string> = {};
     for (const slot of getTaskSpec(state.taskKind).slots) {
-      if (slot.target) targets[state.taskKind] = (state.slots[slot.key] ?? [])[0] ?? FIGURE_TARGET;
+      if (slot.target) targets[state.taskKind] = slotIds(state.slots[slot.key])[0] ?? FIGURE_TARGET;
     }
     return {
       slots,
+      planes,
       targets,
       bodies: solveBodies,
       faces: geometry.faces.map((face) => face.positions),
@@ -2337,7 +2340,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const bodyId = statementReference.kind === 'body'
       ? statementReference.bodyId
       : statementReference.kind === 'taskField'
-        ? (state.slots[statementReference.key] ?? []).find((value) => state.scene.bodies.some((body) => body.id === value))
+        ? slotIds(state.slots[statementReference.key]).find((value) => state.scene.bodies.some((body) => body.id === value))
         : undefined;
     if (bodyId) return [{ kind: 'body', id: bodyId, color: 'focus' }];
     /*
@@ -2361,6 +2364,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         : undefined;
       const cue = sectionCue(shown);
       if (cue.length > 0) return cue;
+      // A plane given by parallelism has no triangle to light: its through points, its
+      // direction lines and the plane it is parallel to, each as what it is.
+      const held = slotPlaneRef(state.slots[statementReference.key]);
+      if (held?.form !== undefined) {
+        return planeFieldCues(held, (id) => geometry.points.find((point) => point.id === id)?.position);
+      }
     }
     const positions = statementReferenceResolved.pointIds
       .map((id) => geometry.points.find((point) => point.id === id)?.position)
@@ -2392,11 +2401,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const bodyId = statementReference.kind === 'body'
       ? statementReference.bodyId
       : statementReference.kind === 'taskField'
-        ? (state.slots[statementReference.key] ?? []).find((value) => state.scene.bodies.some((body) => body.id === value)) ?? null
+        ? slotIds(state.slots[statementReference.key]).find((value) => state.scene.bodies.some((body) => body.id === value)) ?? null
         : null;
+    const held = statementReference.kind === 'taskField' ? slotPlaneRef(state.slots[statementReference.key]) : null;
+    const heldDef = held?.form !== undefined ? readPlaneRef(held) : null;
     const lineIds = statementReference.kind === 'line'
       ? [statementReference.a, statementReference.b]
-      : statementReference.kind === 'taskField' && pointIds.length === 2 ? pointIds : undefined;
+      : heldDef && typeof heldDef !== 'string'
+        // A plane given by parallelism lights its points; the one line it names, when it names one.
+        ? heldDef.form === 'parallel-line' ? [...heldDef.line] : undefined
+        : statementReference.kind === 'taskField' && pointIds.length === 2 ? pointIds : undefined;
     const explicitFaceIds = statementReference.kind === 'face' ? statementReference.refs : undefined;
     const taskFaceIds = statementReference.kind === 'taskField' && pointIds.length >= 3
       && geometry.faces.some((face) => [...face.ids].sort().join('|') === [...pointIds].sort().join('|'))
@@ -2611,7 +2625,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   };
 
   const selection = useMemo(() => {
-    const ids = Object.values(state.slots).flat();
+    const ids = Object.values(state.slots).flatMap(slotIds);
     if (state.pendingSegmentStart) ids.push(state.pendingSegmentStart);
     if (statementReferenceResolved) ids.push(...statementReferenceResolved.pointIds);
     return [...new Set(ids)];
@@ -2625,6 +2639,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     && !activeSlotSpec.target
     && !slotFilled(activeSlotSpec, state.slots[activeSlotSpec.key]),
   );
+  /**
+   * The waiting field is a plane field: a click on a section then names the plane it lies in
+   * (`pick-section`), whether the field is empty or already holds a plane, exactly as a click
+   * on a face does. On any other field a section still only selects.
+   */
+  const planeFieldWaiting = Boolean(activeSlotSpec && slotTakes(activeSlotSpec, 'plane') && state.mode === 'select');
   /**
    * The one context every list of actions is computed against — the inspector's, the
    * context menu's, the status strip's and the running request's. Worded in one place, a
@@ -2910,11 +2930,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       );
     }
     if (activeSlotSpec) {
-      const chosen = state.slots[state.activeSlot ?? ''] ?? [];
+      const chosen = state.slots[state.activeSlot ?? ''];
       if (!slotFilled(activeSlotSpec, chosen)) {
         return sceneStatus(
           'Выбор',
-          nextPointPrompt(activeSlotSpec.label, chosen, activeSlotSpec.count, nameOf),
+          nextPointPrompt(activeSlotSpec.label, slotIds(chosen), activeSlotSpec.count, nameOf),
           'action',
         );
       }
@@ -2957,8 +2977,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       };
     }
     if (!activeSlotSpec) return null;
-    const chosen = state.slots[activeSlotSpec.key] ?? [];
-    if (slotFilled(activeSlotSpec, chosen)) return null;
+    const held = state.slots[activeSlotSpec.key];
+    if (slotFilled(activeSlotSpec, held)) return null;
+    const chosen = slotIds(held);
     /**
      * Точек в сцене может не хватать физически: у свежего цилиндра их две — центры
      * оснований, — а секущей плоскости нужно три. Молчаливое «0 из 3» в этом положении
@@ -3418,6 +3439,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   };
   const selectFlatObject = (selection: SceneObjectSelection, additive = false): void => {
     if (state.activeSlot === null) selectObject(selection, true, additive);
+    if (selection.kind === 'section') {
+      if (planeFieldWaiting) dispatch({ type: 'pick-section', id: selection.id });
+      return;
+    }
     if (selection.kind === 'point') {
       dispatch({ type: 'pick-point', id: selection.id });
       return;
@@ -3551,6 +3576,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
     if (action.effect.kind === 'select') {
       selectObject(action.effect.selection);
+      return;
+    }
+    if (action.effect.kind === 'turn') {
+      sceneController.current?.turnToFace(action.effect.face);
       return;
     }
     switch (action.effect.command) {
@@ -3899,7 +3928,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </p>
           {(contextMenu.selection
             ? objectMenuActions(
-              { state, faces: geometry.faces, hit: contextMenu.hit, projectionBase: standingBase },
+              { state, faces: geometry.faces, hit: contextMenu.hit, projectionBase: standingBase, sceneShown: withFigure },
               contextMenu.selection,
             )
             : sceneMenuActions({
@@ -4279,6 +4308,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 figureAnalysis={geometry.analysis}
                 faces={geometry.faces}
                 projectionBase={standingBase}
+                sceneShown={withFigure}
+                onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
                 edges={topologyEdges}
                 selections={selectedObjects}
                 onSelect={(selection) => selectObject(selection)}
@@ -4495,11 +4526,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 measure={sceneMeasure}
                 flags={state.flags}
                 labelScale={state.labelScale}
+                projection={state.projection}
                 refitToken={state.refitToken}
                 mode={state.mode}
                 referencePickActive={statementPickActive}
                 bodyPickActive={bodyTargetPickActive}
                 taskPickActive={taskPickActive}
+                planePickActive={planeFieldWaiting}
                 draggable={draggable}
                 dragAxis={state.dragAxis}
                 onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
@@ -4538,9 +4571,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   else if (!taskPickActive) selectObject({ kind: 'circle', id }, true, additive);
                 }}
                 onPickSection={(id, additive) => {
-                  // Сечение пока ничего не принимает: ни точку, ни поле условия — оно
-                  // только выбирается. Часть 2 заводит на нём построения.
-                  if (!taskPickActive) selectObject({ kind: 'section', id }, true, additive);
+                  // A section names a plane, so a plane field takes it; it takes no point and
+                  // no other field, and outside a task pick it is selected.
+                  if (planeFieldWaiting) dispatch({ type: 'pick-section', id });
+                  else if (!taskPickActive) selectObject({ kind: 'section', id }, true, additive);
                 }}
                 onPickFace={(ids, hit, additive) => {
                   if (statementPickActive) {
@@ -4609,6 +4643,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 mode={state.mode}
                 referencePickActive={statementPickActive || bodyTargetPickActive}
                 taskPickActive={taskPickActive}
+                planePickActive={planeFieldWaiting}
                 onPickReference={(reference) => {
                   if (statementPickActive) {
                     pickStatementReference(reference);
@@ -4676,6 +4711,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 mode={state.mode}
                 referencePickActive={statementPickActive || bodyTargetPickActive}
                 taskPickActive={taskPickActive}
+                planePickActive={planeFieldWaiting}
                 onPickReference={(reference) => {
                   if (statementPickActive) {
                     pickStatementReference(reference);
@@ -4906,6 +4942,22 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                       />
                     </div>
 
+                    {withFigure ? (
+                      <div className="display-settings__group">
+                        <span className="display-settings__title">Изображение фигуры</span>
+                        <Switch
+                          checked={state.projection === 'parallel'}
+                          onChange={(value) =>
+                            dispatch({ type: 'set-projection', projection: value ? 'parallel' : 'perspective' })}
+                          label="Параллельная проекция"
+                          title="Как в учебнике: параллельные прямые изображаются параллельными, середины отрезков — серединами. Выключено — перспектива, как видит глаз"
+                        />
+                        <p className="hint hint--tight">
+                          Параллельные рёбра остаются параллельными, как на рисунке в учебнике.
+                        </p>
+                      </div>
+                    ) : null}
+
                     <div className="display-settings__group">
                       <span className="display-settings__title">Геометрия</span>
                       <Switch
@@ -5009,7 +5061,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 points={points}
                 outcome={outcome}
                 methodOptions={methodOptions}
-                solveBlocked={state.taskKind === 'section' && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
+                solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
                 resolved={resolved}
                 bodies={solveBodies}

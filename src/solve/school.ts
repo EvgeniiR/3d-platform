@@ -6,9 +6,11 @@ import { rat, ratCmp } from '../math/rational';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { vAdd, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
 import { parallelFaceIndices } from './figureParallels';
-import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, ratioSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
+import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, ratioSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, texPoint, texSegment, type LengthFact } from './schoolProof';
 import type { SolveInput } from './solvers';
+import { parallelPlaneSlot } from './givenPlane';
+import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
 import { FIGURE_TARGET, getTaskSpec, usesBodyFormulas, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 
 const ZERO = radFromInt(0), TWO = radFromInt(2), MINUS_ONE = radFromInt(-1);
@@ -1633,6 +1635,9 @@ function skewVolumeSteps(proof:SchoolProof,line1:[Pt,Pt],line2:[Pt,Pt],translate
 let lastProof: SchoolProof | null = null;
 function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>,allCandidates=false):Solution {
   if(kind==='plane-equation')throw new SchoolProofError('Уравнение плоскости записывается в системе координат. Для этой задачи выберите координатно-векторный метод.');
+  if(kind==='section-kind')throw new SchoolProofError('Геометрический метод не определяет вид сечения: параллельность и равенство его сторон он из условия не выводит. '+otherMethodsSentence(kind,'synthetic'));
+  if(kind==='segment-plane-ratio'||kind==='segment-plane-length')throw new SchoolProofError('Геометрический метод не находит, где плоскость пересекает отрезок: для этого нужно параллельное проектирование, а его в этом методе нет. '+otherMethodsSentence(kind,'synthetic'));
+  if(kind==='lines-position')throw new SchoolProofError('Геометрический метод не определяет взаимное расположение прямых: он находит длины и углы, а параллельность и скрещивание не доказывает. '+otherMethodsSentence(kind,'synthetic'));
   /*
    * A round body wears the same task kind and is answered by its own formula: there is
    * nothing for a school proof to add, and saying so is not the polyhedron's limit (D-069).
@@ -1647,7 +1652,14 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
     throw new SchoolProofError(kind==='section'
       ?'Площадь сечения круглого тела находится по формулам самого тела: школьное построение сечения здесь поддерживает только многогранники. Выберите доступный метод в списке.'
       :'Для круглого тела используется его формула объёма или площади поверхности. Выберите доступный метод в списке.');
-  if(method==='volume'&&!['distance-point-plane','distance-skew-lines'].includes(kind))throw new SchoolProofError('Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. Для этой задачи выберите геометрический или координатно-векторный метод.');
+  if(method==='volume'&&!KIND_METHODS[kind].includes('volume'))throw new SchoolProofError('Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. '+(hasOriginalRefusals(kind)?'Для этой задачи выберите геометрический или координатно-векторный метод.':otherMethodsSentence(kind,'volume')));
+  /*
+   * The synthetic section argument proves each new corner coplanar with three given points
+   * by ratios on edges; a premise «α ∥ SC» needs the line–plane criterion and another corner
+   * derivation (D-091). The trace method is the school construction of such a section, and
+   * the area it adds the other two methods already give.
+   */
+  if(kind==='section'&&parallelPlaneSlot(input,'plane'))throw new SchoolProofError('Геометрический метод строит сечение по трём точкам. Для плоскости, заданной параллельностью, выберите метод следов или координатно-векторный.');
   const proof=new SchoolProof(input.scene,input.allPoints,allCandidates?undefined:new Set(Object.values(input.slots).flat().map(p=>p.id)));
   lastProof=proof;
   const s=input.slots;
@@ -1656,6 +1668,17 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
   if(kind==='angle-lines') {
     const result=lineAngle(proof,s.l1,s.l2);
     return solution(getTaskSpec(kind).title,result.steps,result.answer,result.cues);
+  }
+  if(kind==='segment-length') {
+    const [a,b]=s.segment,fact=proof.length(a,b),cues=[segmentCue(a,b,'result')];
+    const conclusion=proof.step(`Длина отрезка ${segmentTitle(a,b)}`,[`${texSegment(a,b)}=${rootValue(fact.sq).tex}`],'Длина отрезка найдена из условия и доказанных выше равенств и подобий.',cues);
+    return solution(getTaskSpec(kind).title,combineSteps(fact.steps,[conclusion]),`${texSegment(a,b)} = ${lengthAnswer(rootValue(fact.sq))}`,cues);
+  }
+  if(kind==='segment-ratio') {
+    const [p,q]=s.s1,[c,m]=s.s2,one=proof.length(p,q),two=proof.length(c,m);
+    const value=divideRoots(rootValue(one.sq),rootValue(two.sq)),cues=[segmentCue(p,q,'a'),segmentCue(c,m,'b')];
+    const conclusion=proof.step('Отношение длин',[`\\dfrac{${texSegment(p,q)}}{${texSegment(c,m)}}=\\dfrac{${rootValue(one.sq).tex}}{${rootValue(two.sq).tex}}=${value.tex}`],'Обе длины найдены школьными теоремами; отношение — их частное.',cues);
+    return solution(getTaskSpec(kind).title,combineSteps(one.steps,two.steps,[conclusion]),ratioAnswerTex(texSegment(p,q),texSegment(c,m),value),cues);
   }
   if(kind==='triangle-area') {
     const result=triangleArea(proof,s.tri);

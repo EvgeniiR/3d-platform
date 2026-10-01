@@ -4,9 +4,11 @@ import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import { solve } from '../solve/solvers';
-import { getTaskSpec, type SolutionMethod } from '../solve/types';
+import { answerKey, getTaskSpec, type SolutionMethod, type TaskKind } from '../solve/types';
 import { LIBRARY, libraryStatementText, loadLibraryTask, type LibraryTask } from './library';
 import { variantsOf } from './taskVariants';
+import { givenPlanes } from './libraryCorpus.testSupport';
+import { slotIds } from '../solve/types';
 
 /**
  * Re-solves one task with one method through the same pipeline the app and the library
@@ -22,7 +24,7 @@ function solveAnswer(task: LibraryTask, method: SolutionMethod): { ok: true; ans
 
   const geometry = computeFigure(loaded.loaded.scene, resolved);
   const points = toSolvePoints(geometry);
-  const { slots, missing } = slotsToPoints(loaded.loaded.slots, points);
+  const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
   const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
   const badMissing = missing.filter((id) => !bodyIds.has(id));
   if (badMissing.length > 0) return { ok: false, error: `missing ${badMissing.join(', ')}` };
@@ -31,12 +33,13 @@ function solveAnswer(task: LibraryTask, method: SolutionMethod): { ok: true; ans
   const targets: Record<string, string> = {};
   for (const slot of spec.slots) {
     if (!slot.target) continue;
-    const value = loaded.loaded.slots[slot.key]?.[0];
+    const value = slotIds(loaded.loaded.slots[slot.key])[0];
     if (value) targets[task.kind] = value;
   }
 
   const result = solve(task.kind, {
     slots,
+    planes: givenPlanes(planes),
     scene: loaded.loaded.scene,
     method,
     faces: geometry.faces.map((face) => face.positions),
@@ -46,7 +49,7 @@ function solveAnswer(task: LibraryTask, method: SolutionMethod): { ok: true; ans
       ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
       : []),
   });
-  return result.ok ? { ok: true, answerTex: result.solution.answerTex } : { ok: false, error: result.error };
+  return result.ok ? { ok: true, answerTex: answerKey(result.solution) } : { ok: false, error: result.error };
 }
 
 /**
@@ -56,6 +59,11 @@ function solveAnswer(task: LibraryTask, method: SolutionMethod): { ok: true; ans
  * loop below fails if any other task turns up empty, or one of these turns up non-empty.
  */
 const NO_VARIANT_REASON: Record<string, string> = {
+  // The three ratios of parallel or concurrent segments below are invariant under every affine map, and a length
+  // parameter of the tetrahedron acts on the figure and on the points built from it as one.
+  'supplement1-tetrahedron-pq-parallel-cm': 'the ratio of parallel segments is affine-invariant, and the only parameter of a regular tetrahedron is a uniform scale',
+  'supplement1-tetrahedron-pq-parallel-ck': 'the ratio of parallel segments is affine-invariant, and the only parameter of a regular tetrahedron is a uniform scale',
+  'supplement1-tetrahedron-heights-meet': 'the ratio in which two altitudes divide each other is affine-invariant, and the only parameter of a regular tetrahedron is a uniform scale',
   // A cube, a regular tetrahedron and a regular octahedron each have exactly one length
   // parameter — their own edge. Changing it only rescales the figure, and an angle or a
   // dihedral angle is invariant to a uniform scale, so no candidate can change the answer.
@@ -69,6 +77,25 @@ const NO_VARIANT_REASON: Record<string, string> = {
   'school-tetrahedron-opposite-edge-angle': "regular tetrahedron's only length parameter is its edge; a uniform rescale cannot change an angle",
   'school-tetrahedron-face-median': "regular tetrahedron's only length parameter is its edge; a uniform rescale cannot change an angle",
   'school-octahedron-obtuse-dihedral': "regular octahedron's only length parameter is its edge; a uniform rescale cannot change a dihedral angle",
+  // A ratio of two lengths is invariant to a uniform scale, and these figures have only one length parameter.
+  'supplement1-tetrahedron-midline': "regular tetrahedron's only length parameter is its edge; a uniform rescale cannot change a ratio of lengths",
+  'supplement1-tetrahedron-centroids': "regular tetrahedron's only length parameter is its edge; a uniform rescale cannot change a ratio of lengths",
+  'supplement1-cube-diagonals-ratio': "cube's only length parameter is its edge; a uniform rescale cannot change a ratio of lengths",
+  // The name of a section is a property of shape, and a cube has one length parameter that only rescales it.
+  'supplement1-cube-kind-a1bc1': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  'supplement1-cube-kind-abc1': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  'supplement1-cube-kind-klm': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  'supplement1-cube-kind-bdm': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  'supplement1-cube-kind-klc1': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  'supplement1-cube-kind-kl-parallel-bd1': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  'supplement1-cube-kind-parallel-d1cek': "cube's only length parameter is its edge; a uniform rescale cannot change the kind of a section",
+  // Solids with more parameters: the kind is decided by symmetry or parallelism for every dimension, and a special one
+  // (a square instead of a rectangle) needs a single ratio of dimensions that no variant offers.
+  'supplement1-pyramid-kind-abk': 'the section is symmetric about the plane through the apex and the midpoints of AB and CD for every side and height, so it stays an isosceles trapezoid',
+  'supplement1-pyramid-kind-kl-parallel-sc': 'the parallel sides come from the parallelism conditions and the legs differ for every side and height the variants offer, so the kind stays a trapezoid',
+  'supplement1-pyramid-kind-parallel-sab': 'the section is similar to the face SAB, which is isosceles for every side and height',
+  'supplement1-box-kind-a1d1k': 'the section stays a rectangle for every edge lengths; only one special ratio of the edges makes it a square, and no variant offers it',
+  'supplement1-prism-kind-parallel-bcc1': 'the section stays a rectangle for every side and height; only one special ratio of them makes it a square, and no variant offers it',
   // Both chosen lines are diagonals of the hexagonal base itself (the prism's height never
   // enters), and a regular hexagon's own angles do not change when its side does either.
   'prism6-diagonals': 'both lines lie in the hexagonal base; the angle depends on neither the side nor the height',
@@ -77,18 +104,42 @@ const NO_VARIANT_REASON: Record<string, string> = {
   'school-prism6-three-perpendiculars': 'the three-perpendiculars theorem fixes this angle at 90° for every side and height',
 };
 
+/**
+ * Kinds whose answer is unchanged by every affine map of the figure, which is all that a
+ * template's length parameters do to the figure and to extras defined by midpoints, ratios and
+ * intersections: parallelism, intersection and the ratio in which a point divides a segment
+ * are affine notions. Every task of such a kind has no variant, correctly. A task whose extras
+ * break the affinity (a perpendicular foot, say) is not covered here and must be listed by its
+ * id in `NO_VARIANT_REASON` with its own reason.
+ */
+const NO_VARIANT_KINDS: Partial<Record<TaskKind, string>> = {
+  'segment-plane-ratio': 'the ratio in which a plane divides a segment is invariant under every affine map, and a length parameter acts on the figure as one',
+  'lines-position': 'the mutual position of two lines and their common point are affine notions; no length parameter changes them',
+};
+
 describe('variantsOf: dimension variants of a library task', () => {
-  it('is deterministic: a freshly loaded generator reproduces the same variants', async () => {
-    // No randomness anywhere in the pipeline: a brand-new module instance (its own,
-    // empty variant cache) must recompute exactly the same list for every task.
-    const before = new Map(LIBRARY.map((task) => [task.id, variantsOf(task).map((variant) => variant.template.params)]));
-    vi.resetModules();
-    const fresh = await import('./taskVariants');
-    const freshLibrary = (await import('./library')).LIBRARY;
-    for (const task of freshLibrary) {
-      expect(fresh.variantsOf(task).map((variant) => variant.template.params)).toEqual(before.get(task.id));
-    }
-  }, 60000);
+  // No randomness anywhere in the pipeline: a brand-new module instance (its own, empty
+  // variant cache) must recompute exactly the same list for every task. One test per task
+  // keeps every test short; the fresh instance is loaded once and shared.
+  let freshModules: Promise<{ variantsOf: typeof variantsOf; library: readonly LibraryTask[] }> | undefined;
+  const loadFresh = () => {
+    freshModules ??= (async () => {
+      vi.resetModules();
+      const fresh = await import('./taskVariants');
+      const freshLibrary = (await import('./library')).LIBRARY;
+      return { variantsOf: fresh.variantsOf, library: freshLibrary };
+    })();
+    return freshModules;
+  };
+  describe('a freshly loaded generator reproduces the same variants', () => {
+    it.each(LIBRARY.map((task) => [task.id] as const))('%s', async (id) => {
+      const task = LIBRARY.find((candidate) => candidate.id === id)!;
+      const before = variantsOf(task).map((variant) => variant.template.params);
+      const fresh = await loadFresh();
+      const freshTask = fresh.library.find((candidate) => candidate.id === id)!;
+      expect(fresh.variantsOf(freshTask).map((variant) => variant.template.params)).toEqual(before);
+    }, 60000);
+  });
 
   it('returns nothing for a template with no length parameter', () => {
     const task = LIBRARY[0];
@@ -99,7 +150,7 @@ describe('variantsOf: dimension variants of a library task', () => {
 
   it.each(LIBRARY.map((task) => [task.id, task] as const))('%s', (id, task) => {
     const variants = variantsOf(task);
-    const reason = NO_VARIANT_REASON[id];
+    const reason = NO_VARIANT_REASON[id] ?? NO_VARIANT_KINDS[task.kind];
 
     if (reason !== undefined) {
       expect(variants, `expected no variants (${reason})`).toEqual([]);
@@ -147,3 +198,22 @@ describe('variantsOf: dimension variants of a library task', () => {
     }
   });
 });
+
+describe('a kind whose answer no length parameter can change', () => {
+  it('offers no variant of the mutual position of two lines, though the template has three lengths', () => {
+    const task: LibraryTask = {
+      id: 'test-lines-position-box',
+      title: 'Параллелепипед: взаимное расположение AC₁ и BD₁',
+      statement: 'В параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Определите взаимное расположение прямых {field:l1} и {field:l2}.',
+      template: { id: 'box', params: { a: '3', b: '4', c: '12' } },
+      kind: 'lines-position',
+      slots: { l1: ['A', 'C1'], l2: ['B', 'D1'] },
+      method: 'coordinate',
+      methods: ['coordinate'],
+    };
+    expect(NO_VARIANT_KINDS['lines-position']).toBeDefined();
+    expect(solveAnswer(task, 'coordinate').ok).toBe(true);
+    expect(variantsOf(task)).toEqual([]);
+  });
+});
+

@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, nextFrames, pointLabelAnchors, waitForScene, waitForStoredWork } from './helpers';
+import { drawerSettled, nextFrames, pointLabelAnchors, setParallelProjection, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * A solution step names where it is best read from, and the active step's card carries two
@@ -83,8 +83,10 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('«Взглянуть вдоль ребра AB» makes the edge a point, «Вынести на плоскость» draws the linear angle beside the figure', async ({ page }) => {
+for (const parallel of [false, true]) {
+test(`«Взглянуть вдоль ребра AB» makes the edge a point, «Вынести на плоскость» draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({ page }) => {
   await openTask(page, CUBE);
+  await setParallelProjection(page, parallel);
   const column = taskColumn(page);
   const solve = page.getByRole('button', { name: 'Решить', exact: true });
   if (await solve.isVisible()) await solve.click();
@@ -138,6 +140,7 @@ test('«Взглянуть вдоль ребра AB» makes the edge a point, «
   await expect(basePicker(page).locator('option').filter({ hasText: STEP_PLANE })).toHaveCount(0);
   await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
 });
+}
 
 test('another base chosen in the list returns the drawing to the lesson', async ({ page }) => {
   await openTask(page, CUBE);

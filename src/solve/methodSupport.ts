@@ -1,0 +1,73 @@
+/**
+ * Which arguments can ever answer a task kind.
+ *
+ * One table instead of a list rebuilt in each method's own gate: the geometric argument, the
+ * volume argument and the trace construction each refuse the kinds they do not cover, and each
+ * refusal names the arguments that do. This says what a kind can be answered by in principle;
+ * whether a particular configuration is answerable stays with `solve` (D-091).
+ */
+
+import type { SolutionMethod, TaskKind } from './types';
+
+const BOTH: readonly SolutionMethod[] = ['coordinate', 'synthetic'];
+
+export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
+  'angle-lines': BOTH,
+  'angle-line-plane': BOTH,
+  'angle-planes': BOTH,
+  'dihedral-edge': BOTH,
+  'distance-point-plane': [...BOTH, 'volume'],
+  'distance-point-line': BOTH,
+  'distance-skew-lines': [...BOTH, 'volume'],
+  'segment-length': BOTH,
+  'segment-ratio': BOTH,
+  'lines-position': ['coordinate'],
+  // The trace method answers them where the segment lies on an edge: the meeting point is a vertex of the section.
+  'segment-plane-ratio': ['coordinate', 'traces'],
+  'segment-plane-length': ['coordinate', 'traces'],
+  'plane-equation': ['coordinate'],
+  'triangle-area': BOTH,
+  'tetrahedron-volume': BOTH,
+  'solid-volume': BOTH,
+  'solid-surface-area': BOTH,
+  section: [...BOTH, 'traces'],
+  // No geometric argument: parallelism, equality and perpendicularity of sides are not derived from the condition.
+  'section-kind': ['coordinate', 'traces'],
+};
+
+/**
+ * The kinds that existed before the table did. Their refusals keep the wording they were
+ * written with; every later kind ends its refusal with `otherMethodsSentence`.
+ */
+const ORIGINAL_KINDS: ReadonlySet<TaskKind> = new Set<TaskKind>([
+  'angle-lines', 'angle-line-plane', 'angle-planes', 'dihedral-edge', 'distance-point-plane',
+  'distance-point-line', 'distance-skew-lines', 'plane-equation', 'triangle-area',
+  'tetrahedron-volume', 'solid-volume', 'solid-surface-area', 'section',
+]);
+
+export function hasOriginalRefusals(kind: TaskKind): boolean {
+  return ORIGINAL_KINDS.has(kind);
+}
+
+/** How a method is named inside «Выберите …», and in which order the arguments are offered. */
+const OFFERED: readonly { method: SolutionMethod; name: string }[] = [
+  { method: 'synthetic', name: 'геометрический' },
+  { method: 'traces', name: 'метод следов' },
+  { method: 'coordinate', name: 'координатно-векторный' },
+];
+
+/**
+ * The «Выберите …» tail of a refusal of `refused`: the other arguments this kind has.
+ * The volume argument is never suggested — it answers two kinds of distance and is offered
+ * there by their own refusals.
+ */
+export function otherMethodsSentence(kind: TaskKind, refused: SolutionMethod): string {
+  const names = OFFERED.filter(({ method }) => method !== refused && KIND_METHODS[kind].includes(method)).map(({ name }) => name);
+  if (names.length === 0) return 'Выберите другой метод из списка.';
+  const last = names[names.length - 1];
+  const head = names.slice(0, -1);
+  if (head.length === 0) return last === 'метод следов' ? 'Выберите метод следов.' : `Выберите ${last} метод.`;
+  // «геометрический или координатно-векторный метод», «метод следов или координатно-векторный».
+  const methodWord = head.every((name) => name !== 'метод следов') && last !== 'метод следов' ? ' метод' : '';
+  return `Выберите ${head.join(', ')} или ${last}${methodWord}.`;
+}

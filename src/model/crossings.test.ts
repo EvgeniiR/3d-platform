@@ -152,7 +152,7 @@ function expectCandidatesExact(scene: Scene): void {
       // The candidate is offered as a place on this very line, so it must lie on it —
       // and on whatever it says it crosses.
       expect(onLineExactly(resolved, at as V3, first, second)).toBe(true);
-      if (def.kind === 'cross-lines') {
+      if (def.kind === 'cross-lines' && def.b !== undefined) {
         expect(onLineExactly(resolved, at as V3, def.a, def.b)).toBe(true);
         expect(onLineExactly(resolved, at as V3, def.c, def.d)).toBe(true);
       } else if (def.kind === 'cross-plane') {

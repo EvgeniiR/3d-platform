@@ -17,16 +17,32 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
-import { acceptsDelta, refitDecision, worldPerPixelAt } from './dragGuard';
-import { fitDistance as frameFitDistance, reframeScale, stripFrame, type SideCover } from './frame';
+import { acceptsDelta, refitDecision, worldPerPixelAt, worldPerPixelParallel } from './dragGuard';
+import {
+  fitDistance as frameFitDistance,
+  parallelHalfHeight,
+  projectionSwitchScale,
+  reframeScale,
+  stripFrame,
+  type SideCover,
+} from './frame';
+import { eyeOf, sameEye, syncParallelCamera } from './parallelCamera';
 import { standingReach } from '../geometry/continuation';
 import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
 import { applyScreenShift, planFlight, type Flight } from './flight';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
 // Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
-export type { DragAxis, LabelScale, PickKind, StandardView, ViewportFlags } from './view';
-import { LABEL_SCALE_STEPS, type DragAxis, type LabelScale, type PickKind, type StandardView, type ViewportFlags } from './view';
+export type { DragAxis, LabelScale, PickKind, Projection, StandardView, ViewportFlags } from './view';
+import {
+  LABEL_SCALE_STEPS,
+  type DragAxis,
+  type LabelScale,
+  type PickKind,
+  type Projection,
+  type StandardView,
+  type ViewportFlags,
+} from './view';
 import {
   foldTransforms,
   placeAt,
@@ -46,13 +62,15 @@ import {
 } from '../geometry/foldPlan';
 import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
 import { FOLD_VIEW_MIN_NORMAL_SHARE, readableFoldDirection } from '../geometry/foldView';
-import { centroid, type Vec } from '../geometry/vec';
+import { centroid, scale as scaleVec, type Vec } from '../geometry/vec';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
 import { axisSpan, resolveFigureBox, type AxisFrame } from './axes';
+import { frontViewOffset } from './frontView';
 import {
   edgeKey,
   frontFaces,
   occluded,
+  outwardNormal,
   splitByVisibility,
   visibleEdgeKeys,
   type Eye,
@@ -446,7 +464,21 @@ export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly labelRenderer: CSS2DRenderer;
   private readonly scene = new THREE.Scene();
+  /**
+   * The orbit rig: the perspective camera `OrbitControls` moves, and the one every distance
+   * rule — the fit, a resize, a flight, the fold — talks about. It is not necessarily the
+   * camera the scene is seen through: drawing and picking go through `view()`, and the
+   * shared visibility rule is asked with `eye()`.
+   */
   private readonly camera: THREE.PerspectiveCamera;
+  /**
+   * The camera of the parallel projection, derived from the rig by `view()` each time the
+   * scene is drawn or picked with (`syncParallelCamera`): the rig's orientation and view
+   * offset, and the rig's frame at the orbit centre.
+   */
+  private readonly parallelCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
+  /** How the scene is drawn now — see `setProjection`. */
+  private projection: Projection = 'perspective';
   private readonly controls: OrbitControls;
 
   private readonly gridGroup = new THREE.Group();
@@ -583,8 +615,13 @@ export class Viewport {
     /** Кусок окружности круглого сечения: у него своё правило видимости. */
     arc?: RenderSection['circle'];
   }[] = [];
-  /** Откуда смотрели, когда последний раз считали видимость рёбер. */
-  private dashedFrom: THREE.Vector3 | null = null;
+  /**
+   * The eye the dashing was last worked out for (`sameEye` decides when it is stale);
+   * `null` asks for it to be worked out again.
+   */
+  private dashedEye: Eye | null = null;
+  /** The eye a round body's outline was last worked out for while dashing is off. */
+  private outlineEye: Eye | null = null;
   private selectedIds: string[] = [];
   /**
    * The selected objects, in the order they were chosen. Every member is highlighted the
@@ -709,6 +746,7 @@ export class Viewport {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 2000);
     this.camera.up.set(0, 0, 1); // в школьной системе координат вверх смотрит Oz
     this.camera.position.set(12, -16, 11);
+    this.parallelCamera.up.set(0, 0, 1);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -850,6 +888,9 @@ export class Viewport {
     }
     this.framingPoints = [];
     this.framePreparation.reset();
+    // A new figure arriving while the old one is still folding back: the view recorded
+    // for the old figure must not be restored over this fresh fit when the fold clears.
+    this.foldCamera = null;
     this.resetView();
   }
 
@@ -870,7 +911,7 @@ export class Viewport {
     // axis labels. A changed solution therefore invalidates layout even when neither
     // the camera nor the figure moved.
     this.labelsDirty = true;
-    this.dashedFrom = null;
+    this.dashedEye = null;
     this.applyDashed();
   }
 
@@ -1037,6 +1078,25 @@ export class Viewport {
   }
 
   /**
+   * Perspective or the textbook's parallel projection — a drawing convention saved with the
+   * lesson. The switch keeps the frame's reach, so a fitted figure stays fitted, and keeps
+   * the teacher's direction, orbit centre and flight: only the rig's distance changes
+   * (`projectionSwitchScale`), since the parallel frame is the rig's frame at the centre.
+   */
+  setProjection(projection: Projection): void {
+    this.invalidate();
+    if (this.projection === projection) return;
+    const scale = projectionSwitchScale(this.camera.fov, this.camera.aspect, this.projection, projection);
+    this.projection = projection;
+    this.scaleDistance(scale);
+    // The eye changes kind, so every hidden line and a round body's outline is worked out
+    // again — the outline even with dashing off, which is why this is not left to the loop.
+    this.dashedEye = null;
+    this.labelsDirty = true;
+    this.applyDashed();
+  }
+
+  /**
    * The letters are DOM, so their size is a custom property on the label host and the
    * stylesheet does the arithmetic: one property instead of a rule per variant, and the
    * ratios between a vertex name, an axis letter and a step cue stay where they were.
@@ -1065,7 +1125,7 @@ export class Viewport {
   }
 
   private fitDistance(radius = this.framingRadius()): number {
-    return frameFitDistance(radius, this.camera.fov, this.camera.aspect);
+    return frameFitDistance(radius, this.camera.fov, this.camera.aspect, this.projection);
   }
 
   /**
@@ -1121,7 +1181,9 @@ export class Viewport {
     const reducedMotion = typeof window !== 'undefined'
       && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     this.aimCover = options.cover ?? null;
-    const strip = this.aimCover ? stripFrame(this.camera.fov, this.width, this.height, this.aimCover()) : null;
+    const strip = this.aimCover
+      ? stripFrame(this.camera.fov, this.width, this.height, this.aimCover(), this.projection)
+      : null;
     const plan = planFlight(
       { position: this.camera.position.toArray(), target: this.controls.target.toArray(), shift: this.screenShift },
       direction,
@@ -1135,6 +1197,25 @@ export class Viewport {
     );
     this.flight = plan ? { plan, started: performance.now(), reach: 1 } : null;
     if (this.flight) this.advanceFlight(this.flight.started);
+  }
+
+  /**
+   * Fly to the school view of a face (`frontViewOffset`): the face in front, its top and
+   * side neighbours visible, the figure centred. Nothing while the figure is unfolded.
+   */
+  turnToFace(ids: readonly string[], options: { cover?: (() => SideCover) | null } = {}): void {
+    this.invalidate();
+    if (this.fold) return;
+    const key = [...ids].sort().join('|');
+    const face = this.figure.faces.find((candidate) => [...candidate.ids].sort().join('|') === key);
+    if (!face) return;
+    const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
+    const normal = outwardNormal(face.corners as Vec[], centre);
+    if (!normal) return;
+    const current = toTriple(this.camera.position.clone().sub(this.controls.target));
+    const offset = frontViewOffset(normal, current);
+    if (!offset) return;
+    this.flyAlong(scaleVec(offset, -1), { aim: toTriple(this.sceneCentre), cover: options.cover });
   }
 
   /**
@@ -1518,7 +1599,7 @@ export class Viewport {
     this.labelsGroup.visible = this.flags.labels;
     this.facesGroup.visible = this.flags.faces;
     this.bodyFillGroup.visible = this.flags.faces;
-    this.dashedFrom = null;
+    this.dashedEye = null;
     this.applyDashed();
     this.rebuildMarkers();
     this.rebuildSegmentSelection();
@@ -1601,8 +1682,9 @@ export class Viewport {
   private measureOffsets(host: DOMRect, element: HTMLElement): [number, number][] {
     const span = this.measureSpan;
     if (!span || host.width <= 0 || host.height <= 0) return [];
+    const view = this.view();
     const toScreen = (point: THREE.Vector3): [number, number] => {
-      const ndc = point.clone().project(this.camera);
+      const ndc = point.clone().project(view);
       return [(ndc.x * 0.5 + 0.5) * host.width, (-ndc.y * 0.5 + 0.5) * host.height];
     };
     const [ax, ay] = toScreen(span[0]);
@@ -1899,17 +1981,16 @@ export class Viewport {
       // Очерк тела зависит от камеры и без штриховки: пунктира не будет, но сам он
       // обязан стоять на месте, поэтому считается тем же кодом.
       this.updateBodyOutlines(false);
-      this.dashedFrom = null;
+      this.dashedEye = null;
       return;
     }
 
-    const eyeAt = this.camera.position;
-    if (this.dashedFrom && this.dashedFrom.distanceToSquared(eyeAt) < (this.unit * 1e-3) ** 2) return;
-    this.dashedFrom = eyeAt.clone();
+    const eye = this.eye();
+    if (sameEye(this.dashedEye, eye, this.unit * 1e-3)) return;
+    this.dashedEye = eye;
 
     const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
     const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
-    const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
     const solids = this.figure.bodies.map((body) => body.solid);
     const scene: Occluders = { faces, centre, solids };
     const front = frontFaces(faces, centre, eye);
@@ -1986,6 +2067,18 @@ export class Viewport {
   }
 
   /**
+   * A round body's outline depends on where the camera looks from even when nothing is
+   * dashed, so with dashing off the frame loop still recomputes it when the eye moves.
+   */
+  private followOutlines(): void {
+    if (this.bodyOutlines.length === 0) return;
+    const eye = this.eye();
+    if (sameEye(this.outlineEye, eye, this.unit * 1e-3)) return;
+    this.outlineEye = eye;
+    this.updateBodyOutlines(false);
+  }
+
+  /**
    * Очерк круглых тел под текущую камеру.
    *
    * Образующие силуэта — это край тела, они видны всегда. Окружности оснований телом
@@ -1995,8 +2088,7 @@ export class Viewport {
    */
   private updateBodyOutlines(dashed: boolean): void {
     if (this.bodyOutlines.length === 0) return;
-    const eyeAt = this.camera.position;
-    const eye: Eye = { kind: 'point', at: [eyeAt.x, eyeAt.y, eyeAt.z] };
+    const eye = this.eye();
     const faces = this.figure.faces.map((face) => ({ ids: face.ids, corners: face.corners as Vec[] }));
     const centre = centroid(this.figure.points.filter((p) => p.role === 'vertex').map((p) => p.xyz as Vec));
     const solids = this.figure.bodies.map((body) => body.solid);
@@ -2194,7 +2286,7 @@ export class Viewport {
     }
     // The cone outline had been hidden child-by-child. Recompute its solid/dashed split
     // from the restored camera instead of leaving both line copies visible.
-    this.dashedFrom = null;
+    this.dashedEye = null;
     this.applyDashed();
   }
 
@@ -2499,6 +2591,15 @@ export class Viewport {
     probe.lookAt(frame.target);
     probe.updateProjectionMatrix();
     probe.updateMatrixWorld(true);
+    // The frame must fit the drawing actually made from it: in parallel projection that is
+    // the camera derived from the probe, which keeps the rig's frame at the target for every
+    // depth, near and far.
+    let seen: THREE.Camera = probe;
+    if (this.projection === 'parallel') {
+      const derived = this.parallelCamera.clone();
+      syncParallelCamera(probe, frame.target, this.parallelReach(frame.target), derived);
+      seen = derived;
+    }
     const points = [
       [box.min.x, box.min.y, box.min.z], [box.min.x, box.min.y, box.max.z],
       [box.min.x, box.max.y, box.min.z], [box.min.x, box.max.y, box.max.z],
@@ -2506,7 +2607,7 @@ export class Viewport {
       [box.max.x, box.max.y, box.min.z], [box.max.x, box.max.y, box.max.z],
     ];
     return points.every((point) => {
-      const projected = new THREE.Vector3(...point).project(probe);
+      const projected = new THREE.Vector3(...point).project(seen);
       return Number.isFinite(projected.x) && Number.isFinite(projected.y) && Number.isFinite(projected.z)
         && Math.abs(projected.x) <= 0.9 && Math.abs(projected.y) <= 0.9
         && projected.z >= -1 && projected.z <= 1;
@@ -3988,12 +4089,11 @@ export class Viewport {
       grab,
       frozen: {
         plane,
-        worldPerPixel: worldPerPixelAt({
-          distance: this.camera.position.distanceTo(grab),
-          cosIncidence: this.raycaster.ray.direction.dot(plane.normal),
-          fov: THREE.MathUtils.degToRad(this.camera.fov),
-          height: Math.max(rect.height, 1),
-        }),
+        worldPerPixel: this.worldPerPixel(
+          grab,
+          this.raycaster.ray.direction.dot(plane.normal),
+          Math.max(rect.height, 1),
+        ),
         sceneRadius: this.sceneRadius,
       },
       phase: 'active',
@@ -4131,7 +4231,7 @@ export class Viewport {
       const direction = new THREE.Vector3(...constraint.to).sub(from).normalize();
       // Плоскость, содержащая прямую и развёрнутая к камере: ведём по ней, а на саму
       // прямую точку спроецирует уже модель.
-      const toCamera = this.camera.position.clone().sub(from);
+      const toCamera = this.towardEye(from);
       const normal = toCamera.addScaledVector(direction, -toCamera.dot(direction));
       if (normal.lengthSq() < 1e-12) normal.set(0, 0, 1);
       return new THREE.Plane().setFromNormalAndCoplanarPoint(normal.normalize(), from);
@@ -4139,7 +4239,7 @@ export class Viewport {
 
     if (vertical) {
       // Вертикаль: плоскость через точку, повёрнутая к камере, но стоящая отвесно.
-      const toCamera = this.camera.position.clone().sub(position);
+      const toCamera = this.towardEye(position);
       toCamera.z = 0;
       if (toCamera.lengthSq() < 1e-12) toCamera.set(0, -1, 0);
       return new THREE.Plane().setFromNormalAndCoplanarPoint(toCamera.normalize(), position);
@@ -4182,9 +4282,10 @@ export class Viewport {
     const middle = from.clone().lerp(to, 0.5);
     const rect = this.renderer.domElement.getBoundingClientRect();
     const size = this.renderer.getSize(new THREE.Vector2());
+    const view = this.view();
     for (const share of [0.5, 0.38, 0.62, 0.26, 0.74, 0.16, 0.84]) {
       const at = from.clone().lerp(to, share);
-      const projected = at.clone().project(this.camera);
+      const projected = at.clone().project(view);
       if (projected.z < -1 || projected.z > 1) continue;
       const hit = this.pick({
         clientX: rect.left + ((projected.x + 1) * size.x) / 2,
@@ -4207,7 +4308,7 @@ export class Viewport {
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.raycaster.setFromCamera(this.pointer, this.view());
   }
 
   private pick(
@@ -4246,8 +4347,9 @@ export class Viewport {
     }
 
     const rect = this.renderer.domElement.getBoundingClientRect();
+    const view = this.view();
     const onScreen = (point: Vec): [number, number] | null => {
-      const projected = new THREE.Vector3(...point).project(this.camera);
+      const projected = new THREE.Vector3(...point).project(view);
       return projected.z > 1 ? null : [rect.left + (projected.x + 1) * rect.width / 2, rect.top + (1 - projected.y) * rect.height / 2];
     };
     const circleHit = kinds.includes('circle')
@@ -4353,10 +4455,11 @@ export class Viewport {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const at: [number, number] = [event.clientX - rect.left, event.clientY - rect.top];
     const radius = pickRadiusPx(event.pointerType);
+    const view = this.view();
     // Кусков очерка — сотни, и каждое движение мыши пересчитывает их заново. Поэтому
     // размеры холста берутся один раз, а не через `toScreen` на каждый конец.
     const onScreen = (point: Vec): [number, number] | null => {
-      const projected = new THREE.Vector3(...point).project(this.camera);
+      const projected = new THREE.Vector3(...point).project(view);
       if (projected.z > 1) return null;
       return [((projected.x + 1) / 2) * rect.width, ((1 - projected.y) / 2) * rect.height];
     };
@@ -4387,15 +4490,7 @@ export class Viewport {
 
   /** Сколько мира занимает экранный радиус на удалении этой точки. */
   private screenRadiusInWorld(at: THREE.Vector3, pixels: number): number {
-    return (
-      pixels *
-      worldPerPixelAt({
-        distance: this.camera.position.distanceTo(at),
-        cosIncidence: 1,
-        fov: THREE.MathUtils.degToRad(this.camera.fov),
-        height: this.height,
-      })
-    );
+    return pixels * this.worldPerPixel(at, 1, this.height);
   }
 
   /**
@@ -4419,16 +4514,17 @@ export class Viewport {
       : Infinity;
 
     const candidates: ScreenCandidate[] = [];
+    const view = this.view();
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
-      const screen = this.toScreen(position);
+      const screen = this.toScreen(position, view);
       // За спиной камеры и вне кадра точек не выбираем: там нет и зоны попадания.
       if (!screen) continue;
       const x = screen.x - rect.left;
       const y = screen.y - rect.top;
       if (Math.abs(x - rect.width / 2) > rect.width * 0.6) continue;
       if (Math.abs(y - rect.height / 2) > rect.height * 0.6) continue;
-      const distance = this.camera.position.distanceTo(position);
+      const distance = this.depthOf(position);
       candidates.push({
         id: point.id,
         x,
@@ -4447,9 +4543,11 @@ export class Viewport {
    * Один перевод на всех: по нему выбирается вершина под пальцем и по нему же меню,
    * открытое с клавиатуры, находит выделенный объект. Позади камеры экранного места
    * нет — там `null`, а не бессмысленная точка на противоположной стороне кадра.
+   *
+   * A caller converting many points passes the camera it took from `view()` once.
    */
-  private toScreen(position: THREE.Vector3): { x: number; y: number } | null {
-    const projected = position.clone().project(this.camera);
+  private toScreen(position: THREE.Vector3, view: THREE.Camera = this.view()): { x: number; y: number } | null {
+    const projected = position.clone().project(view);
     if (projected.z > 1) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
     return {
@@ -4468,6 +4566,80 @@ export class Viewport {
     return Math.max(this.container.clientHeight, 1);
   }
 
+  /**
+   * The camera the scene is drawn and picked through, brought up to date with the rig: the
+   * rig itself in perspective, the camera derived from it in parallel projection. Taken
+   * once per method, not per point — deriving it rebuilds its matrices.
+   */
+  private view(): THREE.Camera {
+    if (this.projection === 'perspective') {
+      this.camera.updateMatrixWorld();
+      return this.camera;
+    }
+    syncParallelCamera(this.camera, this.controls.target, this.parallelReach(), this.parallelCamera);
+    return this.parallelCamera;
+  }
+
+  /**
+   * The radius around `target` that holds everything drawn: the figure and the grid, plus
+   * however far the orbit centre has wandered off the figure. The parallel camera keeps it
+   * all between its near and far planes (`parallelDepth`).
+   */
+  private parallelReach(target: THREE.Vector3 = this.controls.target): number {
+    return Math.max(this.sceneRadius, this.gridSpan, 1) + target.distanceTo(this.sceneCentre);
+  }
+
+  /** The eye the shared visibility rule is asked with — the one the drawing is made from. */
+  private eye(): Eye {
+    return eyeOf(this.projection, this.camera);
+  }
+
+  /**
+   * A direction from `at` towards the viewer, not normalised: to the rig in perspective,
+   * against the view in parallel projection, where the viewer is at infinity.
+   */
+  private towardEye(at: THREE.Vector3): THREE.Vector3 {
+    if (this.projection === 'perspective') return this.camera.position.clone().sub(at);
+    return new THREE.Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion);
+  }
+
+  /**
+   * World units one screen pixel spans at `at`, on a surface the ray meets at
+   * `cosIncidence`. In perspective it grows with the distance to the rig; in parallel
+   * projection it is the same at every depth — the rig's frame at the orbit centre.
+   */
+  private worldPerPixel(at: THREE.Vector3, cosIncidence: number, height: number): number {
+    if (this.projection === 'perspective') {
+      return worldPerPixelAt({
+        distance: this.camera.position.distanceTo(at),
+        cosIncidence,
+        fov: THREE.MathUtils.degToRad(this.camera.fov),
+        height,
+      });
+    }
+    return worldPerPixelParallel({
+      halfHeight: parallelHalfHeight(this.camera.position.distanceTo(this.controls.target), this.camera.fov),
+      cosIncidence,
+      height,
+    });
+  }
+
+  /**
+   * How deep `position` lies along the ray last aimed (`aim`), in the units a ray-cast hit's
+   * `distance` is measured in — so the two can be compared.
+   *
+   * In perspective the ray starts at the rig and the distance to it is that depth. In
+   * parallel projection the ray starts on the derived camera's near plane, far behind the
+   * rig, and a hit's distance runs from there: compared with a distance to the rig, no
+   * vertex behind a face would ever count as covered. There the depth is measured from the
+   * ray's own origin along its direction.
+   */
+  private depthOf(position: THREE.Vector3): number {
+    if (this.projection === 'perspective') return this.camera.position.distanceTo(position);
+    const { origin, direction } = this.raycaster.ray;
+    return position.clone().sub(origin).dot(direction);
+  }
+
   private resize(): void {
     if (!this.looping || !this.container.isConnected) return;
     this.invalidate();
@@ -4484,7 +4656,7 @@ export class Viewport {
     // changed shape is aimed again into what the drawers leave of it now — a figure put
     // beside a flat drawing, clear of the drawer, is drawn in the middle of its own half.
     if (this.aimCover && !this.flight) {
-      this.screenShift = stripFrame(this.camera.fov, width, height, this.aimCover())?.shift ?? 0;
+      this.screenShift = stripFrame(this.camera.fov, width, height, this.aimCover(), this.projection)?.shift ?? 0;
     }
     applyScreenShift(this.camera, this.screenShift, width, height);
     this.keepFrameReach(previousAspect);
@@ -4512,7 +4684,15 @@ export class Viewport {
    * is no «reframe — measure — reframe» loop to fall into.
    */
   private keepFrameReach(previousAspect: number): void {
-    const scale = reframeScale(this.camera.fov, previousAspect, this.camera.aspect);
+    this.scaleDistance(reframeScale(this.camera.fov, previousAspect, this.camera.aspect, this.projection));
+  }
+
+  /**
+   * Move the rig `scale` times as far from the orbit centre, along the direction it looks
+   * from — and every recorded frame that the camera is going to return to with it: the
+   * fold's frames and the reach of a flight in progress.
+   */
+  private scaleDistance(scale: number): void {
     if (!Number.isFinite(scale) || Math.abs(scale - 1) < 1e-6) return;
     // The fold frames are recorded in the same world coordinates and the animation returns
     // to them every frame: a recording left behind would undo the reframing right after it.
@@ -4628,14 +4808,16 @@ export class Viewport {
     // Штриховка зависит от того, откуда смотрят, поэтому проверяется каждый кадр —
     // но сам пересчёт идёт, только если камера сдвинулась.
     if (this.flags.dashed) this.applyDashed();
+    else this.followOutlines();
     if (this.fold) this.hideFoldBodies();
-    this.renderer.render(this.scene, this.camera);
-    this.labelRenderer.render(this.scene, this.camera);
+    const view = this.view();
+    this.renderer.render(this.scene, view);
+    this.labelRenderer.render(this.scene, view);
     this.layoutLabels();
     if (this.practiceMarker && this.practiceTarget) {
       const asked = this.practiceTarget;
       const world = this.practiceSpot(asked);
-      const at = world?.clone().project(this.camera);
+      const at = world?.clone().project(view);
       const size = this.renderer.getSize(new THREE.Vector2());
       this.practiceMarker.hidden = !at || at.z < -1 || at.z > 1;
       if (at) {

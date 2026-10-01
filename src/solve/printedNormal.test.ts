@@ -7,6 +7,7 @@ import {computeFigure,slotsToPoints,toSolvePoints} from '../model/figure';
 import {LIBRARY,loadLibraryTask} from '../tasks/library';
 import {solve,type SolveInput} from './solvers';
 import type {Pt,Solution,TaskKind} from './types';
+import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
 
 type Triple=[number,number,number];
 const components=(point:Pt):Triple=>[point.position.x,point.position.y,point.position.z].map(radToNumber) as Triple;
@@ -91,8 +92,10 @@ it('catalogue normal definitions remain consistent including cutting planes',()=
   for(const task of LIBRARY){
     if(!['angle-planes','angle-line-plane','distance-point-plane','plane-equation','section'].includes(task.kind)||['cylinder','cone','sphere'].includes(task.template.id))continue;
     const loaded=loadLibraryTask(task);expect(loaded.ok).toBe(true);if(!loaded.ok)continue;
-    const scene=loaded.loaded.scene,resolved=resolveScene(scene),figure=computeFigure(scene,resolved),points=toSolvePoints(figure),slots=slotsToPoints(loaded.loaded.slots,points).slots;
-    const result=solve(task.kind,{slots,allPoints:points,faces:figure.faces.map(face=>face.positions)});expect(result.ok,task.id).toBe(true);if(!result.ok)continue;
+    const scene=loaded.loaded.scene,resolved=resolveScene(scene),figure=computeFigure(scene,resolved),points=toSolvePoints(figure),{slots,planes}=slotsToPoints(loaded.loaded.slots,points);
+    const result=solve(task.kind,{slots,planes:givenPlanes(planes),allPoints:points,faces:figure.faces.map(face=>face.positions)});expect(result.ok,task.id).toBe(true);if(!result.ok)continue;
+    // A plane given by parallelism is not a list of points; its normal is checked where it is defined.
+    if(typeof planes[task.kind==='angle-planes'?'plane1':'plane']==='object')continue;
     checked+=checkNormalReadout(result.solution,task.kind==='angle-planes'?[slots.plane1,slots.plane2]:[slots.plane]);
   }
   expect(checked).toBeGreaterThan(25);

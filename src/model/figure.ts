@@ -10,7 +10,8 @@
 import { displayName } from '../math/format';
 import { convexHullFaces } from '../geometry/hull';
 import type { V3 } from '../math/vec3';
-import type { Pt } from '../solve/types';
+import { isPlaneSlotValue, slotIds, type GivenPlane, type Pt, type SlotValue } from '../solve/types';
+import { givenPlane } from '../solve/givenPlane';
 import type { ResolvedPoint, ResolvedScene, Scene } from './types';
 
 export interface FigureFace {
@@ -272,31 +273,50 @@ export function toSolvePoints(geometry: FigureGeometry): Pt[] {
  * solver would say so in words about counting («нужно точек: 2»), which is not the cause.
  * Given the resolved scene, `unresolved` keeps the cause per slot, in the words the point's
  * own resolution gives it — «Точка M: Допишите выражение.» — for the solver to say instead.
+ *
+ * A field holding a plane given by parallelism also comes out read as a plane (`planes`):
+ * its construction (`GivenPlane`), or the sentence saying why it fixes no plane. Its `slots`
+ * entry then holds only the points the plane passes through, and every reader of a plane
+ * asks `planeOfSlot`, which reads a field of three points from `slots` as it always did.
  */
 export function slotsToPoints(
-  slots: Record<string, string[]>,
+  slots: Readonly<Record<string, SlotValue>>,
   points: readonly Pt[],
   resolved?: ResolvedScene,
-): { slots: Record<string, Pt[]>; missing: string[]; unresolved: Record<string, string> } {
+): {
+  slots: Record<string, Pt[]>;
+  planes: Record<string, GivenPlane | string>;
+  missing: string[];
+  unresolved: Record<string, string>;
+} {
   const byId = new Map(points.map((p) => [p.id, p]));
   const result: Record<string, Pt[]> = {};
+  const planes: Record<string, GivenPlane | string> = {};
   const missing: string[] = [];
   const unresolved: Record<string, string> = {};
-  for (const [key, ids] of Object.entries(slots)) {
+  const causeOf = (id: string): string | undefined => {
+    const failed = resolved?.byId.get(id);
+    return failed?.error ? `Точка ${displayName(failed.name)}: ${failed.error}` : undefined;
+  };
+  for (const [key, value] of Object.entries(slots)) {
     const chosen: Pt[] = [];
-    for (const id of ids) {
+    for (const id of slotIds(value)) {
       const point = byId.get(id);
       if (point) {
         chosen.push(point);
         continue;
       }
       missing.push(id);
-      const failed = resolved?.byId.get(id);
-      if (failed?.error && unresolved[key] === undefined) {
-        unresolved[key] = `Точка ${displayName(failed.name)}: ${failed.error}`;
-      }
+      const cause = causeOf(id);
+      if (cause && unresolved[key] === undefined) unresolved[key] = cause;
     }
     result[key] = chosen;
   }
-  return { slots: result, missing, unresolved };
+  for (const [key, value] of Object.entries(slots)) {
+    if (!isPlaneSlotValue(value)) continue;
+    const plane = givenPlane(value, byId, causeOf);
+    planes[key] = plane;
+    if (typeof plane !== 'string') result[key] = plane.through;
+  }
+  return { slots: result, planes, missing, unresolved };
 }

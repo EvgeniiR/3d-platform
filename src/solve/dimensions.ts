@@ -15,6 +15,8 @@ const RESULT_DIMENSION: Partial<Record<TaskKind, DimensionPower>> = {
   'distance-point-plane': 1,
   'distance-point-line': 1,
   'distance-skew-lines': 1,
+  'segment-length': 1,
+  'segment-plane-length': 1,
   'triangle-area': 2,
   'tetrahedron-volume': 3,
   'solid-volume': 3,
@@ -94,7 +96,9 @@ export function applyMeasureScale(
   }
 
   const answerTex = dimensionalEquationTex(solution.answerTex, power, scale);
-  const name = RESULT_NAME[kind] ?? 'q';
+  // A kind without a fixed name of its own — a segment `AB` — names the answer by its left side.
+  const bare = RESULT_NAME[kind] ?? (solution.answerTex.split('=')[0].trim() || 'q');
+  const name = /[_{}\\]/.test(bare) ? `{${bare}}` : bare;
   const restore: SolutionStep = {
     id: 'scale-restore',
     title: 'Возвращаем масштаб',

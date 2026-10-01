@@ -21,7 +21,7 @@
 
 import { sameProjectionBase } from '../geometry/project';
 import { displayName } from '../math/format';
-import { faceName, faceRefsForDisplay, findPointByDefinition, nextAuxName, pointName, sameDefinition } from '../model/scene';
+import { faceName, faceRefsForDisplay, findPointByDefinition, nextAuxName, pointName, sameDefinition, sectionOnPlane } from '../model/scene';
 import type { ScenePoint, SceneSection, Segment } from '../model/types';
 import type { ViewportFlags } from '../scene/viewport';
 import { lineNaming } from './segmentNames';
@@ -86,8 +86,7 @@ export function practiceTraceLine(state: AppState): Segment | undefined {
 export function practiceSection(state: AppState): SceneSection | undefined {
   const midpoint = practiceMidpoint(state);
   if (!midpoint) return undefined;
-  const plane = [CUT_START, midpoint.id, SECTION_POINT];
-  return state.scene.sections.find((section) => plane.every((id) => section.plane.includes(id)));
+  return sectionOnPlane(state.scene, [CUT_START, midpoint.id, SECTION_POINT]) ?? undefined;
 }
 
 /**

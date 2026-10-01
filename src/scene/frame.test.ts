@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { FRAME_MARGIN, fitDistance, frameReach, limitingHalfAngle, reframeScale } from './frame';
+import {
+  FRAME_MARGIN,
+  fitDistance,
+  frameReach,
+  limitingHalfAngle,
+  parallelHalfHeight,
+  projectionSwitchScale,
+  reframeScale,
+  stripFrame,
+} from './frame';
+import { PROJECTIONS } from './view';
 
 /**
  * The frame of the 3D scene, swept over container shapes instead of checked on one.
@@ -225,5 +235,74 @@ describe('camera frame', () => {
     const distance = fitDistance(5, FOV, 1.5);
     expect(frameReach(distance, FOV, 1.5)).toBeCloseTo(5, 9);
     expect(distance * Math.sin(limitingHalfAngle(FOV, 1.5))).toBeCloseTo(5 * FRAME_MARGIN, 9);
+  });
+});
+
+describe('the frame in both projections', () => {
+  const ASPECTS = [0.15, 0.3, 0.6, 1, 1.4, 2.2, 4];
+  const RADII = [0.5, 1, 3, 17];
+  const DISTANCES = [2, 9, 40];
+
+  it('fits every figure exactly to its reach', () => {
+    let checked = 0;
+    for (const projection of PROJECTIONS) for (const aspect of ASPECTS) for (const radius of RADII) {
+      const distance = fitDistance(radius, FOV, aspect, projection);
+      expect(frameReach(distance, FOV, aspect, projection), `${projection} ${aspect} ${radius}`)
+        .toBeCloseTo(Math.max(radius, 1), 9);
+      checked += 1;
+    }
+    expect(checked).toBe(PROJECTIONS.length * ASPECTS.length * RADII.length);
+  });
+
+  it('keeps the reach when the container reshapes', () => {
+    let checked = 0;
+    for (const projection of PROJECTIONS) for (const before of ASPECTS) for (const after of ASPECTS) for (const distance of DISTANCES) {
+      const scaled = distance * reframeScale(FOV, before, after, projection);
+      expect(frameReach(scaled, FOV, after, projection), `${projection} ${before} → ${after}`)
+        .toBeCloseTo(frameReach(distance, FOV, before, projection), 9);
+      checked += 1;
+    }
+    expect(checked).toBe(2 * ASPECTS.length ** 2 * DISTANCES.length);
+  });
+
+  it('keeps the reach when the projection is switched, and the two switches cancel', () => {
+    let checked = 0;
+    for (const from of PROJECTIONS) for (const to of PROJECTIONS) for (const aspect of ASPECTS) for (const distance of DISTANCES) {
+      const scale = projectionSwitchScale(FOV, aspect, from, to);
+      expect(frameReach(distance * scale, FOV, aspect, to), `${from} → ${to} at ${aspect}`)
+        .toBeCloseTo(frameReach(distance, FOV, aspect, from), 9);
+      expect(scale * projectionSwitchScale(FOV, aspect, to, from)).toBeCloseTo(1, 12);
+      checked += 1;
+    }
+    expect(checked).toBe(4 * ASPECTS.length * DISTANCES.length);
+    // Perspective to parallel brings the rig nearer by the cosine of the limiting angle.
+    expect(projectionSwitchScale(FOV, 1.4, 'perspective', 'parallel'))
+      .toBeCloseTo(Math.cos(limitingHalfAngle(FOV, 1.4)), 12);
+  });
+
+  it('never draws the camera nearer for a strip, and fits parallel nearer than perspective', () => {
+    let strips = 0;
+    for (const projection of PROJECTIONS) for (const [width, height] of SIZES) for (const share of [0.3, 0.5, 0.8]) {
+      const frame = stripFrame(FOV, width, height, { left: width * (1 - share), right: 0 }, projection);
+      if (!frame) continue;
+      strips += 1;
+      expect(frame.scale, `${projection} ${width}x${height} ${share}`).toBeGreaterThanOrEqual(1);
+    }
+    expect(strips).toBeGreaterThan(20);
+    for (const aspect of ASPECTS) for (const radius of RADII) {
+      expect(fitDistance(radius, FOV, aspect, 'parallel')).toBeLessThan(fitDistance(radius, FOV, aspect, 'perspective'));
+    }
+  });
+
+  it('measures the parallel frame as the rig frame at the orbit centre', () => {
+    for (const distance of DISTANCES) {
+      const rig = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
+      rig.up.set(0, 0, 1);
+      rig.position.set(0, -distance, 0);
+      rig.lookAt(0, 0, 0);
+      rig.updateMatrixWorld();
+      const edge = new THREE.Vector3(0, 0, parallelHalfHeight(distance, FOV)).project(rig);
+      expect(edge.y).toBeCloseTo(1, 12);
+    }
   });
 });

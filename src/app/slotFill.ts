@@ -72,15 +72,3 @@ export function fillSlotActions(spec: SlotSpec, reference: StatementReference): 
       return null;
   }
 }
-
-/**
- * The field holds a value the teacher chose.
- *
- * This is not `slotFilled`: a field of three points holding one is not full, but it is not
- * untouched either. And it is not the resolved display of the placeholder: «что сечём»
- * shows the polyhedron by default, with the vertices of the figure behind the label, while
- * the field itself is still empty.
- */
-export function slotHasValue(ids: readonly string[] | undefined): boolean {
-  return (ids?.length ?? 0) > 0;
-}

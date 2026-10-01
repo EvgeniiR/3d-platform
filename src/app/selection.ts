@@ -13,7 +13,7 @@ import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { faceRefsForDisplay } from '../model/scene';
 import type { Scene } from '../model/types';
-import { getTaskSpec, type TaskKind } from '../solve/types';
+import { getTaskSpec, type SlotValue, type TaskKind } from '../solve/types';
 
 export type SceneObjectSelection =
   | { kind: 'point'; id: string }
@@ -51,10 +51,11 @@ export const MAX_SELECTED_OBJECTS = 3;
 /**
  * The kinds of object an action over several objects takes as an operand.
  *
- * A section of the polyhedron and a round solid are deliberately absent: no such action
- * names one yet, and a request that could never be satisfied is worse than no request.
+ * A section of the polyhedron is an operand because its plane is one: a parallel plane
+ * through a point is built from it. A round solid is deliberately absent: no action names
+ * one, and a request that could never be satisfied is worse than no request.
  */
-export type OperandKind = 'point' | 'line' | 'face' | 'circle';
+export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {
@@ -68,6 +69,8 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
       return 'face';
     case 'circle':
       return 'circle';
+    case 'section':
+      return 'section';
     default:
       return null;
   }
@@ -95,7 +98,7 @@ export interface PairTask {
   label: 'Найти угол между прямыми' | 'Найти расстояние до плоскости';
   /** The direct next step shown under the drawing; it is not inferred from `label`. */
   nextStep: 'можно найти угол между прямыми' | 'можно найти расстояние до плоскости';
-  slots: Record<string, string[]>;
+  slots: Record<string, SlotValue>;
 }
 
 const faceKey = (ids: readonly string[]): string => [...ids].sort().join('|');

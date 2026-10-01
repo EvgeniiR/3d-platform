@@ -24,6 +24,7 @@ import { LENGTH_UNITS, type LengthUnit } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import { allocateId, bodyDefinitionKey, bodyId, canonicalEdgeKey, canonicalFaceKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, idFromName, parseAnglePart, parseRationalPart, parseRatioPart, resolveScene, sceneFromTemplate, sectionId, segmentId, shareText } from '../model/scene';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
+import { PLANE_FORMS, readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
 import {
   canonicalSketchAngleDefinition,
   canonicalSketchAreaBoundary,
@@ -35,8 +36,8 @@ import {
 import { getTemplate } from '../model/templates';
 import type { BodyRadius, EdgeStyleOverride, FaceStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
-import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
-import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, type SolutionMethod, type TaskKind } from '../solve/types';
+import { LABEL_SCALES, PROJECTIONS, type LabelScale, type Projection, type ViewportFlags } from '../scene/view';
+import { FIGURE_TARGET, TASK_SPECS, getTaskSpec, threePointPlaneOnly, type PlaneSlotValue, type SlotSpec, type SlotValue, type SolutionMethod, type TaskKind } from '../solve/types';
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
@@ -179,6 +180,100 @@ function refsOf(raw: unknown, path: string, least: number, issues: Issues): stri
   return raw as string[];
 }
 
+/**
+ * How a record fixes a plane (`form`, D-097): absent for through-points, otherwise one of the
+ * known codes. An unknown code is an error, not a remark: read as three points, the same ids
+ * would name another plane, and the mathematics would change silently (D-075).
+ */
+function planeFormPart(value: unknown, path: string, issues: Issues): { ok: true; form: PlaneForm | undefined } | { ok: false } {
+  if (value === undefined) return { ok: true, form: undefined };
+  if (!PLANE_FORMS.includes(value as PlaneForm)) {
+    issues.error(path, 'неизвестный способ задать плоскость');
+    return { ok: false };
+  }
+  return { ok: true, form: value as PlaneForm };
+}
+
+/**
+ * A plane field's value written as `{ refs, form }` (D-097). It is accepted only where the
+ * field says so (`SlotSpec.planeDefinitions`), carries a known form, is structurally whole
+ * — a field is never left holding part of a construction — and names points of the scene.
+ * A plane through three points is always a list, so an object without a form is refused.
+ */
+function parsePlaneSlot(
+  value: Record<string, unknown>,
+  path: string,
+  spec: SlotSpec,
+  ids: ReadonlySet<string>,
+  issues: Issues,
+): PlaneSlotValue | null {
+  if (!spec.planeDefinitions) {
+    return issues.error(path, spec.plane ? planeStructureMessage(threePointPlaneOnly(spec)) : 'нужен список имён точек');
+  }
+  if (value.form === undefined) return issues.error(`${path}.form`, 'плоскость по трём точкам записывается списком');
+  const form = planeFormPart(value.form, `${path}.form`, issues);
+  if (!form.ok || form.form === undefined) return null;
+  if (!Array.isArray(value.refs) || !value.refs.every(isString)) {
+    return issues.error(`${path}.refs`, 'нужен список имён точек');
+  }
+  const refs = [...value.refs] as string[];
+  const read = readPlaneRef({ refs, form: form.form });
+  if (typeof read === 'string') return issues.error(`${path}.refs`, planeStructureMessage(read));
+  const missing = refs.filter((id) => !ids.has(id));
+  if (missing.length > 0) return issues.error(`${path}.refs`, `в сцене нет точек: ${missing.join(', ')}`);
+  return { refs, form: form.form };
+}
+
+/** A structural refusal of `readPlaneRef`, in the voice of the other parser messages. */
+function planeStructureMessage(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/**
+ * The first line of a `cross-lines` / `cross-plane` definition: its second end `b`, or the
+ * direction `along` («through a, parallel to a line») — one of the two, never both. The ends
+ * of `along` must be two distinct ids.
+ */
+function lineEndsPart(
+  value: Record<string, unknown>,
+  path: string,
+  issues: Issues,
+): { b: string; along?: undefined } | { b?: undefined; along: [string, string] } | null {
+  const hasB = value.b !== undefined;
+  const hasAlong = value.along !== undefined;
+  if (hasB === hasAlong) {
+    return issues.error(path, 'нужен второй конец прямой или направление, но не оба');
+  }
+  if (hasB) {
+    return isString(value.b) ? { b: value.b } : issues.error(`${path}.b`, 'нужен второй конец прямой');
+  }
+  const along = value.along;
+  if (!Array.isArray(along) || along.length !== 2 || !isString(along[0]) || !isString(along[1])) {
+    return issues.error(`${path}.along`, 'направление задают двумя точками');
+  }
+  if (along[0] === along[1]) return issues.error(`${path}.along`, 'точки направления должны различаться');
+  return { along: [along[0], along[1]] };
+}
+
+/**
+ * The plane of a point definition: `refs`, read with `form`. Without a form the refs are a
+ * face or three points — at least three, as always; with one, `readPlaneRef` checks the
+ * layout of its roles. Whether the ids exist is checked with every other reference.
+ */
+function definitionPlanePart(
+  value: Record<string, unknown>,
+  path: string,
+  issues: Issues,
+): { refs: string[]; form?: PlaneForm } | null {
+  const form = planeFormPart(value.form, `${path}.form`, issues);
+  const list = refsOf(value.refs, `${path}.refs`, 3, issues);
+  if (!form.ok || !list) return null;
+  if (form.form === undefined) return { refs: list };
+  const read = readPlaneRef({ refs: list, form: form.form });
+  if (typeof read === 'string') return issues.error(`${path}.refs`, planeStructureMessage(read));
+  return { refs: list, form: form.form };
+}
+
 function parsePointDef(value: unknown, path: string, issues: Issues): PointDef | null {
   if (!isRecord(value)) return issues.error(path, 'нужен объект с полем kind');
   const refs = (raw: unknown, at: string, least: number) => refsOf(raw, at, least, issues);
@@ -271,29 +366,34 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       }
       return { kind: 'on-body', bodyId: value.bodyId, surface: value.surface, chart: value.chart, u, v, t };
     }
-    case 'cross-lines':
-      if (!isString(value.a) || !isString(value.b) || !isString(value.c) || !isString(value.d)) {
+    case 'cross-lines': {
+      if (!isString(value.a) || !isString(value.c) || !isString(value.d)) {
         return issues.error(path, 'нужны четыре точки двух прямых');
       }
-      return { kind: 'cross-lines', a: value.a, b: value.b, c: value.c, d: value.d };
+      const first = lineEndsPart(value, path, issues);
+      if (!first) return null;
+      return { kind: 'cross-lines', a: value.a, ...first, c: value.c, d: value.d };
+    }
     case 'cross-plane': {
-      if (!isString(value.a) || !isString(value.b)) return issues.error(path, 'нужны концы прямой a и b');
-      const list = refs(value.refs, `${path}.refs`, 3);
+      if (!isString(value.a)) return issues.error(path, 'нужны концы прямой a и b');
+      const first = lineEndsPart(value, path, issues);
+      if (!first) return null;
+      const plane = definitionPlanePart(value, path, issues);
       const shift = sharePart(value.shift, `${path}.shift`, issues);
-      if (!list || !shift.ok) return null;
+      if (!plane || !shift.ok) return null;
       return {
         kind: 'cross-plane',
         a: value.a,
-        b: value.b,
-        refs: list,
+        ...first,
+        ...plane,
         ...(shift.value === undefined ? {} : { shift: shift.value }),
       };
     }
     case 'foot-plane':
     case 'reflect-plane': {
       if (!isString(value.point)) return issues.error(path, 'нужна проецируемая точка');
-      const list = refs(value.refs, `${path}.refs`, 3);
-      return list ? { kind: value.kind, point: value.point, refs: list } : null;
+      const plane = definitionPlanePart(value, path, issues);
+      return plane ? { kind: value.kind, point: value.point, ...plane } : null;
     }
     case 'foot-line': {
       if (!isString(value.point)) return issues.error(path, 'нужна проецируемая точка');
@@ -647,9 +747,10 @@ function parseFaceStyles(
 }
 
 /**
- * Сечения плоскостью. Хранится определение — три точки, — и проверяется оно же: то,
- * что плоскость и вправду режет фигуру, решает уже `resolveSections` по текущим
- * координатам, и документ с неудачным сечением обязан открываться вместе с причиной.
+ * Сечения плоскостью. Хранится определение — плоскость так, как её задали (три точки или
+ * точки с прямыми либо плоскостью, которым она параллельна, D-097), — и проверяется оно же:
+ * то, что плоскость существует и вправду режет фигуру, решает уже `resolveSections` по
+ * текущим координатам, и документ с неудачным сечением обязан открываться вместе с причиной.
  */
 function parseSections(
   raw: unknown,
@@ -671,20 +772,25 @@ function parseSections(
       issues.error(at, 'нужен объект сечения');
       continue;
     }
-    if (!Array.isArray(item.plane) || !item.plane.every(isString) || item.plane.length !== 3) {
-      issues.error(`${at}.plane`, 'нужны три точки секущей плоскости');
+    const form = planeFormPart(item.form, `${at}.form`, issues);
+    if (!form.ok) continue;
+    if (!Array.isArray(item.plane) || !item.plane.every(isString)
+      || (form.form === undefined && item.plane.length !== 3)) {
+      issues.error(`${at}.plane`, form.form === undefined ? 'нужны три точки секущей плоскости' : 'нужен список точек секущей плоскости');
       continue;
     }
-    const plane = item.plane as [string, string, string];
+    const plane = [...item.plane] as string[];
+    const ref: PlaneRef = form.form === undefined ? { refs: plane } : { refs: plane, form: form.form };
     let broken = false;
-    for (const ref of plane) {
-      if (!ids.has(ref)) {
-        issues.error(`${at}.plane`, `точка «${ref}» в сцене не найдена`);
+    for (const id of plane) {
+      if (!ids.has(id)) {
+        issues.error(`${at}.plane`, `точка «${id}» в сцене не найдена`);
         broken = true;
       }
     }
-    if (new Set(plane).size !== 3) {
-      issues.error(`${at}.plane`, 'три точки плоскости должны быть различны');
+    const structure = readPlaneRef(ref, { exactlyThree: form.form === undefined });
+    if (typeof structure === 'string') {
+      issues.error(`${at}.plane`, form.form === undefined ? 'три точки плоскости должны быть различны' : planeStructureMessage(structure));
       broken = true;
     }
     // Что рассекается. Отсутствие поля означает многогранник — ровно как пустое поле
@@ -710,7 +816,7 @@ function parseSections(
     // share decides which plane is cut — see `sharePart`.
     const shift = sharePart(item.shift, `${at}.shift`, issues);
     if (!shift.ok) continue;
-    const id = sectionId(plane, target);
+    const id = sectionId(ref, target);
     if (seen.has(id)) {
       issues.error(at, 'сечение этой плоскостью уже есть');
       continue;
@@ -720,6 +826,7 @@ function parseSections(
     sections.push({
       id,
       plane,
+      ...(form.form === undefined ? {} : { form: form.form }),
       ...(target === undefined ? {} : { target }),
       ...(shift.value === undefined ? {} : { shift: shift.value }),
       ...(item.bold === true ? { bold: true } : {}),
@@ -1758,9 +1865,9 @@ function parseSlots(
   ids: ReadonlySet<string>,
   bodyIds: ReadonlySet<string>,
   issues: Issues,
-): Record<string, string[]> | null {
+): Record<string, SlotValue> | null {
   const specs = getTaskSpec(kind).slots;
-  const slots: Record<string, string[]> = {};
+  const slots: Record<string, SlotValue> = {};
   for (const spec of specs) slots[spec.key] = [];
   if (raw === undefined || raw === null) return slots;
   if (!isRecord(raw)) return issues.error(path, 'нужен объект полей задачи');
@@ -1769,6 +1876,13 @@ function parseSlots(
     const spec = specs.find((candidate) => candidate.key === key);
     if (!spec) {
       issues.error(`${path}.${key}`, `у задачи «${getTaskSpec(kind).title}» нет такого поля`);
+      continue;
+    }
+    // A plane given by parallelism is an object; only a field that accepts it may hold one,
+    // and every other field refuses it rather than reading its ids as three points (D-075).
+    if (isRecord(value)) {
+      const plane = parsePlaneSlot(value, `${path}.${key}`, spec, ids, issues);
+      if (plane) slots[key] = plane;
       continue;
     }
     if (!Array.isArray(value) || !value.every(isString)) {
@@ -1854,6 +1968,14 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     else issues.warn(`${path}.labelScale`, 'неизвестный размер чертежа — взят обычный');
   }
 
+  // The drawing convention of the 3D scene reads the same way: absent is perspective, an
+  // unknown code is a remark and the lesson still opens.
+  let projection = DEFAULT_PRESENTATION.projection;
+  if (value.projection !== undefined) {
+    if (PROJECTIONS.includes(value.projection as Projection)) projection = value.projection as Projection;
+    else issues.warn(`${path}.projection`, 'неизвестное изображение фигуры — взята перспектива');
+  }
+
   // The same for the way steps open: a lesson written before the choice existed opens
   // each step at once, and an unknown code is a remark, not a lost task.
   let stepReveal = DEFAULT_PRESENTATION.stepReveal;
@@ -1879,6 +2001,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
     labelScale,
+    projection,
     stepReveal,
   };
 }
@@ -1977,6 +2100,28 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // nothing ships between the additions, so one boundary covers them all, and a second
   // number would only ask teachers' files to cross a boundary that separates nothing.
   17: (raw) => ({ ...raw, version: 18 }),
+  // v19 is an identity rewrite for the same reason: v18 has shipped, so what follows could
+  // not join its list without a v18 client opening such a lesson and erasing it on its next
+  // save (D-076). Every v18 document already is a v19 one — a three-point plane keeps its
+  // shape and its ids.
+  //
+  // What v19 carries:
+  //   · `scene.sections[].form` — a section's plane given by parallelism: through two points
+  //     parallel to a line, through a point parallel to two lines or to a plane (D-097).
+  //   · `form` on `cross-plane`, `foot-plane` and `reflect-plane` — the same plane in a point
+  //     definition, so a corner of such a section is written against the construction.
+  //   · `along` on `cross-plane` and `cross-lines` — the first line «through a, parallel to
+  //     the line along[0]along[1]» in place of its second end `b`.
+  //   · a plane task field holding `{ refs, form }` — the section task's cutting plane given
+  //     by parallelism (`SlotSpec.planeDefinitions`); three points stay a list.
+  //   · `presentation.projection` — perspective or the textbook's parallel projection of the
+  //     3D scene; absent means perspective.
+  //   · the task kinds `segment-length`, `segment-ratio`, `lines-position`, `section-kind`,
+  //     `segment-plane-ratio` and `segment-plane-length` — parsed by the generic task
+  //     table like every kind; an older client refuses the document as an unknown kind.
+  //
+  // A field added to this release joins that list, as with v18.
+  18: (raw) => ({ ...raw, version: 19 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

@@ -45,7 +45,8 @@ along the edge of a dihedral angle, face on to a triangle.
 - **Exact where the mathematics is exact.** Rational values, radicals, and symbolic
   `π` remain exact in the model and solution. A decimal is shown only as an explicitly
   marked approximation.
-- **One construction in three views.** The spatial scene, net, and orthographic
+- **One construction in three views.** The spatial scene, drawn in perspective or in the
+  parallel projection textbooks use, net, and orthographic
   projection share the same mathematical objects and keep selection, constructions,
   labels, and solution cues coherent. «Вынести на плоскость» stands the orthographic
   drawing on a step's own plane beside the figure, with the step's triangle or angle in
@@ -177,6 +178,11 @@ along the edge of a dihedral angle, face on to a triangle.
   other way round. The two know each other afterwards: the section's properties name the
   field that asks about it, and pointing at that field in the statement lights the cut on
   the drawing. Building a section from a task uses that task's selected body;
+- a section can also be given by parallelism: through a point parallel to a line or to two
+  lines, through a line parallel to a skew line, or through a point parallel to a face or to
+  another section — «Построить сечение через эту точку параллельно прямой…» and its
+  neighbours on a point, a line, a face or a section. For two skew lines one press,
+  «Построить пару параллельных сечений…», builds both planes at once;
 - any line can be continued past both ends as a dashed straight line, and points can be
   placed on that continuation — the first move of the school trace method. The dashes are
   drawn, and take a press, both on the figure and on the orthographic drawing; the net
@@ -219,8 +225,13 @@ along the edge of a dihedral angle, face on to a triangle.
 - angles between lines, between a line and a plane, and between two planes;
 - dihedral angles at an edge;
 - distances from a point to a line or plane, and between skew lines;
+- segment lengths and ratios of two lengths; the mutual position of two lines, with their
+  common point when they meet; the ratio in which a plane — given by three points or by
+  parallelism — divides a segment, and the length to the point where it meets a line;
 - plane equations;
 - triangle areas and tetrahedron volumes;
+- the kind of a section polygon — «равнобедренная трапеция», «правильный шестиугольник» — argued from
+  the exact coordinates of its corners;
 - plane sections and their areas, with point and edge contacts identified separately and assigned zero planar area;
 - volumes and total surface areas: of a polyhedron — prism, pyramid, parallelepiped — and
   of cylinders, cones, and spheres.

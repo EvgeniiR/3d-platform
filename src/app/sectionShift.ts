@@ -16,7 +16,7 @@ import { radAsRat, radCmp, radFromRat, radMul, radToNumber, type Rad } from '../
 import { rat, ratAbs, ratCmp, ratEq, ratIsZero, ratMul, ratToNumber, type Rat } from '../math/rational';
 import type { FigureFace } from '../model/figure';
 import { approximateLengthText, lengthText } from '../model/measures';
-import { planeShare, pointName } from '../model/scene';
+import { planeShare, sectionPlaneName } from '../model/scene';
 import { sectionShiftRange, type SectionShiftRange } from '../model/sections';
 import type { ResolvedScene, Scene, SceneSection } from '../model/types';
 
@@ -150,7 +150,7 @@ export function planSectionShift(
     lower: stepShift(stops, share, -1),
     higher: stepShift(stops, share, 1),
     distance: shiftDistance(range, share, scale),
-    planeName: section.plane.map((id) => pointName(scene, id)).join(''),
+    planeName: sectionPlaneName(scene, section),
   };
 }
 

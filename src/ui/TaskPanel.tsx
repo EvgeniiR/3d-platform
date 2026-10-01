@@ -7,9 +7,9 @@ import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
-import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, slotFilled, usesBodyFormulas, type SlotSpec } from '../solve/types';
-import { describeSection, sectionOnPlane } from '../model/scene';
-import { planSectionFromTask, sectionShifted } from '../app/sectionConstructions';
+import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, isPlaneSlotValue, slotFilled, slotHasValue, slotIds, usesBodyFormulas, type SlotSpec } from '../solve/types';
+import { describePlane, describeSection, sectionOnPlane, sectionPlaneRef } from '../model/scene';
+import { planSectionFromTask, sectionShifted, type SectionPlanePlan } from '../app/sectionConstructions';
 import type { FigureFace } from '../model/figure';
 import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
@@ -76,6 +76,11 @@ export function TaskPanel({
   const statementWarning = generatedStatementWarning(state);
   const spec = getTaskSpec(state.taskKind);
   const nameOf = (id: string) => displayName(points.find((point) => point.id === id)?.name ?? '?');
+  /** What a field holds, written the way its chip and the statement write it. */
+  const fieldText = (key: string): string => {
+    const value = state.slots[key];
+    return isPlaneSlotValue(value) ? describePlane(state.scene, value, 'field') : slotIds(value).map(nameOf).join('');
+  };
   /*
    * What a body field holds right now, read once for the whole panel.
    *
@@ -87,7 +92,7 @@ export function TaskPanel({
   const hasFigure = state.scene.points.some((point) => point.role === 'vertex');
   /** Only a field that takes an object at all; a point field holds point ids. */
   const targetValue = (field: SlotSpec): string => (field.target === undefined ? '' :
-    (state.slots[field.key] ?? [])[0] ?? (field.target === 'figure-or-body' && hasFigure ? FIGURE_TARGET : ''));
+    slotIds(state.slots[field.key])[0] ?? (field.target === 'figure-or-body' && hasFigure ? FIGURE_TARGET : ''));
   const ready = spec.slots.every(
     (field) => (field.target ? targetValue(field) !== '' : slotFilled(field, state.slots[field.key])),
   );
@@ -111,7 +116,7 @@ export function TaskPanel({
     ? selectedMethod.reason ?? 'Этот метод недоступен для выбранных данных.'
     : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
-  const hasTaskData = Object.values(state.slots).some((ids) => ids.length > 0);
+  const hasTaskData = Object.values(state.slots).some(slotHasValue);
   const [editing, setEditing] = useState(true);
   const [pendingKind, setPendingKind] = useState<TaskKind | null>(null);
 
@@ -181,7 +186,7 @@ export function TaskPanel({
       const body = bodies.find((item) => item.id === value);
       return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? 'многогранник' : 'не выбрано');
     }
-    const value = (state.slots[field.key] ?? []).map(nameOf).join('');
+    const value = fieldText(field.key);
     return `${field.label}: ${value || 'не выбрано'}`;
   }).join('; ');
 
@@ -335,9 +340,12 @@ export function TaskPanel({
                       </div>
                     );
                   }
-                  const chosen = state.slots[field.key] ?? [];
+                  const chosen = slotIds(state.slots[field.key]);
+                  // A plane given by parallelism is one value, not points to count: one chip
+                  // names it whole, and its «×» clears the field.
+                  const givenPlane = isPlaneSlotValue(state.slots[field.key]);
                   const isActive = state.activeSlot === field.key;
-                  const isFull = slotFilled(field, chosen);
+                  const isFull = slotFilled(field, state.slots[field.key]);
                   return (
                     <div
                       key={field.key}
@@ -355,7 +363,7 @@ export function TaskPanel({
                           onClick={() => dispatch({ type: 'set-active-slot', key: isActive ? null : field.key })}
                         >
                           <span className="slot__label">{field.label}</span>
-                          <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>
+                          {givenPlane ? null : <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>}
                           <span className="slot__action">{isActive ? 'Остановить выбор' : 'Выбрать на чертеже'}</span>
                         </button>
                         {chosen.length > 0 ? (
@@ -370,7 +378,14 @@ export function TaskPanel({
                         ) : null}
                       </div>
                       <div className="slot__chips">
-                        {chosen.map((id, index) => (
+                        {givenPlane ? (
+                          <Chip
+                            onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index: 0 })}
+                            removeLabel={`Убрать плоскость из поля «${field.label}»`}
+                          >
+                            {fieldText(field.key)}
+                          </Chip>
+                        ) : chosen.map((id, index) => (
                           <Chip
                             key={`${id}-${index}`}
                             onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index })}
@@ -429,7 +444,7 @@ export function TaskPanel({
                       {/* The object on these three points may have its plane moved: then it
                           stands on the drawing, but is not the cut this task asks about, and
                           the sentence says how to make it that cut again. */}
-                      {existingSectionHint(state.scene, sectionFromTask.plane, sectionFromTask.target)}
+                      {existingSectionHint(state.scene, sectionFromTask)}
                     </p>
                   ) : null}
                 </div>
@@ -482,9 +497,12 @@ export function TaskPanel({
  * refused either way. When that object's plane has been moved, though, what stands on the
  * drawing is not the cut the task names, and the sentence says how to make it that cut.
  */
-function existingSectionHint(scene: Scene, plane: [string, string, string], target: string | undefined): string {
-  const section = sectionOnPlane(scene, plane, target);
-  const named = describeSection(scene, section ?? { plane, target });
+function existingSectionHint(
+  scene: Scene,
+  plan: Pick<Extract<SectionPlanePlan, { ok: true }>, 'plane' | 'form' | 'target'>,
+): string {
+  const section = sectionOnPlane(scene, sectionPlaneRef(plan), plan.target);
+  const named = describeSection(scene, section ?? plan);
   return section && sectionShifted(section)
     ? `На чертеже уже стоит ${named}: его плоскость перенесена параллельно, и «Вернуть» в свойствах сечения ставит её на эти три точки.`
     : `На чертеже уже стоит ${named}.`;
@@ -678,7 +696,10 @@ function SolutionView({
         ) : state.hideAnswer || !solution ? (
           <span className="answer__hidden">скрыт</span>
         ) : (
-          <span className="answer__value"><Formula tex={solution.answerTex} /></span>
+          <span className="answer__value">
+            {solution.answerText !== undefined ? <span className="answer__words" data-testid="answer-words">{solution.answerText}</span> : null}
+            <Formula tex={solution.answerTex} />
+          </span>
         )}
         {/* Раскрытие ответа перед классом — явное основное действие крупной кнопкой,
             а не переключатель до расчёта или ссылка рядом с самим ответом. Over a refusal

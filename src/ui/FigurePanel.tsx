@@ -18,13 +18,14 @@ import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign, type Rat } from '../math/rational';
 import { vApprox, type V3 } from '../math/vec3';
+import { planeParallelThrough, type PlaneRef } from '../model/planeRef';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { ResolvedSection } from '../model/sections';
-import { axialSectionOf, planSectionByPoints, sectionShifted, taskFieldOfSection, transverseSectionOf } from '../app/sectionConstructions';
+import { axialSectionOf, planSectionByDefinition, sectionShifted, taskFieldOfSection, transverseSectionOf } from '../app/sectionConstructions';
 import { planSectionShift } from '../app/sectionShift';
-import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName, shareText } from '../model/scene';
+import { bodyAnchorIds, bodyWord, bodyWordOf, canonicalEdgeKey, canonicalFaceKey, circleId, describeBody, describeCircle, describeDefinition, describePlane, describeSection, faceEdges, faceName, faceRefsForDisplay, findPointByDefinition, lineNameForDisplay, onLineEquationParts, parseAnglePart, parseRatioPart, pointName, sectionPlaneName, sectionPlaneRef, shareText } from '../model/scene';
 import type { FigureAnalysis, FigureFace, FigureIssue } from '../model/figure';
 import type { ProjectionBase } from '../geometry/project';
 import { recognizeFaceCenter } from '../model/faceCenter';
@@ -114,6 +115,13 @@ export interface FigurePanelProps {
    * грань»: он исчезает, когда чертёж уже построен по этому объекту.
    */
   projectionBase: ProjectionBase | null;
+  /**
+   * The 3D scene is on screen. «Сделать эту грань передней» turns the camera of that scene
+   * and is not offered without it.
+   */
+  sceneShown?: boolean;
+  /** Turn the camera of the 3D scene to the school view of a face (its ids as displayed). */
+  onTurnToFace?: (ids: readonly string[]) => void;
   /** Рёбра многогранника: по ним подписи отличают ребро от проведённого отрезка. */
   edges: ReadonlySet<string>;
   /**
@@ -1318,7 +1326,13 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
   );
 }
 
-/** Inspecting a prepared construction must not expose editing or reveal measurements implicitly. */
+/**
+ * Inspecting a prepared construction must not expose editing or reveal measurements
+ * implicitly.
+ *
+ * Its one edit control is a section's «Параллельный перенос»; it also offers a face's
+ * camera turn, which changes no document — browsing an object is navigation (D-059).
+ */
 function ReadOnlyObjectInspector(props: FigurePanelProps & {
   selection: SceneObjectSelection; backLabel: string; onBack: () => void;
 }): ReactNode {
@@ -1393,11 +1407,27 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     error = item?.error ?? null;
     if (item?.geometry) measurements = bodyMeasures(item.geometry, state.scale);
   }
+  const turns = selection.kind === 'face'
+    ? objectActions(
+      { state, faces: props.faces, projectionBase: props.projectionBase, sceneShown: props.sceneShown },
+      selection,
+    ).filter((action) => action.effect.kind === 'turn')
+    : [];
   return <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind} data-read-only="true">
     <ContextPanelHeader title={title} backLabel={backLabel} onBack={onBack} focusTitle />
     <div className="object-inspector__body">
       {description ? <p className="definition-card">{description}</p> : null}
       {exploration}
+      {turns.length > 0
+        ? (
+          <ObjectActionButtons
+            actions={turns}
+            onRun={(action) => {
+              if (action.effect.kind === 'turn') props.onTurnToFace?.(action.effect.face);
+            }}
+          />
+        )
+        : null}
       {error ? <Callout kind="error">{error}</Callout> : null}
       {note ? <Callout kind="info">{note}</Callout> : null}
       <MeasureReveal measurements={measurements} />
@@ -1425,12 +1455,17 @@ function ObjectInspector(props: FigurePanelProps & {
    * the inspector and from the context menu.
    */
   const actions = objectActions(
-    { state, faces: props.faces, projectionBase: props.projectionBase },
+    { state, faces: props.faces, projectionBase: props.projectionBase, sceneShown: props.sceneShown },
     selection,
   );
   const run = (action: ObjectAction): void => {
     if (action.confirm) {
       setConfirm(action);
+      return;
+    }
+    // The camera turns to a face: no document changes and there is nothing to undo.
+    if (action.effect.kind === 'turn') {
+      props.onTurnToFace?.(action.effect.face);
       return;
     }
     // An action short of an object opens its request instead of building: from here a
@@ -1772,8 +1807,13 @@ function sectionDefinitionText(
 ): string {
   const of = section.target ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : '';
   const parallel = sectionShifted(section) ? '∥ ' : '';
-  const letters = section.plane.map((id) => pointName(scene, id)).join('');
+  const letters = sectionPlaneName(scene, section);
   const shape = resolved?.geometry?.kind === 'circle' ? 'Круг' : 'Многоугольник';
+  // A plane given by parallelism is read the way the teacher said it: «через K и L ∥ SC».
+  if (section.form !== undefined && !section.target && !sectionShifted(section)) {
+    const phrase = describePlane(scene, sectionPlaneRef(section), 'phrase');
+    return `Секущая плоскость: ${phrase}. ${shape} строится заново при каждом изменении фигуры.`;
+  }
   return `Сечение ${of}плоскостью ${parallel}${letters}. ${shape} строится заново при каждом изменении фигуры.`;
 }
 
@@ -1908,7 +1948,6 @@ function SectionShiftControl({
                 : `Исходное положение: плоскость ${plan.planeName}`}
             </span>
             <Button
-              size="sm"
               ariaLabel="Вернуть плоскость на место"
               title={`Вернуть плоскость ${plan.planeName}`}
               disabled={!plan.shifted}
@@ -1922,7 +1961,7 @@ function SectionShiftControl({
         <div className="section-shift__status">
           <span className="hint hint--tight" data-testid="section-shift-refusal">{plan.reason}</span>
           {plan.shifted ? (
-            <Button size="sm" ariaLabel="Вернуть плоскость на место" onClick={() => move('0', false)}>Вернуть</Button>
+            <Button ariaLabel="Вернуть плоскость на место" onClick={() => move('0', false)}>Вернуть</Button>
           ) : null}
         </div>
       )}
@@ -2395,13 +2434,66 @@ function CircleForm({
   );
 }
 
+type SectionMode = 'points' | 'parallel-line' | 'parallel-lines' | 'parallel-plane';
+
+const SECTION_MODES: { value: SectionMode; label: string; hint: string }[] = [
+  {
+    value: 'points',
+    label: 'Через три точки',
+    hint: 'Плоскость задают три точки, не лежащие на одной прямой. Сечение пересчитывается при каждом изменении фигуры.',
+  },
+  {
+    value: 'parallel-line',
+    label: 'Через две точки параллельно прямой',
+    hint: 'Прямая задаётся любыми двумя точками, её не нужно проводить на чертеже.',
+  },
+  {
+    value: 'parallel-lines',
+    label: 'Через точку параллельно двум прямым',
+    hint: 'Прямые не должны быть параллельны друг другу.',
+  },
+  {
+    value: 'parallel-plane',
+    label: 'Через точку параллельно плоскости',
+    hint: 'Плоскость — грань или уже построенное сечение.',
+  },
+];
+
+/** The fields of each way to name a plane, in the order the teacher reads them. */
+function sectionFields(mode: SectionMode): { key: string; label: string; kind: 'point' | 'plane' }[] {
+  const point = (key: string, label: string) => ({ key, label, kind: 'point' as const });
+  switch (mode) {
+    case 'points':
+      return [0, 1, 2].map((index) => point(`p${index}`, `${index + 1}-я точка секущей плоскости`));
+    case 'parallel-line':
+      return [
+        point('p0', '1-я точка секущей плоскости'),
+        point('p1', '2-я точка секущей плоскости'),
+        point('a0', 'Параллельна прямой: 1-я точка'),
+        point('a1', 'Параллельна прямой: 2-я точка'),
+      ];
+    case 'parallel-lines':
+      return [
+        point('p0', 'Точка секущей плоскости'),
+        point('a0', 'Параллельна 1-й прямой: 1-я точка'),
+        point('a1', 'Параллельна 1-й прямой: 2-я точка'),
+        point('b0', 'Параллельна 2-й прямой: 1-я точка'),
+        point('b1', 'Параллельна 2-й прямой: 2-я точка'),
+      ];
+    case 'parallel-plane':
+      return [point('p0', 'Точка секущей плоскости'), { key: 'plane', label: 'Параллельна плоскости', kind: 'plane' }];
+  }
+}
+
 /**
- * «Сечение» — три точки секущей плоскости и одна кнопка.
+ * «Сечение» — how the plane is given, its points, and one button.
  *
- * Отказ показывается до нажатия, а не после: плоскость, не пересекающая фигуру или лишь
- * касающаяся её в вершине, объясняется тем же предложением, каким объяснит себя готовый
- * объект, — считает его тот же `sectionOutcome` (D-092). Порядок точек сохраняется: он
- * и даёт объекту произносимое имя «сечение MNK».
+ * The refusal is shown before the press, not after: a plane that misses the figure or only
+ * touches it at a vertex is explained by the very sentence the finished object explains
+ * itself with — the same `sectionOutcome` counts it (D-092). The order of the points is
+ * kept: it makes the object's speakable name, «сечение MNK» or «сечение через K и L ∥ SC».
+ * Every way of naming the plane ends in `planSectionByDefinition`, the function the
+ * actions on the drawing ask, so a plane is refused in one sentence wherever it is named.
  */
 function SectionForm({
   scene,
@@ -2414,7 +2506,8 @@ function SectionForm({
   faces: readonly FigureFace[];
   dispatch: (action: Action) => void;
 }): ReactNode {
-  const [plane, setPlane] = useState<[string, string, string]>(['', '', '']);
+  const [mode, setMode] = useState<SectionMode>('points');
+  const [values, setValues] = useState<Record<string, string>>({});
   /*
    * Что рассекается — такой же выбор, как в поле задачи «Что сечём», и теми же словами.
    *
@@ -2428,27 +2521,69 @@ function SectionForm({
   );
   const cut = bodies.some((body) => body.id === target) ? target : '';
   const choices = scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }));
-  const chosen = plane.every((id) => id !== '') && new Set(plane).size === 3;
+  const fields = sectionFields(mode);
+  const planeChoices = useMemo(() => [
+    ...faces.map((face) => ({ value: `face:${canonicalFaceKey(face.ids)}`, label: `грань ${faceName(scene, face.ids)}` })),
+    ...scene.sections
+      .filter((section) => !sectionShifted(section))
+      .map((section) => ({ value: `section:${section.id}`, label: `плоскость сечения ${sectionPlaneName(scene, section)}` })),
+  ], [faces, scene]);
+  const filled = fields.every((field) => (values[field.key] ?? '') !== '');
+  const distinctThree = mode !== 'points' || new Set(fields.map((field) => values[field.key])).size === 3;
 
-  // The very function the action that collects three points on the drawing asks, so the
-  // refusal a teacher reads before the press is one sentence written in one place.
+  // The plane as far as the fields name it; `null` until they all do.
+  const ref = useMemo((): PlaneRef | string | null => {
+    if (!filled || !distinctThree) return null;
+    const at = (key: string) => values[key];
+    switch (mode) {
+      case 'points':
+        return { refs: [at('p0'), at('p1'), at('p2')] };
+      case 'parallel-line':
+        return { refs: [at('p0'), at('p1'), at('a0'), at('a1')], form: 'parallel-line' };
+      case 'parallel-lines':
+        return { refs: [at('p0'), at('a0'), at('a1'), at('b0'), at('b1')], form: 'parallel-lines' };
+      case 'parallel-plane': {
+        const [kind, ...rest] = at('plane').split(':');
+        const name = rest.join(':');
+        if (kind === 'face') {
+          const face = faces.find((candidate) => canonicalFaceKey(candidate.ids) === name);
+          return face ? { refs: [at('p0'), ...faceRefsForDisplay(scene, face.ids)], form: 'parallel-plane' } : null;
+        }
+        const section = scene.sections.find((candidate) => candidate.id === name);
+        if (!section) return null;
+        const built = planeParallelThrough(sectionPlaneRef(section), at('p0'));
+        return typeof built === 'string' ? `${built}.` : built;
+      }
+    }
+  }, [filled, distinctThree, mode, values, faces, scene]);
+
   const plan = useMemo(
-    () => (chosen ? planSectionByPoints(scene, resolved, faces, plane, cut === '' ? undefined : cut) : null),
-    [chosen, plane, resolved, faces, scene, cut],
+    () => (ref === null || typeof ref === 'string'
+      ? null
+      : planSectionByDefinition(scene, resolved, faces, ref, cut === '' ? undefined : cut)),
+    [ref, resolved, faces, scene, cut],
   );
   const already = Boolean(plan?.ok && plan.existing);
   const reason = already
     ? 'Такое сечение уже построено.'
-    : plan && !plan.ok
-      ? plan.reason
-      : null;
+    : typeof ref === 'string'
+      ? ref
+      : plan && !plan.ok
+        ? plan.reason
+        : null;
+  const modeHint = SECTION_MODES.find((option) => option.value === mode)?.hint;
 
   return (
     <div className="derived-form">
-      <p className="hint hint--tight">
-        Плоскость задают три точки, не лежащие на одной прямой. Сечение пересчитывается при
-        каждом изменении фигуры.
-      </p>
+      <Field label="Как задана плоскость">
+        <Select
+          value={mode}
+          onChange={(next) => { setMode(next); setValues({}); }}
+          options={SECTION_MODES.map((option) => ({ value: option.value, label: option.label }))}
+          ariaLabel="Как задана плоскость"
+        />
+      </Field>
+      <p className="hint hint--tight">{modeHint}</p>
       {bodies.length > 0 ? (
         <Field label="Что сечём">
           <Select
@@ -2462,35 +2597,40 @@ function SectionForm({
           />
         </Field>
       ) : null}
-      {[0, 1, 2].map((index) => (
-        <Field key={index} label={`${index + 1}-я точка секущей плоскости`}>
+      {fields.map((field) => (
+        <Field key={`${mode}:${field.key}`} label={field.label}>
           <Select
-            value={plane[index]}
-            onChange={(next) => setPlane((current) => {
-              const updated: [string, string, string] = [...current];
-              updated[index] = next;
-              return updated;
-            })}
-            options={[
-              { value: '', label: '— выберите точку —' },
-              ...choices.filter((choice) => plane.every((id, at) => at === index || id !== choice.value)),
-            ]}
-            ariaLabel={`${index + 1}-я точка секущей плоскости`}
+            value={values[field.key] ?? ''}
+            onChange={(next) => setValues((current) => ({ ...current, [field.key]: next }))}
+            options={field.kind === 'plane'
+              ? [{ value: '', label: '— выберите плоскость —' }, ...planeChoices]
+              : [
+                { value: '', label: '— выберите точку —' },
+                ...(mode === 'points'
+                  ? choices.filter((choice) => fields.every((other) => other.key === field.key || values[other.key] !== choice.value))
+                  : choices),
+              ]}
+            ariaLabel={field.label}
           />
         </Field>
       ))}
-      {reason ? <p className="hint hint--tight" data-testid="section-refusal">{reason}</p> : null}
-      <Button
-        size="sm"
-        disabled={!chosen || already || !plan?.ok}
-        onClick={() => {
-          if (!chosen) return;
-          dispatch({ type: 'add-section', plane, ...(cut === '' ? {} : { target: cut }) });
-          setPlane(['', '', '']);
-        }}
-      >
-        Построить сечение
-      </Button>
+      <div className="derived-form__submit">
+        {reason ? <p className="hint hint--tight" data-testid="section-refusal">{reason}</p> : null}
+        <Button
+          disabled={!plan?.ok || already}
+          onClick={() => {
+            if (!plan?.ok) return;
+            dispatch({
+              type: 'add-section',
+              plane: { refs: [...plan.plane], ...(plan.form === undefined ? {} : { form: plan.form }) },
+              ...(cut === '' ? {} : { target: cut }),
+            });
+            setValues({});
+          }}
+        >
+          Построить сечение
+        </Button>
+      </div>
     </div>
   );
 }

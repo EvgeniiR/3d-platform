@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LIBRARY, libraryStatementText, type LibraryTask } from './library';
+import { KIND_METHODS } from '../solve/methodSupport';
 import {
   LIBRARY_COLLECTIONS, LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS,
   libraryCollection, libraryCollectionLabel, libraryCollectionsPresent,
@@ -52,7 +53,18 @@ describe('school catalogue filters', () => {
   it('makes method preferences explicit and keeps independently authored answers in fixtures only', () => {
     for (const task of LIBRARY.filter((entry) => entry.sourceFamily === 'platform-school')) {
       expect(task.methods).toContain(task.method);
-      expect(task.methods?.length).toBeGreaterThanOrEqual(2);
+      // A kind that only one method can answer (the mutual position of lines) advertises just that one.
+      // A task can advertise fewer methods than its kind could ever have when the geometry decides it: the
+      // plane-and-segment questions have the trace method only where the segment lies on an edge and every
+      // trace can be drawn, a ratio over points built by a construction (a projection, a meeting of lines)
+      // has no school proof the geometric method could give, and a plane given by parallelism is never argued
+      // by the geometric method and the trace method refuses where no face holds two of its points. Such a
+      // task advertises what solves it; where the plane is given by parallelism that includes the coordinate one.
+      const byParallelism = Object.values(task.slots).some((value) => !Array.isArray(value));
+      const byConfiguration = task.kind === 'segment-plane-ratio' || task.kind === 'segment-plane-length'
+        || (task.extras ?? []).some((extra) => extra.def.kind === 'cross-plane' || extra.def.kind === 'cross-lines');
+      if (byParallelism) expect(task.methods).toContain('coordinate');
+      expect(task.methods?.length).toBeGreaterThanOrEqual(byConfiguration || byParallelism ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
       expect(task.expected).toBeTruthy();
       expect(task.oracleReason).toBeTruthy();
       expect(task.focus).toBeTruthy();

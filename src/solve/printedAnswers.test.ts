@@ -19,59 +19,13 @@
  * invisible to the arithmetic of the one that did answer.
  */
 import { describe, expect, it } from 'vitest';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
-import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveBodies } from '../model/bodies';
-import { radToNumber } from '../math/rad';
-import type { Scene } from '../model/types';
-import { solve, type SolveInput } from './solvers';
+import { solve } from './solvers';
 import type { Pt, SolutionMethod, TaskKind } from './types';
+import { CAP, at, combos, cross, degrees, dot, len, spread, sub, world, type Vec, type World } from './worlds.testSupport';
 
 const METHODS: SolutionMethod[] = ['coordinate', 'synthetic', 'volume'];
-
-type Vec = [number, number, number];
-const at = (point: Pt): Vec => [radToNumber(point.position.x), radToNumber(point.position.y), radToNumber(point.position.z)];
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const len = (a: Vec): number => Math.sqrt(dot(a, a));
-const degrees = (radians: number): number => (radians * 180) / Math.PI;
-
-interface World { label: string; points: Pt[]; input: SolveInput }
-interface Extra { name: string; a: string; b: string; m?: string; n?: string }
-
-/**
- * A figure with auxiliary points of the kinds the solvers treat specially: a midpoint,
- * which the median-length formula is written for, and a point dividing a segment 1 : 2,
- * whose lengths come out as thirds — so a substitution somewhere in the chain is a
- * fraction, in whichever role that chain's own division happens to need one.
- */
-function world(template: string, params: Record<string, string>, extras: Extra[]): World {
-  const built = sceneFromTemplate(template, params);
-  if (!built.ok) throw new Error(`${template}: ${built.error}`);
-  let scene: Scene = built.scene;
-  const idOf = (name: string): string => scene.points.find((point) => point.name === name)!.id;
-  for (const extra of extras) {
-    const def = extra.m !== undefined && extra.n !== undefined
-      ? { kind: 'ratio' as const, a: idOf(extra.a), b: idOf(extra.b), m: extra.m, n: extra.n }
-      : { kind: 'midpoint' as const, a: idOf(extra.a), b: idOf(extra.b) };
-    scene = addPoint(scene, { name: extra.name, role: 'aux', def }).scene;
-  }
-  const resolved = resolveScene(scene);
-  const figure = computeFigure(scene, resolved);
-  const points = toSolvePoints(figure);
-  return {
-    label: `${template} ${JSON.stringify(params)}`,
-    points,
-    input: {
-      scene,
-      allPoints: points,
-      faces: figure.faces.map((face) => face.positions),
-      bodies: resolveBodies(scene, resolved).flatMap((body) => (body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [])),
-      slots: {},
-    },
-  };
-}
+/** The trace method answers the two plane-and-segment questions where the segment is on an edge, and refuses elsewhere. */
+const methodsOf = (kind: TaskKind): SolutionMethod[] => (kind === 'segment-plane-ratio' || kind === 'segment-plane-length' ? [...METHODS, 'traces'] : METHODS);
 
 /** Every template the school arguments support, at proportions that are not all alike. */
 const WORLDS = (): World[] => [
@@ -86,16 +40,6 @@ const WORLDS = (): World[] => [
   world('octahedron', { a: '4' }, [{ name: 'M', a: 'A', b: 'B' }]),
 ];
 
-function combos<T>(list: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  const walk = (from: number, current: T[]): void => {
-    if (current.length === size) { out.push([...current]); return; }
-    for (let i = from; i < list.length; i += 1) walk(i + 1, [...current, list[i]]);
-  };
-  walk(0, []);
-  return out;
-}
-
 /** Every configuration of every kind this world can be asked about, in full. */
 function spaces(world: World): [TaskKind, Record<string, string[]>[]][] {
   const names = world.points.map((point) => point.name);
@@ -105,6 +49,11 @@ function spaces(world: World): [TaskKind, Record<string, string[]>[]][] {
   return [
     ['angle-lines', lines.map(([l1, l2]) => ({ l1, l2 }))],
     ['distance-skew-lines', lines.map(([l1, l2]) => ({ l1, l2 }))],
+    ['segment-length', pairs.map((segment) => ({ segment }))],
+    ['segment-ratio', lines.map(([s1, s2]) => ({ s1, s2 }))],
+    // Every plane of three points against every ordered pair of ends.
+    ['segment-plane-ratio', triples.flatMap((plane) => names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ plane, from: [from], to: [to] }))))],
+    ['segment-plane-length', triples.flatMap((plane) => names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ plane, from: [from], to: [to] }))))],
     ['angle-line-plane', pairs.flatMap((line) => triples.map((plane) => ({ line, plane })))],
     ['angle-planes', combos(triples, 2).map(([plane1, plane2]) => ({ plane1, plane2 }))],
     ['dihedral-edge', pairs.flatMap((edge) => names.flatMap((x) => names.filter((y) => y !== x).map((y) => ({ edge, p1: [x], p2: [y] }))))],
@@ -114,42 +63,6 @@ function spaces(world: World): [TaskKind, Record<string, string[]>[]][] {
     ['tetrahedron-volume', combos(names, 4).map((tetra) => ({ tetra }))],
     ['section', triples.map((plane) => ({ plane }))],
   ];
-}
-
-/**
- * How many configurations of one kind on one figure the sweep may run.
- *
- * It is a time budget, not a claim about the domain: the whole space of a hexagonal prism's
- * plane pairs is forty thousand configurations and this file has about a minute. What the
- * cap must not do is decide *which* region goes unasked. Truncating the list — `slice(0, n)`
- * over tuples in lexicographic order — keeps every configuration that starts at `A` and
- * drops everything past the middle of the alphabet, so a defect living in the far vertices
- * of a figure is structurally invisible. The sample below is spread over the whole space
- * instead, by a fixed seed, so raising the cap only ever adds configurations and a failure
- * always reproduces.
- *
- * The cap is where the sweep runs out of time, not where it runs out of findings: the same
- * grid was swept once by hand at a cap of 2000 — 106 154 solutions, 57 236 of the 163 436
- * configurations these nine figures hold — and reported the same three zeros. Raising it is
- * how to audit deeper after a change to the machinery; a minute of `npm test` buys the
- * number below.
- */
-const CAP = 120;
-const SEED = 20260917;
-
-function spread<T>(list: readonly T[], cap: number): T[] {
-  if (list.length <= cap) return [...list];
-  const index = list.map((_, i) => i);
-  let state = SEED >>> 0;
-  const next = (): number => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-  for (let i = index.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(next() * (i + 1));
-    [index[i], index[j]] = [index[j], index[i]];
-  }
-  return index.slice(0, cap).sort((a, b) => a - b).map((i) => list[i]);
 }
 
 /**
@@ -200,6 +113,22 @@ function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit:
       const n = cross(u, v);
       return { value: len(n) < 1e-12 ? len(cross(w, u)) / len(u) : Math.abs(dot(w, n)) / len(n), unit: 'num' };
     }
+    case 'segment-length':
+      return { value: len(sub(p.segment[1], p.segment[0])), unit: 'num' };
+    case 'segment-ratio':
+      return { value: len(sub(p.s1[1], p.s1[0])) / len(sub(p.s2[1], p.s2[0])), unit: 'num' };
+    case 'segment-plane-ratio':
+    case 'segment-plane-length': {
+      // The parameter t of the point where the line meets the plane: A + t·(B − A).
+      const n = cross(sub(p.plane[1], p.plane[0]), sub(p.plane[2], p.plane[0]));
+      const u = sub(p.to[0], p.from[0]);
+      const slope = dot(n, u);
+      if (len(n) < 1e-9 || Math.abs(slope) < 1e-9 * len(n) * len(u)) return null;
+      const t = dot(n, sub(p.plane[0], p.from[0])) / slope;
+      if (kind === 'segment-plane-length') return { value: Math.abs(t) * len(u), unit: 'num' };
+      // «Делит» needs the point strictly inside; anywhere else the platform refuses.
+      return t > 1e-9 && t < 1 - 1e-9 ? { value: t / (1 - t), unit: 'num' } : null;
+    }
     case 'triangle-area':
       return { value: len(cross(sub(p.tri[1], p.tri[0]), sub(p.tri[2], p.tri[0]))) / 2, unit: 'num' };
     case 'tetrahedron-volume': {
@@ -223,6 +152,9 @@ function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit:
 function readAnswer(tex: string): { value: number; unit: 'deg' | 'num' } | null {
   const approx = tex.split('\\approx')[1];
   const source = approx ?? tex;
+  // A ratio that came out rational is printed the way a school answer writes it: `PQ:CM = 2:3`.
+  const colon = approx === undefined ? tex.match(/=\s*(\d+):(\d+)\s*$/) : null;
+  if (colon) return { value: Number(colon[1]) / Number(colon[2]), unit: 'num' };
   const withMinutes = source.match(/(-?\d+)\^\\circ\s*(\d+)\^\{?\\prime/);
   if (withMinutes) return { value: Number(withMinutes[1]) + Number(withMinutes[2]) / 60, unit: 'deg' };
   const whole = source.match(/(-?\d+(?:[.,]\d+)?)\s*\^\\circ/);
@@ -242,6 +174,7 @@ describe('the answers the platform prints, swept outside the task book', () => {
   let compared = 0;
   let checked = 0;
   let solved = 0;
+  let tracedSegments = 0;
 
   for (const w of WORLDS()) {
     const positions = Object.fromEntries(w.points.map((point) => [point.name, at(point)]));
@@ -259,7 +192,7 @@ describe('the answers the platform prints, swept outside the task book', () => {
         }
         const where = `${w.label} ${kind} ${JSON.stringify(slots)}`;
         const answers: [SolutionMethod, string][] = [];
-        for (const method of METHODS) {
+        for (const method of methodsOf(kind)) {
           let outcome: ReturnType<typeof solve>;
           // A solver may refuse a configuration — that is a certified answer of its own and
           // not this file's subject — but it may not throw on one.
@@ -271,6 +204,7 @@ describe('the answers the platform prints, swept outside the task book', () => {
           }
           if (!outcome.ok) continue;
           solved += 1;
+          if (method === 'traces') tracedSegments += 1;
           answers.push([method, outcome.solution.answerTex]);
         }
 
@@ -315,13 +249,15 @@ describe('the answers the platform prints, swept outside the task book', () => {
   it('reached enough configurations, and read every answer it printed', () => {
     // Guards against a sweep that silently stopped sweeping: a grid that throws its cases
     // away, or an answer shape `readAnswer` cannot read and would otherwise skip. The
-    // floors sit about a third below what the grid reaches today (17305 / 7365 / 16235),
+    // floors sit about a third below what the grid reaches today (20639 / 8656 / 19569),
     // so ordinary drift — a method certified for fewer configurations, a figure that
     // refuses one more — moves them without breaking the build, and a collapse does not.
     expect(unread.slice(0, 10)).toEqual([]);
-    expect(solved).toBeGreaterThan(12000);
-    expect(compared).toBeGreaterThan(5000);
-    expect(checked).toBeGreaterThan(11000);
+    expect(solved).toBeGreaterThan(13700);
+    expect(compared).toBeGreaterThan(5700);
+    expect(checked).toBeGreaterThan(13000);
+    // The trace method really answers the plane-and-segment questions on edges, and is compared there.
+    expect(tracedSegments).toBeGreaterThan(0);
   });
 }, 180000);
 
@@ -335,6 +271,10 @@ describe('reading a printed answer', () => {
     ['d = \\dfrac{24}{5} \\approx 4,8', 4.8],
     ['S = \\dfrac{27}{2}', 13.5],
     ['V = 24', 24],
+    ['AB = 4\\sqrt{2} \\approx 5,6569', 5.6569],
+    ['PQ:CM = 2:3', 2 / 3],
+    ['AB:MB = 2:1', 2],
+    ['\\dfrac{PQ}{CM} = \\sqrt{3} \\approx 1,7321', 1.7321],
   ])('reads %s', (tex, value) => {
     expect(readAnswer(tex)?.value).toBeCloseTo(value, 4);
   });

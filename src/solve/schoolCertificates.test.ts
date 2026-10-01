@@ -7,8 +7,9 @@ import { getMethodOptions } from './methods';
 import { solve, type SolveInput } from './solvers';
 import type { Solution, TaskKind } from './types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
+import { type SlotValue } from './types';
 
-function input(scene:Scene,slots:Record<string,string[]>):SolveInput {
+function input(scene:Scene,slots:Record<string, SlotValue>):SolveInput {
   const figure=computeFigure(scene,resolveScene(scene)),points=toSolvePoints(figure);
   return {scene,slots:slotsToPoints(slots,points).slots,allPoints:points,faces:figure.faces.map(face=>face.positions)};
 }

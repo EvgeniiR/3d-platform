@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState, toDocumentState } from './store';
+import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
 import { canonicalDocument, parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { emptySketch } from '../model/sketch';
 import { sectionId } from '../model/scene';
+import { LIBRARY } from '../tasks/library';
 
 function base() {
   return toDocumentState(createInitialState());
@@ -995,6 +996,71 @@ describe('скрытые построения в документе', () => {
   });
 });
 
+describe('the task kinds that measure and compare segments and lines', () => {
+  it.each([
+    ['segment-length', { segment: ['A', 'C1'] }],
+    ['segment-ratio', { s1: ['A', 'C1'], s2: ['A', 'C'] }],
+    ['lines-position', { l1: ['A', 'C1'], l2: ['B', 'D1'] }],
+    ['segment-plane-ratio', { plane: ['A1', 'D', 'C1'], from: ['B'], to: ['D1'] }],
+    ['segment-plane-length', { plane: ['A1', 'D', 'C1'], from: ['B'], to: ['B1'] }],
+  ])('round-trips a document of the kind %s with its fields', (taskKind, slots) => {
+    const parsed = parseDocument(authored({ taskKind, slots, statement: undefined }));
+    expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.taskKind).toBe(taskKind);
+    expect(parsed.document.slots).toEqual(slots);
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.document.taskKind).toBe(taskKind);
+    expect(again.document.slots).toEqual(slots);
+  });
+
+  it('refuses a field the kind does not have, and a plane object in a point field', () => {
+    expect(errorPaths(authored({ taskKind: 'segment-length', slots: { l1: ['A', 'C1'] } })).length).toBeGreaterThan(0);
+    expect(errorPaths(authored({
+      taskKind: 'segment-length',
+      slots: { segment: { refs: ['A', 'B', 'C', 'D'], form: 'parallel-line' } },
+    })).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the section-kind task', () => {
+  it('round-trips with three points and with a plane given by parallelism, and refuses a plane object elsewhere', () => {
+    for (const plane of [['B', 'D', 'A1'], { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' }]) {
+      const parsed = parseDocument(authored({ taskKind: 'section-kind', slots: { plane }, statement: undefined }));
+      expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.document.taskKind).toBe('section-kind');
+      const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+      expect(again.ok && again.document.slots).toEqual(parsed.document.slots);
+    }
+    expect(errorPaths(authored({
+      taskKind: 'angle-line-plane',
+      slots: { line: ['A', 'B'], plane: { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' } },
+    })).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the plane field of the plane-and-segment kinds', () => {
+  const parallel = { refs: ['A', 'C1', 'B', 'D1'], form: 'parallel-line' };
+
+  it.each(['segment-plane-ratio', 'segment-plane-length'])('accepts a plane given by parallelism in the plane field of %s and keeps it', (taskKind) => {
+    const slots = { plane: parallel, from: ['B'], to: ['C'] };
+    const parsed = parseDocument(authored({ taskKind, slots, statement: undefined }));
+    expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.errors)).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.slots.plane).toEqual(parallel);
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok && again.document.slots).toEqual(parsed.document.slots);
+  });
+
+  it('refuses the same object in a field that holds points, and a point field with two points', () => {
+    expect(errorPaths(authored({ taskKind: 'lines-position', slots: { l1: parallel, l2: ['B', 'D1'] } })).length).toBeGreaterThan(0);
+    expect(errorPaths(authored({ taskKind: 'segment-plane-ratio', slots: { plane: ['A1', 'D', 'C1'], from: ['B', 'C'], to: ['D1'] } }))).toEqual(['slots.from']);
+  });
+});
+
 describe('строгая проверка задачи', () => {
   it('не подменяет незнакомый тип задачи молча', () => {
     expect(errorPaths(authored({ taskKind: 'circle-area' }))).toEqual(['taskKind']);
@@ -1217,6 +1283,35 @@ describe('подготовка показа', () => {
     expect(parsed.warnings.map((issue) => issue.path)).toContain('presentation.labelScale');
   });
 
+  it('keeps the projection of the 3D scene through saving and opening', () => {
+    const prepared = { ...base(), presentation: { ...DEFAULT_PRESENTATION, projection: 'parallel' as const } };
+    const written = JSON.parse(JSON.stringify(canonicalDocument(prepared)));
+    expect(written.presentation.projection).toBe('parallel');
+    const parsed = parseDocument(written);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.presentation.projection).toBe('parallel');
+  });
+
+  it('an absent projection reads as perspective without a warning', () => {
+    const { projection: _projection, ...presentation } = base().presentation;
+    const parsed = parseDocument({ ...base(), presentation });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.projection).toBe('perspective');
+    expect(parsed.warnings.map((issue) => issue.path)).not.toContain('presentation.projection');
+  });
+
+  it('an unknown projection code warns at its path and opens as perspective', () => {
+    const parsed = parseDocument({
+      ...base(),
+      presentation: { ...base().presentation, projection: 'oblique' },
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.presentation.projection).toBe('perspective');
+    expect(parsed.warnings.map((issue) => issue.path)).toContain('presentation.projection');
+  });
+
   it('keeps the way steps open through saving and opening', () => {
     const prepared = { ...base(), presentation: { ...DEFAULT_PRESENTATION, stepReveal: 'question' as const } };
     const written = JSON.parse(JSON.stringify(canonicalDocument(prepared)));
@@ -1361,5 +1456,216 @@ describe('архив', () => {
     });
     expect(parsed.ok).toBe(false);
     expect(!parsed.ok && parsed.errors[0].path).toContain('scenes[0].payload');
+  });
+});
+
+/**
+ * v19: a plane given by parallelism (D-097), in a section and in a point definition. Every
+ * form survives the document text exactly, every malformed record is refused at its path,
+ * and every document v18 wrote opens unchanged — scene, section ids and all.
+ */
+describe('a plane given by parallelism in the document', () => {
+  const pyramid = (sections: unknown[], extraPoints: unknown[] = []) => authored({
+    slots: { l1: ['A', 'C'], l2: ['B', 'S'] },
+    scene: {
+      template: { id: 'pyramid', params: { n: '3', a: '6', h: '4' } },
+      extraPoints: [
+        { name: 'K', def: { kind: 'midpoint', a: 'A', b: 'S' } },
+        { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'S' } },
+        ...extraPoints,
+      ],
+      sections,
+    },
+  });
+  const forms = [
+    { plane: ['K', 'L', 'S', 'C'], form: 'parallel-line' },
+    { plane: ['K', 'S', 'C', 'A', 'B'], form: 'parallel-lines' },
+    { plane: ['K', 'A', 'B', 'C'], form: 'parallel-plane', shift: '1/8', color: 'red' },
+  ];
+
+  it('round-trips every form of a section and of a point definition', () => {
+    const parsed = parseDocument(pyramid(forms, [
+      { name: 'P', def: { kind: 'cross-plane', a: 'A', b: 'C', refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
+      { name: 'Q', def: { kind: 'foot-plane', point: 'S', refs: ['K', 'S', 'C', 'A', 'B'], form: 'parallel-lines' } },
+      { name: 'R', def: { kind: 'reflect-plane', point: 'S', refs: ['K', 'A', 'B', 'C'], form: 'parallel-plane' } },
+      { name: 'T', def: { kind: 'cross-plane', a: 'S', b: 'C', refs: ['K', 'A', 'B', 'C'], form: 'parallel-plane', shift: '1/8' } },
+    ]));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.sections).toEqual([
+      { id: 'x:parallel-line:K|L//C|S', plane: ['K', 'L', 'S', 'C'], form: 'parallel-line' },
+      { id: 'x:parallel-lines:K//A|B&C|S', plane: ['K', 'S', 'C', 'A', 'B'], form: 'parallel-lines' },
+      { id: 'x:parallel-plane:K//A|B|C', plane: ['K', 'A', 'B', 'C'], form: 'parallel-plane', shift: '1/8', color: 'red' },
+    ]);
+    expect(parsed.document.scene.points.slice(-4).map((point) => point.def)).toEqual([
+      { kind: 'cross-plane', a: 'A', b: 'C', refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' },
+      { kind: 'foot-plane', point: 'S', refs: ['K', 'S', 'C', 'A', 'B'], form: 'parallel-lines' },
+      { kind: 'reflect-plane', point: 'S', refs: ['K', 'A', 'B', 'C'], form: 'parallel-plane' },
+      { kind: 'cross-plane', a: 'S', b: 'C', refs: ['K', 'A', 'B', 'C'], form: 'parallel-plane', shift: '1/8' },
+    ]);
+    const text = JSON.stringify(canonicalDocument(parsed.document));
+    const again = parseDocument(JSON.parse(text));
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(JSON.stringify(canonicalDocument(again.document))).toBe(text);
+  });
+
+  it('refuses each malformed plane at its own path', () => {
+    const section = (item: Record<string, unknown>) => errorPaths(pyramid([item]));
+    expect(section({ plane: ['K', 'L', 'S', 'C'], form: 'parallel' })).toEqual(['scene.sections[0].form']);
+    expect(section({ plane: ['K', 'L', 'S'], form: 'parallel-line' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: ['K', 'L', 'S', 'C', 'A'], form: 'parallel-line' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: ['K', 'K', 'S', 'C'], form: 'parallel-line' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: ['K', 'S', 'C', 'C', 'S'], form: 'parallel-lines' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: ['K', 'A', 'B'], form: 'parallel-plane' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: ['K', 'A', 'B', 'K'], form: 'parallel-plane' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: ['K', 'L', 'S', 'Z'], form: 'parallel-line' })).toEqual(['scene.sections[0].plane']);
+    expect(section({ plane: 'KLSC', form: 'parallel-line' })).toEqual(['scene.sections[0].plane']);
+    // Without a form a section is still exactly three points.
+    expect(section({ plane: ['K', 'L', 'S', 'C'] })).toEqual(['scene.sections[0].plane']);
+    // The same construction twice is one object, however it is spelt (D-039).
+    expect(errorPaths(pyramid([
+      { plane: ['K', 'L', 'S', 'C'], form: 'parallel-line' },
+      { plane: ['L', 'K', 'C', 'S'], form: 'parallel-line' },
+    ]))).toEqual(['scene.sections[1]']);
+
+    const point = (def: Record<string, unknown>) => errorPaths(pyramid([], [{ name: 'P', def }]));
+    expect(point({ kind: 'cross-plane', a: 'A', b: 'C', refs: ['K', 'L', 'S', 'C'], form: 'nonsense' }))
+      .toEqual(['scene.extraPoints[2].def.form']);
+    expect(point({ kind: 'foot-plane', point: 'S', refs: ['K', 'L', 'S'], form: 'parallel-line' }))
+      .toEqual(['scene.extraPoints[2].def.refs']);
+    expect(point({ kind: 'reflect-plane', point: 'S', refs: ['K', 'A', 'B', 'K'], form: 'parallel-plane' }))
+      .toEqual(['scene.extraPoints[2].def.refs']);
+    expect(point({ kind: 'cross-plane', a: 'A', b: 'C', refs: ['K', 'L', 'S', 'Z'], form: 'parallel-line' }).length).toBeGreaterThan(0);
+  });
+
+  it('round-trips a line through a point along a direction, and refuses a broken one at its own path', () => {
+    const along = [
+      { name: 'P', def: { kind: 'cross-plane', a: 'K', along: ['S', 'C'], refs: ['A', 'B', 'C'] } },
+      { name: 'Q', def: { kind: 'cross-plane', a: 'K', along: ['S', 'C'], refs: ['K', 'L', 'S', 'C'], form: 'parallel-line', shift: '1/8' } },
+      { name: 'R', def: { kind: 'cross-lines', a: 'K', along: ['S', 'C'], c: 'A', d: 'B' } },
+    ];
+    const parsed = parseDocument(pyramid([], along));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.points.slice(-3).map((point) => point.def)).toEqual(along.map((item) => item.def));
+    const text = JSON.stringify(canonicalDocument(parsed.document));
+    const again = parseDocument(JSON.parse(text));
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(JSON.stringify(canonicalDocument(again.document))).toBe(text);
+
+    const point = (def: Record<string, unknown>) => errorPaths(pyramid([], [{ name: 'P', def }]));
+    const at = 'scene.extraPoints[2].def';
+    for (const kind of ['cross-plane', 'cross-lines']) {
+      const rest = kind === 'cross-plane' ? { refs: ['A', 'B', 'C'] } : { c: 'A', d: 'B' };
+      expect(point({ kind, a: 'K', b: 'S', along: ['S', 'C'], ...rest }), `${kind}: both`).toEqual([at]);
+      expect(point({ kind, a: 'K', ...rest }), `${kind}: neither`).toEqual([at]);
+      expect(point({ kind, a: 'K', along: ['S', 'S'], ...rest }), `${kind}: equal ends`).toEqual([`${at}.along`]);
+      expect(point({ kind, a: 'K', along: ['S'], ...rest }), `${kind}: one end`).toEqual([`${at}.along`]);
+      expect(point({ kind, a: 'K', along: 'SC', ...rest }), `${kind}: not a pair`).toEqual([`${at}.along`]);
+      expect(point({ kind, a: 'K', along: ['S', 'Z'], ...rest }).length, `${kind}: unknown id`).toBeGreaterThan(0);
+    }
+  });
+
+  it('holds a plane given by parallelism in the section task field, and only there', () => {
+    const task = (slots: Record<string, unknown>, taskKind = 'section') => authored({
+      taskKind,
+      slots,
+      statement: 'Постройте сечение плоскостью {field:plane}.',
+      scene: {
+        template: { id: 'pyramid', params: { n: '3', a: '6', h: '4' } },
+        extraPoints: [
+          { name: 'K', def: { kind: 'midpoint', a: 'A', b: 'S' } },
+          { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'S' } },
+        ],
+      },
+    });
+    const plane = { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' };
+    const parsed = parseDocument(task({ plane }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.slots.plane).toEqual(plane);
+    const text = JSON.stringify(canonicalDocument(parsed.document));
+    const again = parseDocument(JSON.parse(text));
+    expect(again.ok && JSON.stringify(canonicalDocument(again.document))).toBe(text);
+
+    // Every other plane field keeps three points and says so.
+    expect(errorPaths(task({ line: ['A', 'B'], plane }, 'angle-line-plane'))).toEqual(['slots.plane']);
+    expect(parseDocument(task({ line: ['A', 'B'], plane }, 'angle-line-plane')).ok).toBe(false);
+    // A plane through three points is a list; an object is only ever a parallel form.
+    expect(errorPaths(task({ plane: { refs: ['K', 'L', 'S'] } }))).toEqual(['slots.plane.form']);
+    expect(errorPaths(task({ plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel' } }))).toEqual(['slots.plane.form']);
+    expect(errorPaths(task({ plane: { refs: ['K', 'L', 'S'], form: 'parallel-line' } }))).toEqual(['slots.plane.refs']);
+    expect(errorPaths(task({ plane: { refs: 'KLSC', form: 'parallel-line' } }))).toEqual(['slots.plane.refs']);
+    expect(errorPaths(task({ plane: { refs: ['K', 'L', 'S', 'Z'], form: 'parallel-line' } }))).toEqual(['slots.plane.refs']);
+    // A point field or a target field never holds one.
+    expect(errorPaths(task({ target: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } }))).toEqual(['slots.target']);
+  });
+
+  it('is written as v19 and refuses a newer version', () => {
+    expect(DOCUMENT_VERSION).toBe(19);
+    const future = parseDocument({ ...base(), version: 20 });
+    expect(future.ok).toBe(false);
+  });
+
+  /**
+   * The v18 → v19 step is the identity, and the sweep says so over every document the suite
+   * can build: each library task loaded into the board, and boards holding every kind of
+   * section v18 could write — three points, a moved plane with its moved corners, the cut of
+   * a round solid with its centre. Each is written as v18 would have written it, opened, and
+   * compared byte for byte; each section id is compared with the formula v18 computed it by.
+   */
+  /** JSON with every object's keys sorted: two writings of one value compare equal. */
+  const stable = (value: unknown): string => JSON.stringify(value, (_, item: unknown) => (
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      : item
+  ));
+
+  it('opens every v18 document unchanged, section ids included', () => {
+    const run = (state: AppState, ...actions: Action[]) => actions.reduce(reducer, state);
+    const boards: [string, AppState][] = LIBRARY.map((task) => [task.id, run(createInitialState(), { type: 'load-library-task', task })]);
+
+    const cube = createInitialState();
+    const id = (state: AppState, name: string) => state.scene.points.find((point) => point.name === name)?.id ?? '';
+    const cut = run(cube, { type: 'add-section', plane: { refs: [id(cube, 'B'), id(cube, 'D'), id(cube, 'A1')] } });
+    const sectionOf = (state: AppState) => state.scene.sections[0].id;
+    const withParts = run(cut, { type: 'add-section-parts', id: sectionOf(cut) });
+    const movedParts = run(withParts, { type: 'set-section-shift', id: sectionOf(cut), shift: '1/6' }, { type: 'rebuild-section-parts', id: sectionOf(cut) });
+    boards.push(['cube with a moved section and its corners', movedParts]);
+
+    const cylinder = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const body = cylinder.scene.bodies[0].id;
+    const round = run(cylinder, { type: 'add-axial-section', bodyId: body }, { type: 'add-transverse-section', bodyId: body });
+    const transverse = round.scene.sections.find((section) => section.target === body && section.id !== round.scene.sections[0].id);
+    boards.push(['cylinder with its axial and transverse cuts and a centre', transverse ? run(round, { type: 'add-section-center', id: transverse.id }) : round]);
+
+    let sections = 0;
+    for (const [name, state] of boards) {
+      const written = canonicalDocument(toDocumentState(state));
+      const v18 = { ...JSON.parse(JSON.stringify(written)), version: 18 };
+      const opened = parseDocument(v18);
+      expect(opened.ok, name).toBe(true);
+      if (!opened.ok) continue;
+      expect(opened.document.version).toBe(19);
+      // The step changes nothing the parser would not change in a v19 file anyway…
+      const direct = parseDocument(JSON.parse(JSON.stringify(written)));
+      if (!direct.ok) throw new Error(name);
+      expect(stable(canonicalDocument(opened.document)), name).toBe(stable(canonicalDocument(direct.document)));
+      // …and everything that names a plane comes back byte for byte (up to the order of
+      // keys, which the parser writes in its own order).
+      for (const part of ['points', 'sections'] as const) {
+        expect(stable(opened.document.scene[part]), `${name}: ${part}`).toBe(stable(written.scene[part]));
+      }
+      expect(stable(opened.document.slots), name).toBe(stable(written.slots));
+      for (const section of opened.document.scene.sections) {
+        const key = [...section.plane].sort().join('|');
+        expect(section.id, name).toBe(section.target === undefined ? `x:${key}` : `x:${section.target}:${key}`);
+        sections += 1;
+      }
+    }
+    expect(boards.length).toBeGreaterThan(LIBRARY.length);
+    expect(sections).toBeGreaterThanOrEqual(3);
   });
 });

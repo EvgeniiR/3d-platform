@@ -7,6 +7,7 @@ import { solve, type SolveInput } from '../solve/solvers';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { questionScene } from './questionScene';
 import { createTaskComputationCache } from './taskComputation';
+import { slotIds, type SlotValue } from '../solve/types';
 
 function fixture() {
   const task = LIBRARY.find((item) => item.title === 'Куб: угол между AB₁ и BC₁')!;
@@ -14,11 +15,11 @@ function fixture() {
   if (!loaded.ok) throw new Error(loaded.error);
   return { ...loaded.loaded, kind: task.kind };
 }
-function input(scene: Scene, slots: Record<string, string[]>): SolveInput {
+function input(scene: Scene, slots: Record<string, SlotValue>): SolveInput {
   const figure = computeFigure(scene, resolveScene(scene));
   const points = toSolvePoints(figure);
   return { scene, allPoints: points, faces: figure.faces.map((face) => face.positions),
-    slots: Object.fromEntries(Object.entries(slots).map(([key, ids]) => [key, ids.flatMap((id) => points.filter((point) => point.id === id))])) };
+    slots: Object.fromEntries(Object.entries(slots).map(([key, ids]) => [key, slotIds(ids).flatMap((id) => points.filter((point) => point.id === id))])) };
 }
 
 describe('semantic task computation caching', () => {

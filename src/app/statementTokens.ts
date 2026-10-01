@@ -18,8 +18,7 @@
 
 import type { StatementReference } from './document';
 import type { AppState } from './store';
-import { FIGURE_TARGET, getTaskSpec, type SlotSpec } from '../solve/types';
-import { slotHasValue } from './slotFill';
+import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, type SlotSpec } from '../solve/types';
 
 export type StatementNodeRemoval =
   | { kind: 'reset-slot'; slot: SlotSpec }
@@ -59,7 +58,8 @@ const sameIds = (one: readonly string[], two: readonly string[]): boolean =>
 export function statementNamesTaskField(state: AppState, key: string): boolean {
   if (state.statement.mode !== 'scene') return false;
   const slot = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === key);
-  const ids = state.slots[key] ?? [];
+  const value = state.slots[key];
+  const ids = slotIds(value);
   const target = slot?.target
     ? ids[0] ?? (slot.target === 'figure-or-body' ? FIGURE_TARGET : null)
     : null;
@@ -73,8 +73,9 @@ export function statementNamesTaskField(state: AppState, key: string): boolean {
       if (reference.kind === 'figure') return target === FIGURE_TARGET;
       return false;
     }
-    // Пустое поле не назвать значением: называть нечего.
-    if (ids.length === 0) return false;
+    // Пустое поле не назвать значением: называть нечего. A plane given by parallelism has
+    // no drawing object of its own to name it by — only its placeholder names it.
+    if (ids.length === 0 || isPlaneSlotValue(value)) return false;
     if (reference.kind === 'point') return ids.length === 1 && reference.pointId === ids[0];
     if (reference.kind === 'line') return sameIds([reference.a, reference.b], ids);
     if (reference.kind === 'face') return sameIds(reference.refs, ids);

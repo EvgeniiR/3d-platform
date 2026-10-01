@@ -29,11 +29,13 @@ import type { FigureFace } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { transverseSectionPoints } from '../model/transverseSection';
 import {
+  planeOutcome,
   resolveSections,
-  sectionOutcome,
+  sectionBasePlane,
   sectionTarget,
   type SectionPolygonGeometry,
 } from '../model/sections';
+import { planeParallelThrough, readPlaneRef, samePlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
 import {
   addPoint,
   canonicalEdgeKey,
@@ -46,12 +48,16 @@ import {
   sameShare,
   sectionId,
   sectionOnPlane,
+  definitionPlaneRef,
+  edgeName,
+  sectionPlaneName,
+  sectionPlaneRef,
   segmentId,
   suggestAuxName,
   withSegment,
 } from '../model/scene';
 import type { PointDef, ResolvedScene, Scene, SceneSection } from '../model/types';
-import { FIGURE_TARGET, getTaskSpec, taskTarget, type SlotSpec, type TaskKind } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isSectionTask, taskTarget, slotPlaneRef, type SlotSpec, type SlotValue, type TaskKind } from '../solve/types';
 import { isLineSelection, type LineSelection, type SceneObjectSelection } from './selection';
 
 /**
@@ -71,28 +77,31 @@ export function sectionTargetOfTask(target: string | null): string | undefined {
  *
  * One answer to «какое сечение стоит в этом поле», asked by the task panel, by the
  * highlight a statement reference draws, and by the section's own inspector. A task field
- * holds three points and nothing else (D-061, D-039) — the object is recognised from them,
- * never stored a second time — so every surface has to ask the same question, and asking
- * it in three places is how the three answers would start to differ.
+ * holds the plane and nothing else — three points, or the construction of a plane given by
+ * parallelism (D-061, D-097) — and the object is recognised from it, never stored a second
+ * time, so every surface has to ask the same question, and asking it in three places is how
+ * the three answers would start to differ.
  *
  * Only a field that fixes a plane can hold one: three vertices of a triangle are three
  * points, and whoever filled that field did not name a plane (`slotTakes`). What is cut
  * comes from the task's own target field, so a task about a cylinder does not recognise a
- * section of the polyhedron in its three points; a task that has no target field asks
- * about the polyhedron, exactly as an empty one does.
+ * section of the polyhedron in its plane; a task that has no target field asks about the
+ * polyhedron, exactly as an empty one does.
  */
 export function sectionOfTaskField(
   scene: Scene,
   kind: TaskKind,
-  slots: Record<string, readonly string[]>,
+  slots: Readonly<Record<string, SlotValue>>,
   key: string,
 ): SceneSection | null {
   const spec = getTaskSpec(kind).slots.find((slot) => slot.key === key);
   if (!spec?.plane) return null;
-  const section = sectionOnPlane(scene, slots[key] ?? [], sectionTargetOfTask(taskTarget(kind, slots)));
-  // The field names the plane through its three points. A section moved off them keeps its
+  const plane = slotPlaneRef(slots[key]);
+  if (!plane) return null;
+  const section = sectionOnPlane(scene, plane, sectionTargetOfTask(taskTarget(kind, slots)));
+  // The field names the plane by its construction. A section moved off it keeps its
   // identity (D-039) but is another plane, so the task no longer speaks about its cut: the
-  // statement lights the three points instead, and the inspector names no field.
+  // statement lights the field's points instead, and the inspector names no field.
   return section && !sectionShifted(section) ? section : null;
 }
 
@@ -110,7 +119,7 @@ export function sectionShifted(section: Pick<SceneSection, 'shift'>): boolean {
 export function taskFieldOfSection(
   scene: Scene,
   kind: TaskKind,
-  slots: Record<string, readonly string[]>,
+  slots: Readonly<Record<string, SlotValue>>,
   id: string,
 ): SlotSpec | null {
   return getTaskSpec(kind).slots.find(
@@ -121,9 +130,11 @@ export function taskFieldOfSection(
 /**
  * The definition a corner lying inside an edge is built from.
  *
- * Written against the plane the section draws right now: the three points, and the share
- * the plane is moved by when it is. So a corner of a moved section lies on the moved cut,
- * and after the next move it is recognised as a leftover by that share (`staleSectionParts`).
+ * Written against the plane the section draws right now: its construction as the teacher
+ * gave it — three points, or points with the lines or plane it is parallel to (D-097) — and
+ * the share the plane is moved by when it is. So a corner of a moved section lies on the
+ * moved cut, and after the next move it is recognised as a leftover by that share
+ * (`staleSectionParts`).
  */
 export function cornerDefinition(section: SceneSection, a: string, b: string): PointDef {
   return {
@@ -131,6 +142,7 @@ export function cornerDefinition(section: SceneSection, a: string, b: string): P
     a,
     b,
     refs: [...section.plane],
+    ...(section.form === undefined ? {} : { form: section.form }),
     ...(sectionShifted(section) && section.shift !== undefined ? { shift: section.shift } : {}),
   };
 }
@@ -138,16 +150,19 @@ export function cornerDefinition(section: SceneSection, a: string, b: string): P
 /**
  * Is this point one of *this* section's corners — by its definition, not by its place.
  *
- * A `cross-plane` point written against the same three plane points belongs to this
- * section whichever edge it sits on and whatever share it was moved by, and that is what
- * lets the rebuild recognise a corner left over from an earlier shape of the figure or an
- * earlier position of the plane. The order of the three does not matter: they name one
- * plane.
+ * A `cross-plane` point written against the same plane belongs to this section whichever
+ * edge it sits on and whatever share it was moved by, and that is what lets the rebuild
+ * recognise a corner left over from an earlier shape of the figure or an earlier position of
+ * the plane. «The same plane» is the plane's identity (`samePlaneRef`): the order of three
+ * points does not matter, and a plane given by parallelism is never one given by points.
  */
-export function ownedCorner(section: SceneSection, def: PointDef): boolean {
-  if (def.kind !== 'cross-plane') return false;
-  const plane = [...section.plane].sort().join('|');
-  return [...def.refs].sort().join('|') === plane;
+export function ownedCorner(
+  section: SceneSection,
+  def: PointDef,
+): def is Extract<PointDef, { kind: 'cross-plane'; b: string }> {
+  // A projection along a direction (`along`) is not a corner of the cut: its line is no edge.
+  if (def.kind !== 'cross-plane' || def.b === undefined) return false;
+  return samePlaneRef(sectionPlaneRef(section), definitionPlaneRef(def));
 }
 
 /** What realises each corner of the current polygon right now, in polygon order. */
@@ -552,24 +567,24 @@ export function planSectionCenter(
   if (found?.geometry?.kind !== 'circle') return null;
   const body = scene.bodies.find((candidate) => candidate.id === section.target);
   if (!body) return { ok: false, reason: 'Тело этого сечения удалено' };
-  // Both definitions below name the plane by its three points. A corner of a moved polygon
+  // Both definitions below name the plane by its construction. A corner of a moved polygon
   // carries its share (`cross-plane.shift`), a share of the *polyhedron*; a circle's share
   // is a share of the round solid, and no point definition carries that. The press waits
   // for the plane to come back rather than naming the centre of a different circle.
   if (sectionShifted(section)) {
     return {
       ok: false,
-      reason: `Центр строится у сечения плоскостью ${section.plane.map((ref) => pointName(scene, ref)).join('')}: верните её на место кнопкой «Вернуть»`,
+      reason: `Центр строится у сечения плоскостью ${sectionPlaneName(scene, section)}: верните её на место кнопкой «Вернуть»`,
     };
   }
 
-  const refs = [...section.plane];
+  const plane = { refs: [...section.plane], ...(section.form === undefined ? {} : { form: section.form }) };
   const def: PointDef = body.kind === 'sphere'
     // Центр круга сечения шара — основание перпендикуляра из центра шара на плоскость.
-    ? { kind: 'foot-plane', point: body.center, refs }
+    ? { kind: 'foot-plane', point: body.center, ...plane }
     // У цилиндра и конуса плоскость перпендикулярна оси, и центр — точка её пересечения
     // с осью: та же прямая, по которой тело и построено.
-    : { kind: 'cross-plane', a: body.base, b: body.kind === 'cylinder' ? body.top : body.apex, refs };
+    : { kind: 'cross-plane', a: body.base, b: body.kind === 'cylinder' ? body.top : body.apex, ...plane };
 
   const existing = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
   if (existing) {
@@ -870,8 +885,13 @@ export type SectionPlanePlan =
   | { ok: false; reason: string }
   | {
       ok: true;
-      /** The three points that will be stored, in the order they will be read. */
-      plane: [string, string, string];
+      /**
+       * The plane that will be stored, as the teacher gave it (D-097) and in the section's
+       * own flat shape: three points in the order they will be read, or the ids of a
+       * parallel construction with its `form`.
+       */
+      plane: string[];
+      form?: PlaneForm;
       /** What is cut; absent means the polyhedron, as on the object itself. */
       target?: string;
       /** The button's own words, naming the plane it will build. */
@@ -891,17 +911,51 @@ function coplanar(a: V3, b: V3, c: V3, d: V3): boolean {
 }
 
 /**
- * Three points of a plane, named one by one, against the thing they cut.
+ * A plane, given the way the teacher gave it, against the thing it cuts.
  *
- * The «Сечение» form of «+ Добавить объект» and the action that collects three points on
- * the drawing ask this one function, so the refusal a teacher reads before the press is
- * the same sentence in both places, and neither of them owns a second copy of the rule.
- * What it checks is what `planSectionPlane` checks once it has its own three points: the
- * coordinates exist, the plane really cuts the chosen body, and the same plane over that
- * same body is not already an object of the scene (D-039).
+ * The «Сечение» form of «+ Добавить объект», the actions that collect the plane on the
+ * drawing and the reducer ask this one function, so the refusal a teacher reads before the
+ * press is the same sentence in every place, and none of them owns a second copy of the
+ * rule. It checks, in order: the construction is well formed (`readPlaneRef`), its points
+ * have coordinates, the target exists, the construction fixes a plane (`resolvePlaneDef` —
+ * «прямая лежит в плоскости», «прямые параллельны»), the plane really cuts the chosen body
+ * (a contact is refused, D-069), and the same plane over that same body is not already an
+ * object of the scene (D-039).
  *
  * `target` is the object's own spelling — absent means the polyhedron.
  */
+export function planSectionByDefinition(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  ref: PlaneRef,
+  target?: string,
+): SectionPlanePlan {
+  const structure = readPlaneRef(ref, { exactlyThree: ref.form === undefined });
+  if (typeof structure === 'string') {
+    return { ok: false, reason: ref.form === undefined ? 'Выберите три разные точки.' : `${structure}.` };
+  }
+  const missing = ref.refs.find((id) => !resolved.byId.get(id)?.position);
+  if (missing !== undefined) {
+    return { ok: false, reason: `Точка ${pointName(scene, missing)} не вычислена.` };
+  }
+  const against = sectionTarget(scene, resolved, faces, target);
+  if (typeof against === 'string') return { ok: false, reason: `${against}.` };
+  const stored = { plane: [...ref.refs], ...(ref.form === undefined ? {} : { form: ref.form }) };
+  const plane = sectionBasePlane(scene, resolved, stored);
+  if (typeof plane === 'string') return { ok: false, reason: `${plane}.` };
+  const outcome = planeOutcome(scene, plane, against);
+  if (!outcome.ok) return { ok: false, reason: `${outcome.reason}.` };
+  return {
+    ok: true,
+    ...stored,
+    ...(target === undefined ? {} : { target }),
+    label: `Построить сечение плоскостью ${sectionPlaneName(scene, stored)}`,
+    existing: scene.sections.some((section) => section.id === sectionId(sectionPlaneRef(stored), target)),
+  };
+}
+
+/** Three points of a plane, named one by one: `planSectionByDefinition` for that form. */
 export function planSectionByPoints(
   scene: Scene,
   resolved: ResolvedScene,
@@ -909,24 +963,7 @@ export function planSectionByPoints(
   plane: readonly [string, string, string],
   target?: string,
 ): SectionPlanePlan {
-  if (new Set(plane).size !== 3) return { ok: false, reason: 'Выберите три разные точки.' };
-  const corners = plane.map((id) => resolved.byId.get(id)?.position ?? null);
-  const missing = plane.find((_, index) => corners[index] === null);
-  if (missing !== undefined) {
-    return { ok: false, reason: `Точка ${pointName(scene, missing)} не вычислена.` };
-  }
-  const against = sectionTarget(scene, resolved, faces, target);
-  if (typeof against === 'string') return { ok: false, reason: `${against}.` };
-  const outcome = sectionOutcome(scene, corners as [V3, V3, V3], against);
-  if (!outcome.ok) return { ok: false, reason: `${outcome.reason}.` };
-  const stored: [string, string, string] = [plane[0], plane[1], plane[2]];
-  return {
-    ok: true,
-    plane: stored,
-    ...(target === undefined ? {} : { target }),
-    label: `Построить сечение плоскостью ${stored.map((id) => pointName(scene, id)).join('')}`,
-    existing: scene.sections.some((section) => section.id === sectionId(stored, target)),
-  };
+  return planSectionByDefinition(scene, resolved, faces, { refs: [...plane] }, target);
 }
 
 /**
@@ -950,18 +987,12 @@ export function planSectionFromTask(
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
   kind: TaskKind,
-  slots: Record<string, readonly string[]>,
+  slots: Readonly<Record<string, SlotValue>>,
 ): SectionPlanePlan | null {
-  if (kind !== 'section') return null;
-  const plane = slots.plane ?? [];
-  if (plane.length !== 3) return null;
-  return planSectionByPoints(
-    scene,
-    resolved,
-    faces,
-    plane as [string, string, string],
-    sectionTargetOfTask(taskTarget(kind, slots)),
-  );
+  if (!isSectionTask(kind)) return null;
+  const plane = slotPlaneRef(slots.plane);
+  if (!plane || typeof readPlaneRef(plane, { exactlyThree: plane.form === undefined }) === 'string') return null;
+  return planSectionByDefinition(scene, resolved, faces, plane, sectionTargetOfTask(taskTarget(kind, slots)));
 }
 
 export function planSectionPlane(
@@ -1021,22 +1052,148 @@ export function planSectionPlane(
     return { ok: false, reason: 'Плоскость задают прямая и точка вне её или две непересекающиеся в пространстве прямые.' };
   }
 
-  const corners = plane.map(at);
-  if (corners.some((corner) => corner === null)) {
-    return { ok: false, reason: 'У одной из точек плоскости нет координат.' };
-  }
   // The same question the «Сечение» form asks before its own press, asked by the same
   // function: a plane that touches the figure at one vertex is refused here too, and in
   // the same words (D-069). A pair of named lines always cuts the polyhedron — a round
   // solid carries no lines to name — so the target here is never anything else.
-  const outcome = sectionOutcome(scene, corners as [V3, V3, V3], { kind: 'polyhedron', faces });
-  if (!outcome.ok) return { ok: false, reason: `${outcome.reason}.` };
+  return planSectionByDefinition(scene, resolved, faces, { refs: plane });
+}
 
-  const names = plane.map((id) => pointName(scene, id)).join('');
+/** The sentence a parallel plane through a moved section is refused with. */
+export const MOVED_SECTION_PARALLEL = 'Сечение перенесено: сначала верните плоскость кнопкой «Вернуть»';
+
+/** One section of the polyhedron the actions of this module would build, and the plane it stands on. */
+export interface PlannedSection {
+  ref: PlaneRef;
+  plan: Extract<SectionPlanePlan, { ok: true }>;
+}
+
+/**
+ * A plane read off the objects the teacher named on the drawing, then planned like any
+ * other (`planSectionByDefinition`). The actions «через точку параллельно прямой», «через
+ * прямую параллельно другой прямой» and «параллельно грани или сечению» all end here, so a
+ * plane is refused in one sentence whichever button asked.
+ *
+ * The operand sets, in the order the teacher named them:
+ * - two points and a line → `parallel-line`: through the points, parallel to the line;
+ * - a point and two lines → `parallel-lines`: through the point, parallel to both;
+ * - two lines → `parallel-line`: through the first, parallel to the second — skew lines
+ *   only; intersecting lines fix a plane of their own and are sent to the other button;
+ * - a point and a face or a section → `parallel-plane` (`planeParallelThrough` for a section,
+ *   which never nests one plane inside another).
+ *
+ * `ref` is the construction as far as it could be read, so that a refused action can still
+ * carry the definition it would have built; it is null when the operands name none. What is
+ * cut is always the polyhedron, like every action that collects its plane on the drawing.
+ */
+export function planSectionThrough(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  selections: readonly SceneObjectSelection[],
+): { ref: PlaneRef | null; plan: SectionPlanePlan } {
+  const refuse = (reason: string) => ({ ref: null, plan: { ok: false, reason } as SectionPlanePlan });
+  const through = (ref: PlaneRef) => ({ ref, plan: planSectionByDefinition(scene, resolved, faces, ref) });
+  const endsOf = (selection: LineSelection): [string, string] => {
+    const [first, second] = faceRefsForDisplay(scene, selection.pointIds);
+    return [first, second];
+  };
+  const points = selections.flatMap((selection) => (selection.kind === 'point' ? [selection.id] : []));
+  const lines = selections.filter(isLineSelection).map(endsOf);
+  const face = selections.find((selection) => selection.kind === 'face');
+  const section = selections.find((selection) => selection.kind === 'section');
+
+  if (selections.length === 3 && points.length + lines.length === 3 && points.length >= 1 && lines.length >= 1) {
+    return points.length === 2
+      ? through({ refs: [...points, ...lines[0]], form: 'parallel-line' })
+      : through({ refs: [points[0], ...lines[0], ...lines[1]], form: 'parallel-lines' });
+  }
+
+  if (selections.length === 2 && lines.length === 2) {
+    const [a, b] = lines[0];
+    const [c, d] = lines[1];
+    if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return refuse('Выберите две разные прямые.');
+    const at = [a, b, c, d].map((id) => resolved.byId.get(id)?.position ?? null);
+    if (at.every((position) => position !== null)) {
+      const [one, two, three, four] = at as [V3, V3, V3, V3];
+      const direction = vCross(vSub(two, one), vSub(four, three));
+      const parallel = radIsZero(direction.x) && radIsZero(direction.y) && radIsZero(direction.z);
+      // Lines in one plane that are not parallel meet: the plane through them is fixed, and
+      // «параллельно» would be a false word for it (D-013). Parallel lines are refused by
+      // the plane's own resolution, in its own sentence.
+      if (!parallel && coplanar(one, two, three, four)) {
+        return refuse('Прямые пересекаются: сечение через них строится кнопкой «Построить сечение через эту прямую и точку…».');
+      }
+    }
+    return through({ refs: [a, b, c, d], form: 'parallel-line' });
+  }
+
+  if (selections.length === 2 && points.length === 1 && (face || section)) {
+    if (face?.kind === 'face') {
+      return through({ refs: [points[0], ...faceRefsForDisplay(scene, face.ids)], form: 'parallel-plane' });
+    }
+    const cut = scene.sections.find((candidate) => section?.kind === 'section' && candidate.id === section.id);
+    if (!cut) return refuse('Такого сечения нет.');
+    if (sectionShifted(cut)) return refuse(`${MOVED_SECTION_PARALLEL}.`);
+    const ref = planeParallelThrough(sectionPlaneRef(cut), points[0]);
+    return typeof ref === 'string' ? refuse(`${ref}.`) : through(ref);
+  }
+
+  return refuse('Выберите точки, прямые, грань или сечение, которыми задаётся плоскость.');
+}
+
+/**
+ * The two parallel sections through a pair of skew lines: the plane through `a` parallel to
+ * `b`, and the plane through `b` parallel to `a`. Through skew lines there is exactly one
+ * such pair of planes, which is what makes it worth a button of its own (D-072).
+ *
+ * The pair is refused whole when the lines are not skew, or when either plane does not cut
+ * the polyhedron — building one of two without a word would be an answer to a smaller
+ * question than the one asked. A section that is already in the scene is not an obstacle:
+ * the press builds the other, and `done` says when nothing is left to build.
+ */
+export type ParallelSectionPairPlan =
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      label: string;
+      /** The two sections, the plane through the first line first. */
+      sections: readonly [PlannedSection, PlannedSection];
+      /** Both are already objects of the scene. */
+      done: boolean;
+    };
+
+export function planParallelSectionPair(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  lines: readonly [readonly [string, string], readonly [string, string]],
+): ParallelSectionPairPlan {
+  const [[a, b], [c, d]] = lines;
+  if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return { ok: false, reason: 'Выберите две разные прямые.' };
+  const at = [a, b, c, d].map((id) => resolved.byId.get(id)?.position ?? null);
+  if (at.some((position) => position === null)) return { ok: false, reason: 'У одного из концов прямой нет координат.' };
+  const [one, two, three, four] = at as [V3, V3, V3, V3];
+  if (coplanar(one, two, three, four)) {
+    return { ok: false, reason: 'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.' };
+  }
+  const first = edgeName(scene, a, b);
+  const second = edgeName(scene, c, d);
+  const planned: PlannedSection[] = [];
+  for (const [refs, of, to] of [
+    [[a, b, c, d], first, second],
+    [[c, d, a, b], second, first],
+  ] as const) {
+    const ref: PlaneRef = { refs: [...refs], form: 'parallel-line' };
+    const plan = planSectionByDefinition(scene, resolved, faces, ref);
+    if (!plan.ok) return { ok: false, reason: `Сечение через ${of} ∥ ${to} не строится. ${plan.reason}` };
+    planned.push({ ref, plan });
+  }
+  const [x, y] = planned;
   return {
     ok: true,
-    plane,
-    label: `Построить сечение плоскостью ${names}`,
-    existing: scene.sections.some((section) => section.id === sectionId(plane as [string, string, string])),
+    label: `Построить сечения через ${first} ∥ ${second} и через ${second} ∥ ${first}`,
+    sections: [x, y],
+    done: x.plan.existing && y.plan.existing,
   };
 }

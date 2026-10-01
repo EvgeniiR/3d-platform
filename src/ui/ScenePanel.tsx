@@ -20,6 +20,7 @@ import {
   type FacePickHit,
   type FacePreview,
   type LabelScale,
+  type Projection,
   type PickKind,
   type PracticeTarget,
   type RenderFigure,
@@ -57,6 +58,8 @@ export interface SceneController {
   fitView: () => void;
   /** Fly the camera to look along a direction — a solution step's viewpoint («Взглянуть …»). */
   flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => void;
+  /** Fly to the school view of a face — «Сделать эту грань передней». Nothing while unfolded. */
+  turnToFace: (ids: readonly string[]) => void;
   /** Вернуть клавиши чертежу: после закрытого меню фокус принадлежит холсту. */
   focusCanvas: () => void;
 }
@@ -104,6 +107,8 @@ export interface ScenePanelProps {
   flags: ViewportFlags;
   /** Размер читаемых частей чертежа; не флаг — см. `PresentationState.labelScale`. */
   labelScale: LabelScale;
+  /** Как рисуется сцена: перспектива или параллельная проекция; см. `PresentationState.projection`. */
+  projection: Projection;
   refitToken: number;
   mode: InteractionMode;
   /** Временный выбор ссылки для условия не меняет основной режим построения. */
@@ -112,6 +117,8 @@ export interface ScenePanelProps {
   bodyPickActive?: boolean;
   /** A point, line, or plane slot is waiting; unrelated circles and bodies must not intercept it. */
   taskPickActive?: boolean;
+  /** The waiting field is a plane field: a section on the drawing answers it (`pick-section`). */
+  planePickActive?: boolean;
   /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
   draggable: ReadonlyMap<string, DragConstraint>;
   /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
@@ -193,6 +200,8 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
 };
 const REFERENCE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'body', 'face'];
 const TASK_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'face'];
+// A plane field also takes a section: it names the plane the section lies in.
+const TASK_PLANE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'section', 'face'];
 
 /** Which drawn thing answers a request for an operand of this kind. */
 const OPERAND_PICK: Record<OperandKind, PickKind> = {
@@ -200,6 +209,7 @@ const OPERAND_PICK: Record<OperandKind, PickKind> = {
   line: 'segment',
   face: 'face',
   circle: 'circle',
+  section: 'section',
 };
 
 /**
@@ -338,6 +348,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   }, [props.labelScale]);
 
   useEffect(() => {
+    viewportRef.current?.setProjection(props.projection);
+  }, [props.projection]);
+
+  useEffect(() => {
     const wanted = props.wantedOperands ?? null;
     const transientPick = props.referencePickActive || props.bodyPickActive || props.taskPickActive || wanted !== null;
     viewportRef.current?.setPickOrder(
@@ -346,7 +360,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         : props.referencePickActive
           ? REFERENCE_PICK_ORDER
           : props.taskPickActive
-            ? TASK_PICK_ORDER
+            ? props.planePickActive ? TASK_PLANE_PICK_ORDER : TASK_PICK_ORDER
             : wanted
               ? operandPickOrder(wanted)
               : PICK_ORDER[props.mode],
@@ -354,7 +368,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     );
     viewportRef.current?.setDragEnabled(!transientPick && props.mode === 'move');
     viewportRef.current?.setPreviewEnabled(!transientPick && (props.mode === 'points' || props.mode === 'draw'));
-  }, [props.bodyPickActive, props.mode, props.referencePickActive, props.taskPickActive, props.wantedOperands]);
+  }, [props.bodyPickActive, props.mode, props.referencePickActive, props.taskPickActive, props.planePickActive, props.wantedOperands]);
 
   useEffect(() => {
     viewportRef.current?.setPreviewAnchor(props.segmentStart);
@@ -468,6 +482,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     // The flight aims into what an overlay drawer leaves of the canvas, read off the page.
     flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => viewportRef.current?.flyAlong(direction, {
       ...options,
+      cover: () => drawerCover(hostRef.current),
+    }),
+    turnToFace: (ids: readonly string[]) => viewportRef.current?.turnToFace(ids, {
       cover: () => drawerCover(hostRef.current),
     }),
     focusCanvas: () => viewportRef.current?.focus(),

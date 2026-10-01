@@ -4,7 +4,9 @@ import { resolveBodies } from '../model/bodies';
 import { resolveScene } from '../model/scene';
 import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
-import { LIBRARY, loadLibraryTask } from './library';
+import { LIBRARY, libraryStatementText, loadLibraryTask, type LibraryTask } from './library';
+import { isPlaneSlotValue, slotIds } from '../solve/types';
+import { givenPlanes } from './libraryCorpus.testSupport';
 
 describe('authored task collection', () => {
   it('keeps stable unique identifiers', () => {
@@ -23,7 +25,7 @@ describe('authored task collection', () => {
 
     const geometry = computeFigure(loaded.loaded.scene, resolved);
     const points = toSolvePoints(geometry);
-    const { slots, missing } = slotsToPoints(loaded.loaded.slots, points);
+    const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
     const bodyIds = new Set(loaded.loaded.scene.bodies.map((body) => body.id));
     expect(missing.filter((id) => !bodyIds.has(id))).toEqual([]);
 
@@ -33,15 +35,18 @@ describe('authored task collection', () => {
       // Слот выбора тела заполнять нечем: точек он не хранит, а без значения означает
       // сам многогранник — именно то, что и сечёт всякая задача задачника.
       if (slot.target) {
-        const value = loaded.loaded.slots[slot.key]?.[0];
+        const value = slotIds(loaded.loaded.slots[slot.key])[0];
         if (value) targets[task.kind] = value;
         continue;
       }
+      // A plane given by parallelism holds fewer or more points than three: the field reads its own form.
+      if (isPlaneSlotValue(loaded.loaded.slots[slot.key])) continue;
       expect(slots[slot.key]?.length ?? 0).toBe(slot.count);
     }
 
     const result = solve(task.kind, {
       slots,
+      planes: givenPlanes(planes),
       scene: loaded.loaded.scene,
       method,
       faces: geometry.faces.map((face) => face.positions),
@@ -64,6 +69,48 @@ describe('authored task collection', () => {
 
     if (task.expected) {
       expect(result.solution.answerTex).toBe(task.expected);
+      expect(result.solution.answerText ?? null).toBe(task.expectedText ?? null);
     }
+  });
+});
+
+describe('a task-book record with a plane given by parallelism', () => {
+  const record = (patch: Partial<LibraryTask> = {}): LibraryTask => ({
+    id: 'test-parallel-plane',
+    title: 'Пирамида: сечение через K и L параллельно SC',
+    statement: 'В пирамиде {figure} постройте сечение плоскостью {field:plane}.',
+    template: { id: 'pyramid', params: { n: '3', a: '6', h: '4' } },
+    extras: [
+      { name: 'K', def: { kind: 'midpoint', a: 'A', b: 'S' } },
+      { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'S' } },
+    ],
+    kind: 'section',
+    slots: { plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
+    ...patch,
+  });
+
+  it('loads the field by point ids and keeps the form', () => {
+    const loaded = loadLibraryTask(record());
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    const idOf = (name: string) => loaded.loaded.scene.points.find((point) => point.name === name)?.id;
+    expect(loaded.loaded.slots.plane).toEqual({ refs: ['K', 'L', 'S', 'C'].map(idOf), form: 'parallel-line' });
+  });
+
+  it('previews the field in its field style', () => {
+    expect(libraryStatementText(record())).toContain('плоскостью (K, L ∥ SC)');
+  });
+
+  it('refuses a record no document could hold', () => {
+    // Structure first: a parallel-line plane is four points.
+    expect(loadLibraryTask(record({ slots: { plane: { refs: ['K', 'L', 'S'], form: 'parallel-line' } } })).ok).toBe(false);
+    // Only a field that accepts the form may hold it.
+    expect(loadLibraryTask(record({
+      kind: 'angle-line-plane',
+      statement: 'Найдите угол между {field:line} и {field:plane}.',
+      slots: { line: ['A', 'B'], plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
+    })).ok).toBe(false);
+    // Names are resolved as in every other field.
+    expect(loadLibraryTask(record({ slots: { plane: { refs: ['K', 'L', 'S', 'Z'], form: 'parallel-line' } } })).ok).toBe(false);
   });
 });

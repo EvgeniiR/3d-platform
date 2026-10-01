@@ -87,7 +87,7 @@ describe('сечение скрывается наравне с остальны
   function cut(): { state: AppState; id: string } {
     const start = createInitialState();
     const idOf = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
-    const state = run(start, { type: 'add-section', plane: [idOf('A'), idOf('B'), idOf('C1')] });
+    const state = run(start, { type: 'add-section', plane: { refs: [idOf('A'), idOf('B'), idOf('C1')] } });
     const section = state.scene.sections[0];
     if (!section) throw new Error('The section was not created');
     return { state, id: section.id };

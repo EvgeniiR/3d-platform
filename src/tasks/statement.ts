@@ -9,11 +9,11 @@ import type { AppState } from '../app/store';
 import { roundBodyGivens, statementBodyText } from './bodyStatement';
 import { displayName } from '../math/format';
 import { dimensionalPlain } from '../math/dimension';
-import { faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
+import { describePlane, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
 import { getTemplate } from '../model/templates';
 import type { CueColor, TaskKind } from '../solve/types';
-import { FIGURE_TARGET, getTaskSpec, taskTarget } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, slotIds, taskTarget } from '../solve/types';
 
 export interface ResolvedStatementReference {
   text: string;
@@ -67,12 +67,18 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'distance-point-plane': { point: 'b', plane: 'a' },
   'distance-point-line': { point: 'b', line: 'a' },
   'distance-skew-lines': { l1: 'a', l2: 'b' },
+  'segment-length': {},
+  'segment-ratio': { s1: 'a', s2: 'b' },
+  'lines-position': { l1: 'a', l2: 'b' },
+  'segment-plane-ratio': { plane: 'a' },
+  'segment-plane-length': { plane: 'a' },
   'plane-equation': { plane: 'a' },
   'triangle-area': {},
   'tetrahedron-volume': {},
   'solid-volume': { body: 'result' },
   'solid-surface-area': { body: 'result' },
   section: { plane: 'a' },
+  'section-kind': { plane: 'a' },
 };
 
 /**
@@ -228,7 +234,7 @@ export function resolveStatementReference(
     }
     case 'taskField': {
       const field = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === reference.key);
-      const ids = state.slots[reference.key] ?? [];
+      const ids = slotIds(state.slots[reference.key]);
       const accent = accentOf(state, reference.key);
       if (field?.target) {
         const target = ids[0] ?? (field.target === 'figure-or-body' ? 'figure' : null);
@@ -259,6 +265,23 @@ export function resolveStatementReference(
        * field, and a name invented at display time would disagree with every one of them.
        */
       const found = names(ids);
+      const held = state.slots[reference.key];
+      if (field && isPlaneSlotValue(held)) {
+        // A plane given by parallelism reads as itself, «(K, L ∥ SC)», not as its letters
+        // joined. It is valid when the field's resolution accepts it and every id is still
+        // in the drawing; its ids all stand for it wherever the reference is used.
+        const text = describePlane(state.scene, held, 'field');
+        const valid = field.planeDefinitions === true && slotFilled(field, held) && found.length === ids.length;
+        return {
+          text,
+          label: `${field.label}: ${valid ? text : 'не заполнено'}`,
+          valid,
+          broken: found.length !== ids.length,
+          accent: valid ? accent : undefined,
+          pointIds: found.map((point) => point.id),
+          type: reference.kind,
+        };
+      }
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
       return {
@@ -284,6 +307,11 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
   'distance-point-plane': [' найдите расстояние от точки ', { kind: 'taskField', key: 'point' }, ' до плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
   'distance-point-line': [' найдите расстояние от точки ', { kind: 'taskField', key: 'point' }, ' до прямой ', { kind: 'taskField', key: 'line' }, '.'],
   'distance-skew-lines': [' найдите расстояние между прямыми ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, '.'],
+  'segment-length': [' найдите длину отрезка ', { kind: 'taskField', key: 'segment' }, '.'],
+  'segment-ratio': [' найдите отношение длин отрезков ', { kind: 'taskField', key: 's1' }, ' и ', { kind: 'taskField', key: 's2' }, '.'],
+  'lines-position': [' определите взаимное расположение прямых ', { kind: 'taskField', key: 'l1' }, ' и ', { kind: 'taskField', key: 'l2' }, '.'],
+  'segment-plane-ratio': [' найдите, в каком отношении плоскость ', { kind: 'taskField', key: 'plane' }, ' делит отрезок ', { kind: 'taskField', key: 'from' }, { kind: 'taskField', key: 'to' }, ', считая от точки ', { kind: 'taskField', key: 'from' }, '.'],
+  'segment-plane-length': [' найдите длину отрезка от точки ', { kind: 'taskField', key: 'from' }, ' до точки пересечения прямой ', { kind: 'taskField', key: 'from' }, { kind: 'taskField', key: 'to' }, ' с плоскостью ', { kind: 'taskField', key: 'plane' }, '.'],
   'plane-equation': [' составьте уравнение плоскости ', { kind: 'taskField', key: 'plane' }, '.'],
   'triangle-area': [' найдите площадь треугольника ', { kind: 'taskField', key: 'tri' }, '.'],
   'tetrahedron-volume': [' найдите объём тетраэдра ', { kind: 'taskField', key: 'tetra' }, '.'],
@@ -297,6 +325,7 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
   'solid-volume': [' найдите объём тела.'],
   'solid-surface-area': [' найдите площадь полной поверхности тела.'],
   section: [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и найдите его площадь.'],
+  'section-kind': [' постройте сечение плоскостью ', { kind: 'taskField', key: 'plane' }, ' и определите его вид.'],
 };
 
 function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
@@ -504,8 +533,10 @@ export function generatedStatementWarning(state: AppState): string | null {
   if (!body) return null;
   let { missing } = roundBodyGivens(state.scene, body);
   if (state.taskKind === 'section' && body.kind === 'cylinder' && missing.includes('axis')) {
-    // Equal generator fractions suffice independently of the actual axis height.
-    if (sceneCylinderSectionLevel(state.scene, body.id, state.slots.plane ?? []) !== null) {
+    // Equal generator fractions suffice independently of the actual axis height. Only three
+    // points on generators say so; a plane given by parallelism is no such premise.
+    const plane = state.slots.plane;
+    if (!isPlaneSlotValue(plane) && sceneCylinderSectionLevel(state.scene, body.id, plane ?? []) !== null) {
       missing = missing.filter(kind => kind !== 'axis');
     }
   }

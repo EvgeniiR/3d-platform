@@ -6,6 +6,7 @@ import { getTemplate } from '../model/templates';
 import { LIBRARY, libraryStatementText, type LibraryTask } from './library';
 import { givenRoundBodyHeight } from './bodyStatement';
 import { statementParts, statementText } from './statement';
+import { slotIds } from '../solve/types';
 
 function opened(task: LibraryTask) {
   return reducer(createInitialState(), { type: 'load-library-task', task });
@@ -20,6 +21,7 @@ describe('complete authored task statements', () => {
     for (const text of [libraryStatementText(task), parts.map((part) => part.text).join('')]) {
       expect(text).not.toMatch(/\{[^}]+\}|undefined|NaN|недоступна|удалён|не выбран/);
       expect(text).not.toContain(task.expected);
+      if (task.expectedText) expect(text).not.toContain(task.expectedText);
     }
 
     // Dimensions are actual linked givens, not numbers accidentally found in a point name.
@@ -31,7 +33,7 @@ describe('complete authored task statements', () => {
       // An angle between two base lines of a right prism is independent of its height.
       expect([task.template.id, task.kind, parameter.key]).toEqual(['prism', 'angle-lines', 'h']);
       const baseIds = state.scene.points.filter((point) => point.role === 'vertex').slice(0, Number(task.template.params.n)).map((point) => point.id);
-      expect(Object.values(state.slots).flat().every((id) => baseIds.includes(id))).toBe(true);
+      expect(Object.values(state.slots).flatMap(slotIds).every((id) => baseIds.includes(id))).toBe(true);
     }
 
     const givens = task.statement.split(/Найдите|Постройте|Составьте/)[0];

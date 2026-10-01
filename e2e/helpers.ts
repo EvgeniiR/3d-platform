@@ -71,6 +71,18 @@ export async function displaySwitch(page: Page, label: string): Promise<Locator>
   return page.locator('.popover__panel').locator('label.switch').filter({ hasText: label });
 }
 
+/**
+ * Turn the parallel projection of the 3D scene on or off through «Оформление».
+ * Clicks only when the state differs, so it can be called to mean «be in this mode».
+ */
+export async function setParallelProjection(page: Page, on: boolean): Promise<void> {
+  const toggle = await displaySwitch(page, 'Параллельная проекция');
+  if ((await toggle.locator('input').isChecked()) !== on) await toggle.click();
+  await expect(toggle.locator('input')).toBeChecked({ checked: on });
+  await closeDisplayMenu(page);
+  await nextFrames(page, 3);
+}
+
 /** Закрыть список показа: пока он открыт, он закрывает собой угол чертежа. */
 export async function closeDisplayMenu(page: Page): Promise<void> {
   const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });

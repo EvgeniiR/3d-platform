@@ -211,3 +211,42 @@ describe('«Шаг в два касания» in the step list', () => {
     expect(buttonTexts(host)).not.toContain('Показать вычисление');
   });
 });
+
+describe('an answer that is a word, in the answer card', () => {
+  /** The default cube, «Взаимное расположение прямых», l1 = AB, l2 = CC₁. */
+  function solvedLines(): AppState {
+    const start = createInitialState();
+    const id = (name: string) => start.scene.points.find((point) => point.name === name)!.id;
+    return run(
+      start,
+      { type: 'set-task-kind', kind: 'lines-position' },
+      { type: 'set-active-slot', key: 'l1' },
+      { type: 'pick-segment', ids: [id('A'), id('B')] },
+      { type: 'set-active-slot', key: 'l2' },
+      { type: 'pick-segment', ids: [id('C'), id('C1')] },
+      { type: 'solve' },
+    );
+  }
+
+  it('keeps the words hidden with the answer and shows them above the formula with it', async () => {
+    const solved = solvedLines();
+    const hidden = await renderPanel(solved);
+    expect(hidden.querySelector('[data-testid="answer-words"]')).toBeNull();
+    expect(hidden.querySelector('.answer__hidden')).not.toBeNull();
+    expect(hidden.textContent).not.toContain('скрещиваются');
+
+    const shown = await renderPanel(run(solved, { type: 'toggle-hide-answer' }));
+    const words = shown.querySelector('[data-testid="answer-words"]');
+    expect(words?.textContent).toBe('Прямые AB и CC₁ скрещиваются');
+    const value = shown.querySelector('.answer__value')!;
+    expect(value.querySelector('.formula')).not.toBeNull();
+    // Words first, the certificate beneath them.
+    expect(value.firstElementChild).toBe(words);
+  });
+
+  it('adds nothing to an answer that has no words', async () => {
+    const host = await renderPanel(run(solvedPrism(), { type: 'toggle-hide-answer' }));
+    expect(host.querySelector('.answer__value')).not.toBeNull();
+    expect(host.querySelector('[data-testid="answer-words"]')).toBeNull();
+  });
+});

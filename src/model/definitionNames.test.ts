@@ -309,11 +309,21 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'on-body', bodyId: sphere, surface: 'sphere', chart: 'negative', u: '1/2', v: '0' },
       ],
       'cross-lines': [{ kind: 'cross-lines', a, b, c, d }],
-      'cross-plane': [{ kind: 'cross-plane', a, b, refs: face }],
-      'foot-plane': [{ kind: 'foot-plane', point: c, refs: face }],
+      'cross-plane': [
+        { kind: 'cross-plane', a, b, refs: face },
+        { kind: 'cross-plane', a, b, refs: [c, d, a, face[0]], form: 'parallel-line' },
+        { kind: 'cross-plane', a, b, refs: [c, d, a, face[0]], form: 'parallel-line', shift: '1/4' },
+      ],
+      'foot-plane': [
+        { kind: 'foot-plane', point: c, refs: face },
+        { kind: 'foot-plane', point: c, refs: [d, a, b, face[0], face[1]], form: 'parallel-lines' },
+      ],
       'foot-line': [{ kind: 'foot-line', point: c, a, b }],
       'reflect-point': [{ kind: 'reflect-point', point: c, center: d }],
-      'reflect-plane': [{ kind: 'reflect-plane', point: c, refs: face }],
+      'reflect-plane': [
+        { kind: 'reflect-plane', point: c, refs: face },
+        { kind: 'reflect-plane', point: c, refs: [d, ...face], form: 'parallel-plane' },
+      ],
       'rim-angle': [{ kind: 'rim-angle', bodyId: cylinder, cap: 'top', angle: '30' }],
       'sphere-angle': [
         { kind: 'sphere-angle', bodyId: sphere, latitude: '45', longitude: '30' },
@@ -345,5 +355,25 @@ describe('every letter of a definition is a name the figure gave out', () => {
       }
     }
     expect(checked).toBe(2 * Object.values(samples(scene)).flat().length);
+  });
+});
+
+describe('a plane given by parallelism is spoken in its field style', () => {
+  it('names the construction inside every sentence that says «плоскостью»', () => {
+    const built = sceneFromTemplate('pyramid', { n: '3', a: '6', h: '4' });
+    if (!built.ok) throw new Error(built.error);
+    const idOf = (name: string) => built.scene.points.find((point) => point.name === name)?.id ?? name;
+    let scene = addPoint(built.scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: idOf('A'), b: idOf('S') } }).scene;
+    scene = addPoint(scene, { name: 'L', role: 'aux', def: { kind: 'midpoint', a: idOf('B'), b: idOf('S') } }).scene;
+    const edges = edgesOf(scene);
+    const plane = { refs: ['K', 'L', idOf('S'), idOf('C')], form: 'parallel-line' as const };
+    expect(describeDefinition(scene, edges, { kind: 'cross-plane', a: idOf('A'), b: idOf('C'), ...plane }))
+      .toBe('пересечение AC с плоскостью (K, L ∥ SC)');
+    expect(describeDefinition(scene, edges, { kind: 'cross-plane', a: idOf('A'), b: idOf('C'), ...plane, shift: '1/8' }))
+      .toBe('пересечение AC с плоскостью, параллельной (K, L ∥ SC)');
+    expect(describeDefinition(scene, edges, { kind: 'foot-plane', point: idOf('A'), refs: ['K', idOf('A'), idOf('B'), idOf('B'), idOf('C')], form: 'parallel-lines' }))
+      .toBe('проекция A на плоскость (K ∥ AB, BC)');
+    expect(describeDefinition(scene, edges, { kind: 'reflect-plane', point: idOf('S'), refs: ['K', idOf('A'), idOf('B'), idOf('C')], form: 'parallel-plane' }))
+      .toBe('симметрична S относительно плоскости (K ∥ ABC)');
   });
 });

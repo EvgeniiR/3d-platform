@@ -6,9 +6,9 @@ import {
   type StatementReference,
 } from '../app/document';
 import { displayName, plainName } from '../math/format';
-import { lineEndsForDisplay } from '../model/scene';
+import { describePlane, lineEndsForDisplay } from '../model/scene';
 import { getTemplate } from '../model/templates';
-import { getTaskSpec, type SlotSpec } from '../solve/types';
+import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue, type SlotSpec } from '../solve/types';
 import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
 import {
@@ -866,7 +866,11 @@ function SceneStatementEditor({
               <span>
                 {pickSlot.target
                   ? 'выберите тело'
-                  : `${(state.slots[pickSlot.key] ?? []).length} из ${pickSlot.count}`}
+                  // A plane given by parallelism is one whole value, not points to count;
+                  // whatever is picked now starts a plane through points afresh.
+                  : isPlaneSlotValue(state.slots[pickSlot.key])
+                    ? `сейчас ${describePlane(state.scene, state.slots[pickSlot.key] as PlaneSlotValue, 'field')}`
+                    : `${slotIds(state.slots[pickSlot.key]).length} из ${pickSlot.count}`}
                 {' · или щёлкните объект на любом чертеже'}
               </span>
             </p>

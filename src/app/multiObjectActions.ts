@@ -21,7 +21,7 @@
  * availability and the refusals exist once.
  *
  * Nothing is planned here. Every entry asks the module that already owns its construction
- * — `planLineIntersection`, `planSectionPlane`, `planSectionByPoints`,
+ * — `planLineIntersection`, `planSectionPlane`, `planSectionByPoints`, `planSectionThrough`,
  * `constructCircleIntersections`, `pairTask` — so this file decides *what is offered* and
  * never *what is built* (D-072).
  */
@@ -36,10 +36,23 @@ import {
   resolveScene,
 } from '../model/scene';
 import type { PointDef, ResolvedScene, Scene } from '../model/types';
+import { sameSlotValue } from '../solve/types';
 import { constructCircleIntersections } from './circleIntersections';
 import { planLineIntersection } from './lineIntersections';
+import {
+  planParallelLine,
+  planProjection,
+  planSegmentAlong,
+  type ProjectionSubject,
+  type ProjectionTarget,
+} from './parallelConstructions';
 import type { ObjectAction, ObjectActionContext, ObjectActionEffect, OperandRequest } from './objectActions';
-import { planSectionByPoints, planSectionPlane } from './sectionConstructions';
+import {
+  planParallelSectionPair,
+  planSectionByPoints,
+  planSectionPlane,
+  planSectionThrough,
+} from './sectionConstructions';
 import {
   isLineSelection,
   operandKind,
@@ -58,8 +71,13 @@ const REFUSALS: Record<OperandKind, string> = {
   line: 'Нужна прямая — ребро фигуры или проведённый отрезок',
   face: 'Нужна грань многогранника',
   circle: 'Нужна окружность грани',
+  section: 'Нужно сечение',
 };
 
+/**
+ * A dispatch. Without actions it is the effect of an entry that is shown refused: the
+ * operands name no plane at all, so there is nothing a press could send.
+ */
 const dispatch = (...actions: Action[]): ObjectActionEffect => ({ kind: 'dispatch', actions });
 
 /** The request an unfinished action opens: what it still wants, and what it will refuse. */
@@ -88,6 +106,7 @@ interface Operands {
   lines: LineSelection[];
   faces: Extract<SceneObjectSelection, { kind: 'face' }>[];
   circles: Extract<SceneObjectSelection, { kind: 'circle' }>[];
+  sections: Extract<SceneObjectSelection, { kind: 'section' }>[];
   /** The object the action starts from: the first one chosen. */
   anchor: SceneObjectSelection;
   anchorKind: OperandKind | null;
@@ -106,6 +125,8 @@ function sortOperands(selections: SceneObjectSelections): Operands | null {
       selection.kind === 'face'),
     circles: selections.filter((selection): selection is Extract<SceneObjectSelection, { kind: 'circle' }> =>
       selection.kind === 'circle'),
+    sections: selections.filter((selection): selection is Extract<SceneObjectSelection, { kind: 'section' }> =>
+      selection.kind === 'section'),
     anchor,
     anchorKind: operandKind(anchor),
     count: selections.length,
@@ -157,6 +178,8 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
       return planner.faces.length > (anchor.kind === 'face' ? 1 : 0);
     case 'circle':
       return planner.scene.circles.length > (anchor.kind === 'circle' ? 1 : 0);
+    case 'section':
+      return planner.scene.sections.length > (anchor.kind === 'section' ? 1 : 0);
   }
 }
 
@@ -251,7 +274,7 @@ const sectionByPoints: Entry = (operands, planner) => {
   return {
     id: 'section-points',
     label: plan.ok ? plan.label : 'Построить сечение по трём точкам',
-    effect: dispatch({ type: 'add-section', plane }),
+    effect: dispatch({ type: 'add-section', plane: { refs: plane } }),
     disabled: !plan.ok || plan.existing,
     hint: plan.ok
       ? plan.existing ? 'Такое сечение уже построено.' : undefined
@@ -306,6 +329,181 @@ const sectionByPair: Entry = (operands, planner) => {
     hint: plan.ok
       ? plan.existing ? 'Такое сечение уже построено.' : undefined
       : plan.reason,
+    menu: true,
+    several: true,
+  };
+};
+
+/**
+ * A section through a point and a line the plane is parallel to, or through two points
+ * parallel to a line: started at a point, it asks for what is missing on the drawing.
+ *
+ * Three objects, so the step in the middle has two answers: after a second point only a line
+ * completes the plane, after a line either another point or another line does. A set of
+ * three points belongs to `sectionByPoints`, and a set that starts at a line belongs to the
+ * actions that start there — every entry is offered on the object it starts from.
+ */
+const sectionParallelLine: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'point') return null;
+  if (planner.faces.length === 0) return null;
+  const title = 'Сечение через точку параллельно прямой';
+  const label = 'Построить сечение через эту точку параллельно прямой…';
+  const nextStep = 'построить сечение через эту точку параллельно прямой';
+  if (operands.count === 1) {
+    if (!canFill(planner, ['point', 'line'], operands.anchor)) return null;
+    return {
+      id: 'section-parallel-line',
+      label,
+      effect: collect(title, 3, 'Укажите вторую точку плоскости или прямую, которой она параллельна', ['point', 'line']),
+      menu: true,
+      several: true,
+      nextStep,
+    };
+  }
+  if (operands.points.length + operands.lines.length !== operands.count) return null;
+  if (operands.count === 2) {
+    // The second object decides what the third can be.
+    return {
+      id: 'section-parallel-line',
+      label,
+      effect: collect(
+        title,
+        3,
+        operands.points.length === 2
+          ? 'Укажите прямую, которой параллельна плоскость'
+          : 'Укажите вторую точку плоскости или вторую прямую, которой она параллельна',
+        operands.points.length === 2 ? ['line'] : ['point', 'line'],
+      ),
+      menu: true,
+      several: true,
+      nextStep,
+    };
+  }
+  if (operands.count !== 3 || operands.lines.length === 0) return null;
+  const { ref, plan } = planSectionThrough(planner.scene, planner.resolved(), planner.faces, operands.all);
+  return {
+    id: 'section-parallel-line',
+    label: plan.ok
+      ? plan.label
+      : operands.lines.length === 2 ? 'Построить сечение параллельно двум прямым' : 'Построить сечение параллельно прямой',
+    effect: ref ? dispatch({ type: 'add-section', plane: ref }) : dispatch(),
+    disabled: !plan.ok || plan.existing,
+    hint: plan.ok ? (plan.existing ? 'Такое сечение уже построено.' : undefined) : plan.reason,
+    menu: true,
+    several: true,
+  };
+};
+
+/** A section through a line, parallel to another line — the two together are skew. */
+const sectionLineParallel: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'line') return null;
+  if (planner.faces.length === 0) return null;
+  if (operands.count === 1) {
+    if (!canFill(planner, ['line'], operands.anchor)) return null;
+    return {
+      id: 'section-line-parallel',
+      label: 'Построить сечение через эту прямую параллельно другой прямой…',
+      effect: collect('Сечение через прямую параллельно другой', 2, 'Укажите прямую, которой параллельна плоскость', ['line']),
+      menu: true,
+      several: true,
+      nextStep: 'построить сечение через эту прямую параллельно другой прямой',
+    };
+  }
+  if (operands.count !== 2 || operands.lines.length !== 2) return null;
+  const { ref, plan } = planSectionThrough(planner.scene, planner.resolved(), planner.faces, operands.all);
+  return {
+    id: 'section-line-parallel',
+    label: plan.ok ? plan.label : 'Построить сечение через эту прямую параллельно другой',
+    effect: ref ? dispatch({ type: 'add-section', plane: ref }) : dispatch(),
+    disabled: !plan.ok || plan.existing,
+    hint: plan.ok ? (plan.existing ? 'Такое сечение уже построено.' : undefined) : plan.reason,
+    menu: true,
+    several: true,
+  };
+};
+
+/**
+ * A section parallel to a face or to another section, through a point. The plane is the
+ * other one's, so nothing is asked but the point: «параллельно этой грани через точку».
+ */
+const sectionParallelPlane: Entry = (operands, planner) => {
+  const kind = operands.anchorKind;
+  if (kind !== 'point' && kind !== 'face' && kind !== 'section') return null;
+  if (planner.faces.length === 0) return null;
+  if (operands.count === 1) {
+    if (kind === 'point') {
+      if (!canFill(planner, ['face', 'section'], operands.anchor)) return null;
+      return {
+        id: 'section-parallel-plane',
+        label: 'Построить сечение через эту точку параллельно плоскости…',
+        effect: collect(
+          'Сечение через точку параллельно плоскости',
+          2,
+          'Укажите грань многогранника или сечение — плоскость, которой параллельно сечение',
+          ['face', 'section'],
+        ),
+        menu: true,
+        several: true,
+        nextStep: 'построить сечение через эту точку параллельно плоскости',
+      };
+    }
+    if (!canFill(planner, ['point'], operands.anchor)) return null;
+    return {
+      id: 'section-parallel-plane',
+      label: kind === 'face'
+        ? 'Построить сечение параллельно этой грани через точку…'
+        : 'Построить сечение параллельно этому через точку…',
+      effect: collect(
+        kind === 'face' ? 'Сечение параллельно грани' : 'Сечение параллельно сечению',
+        2,
+        'Укажите точку, через которую пройдёт сечение',
+        ['point'],
+      ),
+      several: true,
+      nextStep: kind === 'face'
+        ? 'построить сечение параллельно этой грани'
+        : 'построить сечение параллельно этому сечению',
+    };
+  }
+  if (operands.count !== 2 || operands.points.length !== 1 || operands.faces.length + operands.sections.length !== 1) {
+    return null;
+  }
+  const { ref, plan } = planSectionThrough(planner.scene, planner.resolved(), planner.faces, operands.all);
+  return {
+    id: 'section-parallel-plane',
+    label: plan.ok ? plan.label : 'Построить сечение параллельно плоскости',
+    effect: ref ? dispatch({ type: 'add-section', plane: ref }) : dispatch(),
+    disabled: !plan.ok || plan.existing,
+    hint: plan.ok ? (plan.existing ? 'Такое сечение уже построено.' : undefined) : plan.reason,
+    several: true,
+  };
+};
+
+/** Both parallel planes through a pair of skew lines, in one press. */
+const sectionPairSkew: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'line') return null;
+  if (planner.faces.length === 0) return null;
+  if (operands.count === 1) {
+    if (!canFill(planner, ['line'], operands.anchor)) return null;
+    return {
+      id: 'section-pair-skew',
+      label: 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
+      effect: collect('Пара параллельных сечений', 2, 'Укажите скрещивающуюся прямую', ['line']),
+      menu: true,
+      several: true,
+      nextStep: 'построить пару параллельных сечений через скрещивающиеся прямые',
+    };
+  }
+  if (operands.count !== 2 || operands.lines.length !== 2) return null;
+  const a = lineEnds(planner.scene, operands.lines[0]);
+  const b = lineEnds(planner.scene, operands.lines[1]);
+  const plan = planParallelSectionPair(planner.scene, planner.resolved(), planner.faces, [a, b]);
+  return {
+    id: 'section-pair-skew',
+    label: plan.ok ? plan.label : 'Построить пару параллельных сечений',
+    effect: dispatch({ type: 'add-parallel-section-pair', a, b }),
+    disabled: !plan.ok || plan.done,
+    hint: plan.ok ? (plan.done ? 'Оба сечения уже построены' : undefined) : plan.reason,
     menu: true,
     several: true,
   };
@@ -386,6 +584,146 @@ const intersectCircle: Entry = (operands, planner) => {
       ? already ? 'Все точки пересечения уже отмечены.' : undefined
       : outcome.reason,
     menu: true,
+    several: true,
+  };
+};
+
+/**
+ * A line through a point parallel to another line: its chord of the body, drawn as an
+ * ordinary segment. Started at either object, it asks for the other on the drawing.
+ */
+const parallelLine: Entry = (operands, planner) => {
+  const kind = operands.anchorKind;
+  if (kind !== 'point' && kind !== 'line') return null;
+  if (planner.faces.length === 0) return null;
+  if (operands.count === 1) {
+    if (!canFill(planner, [kind === 'point' ? 'line' : 'point'], operands.anchor)) return null;
+    return kind === 'point'
+      ? {
+          id: 'parallel-line',
+          label: 'Провести через эту точку прямую, параллельную…',
+          effect: collect('Прямая через точку параллельно прямой', 2, 'Укажите прямую, которой параллельна проводимая', ['line']),
+          several: true,
+          nextStep: 'провести через эту точку прямую, параллельную другой',
+        }
+      : {
+          id: 'parallel-line',
+          label: 'Провести через точку прямую, параллельную этой…',
+          effect: collect('Прямая через точку параллельно прямой', 2, 'Укажите точку, через которую пройдёт прямая', ['point']),
+          menu: true,
+          several: true,
+          nextStep: 'провести через точку прямую, параллельную этой',
+        };
+  }
+  if (operands.count !== 2 || operands.points.length !== 1 || operands.lines.length !== 1) return null;
+  const point = operands.points[0].id;
+  const line = lineEnds(planner.scene, operands.lines[0]);
+  const plan = planParallelLine(planner.scene, planner.resolved(), planner.faces, point, line);
+  return {
+    id: 'parallel-line',
+    label: plan.ok ? plan.label : 'Провести прямую, параллельную данной',
+    effect: dispatch({ type: 'add-parallel-line', point, line }),
+    disabled: !plan.ok,
+    hint: plan.ok ? undefined : plan.reason,
+    several: true,
+  };
+};
+
+/**
+ * The projection of a point, a segment or a section onto a face or a section, along a line.
+ * Three objects — what is projected, the direction, the plane — asked for one after another.
+ */
+const projectAlong: Entry = (operands, planner) => {
+  const kind = operands.anchorKind;
+  if (kind !== 'point' && kind !== 'line' && kind !== 'section') return null;
+  if (planner.faces.length === 0) return null;
+  const subject = kind === 'point'
+    ? { start: 'Спроектировать точку на плоскость вдоль прямой', title: 'Проекция точки вдоль прямой' }
+    : kind === 'line'
+      ? { start: 'Спроектировать отрезок на плоскость вдоль прямой', title: 'Проекция отрезка вдоль прямой' }
+      : { start: 'Спроектировать сечение на плоскость вдоль прямой', title: 'Проекция сечения вдоль прямой' };
+  const nextStep = kind === 'point'
+    ? 'спроектировать точку на плоскость вдоль прямой'
+    : kind === 'line'
+      ? 'спроектировать отрезок на плоскость вдоль прямой'
+      : 'спроектировать сечение на плоскость вдоль прямой';
+  if (operands.count === 1) {
+    if (!canFill(planner, ['line'], operands.anchor)) return null;
+    return {
+      id: 'project-along',
+      label: `${subject.start}…`,
+      effect: collect(subject.title, 3, 'Укажите прямую, вдоль которой проектируем', ['line']),
+      menu: kind === 'line',
+      several: true,
+      nextStep,
+    };
+  }
+  const direction = operands.all[1];
+  if (!direction || !isLineSelection(direction)) return null;
+  if (operands.count === 2) {
+    return {
+      id: 'project-along',
+      label: `${subject.start}…`,
+      effect: collect(subject.title, 3, 'Укажите грань или сечение — плоскость проекции', ['face', 'section']),
+      several: true,
+      nextStep,
+    };
+  }
+  const target = operands.all[2];
+  if (operands.count !== 3 || (target.kind !== 'face' && target.kind !== 'section')) return null;
+  const projected: ProjectionSubject = operands.anchor.kind === 'point'
+    ? { kind: 'point', id: operands.anchor.id }
+    : operands.anchor.kind === 'section'
+      ? { kind: 'section', id: operands.anchor.id }
+      : { kind: 'segment', ends: lineEnds(planner.scene, operands.anchor as LineSelection) };
+  const onto: ProjectionTarget = target.kind === 'face'
+    ? { kind: 'face', refs: faceRefsForDisplay(planner.scene, target.ids) }
+    : { kind: 'section', id: target.id };
+  const along = lineEnds(planner.scene, direction);
+  const plan = planProjection(planner.scene, planner.resolved(), planner.faces, projected, along, onto);
+  return {
+    id: 'project-along',
+    label: plan.ok ? plan.label : subject.start,
+    effect: dispatch({ type: 'project-along', subject: projected, along, onto }),
+    disabled: !plan.ok || plan.done,
+    hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
+    several: true,
+  };
+};
+
+/** The segment between two lines that is parallel to a third one: P, Q and PQ. */
+const segmentAlong: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'line') return null;
+  if (operands.count === 1) {
+    if (!canFill(planner, ['line'], operands.anchor)) return null;
+    return {
+      id: 'segment-along',
+      label: 'Построить отрезок между этой и другой прямой параллельно прямой…',
+      effect: collect('Отрезок между прямыми параллельно прямой', 3, 'Укажите вторую прямую', ['line']),
+      menu: true,
+      several: true,
+      nextStep: 'построить отрезок между этой и другой прямой параллельно прямой',
+    };
+  }
+  if (operands.lines.length !== operands.count) return null;
+  if (operands.count === 2) {
+    return {
+      id: 'segment-along',
+      label: 'Построить отрезок между этой и другой прямой параллельно прямой…',
+      effect: collect('Отрезок между прямыми параллельно прямой', 3, 'Укажите прямую, которой параллелен отрезок', ['line']),
+      several: true,
+      nextStep: 'построить отрезок между этой и другой прямой параллельно прямой',
+    };
+  }
+  if (operands.count !== 3) return null;
+  const [first, second, along] = operands.lines.map((line) => lineEnds(planner.scene, line));
+  const plan = planSegmentAlong(planner.scene, planner.resolved(), planner.faces, first, second, along);
+  return {
+    id: 'segment-along',
+    label: plan.ok ? plan.label : 'Построить отрезок между прямыми параллельно прямой',
+    effect: dispatch({ type: 'add-segment-along', first, second, along }),
+    disabled: !plan.ok || plan.done,
+    hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
     several: true,
   };
 };
@@ -509,9 +847,7 @@ function taskEntry(spec: {
     // statement has not been rewritten by hand since.
     const prepared = !state.statement.edited
       && state.taskKind === task.kind
-      && Object.entries(task.slots).every(([key, ids]) =>
-        ids.length === (state.slots[key]?.length ?? 0)
-        && ids.every((id, index) => state.slots[key]?.[index] === id));
+      && Object.entries(task.slots).every(([key, value]) => sameSlotValue(value, state.slots[key]));
     return {
       id: spec.id,
       label: prepared ? 'Задача уже задана' : task.label,
@@ -553,19 +889,31 @@ const distanceToPlane = taskEntry({
  * column — a different kind of step, and the one a teacher least expects to happen by
  * accident.
  *
- * **The menu carries the first four and no more.** The inspector's group is where these
- * actions are meant to be found — it is titled, it is on screen from the first click on
- * an object, and it has room for a label that names a whole construction. Marking all ten
- * for the menu as well made a vertex's menu 780 px tall: taller than the drawing it stood
- * over, and unusable on a laptop or a board in portrait. What stays is what a lesson is
- * built from — a section and an intersection point; a projection, a symmetry and the two
- * questions that replace the task live one click further, in the column.
+ * **The menu carries the constructions a lesson is built from** (`menu: true`): the sections
+ * and the constructions between lines, on the objects a section starts from — a point and a
+ * line — and the intersections. It stays clear of what asks for a face, a section or a circle
+ * as its subject, of the symmetries and the feet, and of the two questions that replace the
+ * task: the inspector's group carries all of these, titled, on screen from the first click on
+ * an object, with room for a label that names a whole construction. Marking every entry for
+ * the menu once made a vertex's menu 780 px tall — taller than the drawing it stood over, and
+ * unusable on a laptop or a board in portrait — so an entry joins the menu only where a
+ * sibling already stands there (an edge's menu is then about 740 px at 340 px wide, and scrolls
+ * where the window is lower): a section «через …» from a point or a line brings the parallel
+ * sections with it, and the intersection of two lines brings the parallel line, the projection
+ * along a line and the segment between two lines.
  */
 const ENTRIES: readonly Entry[] = [
   sectionByPoints,
   sectionByPair,
+  sectionParallelLine,
+  sectionLineParallel,
+  sectionParallelPlane,
+  sectionPairSkew,
   intersectLines,
   intersectCircle,
+  parallelLine,
+  projectAlong,
+  segmentAlong,
   footOnPlane,
   footOnLine,
   reflectInPoint,
@@ -573,6 +921,22 @@ const ENTRIES: readonly Entry[] = [
   angleBetweenLines,
   distanceToPlane,
 ];
+
+/**
+ * The constructions a set of objects is chosen for: the sections and the intersections.
+ * The rest — a projection, a parallel through a point, a symmetry, the questions — are
+ * follow-ups that fit almost any pair, so the status strip never recommends one of them
+ * as «the» action of a set.
+ */
+const LEADING: ReadonlySet<string> = new Set([
+  'section-points', 'section-pair', 'section-parallel-line', 'section-line-parallel',
+  'section-parallel-plane', 'section-pair-skew', 'intersect-lines', 'intersect-circle',
+]);
+
+/** The first ready construction of the set, or null when only follow-ups are ready. */
+export function leadingAction(actions: readonly ObjectAction[]): ObjectAction | null {
+  return actions.find((action) => !action.disabled && LEADING.has(action.id)) ?? null;
+}
 
 /**
  * Every action over this set of objects: the ones it can start, or the ones it completes.
@@ -624,4 +988,4 @@ export const SEVERAL_OBJECTS_HEADING = 'С другими объектами';
 
 /** Why a chosen set offers nothing: the combinations that do have an action. */
 export const NO_SEVERAL_ACTION_HINT =
-  'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или три точки.';
+  'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или сечение, три точки, две точки и прямую или точку и две прямые.';

@@ -8,6 +8,7 @@ import { constructCircleIntersections } from './circleIntersections';
 import { circleClickToPointDef, circlePointFrame } from '../model/onCircle';
 import type { V3 } from '../math/vec3';
 import type { ProjectionBase } from '../geometry/project';
+import { readPlaneRef, type PlaneForm } from '../model/planeRef';
 import { vApprox } from '../math/vec3';
 import { dragToDef } from '../model/drag';
 import {
@@ -46,6 +47,8 @@ import {
   sameDefinition,
   sameShare,
   sectionId,
+  sectionPlaneRef,
+  definitionPlaneRef,
   shareText,
   rebuildFromTemplate,
   sceneFromTemplate,
@@ -55,7 +58,7 @@ import {
   updateCircle,
   updatePoint,
   updateSection,
-  validSectionPlane,
+  validSectionPlaneRef,
   withBody,
   withCircle,
   withSection,
@@ -138,6 +141,7 @@ import type {
   PointDef,
   Scene,
   SceneCircle,
+  SceneSection,
   Segment,
   Sketch,
   SketchArea,
@@ -148,14 +152,22 @@ import { isSegmentColor, type SegmentColor } from '../scene/palette';
 import {
   FIGURE_TARGET,
   getTaskSpec,
+  isPlaneSlotValue,
+  sameSlotValue,
   slotFilled,
+  slotHasValue,
+  slotIds,
+  isSectionTask,
+  slotPlaneRef,
   slotTakes,
+  threePointPlaneOnly,
+  type SlotValue,
   type StatementRole,
   type SolutionMethod,
   type TaskKind,
 } from '../solve/types';
 import { collectCrossings } from '../model/crossings';
-import type { DragAxis, FacePickHit, LabelScale, ScenePickHit, ViewportFlags } from '../scene/viewport';
+import type { DragAxis, FacePickHit, LabelScale, Projection, ScenePickHit, ViewportFlags } from '../scene/viewport';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import {
   DEFAULT_PRESENTATION,
@@ -197,7 +209,8 @@ import {
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 import { isLineSelection, liveSelections, pairTask, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { planLineIntersection } from './lineIntersections';
-import { planAxialSection, planTransverseSection, planSectionByPoints, planSectionCenter, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle, type AxialSectionPlan } from './sectionConstructions';
+import { planAxialSection, planTransverseSection, planSectionByDefinition, planSectionCenter, planParallelSectionPair, planSectionFromTask, planSectionParts, planSectionPlane, sectionOwnConstructions, sectionPartSegments, sectionShifted, staleSectionParts, withSectionStyle, type AxialSectionPlan } from './sectionConstructions';
+import { planParallelLine, planProjection, planSegmentAlong, type ConstructionPlan, type ProjectionSubject, type ProjectionTarget } from './parallelConstructions';
 import { shiftAllowed } from './sectionShift';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
 import type { RevealStage } from '../solve/steps';
@@ -305,9 +318,13 @@ export type { CenterView } from './document';
 /** За сколько миллисекунд подряд идущие правки одного поля считаются одной. */
 const COALESCE_MS = 600;
 
-/** Why a moved section cannot become the task: one sentence for the button and the reducer. */
+/**
+ * Why a moved section cannot become the task, or fill a plane field: one sentence for the
+ * button and the reducer. The field names the plane by the construction it was given by,
+ * and a moved plane no longer passes through those points.
+ */
 export const SHIFTED_SECTION_TASK =
-  'Плоскость сечения перенесена и не проходит через свои три точки: верните её кнопкой «Вернуть», чтобы задать задачу';
+  'Плоскость сечения перенесена и не проходит через точки, которыми задана: верните её кнопкой «Вернуть», чтобы задать задачу';
 
 const EMPTY_HISTORY: DraftHistory = { past: [], future: [] };
 
@@ -381,7 +398,7 @@ export interface AppState {
   sketchDrawKind: NonNullable<SketchLine['kind']>;
   taskKind: TaskKind;
   solutionMethod: SolutionMethod;
-  slots: Record<string, string[]>;
+  slots: Record<string, SlotValue>;
   activeSlot: string | null;
   statement: StatementState;
   provenance: DocumentProvenance;
@@ -483,6 +500,8 @@ export interface AppState {
    * Prepared with the lesson and saved with it, like the switches beside it.
    */
   labelScale: LabelScale;
+  /** How the 3D scene is drawn — see `PresentationState.projection`. Saved with the lesson. */
+  projection: Projection;
   /**
    * Whether «Следующий шаг» opens a step's question before its formulas — see
    * `PresentationState.stepReveal`. Prepared with the lesson and saved with it.
@@ -567,8 +586,41 @@ export type Action =
   | { type: 'add-transverse-section'; bodyId: string }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
-  /** Сечение плоскостью, заданной тремя точками сцены (D-092). */
-  | { type: 'add-section'; plane: [string, string, string]; target?: string }
+  /**
+   * Сечение плоскостью, заданной так, как её задал учитель (D-092, D-097): три точки сцены
+   * или точки вместе с прямыми либо плоскостью, которым она параллельна (`PlaneRef`).
+   */
+  | { type: 'add-section'; plane: { refs: readonly string[]; form?: PlaneForm }; target?: string }
+  /**
+   * Два параллельных сечения через пару скрещивающихся прямых: плоскость через `a`
+   * параллельно `b` и плоскость через `b` параллельно `a`. Концы прямых — в порядке, каким
+   * они названы на чертеже; что из двух уже есть, достраивается недостающее.
+   */
+  | { type: 'add-parallel-section-pair'; a: readonly [string, string]; b: readonly [string, string] }
+  /**
+   * «Провести через K прямую, параллельную SC»: хорда фигуры вдоль этой прямой — обычный
+   * отрезок между двумя точками на поверхности (`planParallelLine`). Концы прямой SC — в
+   * порядке, каким она названа на чертеже.
+   */
+  | { type: 'add-parallel-line'; point: string; line: readonly [string, string] }
+  /**
+   * Проекция точки, отрезка или сечения на грань либо на плоскость сечения вдоль прямой.
+   * Сечение называется по идентификатору, а не копией плоскости: перенесённая плоскость
+   * читается с самого сечения (`planProjection`).
+   */
+  | {
+      type: 'project-along';
+      subject: ProjectionSubject;
+      along: readonly [string, string];
+      onto: ProjectionTarget;
+    }
+  /** Отрезок между двумя прямыми, параллельный третьей: точки P, Q и сам отрезок PQ. */
+  | {
+      type: 'add-segment-along';
+      first: readonly [string, string];
+      second: readonly [string, string];
+      along: readonly [string, string];
+    }
   /** «Построить центр» — у круглого сечения вершин нет, а центр есть. */
   | { type: 'add-section-center'; id: string }
   /** Сечение по двум названным объектам: прямая и точка вне её либо две непересекающиеся прямые. */
@@ -577,6 +629,11 @@ export type Action =
   | { type: 'add-section-from-task' }
   /** Спросить площадь этого сечения: тип задачи и её поля — по самому объекту. */
   | { type: 'set-task-from-section'; id: string }
+  /**
+   * A section clicked while a plane field waits: the field takes that section's plane, in
+   * the construction the section was given by (D-097).
+   */
+  | { type: 'pick-section'; id: string }
   /** Именованные вершины и стороны сечения — одно нажатие, один шаг отмены. */
   | { type: 'add-section-parts'; id: string }
   | { type: 'remove-section-parts'; id: string }
@@ -769,6 +826,7 @@ export type Action =
   | { type: 'set-projection-lengths'; value: boolean }
   | { type: 'set-projection-heights'; value: boolean }
   | { type: 'set-label-scale'; scale: LabelScale }
+  | { type: 'set-projection'; projection: Projection }
   | { type: 'set-step-reveal'; value: StepReveal }
   | { type: 'set-scale'; scale: MeasureScale }
   | { type: 'load-library-task'; task: LibraryTask }
@@ -881,8 +939,8 @@ function styleEdge(
     },
   };
 }
-function emptySlots(kind: TaskKind): Record<string, string[]> {
-  const slots: Record<string, string[]> = {};
+function emptySlots(kind: TaskKind): Record<string, SlotValue> {
+  const slots: Record<string, SlotValue> = {};
   for (const slot of getTaskSpec(kind).slots) slots[slot.key] = [];
   return slots;
 }
@@ -891,7 +949,7 @@ function firstSlotKey(kind: TaskKind): string | null {
   return getTaskSpec(kind).slots.find((slot) => !slot.target)?.key ?? null;
 }
 
-function firstIncompleteSlot(kind: TaskKind, slots: Record<string, string[]>): string | null {
+function firstIncompleteSlot(kind: TaskKind, slots: Record<string, SlotValue>): string | null {
   return getTaskSpec(kind).slots.find(
     (slot) => !slot.target && !slotFilled(slot, slots[slot.key]),
   )?.key ?? null;
@@ -957,6 +1015,7 @@ export function createInitialState(): AppState {
     projectionLengths: DEFAULT_PRESENTATION.projectionLengths,
     projectionHeights: DEFAULT_PRESENTATION.projectionHeights,
     labelScale: DEFAULT_PRESENTATION.labelScale,
+    projection: DEFAULT_PRESENTATION.projection,
     stepReveal: DEFAULT_PRESENTATION.stepReveal,
     scale: PLAIN_SCALE,
     refitToken: 0,
@@ -989,7 +1048,10 @@ function pushIntoSlot(
   // Slots are persisted references, not a best-effort selection cache. A late click from
   // a previous render must not make the current document impossible to reopen.
   if (ids.some((id) => !state.scene.points.some((point) => point.id === id))) return state;
-  let chosen = [...(state.slots[key] ?? [])];
+  // A plane given by parallelism came whole from a section; a point or a line pushed into
+  // it starts a plane through points afresh rather than editing a construction by its ids.
+  const current = state.slots[key];
+  let chosen = isPlaneSlotValue(current) ? [] : [...(current ?? [])];
   for (const id of ids) {
     if (chosen.includes(id)) {
       chosen = chosen.filter((existing) => existing !== id);
@@ -1004,9 +1066,7 @@ function pushIntoSlot(
   if (slotFilled(spec, chosen)) {
     activeSlot = firstIncompleteSlot(state.taskKind, slots);
   }
-  if (chosen.length === (state.slots[key] ?? []).length
-    && chosen.every((id, index) => id === state.slots[key]?.[index])
-    && activeSlot === state.activeSlot) return state;
+  if (sameSlotValue(chosen, current) && activeSlot === state.activeSlot) return state;
   return armSlot({ ...state, slots, solved: false, revealed: 0, activeStepId: null }, activeSlot);
 }
 
@@ -1333,10 +1393,15 @@ function hasLiveDefinitionRefs(scene: Scene, def: PointDef): boolean {
     case 'on-face':
       if (def.refs.length < 3) return false;
       break;
+    case 'cross-lines':
+      if (def.along !== undefined && def.along[0] === def.along[1]) return false;
+      break;
     case 'cross-plane':
     case 'foot-plane':
     case 'reflect-plane':
+      if (def.kind === 'cross-plane' && def.along !== undefined && def.along[0] === def.along[1]) return false;
       if (def.refs.length < 3) return false;
+      if (def.form !== undefined && typeof readPlaneRef(definitionPlaneRef(def)) === 'string') return false;
       break;
     case 'on-body':
       if ((def.surface === 'side' || def.surface === 'sphere') && def.chart === undefined) return false;
@@ -1552,17 +1617,37 @@ function sketchAreaMoveMessage(issue: SketchAreaIssue): string {
   return 'Перемещение отменено: граница области стала бы недопустимой';
 }
 
-/** Правка вершины разводит фигуру с заготовкой — об этом стоит сказать в панели. */
+/**
+ * Правка вершины разводит фигуру с заготовкой — об этом стоит сказать в панели.
+ *
+ * Заготовка, которая не строит вершин («Пустая сцена», круглые тела), разойтись с фигурой
+ * не может: вершины к ней можно только добавить, а вернуть нечего.
+ */
 function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
-  return state.figureEdited || (role === 'vertex' && state.scene.template !== null);
+  if (state.figureEdited) return true;
+  const template = state.scene.template;
+  if (role !== 'vertex' || template === null) return false;
+  const built = sceneFromTemplate(template.id, template.params);
+  return !built.ok || built.scene.points.some((point) => point.role === 'vertex');
 }
 
-function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, string[]> {
+/** A section's plane as a task field holds it: three points as a list, a construction whole. */
+function sectionSlotValue(section: SceneSection): SlotValue {
+  return section.form === undefined ? [...section.plane] : { refs: [...section.plane], form: section.form };
+}
+
+function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, SlotValue> {
   const points = new Set(scene.points.map((point) => point.id));
   const bodies = new Set(scene.bodies.map((body) => body.id));
-  const slots: Record<string, string[]> = {};
+  const slots: Record<string, SlotValue> = {};
   for (const spec of getTaskSpec(state.taskKind).slots) {
     const values = state.slots[spec.key] ?? [];
+    // A plane given by parallelism without one of its points is no plane at all — not a
+    // partly named one to finish by clicks — so the field is emptied as a whole.
+    if (isPlaneSlotValue(values)) {
+      slots[spec.key] = values.refs.every((id) => points.has(id)) ? values : [];
+      continue;
+    }
     slots[spec.key] = spec.target
       ? values.filter((value) => value === FIGURE_TARGET
         ? spec.target === 'figure-or-body'
@@ -1603,7 +1688,7 @@ function orphanedPoints(
   for (const circle of state.scene.circles) for (const ref of circle.refs) used.add(ref);
   for (const section of state.scene.sections) for (const ref of section.plane) used.add(ref);
   for (const body of state.scene.bodies) for (const ref of bodyRefs(body)) used.add(ref);
-  for (const slot of Object.values(state.slots)) for (const id of slot) used.add(id);
+  for (const slot of Object.values(state.slots)) for (const id of slotIds(slot)) used.add(id);
   for (const reference of statementReferences(state.statement)) {
       if (reference.kind === 'point') used.add(reference.pointId);
       if (reference.kind === 'line') {
@@ -1869,8 +1954,8 @@ export function rebuildLoss(
   if (!built.ok) return null;
   const keptSlots = dropMissingFromSlots(state, built.rebuilt.scene);
   let slots = 0;
-  for (const [key, ids] of Object.entries(state.slots)) {
-    slots += Math.max(0, ids.length - (keptSlots[key]?.length ?? 0));
+  for (const [key, value] of Object.entries(state.slots)) {
+    slots += Math.max(0, slotIds(value).length - slotIds(keptSlots[key]).length);
   }
   const figureless = !built.rebuilt.scene.points.some((point) => point.role === 'vertex')
     && built.rebuilt.scene.bodies.length === 0;
@@ -2109,7 +2194,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const scene = withoutCircle(state.scene, action.id);
       const slots = dropMissingFromSlots(state, scene);
       const lost = describeRemoval(state.scene, scene, action.id);
-      const changedTask = Object.entries(state.slots).some(([key, values]) => values.length !== (slots[key] ?? []).length);
+      const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
       return {
         ...state,
         scene,
@@ -2124,22 +2209,84 @@ function baseReducer(state: AppState, action: Action): AppState {
     /**
      * Сечение плоскостью как объект сцены.
      *
-     * Хранится определение — три точки, — а многоугольник считается заново по текущей
-     * фигуре (D-092). Поэтому здесь проверяется только определение: три разные точки,
-     * которые в сцене есть. Что плоскость не режет фигуру или лишь касается её,
-     * объясняет `resolveSections`, и объект живёт в документе со своей причиной.
+     * Хранится определение — плоскость, как её задали, — а многоугольник считается заново
+     * по текущей фигуре (D-092). Поэтому здесь проверяется только определение: целое по
+     * строению и из точек, которые в сцене есть. Что плоскость не режет фигуру или лишь
+     * касается её, объясняет `resolveSections`, и объект живёт в документе со своей причиной.
      */
     case 'add-section': {
-      if (!validSectionPlane(state.scene, action.plane)) return state;
+      if (!validSectionPlaneRef(state.scene, action.plane)) return state;
       const resolved = resolveScene(state.scene);
       const faces = computeFigure(state.scene, resolved).faces;
       // The form refuses before the press; the reducer asks the same function again, so a
       // dispatch that arrives any other way cannot slip past that answer (D-072).
-      const plan = planSectionByPoints(state.scene, resolved, faces, action.plane, action.target);
+      const plan = planSectionByDefinition(state.scene, resolved, faces, action.plane, action.target);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
-      const scene = withSection(state.scene, action.plane, action.target);
-      return builtSection(state, scene, sectionId(action.plane, action.target));
+      const plane = sectionPlaneRef(plan);
+      return builtSection(state, withSection(state.scene, plane, plan.target), sectionId(plane, plan.target));
+    }
+
+    /**
+     * Пара параллельных сечений через две скрещивающиеся прямые — один шаг истории.
+     *
+     * Скрещиваемость, отказы и то, что из двух сечений уже построено, решает
+     * `planParallelSectionPair` — тот же модуль, у которого кнопка спрашивает свою подпись.
+     * Построенное выделяется первым из новых: плоскость через первую прямую.
+     */
+    case 'add-parallel-section-pair': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const known = (ends: readonly [string, string]) => ends.every((id) => state.scene.points.some((point) => point.id === id));
+      if (!known(action.a) || !known(action.b)) return state;
+      const plan = planParallelSectionPair(state.scene, resolved, faces, [action.a, action.b]);
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.done) return { ...state, message: note('Оба сечения уже построены') };
+      const fresh = plan.sections.filter((section) => !section.plan.existing);
+      let scene = state.scene;
+      for (const section of fresh) scene = withSection(scene, section.ref);
+      const built = fresh.map((section) => describeSection(scene, { plane: [...section.ref.refs], form: section.ref.form }));
+      const first = fresh[0].ref;
+      const sentence = fresh.length === 2
+        ? `${capitalize(built[0])} и ${built[1]} построены`
+        : `${capitalize(built[0])} построено`;
+      return builtObject(state, scene, { kind: 'section', id: sectionId(first) }, sentence);
+    }
+
+    /**
+     * The line through a point parallel to a line, the projection along a line and the segment
+     * between two lines: one history step each, and the planners are the ones the buttons
+     * asked (D-072). A plan that builds nothing is answered with its sentence and hands over
+     * the point that already stands there.
+     */
+    case 'add-parallel-line':
+    case 'project-along':
+    case 'add-segment-along': {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const known = (ids: readonly string[]) => ids.every((id) => state.scene.points.some((point) => point.id === id));
+      let plan: ConstructionPlan;
+      if (action.type === 'add-parallel-line') {
+        if (!known([action.point, ...action.line])) return state;
+        plan = planParallelLine(state.scene, resolved, faces, action.point, action.line);
+      } else if (action.type === 'add-segment-along') {
+        if (!known([...action.first, ...action.second, ...action.along])) return state;
+        plan = planSegmentAlong(state.scene, resolved, faces, action.first, action.second, action.along);
+      } else {
+        const { subject, onto } = action;
+        const alive = known(action.along)
+          && (subject.kind === 'point' ? known([subject.id])
+            : subject.kind === 'segment' ? known(subject.ends)
+              : state.scene.sections.some((section) => section.id === subject.id))
+          && (onto.kind === 'face' ? known(onto.refs) : state.scene.sections.some((section) => section.id === onto.id));
+        if (!alive) return state;
+        plan = planProjection(state.scene, resolved, faces, subject, action.along, onto);
+      }
+      if (!plan.ok) return { ...state, message: note(plan.reason) };
+      if (plan.done) return { ...state, message: note(plan.message), created: plan.select };
+      return plan.select
+        ? builtObject(state, plan.scene, plan.select, plan.message)
+        : { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
     }
 
     /**
@@ -2157,9 +2304,10 @@ function baseReducer(state: AppState, action: Action): AppState {
       const plan = planSectionPlane(state.scene, resolved, faces, [selections[0], selections[1]]);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       // A pair of named lines always cuts the polyhedron, so the object keeps no target.
-      const scene = withSection(state.scene, plan.plane);
+      const plane = sectionPlaneRef(plan);
+      const scene = withSection(state.scene, plane);
       if (scene === state.scene) return { ...state, message: note('Такое сечение уже построено') };
-      return builtSection(state, scene, sectionId(plan.plane));
+      return builtSection(state, scene, sectionId(plane));
     }
 
     /**
@@ -2171,9 +2319,9 @@ function baseReducer(state: AppState, action: Action): AppState {
      * polyhedron on the drawing under that task's own name.
      */
     case 'add-section-from-task': {
-      if (state.taskKind !== 'section') return state;
-      const plane = state.slots.plane ?? [];
-      if (!validSectionPlane(state.scene, plane)) {
+      if (!isSectionTask(state.taskKind)) return state;
+      const plane = slotPlaneRef(state.slots.plane);
+      if (!plane || !validSectionPlaneRef(state.scene, plane)) {
         return { ...state, message: note('Заполните все три точки секущей плоскости') };
       }
       const resolved = resolveScene(state.scene);
@@ -2182,7 +2330,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!plan) return state;
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
-      return builtSection(state, withSection(state.scene, plan.plane, plan.target), sectionId(plan.plane, plan.target));
+      const planeRef = sectionPlaneRef(plan);
+      return builtSection(state, withSection(state.scene, planeRef, plan.target), sectionId(planeRef, plan.target));
     }
 
     /**
@@ -2194,8 +2343,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-task-from-section': {
       const section = state.scene.sections.find((candidate) => candidate.id === action.id);
       if (!section) return state;
-      // The task holds three points, and a moved plane does not pass through them: filling
-      // the fields from it would ask about a different section from the one on the drawing.
+      // The task holds the plane's construction, and a moved plane does not pass through its
+      // points: filling the fields from it would ask about a different section from the one
+      // on the drawing.
       if (sectionShifted(section)) return { ...state, message: note(SHIFTED_SECTION_TASK) };
       const next: AppState = {
         ...state,
@@ -2204,7 +2354,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         // многогранник — ровно то же, что отсутствие `target` у самого сечения.
         slots: {
           ...(section.target === undefined ? {} : { target: [section.target] }),
-          plane: [...section.plane],
+          plane: sectionSlotValue(section),
         },
         activeSlot: null,
         solved: false,
@@ -2369,10 +2519,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       ).length;
       const scene = withoutBody(state.scene, action.id);
       const slots = dropMissingFromSlots(state, scene);
-      const changedTask = Object.entries(state.slots).some(([key, values]) => {
-        const next = slots[key] ?? [];
-        return values.length !== next.length || values.some((value, at) => value !== next[at]);
-      });
+      const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
       return {
         ...state,
         scene,
@@ -2534,6 +2681,33 @@ function baseReducer(state: AppState, action: Action): AppState {
         return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
       return pushIntoSlot(state, key, ends, 'line');
+    }
+
+    /**
+     * A section clicked while a plane field waits. The field takes the section's plane as the
+     * section holds it — three points as a list, a plane given by parallelism as its
+     * construction — so the task and the object name one plane, and `sectionOfTaskField`
+     * recognises the section in the field. Refused in words: a field that wants points, a
+     * moved plane (it no longer passes through its points), and a parallel construction in a
+     * field that keeps three points.
+     */
+    case 'pick-section': {
+      const section = state.scene.sections.find((candidate) => candidate.id === action.id);
+      if (!section || state.mode !== 'select') return state;
+      const key = state.activeSlot;
+      if (!key) return state;
+      const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
+      if (!spec) return state;
+      if (!slotTakes(spec, 'plane')) {
+        return { ...state, message: note(`Здесь нужно указывать точки: ${spec.label.toLowerCase()}`) };
+      }
+      if (sectionShifted(section)) return { ...state, message: note(SHIFTED_SECTION_TASK) };
+      if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: note(threePointPlaneOnly(spec)) };
+      const value = sectionSlotValue(section);
+      const slots = { ...state.slots, [key]: value };
+      const activeSlot = firstIncompleteSlot(state.taskKind, slots);
+      if (sameSlotValue(value, state.slots[key])) return armSlot({ ...state, message: null }, activeSlot);
+      return armSlot({ ...state, slots, solved: false, revealed: 0, activeStepId: null, message: null }, activeSlot);
     }
 
     case 'pick-face': {
@@ -3326,9 +3500,14 @@ function baseReducer(state: AppState, action: Action): AppState {
       return pushIntoSlot(state, action.key, [action.id]);
 
     case 'slot-remove-point': {
-      const ids = [...(state.slots[action.key] ?? [])];
-      if (action.index < 0 || action.index >= ids.length) return state;
-      ids.splice(action.index, 1);
+      const current = state.slots[action.key];
+      // A plane given by parallelism is one item in the field: removing it clears the field,
+      // since dropping one of its ids would leave a construction nobody gave.
+      const ids = isPlaneSlotValue(current) ? [] : [...(current ?? [])];
+      if (!isPlaneSlotValue(current)) {
+        if (action.index < 0 || action.index >= ids.length) return state;
+        ids.splice(action.index, 1);
+      }
       return armSlot({
         ...state,
         slots: { ...state.slots, [action.key]: ids },
@@ -3346,8 +3525,8 @@ function baseReducer(state: AppState, action: Action): AppState {
           ? spec.target === 'figure-or-body' && state.scene.points.some((point) => point.role === 'vertex')
           : state.scene.bodies.some((body) => body.id === action.value));
       if (!liveTarget) return state;
-      if ((state.slots[action.key] ?? [])[0] === action.value
-        || (action.value === '' && (state.slots[action.key] ?? []).length === 0)) return state;
+      const held = slotIds(state.slots[action.key]);
+      if (held[0] === action.value || (action.value === '' && held.length === 0)) return state;
       const slots = { ...state.slots, [action.key]: action.value ? [action.value] : [] };
       return armSlot({
         ...state,
@@ -3360,7 +3539,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'restart-slot': {
       if (!getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key)) return state;
-      if ((state.slots[action.key] ?? []).length === 0) {
+      if (!slotHasValue(state.slots[action.key])) {
         return armSlot(state, action.key);
       }
       return armSlot({
@@ -3373,7 +3552,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     case 'clear-slots':
-      if (Object.values(state.slots).every((ids) => ids.length === 0)) {
+      if (!Object.values(state.slots).some(slotHasValue)) {
         return armSlot(state, firstSlotKey(state.taskKind));
       }
       return armSlot({
@@ -3525,6 +3704,9 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-label-scale':
       return state.labelScale === action.scale ? state : { ...state, labelScale: action.scale };
+
+    case 'set-projection':
+      return state.projection === action.projection ? state : { ...state, projection: action.projection };
 
     // Opening every step at once again closes no question already asked: the step waiting
     // at its question simply opens in full.
@@ -3808,7 +3990,7 @@ function finishTransientHistory(history: DraftHistory): DraftHistory {
 }
 
 /** Поле «какое тело» с подставленным телом, когда оно в сцене одно. */
-function withOnlyBody(slots: Record<string, string[]>, kind: TaskKind, scene: Scene): Record<string, string[]> {
+function withOnlyBody(slots: Record<string, SlotValue>, kind: TaskKind, scene: Scene): Record<string, SlotValue> {
   if (scene.bodies.length !== 1) return slots;
   const bodyOnly = !scene.points.some((point) => point.role === 'vertex');
   const filled = { ...slots };
@@ -3907,6 +4089,7 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-projection-lengths',
   'set-projection-heights',
   'set-label-scale',
+  'set-projection',
   'set-step-reveal',
 ]);
 
@@ -3919,6 +4102,7 @@ function presentationChanged(one: AppState, two: AppState): boolean {
     || one.projectionLengths !== two.projectionLengths
     || one.projectionHeights !== two.projectionHeights
     || one.labelScale !== two.labelScale
+    || one.projection !== two.projection
     || one.stepReveal !== two.stepReveal
     || JSON.stringify(one.flags) !== JSON.stringify(two.flags)
     || JSON.stringify(one.projectionBase) !== JSON.stringify(two.projectionBase);
@@ -3930,13 +4114,11 @@ function sameDocumentScene(one: Scene, two: Scene): boolean {
 }
 
 /** Persisted history is parsed into fresh arrays, so task input equality must be structural. */
-function sameTaskSlots(one: Record<string, string[]>, two: Record<string, string[]>): boolean {
+function sameTaskSlots(one: Record<string, SlotValue>, two: Record<string, SlotValue>): boolean {
   const oneKeys = Object.keys(one).sort();
   const twoKeys = Object.keys(two).sort();
   return oneKeys.length === twoKeys.length
-    && oneKeys.every((key, index) => key === twoKeys[index]
-      && one[key].length === two[key].length
-      && one[key].every((id, at) => id === two[key][at]));
+    && oneKeys.every((key, index) => key === twoKeys[index] && sameSlotValue(one[key], two[key]));
 }
 
 /** The parts of a state that make up the mathematical question. */
@@ -4767,6 +4949,7 @@ export function toDocumentState(state: AppState): DocumentState {
       projectionLengths: settled.projectionLengths,
       projectionHeights: settled.projectionHeights,
       labelScale: settled.labelScale,
+      projection: settled.projection,
       stepReveal: settled.stepReveal,
     },
   });
@@ -4850,6 +5033,7 @@ function presentationOf(document: DocumentState): Pick<
   | 'projectionLengths'
   | 'projectionHeights'
   | 'labelScale'
+  | 'projection'
   | 'stepReveal'
 > {
   const presentation = document.presentation ?? DEFAULT_PRESENTATION;
@@ -4863,6 +5047,7 @@ function presentationOf(document: DocumentState): Pick<
     projectionLengths: presentation.projectionLengths,
     projectionHeights: presentation.projectionHeights,
     labelScale: presentation.labelScale,
+    projection: presentation.projection,
     stepReveal: presentation.stepReveal,
   };
 }

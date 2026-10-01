@@ -27,6 +27,7 @@ import { resolveBodies } from '../model/bodies';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { solve, type SolveInput } from './solvers';
 import type { Pt, SolutionMethod, TaskKind } from './types';
+import { slotIds } from './types';
 
 /** Every `\dfrac` group that contains another `\dfrac`, one entry per offending group. */
 function nestedFractionHits(tex: string): string[] {
@@ -89,7 +90,7 @@ it('stacks no `\\dfrac` inside another over the whole task book', () => {
     for (const method of task.methods ?? ['coordinate']) {
       const chosen: Record<string, Pt[]> = {};
       for (const [key, names] of Object.entries(slots)) {
-        chosen[key] = names.map((name) => points.find((point) => point.name === name)).filter((point): point is Pt => point !== undefined);
+        chosen[key] = slotIds(names).map((name) => points.find((point) => point.name === name)).filter((point): point is Pt => point !== undefined);
       }
       const result = solve(task.kind, {
         slots: chosen, allPoints: points, scene, method,

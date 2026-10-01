@@ -17,6 +17,7 @@ import { vEq, type V3 } from '../math/vec3';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { solve, type SolveInput } from './solvers';
 import { NOTE_BUDGET, type Cue, type Solution, type SolutionStep } from './types';
+import { type SlotValue } from './types';
 
 // The bound and its reasoning live beside `SolutionStep.note`; the sentence this test was
 // written for held 546. `explainedSteps.test.ts` holds the whole task book to the same one.
@@ -98,7 +99,7 @@ function checkStep(step: SolutionStep, placed: Map<string, V3>, where: string): 
   }
 }
 
-function sceneInput(scene: Scene, slots: Record<string, string[]>): SolveInput {
+function sceneInput(scene: Scene, slots: Record<string, SlotValue>): SolveInput {
   const figure = computeFigure(scene, resolveScene(scene)), points = toSolvePoints(figure);
   return { scene, allPoints: points, faces: figure.faces.map((face) => face.positions), slots: slotsToPoints(slots, points).slots };
 }

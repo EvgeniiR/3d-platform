@@ -5,16 +5,17 @@ import {useCoarsePointer,waitForScene} from './helpers';
 import {LIBRARY,loadLibraryTask} from '../src/tasks/library';
 import {resolveScene} from '../src/model/scene';
 import {computeFigure,slotsToPoints,toSolvePoints} from '../src/model/figure';
+import {givenPlanes} from '../src/tasks/libraryCorpus.testSupport';
 import {resolveBodies} from '../src/model/bodies';
 import {solve} from '../src/solve/solvers';
-import {getTaskSpec} from '../src/solve/types';
+import {getTaskSpec,slotIds} from '../src/solve/types';
 
 const formulas=LIBRARY.flatMap(task=>{
   const loaded=loadLibraryTask(task);if(!loaded.ok)throw new Error(task.id);
-  const scene=loaded.loaded.scene,resolved=resolveScene(scene),geometry=computeFigure(scene,resolved),points=toSolvePoints(geometry),{slots}=slotsToPoints(loaded.loaded.slots,points);
-  const targets:Record<string,string>={};for(const slot of getTaskSpec(task.kind).slots)if(slot.target)targets[task.kind]=loaded.loaded.slots[slot.key]?.[0]??'figure';
+  const scene=loaded.loaded.scene,resolved=resolveScene(scene),geometry=computeFigure(scene,resolved),points=toSolvePoints(geometry),{slots,planes}=slotsToPoints(loaded.loaded.slots,points);
+  const targets:Record<string,string>={};for(const slot of getTaskSpec(task.kind).slots)if(slot.target)targets[task.kind]=slotIds(loaded.loaded.slots[slot.key])[0]??'figure';
   return (task.methods??['coordinate'] as const).flatMap(method=>{
-    const outcome=solve(task.kind,{scene,slots,targets,allPoints:points,method,faces:geometry.faces.map(face=>face.positions),bodies:resolveBodies(scene,resolved).flatMap(body=>body.geometry?[{id:body.id,label:body.kind,geometry:body.geometry}]:[])});
+    const outcome=solve(task.kind,{scene,slots,planes:givenPlanes(planes),targets,allPoints:points,method,faces:geometry.faces.map(face=>face.positions),bodies:resolveBodies(scene,resolved).flatMap(body=>body.geometry?[{id:body.id,label:body.kind,geometry:body.geometry}]:[])});
     if(!outcome.ok)throw new Error(`${task.id}/${method}: ${outcome.error}`);
     return outcome.solution.steps.flatMap(step=>step.lines.map(tex=>({id:task.id,method,step:step.title,tex,html:katex.renderToString(tex,{displayMode:true,throwOnError:false,strict:false})})));
   });

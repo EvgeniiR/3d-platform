@@ -11,7 +11,16 @@
  * number in the camera changing. Everything here answers that one question — which side of
  * the frame is the tighter one, and how far the camera has to stand for the figure to fit
  * inside it.
+ *
+ * The scene has two projections, and both are driven through one orbit rig: a perspective
+ * camera that `OrbitControls` moves. In parallel projection a second, orthographic camera
+ * is derived from the rig each time it is drawn (`parallelCamera.ts`), its frame being the
+ * rig's frame at the orbit centre. So every rule here keeps talking about the rig's
+ * distance and angle; the projection only changes how much of the frame one unit of
+ * distance buys (`extent`).
  */
+
+import type { Projection } from './view';
 
 /** Room left around the figure so that vertex labels and axis arrows are not cut by the edge. */
 export const FRAME_MARGIN = 1.25;
@@ -36,11 +45,25 @@ export function limitingHalfAngle(fovDegrees: number, aspect: number): number {
 }
 
 /**
+ * How much of the frame's reach one unit of distance buys: the sine for a perspective
+ * camera (a sphere touching the frame's edge rays), the tangent for the parallel camera,
+ * whose frame is the rig's frame at the orbit centre.
+ */
+function extent(half: number, projection: Projection): number {
+  return projection === 'parallel' ? Math.tan(half) : Math.sin(half);
+}
+
+/**
  * How far a sphere of that radius has to stand to sit inside the frame with the margin
  * around it.
  */
-export function fitDistance(radius: number, fovDegrees: number, aspect: number): number {
-  return (Math.max(radius, 1) * FRAME_MARGIN) / Math.sin(limitingHalfAngle(fovDegrees, aspect));
+export function fitDistance(
+  radius: number,
+  fovDegrees: number,
+  aspect: number,
+  projection: Projection = 'perspective',
+): number {
+  return (Math.max(radius, 1) * FRAME_MARGIN) / extent(limitingHalfAngle(fovDegrees, aspect), projection);
 }
 
 /**
@@ -49,8 +72,13 @@ export function fitDistance(radius: number, fovDegrees: number, aspect: number):
  * «the figure is visible whole» means, and it says nothing about the direction the camera
  * looks from or about how close the teacher has zoomed in.
  */
-export function frameReach(distance: number, fovDegrees: number, aspect: number): number {
-  return (distance * Math.sin(limitingHalfAngle(fovDegrees, aspect))) / FRAME_MARGIN;
+export function frameReach(
+  distance: number,
+  fovDegrees: number,
+  aspect: number,
+  projection: Projection = 'perspective',
+): number {
+  return (distance * extent(limitingHalfAngle(fovDegrees, aspect), projection)) / FRAME_MARGIN;
 }
 
 /**
@@ -63,8 +91,39 @@ export function frameReach(distance: number, fovDegrees: number, aspect: number)
  * only grows wider gives back exactly `1`, because the vertical angle was already the
  * tighter one and nothing about the frame changed.
  */
-export function reframeScale(fovDegrees: number, before: number, after: number): number {
-  return Math.sin(limitingHalfAngle(fovDegrees, before)) / Math.sin(limitingHalfAngle(fovDegrees, after));
+export function reframeScale(
+  fovDegrees: number,
+  before: number,
+  after: number,
+  projection: Projection = 'perspective',
+): number {
+  return (
+    extent(limitingHalfAngle(fovDegrees, before), projection)
+    / extent(limitingHalfAngle(fovDegrees, after), projection)
+  );
+}
+
+/**
+ * The factor the rig's distance is multiplied by when the projection changes, so that the
+ * frame keeps its reach — a fitted figure stays fitted in both directions. From perspective
+ * to parallel it is the cosine of the limiting half-angle: below one, the rig comes nearer.
+ */
+export function projectionSwitchScale(
+  fovDegrees: number,
+  aspect: number,
+  from: Projection,
+  to: Projection,
+): number {
+  const half = limitingHalfAngle(fovDegrees, aspect);
+  return extent(half, from) / extent(half, to);
+}
+
+/**
+ * Half the height of the parallel camera's frame: the rig's frame at the orbit centre,
+ * `distance` away from the rig.
+ */
+export function parallelHalfHeight(distance: number, fovDegrees: number): number {
+  return distance * Math.tan((fovDegrees * Math.PI) / 360);
 }
 
 /**
@@ -101,6 +160,7 @@ export function stripFrame(
   width: number,
   height: number,
   cover: SideCover,
+  projection: Projection = 'perspective',
 ): { shift: number; scale: number } | null {
   const left = Math.max(0, cover.left);
   const right = Math.max(0, cover.right);
@@ -109,6 +169,6 @@ export function stripFrame(
   if (strip < width * LEAST_VISIBLE_SHARE) return null;
   return {
     shift: (left - right) / 2,
-    scale: Math.max(1, reframeScale(fovDegrees, width / height, strip / height)),
+    scale: Math.max(1, reframeScale(fovDegrees, width / height, strip / height, projection)),
   };
 }

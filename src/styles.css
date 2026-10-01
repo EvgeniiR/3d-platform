@@ -780,6 +780,10 @@ kbd {
   line-height: 1;
 }
 
+.context-panel__footer .btn {
+  min-height: var(--target);
+}
+
 .context-panel__footer {
   position: sticky;
   bottom: 0;
@@ -1117,7 +1121,13 @@ kbd {
 .scene-context-menu {
   position: fixed;
   z-index: var(--z-context-menu);
-  width: 264px;
+  /* Wide enough for the long names of the constructions between lines to take one or two
+     lines, and never taller than the window: a menu that does not fit scrolls instead of
+     losing its last entries under the edge of the screen. */
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 4px;
   padding: 7px;
@@ -2315,6 +2325,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   align-items: center;
   gap: 6px;
 }
+.section-shift .btn {
+  min-height: var(--target);
+}
 .section-shift__controls .btn {
   min-width: var(--target);
   font-size: 18px;
@@ -2515,6 +2528,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .derived-form .btn {
   align-self: flex-start;
+  min-height: var(--target);
+}
+
+/* The refusal and the submit it explains stay in view while the fields above are scrolled:
+   the form is taller than the column at 1366×768, and a teacher who cannot see why the
+   button is dead has nothing to act on. The offset is the sticky footer's own height. */
+.derived-form__submit {
+  position: sticky;
+  bottom: calc(var(--target) + 21px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  background: var(--panel-soft);
+  border-top: 1px solid var(--border);
 }
 
 .catalog-group,
@@ -4928,6 +4956,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .answer__value {
   font-size: 17px;
+}
+
+/* An answer that is a word stands above the facts that decide it. */
+.answer__words {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .answer__hidden {

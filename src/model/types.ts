@@ -1,5 +1,6 @@
 import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
+import type { PlaneForm } from './planeRef';
 
 /** Способ задания точки. Всё, кроме 'coords', вычисляется из других точек. */
 export type PointDef =
@@ -58,19 +59,24 @@ export type PointDef =
   /** An exact line-circle intersection, ordered along the directed line A → B. */
   | { kind: 'cross-circle'; circleId: string; a: string; b: string; branch: 'first' | 'second' }
   /** Точка пересечения прямых AB и CD. */
-  | { kind: 'cross-lines'; a: string; b: string; c: string; d: string }
+  | { kind: 'cross-lines'; a: string; b: string; along?: undefined; c: string; d: string }
+  /** The same, the first line being «through A, parallel to the line `along[0]along[1]`». */
+  | { kind: 'cross-lines'; a: string; b?: undefined; along: [string, string]; c: string; d: string }
   /**
    * Основание перпендикуляра из точки на плоскость грани — её проекция.
    * Считается точно: частное на скалярный квадрат нормали остаётся в наших радикалах.
    * Этим же определением задаётся точка касания вписанного шара с гранью.
+   *
+   * The plane is `refs` read with `form`, as every plane of a record is (D-097,
+   * `PlaneRef`); without a form it is the plane through the first three refs.
    */
-  | { kind: 'foot-plane'; point: string; refs: string[] }
+  | { kind: 'foot-plane'; point: string; refs: string[]; form?: PlaneForm }
   /** Основание перпендикуляра из точки на прямую AB — её проекция на прямую. */
   | { kind: 'foot-line'; point: string; a: string; b: string }
   /** Точка, симметричная данной относительно точки: диаметрально противоположная. */
   | { kind: 'reflect-point'; point: string; center: string }
-  /** Точка, симметричная данной относительно плоскости грани. */
-  | { kind: 'reflect-plane'; point: string; refs: string[] }
+  /** Точка, симметричная данной относительно плоскости грани; плоскость — как у `foot-plane`. */
+  | { kind: 'reflect-plane'; point: string; refs: string[]; form?: PlaneForm }
   /**
    * Точка окружности основания круглого тела под заданным углом.
    *
@@ -98,14 +104,18 @@ export type PointDef =
    */
   | { kind: 'side-angle'; bodyId: string; angle: string; t: string }
   /**
-   * Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость).
+   * Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость),
+   * or with any plane a record can write: `refs` read with `form` (D-097, `PlaneRef`), so a
+   * corner of a section given by parallelism is written against that very construction.
    *
    * `shift` moves that plane parallel to itself, the way a section's «Параллельный перенос»
    * moves its own (`SceneSection.shift`): the same rational share of the polyhedron's extent
    * across the plane, so a corner built on a moved section is written against the very
    * plane the section draws. Absent means the plane through the three points itself.
    */
-  | { kind: 'cross-plane'; a: string; b: string; refs: string[]; shift?: string };
+  | { kind: 'cross-plane'; a: string; b: string; along?: undefined; refs: string[]; form?: PlaneForm; shift?: string }
+  /** The same, the line being «through A, parallel to the line `along[0]along[1]`»: a projection along it. */
+  | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PlaneForm; shift?: string };
 
 export interface ScenePoint {
   id: string;
@@ -169,7 +179,7 @@ export interface SceneCircle {
 /**
  * A plane section of the figure, stored as the cutting plane rather than as its polygon.
  *
- * The scene keeps what the object *is* — three points fixing the plane — and the polygon
+ * The scene keeps what the object *is* — the construction fixing the plane — and the polygon
  * is recomputed from the current figure every time, exactly as a face circle is
  * (`SceneCircle` → `resolveCircles`). A frozen list of intersection points would be a
  * snapshot of an answer: move a vertex, and the plane lands on a different set of edges
@@ -177,12 +187,19 @@ export interface SceneCircle {
  */
 export interface SceneSection {
   /**
-   * Derived from the definition, like `segmentId` and `circleId`: the same three points
-   * asked for twice are the same section rather than a second one (D-039).
+   * Derived from the definition, like `segmentId` and `circleId`: the same plane asked for
+   * twice is the same section rather than a second one (D-039).
    */
   id: string;
-  /** Three points fixing the cutting plane, in the order the teacher named them. */
-  plane: [string, string, string];
+  /**
+   * The cutting plane as the teacher gave it (D-097): the point ids of its construction,
+   * laid out as `PlaneRef.refs` for `form` (`src/model/planeRef.ts`). Without a form these
+   * are exactly three points in the order the teacher named them — the order is what the
+   * name «сечение MNK» is read from.
+   */
+  plane: string[];
+  /** How `plane` fixes the plane; absent means through its three points. */
+  form?: PlaneForm;
   /**
    * What is cut. Absent means the polyhedron, exactly as an empty task field does.
    *
@@ -195,10 +212,11 @@ export interface SceneSection {
    * The plane moved parallel to itself: a rational share `s` of the cut body's extent
    * across the plane, written in the platform's exact notation (`"-1/8"`, `"5/24"`).
    *
-   * With n = (P₂ − P₁) × (P₃ − P₁) and lo, hi the least and greatest n·x over the body, the
-   * cutting plane is n·x = n·P₁ + s·(hi − lo). A share rather than a distance, so the plane
+   * With n the normal of the definition (`resolvePlaneDef`: (P₂ − P₁) × (P₃ − P₁) for three
+   * points), P its first through point, and lo, hi the least and greatest n·x over the body,
+   * the cutting plane is n·x = n·P + s·(hi − lo). A share rather than a distance, so the plane
    * follows the figure proportionally when its dimensions change: the object is its
-   * definition, not a position (D-039). Absent means 0 — the plane through the three points,
+   * definition, not a position (D-039). Absent means 0 — the plane of the definition itself,
    * which is the only plane a task field can name (`sectionOfTaskField`).
    */
   shift?: string;

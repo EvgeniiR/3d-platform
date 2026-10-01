@@ -39,6 +39,8 @@ const C = P('C', '4', '4', '0');
 const D = P('D', '0', '4', '0');
 const A1 = P('A1', '0', '0', '4');
 const C1 = P('C1', '4', '4', '4');
+const D1 = P('D1', '0', '4', '4');
+const B1 = P('B1', '4', '0', '4');
 
 const cube = sceneFromTemplate('cube', { a: '4' });
 if (!cube.ok) throw new Error(cube.error);
@@ -66,6 +68,11 @@ const CORPUS: { kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
   { kind: 'distance-point-plane', input: { slots: { point: [A], plane: [B, D, C1] } } },
   { kind: 'distance-point-line', input: { slots: { point: [A], line: [B, D] } } },
   { kind: 'distance-skew-lines', input: { slots: { l1: [A, A1], l2: [B, D] } } },
+  { kind: 'segment-length', input: { slots: { segment: [A, C1] } } },
+  { kind: 'lines-position', input: { slots: { l1: [A, C1], l2: [B, D] } } },
+  { kind: 'segment-plane-ratio', input: { slots: { plane: [A1, D, C1], from: [B], to: [D1] } } },
+  { kind: 'segment-plane-length', input: { slots: { plane: [A1, D, C1], from: [B], to: [B1] } } },
+  { kind: 'segment-ratio', input: { slots: { s1: [A, C1], s2: [A, B] } } },
   { kind: 'plane-equation', input: { slots: { plane: [B, D, C1] } } },
   { kind: 'triangle-area', input: { slots: { tri: [B, D, C1] } } },
   { kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, D, A1] } } },
@@ -90,6 +97,10 @@ const CORPUS: { kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
       faces: cubeFaces,
       allPoints: cubePoints,
     },
+  },
+  {
+    kind: 'section-kind',
+    input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints },
   },
 ];
 

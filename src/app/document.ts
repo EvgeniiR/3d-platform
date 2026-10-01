@@ -2,11 +2,11 @@ import type { ProjectionBase } from '../geometry/project';
 import type { MeasureScale } from '../math/dimension';
 import { PLAIN_SCALE } from '../math/dimension';
 import type { Scene } from '../model/types';
-import type { LabelScale, ViewportFlags } from '../scene/view';
-import type { SolutionMethod, TaskKind } from '../solve/types';
+import type { LabelScale, Projection, ViewportFlags } from '../scene/view';
+import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 18 as const;
+export const DOCUMENT_VERSION = 19 as const;
 
 /**
  * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.
@@ -121,6 +121,11 @@ export interface PresentationState {
    */
   labelScale: LabelScale;
   /**
+   * How the 3D scene is drawn — see `Projection`. A drawing convention prepared with the
+   * lesson, unlike the camera pose, which is not saved (D-016).
+   */
+  projection: Projection;
+  /**
    * How the teacher means to walk the class through the solution — see `StepReveal`.
    *
    * The way of opening steps is prepared with the lesson; how far they have been opened is
@@ -139,6 +144,7 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   projectionLengths: true,
   projectionHeights: true,
   labelScale: 'normal',
+  projection: 'perspective',
   stepReveal: 'full',
 };
 
@@ -159,7 +165,7 @@ export interface DocumentState {
   taskKind: TaskKind;
   /** The prepared explanation; answer visibility and step progress remain transient. */
   solutionMethod: SolutionMethod;
-  slots: Record<string, string[]>;
+  slots: Record<string, SlotValue>;
   statement: StatementState;
   /** Величина, в которой записаны все длины сцены. */
   scale: MeasureScale;

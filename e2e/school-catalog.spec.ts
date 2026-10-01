@@ -119,15 +119,20 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 },
   });
 }
 
-test('the «Дополнение 1» collection lists its nine section tasks and opens one on the board', async ({ page }) => {
+test('the «Дополнение 1» collection lists its tasks and opens one on the board', async ({ page }) => {
   const dialog = await openSchoolBook(page);
   const railItem = dialog.locator('.tasks-rail__item').filter({ hasText: 'Дополнение 1' });
   await expect(railItem).toBeVisible();
-  await expect(railItem.locator('.tasks-rail__count')).toHaveText('9');
+  await expect(railItem.locator('.tasks-rail__count')).toHaveText('64');
   await railItem.click();
   const cards = dialog.locator('.library-item');
-  await expect(cards).toHaveCount(9);
-  for (let index = 0; index < 9; index += 1) {
+  // The list grows as it is scrolled to its end; reaching the end brings the whole collection.
+  const list = dialog.locator('.tasks-browser__list');
+  await expect.poll(async () => {
+    await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    return cards.count();
+  }).toBe(64);
+  for (let index = 0; index < 64; index += 1) {
     await expect(cards.nth(index).locator('.tasks-collection-chip')).toHaveText('Дополнение 1');
   }
   await dialog.locator('.library-item').filter({ hasText: 'Пирамида: сечение ABK' }).click();

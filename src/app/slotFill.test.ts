@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
 import { faceRefsForDisplay, resolveScene } from '../model/scene';
-import { TASK_SPECS, slotFilled, slotTakes } from '../solve/types';
+import { TASK_SPECS, slotFilled, slotHasValue, slotTakes } from '../solve/types';
 import type { StatementReference } from './document';
-import { fillSlotActions, referenceRole, slotAcceptsReference, slotHasValue } from './slotFill';
+import { fillSlotActions, referenceRole, slotAcceptsReference } from './slotFill';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 
 function run(state: AppState, ...actions: Action[]): AppState {

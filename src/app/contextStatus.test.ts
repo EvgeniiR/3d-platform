@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { faceName, findPointByDefinition, resolveScene } from '../model/scene';
-import { createInitialState, reducer, type AppState } from './store';
+import { canonicalEdgeKey, faceName, findPointByDefinition, resolveScene } from '../model/scene';
+import { createInitialState, reducer, type Action, type AppState } from './store';
 import { selectionContextStatus } from './contextStatus';
 import { multiObjectActions } from './multiObjectActions';
 import type { SceneObjectSelection } from './selection';
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
 
 function context(state: AppState) {
   const faces = computeFigure(state.scene, resolveScene(state.scene)).faces;
@@ -47,6 +51,31 @@ describe('contextual next-step status', () => {
       .filter((action) => !action.disabled)
       .map((action) => action.label);
     expect(offered).toContain(quoted);
+  });
+
+  it('recommends no button for two skew edges whose own construction is refused', () => {
+    const base = run(createInitialState(), { type: 'set-template', id: 'tetrahedron' });
+    const named = (name: string) => base.scene.points.find((point) => point.name === name)!.id;
+    const edge = (one: string, two: string): SceneObjectSelection => ({
+      kind: 'edge', key: canonicalEdgeKey(named(one), named(two)), pointIds: [named(one), named(two)],
+    });
+    // Opposite edges of a tetrahedron: the pair of parallel sections only touches it, and
+    // «Спроектировать отрезок…» is not what such a pair is for.
+    const opposite = selectionContextStatus(context(base), [edge('A', 'B'), edge('C', 'D')]);
+    expect(opposite?.message).toMatch(/— выберите действие в левой колонке$/);
+    expect(opposite?.message).not.toContain('Спроектировать');
+  });
+
+  it('quotes the section a pair of skew lines carries', () => {
+    const base = run(createInitialState(), { type: 'set-template', id: 'cube' });
+    const named = (name: string) => base.scene.points.find((point) => point.name === name)!.id;
+    const edge = (one: string, two: string): SceneObjectSelection => ({
+      kind: 'edge', key: canonicalEdgeKey(named(one), named(two)), pointIds: [named(one), named(two)],
+    });
+    const pair = [edge('A', 'C'), edge('B1', 'D1')];
+    const status = selectionContextStatus(context(base), pair);
+    expect(status?.message).toContain('в левой колонке «Построить сечение плоскостью');
+    expect(status?.message).toContain(multiObjectActions(context(base), pair).find((action) => action.id === 'section-line-parallel')!.label);
   });
 
   it('agrees grammatically with a selected topology edge', () => {
@@ -93,7 +122,7 @@ describe('contextual next-step status', () => {
       { kind: 'point', id: b.id },
       { kind: 'point', id: c.id },
     ];
-    const built = reducer(state, { type: 'add-section', plane: [a.id, b.id, c.id] });
+    const built = reducer(state, { type: 'add-section', plane: { refs: [a.id, b.id, c.id] } });
     const status = selectionContextStatus(context(built), three);
     expect(status?.message).not.toContain('общего действия');
     expect(status?.message).toContain('уже построено');

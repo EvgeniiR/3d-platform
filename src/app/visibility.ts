@@ -28,6 +28,7 @@ import { segmentId } from '../model/scene';
 import type { Scene, SceneBody } from '../model/types';
 import type { StatementState } from './document';
 import type { SceneObjectSelection } from './selection';
+import { slotIds, type SlotValue } from '../solve/types';
 
 /** An object that can be taken off the drawings: a construction, never figure topology. */
 export type HideableRef =
@@ -49,7 +50,7 @@ export interface HiddenObjects {
 /** The part of the document visibility depends on. `AppState` and a saved document both fit. */
 export interface VisibilityInput {
   scene: Scene;
-  slots: Record<string, string[]>;
+  slots: Record<string, SlotValue>;
   statement: StatementState;
 }
 
@@ -123,7 +124,7 @@ export function flaggedHidden(scene: Scene, ref: HideableRef): boolean {
  */
 function namedByTask(input: VisibilityInput): Set<string> {
   const named = new Set<string>();
-  const slotValues = Object.values(input.slots);
+  const slotValues = Object.values(input.slots).map(slotIds);
   for (const values of slotValues) {
     for (const value of values) named.add(value);
   }

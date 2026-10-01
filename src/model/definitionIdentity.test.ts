@@ -362,3 +362,61 @@ describe('one construction is one definition, however it was written down', () =
     expect(defs.length).toBe(900);
   });
 });
+
+/**
+ * A plane given by parallelism (D-097) is compared as the plane's own identity: the order the
+ * construction forgets (the two through points, the ends of a line, the two lines, the refs
+ * of the parallel plane) is seen through, and the roles it keeps are not. A plane given by
+ * points never meets one given by parallelism, even where both fix the same plane: they are
+ * two assertions.
+ */
+describe('a plane given by parallelism is one plane, however its construction was written', () => {
+  const [k, l, s, c, m, a, b] = ['K', 'L', 'S', 'C', 'M', 'A', 'B'];
+  const planes: { base: { refs: string[]; form: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }; same: string[][]; other: { refs: string[]; form?: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }[] }[] = [
+    {
+      base: { refs: [k, l, s, c], form: 'parallel-line' },
+      same: [[l, k, s, c], [k, l, c, s], [l, k, c, s]],
+      other: [{ refs: [s, c, k, l], form: 'parallel-line' }, { refs: [k, l, s, c] }, { refs: [k, l, s, c, a], form: 'parallel-lines' }],
+    },
+    {
+      base: { refs: [m, s, c, a, b], form: 'parallel-lines' },
+      same: [[m, a, b, s, c], [m, c, s, b, a]],
+      other: [{ refs: [s, m, c, a, b], form: 'parallel-lines' }, { refs: [m, s, c, a, k], form: 'parallel-lines' }],
+    },
+    {
+      base: { refs: [m, a, b, c], form: 'parallel-plane' },
+      same: [[m, c, b, a], [m, b, a, c]],
+      other: [{ refs: [a, m, b, c], form: 'parallel-plane' }, { refs: [m, a, b, c] }],
+    },
+  ];
+
+  it('for every definition that holds a plane, both ways round', () => {
+    const wrap = (kind: 'cross-plane' | 'foot-plane' | 'reflect-plane', plane: { refs: string[]; form?: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }): PointDef =>
+      kind === 'cross-plane' ? { kind, a: 'P', b: 'Q', ...plane } : { kind, point: 'P', ...plane };
+    let checked = 0;
+    for (const kind of ['cross-plane', 'foot-plane', 'reflect-plane'] as const) {
+      for (const plane of planes) {
+        const base = wrap(kind, plane.base);
+        for (const refs of plane.same) {
+          const twin = wrap(kind, { refs, form: plane.base.form });
+          expect(sameDefinition(base, twin), `${kind} ${refs}`).toBe(true);
+          expect(sameDefinition(twin, base), `${kind} ${refs}`).toBe(true);
+          checked += 1;
+        }
+        for (const other of plane.other) {
+          const stranger = wrap(kind, other);
+          expect(sameDefinition(base, stranger), `${kind} ${JSON.stringify(other)}`).toBe(false);
+          expect(sameDefinition(stranger, base), `${kind} ${JSON.stringify(other)}`).toBe(false);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBe(3 * planes.reduce((sum, plane) => sum + plane.same.length + plane.other.length, 0));
+  });
+
+  it('keeps a moved corner apart from the unmoved one, as for three points', () => {
+    const corner: PointDef = { kind: 'cross-plane', a: 'P', b: 'Q', refs: [k, l, s, c], form: 'parallel-line' };
+    expect(sameDefinition(corner, { ...corner, shift: '1/4' })).toBe(false);
+    expect(sameDefinition({ ...corner, shift: '1/4' }, { ...corner, refs: [l, k, c, s], shift: '2/8' })).toBe(true);
+  });
+});

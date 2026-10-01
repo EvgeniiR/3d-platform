@@ -6,6 +6,7 @@ import {
   DRAG_SCALE_SLACK,
   refitDecision,
   worldPerPixelAt,
+  worldPerPixelParallel,
 } from './dragGuard';
 
 /** Обычный снос: точка захвата близко к камере, сцена размером с куб со стороной 4. */
@@ -95,5 +96,30 @@ describe('worldPerPixelAt', () => {
     const straight = worldPerPixelAt({ distance: 20, cosIncidence: 1, fov, height: 900 });
     const grazing = worldPerPixelAt({ distance: 20, cosIncidence: 0.12, fov, height: 900 });
     expect(grazing / straight).toBeLessThan(DRAG_SCALE_SLACK);
+  });
+});
+
+describe('worldPerPixelParallel', () => {
+  it('equals the perspective scale at the orbit centre, over a grid', () => {
+    let checked = 0;
+    for (const distance of [2, 7, 20, 90]) for (const fovDegrees of [20, 42, 70]) for (const height of [200, 600, 1080, 2160]) {
+      const fov = (fovDegrees * Math.PI) / 180;
+      for (const cosIncidence of [1, 0.6, 0.12]) {
+        const perspective = worldPerPixelAt({ distance, cosIncidence, fov, height });
+        const parallel = worldPerPixelParallel({ halfHeight: distance * Math.tan(fov / 2), cosIncidence, height });
+        expect(parallel / perspective, `${distance} ${fovDegrees} ${height} ${cosIncidence}`).toBeCloseTo(1, 12);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(4 * 3 * 4 * 3);
+  });
+
+  it('grows as one over the incidence cosine and is unbounded on a zero-height canvas', () => {
+    const straight = worldPerPixelParallel({ halfHeight: 5, cosIncidence: 1, height: 800 });
+    for (const cos of [0.9, 0.5, 0.2, -0.5]) {
+      expect(worldPerPixelParallel({ halfHeight: 5, cosIncidence: cos, height: 800 })).toBeCloseTo(straight / Math.abs(cos), 12);
+    }
+    expect(worldPerPixelParallel({ halfHeight: 5, cosIncidence: 0, height: 800 })).toBeCloseTo(straight * 1000, 9);
+    expect(worldPerPixelParallel({ halfHeight: 5, cosIncidence: 1, height: 0 })).toBe(Infinity);
   });
 });

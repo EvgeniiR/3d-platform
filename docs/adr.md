@@ -285,14 +285,15 @@ A plane section is the one construction a task never forces back. Its polygon is
 the answer the class is working towards, so hiding it is the ordinary preparation «постройте
 сами», and both the override and the disabled hide action would take that away. The accepted
 cost is that a statement may name a plane whose cut is not on the drawing; this is safe
-because the three points the sentence actually says are forced visible by the rule above,
+because the points the sentence actually says are forced visible by the rule above,
 and a revealed solution step draws the cut from its own cue rather than from the object.
 
 ## D-092. A section is stored as its plane, not as its polygon
 
-The scene records the cutting plane — three points, in the order the teacher named them —
-and the body being cut, and the polygon is recomputed from the current figure every time,
-the way a face circle is recomputed from its face.
+The scene records the cutting plane — its defining construction (D-097): three points in the
+order the teacher named them, or points with the lines or plane they are parallel to — and
+the body being cut, and the polygon is recomputed from the current figure every time, the
+way a face circle is recomputed from its face.
 
 The rejected alternative is to materialise the section once, as ordinary points and
 segments. It is cheaper, needs no format change, and reuses machinery that already exists.
@@ -314,6 +315,26 @@ constructions each answer both branches. We rejected keeping the round cuts as t
 points and segments they used to be. That was a stored snapshot of an answer — the very thing
 this decision rejects for the polyhedron — and it left the platform with two ways to say
 «сечение», one of which silently went out of date when the solid was resized.
+
+## D-097. A plane is kept as the construction that fixes it
+
+A section's cutting plane, the plane of a point definition and a plane task field are stored
+the way the teacher gave them: three points, or points together with the lines or the plane
+they are parallel to. A line inside a point definition may likewise be a point and the line it
+is parallel to. Resolution, identity, the spoken name and every solver read that definition;
+none of them reduces it to three points.
+
+The rejected alternative keeps «three points» everywhere and adds a hidden point K + (C − S)
+for the third. It needs no new format, but the helper is a construction nobody made: a task
+field forces it onto the drawing, the section's name spells it («сечение KLX»), and the
+premise «∥ SC» disappears, so the trace method would have to rediscover the parallel from
+coordinates — exactly the evidence D-091 refuses as a reason.
+
+The accepted cost is that every reader of a plane handles four forms through one module, and a
+method that has not learned a form refuses it rather than falling back to three points. A
+definition that fixes no plane — the line lies in it, the two lines are parallel, the point
+lies on the given plane — is refused in words (D-069). Three-point records keep their shape and
+their identities.
 
 ## D-094. The scene draws on request, not on every frame
 

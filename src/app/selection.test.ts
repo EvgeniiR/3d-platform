@@ -16,6 +16,7 @@ import {
   updateSelections,
   type SceneObjectSelection,
 } from './selection';
+import { slotIds } from '../solve/types';
 
 /** A non-breaking space stands between the number and the unit: «4 см» never wraps. */
 const NBSP = '\u00a0';
@@ -242,7 +243,7 @@ describe('a task set from the drawing round-trips through the document', () => {
         for (const slot of getTaskSpec(task.kind).slots) {
           const filled = task.slots[slot.key];
           if (!filled) continue;
-          expect(filled.length, `${task.kind}.${slot.key}`).toBe(slot.count);
+          expect(slotIds(filled).length, `${task.kind}.${slot.key}`).toBe(slot.count);
         }
         const after = reducer(state, { type: 'set-task-from-selection', selections: [first, second] });
         const document = JSON.parse(JSON.stringify(toDocumentState(after))) as unknown;

@@ -13,8 +13,9 @@ import { resolveBodies, solidOfBody } from '../model/bodies';
 import { computeFigure, faceBoundaryEdges, slotsToPoints, toSolvePoints, type FigureGeometry } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { solve, type SolveInput } from '../solve/solvers';
-import { getTaskSpec, type Solution, type SolutionMethod } from '../solve/types';
+import { getTaskSpec, type GivenPlane, type Solution, type SolutionMethod } from '../solve/types';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from './library';
+import { slotIds } from '../solve/types';
 
 export interface LibraryCase {
   task: LibraryTask;
@@ -28,6 +29,11 @@ export interface LibraryCase {
   solution: Solution;
 }
 
+/** The planes of a record's fields that fix one — what the workspace hands the solver beside the points. */
+export function givenPlanes(planes: Record<string, GivenPlane | string>): Record<string, GivenPlane> {
+  return Object.fromEntries(Object.entries(planes).filter((entry): entry is [string, GivenPlane] => typeof entry[1] !== 'string'));
+}
+
 /** The solver input and the drawing input of one library entry. */
 export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 'solution' | 'task'> {
   const loaded = loadLibraryTask(task);
@@ -36,10 +42,10 @@ export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 's
   const resolved = resolveScene(scene);
   const geometry = computeFigure(scene, resolved);
   const points = toSolvePoints(geometry);
-  const { slots } = slotsToPoints(loaded.loaded.slots, points);
+  const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
   const targets: Record<string, string> = {};
   for (const slot of getTaskSpec(task.kind).slots) {
-    const value = slot.target ? loaded.loaded.slots[slot.key]?.[0] : undefined;
+    const value = slot.target ? slotIds(loaded.loaded.slots[slot.key])[0] : undefined;
     if (value) targets[task.kind] = value;
   }
   const bodies = resolveBodies(scene, resolved).flatMap((body) => body.geometry ? [{ id: body.id, geometry: body.geometry, kind: body.kind }] : []);
@@ -59,6 +65,7 @@ export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 's
     drawing,
     input: {
       slots,
+      planes: givenPlanes(planes),
       scene,
       faces,
       allPoints: points,

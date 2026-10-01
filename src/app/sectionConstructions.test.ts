@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { vEq } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { vCross, vDot, vEq, vSub, type V3 } from '../math/vec3';
 import { computeFigure, type FigureFace } from '../model/figure';
-import { resolveSections } from '../model/sections';
-import { addPoint, canonicalEdgeKey, describeRemoval, resolveScene, sectionOnPlane, segmentId, withoutBody } from '../model/scene';
+import { resolveSections, sectionBasePlane } from '../model/sections';
+import { addPoint, canonicalEdgeKey, describeRemoval, describeSection, resolveScene, sectionOnPlane, segmentId, withoutBody, withoutPoint } from '../model/scene';
 import type { Scene } from '../model/types';
 import { FIGURE_TARGET } from '../solve/types';
 import {
   ownedCorner,
+  planSectionByDefinition,
   planSectionCenter,
   planSectionFromTask,
   planSectionParts,
   sectionCorners,
   sectionOfTaskField,
+  planParallelSectionPair,
   planSectionPlane,
+  planSectionThrough,
   sectionOfSide,
   sectionOwnConstructions,
   sectionOwnSides,
@@ -23,6 +27,7 @@ import {
 } from './sectionConstructions';
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, type Action, type AppState } from './store';
+import { slotIds } from '../solve/types';
 
 function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
@@ -40,7 +45,7 @@ function cut(): { state: AppState; section: string } {
   const start = createInitialState();
   const state = run(start, {
     type: 'add-section',
-    plane: [idOf(start, 'A'), idOf(start, 'B'), idOf(start, 'C1')],
+    plane: { refs: [idOf(start, 'A'), idOf(start, 'B'), idOf(start, 'C1')] },
   });
   return { state, section: state.scene.sections[0].id };
 }
@@ -60,7 +65,7 @@ function hexagon(): { state: AppState; section: string; plane: [string, string, 
   });
   const withPoints = run(start, mid('A', 'B'), mid('B', 'C'), mid('C', 'C1'));
   const plane = withPoints.scene.points.slice(-3).map((point) => point.id) as [string, string, string];
-  const state = run(withPoints, { type: 'add-section', plane });
+  const state = run(withPoints, { type: 'add-section', plane: { refs: plane } });
   return { state, section: state.scene.sections[0].id, plane };
 }
 
@@ -390,7 +395,7 @@ function cylinderTask(): { state: AppState; bodyId: string; plane: [string, stri
   const built = run(state, { type: 'add-transverse-section', bodyId });
   const section = built.scene.sections[0];
   const asked = run(built, { type: 'set-task-from-section', id: section.id });
-  return { state: asked, bodyId, plane: [...section.plane] };
+  return { state: asked, bodyId, plane: [...section.plane] as [string, string, string] };
 }
 
 describe('the task bridge obeys what the task cuts', () => {
@@ -466,7 +471,7 @@ describe('one answer to «какое сечение стоит в этом по�
   it('leaves the task whole when the section is deleted', () => {
     const { state, section } = cut();
     const asked = run(state, { type: 'set-task-from-section', id: section });
-    const plane = [...(asked.slots.plane ?? [])];
+    const plane = slotIds(asked.slots.plane);
 
     const removed = run(asked, { type: 'remove-section', id: section });
     expect(removed.scene.sections).toEqual([]);
@@ -520,7 +525,7 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
     for (const [name, x, y] of [['P', '1', '0'], ['Q', '0', '1'], ['R', '-1', '0']] as const) {
       scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z: '1' } }).scene;
     }
-    const built = run({ ...sphere, scene }, { type: 'add-section', plane: ['P', 'Q', 'R'], target: bodyId });
+    const built = run({ ...sphere, scene }, { type: 'add-section', plane: { refs: ['P', 'Q', 'R'] }, target: bodyId });
     expect(built.scene.sections).toHaveLength(1);
     const id = built.scene.sections[0].id;
 
@@ -535,7 +540,7 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
     for (const [name, x, y] of [['T', '0', '0'], ['U', '1', '0'], ['V', '0', '1']] as const) {
       already = addPoint(already, { name, role: 'aux', def: { kind: 'coords', x, y, z: '1' } }).scene;
     }
-    const reused = run({ ...sphere, scene: already }, { type: 'add-section', plane: ['T', 'U', 'V'], target: bodyId });
+    const reused = run({ ...sphere, scene: already }, { type: 'add-section', plane: { refs: ['T', 'U', 'V'] }, target: bodyId });
     const standing = planSectionCenter(
       reused.scene, resolvedOf(reused), facesOf(reused.scene), reused.scene.sections[0].id,
     );
@@ -656,5 +661,319 @@ describe('how much of a section is its own', () => {
     const { state, section } = cut();
     const after = run(state, { type: 'remove-section-parts', id: section });
     expect(after).toBe(state);
+  });
+});
+
+/**
+ * A section given by parallelism (D-097) on the cube: through the midpoints K of AB and L of
+ * BC, parallel to BB₁ — the vertical rectangle KLL′K′. K and L are corners already; the two
+ * top corners are built against the construction itself, never against three points.
+ */
+describe('a section given by parallelism gives its letters like any other', () => {
+  function parallelCut(): { state: AppState; section: string; k: string; l: string } {
+    const start = createInitialState();
+    const mid = (a: string, b: string): Action => ({
+      type: 'add-derived-point',
+      def: { kind: 'midpoint', a: idOf(start, a), b: idOf(start, b) },
+    });
+    const withPoints = run(start, mid('A', 'B'), mid('B', 'C'));
+    const [k, l] = withPoints.scene.points.slice(-2).map((point) => point.id);
+    const state = run(withPoints, {
+      type: 'add-section',
+      plane: { refs: [k, l, idOf(start, 'B'), idOf(start, 'B1')], form: 'parallel-line' },
+    });
+    return { state, section: state.scene.sections[0].id, k, l };
+  }
+
+  it('is built by the press as one object, and refused a second time', () => {
+    const { state, section } = parallelCut();
+    expect(state.scene.sections).toEqual([{
+      id: section,
+      plane: state.scene.sections[0].plane,
+      form: 'parallel-line',
+    }]);
+    expect(state.created).toEqual({ kind: 'section', id: section });
+    expect(reducer(state, { type: 'undo' }).scene.sections).toEqual([]);
+    const [k, l, b, b1] = state.scene.sections[0].plane;
+    const again = run(state, { type: 'add-section', plane: { refs: [l, k, b1, b], form: 'parallel-line' } });
+    expect(again.scene.sections).toHaveLength(1);
+    expect(again.message?.text).toContain('Такое сечение уже построено');
+  });
+
+  it('asks the planner the form asks: the label names the construction', () => {
+    const { state } = parallelCut();
+    const [k, l, b, b1] = state.scene.sections[0].plane;
+    const plan = planSectionByDefinition(
+      state.scene, resolveScene(state.scene), facesOf(state.scene),
+      { refs: [k, l, b, b1], form: 'parallel-line' },
+    );
+    expect(plan).toMatchObject({ ok: true, plane: [k, l, b, b1], form: 'parallel-line', existing: true });
+    expect(plan.ok && plan.label).toBe('Построить сечение плоскостью (M, N ∥ BB₁)');
+    const broken = planSectionByDefinition(
+      state.scene, resolveScene(state.scene), facesOf(state.scene),
+      { refs: [k, k, b, b1], form: 'parallel-line' },
+    );
+    expect(broken).toEqual({ ok: false, reason: 'Две точки плоскости должны быть разными.' });
+  });
+
+  it('refuses a construction that fixes no plane, in words', () => {
+    const { state } = parallelCut();
+    const [k, l] = state.scene.sections[0].plane;
+    // KL ∥ AC: many planes through K and L are parallel to AC.
+    const refused = run(state, { type: 'add-section', plane: { refs: [k, l, idOf(state, 'A'), idOf(state, 'C')], form: 'parallel-line' } });
+    expect(refused.scene.sections).toHaveLength(1);
+    expect(refused.message?.text).toContain('параллельны: через');
+  });
+
+  it('writes its corners against the construction, with its form', () => {
+    const { state, section, k, l } = parallelCut();
+    const built = run(state, { type: 'add-section-parts', id: section });
+    const geometry = geometryOf(built, section);
+    const resolved = resolveScene(built.scene);
+    const places = sectionCorners(built.scene, built.scene.sections[0], geometry, resolved);
+    const ids = places.map((place) => place.pointId);
+    expect(ids).toContain(k);
+    expect(ids).toContain(l);
+    const created = built.scene.points.filter((point) => !state.scene.points.some((old) => old.id === point.id));
+    expect(created).toHaveLength(2);
+    for (const point of created) {
+      expect(point.def).toMatchObject({ kind: 'cross-plane', refs: state.scene.sections[0].plane, form: 'parallel-line' });
+      expect(ownedCorner(built.scene.sections[0], point.def)).toBe(true);
+      // A plane through points never owns them, even through the same ids.
+      expect(ownedCorner({ id: 'x', plane: state.scene.sections[0].plane.slice(0, 3) }, point.def)).toBe(false);
+    }
+    for (const [index, place] of places.entries()) {
+      expect(vEq(resolved.byId.get(place.pointId ?? '')?.position as never, geometry.polygon[index])).toBe(true);
+    }
+  });
+
+  it('recognises its own corners after the plane is moved, and rebuilds them there', () => {
+    const { state, section } = parallelCut();
+    const built = run(state, { type: 'add-section-parts', id: section });
+    const moved = run(built, { type: 'set-section-shift', id: section, shift: '-1/4' });
+    const resolved = resolveScene(moved.scene);
+    const faces = facesOf(moved.scene);
+    const stale = staleSectionParts(moved.scene, resolved, faces, section);
+    expect(stale.points).toHaveLength(2);
+    expect(sectionPartsState(moved.scene, resolved, faces, section)?.moved).toBe(true);
+
+    const rebuilt = run(moved, { type: 'rebuild-section-parts', id: section });
+    expect(staleSectionParts(rebuilt.scene, resolveScene(rebuilt.scene), facesOf(rebuilt.scene), section))
+      .toEqual({ points: [], segments: [] });
+    const geometry = geometryOf(rebuilt, section);
+    const live = resolveScene(rebuilt.scene);
+    for (const [index, place] of sectionCorners(rebuilt.scene, rebuilt.scene.sections[0], geometry, live).entries()) {
+      expect(place.pointId).toBeTruthy();
+      expect(vEq(live.byId.get(place.pointId ?? '')?.position as never, geometry.polygon[index])).toBe(true);
+    }
+    expect(rebuilt.scene.points.filter((point) => point.def.kind === 'cross-plane')
+      .every((point) => point.def.kind === 'cross-plane' && point.def.form === 'parallel-line' && point.def.shift === '-1/4')).toBe(true);
+  });
+
+  it('goes with a point of its construction, and the confirmation names it', () => {
+    const { state } = parallelCut();
+    const b1 = idOf(state, 'B1');
+    const after = withoutPoint(state.scene, b1);
+    expect(after.sections).toEqual([]);
+    expect(describeSection(state.scene, state.scene.sections[0])).toBe('сечение через M и N ∥ BB₁');
+    expect(describeRemoval(state.scene, after, b1)).toContain('сечение через M и N ∥ BB₁');
+  });
+
+  it('builds the centre of a sphere cut parallel to a plane against that construction', () => {
+    const sphere = run(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const bodyId = sphere.scene.bodies[0].id;
+    let scene = sphere.scene;
+    for (const [name, x, y, z] of [['M', '1', '0', '1'], ['P', '1', '0', '0'], ['Q', '0', '1', '0'], ['R', '-1', '0', '0']] as const) {
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
+    }
+    const built = run({ ...sphere, scene }, { type: 'add-section', plane: { refs: ['M', 'P', 'Q', 'R'], form: 'parallel-plane' }, target: bodyId });
+    expect(built.scene.sections).toHaveLength(1);
+    const id = built.scene.sections[0].id;
+    const plan = planSectionCenter(built.scene, resolveScene(built.scene), facesOf(built.scene), id);
+    expect(plan?.ok).toBe(true);
+    if (!plan?.ok) return;
+    const centre = plan.scene.points.find((point) => point.id === plan.pointId);
+    expect(centre?.def).toMatchObject({ kind: 'foot-plane', refs: ['M', 'P', 'Q', 'R'], form: 'parallel-plane' });
+    const found = resolveSections(plan.scene, resolveScene(plan.scene), facesOf(plan.scene)).find((section) => section.id === id);
+    if (found?.geometry?.kind !== 'circle') throw new Error('круг обязан быть кругом');
+    expect(vEq(resolveScene(plan.scene).byId.get(plan.pointId)?.position as never, found.geometry.center)).toBe(true);
+  });
+});
+
+/**
+ * The planners behind «Построить сечение через эту точку параллельно…»: the plane they
+ * store is the one worked out by hand, and every refusal carries its own sentence.
+ */
+describe('the sections built by parallelism', () => {
+  const template = (id: string): AppState => run(createInitialState(), { type: 'set-template', id });
+
+  /** A point built as the midpoint of two named ones, or the vertex of that name. */
+  function withMidpoints(state: AppState, ...pairs: [string, string][]): AppState {
+    return run(
+      state,
+      ...pairs.map(([a, b]): Action => ({
+        type: 'add-derived-point',
+        def: { kind: 'midpoint', a: idOf(state, a), b: idOf(state, b) },
+      })),
+    );
+  }
+
+  const named = (state: AppState, name: string) => idOf(state, name);
+  const positionOf = (state: AppState, name: string) => {
+    const position = resolveScene(state.scene).byId.get(idOf(state, name))?.position;
+    if (!position) throw new Error(`no position for ${name}`);
+    return position;
+  };
+  const line = (state: AppState, a: string, b: string): SceneObjectSelection => {
+    const ids: [string, string] = [named(state, a), named(state, b)];
+    return { kind: 'edge', key: canonicalEdgeKey(ids[0], ids[1]), pointIds: ids };
+  };
+  const point = (state: AppState, name: string): SceneObjectSelection => ({ kind: 'point', id: named(state, name) });
+
+  /** The plane a stored section stands on, read back as exact points: does `at` lie on it? */
+  function planeOf(state: AppState, id: string) {
+    const section = state.scene.sections.find((candidate) => candidate.id === id);
+    if (!section) throw new Error('no section');
+    const resolved = resolveScene(state.scene);
+    const plane = sectionBasePlane(state.scene, resolved, section);
+    if (typeof plane === 'string') throw new Error(plane);
+    return plane;
+  }
+  const onPlane = (plane: { point: V3; normal: V3 }, at: V3): boolean => radIsZero(vDot(plane.normal, vSub(at, plane.point)));
+  const isZero = (v: V3): boolean => radIsZero(v.x) && radIsZero(v.y) && radIsZero(v.z);
+  const parallelTo = (plane: { normal: V3 }, direction: V3): boolean => radIsZero(vDot(plane.normal, direction));
+
+  function build(state: AppState, selections: SceneObjectSelection[]) {
+    const resolved = resolveScene(state.scene);
+    const { ref, plan } = planSectionThrough(state.scene, resolved, facesOf(state.scene), selections);
+    if (!plan.ok || !ref) throw new Error(plan.ok ? 'no ref' : plan.reason);
+    const built = run(state, { type: 'add-section', plane: ref });
+    return { ref, plan, built, id: built.scene.sections.at(-1)!.id };
+  }
+
+  it('§7 упр. 7б: through A₁ and the midpoint of D₁C₁, parallel to BC₁', () => {
+    const state = withMidpoints(template('cube'), ['D1', 'C1']);
+    const m = state.scene.points.at(-1)!.name;
+    const { ref, built, id, plan } = build(state, [point(state, 'A1'), point(state, m), line(state, 'B', 'C1')]);
+    expect(ref.form).toBe('parallel-line');
+    expect(plan.label).toBe(`Построить сечение плоскостью (A₁, ${m} ∥ BC₁)`);
+    const plane = planeOf(built, id);
+    expect(onPlane(plane, positionOf(built, 'A1'))).toBe(true);
+    expect(onPlane(plane, positionOf(built, m))).toBe(true);
+    expect(parallelTo(plane, vSub(positionOf(built, 'C1'), positionOf(built, 'B')))).toBe(true);
+    // By hand the cube is a unit lattice: BC₁ is the diagonal of a side face, the plane
+    // holds it in a parallel one, so it does not pass through B.
+    expect(onPlane(plane, positionOf(built, 'B'))).toBe(false);
+  });
+
+  it('§7 упр. 8б: a point and two lines fix the plane parallel to both', () => {
+    const state = template('cube');
+    const { ref, built, id } = build(state, [point(state, 'A1'), line(state, 'B', 'C'), line(state, 'B', 'D')]);
+    expect(ref.form).toBe('parallel-lines');
+    const plane = planeOf(built, id);
+    expect(onPlane(plane, positionOf(built, 'A1'))).toBe(true);
+    expect(parallelTo(plane, vSub(positionOf(built, 'C'), positionOf(built, 'B')))).toBe(true);
+    expect(parallelTo(plane, vSub(positionOf(built, 'D'), positionOf(built, 'B')))).toBe(true);
+    // Both lines are in the base, so the plane is the one through A₁ parallel to it: the top.
+    expect(onPlane(plane, positionOf(built, 'B1'))).toBe(true);
+  });
+
+  it('§9 упр. 2е: through D₁ parallel to the plane of A, M, N', () => {
+    const state = withMidpoints(template('cube'), ['D', 'D1'], ['B', 'C']);
+    const [m, n] = state.scene.points.slice(-2).map((p) => p.name);
+    // The plane AMN is given as a section first, then a parallel one is built without nesting.
+    const threePoints = run(state, { type: 'add-section', plane: { refs: [named(state, 'A'), named(state, m), named(state, n)] } });
+    const first = { built: threePoints, id: threePoints.scene.sections[0].id };
+    const second = build(first.built, [{ kind: 'section', id: first.id }, point(first.built, 'D1')]);
+    expect(second.ref.form).toBe('parallel-plane');
+    expect(second.ref.refs).toEqual([named(first.built, 'D1'), named(first.built, 'A'), named(first.built, m), named(first.built, n)]);
+    const one = planeOf(second.built, first.id);
+    const two = planeOf(second.built, second.id);
+    expect(isZero(vCross(one.normal, two.normal))).toBe(true);
+    expect(onPlane(two, positionOf(second.built, 'D1'))).toBe(true);
+    expect(onPlane(one, positionOf(second.built, 'D1'))).toBe(false);
+  });
+
+  it('§9 упр. 2а: a face and a point on a pyramid write the face in its display traversal', () => {
+    const state = template('pyramid');
+    const faces = facesOf(state.scene);
+    const face = faces.find((candidate) => candidate.ids.length === 3);
+    if (!face) throw new Error('the pyramid has no triangular face');
+    const outside = state.scene.points.find((p) => !face.ids.includes(p.id) && p.role !== undefined) ?? state.scene.points.find((p) => !face.ids.includes(p.id));
+    if (!outside) throw new Error('no outside point');
+    const selections: SceneObjectSelection[] = [{ kind: 'point', id: outside.id }, { kind: 'face', ids: [...face.ids] }];
+    const { ref } = planSectionThrough(state.scene, resolveScene(state.scene), faces, selections);
+    expect(ref?.form).toBe('parallel-plane');
+    expect(ref?.refs[0]).toBe(outside.id);
+    expect(new Set(ref?.refs.slice(1))).toEqual(new Set(face.ids));
+  });
+
+  it('§10 пр. 1: the pair of parallel sections through AN and DM on a tetrahedron', () => {
+    const state = withMidpoints(template('tetrahedron'), ['B', 'D'], ['B', 'C']);
+    const [n, m] = state.scene.points.slice(-2).map((p) => p.name);
+    const resolved = resolveScene(state.scene);
+    const pair = planParallelSectionPair(state.scene, resolved, facesOf(state.scene), [
+      [named(state, 'A'), named(state, n)],
+      [named(state, 'D'), named(state, m)],
+    ]);
+    if (!pair.ok) throw new Error(pair.reason);
+    expect(pair.done).toBe(false);
+    expect(pair.label).toBe(`Построить сечения через A${n} ∥ D${m} и через D${m} ∥ A${n}`);
+    expect(pair.sections.map((section) => section.ref.form)).toEqual(['parallel-line', 'parallel-line']);
+    expect(pair.sections.map((section) => section.plan.existing)).toEqual([false, false]);
+    const built = run(state, { type: 'add-parallel-section-pair', a: [named(state, 'A'), named(state, n)], b: [named(state, 'D'), named(state, m)] });
+    expect(built.scene.sections).toHaveLength(2);
+    // The planes are parallel, distinct, and each holds its own line.
+    const [one, two] = built.scene.sections.map((section) => planeOf(built, section.id));
+    expect(isZero(vCross(one.normal, two.normal))).toBe(true);
+    expect(onPlane(one, positionOf(built, 'A'))).toBe(true);
+    expect(onPlane(one, positionOf(built, n))).toBe(true);
+    expect(onPlane(two, positionOf(built, 'D'))).toBe(true);
+    expect(onPlane(two, positionOf(built, m))).toBe(true);
+    expect(onPlane(one, positionOf(built, 'D'))).toBe(false);
+  });
+
+  it('the pair builds none when the lines are not skew, or when a plane does not cut', () => {
+    const state = template('cube');
+    const resolved = resolveScene(state.scene);
+    const ends = (a: string, b: string): [string, string] => [named(state, a), named(state, b)];
+    const meeting = planParallelSectionPair(state.scene, resolved, facesOf(state.scene), [ends('A', 'B'), ends('B', 'C')]);
+    expect(meeting).toEqual({ ok: false, reason: 'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.' });
+    // AB and CA₁ are skew, but the plane through AB parallel to CA₁ only touches the cube
+    // along AB: the pair is refused whole, in the words of the plane that failed.
+    const touching = planParallelSectionPair(state.scene, resolved, facesOf(state.scene), [ends('A', 'B'), ends('C', 'A1')]);
+    expect(touching).toEqual({
+      ok: false,
+      reason: 'Сечение через AB ∥ CA₁ не строится. Плоскость касается многогранника по ребру AB.',
+    });
+    const same = planParallelSectionPair(state.scene, resolved, facesOf(state.scene), [ends('A', 'B'), ends('B', 'A')]);
+    expect(same).toEqual({ ok: false, reason: 'Выберите две разные прямые.' });
+  });
+
+  it('refuses in the words of 2.2 and 2.9', () => {
+    const state = template('cube');
+    const resolved = resolveScene(state.scene);
+    const faces = facesOf(state.scene);
+    const refusal = (selections: SceneObjectSelection[]): string => {
+      const { plan } = planSectionThrough(state.scene, resolved, faces, selections);
+      if (plan.ok) throw new Error('was built');
+      return plan.reason;
+    };
+    expect(refusal([line(state, 'A', 'B'), line(state, 'D', 'C')])).toContain('параллельны');
+    expect(refusal([line(state, 'A', 'B'), line(state, 'B', 'C')])).toMatch(/^Прямые пересекаются/);
+    expect(refusal([line(state, 'A', 'B'), line(state, 'B', 'A')])).toBe('Выберите две разные прямые.');
+    // A line that lies in the plane through the two points is not parallel to it (D-013).
+    expect(refusal([point(state, 'A'), point(state, 'B'), line(state, 'B', 'C')])).toContain('лежит в плоскости');
+    expect(refusal([point(state, 'A'), point(state, 'B')])).toMatch(/^Выберите точки/);
+  });
+
+  it('a section that is already there is named as existing, whatever way it was asked for', () => {
+    const state = template('cube');
+    const first = build(state, [point(state, 'A'), point(state, 'C'), line(state, 'B', 'B1')]);
+    // The same plane by the other order of the points is one object (D-039).
+    const { plan } = planSectionThrough(first.built.scene, resolveScene(first.built.scene), facesOf(first.built.scene), [
+      point(first.built, 'C'), point(first.built, 'A'), line(first.built, 'B1', 'B'),
+    ]);
+    expect(plan.ok && plan.existing).toBe(true);
   });
 });

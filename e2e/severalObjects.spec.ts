@@ -82,10 +82,44 @@ test('the first click on an edge already offers what it can do with another obje
   // it will ask for the object that is still missing.
   await expect(group.getByRole('button')).toHaveText([
     'Построить сечение через эту прямую и точку…',
+    'Построить сечение через эту прямую параллельно другой прямой…',
+    'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
     'Построить точку пересечения с другой прямой…',
+    'Провести через точку прямую, параллельную этой…',
+    'Спроектировать отрезок на плоскость вдоль прямой…',
+    'Построить отрезок между этой и другой прямой параллельно прямой…',
     'Построить проекцию точки на эту прямую…',
     'Найти угол с другой прямой…',
   ]);
+});
+
+/**
+ * The context menu of an edge carries the constructions between lines beside the sections and
+ * the intersection, and pressing one starts the same request the inspector's button does: the
+ * menu is another way to the same action (D-072), not a second model of it.
+ */
+test('the menu of an edge offers the parallel constructions and starts the same request', async ({ page }) => {
+  const [a, b] = await pointCentres(page, ['A', 'B']);
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Канвас сцены не отрисован');
+  const spot = middle(a, b);
+  await page.mouse.click(box.x + box.width * spot[0], box.y + box.height * spot[1], { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Действия с объектом' });
+  await expect(menu).toBeVisible();
+  for (const name of [
+    'Построить сечение через эту прямую и точку…',
+    'Построить сечение через эту прямую параллельно другой прямой…',
+    'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
+    'Построить точку пересечения с другой прямой…',
+    'Провести через точку прямую, параллельную этой…',
+    'Спроектировать отрезок на плоскость вдоль прямой…',
+    'Построить отрезок между этой и другой прямой параллельно прямой…',
+  ]) {
+    await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  }
+  await menu.getByRole('menuitem', { name: 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…', exact: true }).click();
+  await expect(captureBar(page)).toBeVisible();
+  await expect(captureBar(page).locator('strong')).toHaveText('Пара параллельных сечений');
 });
 
 /**
@@ -322,7 +356,7 @@ test('a set with no common action says which combinations do have one', async ({
   const several = severalInspector(page);
   await expect(chosenObjects(page)).toHaveCount(2);
   await expect(several.locator('.callout')).toHaveText(
-    'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или три точки.',
+    'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или сечение, три точки, две точки и прямую или точку и две прямые.',
   );
   // Nothing is offered at all — and the callout above is what says so, rather than an
   // empty group heading promising actions that are not there.

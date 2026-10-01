@@ -10,11 +10,14 @@ import { radToPlain, vecToLabel } from '../math/format';
 import {
   resolveSections,
   sectionOutcome,
+  sectionShiftRange,
   type SectionGeometry,
   type SectionPolygonGeometry,
   type SectionTarget,
 } from './sections';
-import { canonicalEdgeKey, resolveScene, sceneFromTemplate, sectionId, sectionOnPlane, withSection } from './scene';
+import { canonicalEdgeKey, describeSection, resolveScene, sceneFromTemplate, sectionId, sectionOnPlane, updateSection, withSection } from './scene';
+import type { PlaneRef } from './planeRef';
+import { radIsZero } from '../math/rad';
 import type { PointDef, Scene, ScenePoint } from './types';
 
 function template(id: string, params: Record<string, string>): Scene {
@@ -427,4 +430,248 @@ describe('round solids, over a sweep of cutting planes', () => {
       }
     }
   }
+});
+
+/**
+ * Sections whose plane is given by parallelism (D-097), swept over the anchors of two
+ * figures rather than checked on chosen cases: every construction is laid against the
+ * polyhedron, and the object's answer is compared with `crossSection` on the plane computed
+ * here by hand — through the given point, with the cross product of the given directions (or
+ * the given plane's normal) as its normal.
+ */
+describe('sections given by parallelism, over a sweep', () => {
+  const figures: [string, Scene][] = [
+    ['куб', template('cube', { a: '4' })],
+    ['правильная треугольная пирамида', template('pyramid', { n: '3', a: '6', h: '4' })],
+  ];
+
+  /** Every `stride`-th item; deterministic, so a failure reproduces. */
+  const thin = <T,>(items: T[], cap: number) => {
+    const stride = Math.max(1, Math.ceil(items.length / cap));
+    return items.filter((_, index) => index % stride === 0);
+  };
+
+  interface Case { ref: PlaneRef; point: string; normal: V3; degenerate: string | null }
+
+  function expectOracle(scene: Scene, faces: readonly FigureFace[], resolved: ReturnType<typeof resolveScene>, item: Case): 'polygon' | 'none' {
+    const [section] = resolveSections(withSection(scene, item.ref), resolved, faces);
+    expect(section.form).toBe(item.ref.form);
+    if (item.degenerate !== null) {
+      expect(section.geometry).toBeNull();
+      expect(section.error, JSON.stringify(item.ref)).toContain(item.degenerate);
+      return 'none';
+    }
+    const at = resolved.byId.get(item.point)?.position as V3;
+    const oracle = crossSection(faces.map((face) => face.positions), { point: at, normal: item.normal });
+    if (!section.geometry) {
+      expect(!oracle.ok || oracle.section.kind !== 'polygon', JSON.stringify(item.ref)).toBe(true);
+      expect(section.error ?? section.contact?.text).toBeTruthy();
+      return 'none';
+    }
+    if (!oracle.ok || oracle.section.kind !== 'polygon') throw new Error(`${JSON.stringify(item.ref)}: оракул не дал многоугольника`);
+    const polygon = polygonOf(section.geometry).polygon;
+    expect(polygon.length).toBe(oracle.section.polygon.length);
+    for (const [index, corner] of polygon.entries()) expect(vEq(corner, oracle.section.polygon[index])).toBe(true);
+    return 'polygon';
+  }
+
+  for (const [name, base] of figures) {
+    const { scene, ids } = planeAnchors(base);
+    const { resolved, faces } = figureOf(scene);
+    const pos = (id: string) => resolved.byId.get(id)?.position as V3;
+    const vertices = resolved.valid.filter((point) => point.role === 'vertex').map((point) => point.id);
+    const lines: [string, string][] = [];
+    for (let i = 0; i < vertices.length; i += 1) {
+      for (let j = i + 1; j < vertices.length; j += 1) lines.push([vertices[i], vertices[j]]);
+    }
+
+    it(`through two points parallel to a line — ${name}`, () => {
+      const cases: Case[] = [];
+      for (let i = 0; i < ids.length; i += 1) {
+        for (let j = i + 1; j < ids.length; j += 1) {
+          for (const [a, b] of lines) {
+            const [p, q] = [ids[i], ids[j]];
+            const normal = vCross(vSub(pos(q), pos(p)), vSub(pos(b), pos(a)));
+            const degenerate = vIsZero(normal)
+              ? 'параллельны: через'
+              : radIsZero(vDot(normal, vSub(pos(a), pos(p)))) ? 'лежит в плоскости через' : null;
+            cases.push({ ref: { refs: [p, q, a, b], form: 'parallel-line' }, point: p, normal, degenerate });
+          }
+        }
+      }
+      const chosen = thin(cases, 150);
+      const outcomes = chosen.map((item) => expectOracle(scene, faces, resolved, item));
+      expect(outcomes.filter((outcome) => outcome === 'polygon').length).toBeGreaterThan(20);
+      expect(chosen.some((item) => item.degenerate !== null)).toBe(true);
+    });
+
+    it(`through a point parallel to two lines — ${name}`, () => {
+      const cases: Case[] = [];
+      for (const m of ids) {
+        for (let i = 0; i < lines.length; i += 1) {
+          for (let j = i + 1; j < lines.length; j += 1) {
+            const [[a, b], [c, d]] = [lines[i], lines[j]];
+            const normal = vCross(vSub(pos(b), pos(a)), vSub(pos(d), pos(c)));
+            const degenerate = vIsZero(normal)
+              ? 'точка и одно направление не задают плоскость'
+              : radIsZero(vDot(normal, vSub(pos(a), pos(m)))) || radIsZero(vDot(normal, vSub(pos(c), pos(m))))
+                ? 'а не параллельна ей'
+                : null;
+            cases.push({ ref: { refs: [m, a, b, c, d], form: 'parallel-lines' }, point: m, normal, degenerate });
+          }
+        }
+      }
+      const chosen = thin(cases, 150);
+      const outcomes = chosen.map((item) => expectOracle(scene, faces, resolved, item));
+      expect(outcomes.filter((outcome) => outcome === 'polygon').length).toBeGreaterThan(20);
+    });
+
+    it(`through a point parallel to a face — ${name}`, () => {
+      const cases: Case[] = [];
+      for (const m of ids) {
+        for (const face of faces) {
+          if (face.ids.includes(m)) continue;
+          const through = planeFromPoints(face.positions[0], face.positions[1], face.positions[2]) as Plane;
+          const degenerate = radIsZero(vDot(through.normal, vSub(pos(m), face.positions[0]))) ? 'сама эта плоскость' : null;
+          cases.push({ ref: { refs: [m, ...face.ids], form: 'parallel-plane' }, point: m, normal: through.normal, degenerate });
+        }
+      }
+      const chosen = thin(cases, 150);
+      const outcomes = chosen.map((item) => expectOracle(scene, faces, resolved, item));
+      expect(outcomes.filter((outcome) => outcome === 'polygon').length).toBeGreaterThan(10);
+      expect(chosen.some((item) => item.degenerate !== null)).toBe(true);
+    });
+  }
+});
+
+describe('a section given by parallelism', () => {
+  const cube = template('cube', { a: '4' });
+  const withMids = [['K', 'A', 'B'], ['L', 'B', 'C'], ['N', 'A1', 'B1']].reduce(
+    (scene, [id, a, b]) => withAux(scene, id, { kind: 'midpoint', a, b }),
+    cube,
+  );
+
+  it('states a contact rather than an error, with the touched vertex', () => {
+    // Through A parallel to BDA₁: x + y + z = 0 meets the cube only at A.
+    const { resolved, faces } = figureOf(cube);
+    const [section] = resolveSections(withSection(cube, { refs: ['A', 'B', 'D', 'A1'], form: 'parallel-plane' }), resolved, faces);
+    expect(section.geometry).toBeNull();
+    expect(section.error).toBeNull();
+    expect(section.contact?.text).toBe('Плоскость касается многогранника в вершине A');
+  });
+
+  it('refuses in the definition\'s own words', () => {
+    const { resolved, faces } = figureOf(withMids);
+    const refusal = (ref: PlaneRef) => resolveSections(withSection(withMids, ref), resolved, faces)[0].error;
+    // AD lies in the base, and K, L lie in the base too.
+    expect(refusal({ refs: ['K', 'L', 'A', 'D'], form: 'parallel-line' }))
+      .toBe('Прямая AD лежит в плоскости через K и L, а не параллельна ей: задайте эту плоскость тремя точками или через прямую и точку');
+    // KL ∥ AC.
+    expect(refusal({ refs: ['K', 'L', 'A1', 'C1'], form: 'parallel-line' }))
+      .toBe('Прямые KL и A₁C₁ параллельны: через K и L проходит много плоскостей, параллельных A₁C₁');
+    expect(refusal({ refs: ['K', 'A', 'B', 'A', 'A1'], form: 'parallel-lines' }))
+      .toBe('Прямая AB проходит через K, поэтому лежит в плоскости через K параллельно AB и AA₁, а не параллельна ей');
+    expect(refusal({ refs: ['K', 'A', 'B', 'C', 'D'], form: 'parallel-plane' }))
+      .toBe('Точка K лежит в плоскости ABCD: параллельная ей плоскость через K — сама эта плоскость');
+  });
+
+  it('is moved across the same range as the same plane given by three points', () => {
+    // The plane through K and L parallel to BB₁ is the plane KLN: N = K + (B₁ − B).
+    const byLine = withSection(withMids, { refs: ['K', 'L', 'B', 'B1'], form: 'parallel-line' });
+    const byPoints = withSection(withMids, ['K', 'L', 'N']);
+    const { resolved, faces } = figureOf(withMids);
+    const one = sectionShiftRange(byLine, resolved, faces, byLine.sections[0]);
+    const two = sectionShiftRange(byPoints, resolved, faces, byPoints.sections[0]);
+    if (typeof one === 'string' || typeof two === 'string') throw new Error(`${one} / ${two}`);
+    expect(radToPlain(one.min)).toBe(radToPlain(two.min));
+    expect(radToPlain(one.max)).toBe(radToPlain(two.max));
+    expect(one.extentSq && radToPlain(one.extentSq)).toBe(two.extentSq && radToPlain(two.extentSq));
+
+    // And moved by one share, the two cut out the same polygon.
+    const shift = (scene: Scene) => updateSection(scene, scene.sections[0].id, { shift: '-1/4' });
+    const [moved] = resolveSections(shift(byLine), resolved, faces);
+    const [same] = resolveSections(shift(byPoints), resolved, faces);
+    expect(polygonOf(moved.geometry).polygon.map(vecToLabel)).toEqual(polygonOf(same.geometry).polygon.map(vecToLabel));
+  });
+
+  it('cuts a sphere where the parallel plane runs', () => {
+    const sphere = [['P', '0', '0', '2'], ['Q0', '0', '0', '0'], ['Q1', '1', '0', '0'], ['Q2', '0', '1', '0']].reduce(
+      (scene, [id, x, y, z]) => withAux(scene, id, { kind: 'coords', x, y, z }),
+      template('sphere', { r: '5' }),
+    );
+    const bodyId = sphere.bodies[0].id;
+    const scene = withSection(sphere, { refs: ['P', 'Q0', 'Q1', 'Q2'], form: 'parallel-plane' }, bodyId);
+    const { resolved, faces } = figureOf(scene);
+    const [section] = resolveSections(scene, resolved, faces);
+    const geometry = resolveBodies(scene, resolved)[0].geometry;
+    const base = planeFromPoints(positionOf(scene, 'Q0'), positionOf(scene, 'Q1'), positionOf(scene, 'Q2')) as Plane;
+    const oracle = solidSection(geometry as NonNullable<typeof geometry>, { point: positionOf(scene, 'P'), normal: base.normal });
+    expect(oracle.ok).toBe(true);
+    if (!oracle.ok || oracle.section.kind !== 'circle' || section.geometry?.kind !== 'circle') throw new Error('круг обязан быть кругом');
+    expect(radToPlain(section.geometry.radiusSq)).toBe(radToPlain(oracle.section.radiusSq));
+    expect(vEq(section.geometry.center, oracle.section.center)).toBe(true);
+  });
+});
+
+describe('the identity and the name of a section given by parallelism', () => {
+  const pyramid = template('pyramid', { n: '3', a: '6', h: '4' });
+  const apex = pyramid.points.find((point) => point.role === 'vertex' && point.name === 'S')?.id ?? 'S';
+  const scene = [['K', 'A', apex], ['L', 'B', apex]].reduce(
+    (current, [id, a, b]) => withAux(current, id, { kind: 'midpoint', a, b }),
+    pyramid,
+  );
+
+  it('keeps every three-point id and gives each form its own', () => {
+    expect(sectionId({ refs: ['C', 'A', 'B'] })).toBe('x:A|B|C');
+    expect(sectionId({ refs: ['C', 'A', 'B'] }, 'body-1')).toBe('x:body-1:A|B|C');
+    expect(sectionId({ refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' })).toBe('x:parallel-line:K|L//C|S');
+    expect(sectionId({ refs: ['M', 'A', 'B', 'C'], form: 'parallel-plane' }, 'body-1')).toBe('x:body-1:parallel-plane:M//A|B|C');
+    // The same construction spelt the other way round is the same object (D-039)…
+    const once = withSection(scene, { refs: ['K', 'L', apex, 'C'], form: 'parallel-line' });
+    expect(withSection(once, { refs: ['L', 'K', 'C', apex], form: 'parallel-line' }).sections).toHaveLength(1);
+    expect(sectionOnPlane(once, { refs: ['L', 'K', 'C', apex], form: 'parallel-line' })?.id).toBe(once.sections[0].id);
+    // …and a plane given by points never meets it.
+    expect(sectionOnPlane(once, ['K', 'L', apex])).toBeNull();
+    expect(once.sections[0]).toEqual({ id: once.sections[0].id, plane: ['K', 'L', apex, 'C'], form: 'parallel-line' });
+  });
+
+  // Inside a plane's definition a line keeps the order the teacher gave (like «сечение MNK»),
+  // not the figure's traversal: the refs write S then C, so it reads «SC», and «CS» when the
+  // teacher gave C then S — the same plane either way.
+  it('is named by its construction, and a moved one by the plane it stays parallel to', () => {
+    const line = withSection(scene, { refs: ['K', 'L', apex, 'C'], form: 'parallel-line' });
+    expect(describeSection(line, line.sections[0])).toBe('сечение через K и L ∥ SC');
+    expect(describeSection(line, line.sections[0], 'dative')).toBe('сечению через K и L ∥ SC');
+    expect(describeSection(line, { ...line.sections[0], shift: '1/8' })).toBe('сечение ∥ (K, L ∥ SC)');
+    const lines = withSection(scene, { refs: ['K', apex, 'C', 'A', 'B'], form: 'parallel-lines' });
+    expect(describeSection(lines, lines.sections[0])).toBe('сечение через K ∥ SC и AB');
+    const reversed = withSection(scene, { refs: ['K', 'L', 'C', apex], form: 'parallel-line' });
+    expect(describeSection(reversed, reversed.sections[0])).toBe('сечение через K и L ∥ CS');
+    expect(reversed.sections[0].id).toBe(line.sections[0].id);
+    const swapped = withSection(scene, { refs: ['K', 'C', apex, 'B', 'A'], form: 'parallel-lines' });
+    expect(describeSection(swapped, swapped.sections[0])).toBe('сечение через K ∥ CS и BA');
+    const plane = withSection(scene, { refs: ['K', 'A', 'B', 'C'], form: 'parallel-plane' });
+    expect(describeSection(plane, plane.sections[0])).toBe('сечение через K ∥ (ABC)');
+    // A three-point section keeps its name letter for letter.
+    const three = withSection(scene, ['K', 'L', 'C']);
+    expect(describeSection(three, three.sections[0])).toBe('сечение KLC');
+    expect(describeSection(three, { ...three.sections[0], shift: '1/8' })).toBe('сечение ∥ KLC');
+  });
+
+  it('names a line in a refusal the way its name does', () => {
+    // SA passes through K, so it lies in every plane through K and L: the refusal writes it
+    // S, A, as the section's name does, not as the figure would call the edge.
+    const { resolved, faces } = figureOf(scene);
+    const [section] = resolveSections(withSection(scene, { refs: ['K', 'L', apex, 'A'], form: 'parallel-line' }), resolved, faces);
+    expect(section.error).toBe('Прямая SA лежит в плоскости через K и L, а не параллельна ей: задайте эту плоскость тремя точками или через прямую и точку');
+  });
+
+  it('names the body it cuts', () => {
+    const sphere = [['P', '0', '0', '2'], ['Q0', '0', '0', '0'], ['Q1', '1', '0', '0'], ['Q2', '0', '1', '0']].reduce(
+      (current, [id, x, y, z]) => withAux(current, id, { kind: 'coords', x, y, z }),
+      template('sphere', { r: '5' }),
+    );
+    const cut = withSection(sphere, { refs: ['P', 'Q0', 'Q1', 'Q2'], form: 'parallel-plane' }, sphere.bodies[0].id);
+    expect(describeSection(cut, cut.sections[0])).toMatch(/^сечение шара через P ∥ \(/);
+  });
 });

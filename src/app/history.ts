@@ -1,13 +1,13 @@
 import type { MeasureScale } from '../math/dimension';
 import type { Scene } from '../model/types';
-import type { TaskKind } from '../solve/types';
+import type { SlotValue, TaskKind } from '../solve/types';
 import type { StatementState } from './document';
 
 /** One undoable mathematical state. Presentation-only state never enters undo. */
 export interface DraftSnapshot {
   scene: Scene;
   taskKind: TaskKind;
-  slots: Record<string, string[]>;
+  slots: Record<string, SlotValue>;
   statement: StatementState;
   scale: MeasureScale;
   figureEdited: boolean;

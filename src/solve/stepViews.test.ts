@@ -12,6 +12,7 @@ import { libraryInput, librarySolutions } from '../tasks/libraryCorpus.testSuppo
 import { solve } from './solvers';
 import { stepPlaneLabel } from './stepViews';
 import type { Cue, Pt, StepView, TaskKind } from './types';
+import { combos, planesOf, spread, world } from './worlds.testSupport';
 
 const perpendicular = (u: V3, d: V3): boolean => radIsZero(vDot(u, d));
 const parallel = (u: V3, d: V3): boolean => vIsZero(vCross(u, d));
@@ -21,7 +22,10 @@ const direction = (points: readonly Pt[]): V3 => vSub(points[1].position, points
 const CASES = librarySolutions();
 
 /** The direction the task itself says a view must run along, or across. */
-function oracle(kind: TaskKind, slots: Record<string, Pt[]>): { along?: V3; inPlaneOf?: V3 } | null {
+function oracle(kind: TaskKind, slots: Record<string, Pt[]>, planes: Record<string, unknown> = {}): { along?: V3; inPlaneOf?: V3 } | null {
+  // A plane given by parallelism is held whole; its exact normal is the direction to look along.
+  const given = (planes.plane ?? null) as { plane: { normal: V3 } } | null;
+  if ((kind === 'section' || kind === 'section-kind') && given && typeof given === 'object') return { along: given.plane.normal };
   switch (kind) {
     case 'dihedral-edge': return { along: direction(slots.edge) };
     case 'angle-planes': return { along: vCross(normalOf(slots.plane1), normalOf(slots.plane2)) };
@@ -31,7 +35,8 @@ function oracle(kind: TaskKind, slots: Record<string, Pt[]>): { along?: V3; inPl
     case 'distance-point-line': return { along: direction(slots.line) };
     case 'distance-skew-lines': return { along: direction(slots.l1) };
     case 'triangle-area': return { along: normalOf(slots.tri) };
-    case 'section': return { along: normalOf(slots.plane) };
+    case 'section':
+    case 'section-kind': return { along: normalOf(slots.plane) };
     default: return null;
   }
 }
@@ -72,7 +77,17 @@ describe('the viewpoint of a solution step', () => {
   it('runs along what the task names, over every library task and method', () => {
     let viewed = 0;
     for (const { task, method, input, faces, solution } of CASES) {
-      const expected = oracle(task.kind, input.slots);
+      if (task.kind === 'segment-plane-ratio' || task.kind === 'segment-plane-length') {
+        // The look of the coordinate steps runs along the plane (swept over every figure below); the trace steps
+        // stand on the face they argue on, like a section's.
+        const given = input.planes?.plane;
+        const normal = typeof given === 'object' ? given.plane.normal : normalOf(input.slots.plane);
+        for (const step of solution.steps) {
+          if (step.view && method === 'coordinate') expect(normal && perpendicular(step.view.direction, normal), `${task.id} / ${step.id}: along the plane`).toBe(true);
+        }
+        continue;
+      }
+      const expected = oracle(task.kind, input.slots, input.planes);
       for (const step of solution.steps) {
         const where = `${task.id} / ${method} / ${step.id}`;
         const view = step.view;
@@ -136,7 +151,7 @@ describe('the viewpoint of a solution step', () => {
 
   it('is given to every step that draws the angle, the figure or the distance of its task', () => {
     for (const { task, method, input, solution } of CASES) {
-      const expected = oracle(task.kind, input.slots);
+      const expected = oracle(task.kind, input.slots, input.planes);
       if (!expected) continue;
       for (const [index, step] of solution.steps.entries()) {
         const where = `${task.id} / ${method} / ${step.id}`;
@@ -150,7 +165,7 @@ describe('the viewpoint of a solution step', () => {
         if (task.kind.startsWith('distance-') && index === solution.steps.length - 1) {
           expect(step.view, `${where}: the concluding step is read along its subject`).toBeDefined();
         }
-        if ((task.kind === 'triangle-area' || task.kind === 'section') && index === solution.steps.length - 1) {
+        if ((task.kind === 'triangle-area' || task.kind === 'section' || task.kind === 'section-kind') && index === solution.steps.length - 1) {
           expect(step.view?.trueShape, `${where}: the area is read face on`).toBe(true);
         }
       }
@@ -187,7 +202,7 @@ describe('the viewpoint of a solution step', () => {
   });
 
   it('leaves equations, volumes and surface areas without a viewpoint', () => {
-    const unviewed: readonly TaskKind[] = ['plane-equation', 'tetrahedron-volume', 'solid-volume', 'solid-surface-area'];
+    const unviewed: readonly TaskKind[] = ['segment-length', 'segment-ratio', 'lines-position', 'plane-equation', 'tetrahedron-volume', 'solid-volume', 'solid-surface-area'];
     for (const { task, solution } of CASES) {
       if (!unviewed.includes(task.kind)) continue;
       expect(solution.steps.filter((step) => step.view).map((step) => step.id), task.id).toEqual([]);
@@ -208,8 +223,8 @@ describe('the viewpoint of a solution step', () => {
         if (!step.view?.trueShape) continue;
         const where = `${task.id} / ${method} / ${step.id}`;
         const { short } = step.view.plane;
-        // The letters of named points, or an angle in school notation.
-        expect(short, where).toMatch(/^(?:[A-Z][₀-₉]*)+$|^∠/u);
+        // The letters of named points, an angle in school notation, or a plane given by parallelism.
+        expect(short, where).toMatch(/^(?:[A-Z][₀-₉]*)+$|^∠|^\(.+\)$/u);
         if (short.startsWith('∠')) {
           expect(['dihedral-edge', 'angle-planes', 'angle-lines', 'angle-line-plane'], where).toContain(task.kind);
         }
@@ -223,3 +238,45 @@ describe('the viewpoint of a solution step', () => {
   });
 });
 
+
+describe('the viewpoint of a plane-and-segment solution', () => {
+  const FIGURES = [
+    world('cube', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' }]),
+    world('pyramid', { n: '4', a: '6', h: '4', origin: 'center' }, [{ name: 'M', a: 'S', b: 'C' }]),
+    world('tetrahedron', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }]),
+  ];
+
+  it('looks along the plane and across the segment, aimed at where they meet, on the steps that draw the segment', () => {
+    let viewed = 0;
+    for (const w of FIGURES) {
+      for (const { label, given } of spread(planesOf(w), 60)) {
+        for (const [from, to] of spread(combos(w.points, 2), 12)) {
+          for (const kind of ['segment-plane-ratio', 'segment-plane-length'] as const) {
+            const outcome = solve(kind, { ...w.input, slots: { plane: given.through, from: [from], to: [to] }, planes: { plane: given } });
+            if (!outcome.ok) continue;
+            const where = `${label} ${from.name}${to.name} ${kind}`;
+            const n = given.plane.normal;
+            const u = vSub(to.position, from.position);
+            for (const step of outcome.solution.steps) {
+              const draws = strokes(step.cues).length > 0;
+              expect(step.view !== undefined, `${where} / ${step.id}: a view exactly where the segment is drawn`).toBe(draws);
+              const view = step.view;
+              if (!view) continue;
+              viewed += 1;
+              expect(view.trueShape, where).toBe(false);
+              // The plane is edge-on: the look lies in it, and the segment is across the look.
+              expect(perpendicular(view.direction, n), `${where}: the plane is seen edge-on`).toBe(true);
+              expect(vIsZero(view.direction), where).toBe(false);
+              // The segment is at its true length unless it is itself perpendicular to the plane.
+              if (!parallel(u, n)) expect(perpendicular(view.direction, u), `${where}: the segment is at its true length`).toBe(true);
+              expect(onCameraSide(view), where).toBe(true);
+              // Aimed at the point the line meets the plane: on both.
+              expect(view.aim && perpendicular(vSub(view.aim, given.plane.point), n) && parallel(vSub(view.aim, from.position), u), `${where}: aimed at the meeting`).toBe(true);
+            }
+          }
+        }
+      }
+    }
+    expect(viewed).toBeGreaterThan(500);
+  });
+});

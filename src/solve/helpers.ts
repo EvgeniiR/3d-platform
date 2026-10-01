@@ -5,6 +5,7 @@ import {
   RAD_ONE,
   RAD_ZERO,
   radAbs,
+  radAsRat,
   radEq,
   radDiv,
   radIsOne,
@@ -24,6 +25,7 @@ import {
   degMinTex,
   displayName,
   escapeName,
+  plainName,
   formatNumber,
   needsApprox,
   radToTex,
@@ -647,4 +649,29 @@ export function labelPolygon(
 /** Resolve a position against a list of points, for `labelPolygon`'s first question. */
 export function nameAmong(points: readonly Pt[] | undefined): (position: V3) => string | null {
   return (position) => points?.find((point) => vEq(point.position, position))?.name ?? null;
+}
+
+/**
+ * The printed answer of a ratio of two quantities: `PQ:CM = 2:1` when the value is rational —
+ * the way a school answer writes a ratio, in lowest terms — and the fraction with its exact
+ * or approximate value otherwise. The names are TeX already.
+ */
+export function ratioAnswerTex(firstTex: string, secondTex: string, value: ExactOrApprox): string {
+  const q = value.exact === null ? null : radAsRat(value.exact);
+  if (q !== null && q.n > 0n) return `${firstTex}:${secondTex} = ${q.n}:${q.d}`;
+  return `\\dfrac{${firstTex}}{${secondTex}} = ${valueAnswerTex(value)}`;
+}
+
+/**
+ * The name for a point the solution itself builds: the first of `preferred` that no known
+ * point already carries, then `X1, X2, …`. Names are compared by their plain form, so a
+ * point shown as `K₁` occupies `K1`.
+ */
+export function freshPointName(known: readonly Pt[], preferred: readonly string[]): string {
+  const taken = new Set(known.map((point) => plainName(point.name)));
+  const free = preferred.find((name) => !taken.has(name));
+  if (free !== undefined) return free;
+  let index = 1;
+  while (taken.has(`X${index}`)) index += 1;
+  return `X${index}`;
 }

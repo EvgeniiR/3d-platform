@@ -8,7 +8,7 @@ import {resolveScene} from '../model/scene';
 import {computeFigure,slotsToPoints,toSolvePoints} from '../model/figure';
 import {LIBRARY,loadLibraryTask} from '../tasks/library';
 import {solve,type SolveInput} from './solvers';
-import type {Pt,TaskKind} from './types';
+import {slotIds,type Pt,type TaskKind} from './types';
 const kinds:TaskKind[]=['angle-lines','angle-planes','angle-line-plane','dihedral-edge'];
 const permutations=<T>(xs:T[]):T[][]=>xs.length?xs.flatMap((x,i)=>permutations(xs.filter((_,j)=>i!==j)).map(t=>[x,...t])):[[]];
 function oracle(kind:TaskKind,slots:Record<string,Pt[]>){
@@ -61,6 +61,6 @@ it('explains reversed directions by their actual names and retains right/obtuse 
     const scene=loaded.loaded.scene,points=toSolvePoints(computeFigure(scene,resolveScene(scene))),solution=check(task.kind,{slots:slotsToPoints(loaded.loaded.slots,points).slots});
     const step=solution.steps.at(-1)!;expect(step.note).toContain('противоположн');
     if(task.kind==='angle-planes')expect(step.cues.some(cue=>cue.kind==='vector'&&cue.label==='−n₂')).toBe(true);
-    else {const endpoints=loaded.loaded.slots.l2;expect(step.cues.some(cue=>cue.kind==='vector'&&cue.label===[...endpoints].reverse().map(displayName).join(''))).toBe(true);}
+    else {const endpoints=slotIds(loaded.loaded.slots.l2);expect(step.cues.some(cue=>cue.kind==='vector'&&cue.label===[...endpoints].reverse().map(displayName).join(''))).toBe(true);}
   }
 });

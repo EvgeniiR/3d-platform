@@ -1,6 +1,6 @@
 import type { ObjectActionContext } from './objectActions';
 import { objectActions, selectionDescription } from './objectActions';
-import { multiObjectActions } from './multiObjectActions';
+import { leadingAction, multiObjectActions } from './multiObjectActions';
 import type { SceneObjectSelections } from './selection';
 
 /** A refusal written as a button's hint starts a sentence here, so it loses its capital. */
@@ -43,10 +43,16 @@ export function selectionContextStatus(
      * the strip and mean opposite things.
      */
     const actions = multiObjectActions(context, selections);
-    const ready = actions.find((action) => !action.disabled);
+    // Only a construction the set was chosen for is quoted. A ready «Спроектировать
+    // отрезок…» beside a refused pair of parallel sections is no answer for two skew edges,
+    // so then the strip sends the teacher to the list without recommending any of it.
     const refused = actions[0];
     const mode = selections.length > 2 ? 'Три объекта' : 'Два объекта';
-    if (ready) return { mode, message: `Выбраны: ${names} — в левой колонке «${ready.label}»` };
+    const leading = leadingAction(actions);
+    if (leading) return { mode, message: `Выбраны: ${names} — в левой колонке «${leading.label}»` };
+    if (actions.some((action) => !action.disabled)) {
+      return { mode, message: `Выбраны: ${names} — выберите действие в левой колонке` };
+    }
     if (refused?.hint) return { mode, message: `Выбраны: ${names} — ${lowerFirst(refused.hint)}` };
     // One line, and no list of combinations: the inspector of the set has room to name
     // them and does; the strip that tried to do both wrapped and lost its last words.

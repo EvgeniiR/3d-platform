@@ -242,6 +242,34 @@ Perform each probe from a known good lesson, restoring it before the next probe:
 Core screenshots: one representative invalid or destructive state; the coherent restored
 state after Undo and reload.
 
+### 7. Build sections by parallelism
+
+Goal: judge whether a plane given by parallelism is buildable from the drawing and from the
+form, named the way a teacher says it, and solvable.
+
+1. On a triangular pyramid, build the section through two points parallel to an edge: start
+   from a point, name the second point and the line on the drawing (textbook §7, example 2).
+2. On a quadrilateral pyramid, build the section through a point parallel to two lines
+   (§9, exercise 2c), once from the drawing and once from the «Сечение» form with «Как
+   задана плоскость». Build one through a point parallel to a face from the form.
+3. On a tetrahedron ABCD, mark the midpoints N of BD and M of BC, draw the medians AN and DM
+   of the adjacent faces ABD and BCD (skew lines; §10, example 1), select both and build the
+   pair of parallel sections through them in one press; undo removes both at once. On a cube
+   the same step works with two skew face diagonals, for example AC and A₁B. Two opposite
+   edges of a tetrahedron do not suit this step: the pair of planes through them only touches
+   the figure, and the refusal in words is the correct outcome — check it once beside the
+   step.
+4. In the inspector of a parallel section, press «Найти площадь этого сечения» and solve.
+5. Repeat step 1 on the classroom board profile without the keyboard.
+
+Look for: the names («сечение через K и L ∥ SC») in the list, the inspector and the task
+chip; the inspector column at 1366×768 — the new actions must not push «Построить вершины и
+стороны» off the first screen of the inspector; every target at least 40 px; a plane that
+misses the figure or only touches it refused in words before the press.
+
+Core screenshots: the «Сечение» form in each mode; the inspector of a parallel section; the
+collect bar during a three-object action.
+
 ## Optional wide-desktop check
 
 Use the Wide desktop profile only after a broad layout change or when a finding appears to

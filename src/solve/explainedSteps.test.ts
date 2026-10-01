@@ -16,8 +16,10 @@ import { resolveBodies } from '../model/bodies';
 import { type V3, vEq } from '../math/vec3';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
+import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
 import { getTaskSpec, NOTE_BUDGET, type Solution, type SolutionMethod, type TaskKind } from './types';
+import { slotIds } from './types';
 
 function solution(task: LibraryTask, method: SolutionMethod) {
   const loaded = loadLibraryTask(task);
@@ -26,13 +28,14 @@ function solution(task: LibraryTask, method: SolutionMethod) {
   const resolved = resolveScene(scene);
   const figure = computeFigure(scene, resolved);
   const points = toSolvePoints(figure);
-  const { slots } = slotsToPoints(loaded.loaded.slots, points);
+  const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
   const targets: Record<string, string> = {};
   for (const slot of getTaskSpec(task.kind).slots) {
-    if (slot.target && loaded.loaded.slots[slot.key]?.[0]) targets[task.kind] = loaded.loaded.slots[slot.key][0];
+    if (slot.target && slotIds(loaded.loaded.slots[slot.key])[0]) targets[task.kind] = slotIds(loaded.loaded.slots[slot.key])[0];
   }
   const result = solve(task.kind, {
     slots,
+    planes: givenPlanes(planes),
     allPoints: points,
     scene,
     method,

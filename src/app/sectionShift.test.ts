@@ -37,7 +37,7 @@ const text = (stops: readonly Rat[]): string[] => stops.map((stop) => (stop.d ==
 
 /** The cube with edge 4 and its cut BDA₁ — the classic lesson on the shapes of a section. */
 function cubeCut(): { state: AppState; id: string } {
-  const state = run(createInitialState(), { type: 'add-section', plane: ['B', 'D', 'A1'] });
+  const state = run(createInitialState(), { type: 'add-section', plane: { refs: ['B', 'D', 'A1'] } });
   return { state, id: state.scene.sections[0].id };
 }
 

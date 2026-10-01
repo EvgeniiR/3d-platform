@@ -22,6 +22,7 @@ import {
   type Action,
   type AppState,
 } from './store';
+import { slotIds } from '../solve/types';
 
 function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
@@ -455,7 +456,7 @@ describe('task creation from a selected pair', () => {
     ];
     const prepared = reducer(drawn, { type: 'set-task-from-selection', selections });
     const live = new Set(prepared.scene.points.map((point) => point.id));
-    expect(Object.values(prepared.slots).flat().every((id) => live.has(id))).toBe(true);
+    expect(Object.values(prepared.slots).flatMap(slotIds).every((id) => live.has(id))).toBe(true);
     expect(parseDocument(JSON.parse(JSON.stringify(toDocumentState(prepared)))).ok).toBe(true);
   });
 });
@@ -1931,6 +1932,24 @@ describe('пересборка фигуры', () => {
   });
 });
 
+describe('the figure-edited warning', () => {
+  it('is never raised for a template that builds no vertices', () => {
+    for (const id of ['empty', 'cylinder', 'cone', 'sphere']) {
+      const start = reducer(createInitialState(), { type: 'set-template', id });
+      const added = reducer(start, { type: 'add-vertex' });
+      expect(added.scene.points.length).toBeGreaterThan(start.scene.points.length);
+      expect(added.figureEdited).toBe(false);
+    }
+  });
+
+  it('still marks a template that builds vertices once one is moved', () => {
+    const start = createInitialState();
+    const moved = reducer(start, { type: 'set-point-coord', id: start.scene.points[1].id, axis: 'x', value: '9' });
+    expect(moved.figureEdited).toBe(true);
+    expect(reducer(start, { type: 'add-vertex' }).figureEdited).toBe(true);
+  });
+});
+
 describe('оформление отрезков', () => {
   /** Куб плюс проведённая диагональ AC₁ — на ней и правим оформление. */
   function withDiagonal() {
@@ -2673,6 +2692,13 @@ describe('вид центральной колонки', () => {
     // Повтор той же ступени — не работа: состояние остаётся тем же объектом.
     expect(reducer(start, { type: 'set-label-scale', scale: 'normal' })).toBe(start);
   });
+
+  it('the 3D scene starts in perspective; the projection is set and a repeat is no work', () => {
+    const start = createInitialState();
+    expect(start.projection).toBe('perspective');
+    expect(reducer(start, { type: 'set-projection', projection: 'parallel' }).projection).toBe('parallel');
+    expect(reducer(start, { type: 'set-projection', projection: 'perspective' })).toBe(start);
+  });
 });
 
 describe('фокус наброска и фигуры при паре', () => {
@@ -2754,6 +2780,7 @@ describe('подготовка показа', () => {
       { type: 'set-scene-measures', value: true },
       { type: 'set-projection-heights', value: false },
       { type: 'set-label-scale', scale: 'huge' },
+      { type: 'set-projection', projection: 'parallel' },
     );
 
     const document = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(prepared))));
@@ -2768,6 +2795,7 @@ describe('подготовка показа', () => {
     expect(restored.sceneMeasures).toBe(true);
     expect(restored.projectionHeights).toBe(false);
     expect(restored.labelScale).toBe('huge');
+    expect(restored.projection).toBe('parallel');
     expect(restored.hideAnswer).toBe(true);
   });
 
@@ -2790,6 +2818,23 @@ describe('подготовка показа', () => {
     expect(flagged.history).toBe(solved.history);
     expect(flagged.solved).toBe(true);
     expect(flagged.solutionStale).toBe(false);
+  });
+
+  it('the projection is a presentation action: it bumps the revision, leaves history and the solution', () => {
+    const initial = createInitialState();
+    const [a, b, c] = initial.scene.points;
+    const solved = run(
+      initial,
+      { type: 'pick-point', id: a.id },
+      { type: 'pick-point', id: b.id },
+      { type: 'pick-point', id: c.id },
+      { type: 'solve' },
+    );
+    const switched = reducer(solved, { type: 'set-projection', projection: 'parallel' });
+    expect(switched.revision).toBe(solved.revision + 1);
+    expect(switched.history).toBe(solved.history);
+    expect(switched.solved).toBe(true);
+    expect(switched.solutionStale).toBe(false);
   });
 
   it('пресет оформления применяется одним сохранённым действием без шага отмены', () => {
@@ -3013,7 +3058,7 @@ describe('what a construction hands back', () => {
   it('names the section it built, and says so as a success', () => {
     const start = createInitialState();
     const plane: [string, string, string] = [nameId(start, 'A'), nameId(start, 'B'), nameId(start, 'C1')];
-    const built = reducer(start, { type: 'add-section', plane });
+    const built = reducer(start, { type: 'add-section', plane: { refs: plane } });
     expect(built.created).toEqual({ kind: 'section', id: built.scene.sections[0].id });
     expect(built.message?.text).toBe('Сечение ABC₁ построено');
     expect(built.message?.undo).toBe(true);
@@ -3092,7 +3137,7 @@ describe('what a construction hands back', () => {
   it('is workspace memory: no document carries it, and undo does not disturb it', () => {
     const start = createInitialState();
     const plane: [string, string, string] = [nameId(start, 'A'), nameId(start, 'B'), nameId(start, 'C1')];
-    const built = reducer(start, { type: 'add-section', plane });
+    const built = reducer(start, { type: 'add-section', plane: { refs: plane } });
     expect(toDocumentState(built)).not.toHaveProperty('created');
     expect(reducer(built, { type: 'undo' }).created).toEqual(built.created);
     expect(createInitialState().created).toBeNull();

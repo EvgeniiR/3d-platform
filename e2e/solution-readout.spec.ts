@@ -8,6 +8,7 @@ import { addPoint, resolveScene } from '../src/model/scene';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../src/model/figure';
 import { LIBRARY, loadLibraryTask } from '../src/tasks/library';
 import { solve } from '../src/solve/solvers';
+import { givenPlanes } from '../src/tasks/libraryCorpus.testSupport';
 import type { TaskKind } from '../src/solve/types';
 
 const evidence = 'walkthrough/2026-09-13-school-methods-ui/solution-readout-recovery';
@@ -16,8 +17,8 @@ const normalKinds = ['angle-planes', 'angle-line-plane', 'distance-point-plane',
 const normalFormulas = LIBRARY.filter(task => normalKinds.includes(task.kind) && !['cylinder', 'cone', 'sphere'].includes(task.template.id)).flatMap(task => {
   const loaded = loadLibraryTask(task); if (!loaded.ok) throw new Error(task.id);
   const scene = loaded.loaded.scene, resolved = resolveScene(scene), figure = computeFigure(scene, resolved), points = toSolvePoints(figure);
-  const { slots } = slotsToPoints(loaded.loaded.slots, points);
-  const result = solve(task.kind, { slots, allPoints: points, faces: figure.faces.map(face => face.positions) });
+  const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
+  const result = solve(task.kind, { slots, planes: givenPlanes(planes), allPoints: points, faces: figure.faces.map(face => face.positions) });
   if (!result.ok) throw new Error(`${task.id}: ${result.error}`);
   return result.solution.steps.filter(step => step.lines.some(line => /^\\vec\{[nw]/.test(line)))
     .flatMap(step => step.lines.map(tex => ({ id: task.id, kind: task.kind, step: step.title, tex, html: katex.renderToString(tex, { displayMode: true, throwOnError: true, strict: false }) })));

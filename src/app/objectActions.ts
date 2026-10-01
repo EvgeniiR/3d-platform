@@ -57,7 +57,7 @@ import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
 import type { FigureFace } from '../model/figure';
 import type { EdgeStyleOverride, PointDef, Scene, SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/viewport';
-import { getTaskSpec, slotFilled } from '../solve/types';
+import { getTaskSpec, slotFilled, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
 import { operandKind, type OperandKind, type SceneObjectSelection } from './selection';
@@ -95,7 +95,15 @@ export type ObjectActionEffect =
    * journey a drawing cannot offer by itself: from a part of a construction to the whole
    * it belongs to — a side of a section to the section (D-092).
    */
-  | { kind: 'select'; selection: SceneObjectSelection };
+  | { kind: 'select'; selection: SceneObjectSelection }
+  /**
+   * The action turns the camera to the school view of a face.
+   *
+   * Like a standard view it changes no document and leaves no undo step, and it names a
+   * target, so it is not one of the fixed `WorkspaceCommand`s. Only `App` and
+   * `FigurePanel` run it, against the scene they can reach.
+   */
+  | { kind: 'turn'; face: readonly string[] };
 
 /**
  * What an unfinished action is waiting for.
@@ -193,11 +201,16 @@ export interface ObjectActionContext {
    * эту грань» has to disappear at that face too.
    */
   projectionBase?: ProjectionBase | null;
+  /**
+   * The 3D scene is on screen. The camera turn has nothing to turn otherwise, so absent
+   * means the action is not offered.
+   */
+  sceneShown?: boolean;
 }
 
 /**
- * Run an action that changes the document. Workspace commands are not handled here:
- * only `App` knows them, and the inspector never has one.
+ * Run an action that changes the document. Workspace commands and camera turns are not
+ * handled here: only `App` and `FigurePanel` know them.
  */
 export function runObjectAction(
   effect: ObjectActionEffect,
@@ -354,7 +367,11 @@ export function objectActions(
    * actions off the first screen altogether, which is the cost D-093 accepted and this
    * ordering pays back.
    */
-  const extras = [visibilityAction(state, selection), viewFromObjectAction(context, selection)]
+  const extras = [
+    visibilityAction(state, selection),
+    viewFromObjectAction(context, selection),
+    turnToFaceAction(context, selection),
+  ]
     .filter((action): action is ObjectAction => action !== null);
   if (several.length === 0 && extras.length === 0) return own;
   const removals = own.findIndex((action) => action.danger);
@@ -482,6 +499,26 @@ function viewFromObjectAction(
     hint: base.kind === 'face'
       ? 'Выносной чертёж в истинную величину: взгляд перпендикулярно этой грани.'
       : 'Выносной чертёж: взгляд из этой вершины в центр фигуры.',
+    menu: true,
+  };
+}
+
+/**
+ * «Сделать эту грань передней»: the camera flies to the way a textbook draws a solid with
+ * this face in front (`frontViewOffset`). Only a face, and only while the 3D scene is shown.
+ */
+function turnToFaceAction(
+  context: ObjectActionContext,
+  selection: SceneObjectSelection,
+): ObjectAction | null {
+  if (!context.sceneShown || selection.kind !== 'face') return null;
+  const face = findFace(context.faces, selection.ids);
+  if (!face) return null;
+  return {
+    id: 'turn-front',
+    label: 'Сделать эту грань передней',
+    effect: { kind: 'turn', face: faceRefsForDisplay(context.state.scene, face.ids) },
+    hint: 'Повернуть фигуру, как её рисуют в учебнике: эта грань спереди, верхняя и боковая тоже видны.',
     menu: true,
   };
 }
@@ -1036,8 +1073,8 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
       menu: true,
     });
   }
-  // A moved plane no longer passes through the three points a task field would hold, so
-  // the bridge into the task waits for the plane to come back — and says so (D-069).
+  // A moved plane no longer passes through the points a task field would hold, so the
+  // bridge into the task waits for the plane to come back — and says so (D-069).
   const shifted = sectionShifted(section);
 
   actions.push(
@@ -1347,7 +1384,7 @@ function statementActions(state: AppState, selection: SceneObjectSelection): Obj
   return waitingFirst.flatMap((slot) => {
     // A field of points shows how much of it is already gathered; a field of a solid has
     // nothing to count — it holds one body or none.
-    const counter = slot.target ? '' : ` (${(state.slots[slot.key] ?? []).length}/${slot.count})`;
+    const counter = slot.target ? '' : ` (${slotIds(state.slots[slot.key]).length}/${slot.count})`;
     const waiting = slot.key === state.activeSlot ? ' — ждёт объект' : '';
     const fill = fillSlotActions(slot, reference);
     if (!fill) return [];

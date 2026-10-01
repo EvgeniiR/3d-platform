@@ -115,6 +115,225 @@ describe('расстояния', () => {
   });
 });
 
+describe('lengths and ratios of segments', () => {
+  const M = P('M', '2', '0', '0');
+  const N = P('N', '4', '2', '0');
+
+  it('measures a cube edge, a face diagonal and a space diagonal', () => {
+    expect(answer('segment-length', { segment: [A, B] })).toBe('AB = 4');
+    expect(answer('segment-length', { segment: [A, C] })).toBe('AC = 4\\sqrt{2} \\approx 5,6569');
+    expect(answer('segment-length', { segment: [A, C1] })).toBe('AC_{1} = 4\\sqrt{3} \\approx 6,9282');
+  });
+
+  it('does not depend on which end is named first', () => {
+    expect(answer('segment-length', { segment: [C1, A] })).toBe('C_{1}A = 4\\sqrt{3} \\approx 6,9282');
+  });
+
+  it('gives the ratio of parallel segments as the factor between their vectors', () => {
+    const result = solve('segment-ratio', { slots: { s1: [A, B], s2: [M, B] } });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.answerTex).toBe('AB:MB = 2:1');
+    expect(result.solution.steps.map((step) => step.id)).toEqual(['coords', 'collinear-vectors']);
+    // Opposite directions: the ratio is the modulus of the factor.
+    expect(answer('segment-ratio', { s1: [B, A], s2: [A, M] })).toBe('BA:AM = 2:1');
+  });
+
+  it('divides two lengths in the general case', () => {
+    const result = solve('segment-ratio', { slots: { s1: [A, C1], s2: [A, B] } });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.steps.map((step) => step.id)).toEqual(['coords', 'first-length', 'second-length', 'lengths-ratio']);
+    expect(result.solution.answerTex).toBe('\\dfrac{AC_{1}}{AB} = \\sqrt{3} \\approx 1,7321');
+    expect(answer('segment-ratio', { s1: [A, C], s2: [M, N] })).toBe('AC:MN = 2:1');
+  });
+
+  it('agrees between the coordinate and the geometric argument on the cube', () => {
+    const cube = sceneFromTemplate('cube', { a: '4' });
+    if (!cube.ok) throw new Error(cube.error);
+    const geometry = computeFigure(cube.scene, resolveScene(cube.scene));
+    const points = toSolvePoints(geometry);
+    const input = { scene: cube.scene, allPoints: points, faces: geometry.faces.map((face) => face.positions) };
+    const pair = (a: string, b: string) => [a, b].map((name) => points.find((point) => point.name === name)!);
+    for (const [kind, slots] of [
+      ['segment-length', { segment: pair('A', 'C1') }],
+      ['segment-length', { segment: pair('B1', 'D') }],
+      ['segment-ratio', { s1: pair('A', 'C1'), s2: pair('A', 'C') }],
+      ['segment-ratio', { s1: pair('B', 'D'), s2: pair('A', 'C') }],
+    ] as [TaskKind, Record<string, Pt[]>][]) {
+      const coordinate = solve(kind, { ...input, slots, method: 'coordinate' });
+      const geometric = solve(kind, { ...input, slots, method: 'synthetic' });
+      if (!coordinate.ok || !geometric.ok) throw new Error(`${kind}: ${!coordinate.ok ? coordinate.error : !geometric.ok ? geometric.error : ''}`);
+      expect(geometric.solution.answerTex, kind).toBe(coordinate.solution.answerTex);
+    }
+  });
+
+  it('names the scaled answer of a segment by its own name', () => {
+    const result = solve('segment-length', { slots: { segment: [A, C1] }, scale: SYMBOL_SCALE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.answerTex).toBe('AC_{1} = 4\\sqrt{3}\\,a \\approx 6,9282\\,a');
+    const restore = result.solution.steps.find((step) => step.id === 'scale-restore');
+    expect(restore?.lines[0]).toContain('{AC_{1}}_0');
+  });
+
+  it('leaves the ratio dimensionless under a scale', () => {
+    const result = solve('segment-ratio', { slots: { s1: [A, C], s2: [A, B] }, scale: SYMBOL_SCALE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.steps.map((step) => step.id)).not.toContain('scale-restore');
+    expect(result.solution.answerTex).toBe('\\dfrac{AC}{AB} = \\sqrt{2} \\approx 1,4142');
+  });
+});
+
+describe('the mutual position of two lines', () => {
+  const M = P('M', '2', '0', '0');
+  const D1 = P('D1', '0', '4', '4');
+  const words = (l1: Pt[], l2: Pt[]) => {
+    const result = solve('lines-position', { slots: { l1, l2 } });
+    if (!result.ok) throw new Error(result.error);
+    return result.solution;
+  };
+
+  it('says parallel, with the reason in the steps and not in a warning', () => {
+    const solution = words([A, B], [D, C]);
+    expect(solution.answerText).toBe('Прямые AB и DC параллельны');
+    expect(solution.answerTex).toBe('AB\\parallel DC');
+    expect(solution.steps.map((step) => step.id)).toEqual(['coords', 'direction-vectors', 'directions-cross', 'parallel-or-same']);
+    expect(solution.steps.at(-1)?.note).toContain('параллельны и различны');
+    expect(solution.warnings).toEqual([]);
+  });
+
+  it('says coincident when the second line passes through the first', () => {
+    const solution = words([A, B], [A, M]);
+    expect(solution.answerText).toBe('Прямые AB и AM совпадают');
+    expect(solution.answerTex).toBe('A,M\\in AB');
+    expect(solution.steps.at(-1)?.note).toContain('совпадают');
+  });
+
+  it('says skew and prints the mixed product as the certificate', () => {
+    const solution = words([A, B], [C, C1]);
+    expect(solution.answerText).toBe('Прямые AB и CC₁ скрещиваются');
+    expect(solution.answerTex).toBe('\\left(\\overrightarrow{AC},\\overrightarrow{AB},\\overrightarrow{CC_{1}}\\right)\\ne 0');
+    expect(solution.steps.at(-1)?.note).toContain('скрещиваются');
+  });
+
+  it('finds the common point, names it with a free letter and says where it lies', () => {
+    const solution = words([A, C1], [B, D1]);
+    expect(solution.answerText).toBe('Прямые AC₁ и BD₁ пересекаются в точке K — на отрезке AC₁');
+    expect(solution.answerTex).toBe('AC_{1}\\cap BD_{1}=K,\\quad \\overrightarrow{AK}=\\dfrac{1}{2}\\,\\overrightarrow{AC_{1}}');
+    expect(solution.steps.at(-1)?.defines).toBe('K');
+    expect(solution.steps.at(-1)?.title).toBe('Точка пересечения');
+  });
+
+  it('takes the next free letter when K is a point of the scene', () => {
+    const taken = P('K', '9', '9', '9');
+    const result = solve('lines-position', { slots: { l1: [A, C1], l2: [B, D1] }, allPoints: [A, B, C1, D1, taken] });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.answerText).toContain('в точке L');
+  });
+
+  it('names a common point that is a point of the scene by its own name', () => {
+    const center = P('O', '2', '2', '2');
+    const result = solve('lines-position', { slots: { l1: [A, C1], l2: [B, D1] }, allPoints: [A, B, C1, D1, center] });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.answerText).toBe('Прямые AC₁ и BD₁ пересекаются в точке O');
+    expect(result.solution.answerTex).toBe('AC_{1}\\cap BD_{1}=O');
+    expect(result.solution.steps.at(-1)?.defines).toBeUndefined();
+  });
+
+  it('says whether the point lies beyond an end of the first segment', () => {
+    // AM lies on the x axis, from 0 to 2; the second line stands perpendicular to it in the plane z = 0.
+    const perpendicularAt = (x: string) => [P('H', x, '3', '0'), P('I', x, '1', '0')];
+    const beyondEnd = solve('lines-position', { slots: { l1: [A, M], l2: perpendicularAt('6') } });
+    const beyondStart = solve('lines-position', { slots: { l1: [A, M], l2: perpendicularAt('-3') } });
+    const inside = solve('lines-position', { slots: { l1: [A, M], l2: perpendicularAt('1') } });
+    if (!beyondEnd.ok || !beyondStart.ok || !inside.ok) throw new Error('refused');
+    expect(beyondEnd.solution.answerText).toBe('Прямые AM и HI пересекаются в точке K — на продолжении отрезка AM за точкой M');
+    expect(beyondStart.solution.answerText).toBe('Прямые AM и HI пересекаются в точке K — на продолжении отрезка AM за точкой A');
+    expect(inside.solution.answerText).toBe('Прямые AM и HI пересекаются в точке K — на отрезке AM');
+    expect(beyondEnd.solution.answerTex).toBe('AM\\cap HI=K,\\quad \\overrightarrow{AK}=3\\,\\overrightarrow{AM}');
+    expect(beyondStart.solution.answerTex).toContain('=-\\dfrac{3}{2}\\,');
+  });
+
+  it('keeps the words and the certificate under a scale', () => {
+    const result = solve('lines-position', { slots: { l1: [A, B], l2: [C, C1] }, scale: SYMBOL_SCALE });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.answerText).toBe('Прямые AB и CC₁ скрещиваются');
+    expect(result.solution.steps[0].id).toBe('scale-normalization');
+    expect(result.solution.steps.map((step) => step.id)).not.toContain('scale-restore');
+  });
+});
+
+describe('a plane and a segment', () => {
+  const ask = (kind: 'segment-plane-ratio' | 'segment-plane-length', plane: Pt[], from: Pt, to: Pt, extra: Partial<Parameters<typeof solve>[1]> = {}) => {
+    const result = solve(kind, { slots: { plane, from: [from], to: [to] }, ...extra });
+    if (!result.ok) throw new Error(result.error);
+    return result.solution;
+  };
+
+  it('divides BD₁ by the plane A₁DC₁ two to one, in the steps of the method', () => {
+    const solution = ask('segment-plane-ratio', [A1, D, C1], B, D1);
+    expect(solution.answerTex).toBe('BK:KD_{1} = 2:1');
+    expect(solution.steps.map((step) => step.id)).toEqual(['coords', 'plane-equation', 'line-parameter', 'meeting-parameter', 'division-ratio']);
+    expect(solution.steps[1].title).toBe('Плоскость A₁DC₁');
+    // K is drawn from the step that finds it, and named as the step that defines it.
+    expect(solution.steps.map((step) => step.defines)).toEqual([undefined, undefined, undefined, 'K', undefined]);
+    expect(solution.steps.slice(0, 3).flatMap((step) => step.cues).some((cue) => cue.kind === 'point' && cue.label === 'K')).toBe(false);
+    expect(solution.question).toBe('Отношение, в котором плоскость A₁DC₁ делит отрезок BD₁, считая от B');
+  });
+
+  it('measures the length to a meeting on the extension, and says where it lies', () => {
+    const solution = ask('segment-plane-length', [A1, D, C1], B, B1);
+    expect(solution.answerTex).toBe('BK = 8');
+    expect(solution.steps.at(-1)?.id).toBe('meeting-distance');
+    expect(solution.steps.at(-1)?.note).toContain('на продолжении отрезка BB₁ за точкой B₁');
+  });
+
+  it('answers zero when the plane passes through the start, and says so in the step', () => {
+    const solution = ask('segment-plane-length', [A, B, C1], A, A1);
+    expect(solution.answerTex).toBe('AK = 0');
+    expect(solution.steps.at(-1)?.note).toContain('длина равна нулю');
+    expect(solution.steps.every((step) => step.cues.length > 0)).toBe(true);
+  });
+
+  it('refuses in words, whichever method is asked', () => {
+    for (const method of ['coordinate', 'synthetic', 'traces'] as const) {
+      const result = solve('segment-plane-ratio', { method, slots: { plane: [A, B, C], from: [A1], to: [B1] } });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toBe('Прямая A₁B₁ параллельна плоскости ABC: общих точек у них нет.');
+    }
+    const outside = solve('segment-plane-ratio', { slots: { plane: [A1, D, C1], from: [B], to: [B1] } });
+    expect(outside.ok).toBe(false);
+    if (!outside.ok) expect(outside.error).toContain('Расстояние до этой точки находит задача «Длина отрезка до точки пересечения с плоскостью».');
+    const same = solve('segment-plane-length', { slots: { plane: [A, B, C], from: [A1], to: [A1] } });
+    expect(same.ok).toBe(false);
+  });
+
+  it('refuses the geometric method in its own words, with the way out', () => {
+    const result = solve('segment-plane-ratio', { method: 'synthetic', slots: { plane: [A1, D, C1], from: [B], to: [D1] } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/параллельное проектирование.*Выберите метод следов или координатно-векторный\.$/);
+  });
+
+  it('takes the next free letter when K is a point of the scene', () => {
+    const taken = P('K', '9', '9', '9');
+    const solution = ask('segment-plane-ratio', [A1, D, C1], B, D1, { allPoints: [A, B, D1, taken] });
+    expect(solution.answerTex).toBe('BL:LD_{1} = 2:1');
+  });
+
+  it('names the meeting point by the scene point that stands there', () => {
+    // The plane A₁DC₁ meets BD₁ at (4/3; 8/3; 8/3)… on a scene point put there by hand.
+    const there = P('O', '4/3', '8/3', '8/3');
+    const solution = ask('segment-plane-ratio', [A1, D, C1], B, D1, { allPoints: [A, B, D1, there] });
+    expect(solution.answerTex).toBe('BO:OD_{1} = 2:1');
+    expect(solution.steps.every((step) => step.defines === undefined)).toBe(true);
+  });
+
+  it('keeps the answer under a scale, as a ratio and as a length', () => {
+    const ratio = ask('segment-plane-ratio', [A1, D, C1], B, D1, { scale: SYMBOL_SCALE });
+    expect(ratio.answerTex).toBe('BK:KD_{1} = 2:1');
+    const length = ask('segment-plane-length', [A1, D, C1], B, B1, { scale: SYMBOL_SCALE });
+    expect(length.answerTex).toContain('a');
+  });
+});
+
 describe('плоскости, площади, объёмы', () => {
   it('уравнение плоскости BDC₁', () => {
     expect(answer('plane-equation', { plane: [B, D, C1] })).toBe('x+y-z-4 = 0');
@@ -371,6 +590,14 @@ describe('устойчивые имена шагов', () => {
     ['distance-point-plane', { point: [C1], plane: [A, B, D] }],
     ['distance-point-line', { point: [A], line: [B, D] }],
     ['distance-skew-lines', { l1: [A, B], l2: [D, D1] }],
+    ['segment-length', { segment: [A, C1] }],
+    ['segment-plane-ratio', { plane: [A1, D, C1], from: [B], to: [D1] }],
+    ['segment-plane-length', { plane: [A1, D, C1], from: [B], to: [B1] }],
+    ['lines-position', { l1: [A, B], l2: [D, D1] }],
+    ['lines-position', { l1: [A, C1], l2: [B, D1] }],
+    ['lines-position', { l1: [A, B], l2: [D, P('N', '4', '4', '0')] }],
+    ['segment-ratio', { s1: [A, C], s2: [A, B] }],
+    ['segment-ratio', { s1: [A, B], s2: [P('M', '2', '0', '0'), B] }],
     ['plane-equation', { plane: [A, B, D1] }],
     ['triangle-area', { tri: [A, B, D] }],
     ['tetrahedron-volume', { tetra: [A, B, D, A1] }],
@@ -666,6 +893,16 @@ describe('чертёж шага', () => {
     { name: 'расстояние до плоскости, иррациональная нормаль', kind: 'distance-point-plane', input: { slots: { point: [at('A1')], plane: [at('A'), at('C'), at('D1')] } } },
     { name: 'расстояние до прямой', kind: 'distance-point-line', input: { slots: { point: [A], line: [B, D] } } },
     { name: 'расстояние между скрещивающимися', kind: 'distance-skew-lines', input: { slots: { l1: [A, A1], l2: [B, D] } } },
+    { name: 'length of a segment', kind: 'segment-length', input: { slots: { segment: [A, C1] } } },
+    { name: 'ratio of two lengths', kind: 'segment-ratio', input: { slots: { s1: [A, C1], s2: [A, B] } } },
+    { name: 'plane divides a segment', kind: 'segment-plane-ratio', input: { slots: { plane: [A1, D, C1], from: [B], to: [D1] } } },
+    { name: 'length to the meeting on an extension', kind: 'segment-plane-length', input: { slots: { plane: [A1, D, C1], from: [B], to: [B1] } } },
+    { name: 'length to a plane through the start', kind: 'segment-plane-length', input: { slots: { plane: [A, B, C1], from: [A], to: [A1] } } },
+    { name: 'skew lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [C, C1] } } },
+    { name: 'intersecting lines', kind: 'lines-position', input: { slots: { l1: [A, C1], l2: [B, D1] } } },
+    { name: 'parallel lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [D, C] } } },
+    { name: 'coincident lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [A, P('M', '2', '0', '0')] } } },
+    { name: 'ratio of parallel segments', kind: 'segment-ratio', input: { slots: { s1: [A, B], s2: [P('M', '2', '0', '0'), B] } } },
     { name: 'уравнение плоскости, целые коэффициенты', kind: 'plane-equation', input: { slots: { plane: [B, D, C1] } } },
     { name: 'уравнение плоскости с корнями', kind: 'plane-equation', input: { slots: { plane: [at('A'), at('C'), at('D1')] } } },
     { name: 'площадь треугольника', kind: 'triangle-area', input: { slots: { tri: [B, D, C1] } } },
@@ -675,6 +912,8 @@ describe('чертёж шага', () => {
     { name: 'объём круглого тела', kind: 'solid-volume', input: { slots: { body: [] }, targets: { 'solid-volume': 'cylinder' }, bodies: [cylinder] } },
     { name: 'поверхность круглого тела', kind: 'solid-surface-area', input: { slots: { body: [] }, targets: { 'solid-surface-area': 'cylinder' }, bodies: [cylinder] } },
     { name: 'сечение многогранника', kind: 'section', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'вид сечения — треугольник', kind: 'section-kind', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
+    { name: 'вид сечения — прямоугольник', kind: 'section-kind', input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints } },
     {
       name: 'сечение тела — круг',
       kind: 'section',
@@ -725,6 +964,20 @@ describe('чертёж шага', () => {
       'plane-equation',
       'degenerate-cross-product',
       'scale-normalization',
+      'segment-vector',
+      'segment-length',
+      'collinear-vectors',
+      'first-length',
+      'second-length',
+      'lengths-ratio',
+      'directions-cross',
+      'parallel-or-same',
+      'mixed-product',
+      'meeting-point',
+      'line-parameter',
+      'meeting-parameter',
+      'division-ratio',
+      'meeting-distance',
     ]) {
       expect(ids, id).toContain(id);
     }

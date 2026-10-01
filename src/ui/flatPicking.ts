@@ -66,8 +66,8 @@ export function chooseFlatObject(
   sectionArea: { id: string } | null = null,
 ): FlatPick | null {
   const wants = (kind: OperandKind): boolean => wanted === null || wanted.includes(kind);
-  // A section of the polyhedron and a round solid answer no request over several objects,
-  // so while one is waiting they are not targets at all.
+  // A round solid answers no request over several objects, so while one is waiting it is
+  // not a target at all; a section is one only for a request that names it.
   const free = wanted === null;
   /*
    * A point takes the press whether or not it is what was asked for. It is a distinct,
@@ -77,7 +77,7 @@ export function chooseFlatObject(
    */
   const point = reference?.kind === 'point' ? reference : null;
   const circleHit = wants('circle') ? circle : null;
-  const sectionHit = free ? section : null;
+  const sectionHit = wants('section') ? section : null;
   const lineRef = reference?.kind === 'line' && wants('line') ? reference : null;
   const lineHit = lineRef ? line : null;
 
@@ -93,7 +93,7 @@ export function chooseFlatObject(
   if (lineRef) return { kind: 'line', a: lineRef.a, b: lineRef.b };
   // Nothing thin was hit: the press names the region it landed in, and the cut drawn over
   // the surface comes before the surface.
-  if (sectionArea && free) return { kind: 'section', id: sectionArea.id };
+  if (sectionArea && wants('section')) return { kind: 'section', id: sectionArea.id };
   if (!reference) return null;
   if (reference.kind === 'body') return free ? { kind: 'body', id: reference.bodyId } : null;
   if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;

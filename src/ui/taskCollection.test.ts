@@ -27,6 +27,7 @@ describe('task collection search', () => {
       expect(rendered).not.toMatch(/\{(?:field|figure|param|body):?/);
       expect(searchKey(rendered)).toContain(searchKey(libraryStatementText(task)).slice(0, 12));
       expect(rendered).not.toContain(task.expected ?? '__no_expected_answer__');
+      expect(rendered).not.toContain(task.expectedText ?? '__no_expected_answer__');
       const envelope = envelopeDocument(loaded);
       expect(filterSceneCollection([envelope], rendered.slice(0, 30), 'title')).toHaveLength(1);
     }

@@ -24,6 +24,14 @@ export type StandardView = 'iso' | 'top' | 'bottom' | 'front' | 'side';
 export type DragAxis = 'plane' | 'vertical';
 
 /**
+ * How the 3D scene is drawn: in perspective, as the eye sees it, or in the parallel
+ * projection a school textbook draws in — parallel lines stay parallel, midpoints stay
+ * midpoints. A code, saved with the lesson (`PresentationState.projection`).
+ */
+export type Projection = 'perspective' | 'parallel';
+export const PROJECTIONS: readonly Projection[] = ['perspective', 'parallel'];
+
+/**
  * Что перехватывает щелчок. Круглое тело стоит последним: точка, ребро и грань на нём
  * или рядом с ним должны выигрывать — тело крупное и иначе съело бы всё под собой.
  *

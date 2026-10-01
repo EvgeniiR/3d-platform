@@ -28,7 +28,7 @@ import { footOnPlane } from '../geometry/section';
 import { displayName } from '../math/format';
 import { radCmp, radDiv, radIsZero, radMul, radSign, radSub } from '../math/rad';
 import { type V3, v3int, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vNeg, vScale, vSub } from '../math/vec3';
-import type { Cue, Pt, Solution, StepPlane, StepView, TaskKind } from './types';
+import type { Cue, GivenPlane, Pt, Solution, StepPlane, StepView, TaskKind } from './types';
 
 /**
  * The side of the figure the class already looks from.
@@ -221,7 +221,11 @@ function meetingPoint(line: readonly Pt[], plane: readonly Pt[]): V3 {
 /** A plane figure seen face on: a triangle, a section. */
 function planeSituation(points: readonly Pt[], along: string, name: { full: string; short: string }): Situation | null {
   const [p, q, r] = points.map((point) => point.position);
-  const n = vCross(vSub(q, p), vSub(r, p));
+  return planeSituationOf(p, vCross(vSub(q, p), vSub(r, p)), along, name);
+}
+
+/** The same, for a plane given by a point and a normal. */
+function planeSituationOf(p: V3, n: V3, along: string, name: { full: string; short: string }): Situation | null {
   if (vIsZero(n)) return null;
   return {
     viewOf(cues) {
@@ -237,7 +241,7 @@ function normalOf(points: readonly Pt[]): V3 {
   return vCross(vSub(q, p), vSub(r, p));
 }
 
-function situationOf(kind: TaskKind, slots: Record<string, Pt[]>): Situation | null {
+function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readonly<Record<string, GivenPlane>>): Situation | null {
   switch (kind) {
     case 'dihedral-edge': {
       const [m, n] = slots.edge;
@@ -266,6 +270,11 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>): Situation | n
       // projection — both in the plane of the line and the normal — in true size.
       return angleSituation(vCross(vSub(a2.position, a1.position), normalOf(slots.plane)), `перпендикулярно прямой ${line} и её проекции`, { full: `угол между прямой ${line} и её проекцией`, short: `∠(${line}, ${lineName(slots.plane)})` }, meetingPoint(slots.line, slots.plane));
     }
+    case 'segment-plane-ratio':
+    case 'segment-plane-length': {
+      const given = planes.plane;
+      return given ? segmentPlaneSituation(slots.from[0].position, slots.to[0].position, given) : null;
+    }
     case 'distance-point-plane':
       return pointPlaneSituation(slots.point[0], slots.plane);
     case 'distance-point-line':
@@ -276,15 +285,47 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>): Situation | n
       const name = lineName(slots.tri);
       return planeSituation(slots.tri, `на плоскость ${name}`, { full: `треугольник ${name}`, short: name });
     }
-    case 'section': {
-      const name = lineName(slots.plane);
-      return planeSituation(slots.plane, `на секущую плоскость ${name}`, { full: 'сечение', short: name });
+    case 'section':
+    case 'section-kind': {
+      // The cutting plane as the field gives it: through three points, or by parallelism —
+      // then its normal and name come from the construction, not from points it lacks.
+      const given = planes.plane;
+      if (!given) return null;
+      const name = given.name.display;
+      return planeSituationOf(given.plane.point, given.plane.normal, `на секущую плоскость ${name}`, { full: 'сечение', short: name });
     }
     // The equation of a plane, volumes and surface areas have no view that carries their
     // school picture: the whole figure is the subject, and any side of it will do.
     default:
       return null;
   }
+}
+
+/**
+ * The plane edge-on and the segment at its true length: the look runs along the plane and
+ * across the segment, `d = n × u`, so the point where the line meets the plane is seen on
+ * the plane's line. A segment perpendicular to the plane has no such look of its own
+ * (`n × u` vanishes); any direction along the plane will do, and the horizontal one keeps
+ * the figure upright. The look is not a true shape: the plane is a line here, not a face.
+ */
+function segmentPlaneSituation(from: V3, to: V3, given: GivenPlane): Situation | null {
+  const n = given.plane.normal;
+  const u = vSub(to, from);
+  if (vIsZero(n) || vIsZero(u)) return null;
+  let d = vCross(n, u);
+  if (vIsZero(d)) d = vCross(n, v3int(0, 0, 1));
+  if (vIsZero(d)) d = vCross(n, v3int(1, 0, 0));
+  const slope = vDot(n, u);
+  const t = radIsZero(slope) ? null : radDiv(vDot(n, vSub(given.plane.point, from)), slope);
+  // A line parallel to the plane never meets it (`solve` refuses that); aim at the segment's start.
+  const aim = t ? vAdd(from, vScale(u, t)) : from;
+  const view = lookAlong(d, `вдоль плоскости ${given.name.display}`, aim);
+  return {
+    viewOf(cues) {
+      const shows = strokes(cues).some(([p, q]) => onLine(p, from, u) && onLine(q, from, u));
+      return shows ? view : null;
+    },
+  };
 }
 
 /**
@@ -369,8 +410,13 @@ function skewSituation(first: readonly Pt[], second: readonly Pt[]): Situation |
  * Applied to every method's solution alike. A step that already carries a view keeps it —
  * the trace method declares the face each of its steps stands on.
  */
-export function withStepViews(kind: TaskKind, slots: Record<string, Pt[]>, solution: Solution): Solution {
-  const situation = situationOf(kind, slots);
+export function withStepViews(
+  kind: TaskKind,
+  slots: Record<string, Pt[]>,
+  planes: Readonly<Record<string, GivenPlane>>,
+  solution: Solution,
+): Solution {
+  const situation = situationOf(kind, slots, planes);
   if (!situation) return solution;
   return {
     ...solution,

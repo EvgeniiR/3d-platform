@@ -35,8 +35,12 @@ export interface UnreachedLine {
 
 /** Which lines a point's definition names. Every other kind keeps it between the ends. */
 function linesOf(def: PointDef): [string, string][] {
-  if (def.kind === 'on-line' || def.kind === 'cross-plane') return [[def.a, def.b]];
-  if (def.kind === 'cross-lines') return [[def.a, def.b], [def.c, def.d]];
+  // A line «through A, parallel to SC» is not a drawn line: it names no pair of ends.
+  if (def.kind === 'on-line') return [[def.a, def.b]];
+  if (def.kind === 'cross-plane') return def.b === undefined ? [] : [[def.a, def.b]];
+  if (def.kind === 'cross-lines') {
+    return def.b === undefined ? [[def.c, def.d]] : [[def.a, def.b], [def.c, def.d]];
+  }
   return [];
 }
 

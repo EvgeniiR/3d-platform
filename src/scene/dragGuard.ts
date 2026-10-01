@@ -99,3 +99,22 @@ export function worldPerPixelAt({ distance, cosIncidence, fov, height }: GrabGeo
   const perPixel = (2 * Math.tan(fov / 2)) / height;
   return (distance * perPixel) / Math.max(Math.abs(cosIncidence), 1e-3);
 }
+
+/**
+ * World units per screen pixel in parallel projection. Unlike `worldPerPixelAt` it does
+ * not depend on the distance: the parallel camera draws every depth at one scale, so the
+ * frame's half-height in the world over the canvas's height is the answer, stretched by
+ * the same oblique-ray factor.
+ */
+export function worldPerPixelParallel({
+  halfHeight,
+  cosIncidence,
+  height,
+}: {
+  halfHeight: number;
+  cosIncidence: number;
+  height: number;
+}): number {
+  if (height <= 0) return Infinity;
+  return ((2 * halfHeight) / height) / Math.max(Math.abs(cosIncidence), 1e-3);
+}

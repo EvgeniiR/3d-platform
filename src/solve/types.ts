@@ -3,6 +3,7 @@
 import type { Plane } from '../geometry/section';
 import type { Rad } from '../math/rad';
 import type { V3 } from '../math/vec3';
+import { readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
 
 export interface Pt {
   id: string;
@@ -160,13 +161,47 @@ export interface Solution {
   steps: SolutionStep[];
   /** Итоговый ответ в LaTeX (без слова «Ответ»). */
   answerTex: string;
+  /**
+   * The answer in words, for a question whose answer is a word — the kind of a polygon, the
+   * mutual position of two lines. `answerTex` then carries the facts that decide it. Shown,
+   * hidden and revealed together with `answerTex` (D-024, D-059); never stored.
+   */
+  answerText?: string;
   /** Подсветка итогового кадра. */
   cues: Cue[];
   /** Always-visible limits or omitted context; task conclusions belong to revealed steps. */
   warnings: string[];
 }
 
+/** One comparable identity of a printed answer: words and formula together. */
+export function answerKey(solution: Pick<Solution, 'answerText' | 'answerTex'>): string {
+  return solution.answerText === undefined ? solution.answerTex : `${solution.answerText}\n${solution.answerTex}`;
+}
+
 export type SolveOutcome = { ok: true; solution: Solution } | { ok: false; error: string };
+
+/**
+ * A plane of the task, read from its field into the solver's terms (D-097): the construction
+ * the teacher gave, by its roles, and the exact plane it fixes.
+ *
+ * Every method reads a plane field through this and never re-derives it from ids: a plane
+ * given by parallelism keeps its premise «∥ SC» as `lines`, which is what a method that
+ * explains the construction argues from, and a method that has not learned a form refuses it
+ * rather than falling back to three points.
+ */
+export interface GivenPlane {
+  form: PlaneForm | 'points';
+  /** The points the plane passes through: three, two (parallel to a line) or one. */
+  through: Pt[];
+  /** The lines it is parallel to, by two points each: one for `parallel-line`, two for `parallel-lines`. */
+  lines: [Pt, Pt][];
+  /** For `parallel-plane`: the points of the plane it is parallel to. */
+  parallelTo: Pt[] | null;
+  /** Exact: a point of the plane and a normal, from `resolvePlaneDef`. */
+  plane: Plane;
+  /** The field-style name — «MNK», «(K, L ∥ SC)» — as text and as TeX. */
+  name: { display: string; tex: string };
+}
 
 export type TaskKind =
   | 'angle-lines'
@@ -176,14 +211,20 @@ export type TaskKind =
   | 'distance-point-plane'
   | 'distance-point-line'
   | 'distance-skew-lines'
+  | 'segment-length'
+  | 'segment-ratio'
+  | 'lines-position'
+  | 'segment-plane-ratio'
+  | 'segment-plane-length'
   | 'plane-equation'
   | 'triangle-area'
   | 'tetrahedron-volume'
   | 'solid-volume'
   | 'solid-surface-area'
-  | 'section';
+  | 'section'
+  | 'section-kind';
 
-export type TaskGroup = 'angles' | 'distances' | 'planes' | 'measures' | 'sections';
+export type TaskGroup = 'angles' | 'distances' | 'relations' | 'planes' | 'measures' | 'sections';
 
 /** Значение слота выбора тела, означающее сам многогранник. */
 export const FIGURE_TARGET = 'figure';
@@ -199,6 +240,13 @@ export interface SlotSpec {
    * например, вершин треугольника, у которых тоже count = 3.
    */
   plane?: boolean;
+  /**
+   * The plane field accepts a plane given by parallelism as well as by three points
+   * (D-097): «через K и L ∥ SC». Such a plane enters the field only from a section on the
+   * drawing, never from clicks on points, so a field without this flag keeps holding three
+   * points and refuses the other forms in words.
+   */
+  planeDefinitions?: true;
   /**
    * Слот выбирает **тело**, а не точки: значение — либо `figure` (многогранник), либо
    * идентификатор круглого тела. Отдельный признак нужен потому, что всё остальное
@@ -235,6 +283,7 @@ export interface TaskSpec {
 export const TASK_GROUPS: { id: TaskGroup; title: string }[] = [
   { id: 'angles', title: 'Углы' },
   { id: 'distances', title: 'Расстояния' },
+  { id: 'relations', title: 'Отношения и расположение' },
   { id: 'planes', title: 'Плоскости' },
   { id: 'measures', title: 'Площади и объёмы' },
   { id: 'sections', title: 'Сечения' },
@@ -245,6 +294,13 @@ const twoPointLine = (key: string, label: string): SlotSpec => ({
   label,
   count: 2,
   hint: 'две точки прямой',
+});
+
+const segmentEnds = (key: string, label: string): SlotSpec => ({
+  key,
+  label,
+  count: 2,
+  hint: 'два конца отрезка',
 });
 
 const threePointPlane = (key: string, label: string): SlotSpec => ({
@@ -319,6 +375,54 @@ export const TASK_SPECS: TaskSpec[] = [
     slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
   },
   {
+    kind: 'segment-length',
+    title: 'Длина отрезка',
+    group: 'distances',
+    method: 'Через координаты вектора отрезка.',
+    formulaTex: 'AB=\\sqrt{\\left(x_B-x_A\\right)^2+\\left(y_B-y_A\\right)^2+\\left(z_B-z_A\\right)^2}',
+    slots: [segmentEnds('segment', 'Отрезок')],
+  },
+  {
+    kind: 'segment-ratio',
+    title: 'Отношение длин отрезков',
+    group: 'relations',
+    method: 'Через длины векторов; для параллельных отрезков — через коэффициент между векторами.',
+    formulaTex: '\\dfrac{PQ}{CM}=\\dfrac{\\left|\\overrightarrow{PQ}\\right|}{\\left|\\overrightarrow{CM}\\right|}',
+    slots: [segmentEnds('s1', 'Первый отрезок'), segmentEnds('s2', 'Второй отрезок')],
+  },
+  {
+    kind: 'lines-position',
+    title: 'Взаимное расположение прямых',
+    group: 'relations',
+    method: 'Через направляющие векторы и смешанное произведение; для пересекающихся прямых находится общая точка.',
+    formulaTex: '\\vec{a}\\times\\vec{b}=\\vec{0},\\quad \\left(\\overrightarrow{AC},\\vec{a},\\vec{b}\\right)=0',
+    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+  },
+  {
+    kind: 'segment-plane-ratio',
+    title: 'Отношение, в котором плоскость делит отрезок',
+    group: 'relations',
+    method: 'Через уравнение плоскости и параметр точки пересечения на прямой отрезка.',
+    formulaTex: '\\dfrac{AK}{KB}=\\dfrac{t}{1-t},\\quad K=A+t\\,\\overrightarrow{AB}\\in\\alpha',
+    slots: [
+      { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true },
+      { key: 'from', label: 'Начало отрезка', count: 1 },
+      { key: 'to', label: 'Конец отрезка', count: 1 },
+    ],
+  },
+  {
+    kind: 'segment-plane-length',
+    title: 'Длина отрезка до точки пересечения с плоскостью',
+    group: 'distances',
+    method: 'Через уравнение плоскости и параметр точки пересечения на прямой; длина — модуль параметра, умноженный на длину вектора.',
+    formulaTex: 'AK=\\left|t\\right|\\cdot AB,\\quad K=A+t\\,\\overrightarrow{AB}\\in\\alpha',
+    slots: [
+      { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true },
+      { key: 'from', label: 'Начало отсчёта', count: 1 },
+      { key: 'to', label: 'Вторая точка прямой', count: 1 },
+    ],
+  },
+  {
     kind: 'plane-equation',
     title: 'Уравнение плоскости',
     group: 'planes',
@@ -367,8 +471,16 @@ export const TASK_SPECS: TaskSpec[] = [
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\sum\\overrightarrow{P_0P_i}\\times\\overrightarrow{P_0P_{i+1}}\\right|',
     slots: [
       { key: 'target', label: 'Что сечём', count: 1, target: 'figure-or-body' },
-      threePointPlane('plane', 'Секущая плоскость'),
+      { ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true },
     ],
+  },
+  {
+    kind: 'section-kind',
+    title: 'Вид сечения',
+    group: 'sections',
+    method: 'Строится многоугольник сечения; по координатам вершин проверяются параллельность, равенство и перпендикулярность сторон.',
+    formulaTex: '\\overrightarrow{KL}\\parallel\\overrightarrow{MN},\\quad \\overrightarrow{KL}\\cdot\\overrightarrow{LM}=0,\\quad KL^2=LM^2',
+    slots: [{ ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true }],
   },
 ];
 
@@ -385,10 +497,18 @@ export function getTaskSpec(kind: TaskKind): TaskSpec {
  * An empty `figure-or-body` field means the polyhedron — that is the state a figure scene
  * starts in, and every reader of the field spells the default the same way here.
  */
-export function taskTarget(kind: TaskKind, slots: Record<string, readonly string[]>): string | null {
+export function taskTarget(kind: TaskKind, slots: Readonly<Record<string, SlotValue>>): string | null {
   const spec = getTaskSpec(kind).slots.find((slot) => slot.target);
   if (!spec) return null;
-  return slots[spec.key]?.[0] ?? (spec.target === 'figure-or-body' ? FIGURE_TARGET : null);
+  return slotIds(slots[spec.key])[0] ?? (spec.target === 'figure-or-body' ? FIGURE_TARGET : null);
+}
+
+/**
+ * The tasks about the section of a polyhedron by a plane: its area and its kind. Both build the
+ * same section on the drawing and offer the same «Построить сечение на чертеже».
+ */
+export function isSectionTask(kind: TaskKind): boolean {
+  return kind === 'section' || kind === 'section-kind';
 }
 
 /**
@@ -436,7 +556,86 @@ export function slotTakes(spec: SlotSpec, role: StatementRole): boolean {
   }
 }
 
-/** The field holds everything it waits for. One test of fullness for the whole platform. */
-export function slotFilled(spec: SlotSpec, chosen: readonly string[] | undefined): boolean {
+/**
+ * A plane field holding a plane given by parallelism (D-097): the construction as the
+ * section on the drawing writes it, `refs` in the flat layout of its form.
+ */
+export interface PlaneSlotValue {
+  refs: string[];
+  form: PlaneForm;
+}
+
+/**
+ * What a task field holds: point ids (or a body id in a target field), or — in a plane field
+ * that accepts it (`SlotSpec.planeDefinitions`) — a plane given by parallelism. A plane
+ * through three points is always the list, never an object: one spelling per plane.
+ */
+export type SlotValue = string[] | PlaneSlotValue;
+
+type SlotValueLike = readonly string[] | Readonly<PlaneSlotValue>;
+
+/** The field holds a plane given by parallelism. */
+export function isPlaneSlotValue(value: SlotValueLike | undefined): value is Readonly<PlaneSlotValue> {
+  return value !== undefined && !Array.isArray(value);
+}
+
+/**
+ * Every id the field names, whatever it holds. The reader for everything that treats a field
+ * as a set of dependencies — validation, deletion, renaming, what the statement forces onto
+ * the drawing — and has no business interpreting a plane.
+ */
+export function slotIds(value: SlotValueLike | undefined): string[] {
+  if (value === undefined) return [];
+  return isPlaneSlotValue(value) ? [...value.refs] : [...value];
+}
+
+/**
+ * The plane a plane field names, in the shape every plane reader takes; `null` for an empty
+ * field. Three point ids read as a plane through points — possibly not yet a whole one, which
+ * `readPlaneRef` decides.
+ */
+export function slotPlaneRef(value: SlotValueLike | undefined): PlaneRef | null {
+  if (value === undefined) return null;
+  if (isPlaneSlotValue(value)) return { refs: value.refs, form: value.form };
+  return value.length === 0 ? null : { refs: value };
+}
+
+/**
+ * The field holds a value the teacher chose.
+ *
+ * This is not `slotFilled`: a field of three points holding one is not full, but it is not
+ * untouched either. And it is not the resolved display of the placeholder: «что сечём»
+ * shows the polyhedron by default, with the vertices of the figure behind the label, while
+ * the field itself is still empty.
+ */
+export function slotHasValue(value: SlotValueLike | undefined): boolean {
+  return value !== undefined && (isPlaneSlotValue(value) || value.length > 0);
+}
+
+/** Two field values are the same value — the same ids in the same order, the same form. */
+export function sameSlotValue(a: SlotValueLike | undefined, b: SlotValueLike | undefined): boolean {
+  const planeA = isPlaneSlotValue(a) ? a.form : undefined;
+  const planeB = isPlaneSlotValue(b) ? b.form : undefined;
+  if (planeA !== planeB) return false;
+  const idsA = slotIds(a);
+  const idsB = slotIds(b);
+  return idsA.length === idsB.length && idsA.every((id, index) => id === idsB[index]);
+}
+
+/**
+ * Why a plane field refuses a plane given by parallelism: every field but the ones that say
+ * otherwise (`planeDefinitions`) keeps holding three points. One sentence for the reducer,
+ * the solver and the task-book loader.
+ */
+export function threePointPlaneOnly(spec: Pick<SlotSpec, 'label'>): string {
+  return `Поле «${spec.label}» принимает только плоскость по трём точкам`;
+}
+
+/**
+ * The field holds everything it waits for. One test of fullness for the whole platform: a
+ * list is full at its count, a plane given by parallelism when it is structurally whole.
+ */
+export function slotFilled(spec: SlotSpec, chosen: SlotValueLike | undefined): boolean {
+  if (isPlaneSlotValue(chosen)) return typeof readPlaneRef(chosen) !== 'string';
   return (chosen?.length ?? 0) >= spec.count;
 }

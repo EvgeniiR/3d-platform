@@ -29,14 +29,17 @@ const wantedSets: (readonly OperandKind[] | null)[] = [
   ['face'],
   ['circle'],
   ['point', 'line'],
+  ['section'],
+  ['face', 'section'],
 ];
 
-/** The operand a picked object would stand for; a section and a solid stand for none. */
+/** The operand a picked object would stand for; a solid stands for none. */
 function operandOf(kind: string): OperandKind | null {
   if (kind === 'point') return 'point';
   if (kind === 'line') return 'line';
   if (kind === 'face') return 'face';
   if (kind === 'circle') return 'circle';
+  if (kind === 'section') return 'section';
   return null;
 }
 
@@ -103,6 +106,10 @@ describe('a press on a flat drawing names only what the waiting request can take
     expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, null))
       .toEqual({ kind: 'section', id: 's' });
     expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, ['face'])).toBeNull();
+    // A request that names a section takes it, and a solid still answers nothing.
+    expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, ['face', 'section']))
+      .toEqual({ kind: 'section', id: 's' });
+    expect(chooseFlatObject(body, null, null, null, ['section'])).toBeNull();
   });
 });
 
@@ -135,11 +142,12 @@ describe('a press inside a section', () => {
       .toEqual({ kind: 'section', id: 's' });
   });
 
-  it('answers no request over several objects: a section is no one\'s operand', () => {
+  it('answers a request over several objects only when that request takes a section', () => {
     for (const wanted of wantedSets) {
       if (wanted === null) continue;
-      expect(chooseFlatObject(face, null, null, null, wanted, area))
-        .not.toMatchObject({ kind: 'section' });
+      const picked = chooseFlatObject(face, null, null, null, wanted, area);
+      if (wanted.includes('section')) expect(picked).toEqual({ kind: 'section', id: 'cut' });
+      else expect(picked).not.toMatchObject({ kind: 'section' });
     }
   });
 });

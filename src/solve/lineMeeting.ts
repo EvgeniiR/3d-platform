@@ -1,0 +1,82 @@
+/**
+ * How two lines of space lie against each other, and where they meet.
+ *
+ * The one place that decides it, exactly: the coordinate solution of «Взаимное расположение
+ * прямых» reads its verdict from here, and any other solution that has to find the common
+ * point of two lines (a point of the scene defined as the intersection of two lines) writes
+ * the same lines of derivation. Nothing here knows about the drawing or the statement.
+ */
+
+import { type Rad, RAD_ONE, radCmp, radDiv, radIsZero, radSign } from '../math/rad';
+import { escapeName, radToTex, vecToTex } from '../math/format';
+import { type V3, vAdd, vCross, vDot, vIsZero, vLenSq, vScale, vSub, vTriple } from '../math/vec3';
+import { quotientSubstitutionTex, vectorTex } from './helpers';
+import type { Pt } from './types';
+
+export type LineRelation =
+  | { kind: 'coincident' }
+  | { kind: 'parallel' }
+  | { kind: 'skew'; triple: Rad }
+  /** `t` is the parameter of the first line: the common point is `A + t·(B − A)`. */
+  | { kind: 'intersect'; t: Rad; point: V3 }
+  | { kind: 'inexpressible' };
+
+/** Where the common point lies against the segment `AB` that the first line's two points bound. */
+export type MeetingPlace = 'on-segment' | 'beyond-a' | 'beyond-b';
+
+/**
+ * Lines `A + t·u` and `C + s·v`, with `u`, `v` non-zero.
+ *
+ * Collinear directions: the same line if `C` lies on the first, parallel otherwise. Otherwise
+ * the mixed product `(AC, u, v)` says whether they share a plane; if so, crossing
+ * `A + t·u = C + s·v` with `v` leaves `t·(u × v) = AC × v`, which is solved for `t` by the
+ * scalar product with `u × v`.
+ */
+export function relateLines(a: V3, u: V3, c: V3, v: V3): LineRelation {
+  const ac = vSub(c, a);
+  const directions = vCross(u, v);
+  if (vIsZero(directions)) return vIsZero(vCross(ac, u)) ? { kind: 'coincident' } : { kind: 'parallel' };
+  const triple = vTriple(ac, u, v);
+  if (!radIsZero(triple)) return { kind: 'skew', triple };
+  const t = radDiv(vDot(vCross(ac, v), directions), vLenSq(directions));
+  return t === null ? { kind: 'inexpressible' } : { kind: 'intersect', t, point: vAdd(a, vScale(u, t)) };
+}
+
+/** The parameter `t` of `A + t·(B − A)` against the ends of the segment: 0 at `A`, 1 at `B`. */
+export function meetingPlace(t: Rad): MeetingPlace {
+  if (radSign(t) < 0) return 'beyond-a';
+  return radCmp(t, RAD_ONE) > 0 ? 'beyond-b' : 'on-segment';
+}
+
+/**
+ * The derivation of the common point of line `A₁A₂` and line `C₁C₂`, in formulas.
+ *
+ * `pointTex` is the name the point is given. The lines stand alone: they name their vectors
+ * and need no `\vec a`, `\vec b` defined earlier in the solution. `along` gives the direction
+ * of the first line when it is not `A₁A₂` — a line «through A₁, parallel to CM» — by its own
+ * vector and its name; `a2` is then not read.
+ */
+export function meetingLines(
+  a1: Pt,
+  a2: Pt,
+  c1: Pt,
+  c2: Pt,
+  meeting: { t: Rad; point: V3 },
+  pointTex: string,
+  along?: { tex: string; vec: V3 },
+): string[] {
+  const u = along?.vec ?? vSub(a2.position, a1.position);
+  const v = vSub(c2.position, c1.position);
+  const ac = vSub(c1.position, a1.position);
+  const first = along?.tex ?? vectorTex(a1, a2);
+  const second = vectorTex(c1, c2);
+  const between = vectorTex(a1, c1);
+  const numerator = vDot(vCross(ac, v), vCross(u, v));
+  const denominator = vLenSq(vCross(u, v));
+  return [
+    `t\\,${first}-s\\,${second}=${between}`,
+    `t=\\dfrac{\\left(${between}\\times ${second}\\right)\\cdot\\left(${first}\\times ${second}\\right)}{\\left|${first}\\times ${second}\\right|^{2}}`,
+    `t=${quotientSubstitutionTex([{ tex: radToTex(numerator) }], [radToTex(denominator)])}=${radToTex(meeting.t)}`,
+    `${pointTex}=${escapeName(a1.name)}+t\\,${first}=${vecToTex(meeting.point)}`,
+  ];
+}

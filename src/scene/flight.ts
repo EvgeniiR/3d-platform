@@ -18,20 +18,25 @@
  * figure turned the same way in both. The camera then stands a ten-thousandth off the exact
  * vertical, as the standard views do: exactly on it, the up of the frame is undefined.
  *
- * A look along a line has one more thing to do. The camera is a perspective one, and it
- * shows a line end-on — the edge of a dihedral angle as a point, its faces as two rays —
- * only from a point of that line; from anywhere else the line still shows as a short stroke
- * running to the vanishing point. So when the step names such a line (`StepView.aim`), the
- * centre of the orbit slides onto it, the shortest way, while the camera turns; and since
- * the figure is now framed around another centre, the camera draws back just enough for
- * the sphere the figure stood in to stay as far inside the frame as it was.
+ * A look along a line has one more thing to do. The orbit rig is a perspective camera, and
+ * in perspective a line shows end-on — the edge of a dihedral angle as a point, its faces as
+ * two rays — only from a point of that line; from anywhere else it still shows as a short
+ * stroke running to the vanishing point. In parallel projection any camera on the look
+ * direction sees the line end-on, but it stands off the middle of the frame unless the
+ * orbit centre is on it. So when the step names such a line (`StepView.aim`), the centre of
+ * the orbit slides onto it, the shortest way, while the camera turns — the line then
+ * stands at the middle in either projection; and since the figure is now framed around
+ * another centre, the camera draws back just enough for the sphere the figure stood in to
+ * stay as far inside the frame as it was.
  *
  * An overlay drawer — the task column in presentation — covers part of the canvas, and a
  * flight aimed at the middle of the whole canvas would leave the figure against the
  * drawer's edge. So the flight aims at the middle of what the drawer leaves (`FlightOptions.strip`):
  * the orbit centre is drawn that many pixels off the canvas middle, by moving the camera's
  * principal point rather than the camera, since only a camera on the line sees it end-on.
- * The offset is part of the pose and turns with the flight (`CameraPose.shift`).
+ * The offset is part of the pose and turns with the flight (`CameraPose.shift`). It is
+ * applied to the rig (`applyScreenShift`), and the parallel camera copies it from there
+ * (`syncParallelCamera`).
  */
 
 import type { PerspectiveCamera } from 'three';

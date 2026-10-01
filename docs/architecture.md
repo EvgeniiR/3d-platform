@@ -1132,6 +1132,8 @@ Visibility rules are shared between the 3D scene and the orthographic projection
   which each interval is classified separately.
 - Checking an arbitrary point uses the intersection of a ray with the convex body's
   half-spaces.
+- The scene asks the shared rule with a point eye in perspective and a parallel eye in
+  parallel projection (`eyeOf`) — the same kind of eye the orthographic drawing uses.
 - Dashing is on by default, but can be turned off as a presentation choice.
 
 - A round solid's net is computed by its own module (`geometry/solidNet.ts`): it has no
@@ -1373,6 +1375,44 @@ to make room for the head, but an edge ends at a vertex where other edges meet, 
 same concession would leave a hole in the wireframe. In the scene and in the orthographic
 drawing an edge is therefore drawn full length with its arrowhead at the vertex.
 
+A **line through a point parallel to another line** is drawn as the chord it cuts from the body
+(`planParallelLine` in `app/parallelConstructions.ts`, geometry in `model/parallelLine.ts`).
+`lineThroughBody` meets the line with the plane of every face it is not parallel to and keeps a
+crossing when it lies in the *closed* face polygon, by exact signs; a convex body gives none,
+one (a touch, refused) or two — the ends. An end is a vertex (reused), a point strictly inside
+an edge, or a point strictly inside a face, and the last two are the intersections the model
+already has: `cross-lines` and `cross-plane` whose first line is «through K, parallel to SC»
+(`along`). The end that is K itself is K, and a K outside the body draws the line from itself to
+the far end of the chord. The line is an ordinary drawn segment between the ends, so it is
+continued and crossed like any other (`collectCrossings` finds its crossings with the edges
+and the face planes). It has no dashed style of its own: a dash means «hidden from here»
+(D-070), so only the part of a chord that runs behind a face is dashed, by the ordinary
+visibility rule, and a line standing in front of the body is solid. An edge, a line already
+drawn and a K on the line itself are each refused before the press.
+
+**Projection along a direction** is the same intersection turned round: the image of a point X on a
+plane π along SC is `cross-plane {a: X, along: [S, C], …π}`, where π is a face, or a section's plane
+with the section's `shift` when the plane of a polyhedron's section has been moved. A moved
+section of a round solid is refused, because the point's resolver moves a plane over the
+polyhedron and would put the image on another plane. A direction parallel to π has no
+projection, and a point already in π is its own image. An image that coincides with a point
+already on the drawing is that point, and nothing is built. A **figure** is projected by its
+points: a segment by its two ends, joined (a segment along the direction collapses to a point
+and is refused), a section by its corners — lettered first, in the same step, when they are not
+(`planSectionParts`) — with the images joined in the section's own order; a section parallel to
+the direction would project into a segment and is refused too. A plane that is a moved section
+is read from the section itself, not copied, so the images follow its move.
+
+The **segment between two lines parallel to a third** (`planSegmentAlong`) is the same pair of
+intersections twice: P is the first line's crossing with the plane through the second line
+parallel to the third (`cross-plane` in its `parallel-line` form, so that plane's own refusals
+apply), and Q is the crossing of the line through P parallel to the third with the second line
+(`cross-lines` with `along`). It is refused when the first line is parallel to that plane, when
+the two lines meet (P = Q, the segment is a point) and when the third line is parallel to the
+second or in one plane with it. The three actions are offered on each of the objects they start
+from, in the inspector's group — and from a line also in the context menu, beside the
+intersection of two lines — and none stores anything but points and segments.
+
 A face's colour (`Scene.faceStyles`) is the same kind of record as an edge's presentation
 and is there for the same reason: the face itself is never stored — it comes out of the hull
 (D-030) — and the entry only dresses the surface the hull already draws. «Закрасить грань
@@ -1524,12 +1564,28 @@ saved task and must not create a history step.
 ## Plane sections
 
 A section (`Scene.sections`) is a construction of the same rank as a face circle, and it is
-stored by the same principle: the scene holds the **cutting plane** — three points, in the
-order the teacher named them, and the share it is moved by when the teacher has moved it
-(`shift`, see «Moving the plane parallel to itself») — and **what is cut**, while
-`resolveSections` (`src/model/sections.ts`) produces the geometry. The shape is never stored
-(D-092). The `target` field names a round solid; absent means the polyhedron, exactly as an
-empty task field does.
+stored by the same principle: the scene holds the **cutting plane** — the construction the
+teacher gave it by, and the share it is moved by when the teacher has moved it (`shift`, see
+«Moving the plane parallel to itself») — and **what is cut**, while `resolveSections`
+(`src/model/sections.ts`) produces the geometry. The shape is never stored (D-092). The
+`target` field names a round solid; absent means the polyhedron, exactly as an empty task
+field does.
+
+**A plane is a `PlaneRef`: point ids, laid out flat, and a form code** (D-097). No form means
+through the points — a section holds exactly three, in the order the teacher named them. The
+three forms given by parallelism are `parallel-line` (`[P, Q, A, B]`: through P and Q,
+parallel to AB), `parallel-lines` (`[M, A, B, C, D]`: through M, parallel to AB and CD) and
+`parallel-plane` (`[M, R1, R2, R3, …]`: through M, parallel to a face or a three-point
+plane). The same pair — `refs` and `form` — is how a point definition writes its plane
+(`cross-plane`, `foot-plane`, `reflect-plane`). Flat ids keep every generic mechanism that
+treats them as dependencies correct unchanged: the deletion cascade, renaming, the parser's
+reference checks, the forced visibility of task-field points. Only the readers that interpret
+a plane go through `src/model/planeRef.ts`: `readPlaneRef` checks the structure,
+`resolvePlaneDef` computes the exact plane — through the first through point, with the normal
+(Q − P) × (B − A), (B − A) × (D − C) or the given plane's own — and refuses in words a
+construction that fixes no plane (the line lies in the plane, the lines are parallel, the point
+lies on the given plane, D-069), `planeRefKey` gives the identity, and `formatPlane` the
+words. A three-point record keeps the shape it always had.
 
 **The geometry is a tagged union, because a section is not always a polygon.** Cutting the
 polyhedron gives a polygon. Cutting a round solid gives a circle — perpendicular to the axis
@@ -1541,15 +1597,26 @@ both branches. The radius is squared, as everywhere: r² stays exact where r doe
 root is taken at the border where a label is written.
 
 The identity comes from the definition, like `segmentId` and `circleId` before it, and from
-the *whole* definition: `sectionId` takes what is cut and the sorted three ids, so the same
-plane asked for twice is the same section and not a second one (D-039), while one plane
-through a prism and through a cylinder inscribed in it stays two objects — the same reason a
-body's radius enters `bodyDefinitionKey`. The polyhedron is still spelled by an absent
-`target`, so a document written before round cuts existed keeps the ids it had. The stored
-order of the points is what lets the object be called «сечение MNK» — that is the only thing
-the order is for, and `describeSection` is the one place it becomes a name. That name carries
-the solid when there is one — «сечение цилиндра MNK» — because two cuts on one plane must be
-told apart in a list; the polyhedron is unnamed there, being the only one.
+the *whole* definition: `sectionId` takes what is cut, the form, and `planeRefKey` of the
+plane, so the same plane asked for twice is the same section and not a second one (D-039),
+while one plane through a prism and through a cylinder inscribed in it stays two objects — the
+same reason a body's radius enters `bodyDefinitionKey`. The key forgets exactly the order a
+construction does not mean: three points are sorted, «K, L ∥ SC» is «L, K ∥ CS», two parallel
+lines come in either order, the refs of a parallel plane are sorted; the roles stay — the
+through point is not a point of the line. With no form the id is `x:A|B|C` as it always was,
+and the polyhedron is still spelled by an absent `target`, so no document written before
+round cuts or parallel planes existed changes an id. The stored order of three points is what
+lets the object be called «сечение MNK» — that is the only thing the order is for, and
+`describeSection` is the one place it becomes a name. A plane given by parallelism is named
+by its construction: «сечение через K и L ∥ SC», «сечение через M ∥ SC и AB», «сечение через
+M ∥ (ABC)», a plane by its face traversal and a line — like the points of «сечение MNK» —
+in the order the teacher gave its ends, not by the figure's rule for a line
+(`lineNameForDisplay`): the same order in the definition sentences and in the refusals that
+name the line (`planeNames`, the one seam); identity ignores it, so «∥ CS» and «∥ SC» are one
+section under whichever name it was first written. Wherever the plane follows «плоскостью»
+it takes the bracketed field style, «плоскостью (K, L ∥ SC)» (`describePlane`). The name carries the solid when there is one —
+«сечение цилиндра MNK» — because two cuts on one plane must be told apart in a list; the
+polyhedron is unnamed there, being the only one.
 
 There is **one section walk per kind of body**, and `resolveSections` calls them rather than
 owning a copy: `crossSection` (`src/geometry/section.ts`) for the polyhedron and
@@ -1646,13 +1713,14 @@ deliberate reveal (D-059), and drawing the shape discloses more than printing th
 hiding one stays lesson preparation — «постройте сами» — and nothing forces it back. The
 danger the override exists against does not arise here: a revealed step draws the cut from its
 own cue, computed by the solver from the plane and never filtered by that set, and the letters
-the sentence actually says are the three plane points, which the ordinary rule already keeps
-on the drawing. A section leans on those three points, and removing any of them removes the
-section through the ordinary cascade and the ordinary named confirmation (`withoutPoint`,
-`describeRemoval`, D-047), which names it «сечение MNK» rather than counting it. A cut of a
-round solid leans on that solid as well: `withoutBody` takes its sections with it, because a
-cut of a deleted solid is a cut of nothing, and the plane's points often outlive the body —
-the ends of the axis are ordinary points. The loss is named before the press like any other.
+the sentence actually says are the plane's points, which the ordinary rule already keeps on the
+drawing. A section leans on every point of its plane's construction, and removing any of them
+removes the section through the ordinary cascade and the ordinary named confirmation
+(`withoutPoint`, `describeRemoval`, D-047), which names it — «сечение MNK», «сечение через K и
+L ∥ SC» — rather than counting it. A cut of a round solid leans on that solid as well:
+`withoutBody` takes its sections with it, because a cut of a deleted solid is a cut of
+nothing, and the plane's points often outlive the body — the ends of the axis are ordinary
+points. The loss is named before the press like any other.
 Deleting the section itself takes only the object: its vertices and sides stand on the plane's
 points, not on it, so nothing cascades — and the status line says they stayed, because silence
 there reads as «удалилось не всё».
@@ -1674,9 +1742,13 @@ ordinary segments, because a lesson needs something to say out loud. The whole o
 the availability and the refusals cannot drift apart (D-072).
 
 A corner already knows where it sits, so its definition is read straight off that record: a
-corner inside an edge becomes `cross-plane` — the line AB against this section's own plane —
-a corner on a round solid's rim carries the surface definition that names it, and a corner
-standing on a vertex *is* that vertex and never a second point on top of it (D-039). Sides are
+corner inside an edge becomes `cross-plane` — the line AB against this section's own plane,
+written with the section's `refs` and `form`, so a corner of «через K и L ∥ SC» is written
+against that construction and never against three points (D-097) — a corner on a round
+solid's rim carries the surface definition that names it, and a corner standing on a vertex
+*is* that vertex and never a second point on top of it (D-039). `ownedCorner` recognises the
+section's own corners by the plane's identity (`samePlaneRef`), so a rebuild after a move or a
+change of the figure finds them whichever way the construction was spelt. Sides are
 ordinary drawn segments. An existing point with that definition, or simply standing in that
 place, is reused; a new one is named by `suggestAuxName`, so `labelPolygon` will let a
 presented solution call the corners what the drawing calls them rather than P₁, P₂; and the
@@ -1772,7 +1844,11 @@ of «Построить вершины и стороны» it offers **«Пос�
 definition: the centre of a sphere's cut is `foot-plane` from the sphere's centre, and the
 centre of a transverse cut is `cross-plane` — the body's own axis against the cutting plane.
 
-### Four ways to build one
+### How a section is built
+
+A section is built by naming its plane. The routes below differ in where it is named — on the
+drawing, in the form, in the task — and in what fixes it: three points, a line and a point, or
+parallelism to a line or to another plane.
 
 **Three points named on the drawing.** «Построить сечение по трём точкам…» stands in the
 actions of every point (D-093): pressed, it asks for the second and then the third point,
@@ -1801,47 +1877,76 @@ the outside point; for two lines, the first end of the second line that does not
 the first. So «ребро AB и точка M» is stored, and read, ABM. Skew lines, a point on the
 line, and two spellings of one line are each refused in words, before the press.
 
+**Parallelism** names the plane by what it is parallel to (D-097), and three actions collect the
+operands on the drawing: «Построить сечение через эту точку параллельно прямой…» (two points and
+a line, or a point and two lines), «…через эту прямую параллельно другой прямой…» (skew lines
+only — lines that meet fix a plane of their own and are sent to the button above) and
+«…параллельно этой грани через точку…», which also starts from a point or from another
+section. `planSectionThrough` reads the operand set into a `PlaneRef` and hands it to
+`planSectionByDefinition`, so these plans refuse in the same sentences as the form and the task
+field. A section operand is turned into the plane parallel to it by `planeParallelThrough`,
+which rewrites the definition instead of nesting one plane inside another: no plane's
+identity or resolution depends on a second section, so deleting a section never breaks the one
+built beside it. A moved section is refused as an operand, because it no longer stands on its
+points. A fourth action, «Построить пару параллельных сечений через эту и скрещивающуюся с
+ней прямую…», builds both planes through a pair of skew lines — through the first parallel to
+the second and back — in one history step (`planParallelSectionPair`). The pair is refused as a
+whole when the lines are not skew or when either plane does not cut the figure, and an
+existing member is not built twice. The four stand in the inspector's group and in the context
+menu of the object they start from — a point or a line — beside «Построить сечение через …»;
+started from a face or a section, «…параллельно этой грани через точку…» is in the group only.
+
 The **task** and the object reach each other both ways. While the task is «Сечение плоскостью»
-and its plane field is full, the data block offers «Построить сечение на чертеже» from those
-same three points; and the section's own inspector offers «Найти площадь этого сечения»,
+and its plane field is full, the data block offers «Построить сечение на чертеже» on the plane
+the field holds; and the section's own inspector offers «Найти площадь этого сечения»,
 filling the task's fields and asking first, with the same confirmation every fast route into a
-task asks (`taskReplacementConfirmation`). The task's empty `target` field means the
-polyhedron, exactly as an absent `target` does on the object itself.
+task asks (`taskReplacementConfirmation`). A section clicked while a plane field waits fills
+that field too (`pick-section`). Either way the field takes the plane as the section holds it —
+three points, or the construction of a plane given by parallelism (D-097) — and that is the
+only road such a construction has into a task: clicks on points and faces make a plane through
+points, and replace a construction rather than edit it. Only the section task's plane field
+accepts one (`SlotSpec.planeDefinitions`); every other plane field refuses it in one sentence
+(`threePointPlaneOnly`), as does a moved section, which no longer passes through its points.
+The task's empty `target` field means the polyhedron, exactly as an absent `target` does on the
+object itself.
 
 The press obeys that target. `planSectionFromTask` is the one module the panel and the reducer
 both ask, so the availability and the wording are the same on both sides (D-072), and a task
 whose target is a cylinder, a cone or a sphere puts the cut of *that solid* on the drawing —
 never a cross-section of the polyhedron under the task's own name, which would be an exact
 polygon of the wrong body. A plane that does not cut the chosen body is refused here by the same
-`planSectionByPoints` the «Сечение» form asks, so one plane is answered in one sentence
+`planSectionByDefinition` the «Сечение» form asks, so one plane is answered in one sentence
 wherever it is named.
 
 Which section a task field speaks about is `sectionOfTaskField`, and it is the only place the
-question is asked. The field holds three points and the object is recognised from them — never
-recorded twice (D-061, D-039) — so the task panel, the highlight a statement reference draws
-and the section's inspector all read one answer. It is keyed by the task's target as well as by
-the three points, so a task about a cylinder does not recognise a section of the polyhedron in
-them, and it answers only for a section standing on those points: a moved plane is another
-plane, so its object is no task's section until «Вернуть» puts it back. Hovering a plane reference therefore lights the cut itself when the drawing holds it,
-rather than the filled triangle on the three named points — a shape the figure does not have.
-The reverse direction is `taskFieldOfSection`, which is what the inspector prints.
+question is asked. The field holds the plane — three points or a construction — and the object
+is recognised from it by the plane's identity (`sectionOnPlane`), never recorded twice (D-061,
+D-039), so the task panel, the highlight a statement reference draws and the section's
+inspector all read one answer. It is keyed by the task's target as well as by the plane, so a
+task about a cylinder does not recognise a section of the polyhedron on it, and it answers only
+for a section standing on the plane as given: a moved plane is another plane, so its object is
+no task's section until «Вернуть» puts it back. Hovering a plane reference therefore lights the
+cut itself when the drawing holds it, rather than the filled triangle on the three named points
+— a shape the figure does not have. The reverse direction is `taskFieldOfSection`, which is what
+the inspector prints.
 
 ### Moving the plane parallel to itself
 
 «Параллельный перенос» in the section's inspector moves the cutting plane across the whole
 body — the lesson «какие многоугольники бывают сечениями куба», where the class watches the
 cut BDA₁ of a cube turn from a triangle into a hexagon and back. The section keeps its id,
-which comes from the three points (D-039); what changes is `SceneSection.shift`, a property
-of the object like its colour.
+which comes from its plane's definition (D-039); what changes is `SceneSection.shift`, a
+property of the object like its colour.
 
-**The shift is a rational share of the body's extent, not a distance.** With
-n = (P₂ − P₁) × (P₃ − P₁) and lo, hi the least and greatest n·x over the body, the plane
-stands at n·x = n·P₁ + s·(hi − lo). Nothing is normalised and no root is taken, so the moved
-plane stays in the exact field (D-003): `shiftPlane` (`src/geometry/section.ts`) returns the
-same normal through the point P₁ + n·s(hi − lo)/(n·n), and every reader that took the
-unmoved plane takes this one. Because the share is relative, a later change of the figure's
-dimensions moves the plane with it proportionally — a plane half-way across a cube stays
-half-way across it at any edge length. The object is its definition, not the position it
+**The shift is a rational share of the body's extent, not a distance.** With n the normal of
+the definition — (P₂ − P₁) × (P₃ − P₁) for three points, the one `resolvePlaneDef` gives for a
+plane given by parallelism — P₁ its first through point, and lo, hi the least and greatest n·x
+over the body, the plane stands at n·x = n·P₁ + s·(hi − lo). Nothing is normalised and no root
+is taken, so the moved plane stays in the exact field (D-003): `shiftPlane`
+(`src/geometry/section.ts`) returns the same normal through the point P₁ + n·s(hi − lo)/(n·n),
+and every reader that took the unmoved plane takes this one. Because the share is relative, a
+later change of the figure's dimensions moves the plane with it proportionally — a plane
+half-way across a cube stays half-way across it at any edge length. The object is its definition, not the position it
 happened to reach (D-039). `sectionShiftRange` states the range: the shares at which the plane
 last meets the body, which differ by exactly one.
 
@@ -1860,7 +1965,8 @@ on the net, the outline on the projection, the area behind the reveal, and the c
 either end of the range, which the platform reports as it reports any contact. Picking is
 untouched — the polygon drawn is the polygon picked (D-073). The section is then named
 «сечение ∥ MNK» (`describeSection`): «сечение MNK» would assert a plane through those points
-(D-013).
+(D-013). A plane given by parallelism is named the same way, by its bracketed field form —
+«сечение ∥ (K, L ∥ SC)» — so the two signs cannot be read as one.
 
 **The slider writes only exact stops.** Its position is a screen number; what it dispatches is
 one of `shiftStops` (`src/app/sectionShift.ts`): the multiples of 1/48 inside the range, 0
@@ -1880,8 +1986,8 @@ again when the gesture comes back to where it started. «−», «+» and «Ве
 Moving the plane does not invalidate a prepared solution: sections are not part of the
 question (`questionScene`).
 
-What a moved section keeps and loses follows from it no longer being the plane through its
-three points. The task link applies only at 0 (`sectionOfTaskField`): pointing at the task
+What a moved section keeps and loses follows from it no longer being the plane of its
+definition. The task link applies only at 0 (`sectionOfTaskField`): pointing at the task
 field lights the three points rather than the cut, the inspector names no field, and
 «Найти площадь этого сечения» is disabled with its reason, which the reducer repeats. Its
 letters are built on the moved cut: a corner inside an edge is `cross-plane` with the same
@@ -1893,20 +1999,24 @@ share of the round solid, and no point definition carries that.
 In presentation the read-only inspector (D-059) mounts this row and nothing else that edits,
 and the figure-dispatch boundary lets `set-section-shift` through (`allowedWhilePresenting`):
 moving an existing plane builds nothing and discloses nothing, and it is what the class is
-shown. Its edits are ordinary undoable document changes. The field joins the v18 list of
+shown. Its edits are ordinary undoable document changes. The field is on the v18 list of
 `MIGRATIONS` in `persist.ts`; a malformed share is an error, like `target` beside it, because
 nobody types it and a section drawn on another plane would change the mathematics silently
 (D-075).
 
 ## State and persistence
 
-`DocumentState v18` has two layers. Lesson content contains the UUID, monotonic content
+`DocumentState v19` has two layers. Lesson content contains the UUID, monotonic content
 revision, mathematical scene, structured task fields, statement mode, length scale,
-provenance, and the marker for a manually edited figure. Presentation preparation
+provenance, and the marker for a manually edited figure. A task field holds point ids (a body
+id in a target field); a plane field that accepts it (`SlotSpec.planeDefinitions`) may hold
+`{ refs, form }` instead — a plane given by parallelism (D-097) — while a plane through three
+points is always the list. Presentation preparation
 (`PresentationState`) contains the selected drawing, the side-by-side figure choice,
 projection base, scene switches, the selected-object measurement label in the scene,
 length labels on the flat drawings, the size the drawings are read at (`labelScale`,
-see «The size of the drawing»), and the way solution steps open (`stepReveal`: `full`, or
+see «The size of the drawing»), how the 3D scene is drawn (`projection`, see «The camera
+frame»), and the way solution steps open (`stepReveal`: `full`, or
 `question` for «Шаг в два касания», see «Solution steps»). A size is not a member of `ViewportFlags`: that type is
 the booleans handed to `Viewport.setFlags`, and a step on a scale has its own field and
 its own setter. The top-level `solutionMethod` code records the
@@ -1932,7 +2042,7 @@ step), answer visibility, «Следить за ответом» and a step's pl
 are deliberately not saved: frame fitting depends on the container's aspect ratio, which
 differs between a laptop and a board, and step reveal belongs to the lesson in progress, not
 to its preparation. How steps open is preparation and is saved; how far they have been opened
-is not. Hover, selection, open modals, the current tool, and the active gesture are, even
+is not. Likewise the projection kind is a drawing convention and is saved while the pose is not. Hover, selection, open modals, the current tool, and the active gesture are, even
 more so, not saved.
 
 `expected` exists only in a problem-book fixture as the oracle for a solver-matching test.
@@ -2059,13 +2169,15 @@ fills everything in when it writes; the short form exists for someone who writes
 document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
-Each step rewrites raw JSON before parsing: v18 adds the drawing size, a topology
-edge's own continuation and arrow (`extend`, `arrowTo`), `scene.sections`, face colours,
-a section's parallel `shift` and the way solution steps open
-(`presentation.stepReveal`) — a field
-added in this release joins that step's list rather than adding a second number, because
-nothing ships between the additions and one boundary already separates them from
-everything released before;
+Each step rewrites raw JSON before parsing: v19 adds planes given by parallelism — a
+section's `form` and the `form` of a `cross-plane`, `foot-plane` or `reflect-plane`
+definition (D-097), and `along` on `cross-plane` and `cross-lines` — and, v18 having shipped, is its own identity step, so a v18 client
+refuses a v19 lesson instead of erasing those fields on its next save (D-076); a field added
+in this release joins v19's list rather than adding a second number, because nothing ships
+between the additions and one boundary already separates them from everything released
+before. v18 adds the drawing size, a topology edge's own continuation and arrow (`extend`,
+`arrowTo`), `scene.sections`, face colours, a section's parallel `shift` and the way
+solution steps open (`presentation.stepReveal`);
 v17 saves the chosen explanation;
 v16 adds dependent face-circle points and line intersections; v7 introduced scene circles, v8 round solids,
 v9 authoritative persisted body ids, v10 the semantic polyhedron-centre definition,
@@ -2308,6 +2420,18 @@ catalogue entry of its own: it keeps the original task's id, so favourites, vote
 discussion and opening counts keep referring to the checked built-in exercise, and only
 «Открыть задачу» turns the previewed variant into an independent document, same as opening
 the original.
+
+A built-in entry (`src/tasks/library.ts`) defines its extra points with any point
+definition of the model, written by names: every reference is a vertex or an extra listed
+earlier, and `mapDefinitionRefs` (`src/model/scene.ts`) turns the names into point ids. The
+circle-based definitions are excepted, because the task book authors no circles. A
+face-based centre must name exactly the vertices of one face of the figure's hull; the loader
+stores them in the order the editor stores (`faceRefsForDisplay`) and recognises the centre
+as the editor does, so the point is the same one a teacher would build and a stated
+definition that disagrees is refused. Instead of a template's figure an entry may give the
+polyhedron by vertex coordinates (`vertices`, only beside the empty template). It opens with
+no template, so the editor shows a hand-made polyhedron and no premises by definition apply
+(D-030).
 
 ## Built-in help and practical introduction
 
@@ -3039,6 +3163,81 @@ default for an entry that says nothing, and never overwrites an entry that does.
 The original scene supplies proof premises: a template's current verified geometry and
 semantic dependent-point definitions. The renderer does not decide which theorem applies.
 
+Which arguments a task kind can be answered by at all is listed once, in `KIND_METHODS`
+(`src/solve/methodSupport.ts`); the geometric, volume and trace gates read it and end the
+refusals of the newer kinds with the other arguments that kind has (`otherMethodsSentence`).
+Whether a particular configuration is answerable stays with `solve`. Segment length and the
+ratio of two lengths have a coordinate and a geometric solution — the ratio of parallel
+segments is the factor between their vectors, otherwise a quotient of two lengths. The
+mutual position of two lines is coordinate only: the geometric argument would need a
+parallelism or skewness criterion derived from the premises, which it does not build, and it
+says so. Some answers are words — «Прямые AB и CC₁ скрещиваются» — and KaTeX has no Cyrillic,
+so `Solution.answerText` carries the sentence and `answerTex` the facts that decide it: the
+parallelism, the mixed product, the common point and its place on the segment. The words
+follow the answer's disclosure (D-024, D-059) and are never stored; `answerKey` compares
+words and formula together where two answers are compared. The lines' decision chain lives in
+`src/solve/lineMeeting.ts` — directions collinear or not, then coincident or parallel, else the
+mixed product for skew or intersecting — and every conclusion stands in a revealed step, not
+in a warning. A common point that is a scene point keeps its name; otherwise the solution
+names it with the first free of K, L, M, N, P, Q, T, X (`freshPointName`), and a solution that
+finds a point says so in the step's `defines`. A point that cannot be written exactly is
+refused (D-069).
+
+«Вид сечения» asks for the name of the polygon a plane cuts out of a polyhedron. It is the
+same section as the area task's — the shared prefix in `figureSectionHead` (given points, the
+plane step, the exact crossing, «Вершины сечения»), whose printed output is pinned by a
+snapshot — followed by two steps written in `src/solve/sectionKind.ts`: the side vectors with
+their squared lengths, and the facts that decide the name. The name comes from the exact
+classifier `classifyPolygon` (`src/geometry/polygonKind.ts`): the most specific name wins
+(«равнобедренный прямоугольный треугольник» before «равнобедренный треугольник», «квадрат»
+before «ромб»), «разносторонний треугольник» is a triangle with no equal sides and no right
+angle, a kite is only «четырёхугольник» (not in the school programme), and a regular polygon
+of five or more sides is named by its count. `answerText` is the sentence, `answerTex` the
+certificate — `KL\parallel MN,\ LM=NK` for an isosceles trapezoid, the polygon's own name
+where nothing but the name is true. A plane that only touches the polyhedron has no
+polygon: one gate before the method dispatch refuses it for every argument and names the
+vertex or edge. The trace method builds the same section by its construction and reads the
+kind from the exact vertex coordinates, the same metric part its area has. The geometric
+argument refuses: parallelism, equality and perpendicularity of the sides are not derived
+from the condition, and the section is not built by the school proof. The section on the
+drawing can be built from this task exactly as from the area task (`isSectionTask`).
+
+«Отношение, в котором плоскость делит отрезок» and «Длина отрезка до точки пересечения с
+плоскостью» are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
+not one kind with a form field: the solver reads only the kind and the structured fields
+(D-012), and everything that differs between the questions — the dimension of the answer, which
+configurations are refused, the statement clause, whether «Другие числа» applies — is per
+kind. The plane field is the section's (`planeDefinitions`, three points or a construction by
+parallelism); the segment is two single-point fields, `from` and `to`, so that the clause can
+say «считая от точки {from}» live. The line of the segment meets the plane at the parameter
+`t = n·(P₀ − A) / n·(B − A)`, exact; the coordinate solution states the plane (the section's
+plane step, named by the plane), the line in parametric form, the linear equation for `t`, and
+ends in `AK : KB = t : (1 − t)` or in `AK = |t|·AB`. What the question presupposes is decided
+once, before any method runs (`segmentPlaneGate` in `solve`), so every method sees only an
+answerable configuration: coinciding ends, a line parallel to the plane, and a segment lying in
+it are refused by both kinds; a plane through an end or meeting the line outside the segment is
+refused by the ratio — a plane «делит» only at an inner point, and the refusal points at the
+length question — and answered by the length, whose note says where the point lies; an
+intersection that cannot be written exactly is refused (D-069). The meeting point is named as
+the scene names it, or by the next free letter. Steps that draw the segment are looked at with
+the plane edge-on and the segment at true length (`segmentPlaneSituation`), aimed at the meeting
+point, which is not drawn before the step that finds it. The geometric argument refuses: the
+parallel-projection or similar-triangle proof of such a ratio is not built (D-091).
+
+A point the scene defines as an intersection is found inside the coordinate solution rather
+than listed with the given ones (`src/solve/constructedPoints.ts`): a `cross-plane` without
+`shift` (any plane form, the line through two points or along a given direction) and a
+`cross-lines`. The opening `coords` step lists the given points and every point the derivation
+stands on, in dependency order; then one step `derive-<id>` per constructed point writes the
+line and the plane or second line (`planeMeetingLines`, `meetingLines` — the same derivation
+the plane-and-segment and the mutual-position questions print), and a point defined through
+another is derived after it. Listing such a point as given would present the result of an
+intersection as data, which is often the very content of the problem. Everything else stays
+listed as given, as before: a moved section's corner, a foot, a reflection, a centre — a limit
+of the pass, not a claim that those are conditions. A point whose derivation does not
+reproduce its resolved position is listed as given too. The school and trace methods are
+untouched; a solution without such a point opens exactly as it always did.
+
 School-method generators build a justified chain from those premises. Coordinate arithmetic
 may certify constructions and compare exact answers internally, but a displayed geometric
 proof must derive its lengths and perpendiculars through school theorems. The volume method
@@ -3122,6 +3321,15 @@ product happened to need reducing by a common factor. Where the solver really do
 between routes — a plane whose normal has no integral coordinates gets no written
 equation — the choice stays a closing subordinate clause after the geometry, never the
 whole of what the step says.
+
+The coordinate section argument takes its plane equation from the plane field's definition
+(`cuttingPlaneStep`): the cross product of two vectors of the plane through three points, of
+the two parallel directions a plane given by parallelism names, or the normal of the plane it
+is parallel to, drawn through the field's first point. Its plane cue carries the section
+polygon as the sheet when there is one, since such a plane has no three corners of its own.
+The geometric method refuses these planes with its reason (D-091): its argument proves each
+new corner coplanar with three given points through ratios on edges, and a premise «α ∥ SC»
+needs a different corner derivation; the trace method is the school construction for them.
 
 The note is also bounded, by `NOTE_BUDGET` beside `SolutionStep.note`. The explanation
 column is about 309 px wide on a phone, so a sentence is what fits under a screen of
@@ -3270,14 +3478,22 @@ that way is what would bring the longest sections down to the length a board wri
 
 «Метод следов» (`src/solve/traces.ts`, code `traces`) is that shorter construction, kept
 apart from the geometric argument because it proves nothing metric: it is the school
-method of building a section, and its steps are the drawing. Two of the given points in
+method of building a section, and its steps are the drawing. It reads the plane field
+through `planeOfSlot`, so a plane given by parallelism (D-097) is argued from its own
+construction. Two of the given points in
 one face plane fix the trace of the cutting plane on that plane — the line through them
 lies in both — and inside the face the trace is a side of the section, its ends the
 section's vertices on the face's edges. Where the trace meets the line of an edge, the
 point lies on a line that the neighbouring face's plane holds too, so that plane gains a
 point of the cutting plane; with a second one its trace is known, and the walk crosses
-into it. One point is enough where the figure fixes the trace's direction, as at the
-board. If the cutting plane holds a segment between vertices — an edge, or a diagonal of
+into it. One point is enough where a direction is known, as at the board. A plane given
+by parallelism states its directions itself: the line of «∥ SC», and for «∥ (β)» every
+line through two consecutive points of β, are its premises. A premise lying in a face's
+plane fixes the trace there — α is parallel to SC and SC lies in the plane of BCS, so α
+meets that plane in a line parallel to SC — and so does a premise the figure makes
+parallel to an edge of the face, or one lying in a face the figure makes parallel to it;
+a premise needs no trace before it, so one given point and a premise start the
+construction. If the cutting plane holds a segment between vertices — an edge, or a diagonal of
 a face whose trace it is — that the figure's definition makes parallel to an edge of a
 crossed face, the trace there is drawn through the point parallel to that edge (a plane
 through a line parallel to another plane cuts it in a parallel line); if the figure makes
@@ -3286,28 +3502,48 @@ parallel to it (two parallel planes are cut by a third in parallel lines). The p
 figure states are read from its template in `src/solve/figureParallels.ts` — the parallel
 faces `parallelByFaces` uses and the edges and base chords `nativeParallel` accepts — and
 only while the polyhedron is still exactly its template: an edited or free-form
-polyhedron states none, and its sections are built from pairs of points alone. The solver
+polyhedron states none, and its sections are built from pairs of points alone, or from a
+premise lying in a face plane. The solver
 first closes this knowledge over all face planes (a plane's trace is known once two
-justified points lie in it, or one point and a parallel from a plane known earlier; a
+justified points lie in it, one point and a premise, or — on a crossed face — one point
+and a parallel from a plane known earlier; a
 vertex of the figure on a known trace counts for every face at that vertex), then walks
 the section's sides in their cyclic order, both ways round, and shows the shorter walk —
 between equal ones, the walk that draws fewer faces out of turn. A face is drawn from two
 points already on the board when it has them («След на грани …»), otherwise from one
 point and a parallel («След на грани … параллелен …»), and only otherwise from a point
 that an edge has to be continued to outside the figure («Продолжаем ребро …»); so a
-parallel replaces exactly the auxiliary points it saves. Each step carries its own trace
+parallel replaces exactly the auxiliary points it saves, and a corner that a given point
+and a premise draw on a neighbouring face is taken before an edge is continued, which is
+how both parallels of «через K и L ∥ SC» come before the side between their ends. A
+premise also draws a trace on the plane of a face the section does not cross — through
+A₁ parallel to AD₁ the plane meets the plane of AA₁D₁D beyond the face — titled «След на
+плоскости грани …» and named by its meeting with the line of the edge the neighbour
+needs. A continuation is marked in the step that drew the trace it reaches — one more
+formula, «Продолжим AB до пересечения со следом — точка X.», the dashed continuation and
+the point — the way the board marks every meeting of a line it has drawn, as long as that
+step keeps its sentence within the reading budget and holds at most two such points;
+otherwise it remains a step of its own. Walks are compared by their length after
+marking, and between equal ones the walk that was shorter before stays, so marking saves
+steps but never trades a parallel for a point outside the figure. Each step carries its own trace
 line, the parallel line it follows, its new point and the sides found so far (D-060), and
 a side two faces share is drawn once. Every meeting point is computed twice —
 `crossPlane` for the closure, `crossLines` for the step — and the polygon the walk closes
-is compared with `crossSection`: a disagreement is a refusal, never a step (D-069). The
+is compared with `crossSection`: a disagreement is a refusal, never a step (D-069). The two plane-and-segment questions are answered by the same construction when the segment lies on an edge: the plane meets the edge at a corner of the section, the corner is named as the coordinate method names the meeting point, and its parameter along the segment is read from the corner's coordinates. A segment that is not on an edge has no such corner, and the method refuses it. The
 method draws no auxiliary plane of its own (a diagonal section through a point, an
 internal projection) and proves no parallel by similarity — the midline `MN ∥ AB` of a
 plane through the midpoints of a pyramid's lateral edges is such a proof — so where only
 those would reach a face plane it refuses by naming that face, the one point it had there
 and the constructions that would continue it, and the reason is what `getMethodOptions`
 shows for the greyed-out method (D-091). It also refuses when no pair of the given points
-shares a face plane, since the first trace would then need an auxiliary plane, and
-refuses contacts in the words the geometric method uses. Section
+shares a face plane and no premise reaches a face through one of them, since the first
+trace would then need an auxiliary plane — a plane through two points parallel to a space
+diagonal of a cube is one — and refuses contacts in the words the geometric method uses.
+A plane through three points that is a face plane is that face; a plane given by
+parallelism is argued to be one only for «∥ (β)» with β in the plane of a face the figure
+makes parallel to the face through the point (through a point there is one plane parallel
+to a given one), and refused otherwise. The geometric method takes three points only, so
+every refusal of a plane given by parallelism points to the coordinate method. Section
 corners take their letters from `labelPolygon` in the order of the exact polygon; auxiliary
 points are `X, X₁, X₂, …` from a family whose bare letter the scene does not use, and a
 meeting point that falls on an existing point of the scene is called by that point's name.
@@ -3315,8 +3551,10 @@ The construction ends with the vertices' coordinates and the same area step the
 coordinate argument prints, so every method answers with one exact value; the sweep in
 `src/solve/traces.test.ts` checks over a grid of figures and point triples that the
 construction either equals the exact section or refuses with the true one of its reasons,
-and a second sweep does the same over the planes through an edge and over the planes
-through a face and the face parallel to it.
+a second sweep does the same over the planes through an edge and over the planes
+through a face and the face parallel to it, and a third over planes given by parallelism
+in every form; in all three, every trace titled parallel to a line is drawn exactly
+parallel to it.
 
 The vertices of a section are named by one rule for both arguments, `labelPolygon`
 (`src/solve/helpers.ts`). A corner that is already a point of the scene keeps the teacher's
@@ -3949,6 +4187,16 @@ states it — «Прямые пересекаются в вершине B» for 
 distinction `selectionDescription` uses everywhere else. The two edges of a figure that
 share a vertex are the ordinary case of it.
 
+A line in a definition that intersects it with something may also be «through a point,
+parallel to a line»: `cross-plane` and `cross-lines` take either the second end `b` or a
+direction `along: [S, C]` (exactly one, and the two ends must differ in position), and the
+line is then `a + t·(C − S)`. It is a projection along a direction (`cross-plane` against a
+face or a section's plane) or the crossing of a parallel with a line (`cross-lines`), and it
+is how constructions of a parallel line and of projections along one are written without a
+new definition kind (D-039). Such a line is not a drawn one: `lineReach` names no ends for it,
+and a `cross-plane` with `along` is never a corner of a section (`ownedCorner`). Two spellings
+of the same direction (`SC` and `CS`) are one definition.
+
 The fixed strip below the drawing is contextual in neutral selection mode. A single object
 is named by `selectionDescription`, including its grammatical gender, and the next enabled
 construction comes from explicit `ObjectAction.nextStep` metadata. The strip never parses a
@@ -4017,6 +4265,18 @@ the face in the one traversal the face is named by everywhere (`faceRefsForDispl
 the document never holds a second spelling of the same face; the list of bases marks its
 row by `sameProjectionBase` rather than by a matching key, because the traversal of a face
 does not change the face.
+
+A face has one more entry after it, «Сделать эту грань передней», which flies the camera to
+the way a textbook draws a solid with that face in front: the face's two own axes drawn at
+0.94 of their length, the receding ones at half, the face upright and its top and side
+neighbours in view (GOST 2.317 rectangular dimetry, `frontViewOffset` in
+`src/scene/frontView.ts`; a base, top or bottom, is seen from above and from the side the teacher
+already looks from — never from under the floor, so a bottom base is seen through the body). It
+is the `turn` effect: it changes no document and leaves no undo step, like a standard view,
+and it names the face, so it is neither a dispatch nor a workspace command — only `App` and
+`FigurePanel` run it, through `SceneController.turnToFace`. It exists only where the 3D
+scene is on screen (`ObjectActionContext.sceneShown`), and the scene ignores it while the
+figure is unfolded.
 
 The context menu also has one transient accelerator above that shared list. Every
 constructive add/preparation side that is safe to repeat carries explicit `repeatable`
@@ -4276,7 +4536,8 @@ greying it out — «Изменить» and «+ Добавить» are not drawn
 text, or not at all for a document without one. The drawer's dedicated read-only inspector
 displays definitions and explicit measurement reveal without mounting editors, construction
 actions, visibility mutations, or delete controls; its one control is a section's
-«Параллельный перенос» (D-059, «Moving the plane parallel to itself»). The right drawer presents a statement-and-data summary plus the
+«Параллельный перенос» (D-059, «Moving the plane parallel to itself»), and it also offers
+a face's «Сделать эту грань передней», which turns the camera and edits nothing. The right drawer presents a statement-and-data summary plus the
 prepared solution. UI controls and the figure-dispatch
 boundary both reject geometry and task-data authoring while active, letting through only
 the move of a section's plane (`allowedWhilePresenting`) and, while the answer is followed,
@@ -4784,6 +5045,9 @@ or coplanarity) belong to the corresponding revealed proof step. Collapsing step
 those conclusions again; answer disclosure stays separate. Missing derivations of dependent
 round-body dimensions remain visible warnings, and unsupported operations still return errors.
 
+A question whose answer is a word shows it in the answer card above the formula, together
+with it: hidden with the answer, shown by the same press.
+
 Each method owns its own proof and cues. Every step has a stable `id` (`src/solve/types.ts`), and reveal state is tracked by step
 names, not by their numbers. Recomputing the solution carries what was shown over to the new
 list via `reconcileProgress` (`src/solve/steps.ts`): a revealed step is not closed back up,
@@ -4948,9 +5212,24 @@ plainly unnecessary.
 
 ## The camera frame
 
-The scene is drawn by a perspective camera. It holds one angle of its own — the vertical
-one — and derives the horizontal angle from the shape of its container, so the tighter side
-of the frame is the vertical one on a wide panel and the horizontal one on a narrow panel.
+The scene is drawn in one of two projections, `Projection`: perspective, or the parallel
+projection textbooks use. The choice is a drawing convention saved with the lesson
+(`presentation.projection`, see «State and persistence»); the default is perspective.
+
+One perspective camera, the **rig**, is what `OrbitControls`, fitting, flights and the fold
+drive in both projections. It holds one angle of its own — the vertical one — and derives the
+horizontal angle from the shape of its container, so the tighter side of the frame is the
+vertical one on a wide panel and the horizontal one on a narrow panel. In parallel
+projection a second, orthographic camera is derived from the rig every time the scene is
+drawn or picked (`src/scene/parallelCamera.ts`): the same orientation and view offset, and
+the frame the rig has at the orbit centre — its half-height is the distance to the centre
+times the tangent of the half-angle. It stands behind the centre, far enough that a rig
+dollied into the figure never clips the drawing. Dolly, pan, fit, reframing on resize, the
+strip aim and flights therefore keep running on the rig unchanged; what differs is `extent`,
+what one unit of distance buys: the sine of the limiting half-angle around a point in
+perspective, its tangent in parallel projection. Switching keeps the frame's reach
+(`projectionSwitchScale`), so a fitted figure stays fitted in both directions.
+
 Every number that decides where the camera stands comes from that single observation and
 lives in `src/scene/frame.ts`, apart from the scene itself: it is arithmetic over an angle
 and a proportion, and a test sweeps it over a grid of container shapes without WebGL
@@ -4979,10 +5258,11 @@ the figure turned (`src/scene/flight.ts`). The camera turns about its orbit cent
 the orbit itself turns — azimuth and elevation together about `Oz` — so it never passes over
 the pole on the way, where an orbit with a fixed up would spin the picture about the line of
 sight; a look straight down or up ends a ten-thousandth off the vertical, turned by the rule
-the flat drawing of the same step is drawn with (`drawingAxes`). A perspective camera shows a
-line end-on only from a point of that line, so where the step looks along a line (`aim`) the
-orbit centre slides onto it, the shortest way, and the camera draws back just enough for the
-sphere the figure stood in to stay as far inside the frame as it was. The flight takes
+the flat drawing of the same step is drawn with (`drawingAxes`). A line is
+seen end-on only along it, and in perspective only from a point of it, so where the step
+looks along a line (`aim`) the orbit centre slides onto it, the shortest way — the slide
+serves both projections — and the camera draws back just enough for the sphere the figure
+stood in to stay as far inside the frame as it was. The flight takes
 `FLIGHT_MS` with a slow start and end, or none under `prefers-reduced-motion`; it is advanced
 by the frame loop, which asks for frames only while it runs (D-094), and a resize during it
 keeps the reach it was given. It is the teacher's choice of camera like a standard view
